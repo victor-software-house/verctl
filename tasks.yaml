@@ -686,6 +686,22 @@ queue:
     notes:
       - '2026-11-27, ctl-core 0.8.0-rc.2 stopped on the publish-age cooldown; the pin bump to verctl 0.8.6-rc.9 that repairs it failed the freeze, and passed only with the verctl: unfreeze label.'
 
+  - id: VER-149
+    title: Publish a signed packslip with each Release that has assets
+    scope: verctl release, reusable release workflow
+    outcome: >-
+      A repository that names a packslip manifest in .ctl/ver.yaml gets a
+      signed packslip.sigstore.json on each Release with assets, built by the
+      reusable workflow, so mise installs, locks and completes the CLI through
+      its packslip backend.
+    blocked_by: []
+    plan: openspec/changes/packslip-release/proposal.md
+    acceptance:
+      - The packslip-release OpenSpec change's tasks pass, with the evidence under each.
+      - A new platform, such as a musl build beside a glibc one, needs only declarations in .ctl/ver.yaml and no verctl code.
+    notes:
+      - '2026-11-27, the operator asked that every ctl release publish a packslip through the shared release path, that platform combinations need no verctl code, that musl builds ship only where a repository declares them, and that each release declare its skill.'
+
   - id: VER-150
     title: Print the completion registration for bash, zsh and fish
     scope: >-
