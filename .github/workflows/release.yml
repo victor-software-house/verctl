@@ -50,12 +50,13 @@ name: Release
 # instead, so each job runs the verctl that run built once for its platform.
 #
 # Every other job needs plan, so plan alone checks what they share: the
-# pinned verctl is 0.8.6-rc.2 or later, and each mise-ignored-config-paths
+# pinned verctl is 0.8.6-rc.12 or later, and each mise-ignored-config-paths
 # entry is a plain relative path. assets and publish take the checked paths
 # from plan's outputs.
 #
 # assets and publish install the verctl plan checked with
-# `mise install --locked`, from the run's own lock.
+# `mise install --locked`, from the run's own lock, through mise's packslip
+# backend, so the caller pins packslip:victor-software-house/verctl.
 
 on:
   workflow_call:
@@ -286,18 +287,19 @@ jobs:
         run: |
           chmod +x "${BUILD_DIR}/verctl"
           echo "${BUILD_DIR}" >> "${GITHUB_PATH}"
-      - name: Require verctl 0.8.6-rc.2 or later
+      - name: Require verctl 0.8.6-rc.12 or later
         id: minimum
         # The caller's pin at HEAD chooses verctl, apart from this workflow's
         # ref. A build from this run already matches the workflow, so it skips.
         # Every later job runs the version this step checked, so it checks once.
-        # 0.8.6-rc.2 is the first to write the plan's `declared` as a comma
-        # list, which publish reads. sort -V sorts `~` before the end of a
+        # 0.8.6-rc.12 is the first release with a signed packslip, and the later
+        # jobs install verctl through mise's packslip backend, so the caller's
+        # lock must list packslip:victor-software-house/verctl. sort -V sorts `~` before the end of a
         # version, so each `-` becomes `~` and a candidate sorts below its
         # stable release, as in semver.
         if: inputs.verctl-artifact == ''
         env:
-          MINIMUM: 0.8.6-rc.2
+          MINIMUM: 0.8.6-rc.12
         run: |
           installed="$(mise run --quiet ver --version)"
           installed="${installed##* }"
@@ -380,7 +382,7 @@ jobs:
       - name: Install the plan's verctl
         if: inputs.verctl-artifact == '' && needs.plan.outputs.verctl-version != ''
         env:
-          VERCTL_TOOL: github:victor-software-house/verctl@${{ needs.plan.outputs.verctl-version }}
+          VERCTL_TOOL: packslip:victor-software-house/verctl@${{ needs.plan.outputs.verctl-version }}
         # --locked installs only what the run's mise.lock lists.
         run: |
           mise install --locked "${VERCTL_TOOL}"
@@ -507,7 +509,7 @@ jobs:
       - name: Install the plan's verctl
         if: inputs.verctl-artifact == '' && needs.plan.outputs.verctl-version != ''
         env:
-          VERCTL_TOOL: github:victor-software-house/verctl@${{ needs.plan.outputs.verctl-version }}
+          VERCTL_TOOL: packslip:victor-software-house/verctl@${{ needs.plan.outputs.verctl-version }}
         # --locked installs only what the run's mise.lock lists.
         run: |
           mise install --locked "${VERCTL_TOOL}"
