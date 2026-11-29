@@ -43,7 +43,6 @@ The evidence below comes from one run of `mise run verify` and the workflow lint
   Verify: the release run uploads `verctl_<version>_linux_x64_musl.tar.gz` and `verctl_<version>_linux_arm64_musl.tar.gz`, and `file` on the binary in each says statically linked.
   - 2026-11-29 (UTC), box run: on a NixOS box, with a nixpkgs `musl-gcc` on `PATH`, `mise run musl:prepare` and `mise run musl:build` built `x86_64-unknown-linux-musl` and `file` reported `static-pie linked`.
     The `apt-get install musl-tools` branch and the arm64 build ran nowhere: that host is neither Ubuntu nor arm64.
-
 - [ ] 3.4 The `packslip-key` secret switches the `publish` job to key signing with no log entry, and the keyless step is unchanged apart from its `if`.
   Verify: `mise run lint:workflows` and `mise run lint:workflow-policy` pass in CI.
 - [ ] 3.5 A release of a private repository that passes `packslip-key` publishes `packslip.sigstore.json`.
