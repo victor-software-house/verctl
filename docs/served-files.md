@@ -48,7 +48,7 @@ Templates live flat in `.ctl/templates/`, and **each one declares where it goes*
 {%- set path = "tasks/q" -%}
 {%- set executable = true -%}
 #!/usr/bin/env bash
-#MISE tools = { "github:victor-software-house/qctl" = "{{ versions["qctl"] }}" }
+#MISE tools = { "packslip:victor-software-house/qctl" = "{{ versions["qctl"] }}" }
 ```
 
 `q.jinja` above serves `tasks/q/q`.  
@@ -149,7 +149,7 @@ Which files hold it is written down, rather than implied by where an entry sits:
 ```yaml
 patterns:
   install:
-    match: "github:victor-software-house/verctl@{version}"
+    match: "packslip:victor-software-house/verctl@{version}"
     occurrences: once
 
 pins:
