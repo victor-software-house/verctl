@@ -36,6 +36,7 @@ It never rebuilds argv in a shell.
 
 Install a released tarball through mise (`github:victor-software-house/verctl`), or `cargo install verctl`.  
 Load shell completion at shell start with `source <(verctl completion zsh)`, `source <(verctl completion bash)`, or `verctl completion fish | source`.
+`verctl completion powershell` (alias `pwsh`) and `verctl completion elvish` print the registration for PowerShell and elvish.
 
 ## Output
 

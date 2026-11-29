@@ -1,6 +1,6 @@
 [package]
 name = "verctl"
-version = "0.8.6-rc.12"
+version = "0.8.6-rc.13"
 edition = "2024"
 rust-version = "1.100.0"
 description = "Stack-agnostic version PRs from Changesets-format fragments"
@@ -126,7 +126,7 @@ clap = { version = "4.6.5", default-features = false, features = [
   # A parse error suggests the nearest flag or verb.
   "suggestions",
 ] }
-ctl-core = { version = "=0.8.0-rc.2", features = [
+ctl-core = { version = "=0.8.0-rc.3", features = [
   "completion",
   "input",
   "input-document",

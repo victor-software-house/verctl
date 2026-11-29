@@ -23,7 +23,7 @@ fn stderr(output: &Output) -> String {
 
 #[test]
 fn each_shell_registers_verctl_through_complete() {
-    for shell in ["bash", "zsh", "fish"] {
+    for shell in ["bash", "zsh", "fish", "powershell", "pwsh", "elvish"] {
         let output = run(&["completion", shell], &[]);
         assert!(output.status.success(), "{shell}: {}", stderr(&output));
         let script = stdout(&output);
