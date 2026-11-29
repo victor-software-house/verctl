@@ -80,7 +80,9 @@ The job SHALL request `attestations: write`.
 
 The reusable workflow SHALL accept an optional secret `packslip-key`.
 When it is empty, the `publish` job SHALL sign keyless as above.
-When it is set and the plan names a manifest and declared tarballs, the job SHALL skip the `jdx/packslip` action and run `packslip create --key <file> --no-log`, pinned at v1.11.5, with the same manifest, project, version, tag, commit, source repository and URL base, and write `packslip.sigstore.json` into `$RUNNER_TEMP/assets`.
+When it is set and the plan names a manifest and declared tarballs, the job SHALL skip the `jdx/packslip` action.
+It SHALL run `packslip create --key <file> --no-log`, pinned at v1.11.5, with the same manifest, project, version, tag, commit, source repository and URL base.
+It SHALL write `packslip.sigstore.json` into `$RUNNER_TEMP/assets`.
 
 #### Scenario: A private repository passes the key
 

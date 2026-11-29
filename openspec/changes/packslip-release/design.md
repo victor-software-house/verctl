@@ -167,7 +167,7 @@ The steps, in order, run only when the plan names a manifest and declared tarbal
 3. Write the secret to a `0600` file under `$RUNNER_TEMP` and run `packslip create` into `$RUNNER_TEMP/assets`.
 4. Delete the file in a step that runs whatever happened before it.
 
-The job tells the two modes apart with `PACKSLIP_KEY_SET`, its own `env` entry, because an `if` cannot read a secret.
+The job's own `env` entry `PACKSLIP_KEY_SET` marks the mode, because an `if` cannot read a secret.
 The keyless step gains `env.PACKSLIP_KEY_SET != 'true'` and is otherwise unchanged.
 `MISE_LOCKED` is off for the signing step, since the caller's lock does not list packslip, and the version is pinned in the workflow.
 
