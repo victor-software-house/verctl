@@ -361,7 +361,7 @@ Without the secret the job signs keyless, as before.
 
 Key mode needs three things on the caller's side:
 
-1. a verctl pin and `ver` task include at a release that has `release sign`; an older pin fails with an unrecognized subcommand;
+1. a verctl pin and `ver` task include at a release that has `release sign`; an older pin fails the plan job with an unrecognized subcommand, before any asset job runs;
 2. a fresh `mise lock`, because the served `ver` task installs packslip through mise's `packslip:` backend, and a locked config installs only what its lock lists;
 3. `attestations: write` for the caller's `publish` job, as for keyless signing.
 

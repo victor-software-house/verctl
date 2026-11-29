@@ -169,7 +169,10 @@ Then it runs [`packslip create`][create] with `--key`, `--no-log` and the values
 Those are the manifest, project, version, tag, commit, source repository, URL base, notes URL, and a `--provenance` link to each tarball's attestation by digest.
 When `packslip` is not on `PATH`, it fails with an error that names the `ver` task.
 
-The steps run only when the plan names a manifest and declared tarballs, and the secret is set:
+With the secret set, the `plan` job runs `mise run ver release sign --help` first.
+A verctl pin from before the verb fails there with clap's "unrecognized subcommand", before any asset job builds.
+
+In `publish`, the steps run only when the plan names a manifest and declared tarballs, and the secret is set:
 
 1. [`actions/attest-build-provenance`][attest], pinned by commit at the version the action pins, attests the tarballs this run built, when the asset jobs built any.
    A private repository's attestations use GitHub's private Sigstore instance, which GitHub offers on Enterprise Cloud.

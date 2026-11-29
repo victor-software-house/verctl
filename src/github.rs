@@ -1106,6 +1106,11 @@ async fn download_asset(http: &reqwest::Client, token: &str, url: &str) -> Resul
         .error_for_status()
         .map_err(reqwest::Error::without_url)
         .with_context(|| format!("GET {url}"))?;
+    ensure!(
+        response.status().is_success(),
+        "GET {url}: unexpected status {}",
+        response.status()
+    );
     response
         .bytes()
         .await

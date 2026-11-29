@@ -93,6 +93,11 @@ The key-mode steps SHALL hold no `run:` script.
 - **WHEN** the caller passes no `packslip-key`
 - **THEN** `Sign the packslip` runs as before and the two key-mode steps are skipped
 
+#### Scenario: A verctl pin without release sign
+
+- **WHEN** the caller sets `packslip-key` and its `ver` task pins verctl `0.8.6-rc.12`, which has no `release sign`
+- **THEN** the `plan` job fails at `Require release sign for the packslip key` with `unrecognized subcommand 'sign'`, and no asset job runs
+
 #### Scenario: A consumer installs a key-signed release
 
 - **WHEN** a consumer's mise config sets `"packslip:github.com/<owner>/<repo>" = { version = "latest", pubkey = "<release.pub line>", allow_unlogged = true }`

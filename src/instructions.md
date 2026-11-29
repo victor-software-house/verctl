@@ -877,7 +877,7 @@ It then runs `packslip create --key --no-log` over those tarballs and the `.tar.
 Each tarball gets a `--provenance` link to its GitHub attestation, and the bundle is written into `--assets-dir`.  
 It needs `packslip` on `PATH`, and the served `ver` task pins packslip 1.11.5 for it.  
 So key mode needs a verctl pin and `ver` task include at a release with `release sign`, and a fresh `mise lock`, after which the lock lists packslip.  
-An older pin fails with an unrecognized subcommand.
+An older pin fails the plan job with an unrecognized subcommand, before any asset job runs.
 
 `status --github-output` writes `packslip` (the path, empty when unset), `version`, `uploaded` (the declared tarballs the Release already holds, separated by spaces), and `commit`.  
 `release` uploads `packslip.sigstore.json` from `--assets-dir` (`VERCTL_ASSETS_DIR`) with the tarballs.  

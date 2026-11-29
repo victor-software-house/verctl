@@ -56,7 +56,8 @@ name: Release
 # needs a verctl pin and ver task include at a release that has `release
 # sign`, and a caller lock that lists packslip: the served ver task installs
 # it, so the caller runs `mise lock` when it moves the pin and the include.
-# An older pin fails with clap's "unrecognized subcommand". A consumer pins
+# An older pin fails in plan with clap's "unrecognized subcommand", before
+# any asset job runs. A consumer pins
 # the key in its mise config, with the public-key line of the release.pub
 # that keygen wrote, and accepts the missing log entry:
 #
@@ -263,6 +264,8 @@ jobs:
       # Empty with verctl-artifact: that build is already on each job's PATH.
       verctl-version: ${{ steps.minimum.outputs.version }}
       mise-ignored-config-paths: ${{ steps.ignored.outputs.paths }}
+    env:
+      PACKSLIP_KEY_SET: ${{ secrets.packslip-key != '' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -338,6 +341,12 @@ jobs:
             exit 1
           fi
           echo "version=${installed}" >> "${GITHUB_OUTPUT}"
+      # publish runs `release sign` when the caller passes packslip-key. A
+      # verctl pin from before that verb fails here, before any asset job
+      # builds, with clap's "unrecognized subcommand".
+      - name: Require release sign for the packslip key
+        if: env.PACKSLIP_KEY_SET == 'true'
+        run: mise run --quiet ver release sign --help
       - name: Plan
         id: plan
         env:
