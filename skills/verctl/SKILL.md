@@ -38,6 +38,7 @@ The `--` in `#USAGE mount` is mise's completion bootstrap.
 | `render` | — | Rewrite pins and render served templates at the versions on HEAD |
 | `ci` | — | Plan the validation jobs declared in `[ci]` |
 | `semver` | — | Check the API of each crates.io crate whose next release is a patch |
+| `completion` | — | Print the script that loads shell completion for this command |
 
 Every long option also reads `VERCTL_<LONG>` (`VERCTL_CONFIG`, `VERCTL_DRY_RUN`, `VERCTL_FORMAT`).  
 A flag wins over its variable, an empty variable is unset, and `--help` names each one.  

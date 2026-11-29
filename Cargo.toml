@@ -127,6 +127,7 @@ clap = { version = "4.6.5", default-features = false, features = [
   "suggestions",
 ] }
 ctl-core = { version = "=0.8.0-rc.2", features = [
+  "completion",
   "input",
   "input-document",
   "input-json",
@@ -192,6 +193,10 @@ path = "tests/bump.rs"
 [[test]]
 name = "changelog"
 path = "tests/changelog.rs"
+
+[[test]]
+name = "completion"
+path = "tests/completion.rs"
 
 [[test]]
 name = "content"

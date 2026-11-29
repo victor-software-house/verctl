@@ -686,6 +686,20 @@ queue:
     notes:
       - '2026-11-27, ctl-core 0.8.0-rc.2 stopped on the publish-age cooldown; the pin bump to verctl 0.8.6-rc.9 that repairs it failed the freeze, and passed only with the verctl: unfreeze label.'
 
+  - id: VER-150
+    title: Print the completion registration for bash, zsh and fish
+    scope: >-
+      Cargo.toml, src/cli.rs, src/main.rs, src/presentation.rs, tests/completion.rs,
+      skills/verctl, src/instructions.md
+    outcome: >-
+      verctl prints its completion registration for bash, zsh and fish from
+      ctl-core's verb
+    blocked_by: []
+    acceptance:
+      - tests/completion.rs runs the binary with completion bash, zsh and fish and each script registers verctl through COMPLETE, and COMPLETE=bash verctl -- verctl st offers status.
+    notes:
+      - 2026-11-29 (UTC), the ctl release path installs through mise packslip, which completes each CLI through its completion verb; verctl had none, so completion zsh exited 2.
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all

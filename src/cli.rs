@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use clap::parser::ValueSource;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
+use ctl_core::completion::CompletionCommand;
 use ctl_core::{ColorLong, DryRunArgs, EnvPrefix, FormatArgs, flags, parser};
 
 /// Stack-agnostic version PRs from Changesets-format fragments.
@@ -55,6 +56,9 @@ pub enum Command {
     Ci(CiArgs),
     /// Check the API of each crates.io crate whose next release is a patch.
     Semver(SemverArgs),
+    /// ctl-core's `completion <shell>` verb.
+    #[command(flatten)]
+    Completion(CompletionCommand),
 }
 
 /// Arguments of `semver`.

@@ -26,6 +26,7 @@ The `--` in `#USAGE mount` is mise's completion bootstrap.
 | `render` | — | Rewrite pins and render served templates at the versions on HEAD |
 | `ci` | — | Plan the validation jobs declared in `[ci]` |
 | `semver` | — | Check the API of each crates.io crate whose next release is a patch |
+| `completion` | — | Print the script that loads shell completion for this command |
 
 Every long option also reads `VERCTL_<LONG>`, with `-` turned into `_`: `VERCTL_CONFIG`, `VERCTL_DRY_RUN`, `VERCTL_FORMAT`, and so on.  
 A flag on the command line wins over its variable, and an empty variable is unset.  
@@ -33,7 +34,8 @@ A flag on the command line wins over its variable, and an empty variable is unse
 An action or a CI step sets them in `env:` and runs the bare verb.  
 It never rebuilds argv in a shell.
 
-Install a released tarball through mise (`github:victor-software-house/verctl`), or `cargo install verctl`.
+Install a released tarball through mise (`github:victor-software-house/verctl`), or `cargo install verctl`.  
+Load shell completion at shell start with `source <(verctl completion zsh)`, `source <(verctl completion bash)`, or `verctl completion fish | source`.
 
 ## Output
 

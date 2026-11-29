@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use ctl_core::prelude::*;
+use ctl_core::shell;
 use verctl::cli::{
     AfterVerb, AssetArgs, BootstrapArgs, Check, CheckArgs, CiArgs, Cli, Command, ReleaseArgs,
     ReleaseOptions, ReleaseStep, RenderArgs, SemverArgs, StatusArgs, TrustArgs, VersionArgs,
@@ -33,8 +34,15 @@ const INSTRUCTIONS: &str = include_str!("instructions.md");
 
 fn main() -> ExitCode {
     App::<Cli>::new("verctl")
+        .completion()
         .mounted_as("ver")
-        .view(|cli| cli.format.view(cli.color.color()))
+        .view(|cli| {
+            if matches!(cli.command, Command::Completion(_)) {
+                shell::view(cli.format.format)
+            } else {
+                cli.format.view(cli.color.color())
+            }
+        })
         .run(execute)
 }
 
@@ -58,6 +66,7 @@ fn execute(cli: Cli) -> Result<Report> {
         Command::Render(args) => render_report(&args).map(Report::Render),
         Command::Ci(args) => ci_report(&args).map(Report::Ci),
         Command::Semver(args) => semver_report(&args).map(Report::Semver),
+        Command::Completion(command) => Ok(Report::Script(command.script("verctl")?)),
     }
 }
 

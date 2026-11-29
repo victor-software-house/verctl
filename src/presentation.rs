@@ -1,4 +1,5 @@
 use ctl_core::prelude::{Document, Fields, Notice, NoticeLevel, Outcome, Present, Table};
+use ctl_core::shell::Script;
 use serde::Serialize;
 use verctl::{
     assets, ci, first_publish, freeze, publish, registry_check, semver_check, stop, versions,
@@ -18,6 +19,7 @@ pub(super) enum Report {
     Vendored(VendoredReport),
     Ci(CiReport),
     Semver(SemverReport),
+    Script(Script),
 }
 
 impl Present for Report {
@@ -34,6 +36,7 @@ impl Present for Report {
             Self::Vendored(report) => report.present(),
             Self::Ci(report) => report.present(),
             Self::Semver(report) => report.present(),
+            Self::Script(report) => report.present(),
         }
     }
 
@@ -49,7 +52,8 @@ impl Present for Report {
             | Self::Assets(_)
             | Self::Vendored(_)
             | Self::Ci(_)
-            | Self::Semver(_) => Outcome::Success,
+            | Self::Semver(_)
+            | Self::Script(_) => Outcome::Success,
         }
     }
 }
