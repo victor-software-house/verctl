@@ -763,6 +763,24 @@ queue:
       - '2026-11-29 (UTC), the operator dropped status --mise-ignored-config-paths: release.yml loses the mise-ignored-config-paths input in another change, and callers scope tools with MISE_ENV profiles.'
       - 2026-11-29 (UTC), the operator removed --prebuilt, --prebuilt-triple, VERCTL_PREBUILT and VERCTL_PREBUILT_TRIPLE as a patch, and accepted clap's unknown-argument error for callers on a verctl that predates --min-version.
 
+  - id: VER-154
+    title: Run release.yml steps one command each without a new verctl
+    scope: >-
+      .github/workflows/release.yml, mise.release.toml, src/instructions.md,
+      README.md
+    outcome: >-
+      release.yml drops the mise-ignored-config-paths input and the shell blocks
+      that need no new verctl, so more steps run one command each.
+    blocked_by: []
+    plan: openspec/changes/release-workflow-steps/proposal.md
+    acceptance:
+      - release.yml declares no mise-ignored-config-paths input and sets no MISE_IGNORED_CONFIG_PATHS.
+      - Each build step runs only chmod +x, and mise.release.toml puts RUNNER_TEMP/verctl-build first on PATH.
+      - assets and publish run mise exec with VERCTL_TOOL, and no step exports VERCTL_BIN.
+      - No step checks the registry-token secret or release sign, and the trusted-publishing mint skips under publish-new without the secret.
+    notes:
+      - '2026-11-29 (UTC), the operator moved the PATH entry into mise.release.toml and removed mise-ignored-config-paths, so callers scope tools with MISE_ENV profiles. Its only external caller pins the workflow at v0.7.2 and moves its Python stack into a profile when it moves the ref.'
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
