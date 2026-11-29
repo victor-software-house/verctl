@@ -155,33 +155,65 @@ The [release-state-machine](../release-state-machine/design.md) migration moves 
 ### 10. A private repository signs with a key and no log entry
 
 The [packslip action][action] signs keyless only: it has no key input.
-When the caller passes the `packslip-key` secret, the `publish` job skips the action and runs the packslip CLI at the version the action pins.
-It installs the CLI as the action does, from a checkout of `jdx/packslip` at the action's commit.
-That checkout's `scripts/install-packslip.sh` checks the release archive against the digests the checkout pins, and against its build attestation.
-The script then adds the binary to `PATH`, and the step removes the checkout so that the `Publish` step finds nothing extra in the workspace.
-No step before the signing one sees the key.
-The version, the manifest, the tag, the version commit, the source repository and the download URL base are the values the action passes.
-The CLI call adds [`--key` and `--no-log`][create] and, as the action does, `--provenance` links to each tarball's attestation and `--notes-url`.
+When the caller passes the `packslip-key` secret, the `publish` job skips the action and runs `mise run ver release sign`, a verctl verb beside `release asset`, `release bootstrap` and `release trust`.
+Key mode adds no script to the workflow: one action step and one command, with their settings in `env:`.
 
-The steps, in order, run only when the plan names a manifest and declared tarballs, and the secret is set:
+`release sign` takes the plan's `packslip`, `tag`, `version`, `commit` and `uploaded` outputs and the assets directory.
+Its flags are `--manifest`, `--tag`, `--release-version`, `--commit`, `--uploaded` and `--assets-dir`, each bound to its `VERCTL_*` variable.
+The version flag is `--release-version`, so it cannot be read as verctl's own `--version`.
+The key text comes from `VERCTL_PACKSLIP_KEY` alone: no flag takes it, and no command verctl starts inherits it.
+The verb downloads the tarballs `uploaded` names from the draft through verctl's GitHub client, and checks each against the digest GitHub reports.
+It writes the key to a `0600` file in a temporary directory under `RUNNER_TEMP`, and removes that directory on every return path.
+The runner empties `RUNNER_TEMP` at the end of the job, which also covers a process that aborts.
+Then it runs [`packslip create`][create] with `--key`, `--no-log` and the values the action passes.
+Those are the manifest, project, version, tag, commit, source repository, URL base, notes URL, and a `--provenance` link to each tarball's attestation by digest.
+When `packslip` is not on `PATH`, it fails with an error that names the `ver` task.
 
-1. Fetch the tarballs `uploaded` lists with `gh release download`, as the action's `download` input does, and list them with the tarballs this run built.
-2. Attest those files with [`actions/attest-build-provenance`][attest], pinned by commit at the version the action pins.
+The steps run only when the plan names a manifest and declared tarballs, and the secret is set:
+
+1. [`actions/attest-build-provenance`][attest], pinned by commit at the version the action pins, attests the tarballs this run built, when the asset jobs built any.
    A private repository's attestations use GitHub's private Sigstore instance, which GitHub offers on Enterprise Cloud.
-3. Check out `jdx/packslip` at the action's commit into `.packslip-action`, and run its install script.
-4. Write the secret to a `0600` file under `$RUNNER_TEMP` and run `packslip create` into `$RUNNER_TEMP/assets`.
-5. Delete the file in a step that runs whatever happened before it.
+2. `mise run ver release sign` signs every tarball, the draft's included.
 
 The job's own `env` entry `PACKSLIP_KEY_SET` marks the mode, because an `if` cannot read a secret.
 The keyless step gains `env.PACKSLIP_KEY_SET != 'true'` and is otherwise unchanged.
 
 A consumer pins the public key, the line of the `release.pub` that `keygen` wrote, as the `pubkey` tool option, and sets `allow_unlogged = true` ([`pubkey`][mise-pubkey], [`allow_unlogged`][mise-unlogged]).
 
+The attest step covers only this run's tarballs, which is narrower than the action's `attest: true`.
+A tarball on the draft got there through the `Publish` step of an earlier run.
+In key mode that run attested it first, and in keyless mode the action did.
+The packslip still links every tarball's attestation by digest, which is the action's `attest: link` mode for files an earlier job attested.
+A rerun whose tarballs are all on the draft skips the attest step and links them all.
+
+Alternative: attest the downloaded tarballs again, as the action's `attest: true` does.
+It lost because those files exist only inside `release sign`, so the workflow would need its own download step before the action, the script this design removes.
+
+packslip is installed by mise.
+The served `ver` task, which every caller includes from a verctl tag, lists `packslip = "1.11.5"` beside verctl in its [tools][ver-task].
+mise resolves the short name to its [`packslip:` backend][mise-packslip], which checks jdx's signature on the packslip release.
+`mise lock` records each platform's checksum, URL and signer, `sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/release.yml`.
+mise locks the tools of a git-included task: this repository's own `mise.lock` lists qctl from its `tasks/q` include.
+
+A caller with `locked = true` keeps locking on.
+It runs `mise lock` when it moves its verctl pin and include, which it must do for verctl anyway, and its lock then lists packslip.
+The cost is that every `mise run ver` in a caller installs packslip, a download mise caches.
+
+packslip 1.11.5 ships linux-x64, linux-arm64 and darwin-arm64 builds, the platforms verctl ships for.
+verctl's own release lane runs the `ver` task of `mise.release.toml`.
+That task declares no tools, so the lane signs keyless only.
+
 Override and disable: passing the secret turns key mode on and leaving it unset keeps keyless signing.
 Switching a project from keyless to key is a signer change its consumers accept, as in decision 4.
 
-Alternative: `mise exec packslip@1.11.5 --` in the signing step.
-It lost because mise checks no digest pinned in this workflow, a caller with a locked mise configuration needs the lock switched off, and the binary would run beside the key.
+Alternative: the action's own `scripts/install-packslip.sh`, from a checkout of `jdx/packslip`, which checks the digests that commit pins.
+It lost because it needs that checkout and a `run:` script in the reusable workflow, which keeps its logic in verctl.
+
+Alternative: a separate served task that alone lists packslip, so only the signing step installs it.
+It lost because it adds a second task name to every caller for one step, and the verb stays on the one task callers already run.
+
+Alternative: `mise exec packslip@1.11.5` with locking switched off for the step.
+It lost because a caller with `[tool_config] locked = true` then fails with `locked mode requires lockfile to be enabled`, as the [change that runs HEAD's verctl][head-verctl] records.
 
 Alternative: a boolean input that selects the mode.
 It lost because the mode needs the secret anyway, and a boolean could name a mode the secret does not back.
@@ -198,6 +230,7 @@ It lost because the release path should not depend on a change in another projec
 2. A release that fails between upload and publish leaves a draft without its bundle; the next run downloads the tarballs and signs again.
 3. The key-signing steps run only in a release of a repository that passes the secret, so a mistake in them shows then, and a rerun after the fix finishes the draft.
 4. GitHub attestations for a private repository need Enterprise Cloud; on another plan the attest step fails and the repository cannot use key mode.
+5. A caller that moves its verctl pin and include without `mise lock` fails `mise run ver` in every job under `locked = true`, until it locks.
 
 [ver-149]: ../../../tasks.yaml
 [action]: https://github.com/jdx/packslip/blob/9d5b1c469ba90d26b6dbd0a0162e84a95da524d5/action.yml
@@ -211,3 +244,6 @@ It lost because the release path should not depend on a change in another projec
 [attest]: https://github.com/actions/attest-build-provenance/tree/4d101475d8b20a2381f78447822ac1eab6504dd8
 [mise-pubkey]: https://github.com/jdx/mise/blob/8e9f47c9c7166f3f6d92df0b7724ab2dbf16381b/docs/dev-tools/backends/packslip.md#pubkey
 [mise-unlogged]: https://github.com/jdx/mise/blob/8e9f47c9c7166f3f6d92df0b7724ab2dbf16381b/docs/dev-tools/backends/packslip.md#allow-unlogged
+[mise-packslip]: https://github.com/jdx/mise/blob/8e9f47c9c7166f3f6d92df0b7724ab2dbf16381b/docs/dev-tools/backends/packslip.md
+[ver-task]: ../../../.ctl/templates/ver.jinja
+[head-verctl]: ../release-jobs-run-head-verctl/design.md

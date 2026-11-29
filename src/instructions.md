@@ -22,7 +22,7 @@ The `--` in `#USAGE mount` is mise's completion bootstrap.
 | `status` | — | List pending fragments, the asset plan, and HEAD's incomplete releases. `--github-output` writes the release workflow's plan |
 | `check` | — | Run the named checks, or `fragments` and `served` when none is named |
 | `version` | — | Apply fragment bumps. `--pr` opens the Version PR. `--dry-run` previews |
-| `release` | — | Release the versions on HEAD: publish with cargo or bun, and create the GitHub Release. `release asset <target>` builds one asset, `release --new` may create the crates crates.io lacks, `release trust` registers the trusted publisher, and `release bootstrap` is `release --new` then `release trust` |
+| `release` | — | Release the versions on HEAD: publish with cargo or bun, and create the GitHub Release. `release asset <target>` builds one asset, `release sign` signs the packslip with a key, `release --new` may create the crates crates.io lacks, `release trust` registers the trusted publisher, and `release bootstrap` is `release --new` then `release trust` |
 | `render` | — | Rewrite pins and render served templates at the versions on HEAD |
 | `ci` | — | Plan the validation jobs declared in `[ci]` |
 | `semver` | — | Check the API of each crates.io crate whose next release is a patch |
@@ -862,8 +862,22 @@ The job requests `attestations: write`, so a caller grants it when it moves its 
 
 A private repository passes the `packslip-key` secret, the text of the key file that `packslip keygen` writes, to sign with that key and no transparency-log entry.  
 Keyless signing writes the organization, repository, workflow, and tag to the public Sigstore log.  
-With the secret set, the `publish` job skips the keyless step, signs with `packslip create --key --no-log` over the same tarballs, and attests them with `actions/attest-build-provenance`, which uses GitHub's private Sigstore instance for a private repository, an Enterprise Cloud feature.  
+With the secret set, the `publish` job skips the keyless step and runs `mise run ver release sign`.  
+Before that, it attests the tarballs this run built with `actions/attest-build-provenance`.  
+For a private repository, that attestation uses GitHub's private Sigstore instance, an Enterprise Cloud feature.  
+A tarball already on the draft was attested by the run that uploaded it.  
 A consumer's mise config sets the tool options `pubkey` (the `release.pub` line) and `allow_unlogged = true`.
+
+`verctl release sign` takes the plan's values from `--manifest`, `--tag`, `--release-version`, `--commit`, `--uploaded`, and `--assets-dir`, each bound to its `VERCTL_*` variable.  
+`--uploaded` (`VERCTL_UPLOADED`) lists the tarballs the draft holds, separated by spaces.  
+The key text comes from `VERCTL_PACKSLIP_KEY` alone: no flag takes it, and no command verctl starts inherits it.  
+`release sign` downloads the `--uploaded` tarballs with `GITHUB_TOKEN` and checks each against the digest GitHub reports.  
+It writes the key to a `0600` file in a temporary directory, under `RUNNER_TEMP` when that is set, and removes the directory when it returns.  
+It then runs `packslip create --key --no-log` over those tarballs and the `.tar.gz` files in `--assets-dir`.  
+Each tarball gets a `--provenance` link to its GitHub attestation, and the bundle is written into `--assets-dir`.  
+It needs `packslip` on `PATH`, and the served `ver` task pins packslip 1.11.5 for it.  
+So key mode needs a verctl pin and `ver` task include at a release with `release sign`, and a fresh `mise lock`, after which the lock lists packslip.  
+An older pin fails with an unrecognized subcommand.
 
 `status --github-output` writes `packslip` (the path, empty when unset), `version`, `uploaded` (the declared tarballs the Release already holds, separated by spaces), and `commit`.  
 `release` uploads `packslip.sigstore.json` from `--assets-dir` (`VERCTL_ASSETS_DIR`) with the tarballs.  

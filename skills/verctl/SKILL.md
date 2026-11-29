@@ -34,7 +34,7 @@ The `--` in `#USAGE mount` is mise's completion bootstrap.
 | `status` | — | List pending fragments, the asset plan, and HEAD's incomplete releases. `--github-output` writes the release workflow's plan |
 | `check` | — | Run the named checks, or `fragments` and `served` when none is named |
 | `version` | — | Apply fragment bumps. `--pr` opens the Version PR. `--dry-run` previews |
-| `release` | — | Release the versions on HEAD: publish with cargo or bun, and create the GitHub Release. `release asset <target>` builds one asset, `release --new` may create the crates crates.io lacks, `release trust` registers the trusted publisher, and `release bootstrap` is `release --new` then `release trust` |
+| `release` | — | Release the versions on HEAD: publish with cargo or bun, and create the GitHub Release. `release asset <target>` builds one asset, `release sign` signs the packslip with a key, `release --new` may create the crates crates.io lacks, `release trust` registers the trusted publisher, and `release bootstrap` is `release --new` then `release trust` |
 | `render` | — | Rewrite pins and render served templates at the versions on HEAD |
 | `ci` | — | Plan the validation jobs declared in `[ci]` |
 | `semver` | — | Check the API of each crates.io crate whose next release is a patch |
@@ -266,7 +266,10 @@ With it, `packslip.sigstore.json` is a declared asset of the Release that carrie
 `release` uploads it from `--assets-dir` with the tarballs, and leaves the draft with a `draft <url> lacks packslip.sigstore.json` warning when it is missing.  
 `status --github-output` writes `packslip`, `version`, `uploaded`, and `commit` for the workflow.  
 A private repository passes the `packslip-key` secret, the text of the key file that `packslip keygen` writes.  
-Then `publish` signs with that key and no transparency-log entry.  
+Then `publish` runs `release sign`, which signs with that key and no transparency-log entry.  
+`release sign` reads `--manifest`, `--tag`, `--release-version`, `--commit`, `--uploaded`, and `--assets-dir` from their `VERCTL_*` variables, and the key from `VERCTL_PACKSLIP_KEY` alone.  
+It downloads the `--uploaded` tarballs from the draft and runs `packslip create --key --no-log` over them and the `.tar.gz` files in `--assets-dir`.  
+The served `ver` task installs packslip, so key mode needs a verctl pin with `release sign` and a fresh `mise lock`.  
 The keyless signature records the organization, repository, workflow, and tag in the public Sigstore log.  
 A consumer's mise config sets the tool options `pubkey` (the `release.pub` line) and `allow_unlogged = true`.  
 `release asset --prebuilt-triple <triple>` (`VERCTL_PREBUILT_TRIPLE`) packs `--prebuilt` only for a target of that triple.

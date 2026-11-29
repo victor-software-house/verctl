@@ -1,7 +1,7 @@
 use std::cell::OnceCell;
 use std::fs::OpenOptions;
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, fmt, fs, io};
 
@@ -11,6 +11,7 @@ use octocrab::models::repos::Object;
 use octocrab::params::State;
 use octocrab::params::repos::Reference;
 use octocrab::repos::releases::MakeLatest;
+use reqwest::redirect::Policy;
 use tokio::runtime::Builder;
 use tokio::time;
 
@@ -987,6 +988,131 @@ async fn asset_sha256_with(crab: &Octocrab, repo: &Repo, tag: &str, name: &str) 
         .with_context(|| format!("GitHub reports no SHA-256 digest for asset {name} of {tag}"))
 }
 
+/// A Release asset [`download_release_assets`] saved.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct Downloaded {
+    /// The asset's name, which is the file name it was saved under.
+    pub name: String,
+    /// Where it was saved.
+    pub path: PathBuf,
+    /// The SHA-256 GitHub reports for the stored file, in lowercase hex, or
+    /// `None` when it reports none.
+    pub sha256: Option<String>,
+}
+
+/// How long one asset download may take.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_mins(5);
+
+/// Save each of `names` from the Release of `tag`, draft or published, into
+/// `dir` under its own name.
+///
+/// GitHub answers the asset API with a redirect to its storage. The token goes
+/// to GitHub only: the client follows no redirect itself, and fetches the
+/// storage URL without it ([release assets]).
+///
+/// # Errors
+///
+/// Returns an error when the GitHub client cannot be built, the Release does
+/// not exist or does not list one of `names`, a download fails, or a file
+/// cannot be written.
+///
+/// [release assets]: https://docs.github.com/en/rest/releases/assets#get-a-release-asset
+pub fn download_release_assets(
+    token: &str,
+    repo: &Repo,
+    tag: &str,
+    names: &[&str],
+    dir: &Path,
+) -> Result<Vec<Downloaded>> {
+    block(async {
+        let crab = client(token)?;
+        download_release_assets_with(&crab, token, repo, tag, names, dir).await
+    })
+}
+
+async fn download_release_assets_with(
+    crab: &Octocrab,
+    token: &str,
+    repo: &Repo,
+    tag: &str,
+    names: &[&str],
+    dir: &Path,
+) -> Result<Vec<Downloaded>> {
+    let release = upload_target(crab, repo, Target::Tag(tag)).await?;
+    let http = reqwest::Client::builder()
+        .redirect(Policy::none())
+        .user_agent(format!("verctl/{}", env!("CARGO_PKG_VERSION")))
+        .timeout(DOWNLOAD_TIMEOUT)
+        .build()
+        .context("HTTP client")?;
+    let mut saved = Vec::new();
+    for name in names {
+        let asset = release
+            .assets
+            .iter()
+            .find(|asset| asset.name == *name)
+            .with_context(|| format!("release {tag} does not list asset {name}"))?;
+        ensure!(
+            !asset.url.is_empty(),
+            "GitHub reports no API URL for asset {name} of {tag}"
+        );
+        let body = download_asset(&http, token, &asset.url)
+            .await
+            .with_context(|| format!("download {name} from release {tag}"))?;
+        let path = dir.join(name);
+        fs::write(&path, &body).with_context(|| path.display().to_string())?;
+        saved.push(Downloaded {
+            name: (*name).to_owned(),
+            path,
+            sha256: asset
+                .digest
+                .as_deref()
+                .and_then(|digest| digest.strip_prefix("sha256:"))
+                .map(str::to_owned),
+        });
+    }
+    Ok(saved)
+}
+
+/// The bytes of the asset at `url`: its API URL with the token, then the
+/// storage URL GitHub redirects to, without it. An error names `url` and
+/// never the storage URL, whose query string signs the download.
+async fn download_asset(http: &reqwest::Client, token: &str, url: &str) -> Result<bytes::Bytes> {
+    use reqwest::header::{ACCEPT, LOCATION};
+    let response = http
+        .get(url)
+        .bearer_auth(token)
+        .header(ACCEPT, "application/octet-stream")
+        .send()
+        .await
+        .with_context(|| format!("GET {url}"))?;
+    let response = if response.status().is_redirection() {
+        let location = response
+            .headers()
+            .get(LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .with_context(|| format!("GET {url}: a redirect with no Location"))?
+            .to_owned();
+        http.get(location)
+            .send()
+            .await
+            .map_err(reqwest::Error::without_url)
+            .with_context(|| format!("GET the storage URL {url} redirects to"))?
+    } else {
+        response
+    };
+    let response = response
+        .error_for_status()
+        .map_err(reqwest::Error::without_url)
+        .with_context(|| format!("GET {url}"))?;
+    response
+        .bytes()
+        .await
+        .map_err(reqwest::Error::without_url)
+        .with_context(|| format!("read {url}"))
+}
+
 /// Names the cause of GitHub's 403 for a new Release.
 /// Creating a Release takes `contents: write`, plus `workflows: write` when
 /// the commit the tag would point at has a `.github/workflows` tree that
@@ -1261,6 +1387,10 @@ impl ForgeRelease {
 #[derive(Debug, Clone, serde::Deserialize)]
 struct ForgeAsset {
     name: String,
+    /// The asset's API URL, which serves the file to a token that can read
+    /// the Release, a draft's included. GitHub reports it for every asset.
+    #[serde(default)]
+    url: String,
     /// `uploaded` once GitHub holds the whole file; an upload that broke off
     /// leaves the asset in another state.
     state: String,
@@ -1760,11 +1890,12 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::time::Duration;
 
     use indoc::indoc;
     use octocrab::service::middleware::retry::RetryConfig;
-    use wiremock::matchers::{body_partial_json, method, path, path_regex, query_param};
+    use wiremock::matchers::{body_partial_json, header, method, path, path_regex, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::{Octocrab, ReleaseList, parse_remote, parse_slug};
@@ -3147,5 +3278,62 @@ mod tests {
             format!("{error:#}").contains("no SHA-256 digest"),
             "{error:#}"
         );
+    }
+
+    /// A request that carries no `Authorization` header.
+    struct Anonymous;
+
+    impl wiremock::Match for Anonymous {
+        fn matches(&self, request: &wiremock::Request) -> bool {
+            !request.headers.contains_key("authorization")
+        }
+    }
+
+    /// The asset API redirects to storage, and the token stays with GitHub.
+    #[tokio::test]
+    async fn a_draft_asset_downloads_through_the_redirect_without_the_token() {
+        let server = MockServer::start().await;
+        let uri = server.uri();
+        upload_target_json(&serde_json::json!([{
+            "name": "app.tar.gz",
+            "state": "uploaded",
+            "url": format!("{uri}/repos/{OWNER}/{NAME}/releases/assets/9"),
+            "digest": "sha256:abc123"
+        }]))
+        .mount(&server)
+        .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/repos/{OWNER}/{NAME}/releases/assets/9")))
+            .and(header("accept", "application/octet-stream"))
+            .and(header("authorization", "Bearer token"))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("location", format!("{uri}/storage/app.tar.gz")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/storage/app.tar.gz"))
+            .and(Anonymous)
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"tarball".to_vec()))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let dir = tempfile::TempDir::new().unwrap();
+        let saved = super::download_release_assets_with(
+            &crab(&uri),
+            "token",
+            &repo(),
+            TAG,
+            &["app.tar.gz"],
+            dir.path(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].name, "app.tar.gz");
+        assert_eq!(saved[0].sha256.as_deref(), Some("abc123"));
+        assert_eq!(fs::read(dir.path().join("app.tar.gz")).unwrap(), b"tarball");
     }
 }

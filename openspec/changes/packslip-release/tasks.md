@@ -43,11 +43,16 @@ The evidence below comes from one run of `mise run verify` and the workflow lint
   Verify: the release run uploads `verctl_<version>_linux_x64_musl.tar.gz` and `verctl_<version>_linux_arm64_musl.tar.gz`, and `file` on the binary in each says statically linked.
   - 2026-11-29 (UTC), box run: on a NixOS box, with a nixpkgs `musl-gcc` on `PATH`, `mise run musl:prepare` and `mise run musl:build` built `x86_64-unknown-linux-musl` and `file` reported `static-pie linked`.
     The `apt-get install musl-tools` branch and the arm64 build ran nowhere: that host is neither Ubuntu nor arm64.
-- [ ] 3.4 The `packslip-key` secret switches the `publish` job to key signing with no log entry, and the keyless step is unchanged apart from its `if`.
-  Verify: `mise run lint:workflows` and `mise run lint:workflow-policy` pass in CI.
-- [ ] 3.5 A release of a private repository that passes `packslip-key` publishes `packslip.sigstore.json`.
-  Verify: `packslip verify packslip.sigstore.json --pubkey release.pub --allow-unlogged` accepts it, and `mise install packslip:github.com/<owner>/<repo>` with `pubkey` and `allow_unlogged = true` installs the tool.
-  The signing steps have run nowhere yet, so the install through the action's `scripts/install-packslip.sh` from a checkout at `9d5b1c4` is unproved in this workflow.
+- [ ] 3.4 The `packslip-key` secret switches the `publish` job to an attest step over this run's tarballs and one `mise run ver release sign` step, with no `run:` script; the keyless step is unchanged apart from its `if`.
+  Verify: `mise run lint:workflows` and `mise run lint:workflow-policy` pass in CI, and `rg -n 'packslip-files|install-packslip|Delete the packslip key' .github/workflows/release.yml` finds nothing.
+- [ ] 3.5 `verctl release sign` signs with the key from `VERCTL_PACKSLIP_KEY` and no log entry, and leaves no key file.
+  Verify: the `sign` unit tests (argv, key file mode and removal, missing packslip, a stub packslip) and the `release_sign_*` tests in `tests/assets.rs` pass in CI.
+  A release of a private repository that passes `packslip-key` then publishes `packslip.sigstore.json`, which `packslip verify --pubkey release.pub --allow-unlogged` accepts, and `mise install packslip:github.com/<owner>/<repo>` with `pubkey` and `allow_unlogged = true` installs.
+  No such release has run yet, so that end-to-end check is unproved.
+- [ ] 3.6 The served `ver` task installs packslip 1.11.5, and a locked caller's `mise lock` records it.
+  Verify: `verctl check served` passes in CI, and a caller's `mise lock` lists packslip.
+  - 2026-11-29 (UTC), local probe with mise 2026.11.14: `mise lock` over a file task with `#MISE tools = { packslip = "1.11.5" }` and `locked = true` wrote a `packslip:packslip.dev` entry with jdx's signer for linux-x64, linux-arm64 and macos-arm64.
+    No caller has locked it yet.
 
 ## 4. Consumers
 
@@ -63,6 +68,6 @@ The evidence below comes from one run of `mise run verify` and the workflow lint
 - [x] 5.1 The operator instructions, the skill, the README and `examples/ver.yaml` describe `packslip` and `tarball`.
   Verify: `cargo test operator_docs` passes in CI.
   - 2026-11-29 (UTC), box run: `operator_docs` passes against the re-rendered [skill](../../../skills/verctl/SKILL.md) and [instructions](../../../src/instructions.md).
-- [ ] 5.2 The workflow header, the README, the operator instructions, the skill and `examples/workflows/release.yml` describe `packslip-key`, `pubkey` and `allow_unlogged`.
+- [ ] 5.2 The workflow header, the README, the operator instructions, the skill and `examples/workflows/release.yml` describe `packslip-key`, `release sign`, the `mise lock` a caller runs, `pubkey` and `allow_unlogged`.
   Verify: `cargo test operator_docs` passes in CI.
-  The template and the committed render were edited by hand with the same text, so CI is the first check of the match.
+  The templates and the committed renders were edited by hand with the same text, so CI is the first check of the match.

@@ -2,7 +2,7 @@ use ctl_core::prelude::{Document, Fields, Notice, NoticeLevel, Outcome, Present,
 use ctl_core::shell::Script;
 use serde::Serialize;
 use verctl::{
-    assets, ci, first_publish, freeze, publish, registry_check, semver_check, stop, versions,
+    assets, ci, first_publish, freeze, publish, registry_check, semver_check, sign, stop, versions,
 };
 
 #[derive(Serialize)]
@@ -17,6 +17,7 @@ pub(super) enum Report {
     Render(RenderReport),
     Assets(AssetsReport),
     Vendored(VendoredReport),
+    Sign(SignReport),
     Ci(CiReport),
     Semver(SemverReport),
     Script(Script),
@@ -34,6 +35,7 @@ impl Present for Report {
             Self::Render(report) => report.present(),
             Self::Assets(report) => report.present(),
             Self::Vendored(report) => report.present(),
+            Self::Sign(report) => report.present(),
             Self::Ci(report) => report.present(),
             Self::Semver(report) => report.present(),
             Self::Script(report) => report.present(),
@@ -51,6 +53,7 @@ impl Present for Report {
             | Self::Render(_)
             | Self::Assets(_)
             | Self::Vendored(_)
+            | Self::Sign(_)
             | Self::Ci(_)
             | Self::Semver(_)
             | Self::Script(_) => Outcome::Success,
@@ -962,6 +965,31 @@ impl Present for AssetsReport {
             fields = fields.row("prebuilt", path.clone());
         }
         Document::new().table(table).fields(fields)
+    }
+}
+
+#[derive(Serialize)]
+pub(super) struct SignReport {
+    #[serde(flatten)]
+    pub(super) signed: sign::Signed,
+}
+
+impl Present for SignReport {
+    /// The tarballs the packslip lists, then the bundle written.
+    fn present(&self) -> Document {
+        let table = self.signed.artifacts.iter().fold(
+            Table::new(["tarball", "from", "sha256"]).token_column(0),
+            |table, artifact| {
+                table.row([
+                    artifact.name.clone(),
+                    artifact.source.label().to_owned(),
+                    artifact.sha256.clone(),
+                ])
+            },
+        );
+        Document::new()
+            .table(table)
+            .fields(Fields::new().row("bundle", self.signed.bundle.clone()))
     }
 }
 

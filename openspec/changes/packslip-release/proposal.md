@@ -25,7 +25,8 @@ Queue row: [VER-149][ver-149].
    Each caller grants it when it takes the release that adds this job.
 6. The reusable workflow takes an optional secret `packslip-key`, the secret key text from `packslip keygen`.
    Keyless signing writes the organization, repository, workflow and tag to the public Sigstore log, which a private repository may not want.
-   With the secret set, the `publish` job signs with that key and no transparency-log entry in place of the keyless step, and still attests the tarballs.
+   With the secret set, the `publish` job attests the tarballs it built and runs a new verb, `verctl release sign`, in place of the keyless step.
+   That verb signs with the key and no transparency-log entry, and the served `ver` task installs packslip for it through mise.
    A consumer's mise config pins the public key and accepts the missing entry.
    Omitted, nothing changes.
 
@@ -34,6 +35,7 @@ Queue row: [VER-149][ver-149].
 ### New Capabilities
 
 - `release-packslip`: a Release with declared assets can carry a signed packslip built from a committed manifest.
+- `release-sign`: `verctl release sign` signs that packslip with a key and no transparency-log entry, for a private repository.
 
 ### Modified Capabilities
 
@@ -41,7 +43,7 @@ None.
 
 ## Impact
 
-1. Code: `src/config.rs`, `src/assets.rs`, `src/pending.rs`, `src/publish.rs`, the plan output, tests.
+1. Code: `src/config.rs`, `src/assets.rs`, `src/pending.rs`, `src/publish.rs`, the plan output, `release sign` in `src/sign.rs` with its download in `src/github.rs`, the served `ver` task, tests.
 2. Workflow: `.github/workflows/release.yml` `plan` outputs, the `packslip-key` secret and `publish` steps; `self-release.yml` grants `attestations: write`.
 3. This repository: `.ctl/packslip.toml` with the verctl executable, its completions and its skill.
 4. Docs: `src/instructions.md` and its template, the operator skill, the README, `docs/served-files.md` if a served file names it, `examples/ver.yaml` and `examples/workflows/release.yml`.

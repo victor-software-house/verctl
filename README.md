@@ -353,8 +353,19 @@ When the bundle is not there, it uploads the tarballs, leaves the draft, and war
 Keyless signing writes the organization, repository, workflow, and tag to the public Sigstore log.  
 A private repository can sign with a key instead, which records no log entry.  
 Run `packslip keygen --out release.key` and store the text of `release.key` as a secret, then pass it as `packslip-key`.  
-With the secret set, the `publish` job skips the keyless step, signs with `packslip create --key release.key --no-log`, and attests the tarballs with `actions/attest-build-provenance`, which uses GitHub's private Sigstore instance for a private repository, an Enterprise Cloud feature.  
-Without it the job signs keyless, as before.
+With the secret set, the `publish` job skips the keyless step and runs `mise run ver release sign`.  
+That verb signs with `packslip create --key --no-log` over this run's tarballs and the ones the draft holds, and records no log entry.  
+Before it, the job attests the tarballs this run built with `actions/attest-build-provenance`.  
+For a private repository, that attestation uses GitHub's private Sigstore instance, an Enterprise Cloud feature.  
+Without the secret the job signs keyless, as before.
+
+Key mode needs three things on the caller's side:
+
+1. a verctl pin and `ver` task include at a release that has `release sign`; an older pin fails with an unrecognized subcommand;
+2. a fresh `mise lock`, because the served `ver` task installs packslip through mise's `packslip:` backend, and a locked config installs only what its lock lists;
+3. `attestations: write` for the caller's `publish` job, as for keyless signing.
+
+`verctl release sign` reads the key text from `VERCTL_PACKSLIP_KEY` alone and writes it to a `0600` file in a temporary directory that it removes when it returns.
 
 ```yaml
 jobs:

@@ -80,39 +80,38 @@ The job SHALL request `attestations: write`.
 
 The reusable workflow SHALL accept an optional secret `packslip-key`.
 When it is empty, the `publish` job SHALL sign keyless as above.
-When it is set and the plan names a manifest and declared tarballs, the job SHALL skip the `jdx/packslip` action.
-It SHALL run `packslip create --key <file> --no-log`, pinned at v1.11.5, with the same manifest, project, version, tag, commit, source repository and URL base.
-It SHALL write `packslip.sigstore.json` into `$RUNNER_TEMP/assets`.
+When it is set and the plan names a manifest and declared tarballs, the job SHALL skip the `jdx/packslip` action and run `mise run ver release sign`, with the plan's values and the secret in `env:`.
+The key-mode steps SHALL hold no `run:` script.
 
 #### Scenario: A private repository passes the key
 
 - **WHEN** the caller sets `packslip-key: ${{ secrets.PACKSLIP_KEY }}` and releases `demo` `1.2.0` with `packslip: .ctl/packslip.toml`
-- **THEN** the `Sign the packslip` step is skipped, `Sign the packslip with the key` runs, and `packslip verify packslip.sigstore.json --pubkey release.pub --allow-unlogged` accepts the published bundle
+- **THEN** the `Sign the packslip` step is skipped, `Sign the packslip with the key` runs `mise run ver release sign`, and `packslip verify packslip.sigstore.json --pubkey release.pub --allow-unlogged` accepts the published bundle
 
 #### Scenario: No key
 
 - **WHEN** the caller passes no `packslip-key`
-- **THEN** `Sign the packslip` runs as before and the three key-signing steps are skipped
+- **THEN** `Sign the packslip` runs as before and the two key-mode steps are skipped
 
 #### Scenario: A consumer installs a key-signed release
 
 - **WHEN** a consumer's mise config sets `"packslip:github.com/<owner>/<repo>" = { version = "latest", pubkey = "<release.pub line>", allow_unlogged = true }`
 - **THEN** `mise install` verifies the bundle against that key and installs the tool
 
-### Requirement: A key-signed release is attested and leaves no key file
+### Requirement: Key mode attests the tarballs the run built
 
-When `packslip-key` is set, the job SHALL attest the tarballs in `VERCTL_ASSETS_DIR` and those `uploaded` lists with `actions/attest-build-provenance` before it signs.
-It SHALL read the secret into a file of mode `0600` under `$RUNNER_TEMP`, and SHALL delete that file whatever the outcome of the earlier steps.
+When `packslip-key` is set and the asset jobs built tarballs, the job SHALL attest `${{ runner.temp }}/assets/*.tar.gz` with `actions/attest-build-provenance` before it signs.
+The packslip SHALL link the attestation of every tarball it lists by digest, the draft's tarballs included.
 
 #### Scenario: A key-signed release
 
-- **WHEN** the caller sets `packslip-key` and releases `demo` `1.2.0` with two tarballs
+- **WHEN** the caller sets `packslip-key` and releases `demo` `1.2.0` with two tarballs built in that run
 - **THEN** both tarballs have a build provenance attestation, and the bundle links each one
 
-#### Scenario: The key file is removed after a failure
+#### Scenario: A rerun whose tarballs are all on the draft
 
-- **WHEN** `packslip create` exits non-zero in the key-signing step
-- **THEN** `Delete the packslip key` still runs and `$RUNNER_TEMP/packslip.key` does not exist
+- **WHEN** a rerun with `packslip-key` set finds both tarballs on the draft, so `needs.assets.result` is `skipped`
+- **THEN** the attest step is skipped, and the bundle links both tarballs by the digests of the files on the draft
 
 ### Requirement: An asset target may set its own prepare and build
 
