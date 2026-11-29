@@ -1,5 +1,36 @@
 # Changelog
 
+## verctl 0.8.6-rc.14
+
+### Breaking
+
+- Add the verctl options the reusable release workflow needs to run one command per step.
+  A global `--min-version <VERSION>` fails any command before it runs when verctl is older, in semver order.
+  `status --github-output` also writes `verctl-version` ([#444](https://github.com/victor-software-house/verctl/pull/444)).
+
+  `release asset --prebuilt-self` (`VERCTL_PREBUILT_SELF`) packs the running verctl for a target of the triple it was compiled for, and compiles every other target.
+  It replaces `--prebuilt` (`VERCTL_PREBUILT`) and `--prebuilt-triple` (`VERCTL_PREBUILT_TRIPLE`).
+  Both are removed, and only verctl's own release workflow used them.
+- The reusable release workflow drops the `mise-ignored-config-paths` input.
+  A caller that passes it drops it and keeps the tools only its own tasks need in a mise profile that `mise-env` leaves out, such as `mise.dev.toml`.
+  A tool that a `prepare.after` task needs stays in a profile `mise-env` loads, or is declared in that task's own `tools`.
+  More of its steps run one command each ([#445](https://github.com/victor-software-house/verctl/pull/445)).
+
+  The `assets` and `publish` jobs run the plan's verctl through `mise exec`.
+  `verctl release --new` alone checks the `registry-token` secret, and no trusted-publishing token is minted when the secret is missing.
+
+### Changed
+
+- Sign a private repository's packslip with a key and no transparency-log entry.
+  The reusable release workflow takes an optional `packslip-key` secret, the secret key text from `packslip keygen`.
+  With it, the `publish` job attests the tarballs it built and runs the new `verctl release sign` in place of the keyless step; without it, nothing changes.
+  `release sign` reads the key from `VERCTL_PACKSLIP_KEY` alone, downloads the tarballs the draft holds, and runs `packslip create --key --no-log` over every tarball.
+  The served `ver` task now installs packslip 1.11.5 through mise's `packslip:` backend, so a caller that moves to this release runs `mise lock`.
+  A consumer's mise config sets `pubkey` and `allow_unlogged = true` ([#439](https://github.com/victor-software-house/verctl/pull/439)).
+- Serve the `ver` task and `examples/mise.toml` with the `packslip:victor-software-house/verctl` tool, so mise reads the signed packslip, picks glibc or musl, links the skill and serves completions.
+  `verctl instructions` and the examples name the packslip backend for installing verctl.
+  The reusable release workflow installs verctl through the packslip backend and needs a caller whose served `ver` task is this release or later, so a caller that moves to this workflow pins `packslip:victor-software-house/verctl` and regenerates its lock ([#442](https://github.com/victor-software-house/verctl/pull/442)).
+
 ## verctl 0.8.6-rc.13
 
 - Add PowerShell and elvish to the `completion <shell>` verb, with `pwsh` as an alias for `powershell`, from ctl-core 0.8.0-rc.3.
