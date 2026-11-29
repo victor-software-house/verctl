@@ -450,24 +450,13 @@ jobs:
           github-cache-mode: objects
           isolate-objects-cache: true
           cache-key-suffix: ${{ matrix.id }}
-      # The build job ran a plain `cargo build` on this runner type, so it
-      # targets this runner's host triple. A target of another triple, such as
-      # musl on the same runner, must not pack it.
-      - name: Name the triple of this run's verctl build
-        id: built
-        if: inputs.verctl-artifact != ''
-        run: |
-          host="$(mise exec -- rustc -vV | sed -n 's/^host: //p')"
-          test -n "${host}"
-          echo "triple=${host}" >> "${GITHUB_OUTPUT}"
       - name: Build the tarball
         env:
           VERCTL_TARGET: ${{ matrix.id }}
-          # The build the download step above put on PATH, packed as is for a
-          # target of its triple, and no other. An empty value is unset, so a
-          # run without verctl-artifact compiles.
-          VERCTL_PREBUILT: ${{ inputs.verctl-artifact != '' && format('{0}/verctl-build/verctl', runner.temp) || '' }}
-          VERCTL_PREBUILT_TRIPLE: ${{ steps.built.outputs.triple }}
+          # With verctl-artifact, the build the download step above put on
+          # PATH packs itself for a target of the triple it was compiled for,
+          # and every other target compiles. Without it, every target compiles.
+          VERCTL_PREBUILT_SELF: ${{ inputs.verctl-artifact != '' }}
         # The plan's verctl, as in publish.
         run: mise exec -- "${VERCTL_BIN:-verctl}" release asset
       # publish downloads every verctl-asset-* artifact of the run into one

@@ -7,6 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use ctl_core::prelude::*;
 use ctl_core::shell;
+use semver::Version;
 use verctl::cli::{
     AfterVerb, AssetArgs, BootstrapArgs, Check, CheckArgs, CiArgs, Cli, Command, ReleaseArgs,
     ReleaseOptions, ReleaseStep, RenderArgs, SemverArgs, SignArgs, StatusArgs, TrustArgs,
@@ -48,6 +49,7 @@ fn main() -> ExitCode {
 }
 
 fn execute(cli: Cli) -> Result<Report> {
+    require_version(env!("CARGO_PKG_VERSION"), cli.min_version.as_ref())?;
     match cli.command {
         Command::Instructions => Ok(Report::Instructions(InstructionsReport::new(INSTRUCTIONS))),
         Command::Status(args) => status_report(&args).map(Report::Status),
@@ -70,6 +72,22 @@ fn execute(cli: Cli) -> Result<Report> {
         Command::Semver(args) => semver_report(&args).map(Report::Semver),
         Command::Completion(command) => Ok(Report::Script(command.script("verctl")?)),
     }
+}
+
+/// Fails when `own`, this verctl's version, is older than `minimum` in semver
+/// order, where a candidate orders below its stable release. Without a
+/// minimum, any version passes.
+fn require_version(own: &str, minimum: Option<&Version>) -> Result<()> {
+    let Some(minimum) = minimum else {
+        return Ok(());
+    };
+    let parsed = Version::parse(own).with_context(|| format!("verctl's own version {own}"))?;
+    if parsed < *minimum {
+        bail!(
+            "verctl {own} is older than {minimum}, the minimum this release workflow needs: move the verctl pin and the workflow ref together"
+        );
+    }
+    Ok(())
 }
 
 fn semver_report(args: &SemverArgs) -> Result<SemverReport> {
@@ -626,12 +644,13 @@ fn asset_report(args: &AssetArgs, release: &ReleaseArgs) -> Result<AssetsReport>
     let config = Config::load(path)?;
     let root = &config::root_of(path);
     let planned = assets::plan(&config, root)?;
-    let prebuilt = assets::prebuilt_for(
-        &planned,
-        &args.target,
-        args.prebuilt.as_deref(),
-        args.prebuilt_triple.as_deref(),
-    )?;
+    let own = if args.prebuilt_self {
+        Some(assets::own_build(&planned)?)
+    } else {
+        None
+    };
+    let prebuilt =
+        assets::prebuilt_for(&planned, &args.target, own.as_deref(), assets::BUILD_TARGET)?;
     let tarball = assets::build(&planned, &args.target, root, prebuilt)?;
     Ok(AssetsReport {
         plan: planned,
@@ -746,6 +765,11 @@ fn status_report(args: &StatusArgs) -> Result<StatusReport> {
     } else {
         unreleased_state(args, &config, root)?
     };
+    if args.vendored.is_none()
+        && let Some(path) = &args.github_output
+    {
+        write_workflow_outputs(args, path)?;
+    }
     let tier = if args.vendored.is_some() {
         freeze::Tier::Unknown {
             reason: "a vendored plan reads no rules".to_owned(),
@@ -788,6 +812,22 @@ fn status_report(args: &StatusArgs) -> Result<StatusReport> {
         tier,
         notices,
     })
+}
+
+/// Appends the outputs the release workflow's later jobs read to `path`:
+/// `verctl-version`, this verctl's version, and the checked
+/// `mise-ignored-config-paths` when `status` was given one.
+fn write_workflow_outputs(args: &StatusArgs, path: &Path) -> Result<()> {
+    let ignored = args
+        .mise_ignored_config_paths
+        .as_ref()
+        .map_or_default(|paths| format!("mise-ignored-config-paths={paths}\n"));
+    let body = formatdoc! {"
+        verctl-version={version}
+        {ignored}",
+        version = env!("CARGO_PKG_VERSION"),
+    };
+    github::write_output(path, &body)
 }
 
 /// What `status` found about the releases HEAD still has to make.
@@ -899,11 +939,35 @@ fn unreleased_rows(planned: &pending::Pending) -> Vec<ReleaseRow> {
 mod tests {
     use clap::CommandFactory;
     use ctl_core::parser;
+    use semver::Version;
     use verctl::cli::Cli;
 
     #[test]
     fn cli_debug_assert() {
         parser::verify::<Cli>();
         let _ = Cli::command();
+    }
+
+    /// A verctl at or past the minimum runs, and an older one fails naming
+    /// both versions. A candidate orders below its stable release, and
+    /// candidate numbers compare as numbers.
+    #[test]
+    fn min_version_orders_candidates_below_their_release() {
+        let minimum = Version::parse("0.8.6-rc.14").unwrap();
+        for own in ["0.8.6-rc.14", "0.8.6-rc.15", "0.8.6", "0.9.0"] {
+            assert!(super::require_version(own, Some(&minimum)).is_ok(), "{own}");
+        }
+        for own in ["0.8.6-rc.13", "0.8.6-rc.9", "0.8.5"] {
+            let error = super::require_version(own, Some(&minimum)).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "verctl {own} is older than 0.8.6-rc.14, the minimum this release workflow needs: move the verctl pin and the workflow ref together"
+                )
+            );
+        }
+        let stable = Version::parse("0.8.6").unwrap();
+        assert!(super::require_version("0.8.6-rc.14", Some(&stable)).is_err());
+        assert!(super::require_version("0.0.1", None).is_ok());
     }
 }

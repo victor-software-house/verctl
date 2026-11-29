@@ -42,7 +42,8 @@ The `--` in `#USAGE mount` is mise's completion bootstrap.
 
 Every long option also reads `VERCTL_<LONG>` (`VERCTL_CONFIG`, `VERCTL_DRY_RUN`, `VERCTL_FORMAT`).  
 A flag wins over its variable, an empty variable is unset, and `--help` names each one.  
-A workflow or action sets them in `env:` and runs the bare verb; never rebuild argv in a shell.
+A workflow or action sets them in `env:` and runs the bare verb; never rebuild argv in a shell.  
+`--min-version <VERSION>` on any command fails before it runs when this verctl is older, in semver order, where a candidate orders below its stable release.
 
 ## Output
 
@@ -180,7 +181,8 @@ No command takes a version to publish.
 It needs `GITHUB_TOKEN` or `GH_TOKEN`.  
 Without one, or when a lookup cannot run, it reports `unreleased` as not checked.
 
-`status --github-output <file>` fetches the history and writes the `commits`, `pending`, `assets`, `declared`, `uploaded`, `commit`, `has_assets`, `tag`, `matrix`, `version`, and `packslip` outputs.
+`status --github-output <file>` fetches the history and writes the `commits`, `pending`, `assets`, `declared`, `uploaded`, `commit`, `has_assets`, `tag`, `matrix`, `version`, `packslip`, and `verctl-version` outputs.  
+`status --mise-ignored-config-paths <PATHS>` (`VERCTL_MISE_IGNORED_CONFIG_PATHS`) checks that each colon-separated entry is a plain relative path on one line, and under `--github-output` writes it as the `mise-ignored-config-paths` output.
 
 `release` reports `nothing to release` when every release is complete.  
 A version HEAD's manifests do not hold stays unreleased.  
@@ -252,8 +254,8 @@ Set `assets.dir` and `assets.files` instead when it holds more (a second executa
 `release asset` packs `tar czf <asset> -C <dir> <files>` with `{triple}` and the other placeholders replaced.  
 A target that ships other files, such as a tool built only on Linux, lists its own `files`, which replace `assets.files` for that target.
 A target that needs another toolchain, such as a musl build, sets its own `prepare` and `build`, which replace the shared ones for that target alone.
-`release asset --prebuilt <path>` (`VERCTL_PREBUILT`) packs a binary built earlier as `bin` and runs neither `prepare` nor `build`.
-A target that packs `files` refuses it.
+`release asset --prebuilt-self` (`VERCTL_PREBUILT_SELF`) packs the running verctl as `bin` for a target of the triple it was compiled for, and builds every other target.
+It refuses a release of another version than its own, and a target that packs `files`.
 
 ### Tarball names and the packslip
 
@@ -271,8 +273,7 @@ Then `publish` runs `release sign`, which signs with that key and no transparenc
 It downloads the `--uploaded` tarballs from the draft and runs `packslip create --key --no-log` over them and the `.tar.gz` files in `--assets-dir`.  
 The served `ver` task installs packslip, so key mode needs a verctl pin with `release sign` and a fresh `mise lock`.  
 The keyless signature records the organization, repository, workflow, and tag in the public Sigstore log.  
-A consumer's mise config sets the tool options `pubkey` (the `release.pub` line) and `allow_unlogged = true`.  
-`release asset --prebuilt-triple <triple>` (`VERCTL_PREBUILT_TRIPLE`) packs `--prebuilt` only for a target of that triple.
+A consumer's mise config sets the tool options `pubkey` (the `release.pub` line) and `allow_unlogged = true`.
 
 ### Vendored sets
 
