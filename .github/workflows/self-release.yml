@@ -8,9 +8,9 @@ name: Self-release
 # propose jobs run on ubuntu-26.04, and the asset jobs on the machines
 # .ctl/ver.yaml names (xcode-27, ubuntu-26.04, and ubuntu-26.04-arm).
 # Each asset job downloads the build of its own runner's OS and architecture,
-# so every runner .ctl/ver.yaml names has a leg here. The tarballs reuse it
-# when the version commit they release is this run's commit. An older version
-# commit still compiles from its own tree.
+# so every runner .ctl/ver.yaml names has a leg here. Each asset job packs
+# that build for a target of the triple it was compiled for, and verctl fails
+# a release of another version than the build's own.
 
 on:
   push:
@@ -81,8 +81,9 @@ jobs:
       # publish signs the tarballs into a packslip and attests each one.
       attestations: write
     with:
-      # mise.release.toml's ver task runs verctl from PATH, where each job
-      # puts the build above.
+      # Each job of release.yml downloads the build above into
+      # RUNNER_TEMP/verctl-build, which mise.release.toml puts first on PATH
+      # and whose verctl its ver task runs.
       mise-env: ci,release
       verctl-artifact: verctl
       # crates.io lists this repository and self-release.yml as verctl's

@@ -2,10 +2,9 @@
 # `mise run ver version --pr` opens the first Version PR.
 
 # examples/mise.toml and skills/verctl/SKILL.md are served from
-# .ctl/templates/, so they need no pin. mise.release.toml is the one
-# file that cannot be either: it names the tarball this lane installs,
-# so it can only move to a version that already exists, and it is
-# bumped by hand.
+# .ctl/templates/, so they need no pin. mise.release.toml pins no verctl
+# either: verctl's own release runs the build its run compiled, from
+# RUNNER_TEMP/verctl-build, so it has no version to move.
 #
 # examples/ver.yaml shows the shape a repo that pins by hand would write.
 

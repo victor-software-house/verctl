@@ -52,12 +52,10 @@ name: Release
 # publish then runs `mise run ver release sign`, which signs with that key
 # and records no log entry. Before it, publish attests the build provenance
 # of the tarballs this run built, with GitHub's private Sigstore instance for
-# a private repository, which GitHub offers on Enterprise Cloud. Key mode
-# needs a verctl pin and ver task include at a release that has `release
-# sign`, and a caller lock that lists packslip: the served ver task installs
-# it, so the caller runs `mise lock` when it moves the pin and the include.
-# An older pin fails in plan with clap's "unrecognized subcommand", before
-# any asset job runs. A consumer pins
+# a private repository, which GitHub offers on Enterprise Cloud. Every
+# verctl that plan accepts has `release sign`. Key mode needs a caller lock that
+# lists packslip: the served ver task installs it, so the caller runs
+# `mise lock` when it moves the pin and the include. A consumer pins
 # the key in its mise config, with the public-key line of the release.pub
 # that keygen wrote, and accepts the missing log entry:
 #
@@ -72,10 +70,14 @@ name: Release
 # caller pins; the other jobs install and run that same version. verctl's own release passes verctl-artifact
 # instead, so each job runs the verctl that run built once for its platform.
 #
-# Every other job needs plan, so plan alone checks what they share: the
-# pinned verctl is 0.8.6-rc.14 or later, and each mise-ignored-config-paths
-# entry is a plain relative path. assets and publish take the checked paths
-# from plan's outputs.
+# Every other job needs plan, so plan alone checks that the pinned verctl is
+# 0.8.6-rc.14 or later.
+#
+# Every job loads the mise profiles mise-env names. A caller keeps tools that
+# only its own tasks need, such as a Python stack, in a profile mise-env
+# leaves out, so no release job installs them. propose runs prepare.after, so
+# a tool that task needs stays in a profile mise-env loads, or is declared in
+# that task's own tools, which mise installs when propose runs it.
 #
 # assets and publish install the verctl plan checked with
 # `mise install --locked`, from the run's own lock, through mise's packslip
@@ -138,25 +140,16 @@ on:
         description: MISE_ENV for every job.
         type: string
         default: ci
-      mise-ignored-config-paths:
-        description: >-
-          Colon-separated mise config paths, relative to the repository root,
-          that the plan, publish, and assets jobs ignore, so they skip
-          tools only the repository's own tasks need. propose keeps them,
-          because prepare.after runs those tasks. plan checks the entries
-          once. Empty ignores none and leaves MISE_IGNORED_CONFIG_PATHS
-          unset, so .miserc.toml still applies.
-        type: string
-        default: ""
       verctl-artifact:
         description: >-
           Name prefix of verctl builds uploaded earlier in the calling run,
           for verctl's own release. Each job downloads
-          <prefix>-<runner.os>-<runner.arch> and puts it first on PATH, so the
-          caller's ver task must run verctl from PATH with no pin of its own.
+          <prefix>-<runner.os>-<runner.arch> into the folder verctl-build in
+          RUNNER_TEMP and makes it executable. The caller's mise config puts
+          that folder first on PATH, and its ver task runs the verctl there.
           Each asset job packs that build as the tarball binary of a target
-          whose triple is the one the build ran on, and compiles every other
-          target, such as a musl target of the same os and arch.
+          whose triple is the one the build was compiled for, and compiles
+          every other target, such as a musl target of the same os and arch.
           Empty uses the verctl the caller's ver task pins.
         type: string
         default: ""
@@ -262,41 +255,14 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       commit: ${{ steps.plan.outputs.commit }}
       # The verctl every later job runs, whatever its checked-out commit pins.
-      # Empty with verctl-artifact: that build is already on each job's PATH.
+      # Empty with verctl-artifact: each job runs that build instead.
       verctl-version: ${{ steps.minimum.outputs.version }}
-      mise-ignored-config-paths: ${{ steps.ignored.outputs.paths }}
-    env:
-      PACKSLIP_KEY_SET: ${{ secrets.packslip-key != '' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Ignore mise config paths
-        id: ignored
-        if: inputs.mise-ignored-config-paths != ''
-        env:
-          IGNORED: ${{ inputs.mise-ignored-config-paths }}
-        # Set only when the input is set: mise takes an empty
-        # MISE_IGNORED_CONFIG_PATHS as the list, overriding .miserc.toml.
-        # The later jobs read the checked value from this job's outputs.
-        run: |
-          case "${IGNORED}" in
-            *$'\n'*) echo "::error::mise-ignored-config-paths is one line"; exit 1 ;;
-          esac
-          # Each entry is a plain relative path: an empty, ".", or ".."
-          # segment, or a leading or trailing slash, could name the
-          # repository root or a path outside it, so it fails the job.
-          IFS=: read -ra paths <<< "${IGNORED}"
-          for p in "${paths[@]}"; do
-            case "/${p}/" in
-              *//*|*/./*|*/../*)
-                echo "::error::mise-ignored-config-paths entry '${p}' is not a plain relative path"; exit 1 ;;
-            esac
-          done
-          echo "MISE_IGNORED_CONFIG_PATHS=${IGNORED}" >> "${GITHUB_ENV}"
-          echo "paths=${IGNORED}" >> "${GITHUB_OUTPUT}"
       - name: Set up mise
         uses: victor-software-house/actions/mise@bead5c01b61e14ecf1e923a5bcff97e8c421f151 # main, 2026-11-11
         with:
@@ -304,9 +270,6 @@ jobs:
           mirror-key: ${{ secrets.release-mirror-ci-key }}
           version: ${{ inputs.mise-version }}
           cache: true
-          # These jobs install fewer tools than propose, so they keep their
-          # own cache rather than share propose's key.
-          cache_key_prefix: ${{ inputs.mise-ignored-config-paths != '' && 'mise-v1-trimmed' || 'mise-v1' }}
       - run: mise install --locked
       - name: Download this run's verctl build
         if: inputs.verctl-artifact != ''
@@ -314,13 +277,13 @@ jobs:
         with:
           name: ${{ inputs.verctl-artifact }}-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/verctl-build
-      - name: Put this run's verctl build first on PATH
+      # A zipped artifact loses its mode bits. mise.release.toml puts this
+      # folder first on PATH, and its ver task runs the binary there.
+      - name: Make this run's verctl build executable
         if: inputs.verctl-artifact != ''
         env:
           BUILD_DIR: ${{ runner.temp }}/verctl-build
-        run: |
-          chmod +x "${BUILD_DIR}/verctl"
-          echo "${BUILD_DIR}" >> "${GITHUB_PATH}"
+        run: chmod +x "${BUILD_DIR}/verctl"
       - name: Require verctl 0.8.6-rc.14 or later
         id: minimum
         # The caller's pin at HEAD chooses verctl, apart from this workflow's
@@ -348,12 +311,6 @@ jobs:
           # at plan, with mise's own message.
           mise install --locked "packslip:victor-software-house/verctl@${installed}"
           echo "version=${installed}" >> "${GITHUB_OUTPUT}"
-      # publish runs `release sign` when the caller passes packslip-key. A
-      # verctl pin from before that verb fails here, before any asset job
-      # builds, with clap's "unrecognized subcommand".
-      - name: Require release sign for the packslip key
-        if: env.PACKSLIP_KEY_SET == 'true'
-        run: mise run --quiet ver release sign --help
       - name: Plan
         id: plan
         env:
@@ -383,6 +340,10 @@ jobs:
     # which failed the darwin-arm64 asset of verctl 0.6.0 (run 40147490485).
     env:
       MISE_JOBS: 1
+      # The verctl plan checked, which the install step below takes from the
+      # run's lock and the verctl steps run through mise exec. Empty with
+      # verctl-artifact, so mise exec runs this run's build from PATH.
+      VERCTL_TOOL: ${{ inputs.verctl-artifact == '' && needs.plan.outputs.verctl-version != '' && format('packslip:victor-software-house/verctl@{0}', needs.plan.outputs.verctl-version) || '' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.assets) }}
@@ -393,13 +354,6 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Ignore mise config paths
-        # plan checked the paths. The variable stays unset when there are
-        # none, so .miserc.toml still applies.
-        if: needs.plan.outputs.mise-ignored-config-paths != ''
-        env:
-          IGNORED: ${{ needs.plan.outputs.mise-ignored-config-paths }}
-        run: echo "MISE_IGNORED_CONFIG_PATHS=${IGNORED}" >> "${GITHUB_ENV}"
       - name: Set up mise
         uses: victor-software-house/actions/mise@bead5c01b61e14ecf1e923a5bcff97e8c421f151 # main, 2026-11-11
         with:
@@ -407,9 +361,6 @@ jobs:
           mirror-key: ${{ secrets.release-mirror-ci-key }}
           version: ${{ inputs.mise-version }}
           cache: true
-          # These jobs install fewer tools than propose, so they keep their
-          # own cache rather than share propose's key.
-          cache_key_prefix: ${{ inputs.mise-ignored-config-paths != '' && 'mise-v1-trimmed' || 'mise-v1' }}
       - run: mise install --locked
       - name: Download this run's verctl build
         if: inputs.verctl-artifact != ''
@@ -417,24 +368,17 @@ jobs:
         with:
           name: ${{ inputs.verctl-artifact }}-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/verctl-build
-      - name: Put this run's verctl build first on PATH
+      # A zipped artifact loses its mode bits. mise.release.toml puts this
+      # folder first on PATH, and its ver task runs the binary there.
+      - name: Make this run's verctl build executable
         if: inputs.verctl-artifact != ''
         env:
           BUILD_DIR: ${{ runner.temp }}/verctl-build
-        run: |
-          chmod +x "${BUILD_DIR}/verctl"
-          echo "${BUILD_DIR}" >> "${GITHUB_PATH}"
+        run: chmod +x "${BUILD_DIR}/verctl"
       - name: Install the plan's verctl
-        if: inputs.verctl-artifact == '' && needs.plan.outputs.verctl-version != ''
-        env:
-          VERCTL_TOOL: packslip:victor-software-house/verctl@${{ needs.plan.outputs.verctl-version }}
+        if: env.VERCTL_TOOL != ''
         # --locked installs only what the run's mise.lock lists.
-        run: |
-          mise install --locked "${VERCTL_TOOL}"
-          bin=$(mise which verctl --tool="${VERCTL_TOOL}")
-          test -x "${bin}"
-          "${bin}" --version
-          echo "VERCTL_BIN=${bin}" >> "${GITHUB_ENV}"
+        run: mise install --locked "${VERCTL_TOOL}"
       # With verctl-artifact, the tarball reuses this run's build. Every
       # consumer without verctl-artifact compiles its binary from the run's
       # tree, so mbx keeps the compiled objects between
@@ -458,7 +402,7 @@ jobs:
           # and every other target compiles. Without it, every target compiles.
           VERCTL_PREBUILT_SELF: ${{ inputs.verctl-artifact != '' }}
         # The plan's verctl, as in publish.
-        run: mise exec -- "${VERCTL_BIN:-verctl}" release asset
+        run: mise exec ${VERCTL_TOOL:+"${VERCTL_TOOL}"} -- verctl release asset
       # publish downloads every verctl-asset-* artifact of the run into one
       # directory, so a rerun of publish alone finds the same tarballs. The
       # tarball sits beside the config's root, which the config input moves,
@@ -504,6 +448,11 @@ jobs:
       cancel-in-progress: false
     env:
       PACKSLIP_KEY_SET: ${{ secrets.packslip-key != '' }}
+      REGISTRY_TOKEN_SET: ${{ secrets.registry-token != '' }}
+      # The verctl plan checked, which the install step below takes from the
+      # run's lock and the verctl steps run through mise exec. Empty with
+      # verctl-artifact, so mise exec runs this run's build from PATH.
+      VERCTL_TOOL: ${{ inputs.verctl-artifact == '' && needs.plan.outputs.verctl-version != '' && format('packslip:victor-software-house/verctl@{0}', needs.plan.outputs.verctl-version) || '' }}
     steps:
       - name: Check out the run's commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -511,13 +460,6 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Ignore mise config paths
-        # plan checked the paths. The variable stays unset when there are
-        # none, so .miserc.toml still applies.
-        if: needs.plan.outputs.mise-ignored-config-paths != ''
-        env:
-          IGNORED: ${{ needs.plan.outputs.mise-ignored-config-paths }}
-        run: echo "MISE_IGNORED_CONFIG_PATHS=${IGNORED}" >> "${GITHUB_ENV}"
       - name: Set up mise
         uses: victor-software-house/actions/mise@bead5c01b61e14ecf1e923a5bcff97e8c421f151 # main, 2026-11-11
         with:
@@ -525,9 +467,6 @@ jobs:
           mirror-key: ${{ secrets.release-mirror-ci-key }}
           version: ${{ inputs.mise-version }}
           cache: true
-          # These jobs install fewer tools than propose, so they keep their
-          # own cache rather than share propose's key.
-          cache_key_prefix: ${{ inputs.mise-ignored-config-paths != '' && 'mise-v1-trimmed' || 'mise-v1' }}
       - run: mise install --locked
       - name: Download this run's verctl build
         if: inputs.verctl-artifact != ''
@@ -535,24 +474,17 @@ jobs:
         with:
           name: ${{ inputs.verctl-artifact }}-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/verctl-build
-      - name: Put this run's verctl build first on PATH
+      # A zipped artifact loses its mode bits. mise.release.toml puts this
+      # folder first on PATH, and its ver task runs the binary there.
+      - name: Make this run's verctl build executable
         if: inputs.verctl-artifact != ''
         env:
           BUILD_DIR: ${{ runner.temp }}/verctl-build
-        run: |
-          chmod +x "${BUILD_DIR}/verctl"
-          echo "${BUILD_DIR}" >> "${GITHUB_PATH}"
+        run: chmod +x "${BUILD_DIR}/verctl"
       - name: Install the plan's verctl
-        if: inputs.verctl-artifact == '' && needs.plan.outputs.verctl-version != ''
-        env:
-          VERCTL_TOOL: packslip:victor-software-house/verctl@${{ needs.plan.outputs.verctl-version }}
+        if: env.VERCTL_TOOL != ''
         # --locked installs only what the run's mise.lock lists.
-        run: |
-          mise install --locked "${VERCTL_TOOL}"
-          bin=$(mise which verctl --tool="${VERCTL_TOOL}")
-          test -x "${bin}"
-          "${bin}" --version
-          echo "VERCTL_BIN=${bin}" >> "${GITHUB_ENV}"
+        run: mise install --locked "${VERCTL_TOOL}"
       # The asset jobs ran only for the tarballs the draft lacks, so with
       # none to build there is nothing to download.
       - name: Download the tarballs
@@ -612,23 +544,15 @@ jobs:
           VERCTL_UPLOADED: ${{ needs.plan.outputs.uploaded }}
           VERCTL_ASSETS_DIR: ${{ runner.temp }}/assets
         run: mise run ver release sign
-      # publish-new creates a crate with the registry-token secret, so a run
-      # without it fails here, before any token is minted or any upload runs.
-      - name: Require the registry-token secret
-        if: inputs.publish-new
-        env:
-          REGISTRY_TOKEN: ${{ secrets.registry-token }}
-        run: |
-          if [ -z "${REGISTRY_TOKEN}" ]; then
-            echo "::error::publish-new creates a crate with the registry-token secret, which is empty: pass it to the workflow, or leave publish-new out"
-            exit 1
-          fi
       # crates.io matches the token's repository and the caller's workflow
       # file against the crate's trusted publishers, and the action's post
-      # step revokes the token when the job ends.
+      # step revokes the token when the job ends. publish-new creates a crate
+      # with the registry-token secret, so without that secret no token is
+      # minted, and verctl release --new fails naming the secret before any
+      # upload.
       - name: Get a crates.io token by trusted publishing
         id: crates-io
-        if: inputs.crates-io-trusted-publishing
+        if: inputs.crates-io-trusted-publishing && (!inputs.publish-new || env.REGISTRY_TOKEN_SET == 'true')
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Publish
         env:
@@ -656,9 +580,9 @@ jobs:
           VERCTL_REGISTRY_TOKEN_ENV: ${{ inputs.registry-token-env }}
           VERCTL_NEW: ${{ inputs.publish-new }}
         # The plan's verctl, not the one this commit's served task pins, which
-        # may predate this workflow. VERCTL_BIN is unset with verctl-artifact,
+        # may predate this workflow. VERCTL_TOOL is empty with verctl-artifact,
         # and this run's build runs from PATH.
-        run: mise exec -- "${VERCTL_BIN:-verctl}" release
+        run: mise exec ${VERCTL_TOOL:+"${VERCTL_TOOL}"} -- verctl release
 
   propose:
     name: Open or update the Version PR
@@ -704,13 +628,13 @@ jobs:
         with:
           name: ${{ inputs.verctl-artifact }}-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/verctl-build
-      - name: Put this run's verctl build first on PATH
+      # A zipped artifact loses its mode bits. mise.release.toml puts this
+      # folder first on PATH, and its ver task runs the binary there.
+      - name: Make this run's verctl build executable
         if: inputs.verctl-artifact != ''
         env:
           BUILD_DIR: ${{ runner.temp }}/verctl-build
-        run: |
-          chmod +x "${BUILD_DIR}/verctl"
-          echo "${BUILD_DIR}" >> "${GITHUB_PATH}"
+        run: chmod +x "${BUILD_DIR}/verctl"
       - name: Mint the Version PR token
         id: app-token
         if: env.HAS_APP == 'true'

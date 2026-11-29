@@ -5,7 +5,7 @@
 See [proposal.md](proposal.md) for why, and [`release-asset-prebuilt`](specs/release-asset-prebuilt/spec.md) for what.
 
 `self-release.yml` builds verctl once per runner OS and architecture and uploads `verctl-<runner.os>-<runner.arch>`.
-Every `release.yml` job downloads the build of its own runner into `${{ runner.temp }}/verctl-build` and puts it first on `PATH`.
+Every `release.yml` job downloads the build of its own runner into `${{ runner.temp }}/verctl-build`, and `mise.release.toml` puts that folder first on `PATH`.
 The `assets` job then runs `verctl release asset`, whose `build` compiles the target again.
 
 ## Decisions
@@ -42,19 +42,22 @@ The `Build the tarball` step sets `VERCTL_PREBUILT_SELF` to `true` when `inputs.
 The build job compiled `github.sha`, and `--prebuilt-self` refuses a release of another version than the running verctl's.
 So a tarball never holds a binary of another version.
 
+The release names that same commit, so a binary is never built from newer source than its tag.
+verctl plans only the versions HEAD holds, with HEAD as the plan commit (`src/pending.rs:311-314`), and every job checks out the run's commit.
+publish creates the draft with `target_commitish` set to HEAD (`src/publish.rs:1085-1089`, `src/github.rs:670-675`), and GitHub creates the tag there when it publishes the draft.
+
+A tag or a published Release at another commit fails publish before any upload (`src/github.rs:590-612`).
+So a commit above the version commit at the same version is itself the commit the tag names.
+
 Each platform's asset runs on the runner whose OS and architecture the build job used.
 The `linux-x64` target's triple is the host triple of `ubuntu-26.04`, and `linux-arm64`'s is the host triple of `ubuntu-26.04-arm`, so the host build is the target build.
 `darwin-arm64` is `xcode-27`, which is arm64.
 
-Alternatives considered:
+Alternative considered: compare the version commit with the run's commit in the workflow, and compile an older version commit from its own tree.
+It lost because the comparison takes a shell step, and `--prebuilt-self` already fails a release of another version inside verctl.
 
-1. **Always pack the run's build.**
-   It lost because an older version commit would ship a binary built from newer source.
-2. **Compare the version inside the binary with the plan's version.**
-   It lost because the commit comparison is exact and runs before any step starts.
-
-Public override and disable path: a caller that omits `verctl-artifact` never sets the variable, so the mbx-cached compile still runs.
-The mbx step stays for those runs and for older commits.
+Public override and disable path: a caller that omits `verctl-artifact` sets `VERCTL_PREBUILT_SELF=false`.
+Every target then compiles, and the mbx step stays for those runs.
 
 ### 3. `--locked` in `mise run build`
 
