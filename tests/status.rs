@@ -1045,69 +1045,6 @@ fn a_config_with_no_packages_has_no_package_assets_to_plan() {
     );
 }
 
-/// `status --github-output` writes this verctl's version, and the checked
-/// `--mise-ignored-config-paths`, for the release workflow's later jobs. A
-/// path outside the repository fails before anything is written.
-#[test]
-fn status_writes_its_version_and_the_checked_ignored_paths() {
-    let root = TempDir::new().expect("tempdir");
-    common::write_config(
-        root.path(),
-        indoc! {"
-            vendored:
-              libexample:
-                version: 1.4.0
-                dir: out/{id}
-                files: [LICENSE]
-                targets:
-                  linux-x64:
-                    runner: linux
-            runners:
-              linux:
-                labels: [ubuntu-26.04]
-        "},
-    );
-    common::init(root.path());
-    common::commit_all(root.path(), "chore: vendor");
-    let out = root.path().join("github-output");
-    let status = |paths: &str| {
-        common::verctl()
-            .current_dir(root.path())
-            .env("GITHUB_TOKEN", "test")
-            .env("GITHUB_REPOSITORY", "acme/demo")
-            .env("GITHUB_API_URL", "http://127.0.0.1:9")
-            .env("VERCTL_MISE_IGNORED_CONFIG_PATHS", paths)
-            .args(["status", "--github-output", out.to_str().expect("utf-8")])
-            .output()
-            .expect("spawn")
-    };
-    let planned = status("mise.toml:tools/mise.toml");
-    assert!(planned.status.success(), "{planned:?}");
-    let written = fs::read_to_string(&out).expect("output");
-    assert!(
-        written.ends_with(&formatdoc! {"
-            verctl-version={version}
-            mise-ignored-config-paths=mise.toml:tools/mise.toml
-        ", version = env!("CARGO_PKG_VERSION")}),
-        "{written}"
-    );
-    fs::remove_file(&out).expect("remove");
-    let refused = status("tools/../../mise.toml");
-    assert!(!refused.status.success(), "{refused:?}");
-    // clap wraps its error to the terminal width, so compare the words.
-    let stderr = String::from_utf8_lossy(&refused.stderr)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(
-        stderr.contains(
-            "mise-ignored-config-paths entry 'tools/../../mise.toml' is not a plain relative path"
-        ),
-        "{stderr}"
-    );
-    assert!(!out.exists(), "{}", out.display());
-}
-
 /// `package`'s manifest at `version`.
 fn manifest(package: &str, version: &str) -> String {
     formatdoc! {r#"

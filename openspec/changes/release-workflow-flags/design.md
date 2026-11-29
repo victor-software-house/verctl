@@ -12,17 +12,13 @@ The option is global, so it follows the verb: `status --min-version 0.8.6-rc.15`
 
 Alternative: keep the `sort -V` shell check. It lost because the policy allows one command per step, and the comparison belongs to the tool.
 
-## 2. `status` writes the values later jobs read
+## 2. `status` writes verctl's version
 
-`verctl-version` and `mise-ignored-config-paths` are written beside the release outputs, only without `--vendored`.
-A vendored plan keeps its contract of `has_assets`, `tag` and `matrix` alone, so `--mise-ignored-config-paths` conflicts with `--vendored`.
+`status --github-output` writes `verctl-version` beside the release outputs, only without `--vendored`.
+A vendored plan keeps its contract of `has_assets`, `tag` and `matrix` alone.
+The later jobs install that version with `mise install --locked`.
 
-The path check is a clap value parser beside `variable_name`, with the messages the shell check printed.
-It is stricter than the shell on one point: `IFS=: read -ra` dropped a trailing empty entry, so `a:` passed, and now fails.
-A value with a carriage return fails as well as one with a newline.
-Absent, nothing is written, and an empty variable is unset, as for every `VERCTL_*` variable.
-
-Alternative: an organization action input. It lost because the check would move into a composite step the policy does not read.
+Alternative: read the version from `verctl --version` in a shell step. It lost because parsing the output takes a second command in the step.
 
 ## 3. `--prebuilt-self` packs the running verctl
 

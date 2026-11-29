@@ -6,8 +6,8 @@ The pull request's CI verifies every compile, format, lint, and test task.
 
 - [ ] 1.1 `--min-version` is global and fails an older verctl before any verb runs.
   Verify: `cli::tests::min_version_is_a_global_semver_option` and `tests::min_version_orders_candidates_below_their_release` pass in CI.
-- [ ] 1.2 `status --github-output` writes `verctl-version`, and `--mise-ignored-config-paths` is checked and written.
-  Verify: `cli::tests::mise_ignored_config_paths_are_plain_relative_paths` and `status_writes_its_version_and_the_checked_ignored_paths` pass in CI.
+- [ ] 1.2 `status --github-output` writes `verctl-version`, and `status` takes no `--mise-ignored-config-paths`.
+  Verify: `a_config_with_no_packages_has_no_package_assets_to_plan` passes in CI, and `rg -- 'mise-ignored-config-paths' src/cli.rs src/main.rs` finds nothing.
 - [ ] 1.3 `release asset --prebuilt-self` packs the running verctl for its own triple and refuses another version; `--prebuilt` and `--prebuilt-triple` are gone.
   Verify: `prebuilt_self_packs_this_verctl_only_for_its_own_triple`, `prebuilt_self_refuses_another_version`, `own_build_packs_only_at_its_own_version` and `cli::tests::release_asset_takes_prebuilt_self` pass in CI.
 

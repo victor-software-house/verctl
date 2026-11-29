@@ -768,7 +768,7 @@ fn status_report(args: &StatusArgs) -> Result<StatusReport> {
     if args.vendored.is_none()
         && let Some(path) = &args.github_output
     {
-        write_workflow_outputs(args, path)?;
+        write_verctl_version(path)?;
     }
     let tier = if args.vendored.is_some() {
         freeze::Tier::Unknown {
@@ -814,20 +814,13 @@ fn status_report(args: &StatusArgs) -> Result<StatusReport> {
     })
 }
 
-/// Appends the outputs the release workflow's later jobs read to `path`:
-/// `verctl-version`, this verctl's version, and the checked
-/// `mise-ignored-config-paths` when `status` was given one.
-fn write_workflow_outputs(args: &StatusArgs, path: &Path) -> Result<()> {
-    let ignored = args
-        .mise_ignored_config_paths
-        .as_ref()
-        .map_or_default(|paths| format!("mise-ignored-config-paths={paths}\n"));
-    let body = formatdoc! {"
-        verctl-version={version}
-        {ignored}",
-        version = env!("CARGO_PKG_VERSION"),
-    };
-    github::write_output(path, &body)
+/// Appends `verctl-version`, this verctl's version, to `path` for the
+/// release workflow's later jobs.
+fn write_verctl_version(path: &Path) -> Result<()> {
+    github::write_output(
+        path,
+        &format!("verctl-version={}\n", env!("CARGO_PKG_VERSION")),
+    )
 }
 
 /// What `status` found about the releases HEAD still has to make.

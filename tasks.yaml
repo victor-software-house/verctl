@@ -749,16 +749,17 @@ queue:
       build.rs, src/cli.rs, src/main.rs, src/assets.rs, .github/workflows/release.yml,
       skills/verctl, src/instructions.md
     outcome: >-
-      verctl checks its own minimum version, writes verctl-version and the checked
-      mise-ignored-config-paths from status, and packs its own build for its
-      compiled triple, so release.yml needs no shell check for them.
+      verctl checks its own minimum version, writes verctl-version from status,
+      and packs its own build for its compiled triple, so release.yml needs no
+      shell check for them.
     blocked_by: []
     acceptance:
       - verctl status --min-version above the running version fails before status runs, and a candidate orders below its stable release.
-      - status --github-output writes verctl-version, and --mise-ignored-config-paths with an empty, ., or .. segment, a leading or trailing slash, or a newline fails with the release workflow's message.
+      - status --github-output writes verctl-version.
       - release asset --prebuilt-self packs the running verctl only for a target of the triple build.rs exports, refuses another version, and --prebuilt and --prebuilt-triple are unknown arguments.
     notes:
-      - 2026-11-29 (UTC), the actions repository's workflow_scripts policy allows one command per job step; OpenSpec change release-workflow-flags. The workflow steps that pass --min-version and --mise-ignored-config-paths change after a release carries them.
+      - 2026-11-29 (UTC), the actions repository's workflow_scripts policy allows one command per job step; OpenSpec change release-workflow-flags. The workflow step that passes --min-version changes after a release carries it.
+      - 2026-11-29 (UTC), the operator dropped status --mise-ignored-config-paths: release.yml loses the mise-ignored-config-paths input in another change, and callers scope tools with MISE_ENV profiles.
       - 2026-11-29 (UTC), the operator removed --prebuilt, --prebuilt-triple, VERCTL_PREBUILT and VERCTL_PREBUILT_TRIPLE as a patch, and accepted clap's unknown-argument error for callers on a verctl that predates --min-version.
 
 horizon:

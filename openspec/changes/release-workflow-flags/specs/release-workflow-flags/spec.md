@@ -24,27 +24,6 @@ When the running verctl's version is lower than `<VERSION>` in semver order, the
 - **WHEN** verctl `0.8.6-rc.15` runs `verctl status --github-output "$GITHUB_OUTPUT"`
 - **THEN** the file holds `verctl-version=0.8.6-rc.15`
 
-### Requirement: Checked mise ignored config paths
-
-`verctl status` SHALL take `--mise-ignored-config-paths <PATHS>` (`VERCTL_MISE_IGNORED_CONFIG_PATHS`).
-It SHALL fail with `mise-ignored-config-paths is one line` when the value holds a newline or carriage return.
-It SHALL fail with `mise-ignored-config-paths entry '<entry>' is not a plain relative path` when a colon-separated entry is empty, starts or ends with `/`, or has an empty, `.` or `..` segment.
-
-#### Scenario: A path outside the repository
-
-- **WHEN** `verctl status --mise-ignored-config-paths tools/../../mise.toml --github-output out` runs
-- **THEN** it exits non-zero with `entry 'tools/../../mise.toml' is not a plain relative path` and writes nothing
-
-### Requirement: The plan writes the checked paths
-
-Under `--github-output`, `verctl status --mise-ignored-config-paths <PATHS>` SHALL append `mise-ignored-config-paths=<PATHS>`.
-The option SHALL conflict with `--vendored`.
-
-#### Scenario: Two paths
-
-- **WHEN** `VERCTL_MISE_IGNORED_CONFIG_PATHS=mise.toml:tools/mise.toml verctl status --github-output out` runs
-- **THEN** `out` holds `mise-ignored-config-paths=mise.toml:tools/mise.toml`
-
 ### Requirement: release asset packs the running verctl
 
 `verctl release asset <target> --prebuilt-self` (`VERCTL_PREBUILT_SELF`) SHALL pack the running executable as `{bin}`, running neither `prepare` nor `build`, when the target's `triple` is the triple verctl was compiled for.

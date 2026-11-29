@@ -616,12 +616,6 @@ It then writes `commits` (a JSON list holding HEAD when anything is pending), `p
 It writes them beside the asset plan's `has_assets`, `tag`, and `matrix`.  
 It also writes `verctl-version`, the version of the verctl that ran.
 
-`--mise-ignored-config-paths <PATHS>` (`VERCTL_MISE_IGNORED_CONFIG_PATHS`) takes the release workflow's `mise-ignored-config-paths` input, and `--github-output` writes it back as `mise-ignored-config-paths`.  
-The value is one line of colon-separated entries.  
-Each entry is a plain relative path, with no empty, `.` or `..` segment and no leading or trailing slash.  
-Any other value fails `status` before it writes anything, so the later jobs take only a checked value.  
-It does not combine with `--vendored`.
-
 Without `--github-output`, `status` fetches nothing.  
 With no token, or when a lookup cannot run, it reports `unreleased` as not checked.  
 JSON shows `null` there and puts the reason in `unreleased_unchecked`.

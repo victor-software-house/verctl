@@ -4,11 +4,10 @@
 
 The `workflow_scripts` policy of the organization's actions repository allows one command per job step.
 verctl's reusable `release.yml` has ten blocks over that limit.
-Three of them check something verctl can check itself:
+Two of them check something verctl can check itself:
 
 1. The plan job compares the pinned verctl against a minimum with `sort -V` and writes its version to a step output.
-2. The plan job checks each `mise-ignored-config-paths` entry in a shell loop before it exports the value.
-3. Each `assets` job of verctl's own release reads the runner's host triple from `rustc -vV`, and assumes the build job compiled for it.
+2. Each `assets` job of verctl's own release reads the runner's host triple from `rustc -vV`, and assumes the build job compiled for it.
 
 Queue row: [VER-153][ver-153].
 
@@ -16,12 +15,11 @@ Queue row: [VER-153][ver-153].
 
 1. A global `--min-version <VERSION>` fails any command before it runs when the running verctl is older, in semver order.
 2. `status --github-output` also writes `verctl-version`.
-3. `status --mise-ignored-config-paths <PATHS>` (`VERCTL_MISE_IGNORED_CONFIG_PATHS`) checks the value and writes it as the `mise-ignored-config-paths` output.
-4. `release asset --prebuilt-self` (`VERCTL_PREBUILT_SELF`) packs the running verctl for a target of the triple it was compiled for, which `build.rs` exports.
+3. `release asset --prebuilt-self` (`VERCTL_PREBUILT_SELF`) packs the running verctl for a target of the triple it was compiled for, which `build.rs` exports.
    `--prebuilt`, `--prebuilt-triple`, `VERCTL_PREBUILT` and `VERCTL_PREBUILT_TRIPLE` are removed.
-5. The `assets` job of `release.yml` sets `VERCTL_PREBUILT_SELF`, and the step that named the triple goes.
+4. The `assets` job of `release.yml` sets `VERCTL_PREBUILT_SELF`, and the step that named the triple goes.
 
-The workflow steps that use items 1 to 3 change in a later pull request, after a release carries these flags.
+The workflow steps that use items 1 and 2 change in a later pull request, after a release carries these flags.
 
 ## Capabilities
 

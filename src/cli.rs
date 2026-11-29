@@ -311,31 +311,6 @@ fn variable_name(value: &str) -> Result<String, String> {
     }
 }
 
-/// The value parser of `status --mise-ignored-config-paths`: one line of
-/// colon-separated entries, each a plain relative path with no empty, `.` or
-/// `..` segment and no leading or trailing slash. Such an entry could name the
-/// repository root or a path outside it. One line keeps the value from adding
-/// a second assignment to `$GITHUB_OUTPUT`. The messages are the ones the
-/// release workflow's own check printed.
-fn config_paths(value: &str) -> Result<String, String> {
-    if value.contains(['\n', '\r']) {
-        return Err("mise-ignored-config-paths is one line".to_owned());
-    }
-    match value.split(':').find(|entry| {
-        entry.is_empty()
-            || entry.starts_with('/')
-            || entry.ends_with('/')
-            || entry
-                .split('/')
-                .any(|segment| matches!(segment, "" | "." | ".."))
-    }) {
-        Some(entry) => Err(format!(
-            "mise-ignored-config-paths entry '{entry}' is not a plain relative path"
-        )),
-        None => Ok(value.to_owned()),
-    }
-}
-
 /// The steps under `release`.
 ///
 /// Not `#[non_exhaustive]`: the binary is its own crate and matches the steps
@@ -576,14 +551,6 @@ pub struct StatusArgs {
     /// `release --new` creates it.
     #[arg(long = "new")]
     pub new_crates: bool,
-    /// The release workflow's `mise-ignored-config-paths` input: mise config
-    /// paths relative to the repository root, separated by colons. The value
-    /// is one line, and each entry is a plain relative path, with no empty,
-    /// `.` or `..` segment and no leading or trailing slash. Under
-    /// `--github-output`, `status` writes it as `mise-ignored-config-paths`,
-    /// so the later jobs take only a checked value.
-    #[arg(long, value_name = "PATHS", value_parser = config_paths, conflicts_with = "vendored")]
-    pub mise_ignored_config_paths: Option<String>,
 }
 
 /// Arguments of `check`.
@@ -1063,97 +1030,6 @@ mod tests {
         );
         let error = parse(&["verctl", "status", "--min-version", "rc14"]).expect_err("no version");
         assert_eq!(error.kind(), ErrorKind::ValueValidation);
-    }
-
-    /// `status --mise-ignored-config-paths` takes plain relative paths
-    /// separated by colons and reads `VERCTL_MISE_IGNORED_CONFIG_PATHS`. Any
-    /// other value fails with the message the release workflow's own check
-    /// printed, and `--vendored`, which writes no such output, refuses it.
-    #[test]
-    fn mise_ignored_config_paths_are_plain_relative_paths() {
-        for good in [
-            "mise.toml",
-            "mise.toml:tools/mise.toml",
-            ".config/mise.toml",
-        ] {
-            assert_eq!(super::config_paths(good), Ok(good.to_owned()));
-        }
-        for bad in ["mise.toml\nX=1", "mise.toml\r"] {
-            assert_eq!(
-                super::config_paths(bad),
-                Err("mise-ignored-config-paths is one line".to_owned()),
-                "{bad:?}"
-            );
-        }
-        for (bad, entry) in [
-            ("", ""),
-            ("a::b", ""),
-            (":a", ""),
-            ("a:", ""),
-            ("/etc/mise.toml", "/etc/mise.toml"),
-            ("tools/", "tools/"),
-            ("a//b", "a//b"),
-            (".", "."),
-            ("./mise.toml", "./mise.toml"),
-            ("a/./b", "a/./b"),
-            ("..", ".."),
-            ("mise.toml:../mise.toml", "../mise.toml"),
-            ("tools/..", "tools/.."),
-        ] {
-            assert_eq!(
-                super::config_paths(bad),
-                Err(format!(
-                    "mise-ignored-config-paths entry '{entry}' is not a plain relative path"
-                )),
-                "{bad:?}"
-            );
-        }
-        let cli = parse(&[
-            "verctl",
-            "status",
-            "--mise-ignored-config-paths",
-            "mise.toml",
-        ])
-        .expect("parse");
-        let Command::Status(status) = cli.command else {
-            panic!("expected status");
-        };
-        assert_eq!(
-            status.mise_ignored_config_paths.as_deref(),
-            Some("mise.toml")
-        );
-        let error = parse(&["verctl", "status", "--mise-ignored-config-paths", "../x"])
-            .expect_err("not a plain relative path");
-        assert_eq!(error.kind(), ErrorKind::ValueValidation);
-        assert!(
-            error
-                .to_string()
-                .contains("entry '../x' is not a plain relative path"),
-            "{error}"
-        );
-        let error = parse(&[
-            "verctl",
-            "status",
-            "--vendored",
-            "libexample",
-            "--mise-ignored-config-paths",
-            "mise.toml",
-        ])
-        .expect_err("--vendored writes no such output");
-        assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
-        let command = Cli::command();
-        let arg = command
-            .find_subcommand("status")
-            .and_then(|status| {
-                status
-                    .get_arguments()
-                    .find(|arg| arg.get_id() == "mise_ignored_config_paths")
-            })
-            .expect("mise_ignored_config_paths");
-        assert_eq!(
-            arg.get_env(),
-            Some(OsString::from("VERCTL_MISE_IGNORED_CONFIG_PATHS").as_os_str())
-        );
     }
 
     /// The release workflow sets these and runs the bare verb, so each must

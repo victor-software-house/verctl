@@ -453,8 +453,7 @@ Every input is optional and defaults to verctl's, so a caller passes only what d
 Steps set `env:` and run `mise run ver <verb>`, so the caller serves the `ver` task and pins verctl in its mise config.  
 `plan` alone checks that the pinned verctl is 0.8.6-rc.2 or later, and checks each `mise-ignored-config-paths` entry.
 
-`verctl --min-version <VERSION>` fails any command before it runs when that verctl is older than `<VERSION>` in semver order, where a candidate orders below its stable release.  
-`verctl status --mise-ignored-config-paths <PATHS>` (`VERCTL_MISE_IGNORED_CONFIG_PATHS`) fails unless the value is one line and each colon-separated entry is a plain relative path, and `--github-output` then writes it as `mise-ignored-config-paths`.
+`verctl --min-version <VERSION>` fails any command before it runs when that verctl is older than `<VERSION>` in semver order, where a candidate orders below its stable release.
 
 Every job requests `id-token: write`, so the caller grants it.  
 The publish job uses it for crates.io trusted publishing.  

@@ -181,8 +181,7 @@ No command takes a version to publish.
 It needs `GITHUB_TOKEN` or `GH_TOKEN`.  
 Without one, or when a lookup cannot run, it reports `unreleased` as not checked.
 
-`status --github-output <file>` fetches the history and writes the `commits`, `pending`, `assets`, `declared`, `uploaded`, `commit`, `has_assets`, `tag`, `matrix`, `version`, `packslip`, and `verctl-version` outputs.  
-`status --mise-ignored-config-paths <PATHS>` (`VERCTL_MISE_IGNORED_CONFIG_PATHS`) checks that each colon-separated entry is a plain relative path on one line, and under `--github-output` writes it as the `mise-ignored-config-paths` output.
+`status --github-output <file>` fetches the history and writes the `commits`, `pending`, `assets`, `declared`, `uploaded`, `commit`, `has_assets`, `tag`, `matrix`, `version`, `packslip`, and `verctl-version` outputs.
 
 `release` reports `nothing to release` when every release is complete.  
 A version HEAD's manifests do not hold stays unreleased.  
