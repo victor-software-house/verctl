@@ -126,7 +126,7 @@ It lost because mise refuses a later release that drops provenance a consumer ha
 
 ### 6. Completions run the installed binary
 
-A ctl-core CLI prints its registration script with `<bin> completion <shell>` for bash, zsh and fish.
+A ctl-core CLI prints its registration script with `<bin> completion <shell>` for bash, zsh, fish, PowerShell and elvish.
 mise runs the `exec` entry on the first TAB, caches the output per version ([completion sources][mise-exec]), and the script calls the binary by name through PATH, which mise points at the active version.
 A static file would need a generation step in each asset job.
 

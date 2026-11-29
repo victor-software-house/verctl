@@ -126,7 +126,7 @@ clap = { version = "4.6.5", default-features = false, features = [
   # A parse error suggests the nearest flag or verb.
   "suggestions",
 ] }
-ctl-core = { version = "=0.8.0-rc.2", features = [
+ctl-core = { version = "=0.8.0-rc.3", features = [
   "completion",
   "input",
   "input-document",
