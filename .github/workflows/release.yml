@@ -623,7 +623,9 @@ jobs:
       # The packslip CLI is installed as the keyless action installs it: the
       # action's own script, from a checkout at the same commit, which checks
       # the release archive against the digests that commit pins and its
-      # build attestation. No step before the signing one sees the key.
+      # build attestation. No step before the signing one sees the key. The
+      # install step removes the checkout, so the Publish step packs from a
+      # workspace without it.
       - name: Check out the packslip action
         if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != '' && env.PACKSLIP_KEY_SET == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -640,7 +642,9 @@ jobs:
           PACKSLIP_VERSION: ""
           PACKSLIP_SHA256: ""
           PACKSLIP_PATH: ""
-        run: bash "${PACKSLIP_ACTION_ROOT}/scripts/install-packslip.sh"
+        run: |
+          bash "${PACKSLIP_ACTION_ROOT}/scripts/install-packslip.sh"
+          rm -rf "${PACKSLIP_ACTION_ROOT}"
       # The key file is written 0600 and removed by the step after this one,
       # whatever this step's outcome.
       - name: Sign the packslip with the key

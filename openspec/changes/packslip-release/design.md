@@ -158,7 +158,7 @@ The [packslip action][action] signs keyless only: it has no key input.
 When the caller passes the `packslip-key` secret, the `publish` job skips the action and runs the packslip CLI at the version the action pins.
 It installs the CLI as the action does, from a checkout of `jdx/packslip` at the action's commit.
 That checkout's `scripts/install-packslip.sh` checks the release archive against the digests the checkout pins, and against its build attestation.
-The script then adds the binary to `PATH`.
+The script then adds the binary to `PATH`, and the step removes the checkout so that the `Publish` step finds nothing extra in the workspace.
 No step before the signing one sees the key.
 The version, the manifest, the tag, the version commit, the source repository and the download URL base are the values the action passes.
 The CLI call adds [`--key` and `--no-log`][create] and, as the action does, `--provenance` links to each tarball's attestation and `--notes-url`.
