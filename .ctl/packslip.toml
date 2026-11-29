@@ -7,7 +7,7 @@ bin = ["verctl"]
 [[resource]]
 kind = "completion"
 exec = ["verctl", "completion", "{shell}"]
-shells = ["bash", "zsh", "fish"]
+shells = ["bash", "zsh", "fish", "powershell", "elvish"]
 
 # The skill at the release commit. Linking it into an agent's skill directory
 # is each consumer's choice.
