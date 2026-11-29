@@ -529,6 +529,13 @@ pub struct AssetTarget {
     pub arch: Option<String>,
     /// Target triple. Defaults from a known target id.
     pub triple: Option<String>,
+    /// Ran before `build` for this target alone, in place of the shared
+    /// `assets.prepare`, with the same placeholders. Use it when one platform
+    /// needs a toolchain the others do not, such as a musl C compiler.
+    pub prepare: Option<Vec<String>>,
+    /// How to produce this target's binary, in place of the shared
+    /// `assets.build`, with the same placeholders.
+    pub build: Option<Vec<String>>,
     /// The paths this target's tarball holds under `assets.dir`, in place of
     /// `assets.files`, with the same placeholders. Use it when a platform
     /// ships other files, such as a tool that builds only on Linux. Unset,

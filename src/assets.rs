@@ -66,13 +66,20 @@ pub struct AssetsPlan {
     pub has_assets: bool,
     /// The build matrix.
     pub matrix: Matrix,
+    /// How each target is prepared and built, by target id.
     #[serde(skip)]
-    prepare: Vec<String>,
-    #[serde(skip)]
-    build: Vec<String>,
+    recipes: BTreeMap<String, Recipe>,
     /// What each target's tarball holds, by target id.
     #[serde(skip)]
     packs: BTreeMap<String, Pack>,
+}
+
+/// The commands that produce a target's binary, with placeholders still in
+/// them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Recipe {
+    prepare: Vec<String>,
+    build: Vec<String>,
 }
 
 /// What a target's tarball holds, with placeholders still in it.
@@ -168,12 +175,13 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         .and_then(|assets| assets.bin.clone())
         .unwrap_or_else(|| package.name.clone());
     let assets = config.assets.clone().unwrap_or_default();
-    let custom_build = assets.build.is_some();
     let mut include = Vec::new();
     let mut packs = BTreeMap::new();
+    let mut recipes = BTreeMap::new();
     for (id, spec) in &assets.targets {
         include.push(resolve_target(config, id, spec, &bin, &version)?);
         packs.insert(id.clone(), pack(&assets, id, spec));
+        recipes.insert(id.clone(), recipe(&assets, spec));
     }
     Ok(AssetsPlan {
         bin,
@@ -181,16 +189,34 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         tag,
         has_assets: !include.is_empty(),
         matrix: Matrix { include },
-        prepare: assets.prepare.unwrap_or_else(|| {
+        recipes,
+        packs,
+    })
+}
+
+/// How a target is prepared and built: its own `prepare` and `build`, else the
+/// shared ones, else the stock rust recipe. A custom `build`, the target's or
+/// the shared one, drops the stock `prepare`, which only adds the rust target
+/// that recipe builds for.
+fn recipe(assets: &Assets, spec: &AssetTarget) -> Recipe {
+    let custom_build = spec.build.is_some() || assets.build.is_some();
+    let prepare = spec
+        .prepare
+        .clone()
+        .or_else(|| assets.prepare.clone())
+        .unwrap_or_else(|| {
             if custom_build {
                 Vec::new()
             } else {
                 strings(STOCK_PREPARE)
             }
-        }),
-        build: assets.build.unwrap_or_else(|| strings(STOCK_BUILD)),
-        packs,
-    })
+        });
+    let build = spec
+        .build
+        .clone()
+        .or_else(|| assets.build.clone())
+        .unwrap_or_else(|| strings(STOCK_BUILD));
+    Recipe { prepare, build }
 }
 
 /// What target `id` packs: its own `files` under `dir`, else the shared
@@ -345,11 +371,15 @@ fn compile(
     root: &Path,
 ) -> Result<(PathBuf, Vec<String>)> {
     let ctx = target_ctx(plan, target);
-    if !plan.prepare.is_empty() {
-        let prepare = expand(&plan.prepare, &ctx);
+    let recipe = plan
+        .recipes
+        .get(&target.id)
+        .with_context(|| format!("target {:?} is not in assets", target.id))?;
+    if !recipe.prepare.is_empty() {
+        let prepare = expand(&recipe.prepare, &ctx);
         process::run_inherit(&prepare, BUILD_TIMEOUT).context("assets.prepare")?;
     }
-    let build = expand(&plan.build, &ctx);
+    let build = expand(&recipe.build, &ctx);
     process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
     match pack {
         Pack::Binary(binary) => {
@@ -723,7 +753,7 @@ mod tests {
 
     use anyhow::Result;
 
-    use super::plan;
+    use super::{STOCK_BUILD, STOCK_PREPARE, plan, strings};
     use crate::config::Config;
 
     fn load(yaml: &str) -> Result<Config> {
@@ -1095,5 +1125,84 @@ mod tests {
         let text = format!("{err:#}");
         assert!(text.contains("is not a file"), "{text}");
         assert!(text.contains("absent"), "{text}");
+    }
+
+    fn recipe_of(config: &Config, id: &str) -> (Vec<String>, Vec<String>) {
+        let plan = planned(config, "1.2.3").unwrap();
+        let recipe = plan.recipes.get(id).unwrap().clone();
+        (recipe.prepare, recipe.build)
+    }
+
+    #[test]
+    fn a_target_prepare_and_build_beat_the_shared_ones() {
+        let config = with(indoc::indoc! {"
+            assets:
+              prepare: [shared-prepare]
+              build: [shared-build]
+              linux-x64:
+                prepare: [mise, run, musl, '{triple}']
+                build: [mise, run, build, '{triple}']
+              darwin-arm64: {}
+        "})
+        .unwrap();
+        assert_eq!(
+            recipe_of(&config, "linux-x64"),
+            (
+                strings(&["mise", "run", "musl", "{triple}"]),
+                strings(&["mise", "run", "build", "{triple}"])
+            )
+        );
+        assert_eq!(
+            recipe_of(&config, "darwin-arm64"),
+            (strings(&["shared-prepare"]), strings(&["shared-build"]))
+        );
+    }
+
+    #[test]
+    fn a_target_without_a_recipe_takes_the_shared_one_or_the_stock_one() {
+        let shared = with(indoc::indoc! {"
+            assets:
+              build: [shared-build]
+              linux-x64: {}
+        "})
+        .unwrap();
+        assert_eq!(
+            recipe_of(&shared, "linux-x64"),
+            (Vec::new(), strings(&["shared-build"]))
+        );
+        let stock = with(indoc::indoc! {"
+            assets:
+              linux-x64: {}
+        "})
+        .unwrap();
+        assert_eq!(
+            recipe_of(&stock, "linux-x64"),
+            (strings(STOCK_PREPARE), strings(STOCK_BUILD))
+        );
+    }
+
+    #[test]
+    fn a_target_build_drops_the_stock_prepare() {
+        let config = with(indoc::indoc! {"
+            assets:
+              linux-x64:
+                build: [own-build]
+        "})
+        .unwrap();
+        assert_eq!(
+            recipe_of(&config, "linux-x64"),
+            (Vec::new(), strings(&["own-build"]))
+        );
+    }
+
+    #[test]
+    fn an_unknown_target_key_is_still_refused() {
+        let error = with(indoc::indoc! {"
+            assets:
+              linux-x64:
+                compile: [cargo]
+        "})
+        .expect_err("a typo'd recipe key must fail the load");
+        assert!(format!("{error:#}").contains("compile"), "{error:#}");
     }
 }

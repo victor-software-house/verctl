@@ -299,6 +299,22 @@ A target without `files` packs the shared list.
 A target's `files` needs `dir`, may not be empty, and may not be set beside `binary`.  
 When every target lists its own, the shared `files` may be left out.
 
+A target that needs another toolchain, such as a musl build, sets its own `prepare` and `build`.  
+Each replaces the shared value for that target alone, with the same placeholders, and a target without one takes the shared value, or the stock rust recipe when none is set.  
+A target's own `build` drops the stock `prepare`, as the shared `build` does.
+
+```yaml
+assets:
+  linux-x64: {}
+  linux-x64-musl:
+    runner: x64
+    os: linux
+    arch: x64
+    triple: x86_64-unknown-linux-musl
+    prepare: [mise, run, "musl:prepare", "{triple}"]
+    build: [mise, run, "musl:build", "{triple}"]
+```
+
 ## Vendored assets
 
 A repository can build someone else's library from a pinned upstream release.  

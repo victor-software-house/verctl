@@ -233,6 +233,7 @@ An `assets` tarball holds the one `binary`.
 Set `assets.dir` and `assets.files` instead when it holds more (a second executable, a service unit, a licence).  
 `release asset` packs `tar czf <asset> -C <dir> <files>` with `{triple}` and the other placeholders replaced.  
 A target that ships other files, such as a tool built only on Linux, lists its own `files`, which replace `assets.files` for that target.
+A target that needs another toolchain, such as a musl build, sets its own `prepare` and `build`, which replace the shared ones for that target alone.
 `release asset --prebuilt <path>` (`VERCTL_PREBUILT`) packs a binary built earlier as `bin` and runs neither `prepare` nor `build`.
 A target that packs `files` refuses it.
 

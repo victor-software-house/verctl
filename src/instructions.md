@@ -835,6 +835,11 @@ It replaces `{bin}`, `{version}`, `{id}`, `{os}`, `{arch}`, and `{triple}` in th
 A target that ships other files, such as a tool built only on Linux, lists its own `files` under `assets.<target>`.  
 They replace `assets.files` for that target, and `release asset` checks and packs exactly that list.
 
+A target that needs another toolchain, such as a musl build, sets its own `prepare` and `build` under `assets.<target>`.  
+Each replaces the shared `assets.prepare` or `assets.build` for that target alone, with the same placeholders.  
+A target without one takes the shared value, or the stock rust recipe when none is set.  
+A target's own `build` drops the stock `prepare`, as the shared `build` does.
+
 ### Vendored sets
 
 A vendored set is release assets built from someone else's source, at that source's version, so mise can install them as a `github:` tool.  
