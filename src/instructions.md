@@ -34,6 +34,10 @@ A flag on the command line wins over its variable, and an empty variable is unse
 An action or a CI step sets them in `env:` and runs the bare verb.  
 It never rebuilds argv in a shell.
 
+`--min-version <VERSION>` on any command fails before the command runs when this verctl is older than `<VERSION>`.  
+Versions compare in semver order, so a candidate such as `0.8.6-rc.14` orders below `0.8.6`.  
+A release workflow passes it as a flag, because a verctl that predates the option fails on an unknown flag and would ignore an unknown variable.
+
 Install a released tarball through mise's packslip backend (`packslip:victor-software-house/verctl`), or `cargo install verctl`.  
 Load shell completion at shell start with `source <(verctl completion zsh)`, `source <(verctl completion bash)`, or `verctl completion fish | source`.
 `verctl completion powershell` (alias `pwsh`) and `verctl completion elvish` print the registration for PowerShell and elvish.
@@ -328,7 +332,7 @@ Every input is optional and defaults to verctl's:
 - `version-pr`, `publish`, `assets`, `publish-new`, `config`, and `runner`;
 - `mise-version`, `mise-env`, and `mise-ignored-config-paths`;
 - `registry-token-env`, `crates-io-trusted-publishing`, and `environment`;
-- `verctl-artifact`, for verctl's own release only: each job runs a verctl build from the calling run, and each asset job packs that build with `--prebuilt` for a target of the triple it ran on, and compiles every other target.
+- `verctl-artifact`, for verctl's own release only: each job runs a verctl build from the calling run, and each asset job packs it with `--prebuilt-self` for a target of its compiled triple, and compiles every other target.
 
 The secrets are `app-client-id`, `app-private-key`, and `registry-token`.
 
@@ -628,7 +632,8 @@ An immutable Release can take no asset, so it counts complete and plans no asset
 `status` lists HEAD's incomplete releases under `unreleased`.  
 With `--github-output <file>` it fetches the full history and needs `GITHUB_TOKEN` or `GH_TOKEN`.  
 It then writes `commits` (a JSON list holding HEAD when anything is pending), `pending`, `assets` (a job matrix of commit, target, and labels), and `declared` (the comma-separated asset names HEAD's Release is expected to hold).  
-It writes them beside the asset plan's `has_assets`, `tag`, and `matrix`.
+It writes them beside the asset plan's `has_assets`, `tag`, and `matrix`.  
+It also writes `verctl-version`, the version of the verctl that ran.
 
 Without `--github-output`, `status` fetches nothing.  
 With no token, or when a lookup cannot run, it reports `unreleased` as not checked.  
@@ -828,9 +833,11 @@ Native tarballs are the `assets` matrix, only when an `assets` target is declare
 `verctl release` uploads it to the draft from `--assets-dir`, before any registry upload.  
 `--dry-run` builds it the same way.  
 A tarball holds the one `binary` (default `target/{triple}/release/{bin}`), packed as `bin`.
-`--prebuilt <path>` (`VERCTL_PREBUILT`) packs a binary built earlier as `bin`, and runs neither `prepare` nor `build`.
-Only a target that packs the one binary takes it; a target that packs `files` fails, and so does a path that is not a file.
-An empty `VERCTL_PREBUILT` is unset, and `--prebuilt` does not combine with `--vendored`.
+`--prebuilt-self` (`VERCTL_PREBUILT_SELF`, `true` or `false`) packs the running verctl as `bin` for a target whose `triple` is the one this verctl was compiled for, and runs neither `prepare` nor `build` for it.  
+A target with another triple builds with its own `prepare` and `build`, so a glibc build never ships in a musl tarball.  
+It refuses a release of another version than the running verctl's, and a target that packs `files`.  
+It does not combine with `--vendored`.  
+verctl's own release workflow sets it, so each tarball holds the build the run made once per platform.
 
 When a release holds more, such as a second executable, a service unit, or a licence, set `assets.dir` and `assets.files` instead of `binary`.  
 `release asset` checks that each listed path exists, then packs `tar czf <asset> -C <dir> <files>`.  
@@ -884,10 +891,6 @@ An older pin fails the plan job with an unrecognized subcommand, before any asse
 `release` uploads `packslip.sigstore.json` from `--assets-dir` (`VERCTL_ASSETS_DIR`) with the tarballs.  
 When the bundle is not there, it uploads the tarballs, leaves the draft, and warns `draft <url> lacks packslip.sigstore.json`.  
 A rerun signs again and publishes.
-
-`release asset --prebuilt-triple <triple>` (`VERCTL_PREBUILT_TRIPLE`) names the triple `--prebuilt` was built for.  
-A target with another triple builds with its own `prepare` and `build` and packs nothing prebuilt, so a glibc build never ships in a musl tarball.  
-Without it, `--prebuilt` packs for every target.
 
 ### Vendored sets
 

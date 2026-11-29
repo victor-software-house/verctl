@@ -11,10 +11,10 @@
 //! other files lists its own `files`. PR CI never reads this list.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use std::{env, fs};
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
@@ -28,6 +28,11 @@ pub const BUILD_TIMEOUT: Duration = Duration::from_mins(15);
 /// The signed packslip a Release carries when `.ctl/ver.yaml` sets `packslip`:
 /// the file name `packslip` writes for a project at the root of its repository.
 pub const BUNDLE: &str = "packslip.sigstore.json";
+
+/// The Rust target triple this verctl was compiled for, which `build.rs`
+/// reads from Cargo's `TARGET`. `release asset --prebuilt-self` packs the
+/// running verctl only for a target of this triple.
+pub const BUILD_TARGET: &str = env!("BUILD_TARGET");
 
 /// The tarball name of a target that sets no `tarball`.
 const DEFAULT_TARBALL: &str = "{bin}_{version}_{os}_{arch}.tar.gz";
@@ -329,11 +334,10 @@ fn write_matrix_output(
     github::write_output(path, &format!("{body}{extra}"))
 }
 
-/// The prebuilt binary `build` packs for target `id`: `prebuilt`, unless
-/// `built_for` names another triple than the target's, which compiles instead.
-/// A binary built for one triple is wrong for a target of another, such as a
-/// glibc build in a musl tarball. Without `built_for`, the binary packs for
-/// every target.
+/// The prebuilt binary `build` packs for target `id`: `prebuilt` when the
+/// target's triple is `built_for`, the triple it was compiled for, and none
+/// otherwise, so the target compiles. A binary built for one triple is wrong
+/// for a target of another, such as a glibc build in a musl tarball.
 ///
 /// # Errors
 ///
@@ -342,7 +346,7 @@ pub fn prebuilt_for<'a>(
     plan: &AssetsPlan,
     id: &str,
     prebuilt: Option<&'a Path>,
-    built_for: Option<&str>,
+    built_for: &str,
 ) -> Result<Option<&'a Path>> {
     let target = plan
         .matrix
@@ -350,7 +354,26 @@ pub fn prebuilt_for<'a>(
         .iter()
         .find(|row| row.id == id)
         .with_context(|| format!("target {id:?} is not in assets"))?;
-    Ok(prebuilt.filter(|_| built_for.is_none_or(|triple| triple == target.triple)))
+    Ok(prebuilt.filter(|_| target.triple == built_for))
+}
+
+/// The running verctl, which `release asset --prebuilt-self` packs for a
+/// target of [`BUILD_TARGET`]. Only a verctl of the version `plan` releases
+/// packs itself, so the verctl of an earlier release never ships as the new
+/// tarball.
+///
+/// # Errors
+///
+/// Returns an error when `plan` releases another version than this verctl's,
+/// or when the path of the running executable cannot be read.
+pub fn own_build(plan: &AssetsPlan) -> Result<PathBuf> {
+    let own = env!("CARGO_PKG_VERSION");
+    anyhow::ensure!(
+        plan.version == own,
+        "--prebuilt-self packs verctl {own}, and the release is {release}: run the verctl this commit builds",
+        release = plan.version
+    );
+    env::current_exe().context("the path of the running verctl")
 }
 
 /// Builds the target `id` and writes a tarball to `root`. The tarball holds
@@ -477,11 +500,11 @@ fn stage_prebuilt(
 ) -> Result<PathBuf> {
     anyhow::ensure!(
         matches!(pack, Pack::Binary(_)),
-        "target {id:?} packs files under dir, and --prebuilt replaces only the one-binary pack"
+        "target {id:?} packs files under dir, and --prebuilt-self replaces only the one-binary pack"
     );
     anyhow::ensure!(
         binary.is_file(),
-        "--prebuilt {} is not a file",
+        "--prebuilt-self: {} is not a file",
         binary.display()
     );
     let dir = root.join(format!(".verctl-prebuilt-{id}"));
@@ -848,9 +871,9 @@ fn expand_one(part: &str, ctx: &BTreeMap<&str, String>) -> String {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::Command;
+    use std::{env, fs};
 
     use anyhow::Result;
 
@@ -1209,7 +1232,7 @@ mod tests {
         let err = super::build(&planned, "linux-x64", root.path(), Some(&prebuilt)).unwrap_err();
         let text = format!("{err:#}");
         assert!(text.contains("\"linux-x64\""), "{text}");
-        assert!(text.contains("--prebuilt"), "{text}");
+        assert!(text.contains("--prebuilt-self"), "{text}");
         assert!(!root.path().join("verctl_1.2.3_linux_x64.tar.gz").exists());
     }
 
@@ -1266,14 +1289,13 @@ mod tests {
         fs::write(&prebuilt, "glibc").unwrap();
         let glibc = "x86_64-unknown-linux-gnu";
 
-        let for_glibc =
-            super::prebuilt_for(&planned, "linux-x64", Some(&prebuilt), Some(glibc)).unwrap();
+        let for_glibc = super::prebuilt_for(&planned, "linux-x64", Some(&prebuilt), glibc).unwrap();
         assert_eq!(for_glibc, Some(prebuilt.as_path()));
         let tarball = super::build(&planned, "linux-x64", root.path(), for_glibc).unwrap();
         assert_eq!(extract(&tarball, "verctl"), "glibc");
 
         let for_musl =
-            super::prebuilt_for(&planned, "linux-x64-musl", Some(&prebuilt), Some(glibc)).unwrap();
+            super::prebuilt_for(&planned, "linux-x64-musl", Some(&prebuilt), glibc).unwrap();
         assert_eq!(for_musl, None);
         let tarball = super::build(&planned, "linux-x64-musl", root.path(), for_musl).unwrap();
         assert_eq!(
@@ -1283,21 +1305,65 @@ mod tests {
         assert_eq!(extract(&tarball, "verctl"), "compiled");
     }
 
-    /// Without the triple the prebuilt was built for, it packs for every
-    /// target, as `--prebuilt` did before the triple existed.
+    /// Without `--prebuilt-self` every target compiles, and a target the plan
+    /// lacks fails, naming it.
     #[test]
-    fn a_prebuilt_without_its_triple_packs_for_every_target() {
+    fn no_prebuilt_compiles_and_an_unknown_target_fails() {
         let (_root, planned, prebuilt) = prebuilt_root(indoc::indoc! {r"
             assets:
               binary: out/{bin}
               linux-x64: {}
         "});
-        let packed = super::prebuilt_for(&planned, "linux-x64", Some(&prebuilt), None).unwrap();
-        assert_eq!(packed, Some(prebuilt.as_path()));
-        let none = super::prebuilt_for(&planned, "linux-x64", None, Some("any")).unwrap();
+        let none =
+            super::prebuilt_for(&planned, "linux-x64", None, "x86_64-unknown-linux-gnu").unwrap();
         assert_eq!(none, None);
-        let error = super::prebuilt_for(&planned, "absent", Some(&prebuilt), None).unwrap_err();
+        let error = super::prebuilt_for(
+            &planned,
+            "absent",
+            Some(&prebuilt),
+            "x86_64-unknown-linux-gnu",
+        )
+        .unwrap_err();
         assert!(format!("{error:#}").contains("absent"), "{error:#}");
+    }
+
+    /// The running verctl packs itself only for a release of its own version,
+    /// so an earlier release's verctl never ships as the new tarball.
+    #[test]
+    fn own_build_packs_only_at_its_own_version() {
+        let config = with(indoc::indoc! {r"
+            assets:
+              linux-x64: {}
+        "})
+        .unwrap();
+        let root = tempfile::TempDir::new().unwrap();
+        write_cargo(root.path(), env!("CARGO_PKG_VERSION"));
+        let planned = plan(&config, root.path()).unwrap();
+        assert_eq!(
+            super::own_build(&planned).unwrap(),
+            env::current_exe().unwrap()
+        );
+        write_cargo(root.path(), "9.9.9");
+        let planned = plan(&config, root.path()).unwrap();
+        let text = format!("{:#}", super::own_build(&planned).unwrap_err());
+        assert!(
+            text.contains(&format!(
+                "--prebuilt-self packs verctl {}, and the release is 9.9.9",
+                env!("CARGO_PKG_VERSION")
+            )),
+            "{text}"
+        );
+    }
+
+    /// `build.rs` exports the triple Cargo compiles for, which names a real
+    /// target: an arch, a vendor or os, and more.
+    #[test]
+    fn the_build_target_is_cargos_target_triple() {
+        assert!(
+            super::BUILD_TARGET.split('-').count() >= 3,
+            "{}",
+            super::BUILD_TARGET
+        );
     }
 
     #[test]

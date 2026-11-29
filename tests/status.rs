@@ -1033,14 +1033,15 @@ fn a_config_with_no_packages_has_no_package_assets_to_plan() {
     assert!(planned.status.success(), "{planned:?}");
     assert_eq!(
         fs::read_to_string(&out).expect("output"),
-        indoc! {r#"
+        formatdoc! {r#"
             commits=[]
             pending=false
-            assets={"include":[]}
+            assets={{"include":[]}}
             declared=
             uploaded=
             commit=
-        "#}
+            verctl-version={version}
+        "#, version = env!("CARGO_PKG_VERSION")}
     );
 }
 

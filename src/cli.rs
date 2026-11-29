@@ -6,6 +6,7 @@ use clap::parser::ValueSource;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use ctl_core::completion::CompletionCommand;
 use ctl_core::{ColorLong, DryRunArgs, EnvPrefix, FormatArgs, flags, parser};
+use semver::Version;
 
 /// Stack-agnostic version PRs from Changesets-format fragments.
 ///
@@ -26,6 +27,13 @@ pub struct Cli {
     /// Color selection shared by every command.
     #[command(flatten)]
     pub color: ColorLong,
+    /// Fail before any command runs when this verctl is older than
+    /// `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14`
+    /// orders below `0.8.6`. A release workflow passes it as a flag: a verctl
+    /// that predates the option fails on the unknown flag, where it would
+    /// ignore an unknown variable.
+    #[arg(long, global = true, value_name = "VERSION")]
+    pub min_version: Option<Version>,
     /// The command to run.
     #[command(subcommand)]
     pub command: Command,
@@ -367,19 +375,15 @@ pub struct AssetArgs {
     /// `.sha256` beside the archive.
     #[arg(long)]
     pub vendored: Option<String>,
-    /// The already-built release binary for this target. With it, `release
-    /// asset` runs neither `prepare` nor `build` and packs this file as the
-    /// binary. A target that packs `files` refuses it. A workflow sets
-    /// `VERCTL_PREBUILT`; an empty variable is unset.
-    #[arg(long, value_name = "PATH", value_hint = clap::ValueHint::FilePath, conflicts_with = "vendored")]
-    pub prebuilt: Option<PathBuf>,
-    /// The Rust target triple `--prebuilt` was built for. A target with
-    /// another triple compiles with its own `prepare` and `build` instead of
-    /// packing the file, so a glibc build never ships as a musl tarball.
-    /// Without it, `--prebuilt` packs for every target. A workflow sets
-    /// `VERCTL_PREBUILT_TRIPLE`; an empty variable is unset.
-    #[arg(long, value_name = "TRIPLE")]
-    pub prebuilt_triple: Option<String>,
+    /// Pack this running verctl as the binary, with neither `prepare` nor
+    /// `build`, when the target's triple is the one this verctl was compiled
+    /// for. A target of another triple compiles with its own `prepare` and
+    /// `build`, so a glibc build never ships as a musl tarball. A target that
+    /// packs `files` refuses it, and so does a release of another version than
+    /// this verctl's. verctl's own release workflow sets
+    /// `VERCTL_PREBUILT_SELF` to `true` or `false`.
+    #[arg(long, conflicts_with = "vendored")]
+    pub prebuilt_self: bool,
 }
 
 /// Arguments of `release sign`: the values the release workflow's plan
@@ -679,6 +683,7 @@ mod tests {
     use clap::{CommandFactory, FromArgMatches};
     use ctl_core::flags;
     use ctl_core::format::FormatName;
+    use semver::Version;
 
     use super::{AfterVerb, Check, Cli, Command, Valued};
     use crate::registry::CRATES_IO_API;
@@ -935,20 +940,13 @@ mod tests {
         );
     }
 
-    /// `release asset --prebuilt` names the binary to pack, reads
-    /// `VERCTL_PREBUILT`, and refuses to combine with `--vendored`, whose
-    /// archive packs more than one binary.
+    /// `release asset --prebuilt-self` reads `VERCTL_PREBUILT_SELF` and refuses
+    /// to combine with `--vendored`, whose archive packs more than one binary.
+    /// `--prebuilt` and `--prebuilt-triple` are gone.
     #[test]
-    fn release_asset_takes_a_prebuilt_binary() {
-        let cli = parse(&[
-            "verctl",
-            "release",
-            "asset",
-            "linux-x64",
-            "--prebuilt",
-            "build/verctl",
-        ])
-        .expect("parse");
+    fn release_asset_takes_prebuilt_self() {
+        let cli =
+            parse(&["verctl", "release", "asset", "linux-x64", "--prebuilt-self"]).expect("parse");
         let Command::Release(super::ReleaseArgs {
             step: Some(super::ReleaseStep::Asset(asset)),
             ..
@@ -956,29 +954,82 @@ mod tests {
         else {
             panic!("expected release asset");
         };
-        assert_eq!(asset.prebuilt.as_deref(), Some(Path::new("build/verctl")));
+        assert!(asset.prebuilt_self);
         let command = Cli::command();
-        let prebuilt = command
+        let prebuilt_self = command
             .find_subcommand("release")
             .and_then(|release| release.find_subcommand("asset"))
-            .and_then(|asset| asset.get_arguments().find(|arg| arg.get_id() == "prebuilt"))
-            .expect("prebuilt");
+            .and_then(|asset| {
+                asset
+                    .get_arguments()
+                    .find(|arg| arg.get_id() == "prebuilt_self")
+            })
+            .expect("prebuilt_self");
         assert_eq!(
-            prebuilt.get_env(),
-            Some(OsString::from("VERCTL_PREBUILT").as_os_str())
+            prebuilt_self.get_env(),
+            Some(OsString::from("VERCTL_PREBUILT_SELF").as_os_str())
         );
         let error = parse(&[
             "verctl",
             "release",
             "asset",
             "linux-x64",
-            "--prebuilt",
-            "build/verctl",
+            "--prebuilt-self",
             "--vendored",
             "libexample",
         ])
-        .expect_err("--prebuilt and --vendored must not combine");
+        .expect_err("--prebuilt-self and --vendored must not combine");
         assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
+        for words in [
+            [
+                "verctl",
+                "release",
+                "asset",
+                "linux-x64",
+                "--prebuilt",
+                "build/verctl",
+            ],
+            [
+                "verctl",
+                "release",
+                "asset",
+                "linux-x64",
+                "--prebuilt-triple",
+                "x86_64-unknown-linux-gnu",
+            ],
+        ] {
+            let error = parse(&words).expect_err("the old flags are gone");
+            assert_eq!(error.kind(), ErrorKind::UnknownArgument, "{words:?}");
+        }
+    }
+
+    /// `--min-version` takes a semver version before or after the verb, and a
+    /// value that is no version is a usage error.
+    #[test]
+    fn min_version_is_a_global_semver_option() {
+        let expected = Version::parse("0.8.6-rc.14").expect("version");
+        for words in [
+            ["verctl", "--min-version", "0.8.6-rc.14", "status"].as_slice(),
+            ["verctl", "status", "--min-version", "0.8.6-rc.14"].as_slice(),
+            [
+                "verctl",
+                "release",
+                "asset",
+                "linux-x64",
+                "--min-version",
+                "0.8.6-rc.14",
+            ]
+            .as_slice(),
+        ] {
+            let cli = parse(words).expect("parse");
+            assert_eq!(cli.min_version.as_ref(), Some(&expected), "{words:?}");
+        }
+        assert_eq!(
+            parse(&["verctl", "status"]).expect("parse").min_version,
+            None
+        );
+        let error = parse(&["verctl", "status", "--min-version", "rc14"]).expect_err("no version");
+        assert_eq!(error.kind(), ErrorKind::ValueValidation);
     }
 
     /// The release workflow sets these and runs the bare verb, so each must

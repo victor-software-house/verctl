@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 use tempfile::TempDir;
 
 fn run(root: &Path, args: &[&str]) -> Output {
@@ -109,6 +109,122 @@ fn a_package_target_plans_and_packs_as_before() {
         entries(&root.path().join("demo_1.2.3_linux_x64.tar.gz")),
         ["demo"]
     );
+}
+
+/// The bytes of the entry `name` in the gzipped tarball at `path`.
+fn entry_bytes(path: &Path, name: &str) -> Vec<u8> {
+    let output = Command::new("tar")
+        .arg("xzOf")
+        .arg(path)
+        .arg(name)
+        .output()
+        .expect("spawn tar");
+    assert!(output.status.success(), "tar xzOf {}", path.display());
+    output.stdout
+}
+
+/// `release asset --prebuilt-self` packs the running verctl, unchanged, for a
+/// target of the triple it was compiled for, and compiles a target of another
+/// triple. `VERCTL_PREBUILT_SELF=false` leaves it off, so even the first
+/// target compiles, and `true` turns it on.
+#[test]
+fn prebuilt_self_packs_this_verctl_only_for_its_own_triple() {
+    let root = TempDir::new().expect("tmp");
+    common::write_config(
+        root.path(),
+        &formatdoc! {r#"
+            packages:
+              - name: demo
+                path: Cargo.toml
+            runners:
+              box:
+                labels: [ubuntu-26.04]
+            assets:
+              build: [sh, -c, "mkdir -p out && printf compiled > out/demo"]
+              binary: out/{{bin}}
+              own:
+                runner: box
+                os: linux
+                arch: x64
+                triple: {triple}
+                tarball: "{{bin}}_{{version}}_own.tar.gz"
+              other:
+                runner: box
+                os: linux
+                arch: x64
+                triple: other-unknown-none
+                tarball: "{{bin}}_{{version}}_other.tar.gz"
+        "#, triple = env!("BUILD_TARGET")},
+    );
+    fs::write(
+        root.path().join("Cargo.toml"),
+        formatdoc! {r#"
+            [package]
+            name = "demo"
+            version = "{version}"
+        "#, version = env!("CARGO_PKG_VERSION")},
+    )
+    .expect("cargo");
+    let version = env!("CARGO_PKG_VERSION");
+    let own = fs::read(env!("CARGO_BIN_EXE_verctl")).expect("verctl");
+    let build = |target: &str, prebuilt_self: &str| {
+        let output = common::verctl()
+            .current_dir(root.path())
+            .env("VERCTL_PREBUILT_SELF", prebuilt_self)
+            .args(["release", "asset", target, "--format", "json"])
+            .output()
+            .expect("spawn");
+        json(&output);
+        entry_bytes(
+            &root.path().join(format!("demo_{version}_{target}.tar.gz")),
+            "demo",
+        )
+    };
+    assert!(build("own", "true") == own, "own packs this verctl");
+    assert_eq!(build("other", "true"), b"compiled");
+    assert_eq!(build("own", "false"), b"compiled");
+}
+
+/// `--prebuilt-self` refuses a release of another version than this
+/// verctl's, before it builds anything.
+#[test]
+fn prebuilt_self_refuses_another_version() {
+    let root = TempDir::new().expect("tmp");
+    common::write_config(
+        root.path(),
+        indoc! {r#"
+            packages:
+              - name: demo
+                path: Cargo.toml
+            assets:
+              build: ["false"]
+              binary: out/{bin}
+              linux-x64: {}
+        "#},
+    );
+    fs::write(
+        root.path().join("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "9.9.9"
+        "#},
+    )
+    .expect("cargo");
+    let output = run(
+        root.path(),
+        &["release", "asset", "linux-x64", "--prebuilt-self"],
+    );
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(&format!(
+            "--prebuilt-self packs verctl {}, and the release is 9.9.9",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{stderr}"
+    );
+    assert!(!root.path().join("demo_9.9.9_linux_x64.tar.gz").exists());
 }
 
 /// No command verctl starts inherits a registry token's variable: only the

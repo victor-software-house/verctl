@@ -279,9 +279,11 @@ assets:
 `dir` and `files` take the placeholders `binary` takes, come together, and replace `binary`, which may not be set beside them.  
 A file the build does not write, such as a licence, is copied into `dir` by the build command.
 
-`verctl release asset <id> --prebuilt <path>` (`VERCTL_PREBUILT`) skips `prepare` and `build` and packs the file at `<path>` as `bin`, for a binary an earlier step built.  
-Only a target that packs the one `binary` takes it: a target with `dir` and `files` fails, and so does a path that is not a file.  
-It does not combine with `--vendored`.
+`verctl release asset <id> --prebuilt-self` (`VERCTL_PREBUILT_SELF`) packs the running verctl as `bin` and skips `prepare` and `build`, when the target's `triple` is the one that verctl was compiled for.  
+A target of another triple builds as usual, so a glibc build never ships in a musl tarball.  
+It refuses a release of another version than the running verctl's, and a target with `dir` and `files`.  
+It does not combine with `--vendored`.  
+verctl's own release uses it to pack the build its run made once per platform.
 
 A target that ships other files, such as a tool built only on Linux, lists its own `files`.  
 They replace the shared list for that target alone:
@@ -342,11 +344,10 @@ packslip: .ctl/packslip.toml
 The load fails when git does not track the file.  
 verctl does not read its keys: packslip validates the file when it signs.  
 Until the bundle is uploaded the Release is incomplete, so a draft without it stays a draft and a rerun finishes it.  
-`verctl status --github-output` writes `packslip` (the path, empty when unset), `version`, `uploaded` (the declared tarballs the Release already holds, separated by spaces), and `commit`.
+`verctl status --github-output` writes `packslip` (the path, empty when unset), `version`, `uploaded` (the declared tarballs the Release already holds, separated by spaces), `commit`, and `verctl-version` (the version of the verctl that ran).
 
 `verctl release` uploads `packslip.sigstore.json` from `--assets-dir` with the tarballs.  
 When the bundle is not there, it uploads the tarballs, leaves the draft, and warns `draft <url> lacks packslip.sigstore.json`.  
-`verctl release asset <id> --prebuilt <path> --prebuilt-triple <triple>` (`VERCTL_PREBUILT_TRIPLE`) packs the file only for a target whose `triple` is that one, and builds every other target, so a glibc build never ships in a musl tarball.
 
 ### A key-signed packslip for a private repository
 
@@ -451,6 +452,8 @@ A run with nothing pending reports `nothing to release`.
 Every input is optional and defaults to verctl's, so a caller passes only what differs.  
 Steps set `env:` and run `mise run ver <verb>`, so the caller serves the `ver` task and pins verctl in its mise config.  
 `plan` alone checks that the pinned verctl is 0.8.6-rc.2 or later, and checks each `mise-ignored-config-paths` entry.
+
+`verctl --min-version <VERSION>` fails any command before it runs when that verctl is older than `<VERSION>` in semver order, where a candidate orders below its stable release.
 
 Every job requests `id-token: write`, so the caller grants it.  
 The publish job uses it for crates.io trusted publishing.  
