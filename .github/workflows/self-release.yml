@@ -81,8 +81,9 @@ jobs:
       # publish signs the tarballs into a packslip and attests each one.
       attestations: write
     with:
-      # mise.release.toml's ver task runs verctl from PATH, where each job
-      # puts the build above.
+      # Each job of release.yml downloads the build above into
+      # RUNNER_TEMP/verctl-build, which mise.release.toml puts first on PATH
+      # and whose verctl its ver task runs.
       mise-env: ci,release
       verctl-artifact: verctl
       # crates.io lists this repository and self-release.yml as verctl's

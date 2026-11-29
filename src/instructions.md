@@ -330,7 +330,7 @@ Last it opens or updates the Version PR.
 Every input is optional and defaults to verctl's:
 
 - `version-pr`, `publish`, `assets`, `publish-new`, `config`, and `runner`;
-- `mise-version`, `mise-env`, and `mise-ignored-config-paths`;
+- `mise-version` and `mise-env`;
 - `registry-token-env`, `crates-io-trusted-publishing`, and `environment`;
 - `verctl-artifact`, for verctl's own release only: each job runs a verctl build from the calling run, and each asset job packs it with `--prebuilt-self` for a target of its compiled triple, and compiles every other target.
 
@@ -342,10 +342,9 @@ The caller's pin chooses verctl apart from the workflow ref, so move both togeth
 Every job checks out the commit that started the run.  
 The later jobs install the verctl the plan job checked with `mise install --locked`, from that commit's lock.
 
-`mise-ignored-config-paths` takes colon-separated config paths relative to the repository root, such as `mise.toml`.  
-Every job but propose ignores them, so they install only the release tools.  
-Propose keeps them because `prepare.after` runs the repository's tasks.  
-The plan job checks the paths once.
+`mise-env` sets `MISE_ENV` for every job, `ci` by default.  
+A repository keeps tools that only its own tasks need, such as a Python stack, in a profile `mise-env` leaves out, such as `mise.dev.toml`.  
+Then no release job installs them.
 
 ### Registry tokens in the workflow
 
