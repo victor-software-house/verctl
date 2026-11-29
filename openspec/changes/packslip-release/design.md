@@ -202,7 +202,8 @@ A caller with `locked = true` keeps locking on.
 It runs `mise lock` when it moves its verctl pin and include, which it must do for verctl anyway, and its lock then lists packslip.
 The cost is that every `mise run ver` in a caller installs packslip, a download mise caches.
 
-packslip 1.11.5 ships linux-x64, linux-arm64 and darwin-arm64 builds, the platforms verctl ships for.
+packslip 1.11.5 ships linux-x64, linux-arm64 and darwin-arm64 builds, and no musl build.
+The callers' `platforms` answers list only those three, so their locks cover it.
 verctl's own release lane runs the `ver` task of `mise.release.toml`.
 That task declares no tools, so the lane signs keyless only.
 
