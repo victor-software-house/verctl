@@ -309,6 +309,10 @@ jobs:
             echo "::error::verctl ${installed} is older than ${MINIMUM}, the minimum this release workflow needs. Move the verctl pin and the workflow ref together."
             exit 1
           fi
+          # The later jobs install this version by the packslip name from the
+          # run's lock. Doing it here fails a caller whose lock lacks that entry
+          # at plan, with mise's own message.
+          mise install --locked "packslip:victor-software-house/verctl@${installed}"
           echo "version=${installed}" >> "${GITHUB_OUTPUT}"
       - name: Plan
         id: plan
