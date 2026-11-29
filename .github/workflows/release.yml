@@ -41,6 +41,23 @@ name: Release
 # With packslip set in .ctl/ver.yaml, publish first signs the tarballs, the
 # ones this run built and the ones the draft already holds, into
 # packslip.sigstore.json beside them, and release uploads it with them.
+# The signature is keyless by default: the certificate and the Sigstore log
+# entry record the organization, repository, workflow, and tag publicly.
+# A private repository that wants its releases signed and private passes the
+# packslip-key secret, the secret key text that `packslip keygen` writes:
+#
+#       secrets:
+#         packslip-key: ${{ secrets.PACKSLIP_KEY }}
+#
+# publish then signs with that key and records no log entry, and attests the
+# tarballs' build provenance with GitHub's private Sigstore instance for a
+# private repository, which GitHub offers on Enterprise Cloud. A consumer
+# pins the key in its mise config, with the public-key line of the
+# release.pub that keygen wrote, and accepts the missing log entry:
+#
+#   [tools]
+#   "packslip:github.com/<owner>/<repo>" = { version = "latest", pubkey = "<release.pub line>", allow_unlogged = true }
+#
 # A failure before the draft is published leaves no tag, and a rerun, by
 # dispatch or by "Re-run failed jobs", resumes: the registries skip every
 # version they list, and the draft keeps the tarballs it holds. Every job is
@@ -170,6 +187,15 @@ on:
         required: false
       app-private-key:
         description: The GitHub App's private key.
+        required: false
+      packslip-key:
+        description: >-
+          The secret key text that `packslip keygen` writes, to sign the
+          packslip with a key and no transparency-log entry, in place of the
+          keyless signature that records the organization, repository,
+          workflow, and tag in the public Sigstore log. Consumers pin the
+          matching release.pub as the pubkey tool option and set
+          allow_unlogged. Without it, the packslip is signed keyless.
         required: false
       registry-token:
         description: >-
@@ -466,6 +492,8 @@ jobs:
     concurrency:
       group: verctl-publish-${{ github.repository }}
       cancel-in-progress: false
+    env:
+      PACKSLIP_KEY_SET: ${{ secrets.packslip-key != '' }}
     steps:
       - name: Check out the run's commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -534,9 +562,10 @@ jobs:
       # Signs this run's tarballs and the ones the draft holds into
       # ${{ runner.temp }}/assets/packslip.sigstore.json, which release
       # uploads. upload is false so this step needs no write access to the
-      # Release, and attest records each tarball's build provenance.
+      # Release, and attest records each tarball's build provenance. It runs
+      # only without the packslip-key secret, which the next three steps use.
       - name: Sign the packslip
-        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != ''
+        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != '' && env.PACKSLIP_KEY_SET != 'true'
         uses: jdx/packslip@9d5b1c469ba90d26b6dbd0a0162e84a95da524d5 # v1.11.5
         with:
           manifest: ${{ needs.plan.outputs.packslip }}
@@ -548,6 +577,99 @@ jobs:
           upload: false
           attest: true
           out: ${{ runner.temp }}/assets
+      # The key mode of the same signing, for a private repository: the
+      # packslip CLI signs with the packslip-key secret and records no
+      # transparency-log entry. This step fetches the tarballs the draft
+      # already holds, as the action's download input does, and lists every
+      # tarball to attest and sign.
+      - name: Collect the tarballs for the key-signed packslip
+        id: packslip-files
+        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != '' && env.PACKSLIP_KEY_SET == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          UPLOADED: ${{ needs.plan.outputs.uploaded }}
+          ASSETS_DIR: ${{ runner.temp }}/assets
+          DOWNLOAD_DIR: ${{ runner.temp }}/packslip-uploaded
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p "${DOWNLOAD_DIR}"
+          if [ -n "${UPLOADED}" ]; then
+            read -ra names <<< "${UPLOADED}"
+            args=(--repo "${REPO}" --dir "${DOWNLOAD_DIR}" --clobber)
+            for name in "${names[@]}"; do
+              args+=(--pattern "${name}")
+            done
+            gh release download "${TAG}" "${args[@]}"
+          fi
+          files=("${ASSETS_DIR}"/*.tar.gz "${DOWNLOAD_DIR}"/*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::no tarballs to sign: ${ASSETS_DIR} and the draft hold none"
+            exit 1
+          fi
+          printf '%s\n' "${files[@]}" > "${RUNNER_TEMP}/packslip-files"
+          {
+            echo 'files<<EOF'
+            printf '%s\n' "${files[@]}"
+            echo 'EOF'
+          } >> "${GITHUB_OUTPUT}"
+      - name: Attest the tarballs for the key-signed packslip
+        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != '' && env.PACKSLIP_KEY_SET == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.packslip-files.outputs.files }}
+      # The key file is written 0600 and removed by the step after this one,
+      # whatever this step's outcome. packslip is pinned at the version the
+      # action above runs. MISE_LOCKED is off because the caller's mise.lock
+      # does not list packslip.
+      - name: Sign the packslip with the key
+        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != '' && env.PACKSLIP_KEY_SET == 'true'
+        env:
+          PACKSLIP_KEY: ${{ secrets.packslip-key }}
+          KEY_FILE: ${{ runner.temp }}/packslip.key
+          MANIFEST: ${{ needs.plan.outputs.packslip }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          REPO: ${{ github.repository }}
+          SERVER: ${{ github.server_url }}
+          API: ${{ github.api_url }}
+          OUT: ${{ runner.temp }}/assets
+          MISE_LOCKED: "false"
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "${PACKSLIP_KEY}" > "${KEY_FILE}"
+          args=(
+            create
+            --manifest "${MANIFEST}"
+            --key "${KEY_FILE}"
+            --no-log
+            --project "github.com/${REPO}"
+            --version "${VERSION}"
+            --tag "${TAG}"
+            --commit "${COMMIT}"
+            --source-repo "${SERVER}/${REPO}"
+            --url-base "${SERVER}/${REPO}/releases/download/${TAG}"
+            --notes-url "${SERVER}/${REPO}/releases/tag/${TAG}"
+            --out "${OUT}"
+          )
+          files=()
+          while IFS= read -r file || [ -n "${file}" ]; do
+            files+=("${file}")
+          done < "${RUNNER_TEMP}/packslip-files"
+          for file in "${files[@]}"; do
+            digest=$(sha256sum "${file}" | cut -d' ' -f1)
+            args+=(--provenance "${file##*/}=${API}/repos/${REPO}/attestations/sha256:${digest}")
+          done
+          mise exec packslip@1.11.5 -- packslip "${args[@]}" -- "${files[@]}"
+      - name: Delete the packslip key
+        if: always() && env.PACKSLIP_KEY_SET == 'true'
+        env:
+          KEY_FILE: ${{ runner.temp }}/packslip.key
+        run: rm -f "${KEY_FILE}"
       # publish-new creates a crate with the registry-token secret, so a run
       # without it fails here, before any token is minted or any upload runs.
       - name: Require the registry-token secret

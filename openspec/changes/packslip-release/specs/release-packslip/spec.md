@@ -76,6 +76,42 @@ The job SHALL request `attestations: write`.
 - **WHEN** the caller's `.ctl/ver.yaml` sets no `packslip`
 - **THEN** the `publish` job skips the signing step
 
+### Requirement: A packslip-key secret signs the packslip with a key and no log entry
+
+The reusable workflow SHALL accept an optional secret `packslip-key`.
+When it is empty, the `publish` job SHALL sign keyless as above.
+When it is set and the plan names a manifest and declared tarballs, the job SHALL skip the `jdx/packslip` action and run `packslip create --key <file> --no-log`, pinned at v1.11.5, with the same manifest, project, version, tag, commit, source repository and URL base, and write `packslip.sigstore.json` into `$RUNNER_TEMP/assets`.
+
+#### Scenario: A private repository passes the key
+
+- **WHEN** the caller sets `packslip-key: ${{ secrets.PACKSLIP_KEY }}` and releases `demo` `1.2.0` with `packslip: .ctl/packslip.toml`
+- **THEN** the `Sign the packslip` step is skipped, `Sign the packslip with the key` runs, and `packslip verify packslip.sigstore.json --pubkey release.pub --allow-unlogged` accepts the published bundle
+
+#### Scenario: No key
+
+- **WHEN** the caller passes no `packslip-key`
+- **THEN** `Sign the packslip` runs as before and the three key-signing steps are skipped
+
+#### Scenario: A consumer installs a key-signed release
+
+- **WHEN** a consumer's mise config sets `"packslip:github.com/<owner>/<repo>" = { version = "latest", pubkey = "<release.pub line>", allow_unlogged = true }`
+- **THEN** `mise install` verifies the bundle against that key and installs the tool
+
+### Requirement: A key-signed release is attested and leaves no key file
+
+When `packslip-key` is set, the job SHALL attest the tarballs in `VERCTL_ASSETS_DIR` and those `uploaded` lists with `actions/attest-build-provenance` before it signs.
+It SHALL read the secret into a file of mode `0600` under `$RUNNER_TEMP`, and SHALL delete that file whatever the outcome of the earlier steps.
+
+#### Scenario: A key-signed release
+
+- **WHEN** the caller sets `packslip-key` and releases `demo` `1.2.0` with two tarballs
+- **THEN** both tarballs have a build provenance attestation, and the bundle links each one
+
+#### Scenario: The key file is removed after a failure
+
+- **WHEN** `packslip create` exits non-zero in the key-signing step
+- **THEN** `Delete the packslip key` still runs and `$RUNNER_TEMP/packslip.key` does not exist
+
 ### Requirement: An asset target may set its own prepare and build
 
 An asset target MAY set `prepare` and `build`, which SHALL replace the shared `assets.prepare` and `assets.build` for that target alone, with the same placeholders.

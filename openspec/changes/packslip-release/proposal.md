@@ -23,6 +23,11 @@ Queue row: [VER-149][ver-149].
    packslip reads each platform from the name and the libc from the executables, so verctl declares no platform table.
 5. The `publish` job requests `attestations: write`.
    Each caller grants it when it takes the release that adds this job.
+6. The reusable workflow takes an optional secret `packslip-key`, the secret key text from `packslip keygen`.
+   Keyless signing writes the organization, repository, workflow and tag to the public Sigstore log, which a private repository may not want.
+   With the secret set, the `publish` job signs with that key and no transparency-log entry in place of the keyless step, and still attests the tarballs.
+   A consumer's mise config pins the public key and accepts the missing entry.
+   Omitted, nothing changes.
 
 ## Capabilities
 
@@ -37,9 +42,9 @@ None.
 ## Impact
 
 1. Code: `src/config.rs`, `src/assets.rs`, `src/pending.rs`, `src/publish.rs`, the plan output, tests.
-2. Workflow: `.github/workflows/release.yml` `plan` outputs and `publish` steps; `self-release.yml` grants `attestations: write`.
+2. Workflow: `.github/workflows/release.yml` `plan` outputs, the `packslip-key` secret and `publish` steps; `self-release.yml` grants `attestations: write`.
 3. This repository: `.ctl/packslip.toml` with the verctl executable, its completions and its skill.
-4. Docs: `src/instructions.md` and its template, the operator skill, `docs/served-files.md` if a served file names it, and `examples/ver.yaml`.
+4. Docs: `src/instructions.md` and its template, the operator skill, the README, `docs/served-files.md` if a served file names it, `examples/ver.yaml` and `examples/workflows/release.yml`.
 5. Callers: the templates repository's caller workflow grants `attestations: write` and renders `.ctl/packslip.toml` for a CLI project; that change follows this one.
 
 [spec]: https://github.com/jdx/packslip/blob/9223893b5a001b60a28610d88dac519a34ee9b07/docs/spec/packslip.md

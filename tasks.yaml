@@ -701,6 +701,7 @@ queue:
       - A new platform, such as a musl build beside a glibc one, needs only declarations in .ctl/ver.yaml and no verctl code.
     notes:
       - '2026-11-27, the operator asked that every ctl release publish a packslip through the shared release path, that platform combinations need no verctl code, that musl builds ship only where a repository declares them, and that each release declare its skill.'
+      - '2026-11-28, the operator asked that the release of a private repository be signed and stay private, so the reusable workflow takes an optional packslip-key secret and signs with that key and no transparency-log entry.'
 
   - id: VER-150
     title: Print the completion registration for bash, zsh and fish

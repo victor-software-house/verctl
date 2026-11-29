@@ -348,6 +348,29 @@ Until the bundle is uploaded the Release is incomplete, so a draft without it st
 When the bundle is not there, it uploads the tarballs, leaves the draft, and warns `draft <url> lacks packslip.sigstore.json`.  
 `verctl release asset <id> --prebuilt <path> --prebuilt-triple <triple>` (`VERCTL_PREBUILT_TRIPLE`) packs the file only for a target whose `triple` is that one, and builds every other target, so a glibc build never ships in a musl tarball.
 
+### A key-signed packslip for a private repository
+
+Keyless signing writes the organization, repository, workflow, and tag to the public Sigstore log.  
+A private repository can sign with a key instead, which records no log entry.  
+Run `packslip keygen --out release.key` and store the text of `release.key` as a secret, then pass it as `packslip-key`.  
+With the secret set, the `publish` job skips the keyless step, signs with `packslip create --key release.key --no-log`, and attests the tarballs with `actions/attest-build-provenance`, which uses GitHub's private Sigstore instance for a private repository, an Enterprise Cloud feature.  
+Without it the job signs keyless, as before.
+
+```yaml
+jobs:
+  release:
+    uses: victor-software-house/verctl/.github/workflows/release.yml@<sha> # vX.Y.Z
+    secrets:
+      packslip-key: ${{ secrets.PACKSLIP_KEY }}
+```
+
+A consumer's mise config pins the public key, the line of `release.pub` that `keygen` wrote, and accepts the missing log entry:
+
+```toml
+[tools]
+"packslip:github.com/<owner>/<repo>" = { version = "latest", pubkey = "<release.pub line>", allow_unlogged = true }
+```
+
 ## Vendored assets
 
 A repository can build someone else's library from a pinned upstream release.  

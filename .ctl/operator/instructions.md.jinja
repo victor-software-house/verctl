@@ -841,6 +841,11 @@ With it set, `packslip.sigstore.json` is a declared asset of the Release that ca
 The reusable workflow's `publish` job signs it with `jdx/packslip` over this run's tarballs and the ones `status` lists as `uploaded`, then runs `release`.  
 The job requests `attestations: write`, so a caller grants it when it moves its pin to the release that adds the job.
 
+A private repository passes the `packslip-key` secret, the text of the key file that `packslip keygen` writes, to sign with that key and no transparency-log entry.  
+Keyless signing writes the organization, repository, workflow, and tag to the public Sigstore log.  
+With the secret set, the `publish` job skips the keyless step, signs with `packslip create --key --no-log` over the same tarballs, and attests them with `actions/attest-build-provenance`, which uses GitHub's private Sigstore instance for a private repository, an Enterprise Cloud feature.  
+A consumer's mise config sets the tool options `pubkey` (the `release.pub` line) and `allow_unlogged = true`.
+
 `status --github-output` writes `packslip` (the path, empty when unset), `version`, `uploaded` (the declared tarballs the Release already holds, separated by spaces), and `commit`.  
 `release` uploads `packslip.sigstore.json` from `--assets-dir` (`VERCTL_ASSETS_DIR`) with the tarballs.  
 When the bundle is not there, it uploads the tarballs, leaves the draft, and warns `draft <url> lacks packslip.sigstore.json`.  

@@ -152,10 +152,45 @@ It lost because the matrix GitHub sees holds only each target's id and labels, b
 `packslip` sits at the top level beside `assets` today.
 The [release-state-machine](../release-state-machine/design.md) migration moves both into `packages[]`.
 
+### 10. A private repository signs with a key and no log entry
+
+The [packslip action][action] signs keyless only: it has no key input.
+When the caller passes the `packslip-key` secret, the `publish` job skips the action and runs the packslip CLI, installed with `mise exec packslip@1.11.5 --` at the version the action pins.
+The version, the manifest, the tag, the version commit, the source repository and the download URL base are the values the action passes.
+The CLI call adds [`--key` and `--no-log`][create] and, as the action does, `--provenance` links to each tarball's attestation and `--notes-url`.
+
+The steps, in order, run only when the plan names a manifest and declared tarballs, and the secret is set:
+
+1. Fetch the tarballs `uploaded` lists with `gh release download`, as the action's `download` input does, and list them with the tarballs this run built.
+2. Attest those files with [`actions/attest-build-provenance`][attest], pinned by commit at the version the action pins.
+   A private repository's attestations use GitHub's private Sigstore instance, which GitHub offers on Enterprise Cloud.
+3. Write the secret to a `0600` file under `$RUNNER_TEMP` and run `packslip create` into `$RUNNER_TEMP/assets`.
+4. Delete the file in a step that runs whatever happened before it.
+
+The job tells the two modes apart with `PACKSLIP_KEY_SET`, its own `env` entry, because an `if` cannot read a secret.
+The keyless step gains `env.PACKSLIP_KEY_SET != 'true'` and is otherwise unchanged.
+`MISE_LOCKED` is off for the signing step, since the caller's lock does not list packslip, and the version is pinned in the workflow.
+
+A consumer pins the public key, the line of the `release.pub` that `keygen` wrote, as the `pubkey` tool option, and sets `allow_unlogged = true` ([`pubkey`][mise-pubkey], [`allow_unlogged`][mise-unlogged]).
+
+Override and disable: passing the secret turns key mode on and leaving it unset keeps keyless signing.
+Switching a project from keyless to key is a signer change its consumers accept, as in decision 4.
+
+Alternative: a boolean input that selects the mode.
+It lost because the mode needs the secret anyway, and a boolean could name a mode the secret does not back.
+
+Alternative: signing in the caller's own workflow.
+It lost for the reason in decision 4.
+
+Alternative: waiting for the action to take a key input.
+It lost because the release path should not depend on a change in another project.
+
 ## Risks
 
 1. A consumer needs a mise with the `packslip:` backend; a private repository also needs mise's GitHub sign-in.
 2. A release that fails between upload and publish leaves a draft without its bundle; the next run downloads the tarballs and signs again.
+3. The key-signing steps run only in a release of a repository that passes the secret, so a mistake in them shows then, and a rerun after the fix finishes the draft.
+4. GitHub attestations for a private repository need Enterprise Cloud; on another plan the attest step fails and the repository cannot use key mode.
 
 [ver-149]: ../../../tasks.yaml
 [action]: https://github.com/jdx/packslip/blob/9d5b1c469ba90d26b6dbd0a0162e84a95da524d5/action.yml
@@ -165,3 +200,7 @@ The [release-state-machine](../release-state-machine/design.md) migration moves 
 [gh-draft]: https://github.com/cli/cli/blob/aec38089147ae38264668843fa6126022c56a0e4/pkg/cmd/release/shared/fetch.go#L182-L237
 [forge]: https://github.com/jdx/packslip/blob/9223893b5a001b60a28610d88dac519a34ee9b07/src/forge.rs#L1-L19
 [mise-exec]: https://github.com/jdx/mise/blob/8e9f47c9c7166f3f6d92df0b7724ab2dbf16381b/src/packslip.rs#L1725-L1760
+[create]: https://github.com/jdx/packslip/blob/9d5b1c469ba90d26b6dbd0a0162e84a95da524d5/src/main.rs
+[attest]: https://github.com/actions/attest-build-provenance/tree/4d101475d8b20a2381f78447822ac1eab6504dd8
+[mise-pubkey]: https://github.com/jdx/mise/blob/8e9f47c9c7166f3f6d92df0b7724ab2dbf16381b/docs/dev-tools/backends/packslip.md#pubkey
+[mise-unlogged]: https://github.com/jdx/mise/blob/8e9f47c9c7166f3f6d92df0b7724ab2dbf16381b/docs/dev-tools/backends/packslip.md#allow-unlogged
