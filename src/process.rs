@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use crate::registry_token;
+use crate::{registry_token, sign};
 
 /// How long a driver command may run.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_mins(1);
@@ -95,8 +95,9 @@ const GITHUB_CREDENTIALS: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
 
 /// `argv[0]` with its arguments and `env`, without the variables a registry
 /// token arrives in ([`registry_token::SOURCES`]), the owner's token
-/// ([`registry_token::OWNER`]), or a GitHub credential
-/// ([`GITHUB_CREDENTIALS`]), so no command verctl starts inherits one.
+/// ([`registry_token::OWNER`]), a GitHub credential
+/// ([`GITHUB_CREDENTIALS`]), or the packslip key ([`sign::KEY`]), so no
+/// command verctl starts inherits one.
 ///
 /// A command that needs one gets it back through `env` under the variable it
 /// reads. `env` is set inside the removals, so a variable named in both stays
@@ -108,7 +109,7 @@ fn command(argv: &[String], env: &[(&str, &str)]) -> duct::Expression {
     );
     registry_token::SOURCES
         .iter()
-        .chain(&[registry_token::OWNER])
+        .chain(&[registry_token::OWNER, sign::KEY])
         .chain(&GITHUB_CREDENTIALS)
         .fold(expression, |expression, variable| {
             expression.env_remove(variable)
@@ -552,7 +553,7 @@ mod tests {
     /// `inherited` is set outermost, as this process's environment is, and
     /// `given` is what verctl hands the child.
     fn seen_by_child(inherited: &[(&str, &str)], given: &[(&str, &str)]) -> String {
-        let script = r#"printf '[%s][%s][%s][%s]' "$GITHUB_TOKEN" "$GH_TOKEN" "$VERCTL_REGISTRY_TOKEN" "$VERCTL_OWNER_TOKEN""#;
+        let script = r#"printf '[%s][%s][%s][%s][%s]' "$GITHUB_TOKEN" "$GH_TOKEN" "$VERCTL_REGISTRY_TOKEN" "$VERCTL_OWNER_TOKEN" "$VERCTL_PACKSLIP_KEY""#;
         let mut expression = command(&argv(&["sh", "-c", script]), given);
         for (key, value) in inherited {
             expression = expression.env(key, value);
@@ -562,14 +563,15 @@ mod tests {
     }
 
     #[test]
-    fn no_child_inherits_a_github_credential_or_a_registry_token() {
+    fn no_child_inherits_a_github_credential_a_registry_token_or_the_packslip_key() {
         let inherited = [
             ("GITHUB_TOKEN", "github"),
             ("GH_TOKEN", "gh"),
             ("VERCTL_REGISTRY_TOKEN", "registry"),
             ("VERCTL_OWNER_TOKEN", "owner"),
+            ("VERCTL_PACKSLIP_KEY", "key"),
         ];
-        assert_eq!(seen_by_child(&inherited, &[]), "[][][][]");
+        assert_eq!(seen_by_child(&inherited, &[]), "[][][][][]");
     }
 
     /// A publisher whose `--registry-token-env` names `GITHUB_TOKEN`, as a
@@ -580,7 +582,7 @@ mod tests {
         let inherited = [("GITHUB_TOKEN", "github"), ("GH_TOKEN", "gh")];
         assert_eq!(
             seen_by_child(&inherited, &[("GITHUB_TOKEN", "given")]),
-            "[given][][][]"
+            "[given][][][][]"
         );
     }
 }

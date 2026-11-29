@@ -76,6 +76,48 @@ The job SHALL request `attestations: write`.
 - **WHEN** the caller's `.ctl/ver.yaml` sets no `packslip`
 - **THEN** the `publish` job skips the signing step
 
+### Requirement: A packslip-key secret signs the packslip with a key and no log entry
+
+The reusable workflow SHALL accept an optional secret `packslip-key`.
+When it is empty, the `publish` job SHALL sign keyless as above.
+When it is set and the plan names a manifest and declared tarballs, the job SHALL skip the `jdx/packslip` action and run `mise run ver release sign`, with the plan's values and the secret in `env:`.
+The key-mode steps SHALL hold no `run:` script.
+
+#### Scenario: A private repository passes the key
+
+- **WHEN** the caller sets `packslip-key: ${{ secrets.PACKSLIP_KEY }}` and releases `demo` `1.2.0` with `packslip: .ctl/packslip.toml`
+- **THEN** the `Sign the packslip` step is skipped, `Sign the packslip with the key` runs `mise run ver release sign`, and `packslip verify packslip.sigstore.json --pubkey release.pub --allow-unlogged` accepts the published bundle
+
+#### Scenario: No key
+
+- **WHEN** the caller passes no `packslip-key`
+- **THEN** `Sign the packslip` runs as before and the two key-mode steps are skipped
+
+#### Scenario: A verctl pin without release sign
+
+- **WHEN** the caller sets `packslip-key` and its `ver` task pins verctl `0.8.6-rc.12`, which has no `release sign`
+- **THEN** the `plan` job fails at `Require release sign for the packslip key` with `unrecognized subcommand 'sign'`, and no asset job runs
+
+#### Scenario: A consumer installs a key-signed release
+
+- **WHEN** a consumer's mise config sets `"packslip:github.com/<owner>/<repo>" = { version = "latest", pubkey = "<release.pub line>", allow_unlogged = true }`
+- **THEN** `mise install` verifies the bundle against that key and installs the tool
+
+### Requirement: Key mode attests the tarballs the run built
+
+When `packslip-key` is set and the asset jobs built tarballs, the job SHALL attest `${{ runner.temp }}/assets/*.tar.gz` with `actions/attest-build-provenance` before it signs.
+The packslip SHALL link the attestation of every tarball it lists by digest, the draft's tarballs included.
+
+#### Scenario: A key-signed release
+
+- **WHEN** the caller sets `packslip-key` and releases `demo` `1.2.0` with two tarballs built in that run
+- **THEN** both tarballs have a build provenance attestation, and the bundle links each one
+
+#### Scenario: A rerun whose tarballs are all on the draft
+
+- **WHEN** a rerun with `packslip-key` set finds both tarballs on the draft, so `needs.assets.result` is `skipped`
+- **THEN** the attest step is skipped, and the bundle links both tarballs by the digests of the files on the draft
+
 ### Requirement: An asset target may set its own prepare and build
 
 An asset target MAY set `prepare` and `build`, which SHALL replace the shared `assets.prepare` and `assets.build` for that target alone, with the same placeholders.

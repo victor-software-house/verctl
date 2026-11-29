@@ -116,7 +116,7 @@ fn the_served_task_pipes_json_without_an_escape_byte() {
         .env("MISE_TRUSTED_CONFIG_PATHS", root.path())
         .env(
             "MISE_DISABLE_TOOLS",
-            "packslip:victor-software-house/verctl",
+            "packslip:victor-software-house/verctl,packslip",
         )
         .env("MISE_TASK_OUTPUT", "prefix")
         .env("CLICOLOR_FORCE", "1")

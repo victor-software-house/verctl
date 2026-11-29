@@ -1,6 +1,7 @@
 //! The `release asset` command, run through the binary. It covers package
 //! tarballs, which it builds and never uploads, and vendored sets beside
-//! them, whose archives it uploads unless `--dry-run`.
+//! them, whose archives it uploads unless `--dry-run`. It also covers what
+//! `release sign` refuses before it reaches GitHub.
 
 mod common;
 
@@ -543,4 +544,45 @@ fn an_undeclared_vendored_set_lists_the_declared_ones() {
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("declared: libexample"), "{stderr}");
+}
+
+/// `release sign` in `root`, with the plan values in the variables the
+/// release workflow sets.
+fn sign(root: &Path) -> Command {
+    let mut command = common::verctl();
+    command
+        .current_dir(root)
+        .args(["release", "sign"])
+        .env("VERCTL_MANIFEST", ".ctl/packslip.toml")
+        .env("VERCTL_TAG", "v1.2.0")
+        .env("VERCTL_RELEASE_VERSION", "1.2.0")
+        .env("VERCTL_COMMIT", "0123456789abcdef0123456789abcdef01234567")
+        .env("VERCTL_ASSETS_DIR", root.join("assets"))
+        .env("GITHUB_REPOSITORY", "acme/app");
+    command
+}
+
+#[test]
+fn release_sign_without_the_key_names_its_variable() {
+    let root = TempDir::new().expect("tmp");
+    let output = sign(root.path()).output().expect("spawn");
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("VERCTL_PACKSLIP_KEY is unset"), "{stderr}");
+}
+
+#[test]
+fn release_sign_without_packslip_on_path_says_so() {
+    let root = TempDir::new().expect("tmp");
+    let empty = root.path().join("empty");
+    fs::create_dir_all(&empty).expect("dir");
+    let output = sign(root.path())
+        .env("VERCTL_PACKSLIP_KEY", "key text")
+        .env("PATH", &empty)
+        .output()
+        .expect("spawn");
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("packslip is not on PATH"), "{stderr}");
+    assert!(!stderr.contains("key text"), "{stderr}");
 }

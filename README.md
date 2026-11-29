@@ -348,6 +348,40 @@ Until the bundle is uploaded the Release is incomplete, so a draft without it st
 When the bundle is not there, it uploads the tarballs, leaves the draft, and warns `draft <url> lacks packslip.sigstore.json`.  
 `verctl release asset <id> --prebuilt <path> --prebuilt-triple <triple>` (`VERCTL_PREBUILT_TRIPLE`) packs the file only for a target whose `triple` is that one, and builds every other target, so a glibc build never ships in a musl tarball.
 
+### A key-signed packslip for a private repository
+
+Keyless signing writes the organization, repository, workflow, and tag to the public Sigstore log.  
+A private repository can sign with a key instead, which records no log entry.  
+Run `packslip keygen --out release.key` and store the text of `release.key` as a secret, then pass it as `packslip-key`.  
+With the secret set, the `publish` job skips the keyless step and runs `mise run ver release sign`.  
+That verb signs with `packslip create --key --no-log` over this run's tarballs and the ones the draft holds, and records no log entry.  
+Before it, the job attests the tarballs this run built with `actions/attest-build-provenance`.  
+For a private repository, that attestation uses GitHub's private Sigstore instance, an Enterprise Cloud feature.  
+Without the secret the job signs keyless, as before.
+
+Key mode needs three things on the caller's side:
+
+1. a verctl pin and `ver` task include at a release that has `release sign`; an older pin fails the plan job with an unrecognized subcommand, before any asset job runs;
+2. a fresh `mise lock`, because the served `ver` task installs packslip through mise's `packslip:` backend, and a locked config installs only what its lock lists;
+3. `attestations: write` for the caller's `publish` job, as for keyless signing.
+
+`verctl release sign` reads the key text from `VERCTL_PACKSLIP_KEY` alone and writes it to a `0600` file in a temporary directory that it removes when it returns.
+
+```yaml
+jobs:
+  release:
+    uses: victor-software-house/verctl/.github/workflows/release.yml@<sha> # vX.Y.Z
+    secrets:
+      packslip-key: ${{ secrets.PACKSLIP_KEY }}
+```
+
+A consumer's mise config pins the public key, the line of `release.pub` that `keygen` wrote, and accepts the missing log entry:
+
+```toml
+[tools]
+"packslip:github.com/<owner>/<repo>" = { version = "latest", pubkey = "<release.pub line>", allow_unlogged = true }
+```
+
 ## Vendored assets
 
 A repository can build someone else's library from a pinned upstream release.  

@@ -9,7 +9,8 @@ use ctl_core::prelude::*;
 use ctl_core::shell;
 use verctl::cli::{
     AfterVerb, AssetArgs, BootstrapArgs, Check, CheckArgs, CiArgs, Cli, Command, ReleaseArgs,
-    ReleaseOptions, ReleaseStep, RenderArgs, SemverArgs, StatusArgs, TrustArgs, VersionArgs,
+    ReleaseOptions, ReleaseStep, RenderArgs, SemverArgs, SignArgs, StatusArgs, TrustArgs,
+    VersionArgs,
 };
 use verctl::config::{self, Config};
 use verctl::content::Inputs;
@@ -17,17 +18,17 @@ use verctl::fragment::{self, Bump};
 use verctl::registry_token::{NewCrates, RegistryToken};
 use verctl::{
     assets, bootstrap, ci, first_publish, freeze, git, github, lookup, pending, pins, prepare,
-    publish, registry, registry_check, registry_token, release, semver_check, templates, trust,
-    versions,
+    publish, registry, registry_check, registry_token, release, semver_check, sign, templates,
+    trust, versions,
 };
 
 mod presentation;
 
 use presentation::{
     AssetsReport, CheckReport, CheckResult, CiReport, CratesReport, InstructionsReport, PartialRow,
-    ReleaseReport, ReleaseRow, RenderReport, Report, SemverReport, StatusAssets, StatusFragment,
-    StatusPackage, StatusReport, Unchecked, VendoredReport, VersionBump, VersionCheckReport,
-    VersionReport,
+    ReleaseReport, ReleaseRow, RenderReport, Report, SemverReport, SignReport, StatusAssets,
+    StatusFragment, StatusPackage, StatusReport, Unchecked, VendoredReport, VersionBump,
+    VersionCheckReport, VersionReport,
 };
 
 const INSTRUCTIONS: &str = include_str!("instructions.md");
@@ -57,6 +58,7 @@ fn execute(cli: Cli) -> Result<Report> {
                 Some(name) => vendored_report(asset, &args, name).map(Report::Vendored),
                 None => asset_report(asset, &args).map(Report::Assets),
             },
+            Some(ReleaseStep::Sign(step)) => sign_report(step, &args).map(Report::Sign),
             Some(ReleaseStep::Bootstrap(step)) => {
                 bootstrap_report(step, &args).map(Report::Release)
             }
@@ -635,6 +637,27 @@ fn asset_report(args: &AssetArgs, release: &ReleaseArgs) -> Result<AssetsReport>
         plan: planned,
         tarball: Some(tarball.display().to_string()),
         prebuilt: prebuilt.map(|path| path.display().to_string()),
+    })
+}
+
+/// `release sign`: sign the packslip with the key in `VERCTL_PACKSLIP_KEY`
+/// and no transparency-log entry. The repository comes from the root of the
+/// config named before `sign`, which is not read.
+fn sign_report(args: &SignArgs, release: &ReleaseArgs) -> Result<SignReport> {
+    if release.dry_run() {
+        bail!("release sign signs for real and takes no --dry-run");
+    }
+    let context = sign::Context::from_env(&config::root_of(&release.config))?;
+    let request = sign::Request {
+        manifest: &args.manifest,
+        tag: &args.tag,
+        version: &args.release_version,
+        commit: &args.commit,
+        uploaded: &args.uploaded,
+        assets_dir: &args.assets_dir,
+    };
+    Ok(SignReport {
+        signed: sign::run(&request, &context)?,
     })
 }
 
