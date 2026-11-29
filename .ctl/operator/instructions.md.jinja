@@ -317,7 +317,7 @@ Every input is optional and defaults to verctl's:
 
 The secrets are `app-client-id`, `app-private-key`, and `registry-token`.
 
-The plan job first requires verctl 0.8.6-rc.2 or later, unless `verctl-artifact` is set.  
+The plan job first requires verctl 0.8.6-rc.14 or later, unless `verctl-artifact` is set.  
 The caller's pin chooses verctl apart from the workflow ref, so move both together.
 
 Every job checks out the commit that started the run.  
@@ -326,6 +326,10 @@ The later jobs install the verctl the plan job checked with `mise install --lock
 `mise-env` sets `MISE_ENV` for every job, `ci` by default.  
 A repository keeps tools that only its own tasks need, such as a Python stack, in a profile `mise-env` leaves out, such as `mise.dev.toml`.  
 Then no release job installs them.
+
+Propose runs `prepare.after`.  
+A tool that task needs stays in a profile `mise-env` loads, or is declared in that task's own `tools`.  
+mise installs a task's own tools when propose runs that task.
 
 ### Registry tokens in the workflow
 
@@ -345,7 +349,7 @@ A crate's first publish maps the token and turns `crates-io-trusted-publishing` 
 
 `publish-new: true` runs `release --new`, which creates each crate crates.io lacks with the `registry-token` secret, while trusted publishing still publishes every other crate, so the two combine.  
 It defaults to `false`, and trusted publishing stays the default.  
-A step before the upload fails naming `registry-token` when the secret is empty.  
+When the secret is empty, `verctl release --new` fails naming `registry-token` before any upload, and the workflow mints no trusted-publishing token.  
 The plan job reads the input too, so a standalone package at `0.0.0` that crates.io lacks is planned.
 
 ### Permissions and the ver task

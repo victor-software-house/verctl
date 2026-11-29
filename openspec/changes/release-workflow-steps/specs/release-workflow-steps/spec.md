@@ -4,11 +4,13 @@
 
 The reusable `release.yml` SHALL declare no `mise-ignored-config-paths` input and SHALL NOT set `MISE_IGNORED_CONFIG_PATHS`.
 Every job SHALL load the profiles the `mise-env` input names.
+A tool that a `prepare.after` task needs SHALL come from a profile `mise-env` names, or from that task's own `tools`.
 
 #### Scenario: A Python stack in a profile
 
-- **WHEN** a caller declares its Python stack in `mise.dev.toml` and passes `mise-env: ci`
-- **THEN** no job of the run installs the Python stack
+- **WHEN** a caller declares its Python stack in `mise.dev.toml`, passes `mise-env: ci`, and its `prepare.after` task `version:sync` declares `uv` in its own `tools`
+- **THEN** no job of the run installs the Python stack from `mise.dev.toml`
+- **AND** propose installs `uv` when it runs `version:sync`
 
 #### Scenario: A caller that still passes the input
 

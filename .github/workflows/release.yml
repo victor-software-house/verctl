@@ -75,7 +75,9 @@ name: Release
 #
 # Every job loads the mise profiles mise-env names. A caller keeps tools that
 # only its own tasks need, such as a Python stack, in a profile mise-env
-# leaves out, so no release job installs them.
+# leaves out, so no release job installs them. propose runs prepare.after, so
+# a tool that task needs stays in a profile mise-env loads, or is declared in
+# that task's own tools, which mise installs when propose runs it.
 #
 # assets and publish install the verctl plan checked with
 # `mise install --locked`, from the run's own lock, through mise's packslip
