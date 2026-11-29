@@ -34,7 +34,7 @@ A flag on the command line wins over its variable, and an empty variable is unse
 An action or a CI step sets them in `env:` and runs the bare verb.  
 It never rebuilds argv in a shell.
 
-Install a released tarball through mise (`github:victor-software-house/verctl`), or `cargo install verctl`.  
+Install a released tarball through mise's packslip backend (`packslip:victor-software-house/verctl`), or `cargo install verctl`.  
 Load shell completion at shell start with `source <(verctl completion zsh)`, `source <(verctl completion bash)`, or `verctl completion fish | source`.
 `verctl completion powershell` (alias `pwsh`) and `verctl completion elvish` print the registration for PowerShell and elvish.
 
@@ -966,7 +966,7 @@ Such a script repeats the match a pattern declares, without the boundary checks 
 ### Pins
 
 Consumers run their pin, because the verctl they install is independent of the version they release.  
-`verctl render` rewrites collocated `github:…/verctl` entries (and `?ref=v…` includes) and renders every template, at the versions on HEAD.  
+`verctl render` rewrites collocated `packslip:…/verctl` entries (and `?ref=v…` includes) and renders every template, at the versions on HEAD.  
 `version` does the same at the versions it writes, so the Version PR commit holds them.
 
 `release` pushes nothing but the tag.  

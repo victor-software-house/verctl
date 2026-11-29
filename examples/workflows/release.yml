@@ -1,4 +1,4 @@
-# Consumer caller. Pin github:victor-software-house/verctl in your mise config
+# Consumer caller. Pin packslip:victor-software-house/verctl in your mise config
 # and serve the `ver` task; every input is optional and defaults to verctl's.
 name: Release
 

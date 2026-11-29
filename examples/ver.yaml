@@ -199,7 +199,7 @@ templates:
 # beats naming the neighbouring text, which breaks when the neighbour moves.
 patterns:
   install:
-    match: "github:victor-software-house/verctl@{version} --"
+    match: "packslip:victor-software-house/verctl@{version} --"
     occurrences: once
   mention:
     match: "`verctl@{version}`"
@@ -218,7 +218,7 @@ pins:
   # `tool` is the structural form: a mise `[tools]` entry, plus every `?ref=v…`
   # include in the same file whose URL names this repo.
   - file: examples/mise.toml
-    tool: "github:victor-software-house/verctl"
+    tool: "packslip:victor-software-house/verctl"
     package: verctl
 
   # `patterns` is the textual form, for a file with no format to speak of — a
