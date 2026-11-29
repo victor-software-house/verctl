@@ -26,9 +26,11 @@ The evidence below comes from one run of `mise run verify` and the workflow lint
   Verify: the `publish` bundle tests pass in CI.
   - 2026-11-29 (UTC), box run: `the_bundle_is_uploaded_with_the_tarball_and_the_draft_published` and `a_missing_bundle_leaves_the_draft_and_warns` in `tests/drafts.rs` pass.
     The second asserts the warning `draft <url> lacks packslip.sigstore.json`, no publish of the draft, and no read of the tag after the run.
-- [x] 2.3 `release asset --prebuilt-triple` packs the prebuilt binary only for a target of that triple.
+- [x] 2.3 `release asset` packs the prebuilt binary only for a target of the triple it was built for.
   Verify: the `assets` prebuilt tests pass in CI, with a musl target that ignores a glibc prebuilt and compiles.
   - 2026-11-29 (UTC), box run: `a_musl_target_ignores_a_glibc_prebuilt_and_compiles` and `a_prebuilt_without_its_triple_packs_for_every_target` pass.
+  - 2026-11-29 (UTC), the change `release-workflow-flags` replaced `--prebuilt-triple` with `--prebuilt-self`, which takes the triple from `build.rs`.
+    `a_musl_target_ignores_a_glibc_prebuilt_and_compiles` still covers the musl case.
 
 ## 3. Workflow
 

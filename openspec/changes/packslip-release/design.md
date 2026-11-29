@@ -135,14 +135,14 @@ A static file would need a generation step in each asset job.
 The `skill` entry is a `repo` source pinned to the release commit, so mise fetches it into the install directory and nowhere else.
 Linking it into an agent's skill directory with `mise skills sync` is each consumer's choice.
 
-### 8. A prebuilt binary packs only for a matching triple
+### 8. The running verctl packs only for the triple verctl was compiled for
 
 verctl's own release builds verctl once per runner, with `cargo build --release` on that runner, and each asset job packs that build instead of compiling.
 The build is for the runner's host triple, so a musl target of the same os and arch must compile with its own recipe, and a glibc binary must never ship in a musl tarball.
 
-`release asset --prebuilt-triple <triple>` (`VERCTL_PREBUILT_TRIPLE`) names the triple `--prebuilt` was built for.
-A target with another triple builds with its own `prepare` and `build` and packs nothing prebuilt, and without the option `--prebuilt` packs for every target as before.
-The workflow passes the runner's host triple, read with `rustc -vV`, because the build job ran on the same runner type.
+`release asset --prebuilt-self` (`VERCTL_PREBUILT_SELF`) packs the running verctl only for a target of the triple it was compiled for, which `build.rs` exports from Cargo's `TARGET`.
+A target with another triple builds with its own `prepare` and `build` and packs nothing prebuilt.
+The change `release-workflow-flags` made this replace `--prebuilt-triple`, which took the runner's host triple from a `rustc -vV` workflow step.
 
 Alternative: a rule in the workflow alone, comparing the matrix triple with the runner's.
 It lost because the matrix GitHub sees holds only each target's id and labels, by design, and a Rust function is covered by a test.

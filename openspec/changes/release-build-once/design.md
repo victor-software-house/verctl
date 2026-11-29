@@ -10,16 +10,17 @@ The `assets` job then runs `verctl release asset`, whose `build` compiles the ta
 
 ## Decisions
 
-### 1. `--prebuilt <path>` on `release asset`
+### 1. `--prebuilt-self` on `release asset`
 
-`assets::build` takes the optional path.
+`assets::build` takes the optional path of a prebuilt binary, and `--prebuilt-self` passes the running verctl's.
+The change `release-workflow-flags` replaced the first form, `--prebuilt <path>`.
 With it, `prepare` and `build` are skipped, the file is copied as `{bin}` with mode `0755` into a fresh directory, and `tar` cuts the tarball from there.
 The tarball name and layout are the ones a build gives: one entry named `{bin}`.
 
 1. The target must pack the one binary.
    A target or recipe that packs `files` under `dir` fails, naming the target, because a prebuilt binary replaces only the one-binary pack.
 2. The path must be a file.
-3. `--prebuilt` conflicts with `--vendored`, whose archive packs more than one file.
+3. `--prebuilt-self` conflicts with `--vendored`, whose archive packs more than one file.
 4. The report gains a `prebuilt` field, the path, only when the flag is set, so the existing JSON stays the same.
 5. The fresh directory is `.verctl-prebuilt-{id}` under the repository root, removed once `tar` ends.
    `tempfile` is a development dependency, so a system temp directory would need a new runtime dependency.
@@ -33,14 +34,13 @@ Alternatives considered:
 3. **Reuse the binary inside `build` when it finds one on `PATH`.**
    It lost because it is a hidden behaviour a consumer cannot see or turn off.
 
-Public override and disable path: omit `--prebuilt` and `VERCTL_PREBUILT`, and `release asset` builds as before.
-An empty `VERCTL_PREBUILT` is unset by ctl-core's rule for every `VERCTL_*` variable.
+Public override and disable path: omit `--prebuilt-self`, or set `VERCTL_PREBUILT_SELF=false`, and `release asset` builds as before.
 
 ### 2. When the workflow reuses the build
 
-The `Build and upload` step sets `VERCTL_PREBUILT` to `${{ runner.temp }}/verctl-build/verctl` only when `inputs.verctl-artifact` is set and `matrix.commit == github.sha`.
-The build job compiled `github.sha`, so the binary is the version commit's only when the two match.
-An older pending version commit keeps compiling its own tree, which is also what its tag names.
+The `Build the tarball` step sets `VERCTL_PREBUILT_SELF` to `true` when `inputs.verctl-artifact` is set.
+The build job compiled `github.sha`, and `--prebuilt-self` refuses a release of another version than the running verctl's.
+So a tarball never holds a binary of another version.
 
 Each platform's asset runs on the runner whose OS and architecture the build job used.
 The `linux-x64` target's triple is the host triple of `ubuntu-26.04`, and `linux-arm64`'s is the host triple of `ubuntu-26.04-arm`, so the host build is the target build.

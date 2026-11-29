@@ -135,11 +135,10 @@ A target that sets neither SHALL take the shared value, or the stock rust recipe
 
 ### Requirement: A prebuilt binary packs only for the triple it was built for
 
-`verctl release asset --prebuilt <path> --prebuilt-triple <triple>` SHALL pack the file only for a target whose triple is `<triple>`.
+`verctl release asset --prebuilt-self` SHALL pack the running verctl only for a target whose triple is the one that verctl was compiled for.
 For every other target it SHALL run that target's `prepare` and `build` and pack what they produce.
-Without `--prebuilt-triple`, `--prebuilt` SHALL pack for every target.
 
 #### Scenario: A musl target beside a glibc build
 
-- **WHEN** `--prebuilt build/verctl --prebuilt-triple x86_64-unknown-linux-gnu` is given for target `linux-x64-musl`, whose triple is `x86_64-unknown-linux-musl`
-- **THEN** the target builds with its own recipe, and its tarball does not hold `build/verctl`
+- **WHEN** an `x86_64-unknown-linux-gnu` verctl runs `release asset linux-x64-musl --prebuilt-self`, and that target's triple is `x86_64-unknown-linux-musl`
+- **THEN** the target builds with its own recipe, and its tarball does not hold the running verctl

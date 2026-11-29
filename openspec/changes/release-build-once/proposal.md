@@ -15,11 +15,11 @@ Queue row: [VER-128][ver-128].
 
 ## Changes
 
-1. `verctl release asset` takes `--prebuilt <path>` (`VERCTL_PREBUILT`).
-   With it, neither `prepare` nor `build` runs, and the file is packed as `{bin}`.
+1. `verctl release asset` takes `--prebuilt-self` (`VERCTL_PREBUILT_SELF`), which replaced the first form, `--prebuilt <path>`, in the change `release-workflow-flags`.
+   With it, neither `prepare` nor `build` runs, and the running verctl is packed as `{bin}`.
    It conflicts with `--vendored`, and a target that packs `files` under `dir` fails naming the target.
-2. In `release.yml`, an `assets` job sets `VERCTL_PREBUILT` to the downloaded `verctl-artifact` build when the version commit is the run's commit.
-   An older version commit, and a run without `verctl-artifact`, compile as before.
+2. In `release.yml`, an `assets` job sets `VERCTL_PREBUILT_SELF` when `verctl-artifact` is set, so it packs the downloaded build.
+   A run without `verctl-artifact` compiles as before.
 3. `mise run build` passes `--locked`, so the reused binary is built from the lock as the stock asset build is.
 4. Every default GitHub-hosted Ubuntu label verctl owns becomes `ubuntu-26.04` (x64) or `ubuntu-26.04-arm` (arm64): the `runner` input of `release.yml`, the built-in `linux-x64` target, the `ci` default, `self-release.yml`, `ci.yml`, `.ctl/ver.yaml`, the examples, and the docs.
 

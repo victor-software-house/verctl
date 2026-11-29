@@ -30,7 +30,7 @@ The workflow steps that use items 1 and 2 change in a later pull request, after 
 ### Modified Capabilities
 
 None in `openspec/specs/`.
-The `release-asset-prebuilt` requirement of the open change `release-build-once` that names `--prebuilt` is superseded by `--prebuilt-self`.
+The open changes `release-build-once` and `packslip-release` now describe `--prebuilt-self` in place of the removed flags, in their proposal, design, spec and tasks.
 
 ## Impact
 
