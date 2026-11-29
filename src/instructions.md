@@ -327,7 +327,7 @@ Every input is optional and defaults to verctl's:
 - `version-pr`, `publish`, `assets`, `publish-new`, `config`, and `runner`;
 - `mise-version`, `mise-env`, and `mise-ignored-config-paths`;
 - `registry-token-env`, `crates-io-trusted-publishing`, and `environment`;
-- `verctl-artifact`, for verctl's own release only: each job runs a verctl build from the calling run, and each asset job packs that build with `--prebuilt`.
+- `verctl-artifact`, for verctl's own release only: each job runs a verctl build from the calling run, and each asset job packs that build with `--prebuilt` for a target of the triple it ran on, and compiles every other target.
 
 The secrets are `app-client-id`, `app-private-key`, and `registry-token`.
 
@@ -373,6 +373,9 @@ A job without the grant downloads from GitHub and logs a notice.
 The plan job needs `contents: write`, beside the publish and propose jobs.  
 GitHub lists a draft Release only to a token with push access, and without it the plan cannot see a draft.  
 A caller grants `contents: write` to the whole called workflow.
+
+The publish job requests `attestations: write`, so every caller grants it too, whether or not it sets `packslip`.  
+GitHub checks a called job's permissions when the run starts, so a caller that moves its pin to a release with the signing step adds the grant in the same change.
 
 Steps set `env:` and run `mise run ver <verb>`, so a caller serves the `ver` task.  
 Without the App secrets the Version PR is opened with `GITHUB_TOKEN`.  

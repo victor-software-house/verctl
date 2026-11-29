@@ -180,7 +180,7 @@ No command takes a version to publish.
 It needs `GITHUB_TOKEN` or `GH_TOKEN`.  
 Without one, or when a lookup cannot run, it reports `unreleased` as not checked.
 
-`status --github-output <file>` fetches the history and writes the `commits`, `pending`, `assets`, `declared`, `has_assets`, `tag`, and `matrix` outputs.
+`status --github-output <file>` fetches the history and writes the `commits`, `pending`, `assets`, `declared`, `uploaded`, `commit`, `has_assets`, `tag`, `matrix`, `version`, and `packslip` outputs.
 
 `release` reports `nothing to release` when every release is complete.  
 A version HEAD's manifests do not hold stays unreleased.  

@@ -348,8 +348,6 @@ Until the bundle is uploaded the Release is incomplete, so a draft without it st
 When the bundle is not there, it uploads the tarballs, leaves the draft, and warns `draft <url> lacks packslip.sigstore.json`.  
 `verctl release asset <id> --prebuilt <path> --prebuilt-triple <triple>` (`VERCTL_PREBUILT_TRIPLE`) packs the file only for a target whose `triple` is that one, and builds every other target, so a glibc build never ships in a musl tarball.
 
-The reusable workflow's `publish` job requests `attestations: write`, so the caller grants it.
-
 ## Vendored assets
 
 A repository can build someone else's library from a pinned upstream release.  
@@ -428,6 +426,9 @@ A job without the grant downloads from GitHub and logs a notice.
 The `plan` job needs `contents: write`, as `publish` and `propose` do.  
 GitHub lists a draft Release only to a token with push access, and without it `plan` cannot see a draft.  
 A caller grants `contents: write` to the whole called workflow.
+
+The `publish` job requests `attestations: write`, so every caller grants it too, whether or not it sets `packslip`.  
+GitHub checks a called job's permissions when the run starts, so a caller that moves its pin to a release with the signing step adds the grant in the same change.
 
 Every Release starts as a draft with no tag, and the tag appears only when the draft is published, after every registry upload.  
 So a failed upload leaves no tag, and a rerun resumes: the registries skip every version they list, and the draft keeps its tarballs.  
