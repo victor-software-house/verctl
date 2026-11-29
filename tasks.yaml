@@ -716,6 +716,19 @@ queue:
     notes:
       - 2026-11-29 (UTC), the ctl release path installs through mise packslip, which completes each CLI through its completion verb; verctl had none, so completion zsh exited 2.
 
+  - id: VER-151
+    title: Complete verctl in PowerShell and elvish through ctl-core 0.8.0-rc.3
+    scope: "verctl: completion"
+    outcome: >-
+      verctl prints its completion registration for PowerShell and elvish as well as
+      bash, zsh and fish, and mise completes verctl in PowerShell through its packslip.
+    blocked_by: []
+    acceptance:
+      - verctl completion powershell, pwsh and elvish print a registration.
+      - The packslip manifest lists bash, zsh, fish, powershell and elvish.
+    notes:
+      - 2026-11-29 (UTC), ctl-core 0.8.0-rc.3 adds PowerShell and elvish to the completion verb and pwsh as an alias.
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
