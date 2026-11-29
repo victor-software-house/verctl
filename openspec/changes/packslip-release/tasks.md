@@ -47,7 +47,7 @@ The evidence below comes from one run of `mise run verify` and the workflow lint
   Verify: `mise run lint:workflows` and `mise run lint:workflow-policy` pass in CI.
 - [ ] 3.5 A release of a private repository that passes `packslip-key` publishes `packslip.sigstore.json`.
   Verify: `packslip verify packslip.sigstore.json --pubkey release.pub --allow-unlogged` accepts it, and `mise install packslip:github.com/<owner>/<repo>` with `pubkey` and `allow_unlogged = true` installs the tool.
-  The signing steps have run nowhere yet, so the `mise exec packslip@1.11.5` install under `MISE_LOCKED=false` is unproved.
+  The signing steps have run nowhere yet, so the install through the action's `scripts/install-packslip.sh` from a checkout at `9d5b1c4` is unproved in this workflow.
 
 ## 4. Consumers
 

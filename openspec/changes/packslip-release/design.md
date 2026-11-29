@@ -155,7 +155,11 @@ The [release-state-machine](../release-state-machine/design.md) migration moves 
 ### 10. A private repository signs with a key and no log entry
 
 The [packslip action][action] signs keyless only: it has no key input.
-When the caller passes the `packslip-key` secret, the `publish` job skips the action and runs the packslip CLI, installed with `mise exec packslip@1.11.5 --` at the version the action pins.
+When the caller passes the `packslip-key` secret, the `publish` job skips the action and runs the packslip CLI at the version the action pins.
+It installs the CLI as the action does, from a checkout of `jdx/packslip` at the action's commit.
+That checkout's `scripts/install-packslip.sh` checks the release archive against the digests the checkout pins, and against its build attestation.
+The script then adds the binary to `PATH`.
+No step before the signing one sees the key.
 The version, the manifest, the tag, the version commit, the source repository and the download URL base are the values the action passes.
 The CLI call adds [`--key` and `--no-log`][create] and, as the action does, `--provenance` links to each tarball's attestation and `--notes-url`.
 
@@ -164,17 +168,20 @@ The steps, in order, run only when the plan names a manifest and declared tarbal
 1. Fetch the tarballs `uploaded` lists with `gh release download`, as the action's `download` input does, and list them with the tarballs this run built.
 2. Attest those files with [`actions/attest-build-provenance`][attest], pinned by commit at the version the action pins.
    A private repository's attestations use GitHub's private Sigstore instance, which GitHub offers on Enterprise Cloud.
-3. Write the secret to a `0600` file under `$RUNNER_TEMP` and run `packslip create` into `$RUNNER_TEMP/assets`.
-4. Delete the file in a step that runs whatever happened before it.
+3. Check out `jdx/packslip` at the action's commit into `.packslip-action`, and run its install script.
+4. Write the secret to a `0600` file under `$RUNNER_TEMP` and run `packslip create` into `$RUNNER_TEMP/assets`.
+5. Delete the file in a step that runs whatever happened before it.
 
 The job's own `env` entry `PACKSLIP_KEY_SET` marks the mode, because an `if` cannot read a secret.
 The keyless step gains `env.PACKSLIP_KEY_SET != 'true'` and is otherwise unchanged.
-`MISE_LOCKED` is off for the signing step, since the caller's lock does not list packslip, and the version is pinned in the workflow.
 
 A consumer pins the public key, the line of the `release.pub` that `keygen` wrote, as the `pubkey` tool option, and sets `allow_unlogged = true` ([`pubkey`][mise-pubkey], [`allow_unlogged`][mise-unlogged]).
 
 Override and disable: passing the secret turns key mode on and leaving it unset keeps keyless signing.
 Switching a project from keyless to key is a signer change its consumers accept, as in decision 4.
+
+Alternative: `mise exec packslip@1.11.5 --` in the signing step.
+It lost because mise checks no digest pinned in this workflow, a caller with a locked mise configuration needs the lock switched off, and the binary would run beside the key.
 
 Alternative: a boolean input that selects the mode.
 It lost because the mode needs the secret anyway, and a boolean could name a mode the secret does not back.

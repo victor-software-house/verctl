@@ -620,10 +620,29 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ steps.packslip-files.outputs.files }}
+      # The packslip CLI is installed as the keyless action installs it: the
+      # action's own script, from a checkout at the same commit, which checks
+      # the release archive against the digests that commit pins and its
+      # build attestation. No step before the signing one sees the key.
+      - name: Check out the packslip action
+        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != '' && env.PACKSLIP_KEY_SET == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: jdx/packslip
+          ref: 9d5b1c469ba90d26b6dbd0a0162e84a95da524d5 # v1.11.5
+          path: .packslip-action
+          persist-credentials: false
+      - name: Install packslip
+        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != '' && env.PACKSLIP_KEY_SET == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKSLIP_ACTION_ROOT: ${{ github.workspace }}/.packslip-action
+          PACKSLIP_VERSION: ""
+          PACKSLIP_SHA256: ""
+          PACKSLIP_PATH: ""
+        run: bash "${PACKSLIP_ACTION_ROOT}/scripts/install-packslip.sh"
       # The key file is written 0600 and removed by the step after this one,
-      # whatever this step's outcome. packslip is pinned at the version the
-      # action above runs. MISE_LOCKED is off because the caller's mise.lock
-      # does not list packslip.
+      # whatever this step's outcome.
       - name: Sign the packslip with the key
         if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != '' && env.PACKSLIP_KEY_SET == 'true'
         env:
@@ -637,7 +656,6 @@ jobs:
           SERVER: ${{ github.server_url }}
           API: ${{ github.api_url }}
           OUT: ${{ runner.temp }}/assets
-          MISE_LOCKED: "false"
         run: |
           set -euo pipefail
           umask 077
@@ -664,7 +682,7 @@ jobs:
             digest=$(sha256sum "${file}" | cut -d' ' -f1)
             args+=(--provenance "${file##*/}=${API}/repos/${REPO}/attestations/sha256:${digest}")
           done
-          mise exec packslip@1.11.5 -- packslip "${args[@]}" -- "${files[@]}"
+          packslip "${args[@]}" -- "${files[@]}"
       - name: Delete the packslip key
         if: always() && env.PACKSLIP_KEY_SET == 'true'
         env:
