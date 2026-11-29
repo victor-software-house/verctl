@@ -37,7 +37,7 @@ The evidence below comes from one run of `mise run verify` and the workflow lint
   - 2026-11-29 (UTC), box run: both lints pass, the policy with 95 tests and no failure.
     That host has no shellcheck, so the `run:` blocks of the new steps were not shell-checked.
     The signing step itself runs only in a release.
-- [ ] 3.2 `self-release.yml` grants `attestations: write`, and `.ctl/packslip.toml` declares `verctl`, its bash, zsh and fish completions, and its skill.
+- [ ] 3.2 `self-release.yml` grants `attestations: write`, and `.ctl/packslip.toml` declares `verctl`, its bash, zsh, fish, PowerShell and elvish completions, and its skill.
   Verify: the release run after merge publishes `packslip.sigstore.json`, and `packslip verify` accepts it for `github.com/victor-software-house/verctl`.
 - [ ] 3.3 The musl targets build verctl for `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`, statically linked.
   Verify: the release run uploads `verctl_<version>_linux_x64_musl.tar.gz` and `verctl_<version>_linux_arm64_musl.tar.gz`, and `file` on the binary in each says statically linked.
@@ -48,7 +48,7 @@ The evidence below comes from one run of `mise run verify` and the workflow lint
 
 - [ ] 4.1 mise installs and locks the release on every platform it ships.
   Verify: a workflow on `ubuntu-26.04`, `ubuntu-26.04-arm` and `xcode-27` runs `mise use packslip:github.com/victor-software-house/verctl@<version>`, then `mise lock --platform linux-x64,linux-arm64,macos-arm64`, and the lock lists all three.
-- [ ] 4.2 The first TAB completes through mise in bash, zsh and fish.
+- [ ] 4.2 The first TAB completes through mise in bash, zsh, fish and PowerShell.
   Verify: the same workflow activates mise in each shell, types `verctl`, a space and a TAB through a pseudo-terminal, and sees the verb list.
 - [ ] 4.3 `mise skills ls` lists the `verctl` skill for the installed version.
   Verify: the same workflow prints it.
