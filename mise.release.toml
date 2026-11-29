@@ -13,4 +13,4 @@ _.path = ['{{ get_env(name="RUNNER_TEMP", default="") }}/verctl-build']
 
 [tasks.ver]
 description = "The verctl this release run built"
-run = '{{ get_env(name="RUNNER_TEMP", default="") }}/verctl-build/verctl'
+run = '"{{ get_env(name="RUNNER_TEMP", default="") }}/verctl-build/verctl"'
