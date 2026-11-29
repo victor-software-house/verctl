@@ -71,7 +71,7 @@ pub struct AssetsPlan {
     pub tag: String,
     /// Whether any target is declared.
     pub has_assets: bool,
-    /// The packslip manifest, as `.ctl/ver.yaml` writes its path. When it is
+    /// The packslip manifest, from the directory verctl runs in. When it is
     /// set, the Release that carries the tarballs also declares [`BUNDLE`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub packslip: Option<String>,
@@ -202,11 +202,22 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         packslip: config
             .packslip
             .as_ref()
-            .map(|path| path.display().to_string()),
+            .map(|path| from_checkout(root, path)),
         matrix: Matrix { include },
         recipes,
         packs,
     })
+}
+
+/// The manifest's path from the directory verctl runs in, which is the
+/// checkout root in the release workflow. `.ctl/ver.yaml` writes the path
+/// from the directory that holds `.ctl/`, so a config in a nested project
+/// gets that project's directory in front, and the signing step finds it.
+fn from_checkout(root: &Path, manifest: &Path) -> String {
+    if root == Path::new(".") {
+        return manifest.display().to_string();
+    }
+    root.join(manifest).display().to_string()
 }
 
 /// How a target is prepared and built: its own `prepare` and `build`, else the
@@ -1365,13 +1376,19 @@ mod tests {
         "})
         .unwrap();
         let plan = planned(&config, "1.2.3").unwrap();
-        assert_eq!(plan.packslip.as_deref(), Some(".ctl/packslip.toml"));
+        assert!(
+            plan.packslip
+                .as_deref()
+                .is_some_and(|path| path.ends_with("/.ctl/packslip.toml")),
+            "{:?}",
+            plan.packslip
+        );
         let dir = tempfile::TempDir::new().unwrap();
         let out = dir.path().join("out");
         super::write_github_output(&plan, &out).unwrap();
         let text = fs::read_to_string(&out).unwrap();
         assert!(text.contains("version=1.2.3"), "{text}");
-        assert!(text.contains("packslip=.ctl/packslip.toml"), "{text}");
+        assert!(text.contains("/.ctl/packslip.toml\n"), "{text}");
         let none = planned(
             &with(indoc::indoc! {"
                 assets:
@@ -1382,6 +1399,19 @@ mod tests {
         )
         .unwrap();
         assert_eq!(none.packslip, None);
+    }
+
+    #[test]
+    fn a_packslip_path_starts_at_the_checkout_root() {
+        let manifest = Path::new(".ctl/packslip.toml");
+        assert_eq!(
+            super::from_checkout(Path::new("."), manifest),
+            ".ctl/packslip.toml"
+        );
+        assert_eq!(
+            super::from_checkout(Path::new("tools/cli"), manifest),
+            "tools/cli/.ctl/packslip.toml"
+        );
     }
 
     #[test]
