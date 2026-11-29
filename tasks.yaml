@@ -729,6 +729,19 @@ queue:
     notes:
       - 2026-11-29 (UTC), ctl-core 0.8.0-rc.3 adds PowerShell and elvish to the completion verb and pwsh as an alias.
 
+  - id: VER-152
+    title: Serve packslip pins for verctl
+    scope: "verctl: release"
+    outcome: >-
+      The served ver task, the example mise config and the instructions install
+      verctl through mise's packslip backend.
+    blocked_by: []
+    acceptance:
+      - No served file, example or instruction names github:victor-software-house/verctl.
+      - tasks/ver/ver installs verctl through packslip:victor-software-house/verctl.
+    notes:
+      - 2026-11-29 (UTC), the ctl release path pins every ctl CLI through mise's packslip backend, which reads the signed manifest and links the skill and completions.
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
