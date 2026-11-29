@@ -1,7 +1,7 @@
 # Tasks
 
 The pull request's CI verifies every compile, format, lint, and test task.
-The evidence below comes from one run of `mise run verify` and the workflow lints in a build box, before the first push, so no task counts as proved by CI yet.
+The evidence below comes from one run of `mise run verify` and the workflow lints on a Linux build host, before the first push, so no task counts as proved by CI yet.
 
 ## 1. Configuration
 
@@ -35,10 +35,14 @@ The evidence below comes from one run of `mise run verify` and the workflow lint
 - [x] 3.1 `plan` outputs the manifest path, `uploaded`, the asset tag and its version commit; `publish` runs the action pinned at v1.11.5 by commit with `download` set to `uploaded`, then `release`, and requests `attestations: write`.
   Verify: `mise run lint:workflows` and `mise run lint:workflow-policy` pass in CI.
   - 2026-11-29 (UTC), box run: both lints pass, the policy with 95 tests and no failure.
-    The box has no shellcheck, so the `run:` blocks of the new steps were not shell-checked.
+    That host has no shellcheck, so the `run:` blocks of the new steps were not shell-checked.
     The signing step itself runs only in a release.
 - [ ] 3.2 `self-release.yml` grants `attestations: write`, and `.ctl/packslip.toml` declares `verctl`, its bash, zsh and fish completions, and its skill.
   Verify: the release run after merge publishes `packslip.sigstore.json`, and `packslip verify` accepts it for `github.com/victor-software-house/verctl`.
+- [ ] 3.3 The musl targets build verctl for `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`, statically linked.
+  Verify: the release run uploads `verctl_<version>_linux_x64_musl.tar.gz` and `verctl_<version>_linux_arm64_musl.tar.gz`, and `file` on the binary in each says statically linked.
+  - 2026-11-29 (UTC), box run: on a NixOS box, with a nixpkgs `musl-gcc` on `PATH`, `mise run musl:prepare` and `mise run musl:build` built `x86_64-unknown-linux-musl` and `file` reported `static-pie linked`.
+    The `apt-get install musl-tools` branch and the arm64 build ran nowhere: that host is neither Ubuntu nor arm64.
 
 ## 4. Consumers
 

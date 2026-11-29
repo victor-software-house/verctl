@@ -31,20 +31,34 @@ packages:
     publish:
       verify: false
 
-# GitHub's hosted arm64 Linux runner, free for a public repo. It builds the
-# linux-arm64 tarball natively: the TLS stack (aws-lc-sys, ring) compiles C,
-# and cross-building it from x64 would need a cross C toolchain.
+# GitHub's hosted Linux runners, free for a public repo. The arm64 one builds
+# the linux-arm64 tarballs natively: the TLS stack (aws-lc-sys, ring) compiles
+# C, and cross-building it from x64 would need a cross C toolchain. The x64
+# one is the built-in linux-x64 machine, named so the musl target can use it.
 runners:
+  x64:
+    labels: [ubuntu-26.04]
   arm64:
     labels: [ubuntu-26.04-arm]
+
+# The committed packslip manifest: the verctl executable, its completions and
+# its skill. The release signs it into packslip.sigstore.json, so mise's
+# packslip backend installs, locks and completes verctl.
+packslip: .ctl/packslip.toml
 
 # One key per host binary; the name is the job, the tarball, and the platform.
 # Omit for a library. darwin-arm64 and linux-x64 are built-in records, so
 # `runner`, `os`, `arch`, and `triple` come from verctl and those two stay on
 # free hosted minutes without saying so. linux-arm64 is not built in, so it
 # names its machine and target. Its triple is the glibc one, like linux-x64's,
-# because the runner's system compiler is the GNU toolchain; a musl triple
-# would need a musl C compiler the runner does not have.
+# because the runner's system compiler is the GNU toolchain.
+#
+# The musl targets write their own tarball names, so they do not clash with
+# the glibc ones of the same os and arch. A musl build needs a musl C compiler,
+# so each sets its own prepare and build, mise tasks that install the runner's
+# musl-tools, add the Rust target, and build with musl-gcc as the C compiler.
+# The glibc targets pack the verctl this run built, and a musl target
+# compiles, because that build is for the runner's glibc triple.
 #
 # `ci` is deliberately absent. This repo is public, so the default, one
 # `verify` job on ubuntu-26.04, is exactly what it wants.
@@ -56,6 +70,22 @@ assets:
     os: linux
     arch: arm64
     triple: aarch64-unknown-linux-gnu
+  linux-x64-musl:
+    runner: x64
+    os: linux
+    arch: x64
+    triple: x86_64-unknown-linux-musl
+    tarball: "{bin}_{version}_linux_x64_musl.tar.gz"
+    prepare: [mise, run, "musl:prepare", "{triple}"]
+    build: [mise, run, "musl:build", "{triple}"]
+  linux-arm64-musl:
+    runner: arm64
+    os: linux
+    arch: arm64
+    triple: aarch64-unknown-linux-musl
+    tarball: "{bin}_{version}_linux_arm64_musl.tar.gz"
+    prepare: [mise, run, "musl:prepare", "{triple}"]
+    build: [mise, run, "musl:build", "{triple}"]
 
 # Maintainers and Apps a changelog never credits (verctl 0.4.0).
 changelog:
