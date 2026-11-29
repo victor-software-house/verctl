@@ -10,6 +10,7 @@ name: Release
 #         contents: write
 #         pull-requests: write
 #         id-token: write
+#         attestations: write
 #       with:
 #         crates-io-trusted-publishing: true
 #       secrets:
@@ -26,12 +27,20 @@ name: Release
 # request. plan needs it to list draft Releases, which GitHub shows only to a
 # token with push access.
 #
+# Every caller grants attestations: write too, which publish requests to
+# attest the tarballs it signs into a packslip. It matters only to a caller
+# whose .ctl/ver.yaml sets packslip, but GitHub checks it for every caller,
+# so a caller that moves its pin to a release that has this job grants it.
+#
 # One flow, at the commit that started the run: plan every incomplete
 # release of the versions that commit holds, build the tarballs the draft
 # Release lacks, then release in one job. There verctl uploads the tarballs
 # to the draft, publishes to the registries, and publishes the draft last,
 # which creates the tag. Then it opens or updates the Version PR. Every job
 # checks out that one commit.
+# With packslip set in .ctl/ver.yaml, publish first signs the tarballs, the
+# ones this run built and the ones the draft already holds, into
+# packslip.sigstore.json beside them, and release uploads it with them.
 # A failure before the draft is published leaves no tag, and a rerun, by
 # dispatch or by "Re-run failed jobs", resumes: the registries skip every
 # version they list, and the draft keeps the tarballs it holds. Every job is
@@ -121,7 +130,9 @@ on:
           for verctl's own release. Each job downloads
           <prefix>-<runner.os>-<runner.arch> and puts it first on PATH, so the
           caller's ver task must run verctl from PATH with no pin of its own.
-          Each asset job packs that build as its tarball binary.
+          Each asset job packs that build as the tarball binary of a target
+          whose triple is the one the build ran on, and compiles every other
+          target, such as a musl target of the same os and arch.
           Empty uses the verctl the caller's ver task pins.
         type: string
         default: ""
@@ -207,6 +218,16 @@ jobs:
       # hold. publish declares exactly these, so it agrees with the plan that
       # scheduled the asset jobs.
       declared: ${{ steps.plan.outputs.declared }}
+      # The packslip manifest .ctl/ver.yaml names, empty when it names none.
+      # publish signs the Release only when this and declared are set.
+      packslip: ${{ steps.plan.outputs.packslip }}
+      # The declared tarballs the Release already holds, space separated:
+      # publish downloads them to sign them with the ones this run built.
+      uploaded: ${{ steps.plan.outputs.uploaded }}
+      # The tag, version and commit of that Release.
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      commit: ${{ steps.plan.outputs.commit }}
       # The verctl every later job runs, whatever its checked-out commit pins.
       # Empty with verctl-artifact: that build is already on each job's PATH.
       verctl-version: ${{ steps.minimum.outputs.version }}
@@ -382,12 +403,24 @@ jobs:
           github-cache-mode: objects
           isolate-objects-cache: true
           cache-key-suffix: ${{ matrix.id }}
+      # The build job ran a plain `cargo build` on this runner type, so it
+      # targets this runner's host triple. A target of another triple, such as
+      # musl on the same runner, must not pack it.
+      - name: Name the triple of this run's verctl build
+        id: built
+        if: inputs.verctl-artifact != ''
+        run: |
+          host="$(mise exec -- rustc -vV | sed -n 's/^host: //p')"
+          test -n "${host}"
+          echo "triple=${host}" >> "${GITHUB_OUTPUT}"
       - name: Build the tarball
         env:
           VERCTL_TARGET: ${{ matrix.id }}
-          # The build the download step above put on PATH, packed as is. An
-          # empty value is unset, so a run without verctl-artifact compiles.
+          # The build the download step above put on PATH, packed as is for a
+          # target of its triple, and no other. An empty value is unset, so a
+          # run without verctl-artifact compiles.
           VERCTL_PREBUILT: ${{ inputs.verctl-artifact != '' && format('{0}/verctl-build/verctl', runner.temp) || '' }}
+          VERCTL_PREBUILT_TRIPLE: ${{ steps.built.outputs.triple }}
         # The plan's verctl, as in publish.
         run: mise exec -- "${VERCTL_BIN:-verctl}" release asset
       # publish downloads every verctl-asset-* artifact of the run into one
@@ -422,7 +455,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write # creates the draft Release, and publishing it creates the tag
-      id-token: write # crates.io trusted publishing, and the release mirror
+      id-token: write # crates.io trusted publishing, the release mirror, and the packslip's signature
+      attestations: write # the build provenance of each tarball the packslip lists
     # One run releases the versions its commit holds. A running publish is
     # never cancelled half way. GitHub keeps one pending job per group, so a
     # publish still waiting when a newer run's arrives is cancelled. Nothing is
@@ -490,6 +524,30 @@ jobs:
           pattern: verctl-asset-*
           merge-multiple: true
           path: ${{ runner.temp }}/assets
+      # A rerun whose tarballs are all on the draft built none, so the
+      # directory the bundle is written into may not exist yet.
+      - name: Make the assets directory
+        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != ''
+        env:
+          ASSETS_DIR: ${{ runner.temp }}/assets
+        run: mkdir -p "${ASSETS_DIR}"
+      # Signs this run's tarballs and the ones the draft holds into
+      # ${{ runner.temp }}/assets/packslip.sigstore.json, which release
+      # uploads. upload is false so this step needs no write access to the
+      # Release, and attest records each tarball's build provenance.
+      - name: Sign the packslip
+        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != ''
+        uses: jdx/packslip@9d5b1c469ba90d26b6dbd0a0162e84a95da524d5 # v1.11.5
+        with:
+          manifest: ${{ needs.plan.outputs.packslip }}
+          artifacts: ${{ runner.temp }}/assets/*.tar.gz
+          download: ${{ needs.plan.outputs.uploaded }}
+          tag: ${{ needs.plan.outputs.tag }}
+          version: ${{ needs.plan.outputs.version }}
+          commit: ${{ needs.plan.outputs.commit }}
+          upload: false
+          attest: true
+          out: ${{ runner.temp }}/assets
       # publish-new creates a crate with the registry-token secret, so a run
       # without it fails here, before any token is minted or any upload runs.
       - name: Require the registry-token secret
@@ -518,7 +576,7 @@ jobs:
           VERCTL_DECLARED_ASSETS: ${{ needs.plan.outputs.declared }}
           # The tarballs the asset jobs built. A declared tarball the draft
           # already holds may be absent: the plan built only those it lacks.
-          VERCTL_ASSETS_DIR: ${{ needs.assets.result == 'success' && format('{0}/assets', runner.temp) || '' }}
+          VERCTL_ASSETS_DIR: ${{ (needs.assets.result == 'success' || needs.plan.outputs.packslip != '') && format('{0}/assets', runner.temp) || '' }}
           VERCTL_ALLOW_WORKFLOW_CHANGE: ${{ inputs.allow-workflow-change }}
           VERCTL_ALLOW_OFF_DEFAULT_BRANCH: ${{ inputs.allow-off-default-branch }}
           # The token is read only under its declared name. A caller whose

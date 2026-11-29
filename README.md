@@ -299,6 +299,55 @@ A target without `files` packs the shared list.
 A target's `files` needs `dir`, may not be empty, and may not be set beside `binary`.  
 When every target lists its own, the shared `files` may be left out.
 
+A target that needs another toolchain, such as a musl build, sets its own `prepare` and `build`.  
+Each replaces the shared value for that target alone, with the same placeholders, and a target without one takes the shared value, or the stock rust recipe when none is set.  
+A target's own `build` drops the stock `prepare`, as the shared `build` does.
+
+```yaml
+assets:
+  linux-x64: {}
+  linux-x64-musl:
+    runner: x64
+    os: linux
+    arch: x64
+    triple: x86_64-unknown-linux-musl
+    prepare: [mise, run, "musl:prepare", "{triple}"]
+    build: [mise, run, "musl:build", "{triple}"]
+```
+
+## Tarball names and the packslip
+
+A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`.  
+A target sets `tarball` to name its own, with `{bin}`, `{version}`, `{os}`, and `{arch}`, so two targets for one os and arch, such as a glibc and a musl build, do not write one file.  
+The name ends in `.tar.gz`, and two targets that render the same name fail the load, naming both.
+
+```yaml
+assets:
+  linux-x64: {}
+  linux-x64-musl:
+    runner: x64
+    os: linux
+    arch: x64
+    triple: x86_64-unknown-linux-musl
+    tarball: "{bin}_{version}_linux_x64_musl.tar.gz"
+```
+
+`packslip` names a committed [packslip release.toml](https://packslip.dev/docs/release-toml/): the executables and the resources, such as completions and a skill, that ship beside them.  
+With it set, the Release that carries the tarballs also carries `packslip.sigstore.json`, which the reusable workflow signs with its own identity, so mise's `packslip:` backend installs, locks, and completes the tool.
+
+```yaml
+packslip: .ctl/packslip.toml
+```
+
+The load fails when git does not track the file.  
+verctl does not read its keys: packslip validates the file when it signs.  
+Until the bundle is uploaded the Release is incomplete, so a draft without it stays a draft and a rerun finishes it.  
+`verctl status --github-output` writes `packslip` (the path, empty when unset), `version`, `uploaded` (the declared tarballs the Release already holds, separated by spaces), and `commit`.
+
+`verctl release` uploads `packslip.sigstore.json` from `--assets-dir` with the tarballs.  
+When the bundle is not there, it uploads the tarballs, leaves the draft, and warns `draft <url> lacks packslip.sigstore.json`.  
+`verctl release asset <id> --prebuilt <path> --prebuilt-triple <triple>` (`VERCTL_PREBUILT_TRIPLE`) packs the file only for a target whose `triple` is that one, and builds every other target, so a glibc build never ships in a musl tarball.
+
 ## Vendored assets
 
 A repository can build someone else's library from a pinned upstream release.  
@@ -377,6 +426,9 @@ A job without the grant downloads from GitHub and logs a notice.
 The `plan` job needs `contents: write`, as `publish` and `propose` do.  
 GitHub lists a draft Release only to a token with push access, and without it `plan` cannot see a draft.  
 A caller grants `contents: write` to the whole called workflow.
+
+The `publish` job requests `attestations: write`, so every caller grants it too, whether or not it sets `packslip`.  
+GitHub checks a called job's permissions when the run starts, so a caller that moves its pin to a release with the signing step adds the grant in the same change.
 
 Every Release starts as a draft with no tag, and the tag appears only when the draft is published, after every registry upload.  
 So a failed upload leaves no tag, and a rerun resumes: the registries skip every version they list, and the draft keeps its tarballs.  

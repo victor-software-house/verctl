@@ -185,7 +185,9 @@ CI runs `MISE_ENV=ci`.
 
 `self-release.yml` builds verctl once per platform in its `build` job.  
 It calls `release.yml` with `verctl-artifact: verctl` and `MISE_ENV=ci,release`, so every release job runs that build.  
-Each asset job packs that build with `release asset --prebuilt`.  
+Each asset job packs that build with `release asset --prebuilt`, only for a target of the triple that build ran on (`--prebuilt-triple`).  
+The musl targets compile instead, through the `musl:prepare` and `musl:build` tasks, which install the runner's `musl-tools` and set `musl-gcc` as the C compiler.  
+`.ctl/packslip.toml` is the packslip manifest of the release, and the `publish` job signs the tarballs into `packslip.sigstore.json`.  
 `mise.release.toml` is only a `ver` task that runs `verctl` from `PATH`, with no pin.  
 Build verctl from source only there, never in every job.  
 `.miserc.toml` defaults local `MISE_ENV` to `dev`.

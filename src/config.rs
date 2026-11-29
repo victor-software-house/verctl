@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use ctl_core::input::{FieldPath, Input};
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize, de};
 
 use crate::driver::{CommandSpec, Driver, Format, Text};
 use crate::publisher::{PublisherSpec, RELEASE_ONLY};
-use crate::{detect, publisher};
+use crate::{assets, detect, git, publisher};
 
 /// A driver's read or write step: a mise task or an argv.
 #[derive(Debug, Clone, Deserialize)]
@@ -529,6 +529,20 @@ pub struct AssetTarget {
     pub arch: Option<String>,
     /// Target triple. Defaults from a known target id.
     pub triple: Option<String>,
+    /// Ran before `build` for this target alone, in place of the shared
+    /// `assets.prepare`, with the same placeholders. Use it when one platform
+    /// needs a toolchain the others do not, such as a musl C compiler.
+    pub prepare: Option<Vec<String>>,
+    /// How to produce this target's binary, in place of the shared
+    /// `assets.build`, with the same placeholders.
+    pub build: Option<Vec<String>>,
+    /// The tarball's file name, with `{bin}`, `{version}`, `{os}`, and
+    /// `{arch}`, where `{os}` renders `macos` for `darwin`. Omit for
+    /// `{bin}_{version}_{os}_{arch}.tar.gz`. Set it when two targets share an
+    /// os and an arch, such as a glibc and a musl build, which would otherwise
+    /// render one name.
+    #[garde(inner(custom(a_tarball_name)))]
+    pub tarball: Option<String>,
     /// The paths this target's tarball holds under `assets.dir`, in place of
     /// `assets.files`, with the same placeholders. Use it when a platform
     /// ships other files, such as a tool that builds only on Linux. Unset,
@@ -676,6 +690,61 @@ fn every_key_is_one_plain_name<V>(map: &BTreeMap<String, V>, config: &Config) ->
 fn at_least_one_target(targets: &BTreeMap<String, VendoredTarget>, _: &Config) -> garde::Result {
     if targets.is_empty() {
         return Err(garde::Error::new("must declare at least one target"));
+    }
+    Ok(())
+}
+
+/// A target's tarball name is `{bin}`, `{version}`, `{os}`, and `{arch}` in a
+/// plain `.tar.gz` file name, the one archive `release asset` writes.
+fn a_tarball_name(template: &str, config: &Config) -> garde::Result {
+    validate::one_file_name(template, config)?;
+    only_placeholders(&["{bin}", "{version}", "{os}", "{arch}"])(template, config)?;
+    if !template.ends_with(".tar.gz") {
+        return Err(garde::Error::new(
+            "must end in .tar.gz, the only archive verctl writes",
+        ));
+    }
+    Ok(())
+}
+
+/// Two targets that render one name would overwrite each other's tarball, so
+/// the load names both. The built-in targets count: `linux-x64: {}` renders
+/// `{bin}_{version}_linux_x64.tar.gz`.
+#[expect(
+    clippy::ref_option,
+    reason = "garde passes the field as it is declared"
+)]
+fn every_tarball_is_its_own(assets: &Option<Assets>, config: &Config) -> garde::Result {
+    let Some(assets) = assets else {
+        return Ok(());
+    };
+    let Some(package) = config.packages.first() else {
+        return Ok(());
+    };
+    let bin = assets.bin.as_deref().unwrap_or(&package.name);
+    if let Some((first, second, name)) = assets::tarball_clash(assets, bin) {
+        return Err(garde::Error::new(format!(
+            "assets.{first} and assets.{second} both write {name}: set `tarball` on one of them"
+        )));
+    }
+    Ok(())
+}
+
+/// The bundle is an asset of the Release that carries the tarballs, so a
+/// `packslip` without a target to carry has no Release to sign.
+#[expect(
+    clippy::ref_option,
+    reason = "garde passes the field as it is declared"
+)]
+fn packslip_needs_assets(packslip: &Option<PathBuf>, config: &Config) -> garde::Result {
+    let has_targets = config
+        .assets
+        .as_ref()
+        .is_some_and(|assets| !assets.targets.is_empty());
+    if packslip.is_some() && !has_targets {
+        return Err(garde::Error::new(
+            "needs at least one assets target: the bundle is an asset of the Release that carries the tarballs",
+        ));
     }
     Ok(())
 }
@@ -855,8 +924,17 @@ pub struct Config {
     pub runners: BTreeMap<String, Runner>,
     /// Release tarball recipe. Omit for libraries.
     #[serde(default)]
-    #[garde(dive)]
+    #[garde(dive, custom(every_tarball_is_its_own))]
     pub assets: Option<Assets>,
+    /// A packslip release.toml, relative to the directory holding `.ctl/`,
+    /// that names what does not change per release: the executables and the
+    /// resources that ship beside them. When it is set, the Release that
+    /// carries the tarballs also carries `packslip.sigstore.json`, signed by
+    /// the release workflow. [`Config::load`] checks that git tracks the file.
+    /// Omit to publish no packslip.
+    #[serde(default)]
+    #[garde(inner(custom(inside_the_repo)), custom(packslip_needs_assets))]
+    pub packslip: Option<PathBuf>,
     /// Asset sets built from someone else's source at its own version, by
     /// name. Omit when the repo vendors nothing.
     #[serde(default)]
@@ -1759,7 +1837,33 @@ impl Config {
     /// match the schema, or when validation fails. Each complaint names the
     /// line it comes from.
     pub fn load(path: &Path) -> Result<Self> {
-        Self::from_input(Input::read(path)?)
+        let config = Self::from_input(Input::read(path)?)?;
+        config.packslip_is_tracked(&root_of(path))?;
+        Ok(config)
+    }
+
+    /// The `packslip` manifest must be a file git tracks, so the release
+    /// workflow, which checks out the commit, finds it there. Only `load`
+    /// asks: `parse` reads text in memory and has no tree to check.
+    fn packslip_is_tracked(&self, root: &Path) -> Result<()> {
+        let Some(manifest) = &self.packslip else {
+            return Ok(());
+        };
+        let plain = |path: &Path| {
+            path.components()
+                .filter(|part| !matches!(part, Component::CurDir))
+                .collect::<PathBuf>()
+        };
+        let wanted = plain(manifest);
+        let tracked = git::tracked(root)?
+            .iter()
+            .any(|known| plain(known) == wanted);
+        ensure!(
+            tracked,
+            "packslip: {} is not a file git tracks; commit it, or remove `packslip`",
+            manifest.display()
+        );
+        Ok(())
     }
 
     /// A config from text in memory, named as the file a repo writes.

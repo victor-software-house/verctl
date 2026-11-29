@@ -1574,3 +1574,138 @@ async fn a_dry_run_without_a_token_fails_naming_it() {
     assert!(stderr.contains("GITHUB_TOKEN"), "{stderr}");
     assert_eq!(requests(&server).await, Vec::<(String, String)>::new());
 }
+
+/// [`crates`] with the `linux-x64` tarball and a packslip manifest that git
+/// tracks, so the Release also declares the bundle.
+fn crates_with_a_packslip(root: &Path, uri: &str, packages: &[(&str, Upload)]) -> String {
+    let entries: String = packages
+        .iter()
+        .map(|(name, upload)| crate_entry(root, uri, name, *upload))
+        .collect();
+    fs::write(root.join("packslip.toml"), "bin = [\"core\"]\n").unwrap();
+    common::write_config(
+        root,
+        &formatdoc! {"
+            packages:
+            {entries}assets:
+              linux-x64: {{}}
+            packslip: packslip.toml
+        "},
+    );
+    common::on_default_branch(root);
+    common::git(root, &["rev-parse", "HEAD"])
+}
+
+/// The bundle is the one declared asset no asset job builds.
+const BUNDLE: &str = "packslip.sigstore.json";
+
+/// With the bundle in `--assets-dir`, the run uploads it with the tarball and
+/// publishes the draft, as for any declared asset.
+#[tokio::test]
+async fn the_bundle_is_uploaded_with_the_tarball_and_the_draft_published() {
+    let root = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let head = crates_with_a_packslip(root.path(), &server.uri(), &[("core", Upload::Succeeds)]);
+    new_release(&server, &head, &[TARBALL, BUNDLE]).await;
+    let dir = tarballs(&[TARBALL, BUNDLE]);
+    let output = release(
+        root.path(),
+        &server,
+        &["--assets-dir", dir.path().to_str().unwrap()],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let seen = requests(&server).await;
+    let uploads = seen
+        .iter()
+        .filter(|(by, to)| by == "POST" && to == "/upload/repos/acme/demo/releases/1/assets")
+        .count();
+    assert_eq!(uploads, 2, "{seen:?}");
+    let upload = first(&seen, "GET", "/__upload/core");
+    let publish = first(&seen, "PATCH", "/repos/acme/demo/releases/1");
+    assert!(upload < publish, "{seen:?}");
+}
+
+/// Without the bundle, the run uploads the tarball and the registry
+/// package, then leaves the draft with no publish and no tag, and warns.
+#[tokio::test]
+async fn a_missing_bundle_leaves_the_draft_and_warns() {
+    let root = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let head = crates_with_a_packslip(root.path(), &server.uri(), &[("core", Upload::Succeeds)]);
+    new_release(&server, &head, &[TARBALL]).await;
+    let dir = tarballs(&[TARBALL]);
+    let output = release(
+        root.path(),
+        &server,
+        &["--assets-dir", dir.path().to_str().unwrap()],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let said = printed(&output);
+    assert!(
+        said.contains(&format!(
+            "draft https://github.com/acme/demo/releases/tag/{TAG} lacks {BUNDLE}"
+        )),
+        "{said}"
+    );
+    let seen = requests(&server).await;
+    first(&seen, "POST", "/upload/repos/acme/demo/releases/1/assets");
+    first(&seen, "GET", "/__upload/core");
+    assert!(
+        !sent(&seen, "PATCH", "/repos/acme/demo/releases/1"),
+        "{seen:?}"
+    );
+    let tag = format!("/repos/acme/demo/git/ref/tags/{TAG}");
+    let reads = seen
+        .iter()
+        .filter(|(by, to)| by == "GET" && *to == tag)
+        .count();
+    assert_eq!(reads, 2, "only the plan and the run read the tag: {seen:?}");
+}
+
+/// A draft that holds every tarball but not the bundle is still pending,
+/// and the plan lists the tarballs the signing step downloads.
+#[tokio::test]
+async fn a_draft_without_its_bundle_is_planned_with_its_tarballs_uploaded() {
+    let root = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let head = crates_with_a_packslip(root.path(), &server.uri(), &[("core", Upload::Listed)]);
+    let uri = server.uri();
+    tag_after(&server, TAG, &head, 3).await;
+    Mock::given(method("GET"))
+        .and(path(format!("/repos/acme/demo/releases/tags/{TAG}")))
+        .respond_with(not_found())
+        .mount(&server)
+        .await;
+    listed(
+        &server,
+        serde_json::json!([full_release(&uri, 1, TAG, &head, true, &[TARBALL])]),
+    )
+    .await;
+    let written = plan(root.path(), &server);
+    for expected in [
+        "pending=true".to_owned(),
+        format!("declared={TARBALL},{BUNDLE}"),
+        format!("uploaded={TARBALL}"),
+        "packslip=packslip.toml".to_owned(),
+        "version=0.4.0".to_owned(),
+        format!("tag={TAG}"),
+        format!("commit={head}"),
+        "assets={\"include\":[]}".to_owned(),
+    ] {
+        assert!(written.contains(&expected), "{expected}: {written}");
+    }
+}
+
+/// A manifest git does not track fails the load, naming the field and the
+/// path.
+#[tokio::test]
+async fn an_untracked_packslip_manifest_fails_the_load() {
+    let root = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    crates_with_a_packslip(root.path(), &server.uri(), &[("core", Upload::Listed)]);
+    common::git(root.path(), &["rm", "--cached", "-q", "packslip.toml"]);
+    let output = run(root.path(), &server, &["status"]);
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("packslip: packslip.toml"), "{stderr}");
+}

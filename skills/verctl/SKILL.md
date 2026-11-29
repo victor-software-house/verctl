@@ -38,6 +38,7 @@ The `--` in `#USAGE mount` is mise's completion bootstrap.
 | `render` | — | Rewrite pins and render served templates at the versions on HEAD |
 | `ci` | — | Plan the validation jobs declared in `[ci]` |
 | `semver` | — | Check the API of each crates.io crate whose next release is a patch |
+| `completion` | — | Print the script that loads shell completion for this command |
 
 Every long option also reads `VERCTL_<LONG>` (`VERCTL_CONFIG`, `VERCTL_DRY_RUN`, `VERCTL_FORMAT`).  
 A flag wins over its variable, an empty variable is unset, and `--help` names each one.  
@@ -179,7 +180,7 @@ No command takes a version to publish.
 It needs `GITHUB_TOKEN` or `GH_TOKEN`.  
 Without one, or when a lookup cannot run, it reports `unreleased` as not checked.
 
-`status --github-output <file>` fetches the history and writes the `commits`, `pending`, `assets`, `declared`, `has_assets`, `tag`, and `matrix` outputs.
+`status --github-output <file>` fetches the history and writes the `commits`, `pending`, `assets`, `declared`, `uploaded`, `commit`, `has_assets`, `tag`, `matrix`, `version`, and `packslip` outputs.
 
 `release` reports `nothing to release` when every release is complete.  
 A version HEAD's manifests do not hold stays unreleased.  
@@ -250,8 +251,21 @@ An `assets` tarball holds the one `binary`.
 Set `assets.dir` and `assets.files` instead when it holds more (a second executable, a service unit, a licence).  
 `release asset` packs `tar czf <asset> -C <dir> <files>` with `{triple}` and the other placeholders replaced.  
 A target that ships other files, such as a tool built only on Linux, lists its own `files`, which replace `assets.files` for that target.
+A target that needs another toolchain, such as a musl build, sets its own `prepare` and `build`, which replace the shared ones for that target alone.
 `release asset --prebuilt <path>` (`VERCTL_PREBUILT`) packs a binary built earlier as `bin` and runs neither `prepare` nor `build`.
 A target that packs `files` refuses it.
+
+### Tarball names and the packslip
+
+A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`.  
+`assets.<target>.tarball` names its own, so a glibc and a musl build of one os and arch do not share a name.  
+Two targets that render one name fail the load.
+
+`packslip` is the path of a committed packslip `release.toml`, which git must track.  
+With it, `packslip.sigstore.json` is a declared asset of the Release that carries the tarballs, signed by the reusable workflow's `publish` job, which needs `attestations: write` from the caller.  
+`release` uploads it from `--assets-dir` with the tarballs, and leaves the draft with a `draft <url> lacks packslip.sigstore.json` warning when it is missing.  
+`status --github-output` writes `packslip`, `version`, `uploaded`, and `commit` for the workflow.  
+`release asset --prebuilt-triple <triple>` (`VERCTL_PREBUILT_TRIPLE`) packs `--prebuilt` only for a target of that triple.
 
 ### Vendored sets
 

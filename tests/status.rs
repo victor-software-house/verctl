@@ -1038,6 +1038,8 @@ fn a_config_with_no_packages_has_no_package_assets_to_plan() {
             pending=false
             assets={"include":[]}
             declared=
+            uploaded=
+            commit=
         "#}
     );
 }

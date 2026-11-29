@@ -11,6 +11,7 @@ permissions:
   contents: write # tags, Releases, and assets
   pull-requests: write # the Version PR when no App secret is mapped
   id-token: write # every job requests it: crates.io trusted publishing and the release mirror
+  attestations: write # the publish job attests the tarballs it signs into a packslip
 
 jobs:
   release:

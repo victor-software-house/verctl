@@ -102,7 +102,8 @@ assets:
   # dir: target/{triple}/release
   # files: [verctl, verctld, "verctld@.service", LICENSE]
   # A target that ships other files lists its own `files`, which replace
-  # these for that target alone.
+  # these for that target alone. A target that needs another toolchain sets
+  # its own `prepare` and `build` the same way.
 
   # darwin-arm64 and linux-x64 are built in, so naming one is enough — and it
   # keeps free hosted minutes.
@@ -120,6 +121,22 @@ assets:
     os: linux
     arch: arm64
     triple: aarch64-unknown-linux-gnu
+
+# A target names its own tarball with `tarball`, using {bin}, {version}, {os}
+# and {arch}, when two targets share an os and arch, such as a glibc and a musl
+# build. Two targets that render one name fail the load.
+#
+#   linux-x64-musl:
+#     runner: big
+#     os: linux
+#     arch: x64
+#     triple: x86_64-unknown-linux-musl
+#     tarball: "{bin}_{version}_linux_x64_musl.tar.gz"
+#
+# A committed packslip release.toml, which git must track, makes the Release
+# also carry a signed packslip.sigstore.json, so mise's packslip backend
+# installs, locks and completes the tool. The caller grants attestations: write.
+# packslip: .ctl/packslip.toml
 
 # Release assets built from someone else's source, at that source's version,
 # so mise can install them as a `github:` tool. Fragments never bump
