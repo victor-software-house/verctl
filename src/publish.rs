@@ -263,6 +263,10 @@ pub struct PublishRun {
     /// Published, immutable Releases that lack declared assets and can take
     /// none.
     pub shortfalls: Vec<pending::Shortfall>,
+    /// One warning per Release that still lacks a declared asset after this
+    /// run's uploads, such as `draft <url> lacks packslip.sigstore.json`. A
+    /// draft that lacks one stays a draft, with no tag, for a rerun to finish.
+    pub warnings: Vec<String>,
     /// What the release proof found beyond a pass: its notices, the checks it
     /// skipped, and, in a dry run only, its failures. A run that created a
     /// crate leaves out that crate's `registry` notices, which it resolved.
@@ -412,6 +416,10 @@ pub fn run_pending(
         proof,
     } = reads;
     let files = asset_files(&tags, &declared, scope.assets_dir.as_deref())?;
+    let owed: Vec<Vec<String>> = tags
+        .iter()
+        .map(|tag| still_lacking(tag, &declared, &files))
+        .collect();
     let drafts = tags
         .iter()
         .map(|tag| tag.open(&token, &repo, &head, &declared))
@@ -431,28 +439,70 @@ pub fn run_pending(
         Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
     };
     let packages = already.into_iter().chain(lines).collect();
-    let mut releases = Vec::with_capacity(tags.len());
-    for (tag, opened) in tags.iter().zip(drafts) {
-        releases.push(tag.publish(&token, &repo, &head, &declared, opened)?);
-    }
-    for tag in &tags {
-        github::prove_tag(
-            &token,
-            &repo,
-            &tag.plan.tag,
-            &head,
-            &github::TAG_PROOF_DELAYS,
-        )?;
-    }
+    let Finished { releases, warnings } =
+        finish_releases(&token, &repo, &head, &tags, &declared, drafts, &owed)?;
     Ok(PublishRun {
         outcome: Outcome::Released,
         published: PublishOutcome { packages, releases },
         allowed,
         shortfalls,
+        warnings,
         proof: proof.rows_after(&created, &[]),
         checked: Some(proof),
         created,
     })
+}
+
+/// What a run's last step did to each Release.
+struct Finished {
+    /// The URL of each Release published, or already published.
+    releases: Vec<String>,
+    /// One warning per Release that lacks a declared asset.
+    warnings: Vec<String>,
+}
+
+/// Publish each draft whose declared assets are all uploaded, which creates
+/// its tag, and read each tag until it names `head`.
+///
+/// A draft that still lacks a declared asset, `owed` at its position, stays a
+/// draft with no tag, and its warning names it. A published Release that lacks
+/// one is warned about the same way, since it can still take the asset.
+fn finish_releases(
+    token: &str,
+    repo: &github::Repo,
+    head: &str,
+    tags: &[TagRelease],
+    declared: &DeclaredAssets,
+    drafts: Vec<Held>,
+    owed: &[Vec<String>],
+) -> Result<Finished> {
+    let mut releases = Vec::with_capacity(tags.len());
+    let mut warnings = Vec::new();
+    let mut drafts_left = Vec::new();
+    for ((tag, opened), owed) in tags.iter().zip(drafts).zip(owed) {
+        if owed.is_empty() {
+            releases.push(tag.publish(token, repo, head, declared, opened)?);
+            continue;
+        }
+        match opened {
+            Held::Published { url, .. } => {
+                warnings.push(format!("release {url} lacks {}", owed.join(", ")));
+                releases.push(url);
+            }
+            Held::Draft(id) => {
+                let url = github::release_url(token, repo, id)?;
+                warnings.push(format!("draft {url} lacks {}", owed.join(", ")));
+                drafts_left.push(tag.plan.tag.as_str());
+            }
+        }
+    }
+    for tag in tags
+        .iter()
+        .filter(|tag| !drafts_left.contains(&tag.plan.tag.as_str()))
+    {
+        github::prove_tag(token, repo, &tag.plan.tag, head, &github::TAG_PROOF_DELAYS)?;
+    }
+    Ok(Finished { releases, warnings })
 }
 
 /// What a run has found before its proofs and reads: the allowed proofs, the
@@ -650,6 +700,7 @@ fn nothing_to_release(allowed: Vec<Allowed>, shortfalls: Vec<pending::Shortfall>
         },
         allowed,
         shortfalls,
+        warnings: Vec::new(),
         proof: Vec::new(),
         checked: None,
         created: Vec::new(),
@@ -817,6 +868,12 @@ fn declared_assets(config: &Config, root: &Path, scope: &Scope) -> Result<Declar
             .include
             .iter()
             .map(|target| target.asset.clone())
+            .chain(
+                planned
+                    .packslip
+                    .is_some()
+                    .then(|| assets::BUNDLE.to_owned()),
+            )
             .collect()
     } else {
         scope.declared_assets.clone()
@@ -872,7 +929,46 @@ fn asset_files(
     else {
         return Ok(Vec::new());
     };
-    lacking(names, &uploaded, dir)
+    let tarballs: Vec<String> = names
+        .iter()
+        .filter(|name| *name != assets::BUNDLE)
+        .cloned()
+        .collect();
+    let mut files = lacking(&tarballs, &uploaded, dir)?;
+    let owes_bundle =
+        names.iter().any(|name| name == assets::BUNDLE) && !uploaded.contains(&assets::BUNDLE);
+    if let Some(bundle) = dir
+        .map(|dir| dir.join(assets::BUNDLE))
+        .filter(|bundle| owes_bundle && bundle.is_file())
+    {
+        files.push(bundle);
+    }
+    Ok(files)
+}
+
+/// The declared assets `tag`'s Release still lacks once `files` are uploaded.
+///
+/// Only the packslip bundle can be among them.
+/// A tarball that is neither on the Release nor in the directory fails the run
+/// before it writes anything.
+/// The bundle comes from the publish job's signing step, which can have
+/// failed, so the run uploads what it has, leaves the draft, and warns.
+/// A published immutable Release takes nothing, so it lacks nothing here, and
+/// its shortfall is reported apart.
+fn still_lacking(tag: &TagRelease, declared: &DeclaredAssets, files: &[PathBuf]) -> Vec<String> {
+    let Some(uploaded) = tag.found.uploaded() else {
+        return Vec::new();
+    };
+    assets_of(declared, &tag.plan.tag)
+        .iter()
+        .filter(|name| !uploaded.contains(&name.as_str()))
+        .filter(|name| {
+            !files
+                .iter()
+                .any(|file| file.file_name() == Some(OsStr::new(name)))
+        })
+        .cloned()
+        .collect()
 }
 
 /// The files in `dir` for each of `names` that `uploaded` lacks.
@@ -1064,6 +1160,7 @@ fn proof_failed(
         },
         allowed,
         shortfalls: pending.shortfalls,
+        warnings: Vec::new(),
         proof: proof.rows(),
         checked: None,
         created: proof.created(),
@@ -1120,6 +1217,7 @@ fn dry_run_of(
         },
         allowed,
         shortfalls,
+        warnings: Vec::new(),
         proof: proof.rows(),
         checked: None,
         created: proof.created(),
@@ -1541,6 +1639,7 @@ mod tests {
                     listed: false,
                 }],
                 declared: Vec::new(),
+                uploaded: Vec::new(),
             }
         }
 

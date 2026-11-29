@@ -25,6 +25,13 @@ use crate::{git, github, process, release, runners};
 /// Time limit for each build step of one target.
 pub const BUILD_TIMEOUT: Duration = Duration::from_mins(15);
 
+/// The signed packslip a Release carries when `.ctl/ver.yaml` sets `packslip`:
+/// the file name `packslip` writes for a project at the root of its repository.
+pub const BUNDLE: &str = "packslip.sigstore.json";
+
+/// The tarball name of a target that sets no `tarball`.
+const DEFAULT_TARBALL: &str = "{bin}_{version}_{os}_{arch}.tar.gz";
+
 /// One row of a GitHub Actions `strategy.matrix`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MatrixTarget {
@@ -64,6 +71,10 @@ pub struct AssetsPlan {
     pub tag: String,
     /// Whether any target is declared.
     pub has_assets: bool,
+    /// The packslip manifest, as `.ctl/ver.yaml` writes its path. When it is
+    /// set, the Release that carries the tarballs also declares [`BUNDLE`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub packslip: Option<String>,
     /// The build matrix.
     pub matrix: Matrix,
     /// How each target is prepared and built, by target id.
@@ -188,6 +199,10 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         version: version.clone(),
         tag,
         has_assets: !include.is_empty(),
+        packslip: config
+            .packslip
+            .as_ref()
+            .map(|path| path.display().to_string()),
         matrix: Matrix { include },
         recipes,
         packs,
@@ -257,8 +272,10 @@ struct GithubMatrix {
     include: Vec<GithubRow>,
 }
 
-/// Appends `has_assets`, `tag`, and the GitHub-facing matrix to the step output
-/// file `path`.
+/// Appends `has_assets`, `tag`, the GitHub-facing matrix, `version`, and
+/// `packslip` to the step output file `path`.
+/// `packslip` is the manifest path, empty when none is set, so a workflow signs
+/// only when it names one.
 ///
 /// # Errors
 ///
@@ -274,7 +291,12 @@ pub fn write_github_output(plan: &AssetsPlan, path: &Path) -> Result<()> {
             labels: row.labels.clone(),
         })
         .collect();
-    write_matrix_output(path, plan.has_assets, &plan.tag, include)
+    let packslip = plan.packslip.as_deref().unwrap_or_default();
+    let extra = ctl_core::formatdoc! {"
+        version={version}
+        packslip={packslip}
+    ", version = plan.version};
+    write_matrix_output(path, plan.has_assets, &plan.tag, include, &extra)
 }
 
 /// One writer for both kinds of set, so a workflow reads `has_assets`, `tag`,
@@ -284,6 +306,7 @@ fn write_matrix_output(
     has_assets: bool,
     tag: &str,
     include: Vec<GithubRow>,
+    extra: &str,
 ) -> Result<()> {
     use ctl_core::formatdoc;
     let encoded = serde_json::to_string(&GithubMatrix { include }).context("encode matrix")?;
@@ -292,7 +315,31 @@ fn write_matrix_output(
         tag={tag}
         matrix={encoded}
     "};
-    github::write_output(path, &body)
+    github::write_output(path, &format!("{body}{extra}"))
+}
+
+/// The prebuilt binary `build` packs for target `id`: `prebuilt`, unless
+/// `built_for` names another triple than the target's, which compiles instead.
+/// A binary built for one triple is wrong for a target of another, such as a
+/// glibc build in a musl tarball. Without `built_for`, the binary packs for
+/// every target.
+///
+/// # Errors
+///
+/// Returns an error when `id` is not a target in `plan`.
+pub fn prebuilt_for<'a>(
+    plan: &AssetsPlan,
+    id: &str,
+    prebuilt: Option<&'a Path>,
+    built_for: Option<&str>,
+) -> Result<Option<&'a Path>> {
+    let target = plan
+        .matrix
+        .include
+        .iter()
+        .find(|row| row.id == id)
+        .with_context(|| format!("target {id:?} is not in assets"))?;
+    Ok(prebuilt.filter(|_| built_for.is_none_or(|triple| triple == target.triple)))
 }
 
 /// Builds the target `id` and writes a tarball to `root`. The tarball holds
@@ -555,7 +602,7 @@ pub fn write_vendored_github_output(plan: &VendoredPlan, path: &Path) -> Result<
             labels: target.labels.clone(),
         })
         .collect();
-    write_matrix_output(path, !plan.targets.is_empty(), &plan.tag, include)
+    write_matrix_output(path, !plan.targets.is_empty(), &plan.tag, include, "")
 }
 
 /// Runs the set's `build` for target `id`, then packs the listed files of
@@ -684,7 +731,7 @@ fn resolve_target(
             os: os.to_owned(),
             arch: arch.to_owned(),
             triple: triple.to_owned(),
-            asset: asset_name(bin, version, os, arch),
+            asset: tarball_name(spec.tarball.as_deref(), bin, version, os, arch),
         });
     };
     let (machine, labels) = match spec.runner.as_deref() {
@@ -704,17 +751,60 @@ fn resolve_target(
         os: os.to_owned(),
         arch: arch.to_owned(),
         triple: triple.to_owned(),
-        asset: asset_name(bin, version, os, arch),
+        asset: tarball_name(spec.tarball.as_deref(), bin, version, os, arch),
     })
 }
 
-/// `os = "darwin"` renders as `macos` in the filename. The one rename.
 /// The file name of the tarball for a target at `version`, as the plan names
-/// it: `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`.
+/// it: `template`, or `{bin}_{version}_{os}_{arch}.tar.gz` when the target sets
+/// none, with `macos` for `darwin`, the one rename.
+/// Every place that names a tarball goes through here, so a target's
+/// `tarball` is read once.
 /// A release at an earlier version names its own tarballs, not HEAD's.
-pub(crate) fn asset_name(bin: &str, version: &str, os: &str, arch: &str) -> String {
+pub(crate) fn tarball_name(
+    template: Option<&str>,
+    bin: &str,
+    version: &str,
+    os: &str,
+    arch: &str,
+) -> String {
     let os = if os == "darwin" { "macos" } else { os };
-    format!("{bin}_{version}_{os}_{arch}.tar.gz")
+    template
+        .unwrap_or(DEFAULT_TARBALL)
+        .replace("{bin}", bin)
+        .replace("{version}", version)
+        .replace("{os}", os)
+        .replace("{arch}", arch)
+}
+
+/// The os and arch a target's tarball name renders: the target's own, else its
+/// built-in record's. `None` for a target outside the built-in set that names
+/// no os or no arch, which fails when the assets are planned.
+fn platform<'a>(id: &str, spec: &'a AssetTarget) -> Option<(&'a str, &'a str)> {
+    let known = KNOWN.iter().find(|known| known.id == id);
+    let os = spec.os.as_deref().or(known.map(|known| known.os))?;
+    let arch = spec.arch.as_deref().or(known.map(|known| known.arch))?;
+    Some((os, arch))
+}
+
+/// The ids of two targets that render one tarball name, with that name, or
+/// `None` when every target has its own.
+///
+/// The name is rendered with `{version}` left in place: two names that match
+/// at one version match at every version, so the load can refuse the pair
+/// before any manifest is read.
+pub(crate) fn tarball_clash(assets: &Assets, bin: &str) -> Option<(String, String, String)> {
+    let mut named: BTreeMap<String, &str> = BTreeMap::new();
+    for (id, spec) in &assets.targets {
+        let Some((os, arch)) = platform(id, spec) else {
+            continue;
+        };
+        let name = tarball_name(spec.tarball.as_deref(), bin, "{version}", os, arch);
+        if let Some(first) = named.insert(name.clone(), id) {
+            return Some((first.to_owned(), id.clone(), name));
+        }
+    }
+    None
 }
 
 fn strings(parts: &[&str]) -> Vec<String> {
@@ -1125,6 +1215,182 @@ mod tests {
         let text = format!("{err:#}");
         assert!(text.contains("is not a file"), "{text}");
         assert!(text.contains("absent"), "{text}");
+    }
+
+    fn extract(tarball: &Path, name: &str) -> String {
+        let output = Command::new("tar")
+            .arg("xzOf")
+            .arg(tarball)
+            .arg(name)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "tar xzOf {}", tarball.display());
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// The artifact a release run downloads is the glibc build of its runner,
+    /// so it packs for the glibc target of that runner and for no other. The
+    /// musl target of the same os and arch compiles with its own recipe.
+    #[test]
+    fn a_musl_target_ignores_a_glibc_prebuilt_and_compiles() {
+        let root = tempfile::TempDir::new().unwrap();
+        write_cargo(root.path(), "1.2.3");
+        let out = root.path().join("out");
+        let config = with(&indoc::formatdoc! {r#"
+            assets:
+              binary: {out}/{{bin}}
+              linux-x64: {{}}
+              linux-x64-musl:
+                runner: big
+                os: linux
+                arch: x64
+                triple: x86_64-unknown-linux-musl
+                tarball: "{{bin}}_{{version}}_linux_x64_musl.tar.gz"
+                prepare: [mkdir, -p, "{out}"]
+                build: [sh, -c, "printf compiled > {out}/verctl"]
+        "#, out = out.display()})
+        .unwrap();
+        let planned = plan(&config, root.path()).unwrap();
+        let prebuilt = root.path().join("input-verctl");
+        fs::write(&prebuilt, "glibc").unwrap();
+        let glibc = "x86_64-unknown-linux-gnu";
+
+        let for_glibc =
+            super::prebuilt_for(&planned, "linux-x64", Some(&prebuilt), Some(glibc)).unwrap();
+        assert_eq!(for_glibc, Some(prebuilt.as_path()));
+        let tarball = super::build(&planned, "linux-x64", root.path(), for_glibc).unwrap();
+        assert_eq!(extract(&tarball, "verctl"), "glibc");
+
+        let for_musl =
+            super::prebuilt_for(&planned, "linux-x64-musl", Some(&prebuilt), Some(glibc)).unwrap();
+        assert_eq!(for_musl, None);
+        let tarball = super::build(&planned, "linux-x64-musl", root.path(), for_musl).unwrap();
+        assert_eq!(
+            tarball,
+            root.path().join("verctl_1.2.3_linux_x64_musl.tar.gz")
+        );
+        assert_eq!(extract(&tarball, "verctl"), "compiled");
+    }
+
+    /// Without the triple the prebuilt was built for, it packs for every
+    /// target, as `--prebuilt` did before the triple existed.
+    #[test]
+    fn a_prebuilt_without_its_triple_packs_for_every_target() {
+        let (_root, planned, prebuilt) = prebuilt_root(indoc::indoc! {r"
+            assets:
+              binary: out/{bin}
+              linux-x64: {}
+        "});
+        let packed = super::prebuilt_for(&planned, "linux-x64", Some(&prebuilt), None).unwrap();
+        assert_eq!(packed, Some(prebuilt.as_path()));
+        let none = super::prebuilt_for(&planned, "linux-x64", None, Some("any")).unwrap();
+        assert_eq!(none, None);
+        let error = super::prebuilt_for(&planned, "absent", Some(&prebuilt), None).unwrap_err();
+        assert!(format!("{error:#}").contains("absent"), "{error:#}");
+    }
+
+    #[test]
+    fn two_targets_with_one_tarball_name_fail_the_load_naming_both() {
+        let error = with(indoc::indoc! {r"
+            assets:
+              linux-x64: {}
+              linux-x64-musl:
+                runner: big
+                os: linux
+                arch: x64
+                triple: x86_64-unknown-linux-musl
+        "})
+        .expect_err("the default name is shared");
+        let text = format!("{error:#}");
+        assert!(text.contains("assets.linux-x64"), "{text}");
+        assert!(text.contains("assets.linux-x64-musl"), "{text}");
+        assert!(text.contains("verctl_{version}_linux_x64.tar.gz"), "{text}");
+    }
+
+    #[test]
+    fn a_tarball_template_gives_each_target_its_own_name() {
+        let config = with(indoc::indoc! {r#"
+            assets:
+              darwin-arm64: {}
+              linux-x64: {}
+              linux-x64-musl:
+                runner: big
+                os: linux
+                arch: x64
+                triple: x86_64-unknown-linux-musl
+                tarball: "{bin}_{version}_linux_x64_musl.tar.gz"
+        "#})
+        .unwrap();
+        let plan = planned(&config, "1.2.3").unwrap();
+        let names: Vec<&str> = plan
+            .matrix
+            .include
+            .iter()
+            .map(|row| row.asset.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "verctl_1.2.3_macos_arm64.tar.gz",
+                "verctl_1.2.3_linux_x64.tar.gz",
+                "verctl_1.2.3_linux_x64_musl.tar.gz",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tarball_template_is_a_plain_tar_gz_name_with_known_placeholders() {
+        for (template, said) in [
+            ("{bin}_{id}.tar.gz", "{bin}, {version}, {os}, {arch}"),
+            ("{bin}.zip", ".tar.gz"),
+            ("dist/{bin}.tar.gz", "one file name"),
+        ] {
+            let error = with(&indoc::formatdoc! {r#"
+                assets:
+                  linux-x64:
+                    tarball: "{template}"
+            "#})
+            .expect_err(template);
+            let text = format!("{error:#}");
+            assert!(text.contains(said), "{template}: {text}");
+        }
+    }
+
+    #[test]
+    fn a_packslip_adds_its_manifest_to_the_github_output() {
+        let config = with(indoc::indoc! {"
+            assets:
+              linux-x64: {}
+            packslip: .ctl/packslip.toml
+        "})
+        .unwrap();
+        let plan = planned(&config, "1.2.3").unwrap();
+        assert_eq!(plan.packslip.as_deref(), Some(".ctl/packslip.toml"));
+        let dir = tempfile::TempDir::new().unwrap();
+        let out = dir.path().join("out");
+        super::write_github_output(&plan, &out).unwrap();
+        let text = fs::read_to_string(&out).unwrap();
+        assert!(text.contains("version=1.2.3"), "{text}");
+        assert!(text.contains("packslip=.ctl/packslip.toml"), "{text}");
+        let none = planned(
+            &with(indoc::indoc! {"
+                assets:
+                  linux-x64: {}
+            "})
+            .unwrap(),
+            "1.2.3",
+        )
+        .unwrap();
+        assert_eq!(none.packslip, None);
+    }
+
+    #[test]
+    fn a_packslip_without_a_target_fails_the_load() {
+        let error = with(indoc::indoc! {"
+            packslip: .ctl/packslip.toml
+        "})
+        .expect_err("no target");
+        assert!(format!("{error:#}").contains("assets target"), "{error:#}");
     }
 
     fn recipe_of(config: &Config, id: &str) -> (Vec<String>, Vec<String>) {

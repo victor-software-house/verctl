@@ -72,7 +72,9 @@ assets:
     tarball: "{bin}_{version}_linux_x64_musl.tar.gz"
 ```
 
-A musl build also overrides `prepare` and `build` for its C toolchain, as any target may.
+A musl build also sets its own `prepare` and `build` for its C toolchain.
+A target's value replaces the shared `assets.prepare` or `assets.build` for that target alone, and a target without one takes the shared value, or the stock rust recipe.
+This was not possible before [VER-149][ver-149]: both keys sat on the shared `assets` block only.
 The default stays `{bin}_{version}_{os}_{arch}.tar.gz`, so no existing name changes.
 Two targets that render the same name fail the load.
 
@@ -96,6 +98,14 @@ Alternative: rebuild every tarball on each rerun.
 It lost because a rebuilt tarball's digest differs from the one already on the draft, and an uploaded asset is not replaced.
 
 With `packslip` set, `packslip.sigstore.json` is a declared asset of the Release that carries the tarballs, so `pending` counts its draft incomplete until the bundle is uploaded.
+
+The `plan` also writes `packslip` (the manifest path, empty when unset), `version`, the asset `tag`, and `commit`, which the workflow hands to the action as its `manifest`, `version`, `tag` and `commit` inputs.
+The signing step runs only when `packslip` and `declared` are both set.
+The bundle is written into `VERCTL_ASSETS_DIR`, which the job now sets and creates whenever the plan names a manifest, since a rerun whose tarballs are all on the draft builds none.
+
+`verctl release` treats the bundle apart from the tarballs.
+A tarball that is neither on the Release nor in the directory fails the run before it writes anything, as before.
+A bundle that is missing is a warning, `draft <url> lacks packslip.sigstore.json`: the run uploads the tarballs and publishes to the registries, leaves the draft with no tag, and a rerun signs again and publishes it.
 
 ### 4. verctl's reusable workflow signs
 
@@ -125,7 +135,19 @@ A static file would need a generation step in each asset job.
 The `skill` entry is a `repo` source pinned to the release commit, so mise fetches it into the install directory and nowhere else.
 Linking it into an agent's skill directory with `mise skills sync` is each consumer's choice.
 
-### 8. Placement beside `assets`
+### 8. A prebuilt binary packs only for a matching triple
+
+verctl's own release builds verctl once per runner, with `cargo build --release` on that runner, and each asset job packs that build instead of compiling.
+The build is for the runner's host triple, so a musl target of the same os and arch must compile with its own recipe, and a glibc binary must never ship in a musl tarball.
+
+`release asset --prebuilt-triple <triple>` (`VERCTL_PREBUILT_TRIPLE`) names the triple `--prebuilt` was built for.
+A target with another triple builds with its own `prepare` and `build` and packs nothing prebuilt, and without the option `--prebuilt` packs for every target as before.
+The workflow passes the runner's host triple, read with `rustc -vV`, because the build job ran on the same runner type.
+
+Alternative: a rule in the workflow alone, comparing the matrix triple with the runner's.
+It lost because the matrix GitHub sees holds only each target's id and labels, by design, and a Rust function is covered by a test.
+
+### 9. Placement beside `assets`
 
 `packslip` sits at the top level beside `assets` today.
 The [release-state-machine](../release-state-machine/design.md) migration moves both into `packages[]`.
@@ -135,6 +157,7 @@ The [release-state-machine](../release-state-machine/design.md) migration moves 
 1. A consumer needs a mise with the `packslip:` backend; a private repository also needs mise's GitHub sign-in.
 2. A release that fails between upload and publish leaves a draft without its bundle; the next run downloads the tarballs and signs again.
 
+[ver-149]: ../../../tasks.yaml
 [action]: https://github.com/jdx/packslip/blob/9d5b1c469ba90d26b6dbd0a0162e84a95da524d5/action.yml
 [action-tag]: https://github.com/jdx/packslip/tree/9d5b1c469ba90d26b6dbd0a0162e84a95da524d5
 [release-toml]: https://github.com/jdx/packslip/blob/9223893b5a001b60a28610d88dac519a34ee9b07/content/docs/release-toml.md

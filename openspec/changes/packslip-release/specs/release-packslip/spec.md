@@ -75,3 +75,29 @@ The job SHALL request `attestations: write`.
 
 - **WHEN** the caller's `.ctl/ver.yaml` sets no `packslip`
 - **THEN** the `publish` job skips the signing step
+
+### Requirement: An asset target may set its own prepare and build
+
+An asset target MAY set `prepare` and `build`, which SHALL replace the shared `assets.prepare` and `assets.build` for that target alone, with the same placeholders.
+A target that sets neither SHALL take the shared value, or the stock rust recipe when none is set.
+
+#### Scenario: A musl target with its own toolchain
+
+- **WHEN** `assets.prepare` is `[shared-prepare]`, target `linux-x64-musl` sets `prepare: [mise, run, "musl:prepare", "{triple}"]`, and target `darwin-arm64` sets none
+- **THEN** `linux-x64-musl` runs its own `prepare` and `darwin-arm64` runs `shared-prepare`
+
+#### Scenario: A mistyped key
+
+- **WHEN** a target sets `compile: [cargo]`
+- **THEN** the load fails and names `compile`
+
+### Requirement: A prebuilt binary packs only for the triple it was built for
+
+`verctl release asset --prebuilt <path> --prebuilt-triple <triple>` SHALL pack the file only for a target whose triple is `<triple>`.
+For every other target it SHALL run that target's `prepare` and `build` and pack what they produce.
+Without `--prebuilt-triple`, `--prebuilt` SHALL pack for every target.
+
+#### Scenario: A musl target beside a glibc build
+
+- **WHEN** `--prebuilt build/verctl --prebuilt-triple x86_64-unknown-linux-gnu` is given for target `linux-x64-musl`, whose triple is `x86_64-unknown-linux-musl`
+- **THEN** the target builds with its own recipe, and its tarball does not hold `build/verctl`

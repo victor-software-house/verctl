@@ -529,6 +529,7 @@ fn release_report_of(
     let notices: Vec<String> = token_notice
         .into_iter()
         .chain(run.shortfalls.iter().map(ToString::to_string))
+        .chain(run.warnings)
         .collect();
     ReleaseReport {
         outcome: run.outcome,
@@ -623,14 +624,17 @@ fn asset_report(args: &AssetArgs, release: &ReleaseArgs) -> Result<AssetsReport>
     let config = Config::load(path)?;
     let root = &config::root_of(path);
     let planned = assets::plan(&config, root)?;
-    let tarball = assets::build(&planned, &args.target, root, args.prebuilt.as_deref())?;
+    let prebuilt = assets::prebuilt_for(
+        &planned,
+        &args.target,
+        args.prebuilt.as_deref(),
+        args.prebuilt_triple.as_deref(),
+    )?;
+    let tarball = assets::build(&planned, &args.target, root, prebuilt)?;
     Ok(AssetsReport {
         plan: planned,
         tarball: Some(tarball.display().to_string()),
-        prebuilt: args
-            .prebuilt
-            .as_ref()
-            .map(|path| path.display().to_string()),
+        prebuilt: prebuilt.map(|path| path.display().to_string()),
     })
 }
 

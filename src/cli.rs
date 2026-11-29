@@ -367,6 +367,13 @@ pub struct AssetArgs {
     /// `VERCTL_PREBUILT`; an empty variable is unset.
     #[arg(long, value_name = "PATH", value_hint = clap::ValueHint::FilePath, conflicts_with = "vendored")]
     pub prebuilt: Option<PathBuf>,
+    /// The Rust target triple `--prebuilt` was built for. A target with
+    /// another triple compiles with its own `prepare` and `build` instead of
+    /// packing the file, so a glibc build never ships as a musl tarball.
+    /// Without it, `--prebuilt` packs for every target. A workflow sets
+    /// `VERCTL_PREBUILT_TRIPLE`; an empty variable is unset.
+    #[arg(long, value_name = "TRIPLE")]
+    pub prebuilt_triple: Option<String>,
 }
 
 /// Arguments of `release bootstrap`: a release with `--new`, then `release

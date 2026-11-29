@@ -78,6 +78,8 @@ jobs:
       # crates.io trusted publishing in release.yml's publish job, and the
       # release mirror in every release.yml job.
       id-token: write
+      # publish signs the tarballs into a packslip and attests each one.
+      attestations: write
     with:
       # mise.release.toml's ver task runs verctl from PATH, where each job
       # puts the build above.

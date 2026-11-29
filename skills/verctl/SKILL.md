@@ -255,6 +255,18 @@ A target that needs another toolchain, such as a musl build, sets its own `prepa
 `release asset --prebuilt <path>` (`VERCTL_PREBUILT`) packs a binary built earlier as `bin` and runs neither `prepare` nor `build`.
 A target that packs `files` refuses it.
 
+### Tarball names and the packslip
+
+A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`.  
+`assets.<target>.tarball` names its own, so a glibc and a musl build of one os and arch do not share a name.  
+Two targets that render one name fail the load.
+
+`packslip` is the path of a committed packslip `release.toml`, which git must track.  
+With it, `packslip.sigstore.json` is a declared asset of the Release that carries the tarballs, signed by the reusable workflow's `publish` job, which needs `attestations: write` from the caller.  
+`release` uploads it from `--assets-dir` with the tarballs, and leaves the draft with a `draft <url> lacks packslip.sigstore.json` warning when it is missing.  
+`status --github-output` writes `packslip`, `version`, `uploaded`, and `commit` for the workflow.  
+`release asset --prebuilt-triple <triple>` (`VERCTL_PREBUILT_TRIPLE`) packs `--prebuilt` only for a target of that triple.
+
 ### Vendored sets
 
 `vendored.<name>` declares release assets built from someone else's source at its own `version`, for a mise `github:` tool.  

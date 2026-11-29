@@ -129,6 +129,10 @@ pub struct PendingCommit {
     /// hold, drafts and missing ones alike. The workflow hands them to each
     /// leg, which declares exactly these.
     pub declared: Vec<String>,
+    /// The declared tarballs the Release already holds, empty when no
+    /// Release exists yet. The publish job downloads them to sign the
+    /// packslip beside the tarballs this run built.
+    pub uploaded: Vec<String>,
 }
 
 /// A package whose release is incomplete.
@@ -178,6 +182,8 @@ struct PackageState {
     shortfall: Option<Shortfall>,
     /// The file names of every asset the Release is checked for.
     declared: Vec<String>,
+    /// The declared tarballs the Release already holds.
+    uploaded: Vec<String>,
 }
 
 /// Find every incomplete release of a version HEAD's manifests hold.
@@ -258,18 +264,11 @@ pub fn pending(
     let planned = publish::plan(config, root)?;
     let repo = github::repo(root)?;
     let head = git::head_sha(root)?;
-    let (targets, assets_tag) = if skip_assets || config.assets.is_none() {
-        (Vec::new(), String::new())
-    } else {
-        let plan = assets::plan(config, root)?;
-        let include = plan
-            .matrix
-            .include
-            .into_iter()
-            .filter(|target| declared_assets.is_empty() || declared_assets.contains(&target.asset))
-            .collect();
-        (include, plan.tag)
-    };
+    let HeadAssets {
+        targets,
+        bundle,
+        tag: assets_tag,
+    } = head_assets(config, root, skip_assets, declared_assets)?;
     let env = registry_token.map(RegistryToken::env);
     let env = env.as_slice();
     let mut states = Vec::new();
@@ -325,6 +324,10 @@ pub fn pending(
         let declared = checked_targets(head_targets, &release.assets, || {
             declared_at(root, config_path, &release_commit)
         })?;
+        let carried = if index == 0 { bundle } else { None };
+        let owed = checked_bundle(carried, &release.assets, || {
+            packslip_declared_at(root, config_path, &release_commit)
+        })?;
         states.push(state_of(
             entry,
             commit,
@@ -332,6 +335,7 @@ pub fn pending(
             release,
             &declared,
             &assets_tag,
+            owed,
         ));
     }
     let partials = counts
@@ -344,6 +348,53 @@ pub fn pending(
     Ok(Pending {
         partials,
         ..group(states)
+    })
+}
+
+/// What HEAD's config declares for the Release that carries the assets.
+struct HeadAssets {
+    /// The targets whose tarballs the Release is checked for.
+    targets: Vec<MatrixTarget>,
+    /// The packslip bundle, when HEAD sets `packslip`.
+    bundle: Option<&'static str>,
+    /// The tag of that Release.
+    tag: String,
+}
+
+/// The assets HEAD declares, with none when `skip_assets` leaves them out or
+/// the config has no `assets`. A non-empty `declared_assets` keeps only the
+/// files it names.
+fn head_assets(
+    config: &Config,
+    root: &Path,
+    skip_assets: bool,
+    declared_assets: &[String],
+) -> Result<HeadAssets> {
+    if skip_assets || config.assets.is_none() {
+        return Ok(HeadAssets {
+            targets: Vec::new(),
+            bundle: None,
+            tag: String::new(),
+        });
+    }
+    let plan = assets::plan(config, root)?;
+    let named =
+        |name: &str| declared_assets.is_empty() || declared_assets.iter().any(|d| d == name);
+    let bundle = plan
+        .packslip
+        .is_some()
+        .then_some(assets::BUNDLE)
+        .filter(|name| named(name));
+    let targets = plan
+        .matrix
+        .include
+        .into_iter()
+        .filter(|target| named(&target.asset))
+        .collect();
+    Ok(HeadAssets {
+        targets,
+        bundle,
+        tag: plan.tag,
     })
 }
 
@@ -441,10 +492,41 @@ fn checked_targets(
         .collect())
 }
 
+/// The bundle a release is checked for: HEAD declares `bundle`, and the
+/// release is checked for it when it already holds it, or when its version
+/// commit set `packslip` too, which `declared` reads. A release that shipped
+/// before `packslip` stays complete.
+fn checked_bundle<'a>(
+    bundle: Option<&'a str>,
+    assets: &[String],
+    declared: impl FnOnce() -> Result<bool>,
+) -> Result<Option<&'a str>> {
+    let Some(name) = bundle else {
+        return Ok(None);
+    };
+    if assets.iter().any(|held| held == name) || declared()? {
+        return Ok(Some(name));
+    }
+    Ok(None)
+}
+
 /// The asset target ids the config at `path` declared at commit `sha`, or
 /// `None` when that commit has no file there. `path` is the config this run
 /// loaded, so a nested or renamed config is read where it lives.
 fn declared_at(root: &Path, path: &Path, sha: &str) -> Result<Option<Vec<String>>> {
+    Ok(declared_config_at(root, path, sha)?
+        .map(|declared| declared.assets.map_or_default(|assets| assets.0)))
+}
+
+/// Whether the config at `path` set `packslip` at commit `sha`, and `false`
+/// when that commit has no file there. A Release is checked for the bundle
+/// only if its version commit declared it, so adding `packslip` later never
+/// reopens a Release that shipped without one.
+fn packslip_declared_at(root: &Path, path: &Path, sha: &str) -> Result<bool> {
+    Ok(declared_config_at(root, path, sha)?.is_some_and(|declared| declared.packslip.is_some()))
+}
+
+fn declared_config_at(root: &Path, path: &Path, sha: &str) -> Result<Option<DeclaredTargets>> {
     let path = path
         .canonicalize()
         .with_context(|| format!("resolve {}", path.display()))?;
@@ -454,7 +536,7 @@ fn declared_at(root: &Path, path: &Path, sha: &str) -> Result<Option<Vec<String>
     let declared: DeclaredTargets = Input::new(format!("{} at {sha}", path.display()), &raw)
         .parse()
         .with_context(|| format!("the asset targets of {} at commit {sha}", path.display()))?;
-    Ok(Some(declared.assets.map_or_default(|assets| assets.0)))
+    Ok(Some(declared))
 }
 
 /// The asset target ids an old revision of the config holds, and nothing
@@ -466,6 +548,9 @@ struct DeclaredTargets {
     /// `assets`, when the revision declares any.
     #[serde(default)]
     assets: Option<TargetIds>,
+    /// `packslip`, when the revision sets it. Its value is not read.
+    #[serde(default)]
+    packslip: Option<IgnoredAny>,
 }
 
 /// The `assets` mapping of an old config, reduced to its target ids, in file
@@ -653,6 +738,10 @@ fn uploads_listed(
 ///   planned. The state carries a [`Shortfall`] for `status` and `release` to
 ///   warn about.
 /// - Mutable, it is incomplete, and only the missing targets are planned.
+///
+/// `bundle` is the packslip bundle the Release is checked for, when its
+/// version commit declared one. It counts as a declared asset, but no asset
+/// job builds it: the publish job signs it from the tarballs.
 fn state_of(
     entry: &PublishEntry,
     commit: VersionCommit,
@@ -660,21 +749,28 @@ fn state_of(
     release: &ReleaseState,
     declared: &[MatrixTarget],
     assets_tag: &str,
+    bundle: Option<&str>,
 ) -> PackageState {
     let missing: Vec<MatrixTarget> = declared
         .iter()
         .filter(|target| !release.assets.contains(&target.asset))
         .cloned()
         .collect();
+    let missing_bundle = bundle.filter(|name| !release.assets.iter().any(|held| held == name));
     let published = release.release && !release.draft;
-    let (missing_assets, shortfall) = if published && release.immutable && !missing.is_empty() {
+    let lacks = !missing.is_empty() || missing_bundle.is_some();
+    let (missing_assets, missing_bundle, shortfall) = if published && release.immutable && lacks {
         let shortfall = Shortfall {
             tag: assets_tag.to_owned(),
-            assets: missing.into_iter().map(|target| target.asset).collect(),
+            assets: missing
+                .into_iter()
+                .map(|target| target.asset)
+                .chain(missing_bundle.map(str::to_owned))
+                .collect(),
         };
-        (Vec::new(), Some(shortfall))
+        (Vec::new(), None, Some(shortfall))
     } else {
-        (missing, None)
+        (missing, missing_bundle, None)
     };
     PackageState {
         package: PendingPackage {
@@ -683,11 +779,24 @@ fn state_of(
             listed,
         },
         commit,
-        complete: listed && release.tag.is_some() && published && missing_assets.is_empty(),
+        complete: listed
+            && release.tag.is_some()
+            && published
+            && missing_assets.is_empty()
+            && missing_bundle.is_none(),
         missing_assets,
         assets_tag: assets_tag.to_owned(),
         shortfall,
-        declared: declared.iter().map(|target| target.asset.clone()).collect(),
+        declared: declared
+            .iter()
+            .map(|target| target.asset.clone())
+            .chain(bundle.map(str::to_owned))
+            .collect(),
+        uploaded: declared
+            .iter()
+            .filter(|target| release.assets.contains(&target.asset))
+            .map(|target| target.asset.clone())
+            .collect(),
     }
 }
 
@@ -696,6 +805,7 @@ struct AtCommit {
     packages: Vec<PendingPackage>,
     missing: Vec<(MatrixTarget, String)>,
     declared: Vec<String>,
+    uploaded: Vec<String>,
 }
 
 /// Group incomplete packages by the commit that releases them. Assets belong
@@ -715,9 +825,11 @@ fn group(states: Vec<PackageState>) -> Pending {
                 packages: Vec::new(),
                 missing: Vec::new(),
                 declared: Vec::new(),
+                uploaded: Vec::new(),
             });
         slot.packages.push(state.package);
         slot.declared.extend(state.declared);
+        slot.uploaded.extend(state.uploaded);
         let tag = state.assets_tag;
         slot.missing.extend(
             state
@@ -744,6 +856,7 @@ fn group(states: Vec<PackageState>) -> Pending {
             sha,
             packages: at.packages,
             declared: at.declared,
+            uploaded: at.uploaded,
         });
     }
     pending
@@ -755,11 +868,14 @@ struct AssetMatrix<'a> {
 }
 
 /// Append `commits` (a JSON list of HEAD, or empty), `pending`, `assets` (a
-/// job matrix of commit, target id, and labels), and `declared` to the step
-/// output file `path`.
+/// job matrix of commit, target id, and labels), `declared`, `uploaded`, and
+/// `commit` to the step output file `path`.
 /// `declared` is the comma-separated file names of the assets HEAD's Release
-/// is expected to hold, empty when there are none or nothing is pending, so a
-/// leg declares the same set the plan scheduled.
+/// is expected to hold, the packslip bundle included, empty when there are none
+/// or nothing is pending, so a leg declares the same set the plan scheduled.
+/// `uploaded` is the space-separated file names of the declared tarballs the
+/// Release already holds, empty when no Release exists, and `commit` is the
+/// commit those releases are made at, empty when nothing is pending.
 ///
 /// # Errors
 ///
@@ -781,11 +897,23 @@ pub fn write_github_output(pending: &Pending, path: &Path) -> Result<()> {
         .flat_map(|commit| commit.declared.iter().map(String::as_str))
         .collect::<Vec<_>>()
         .join(",");
+    let uploaded = pending
+        .commits
+        .iter()
+        .flat_map(|commit| commit.uploaded.iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let commit = pending
+        .commits
+        .first()
+        .map_or("", |commit| commit.sha.as_str());
     let body = ctl_core::formatdoc! {"
         commits={commits}
         pending={pending}
         assets={assets}
         declared={declared}
+        uploaded={uploaded}
+        commit={commit}
         ",
         pending = !pending.is_empty(),
     };
@@ -802,9 +930,10 @@ mod tests {
 
     use super::{
         Asked, Count, DeclaredTargets, PackageState, Pending, PendingAsset, PendingPackage,
-        Shortfall, checked_targets, group, state_of, uploads_listed, write_github_output,
+        Shortfall, checked_bundle, checked_targets, group, state_of, uploads_listed,
+        write_github_output,
     };
-    use crate::assets::MatrixTarget;
+    use crate::assets::{BUNDLE, MatrixTarget};
     use crate::config::{Assets, Config};
     use crate::git::VersionCommit;
     use crate::github::ReleaseState;
@@ -882,6 +1011,7 @@ mod tests {
             &ReleaseState::default(),
             &[],
             "v0.4.6",
+            None,
         )
     }
 
@@ -1117,6 +1247,7 @@ mod tests {
             &finished(&["demo-darwin-arm64.tar.gz", "demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
+            None,
         );
         assert!(group(vec![state]).is_empty());
     }
@@ -1130,6 +1261,7 @@ mod tests {
             &finished(&[]),
             &[],
             "v0.4.6",
+            None,
         );
         assert!(group(vec![state]).is_empty());
     }
@@ -1144,6 +1276,7 @@ mod tests {
             &finished(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
+            None,
         );
         let pending = group(vec![state]);
         assert_eq!(pending.commits.len(), 1);
@@ -1170,6 +1303,7 @@ mod tests {
             &draft(&["demo-darwin-arm64.tar.gz", "demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
+            None,
         );
         assert!(!state.complete);
         let pending = group(vec![state]);
@@ -1187,6 +1321,7 @@ mod tests {
             &draft(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
+            None,
         );
         let pending = group(vec![state]);
         assert_eq!(pending.commits.len(), 1);
@@ -1206,6 +1341,7 @@ mod tests {
             &immutable(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
+            None,
         );
         assert!(state.complete);
         let pending = group(vec![state]);
@@ -1236,6 +1372,7 @@ mod tests {
             &finished(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
+            None,
         );
         assert!(!state.complete);
         let pending = group(vec![state]);
@@ -1256,6 +1393,7 @@ mod tests {
             &immutable(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
+            None,
         );
         assert_eq!(group(vec![state]).shortfalls, []);
     }
@@ -1281,6 +1419,7 @@ mod tests {
             &release,
             &checked,
             "v0.0.1",
+            None,
         );
         assert!(state.complete);
     }
@@ -1403,6 +1542,7 @@ mod tests {
             &finished(&[]),
             &[],
             "v0.4.6",
+            None,
         );
         assert!(!group(vec![state]).is_empty());
     }
@@ -1420,6 +1560,8 @@ mod tests {
                 pending=true
                 assets={"include":[]}
                 declared=
+                uploaded=
+                commit=aaa
             "#}
         );
         let nothing = dir.path().join("nothing");
@@ -1431,8 +1573,129 @@ mod tests {
                 pending=false
                 assets={"include":[]}
                 declared=
+                uploaded=
+                commit=
             "#}
         );
+    }
+
+    /// A draft that holds every tarball but not the bundle is still pending,
+    /// plans no asset job, and lists the tarballs the publish job downloads.
+    #[test]
+    fn a_draft_without_its_bundle_is_pending_and_lists_what_it_holds() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("output");
+        let declared = [target("darwin-arm64"), target("linux-x64")];
+        let state = state_of(
+            &entry("demo", "0.4.6"),
+            at("bbb", 0),
+            true,
+            &draft(&["demo-darwin-arm64.tar.gz", "demo-linux-x64.tar.gz"]),
+            &declared,
+            "v0.4.6",
+            Some(BUNDLE),
+        );
+        assert!(!state.complete);
+        assert_eq!(state.missing_assets, Vec::new());
+        let pending = group(vec![state]);
+        assert_eq!(pending.assets, Vec::new());
+        write_github_output(&pending, &path).unwrap();
+        let written = fs::read_to_string(&path).unwrap();
+        assert!(
+            written.contains(
+                "declared=demo-darwin-arm64.tar.gz,demo-linux-x64.tar.gz,packslip.sigstore.json"
+            ),
+            "{written}"
+        );
+        assert!(
+            written.contains("uploaded=demo-darwin-arm64.tar.gz demo-linux-x64.tar.gz"),
+            "{written}"
+        );
+    }
+
+    /// With no Release yet, nothing is uploaded, and the bundle is still
+    /// declared for the Release the run creates.
+    #[test]
+    fn with_no_release_nothing_is_uploaded() {
+        let declared = [target("linux-x64")];
+        let state = state_of(
+            &entry("demo", "0.4.6"),
+            at("bbb", 0),
+            false,
+            &ReleaseState::default(),
+            &declared,
+            "v0.4.6",
+            Some(BUNDLE),
+        );
+        let pending = group(vec![state]);
+        assert_eq!(pending.commits[0].uploaded, Vec::<String>::new());
+        assert_eq!(
+            pending.commits[0].declared,
+            ["demo-linux-x64.tar.gz", "packslip.sigstore.json"]
+        );
+    }
+
+    /// A published Release with every tarball but no bundle is incomplete, and
+    /// complete once it holds the bundle.
+    #[test]
+    fn a_published_release_is_complete_with_its_bundle() {
+        let declared = [target("linux-x64")];
+        let bundle = Some(BUNDLE);
+        let without = state_of(
+            &entry("demo", "0.4.6"),
+            at("bbb", 0),
+            true,
+            &finished(&["demo-linux-x64.tar.gz"]),
+            &declared,
+            "v0.4.6",
+            bundle,
+        );
+        assert!(!without.complete);
+        let with = state_of(
+            &entry("demo", "0.4.6"),
+            at("bbb", 0),
+            true,
+            &finished(&["demo-linux-x64.tar.gz", "packslip.sigstore.json"]),
+            &declared,
+            "v0.4.6",
+            bundle,
+        );
+        assert!(with.complete);
+    }
+
+    /// An immutable Release takes no bundle, so it is complete and reports the
+    /// bundle in its shortfall, as it does a missing tarball.
+    #[test]
+    fn an_immutable_release_without_its_bundle_is_a_shortfall() {
+        let declared = [target("linux-x64")];
+        let state = state_of(
+            &entry("demo", "0.4.6"),
+            at("bbb", 0),
+            true,
+            &immutable(&["demo-linux-x64.tar.gz"]),
+            &declared,
+            "v0.4.6",
+            Some(BUNDLE),
+        );
+        assert!(state.complete);
+        assert_eq!(
+            state.shortfall.map(|shortfall| shortfall.assets),
+            Some(vec!["packslip.sigstore.json".to_owned()])
+        );
+    }
+
+    /// A packslip added after a release leaves that release complete: its
+    /// version commit declared none, and the Release does not hold a bundle.
+    #[test]
+    fn a_packslip_added_after_a_release_does_not_reopen_it() {
+        let bundle = Some(BUNDLE);
+        let none: [String; 0] = [];
+        assert_eq!(checked_bundle(bundle, &none, || Ok(false)).unwrap(), None);
+        assert_eq!(checked_bundle(bundle, &none, || Ok(true)).unwrap(), bundle);
+        let held = ["packslip.sigstore.json".to_owned()];
+        let unread = || -> anyhow::Result<bool> { panic!("a held bundle reads no config") };
+        assert_eq!(checked_bundle(bundle, &held, unread).unwrap(), bundle);
+        assert_eq!(checked_bundle(None, &none, unread).unwrap(), None);
     }
 
     /// The plan hands the legs the assets HEAD's Release is expected to hold,
@@ -1449,6 +1712,7 @@ mod tests {
             &draft(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
+            None,
         );
         let pending = group(vec![incomplete("core", "0.3.1", at("bbb", 0)), state]);
         write_github_output(&pending, &path).unwrap();

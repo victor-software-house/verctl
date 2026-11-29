@@ -1,25 +1,42 @@
 # Tasks
 
 The pull request's CI verifies every compile, format, lint, and test task.
+The evidence below comes from one run of `mise run verify` and the workflow lints in a build box, before the first push, so no task counts as proved by CI yet.
 
 ## 1. Configuration
 
-- [ ] 1.1 `packslip` parses as a tracked path, and its bundle joins the declared assets of the Release that carries the tarballs.
+- [x] 1.1 `packslip` parses as a tracked path, and its bundle joins the declared assets of the Release that carries the tarballs.
   Verify: the `config` and `pending` packslip tests pass in CI, including the untracked and omitted cases.
-- [ ] 1.2 An asset target's `tarball` template renders, the default name is unchanged, and two targets with one name fail the load.
+  - 2026-11-29 (UTC), box run: [`tests/drafts.rs`](../../../tests/drafts.rs) `an_untracked_packslip_manifest_fails_the_load`, and `a_packslip_without_a_target_fails_the_load` and `a_packslip_adds_its_manifest_to_the_github_output` in [`src/assets.rs`](../../../src/assets.rs), pass.
+    The `pending` tests in [`src/pending.rs`](../../../src/pending.rs) cover a draft without its bundle, a published Release with and without it, an immutable one, and a packslip added after a release.
+- [x] 1.2 An asset target's `tarball` template renders, the default name is unchanged, and two targets with one name fail the load.
   Verify: the `assets` name tests pass in CI, and the existing asset snapshots are unchanged.
+  - 2026-11-29 (UTC), box run: `a_tarball_template_gives_each_target_its_own_name`, `two_targets_with_one_tarball_name_fail_the_load_naming_both` and `a_tarball_template_is_a_plain_tar_gz_name_with_known_placeholders` pass, and no existing snapshot changed.
+    The clash test sets a built-in `linux-x64: {}` beside an explicit musl target that renders the same default name.
+- [x] 1.3 An asset target may set its own `prepare` and `build`, which replace the shared ones for that target alone.
+  Verify: the `assets` recipe tests pass in CI, including a target that wins, a target that falls back, and an unknown key.
+  - 2026-11-29 (UTC), box run: `a_target_prepare_and_build_beat_the_shared_ones`, `a_target_without_a_recipe_takes_the_shared_one_or_the_stock_one`, `a_target_build_drops_the_stock_prepare` and `an_unknown_target_key_is_still_refused` pass.
 
 ## 2. Release verbs
 
-- [ ] 2.1 `status --github-output` outputs `uploaded`, the declared tarballs already uploaded to the draft, empty with no draft.
+- [x] 2.1 `status --github-output` outputs `uploaded`, the declared tarballs already uploaded to the draft, empty with no draft.
   Verify: the `pending` uploaded tests pass in CI against a mocked API.
-- [ ] 2.2 `verctl release` uploads `packslip.sigstore.json` and keeps the draft until it is uploaded.
+  - 2026-11-29 (UTC), box run: `a_draft_without_its_bundle_is_planned_with_its_tarballs_uploaded` in [`tests/drafts.rs`](../../../tests/drafts.rs) reads `uploaded` from a mocked draft, and `with_no_release_nothing_is_uploaded` in `src/pending.rs` covers no Release.
+- [x] 2.2 `verctl release` uploads `packslip.sigstore.json` and keeps the draft until it is uploaded.
   Verify: the `publish` bundle tests pass in CI.
+  - 2026-11-29 (UTC), box run: `the_bundle_is_uploaded_with_the_tarball_and_the_draft_published` and `a_missing_bundle_leaves_the_draft_and_warns` in `tests/drafts.rs` pass.
+    The second asserts the warning `draft <url> lacks packslip.sigstore.json`, no publish of the draft, and no read of the tag after the run.
+- [x] 2.3 `release asset --prebuilt-triple` packs the prebuilt binary only for a target of that triple.
+  Verify: the `assets` prebuilt tests pass in CI, with a musl target that ignores a glibc prebuilt and compiles.
+  - 2026-11-29 (UTC), box run: `a_musl_target_ignores_a_glibc_prebuilt_and_compiles` and `a_prebuilt_without_its_triple_packs_for_every_target` pass.
 
 ## 3. Workflow
 
-- [ ] 3.1 `plan` outputs the manifest path, `uploaded`, the asset tag and its version commit; `publish` runs the action pinned at v1.11.5 by commit with `download` set to `uploaded`, then `release`, and requests `attestations: write`.
+- [x] 3.1 `plan` outputs the manifest path, `uploaded`, the asset tag and its version commit; `publish` runs the action pinned at v1.11.5 by commit with `download` set to `uploaded`, then `release`, and requests `attestations: write`.
   Verify: `mise run lint:workflows` and `mise run lint:workflow-policy` pass in CI.
+  - 2026-11-29 (UTC), box run: both lints pass, the policy with 95 tests and no failure.
+    The box has no shellcheck, so the `run:` blocks of the new steps were not shell-checked.
+    The signing step itself runs only in a release.
 - [ ] 3.2 `self-release.yml` grants `attestations: write`, and `.ctl/packslip.toml` declares `verctl`, its bash, zsh and fish completions, and its skill.
   Verify: the release run after merge publishes `packslip.sigstore.json`, and `packslip verify` accepts it for `github.com/victor-software-house/verctl`.
 
@@ -34,5 +51,6 @@ The pull request's CI verifies every compile, format, lint, and test task.
 
 ## 5. Docs
 
-- [ ] 5.1 The operator instructions, the skill, the README and `examples/ver.yaml` describe `packslip` and `tarball`.
+- [x] 5.1 The operator instructions, the skill, the README and `examples/ver.yaml` describe `packslip` and `tarball`.
   Verify: `cargo test operator_docs` passes in CI.
+  - 2026-11-29 (UTC), box run: `operator_docs` passes against the re-rendered [skill](../../../skills/verctl/SKILL.md) and [instructions](../../../src/instructions.md).

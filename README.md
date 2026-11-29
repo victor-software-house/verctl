@@ -315,6 +315,41 @@ assets:
     build: [mise, run, "musl:build", "{triple}"]
 ```
 
+## Tarball names and the packslip
+
+A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`.  
+A target sets `tarball` to name its own, with `{bin}`, `{version}`, `{os}`, and `{arch}`, so two targets for one os and arch, such as a glibc and a musl build, do not write one file.  
+The name ends in `.tar.gz`, and two targets that render the same name fail the load, naming both.
+
+```yaml
+assets:
+  linux-x64: {}
+  linux-x64-musl:
+    runner: x64
+    os: linux
+    arch: x64
+    triple: x86_64-unknown-linux-musl
+    tarball: "{bin}_{version}_linux_x64_musl.tar.gz"
+```
+
+`packslip` names a committed [packslip release.toml](https://packslip.dev/docs/release-toml/): the executables and the resources, such as completions and a skill, that ship beside them.  
+With it set, the Release that carries the tarballs also carries `packslip.sigstore.json`, which the reusable workflow signs with its own identity, so mise's `packslip:` backend installs, locks, and completes the tool.
+
+```yaml
+packslip: .ctl/packslip.toml
+```
+
+The load fails when git does not track the file.  
+verctl does not read its keys: packslip validates the file when it signs.  
+Until the bundle is uploaded the Release is incomplete, so a draft without it stays a draft and a rerun finishes it.  
+`verctl status --github-output` writes `packslip` (the path, empty when unset), `version`, `uploaded` (the declared tarballs the Release already holds, separated by spaces), and `commit`.
+
+`verctl release` uploads `packslip.sigstore.json` from `--assets-dir` with the tarballs.  
+When the bundle is not there, it uploads the tarballs, leaves the draft, and warns `draft <url> lacks packslip.sigstore.json`.  
+`verctl release asset <id> --prebuilt <path> --prebuilt-triple <triple>` (`VERCTL_PREBUILT_TRIPLE`) packs the file only for a target whose `triple` is that one, and builds every other target, so a glibc build never ships in a musl tarball.
+
+The reusable workflow's `publish` job requests `attestations: write`, so the caller grants it.
+
 ## Vendored assets
 
 A repository can build someone else's library from a pinned upstream release.  

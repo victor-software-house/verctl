@@ -683,6 +683,31 @@ async fn open_draft_with(
     Ok(created.id.into_inner())
 }
 
+/// The HTML URL of the Release `id`, draft or published, which the report of
+/// a run that leaves the draft names.
+///
+/// # Errors
+///
+/// Returns an error when the GitHub client cannot be built or the Release
+/// cannot be read.
+pub(crate) fn release_url(token: &str, repo: &Repo, id: u64) -> Result<String> {
+    block(async {
+        let crab = client(token)?;
+        let release: ForgeRelease = crab
+            .get(
+                format!(
+                    "/repos/{owner}/{name}/releases/{id}",
+                    owner = repo.owner,
+                    name = repo.name
+                ),
+                None::<&()>,
+            )
+            .await
+            .with_context(|| format!("read the release {id}"))?;
+        Ok(release.url().to_owned())
+    })
+}
+
 /// Publish the draft `id` for `release`, which creates its tag at
 /// `release.sha`, and return the Release URL.
 ///
