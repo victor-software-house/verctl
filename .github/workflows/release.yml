@@ -146,8 +146,8 @@ on:
           RUNNER_TEMP and makes it executable. The caller's mise config puts
           that folder first on PATH, and its ver task runs the verctl there.
           Each asset job packs that build as the tarball binary of a target
-          whose triple is the one the build ran on, and compiles every other
-          target, such as a musl target of the same os and arch.
+          whose triple is the one the build was compiled for, and compiles
+          every other target, such as a musl target of the same os and arch.
           Empty uses the verctl the caller's ver task pins.
         type: string
         default: ""

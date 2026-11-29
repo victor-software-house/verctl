@@ -451,7 +451,7 @@ Every job is safe to rerun.
 A run with nothing pending reports `nothing to release`.  
 Every input is optional and defaults to verctl's, so a caller passes only what differs.  
 Steps set `env:` and run `mise run ver <verb>`, so the caller serves the `ver` task and pins verctl in its mise config.  
-`plan` alone checks that the pinned verctl is 0.8.6-rc.2 or later.  
+`plan` alone checks that the pinned verctl is 0.8.6-rc.14 or later.  
 Every job loads the mise profiles `mise-env` names, so a repository keeps tools that only its own tasks need in a profile `mise-env` leaves out.
 
 `verctl --min-version <VERSION>` fails any command before it runs when that verctl is older than `<VERSION>` in semver order, where a candidate orders below its stable release.

@@ -5,7 +5,7 @@
 See [proposal.md](proposal.md) for why, and [`release-asset-prebuilt`](specs/release-asset-prebuilt/spec.md) for what.
 
 `self-release.yml` builds verctl once per runner OS and architecture and uploads `verctl-<runner.os>-<runner.arch>`.
-Every `release.yml` job downloads the build of its own runner into `${{ runner.temp }}/verctl-build` and puts it first on `PATH`.
+Every `release.yml` job downloads the build of its own runner into `${{ runner.temp }}/verctl-build`, and `mise.release.toml` puts that folder first on `PATH`.
 The `assets` job then runs `verctl release asset`, whose `build` compiles the target again.
 
 ## Decisions
@@ -46,15 +46,11 @@ Each platform's asset runs on the runner whose OS and architecture the build job
 The `linux-x64` target's triple is the host triple of `ubuntu-26.04`, and `linux-arm64`'s is the host triple of `ubuntu-26.04-arm`, so the host build is the target build.
 `darwin-arm64` is `xcode-27`, which is arm64.
 
-Alternatives considered:
+Alternative considered: compare the version commit with the run's commit in the workflow, and compile an older version commit from its own tree.
+It lost because the comparison takes a shell step, and `--prebuilt-self` already fails a release of another version inside verctl.
 
-1. **Always pack the run's build.**
-   It lost because an older version commit would ship a binary built from newer source.
-2. **Compare the version inside the binary with the plan's version.**
-   It lost because the commit comparison is exact and runs before any step starts.
-
-Public override and disable path: a caller that omits `verctl-artifact` never sets the variable, so the mbx-cached compile still runs.
-The mbx step stays for those runs and for older commits.
+Public override and disable path: a caller that omits `verctl-artifact` sets `VERCTL_PREBUILT_SELF=false`.
+Every target then compiles, and the mbx step stays for those runs.
 
 ### 3. `--locked` in `mise run build`
 
