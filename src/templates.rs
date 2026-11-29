@@ -8,7 +8,7 @@
 //! {%- set path = "tasks/q" -%}
 //! {%- set executable = true -%}
 //! #!/usr/bin/env bash
-//! #MISE tools = { "github:victor-software-house/qctl" = "{{ versions["qctl"] }}" }
+//! #MISE tools = { "packslip:victor-software-house/qctl" = "{{ versions["qctl"] }}" }
 //! ```
 //!
 //! Jinja has no frontmatter, but a top-level `{% set %}` is its equivalent.
@@ -431,7 +431,7 @@ mod tests {
     const TEMPLATE: &str = indoc! {r#"
         {%- set path = "tasks/ver" -%}
         #!/usr/bin/env bash
-        #MISE tools = { "github:victor-software-house/verctl" = "{{ versions["verctl"] }}", "cargo:ctl-core" = "{{ versions["ctl-core"] }}" }
+        #MISE tools = { "packslip:victor-software-house/verctl" = "{{ versions["verctl"] }}", "cargo:ctl-core" = "{{ versions["ctl-core"] }}" }
 
         exec verctl "$@"
     "#};
@@ -439,7 +439,7 @@ mod tests {
     /// The one served file every version case below starts from.
     const BEFORE: &str = indoc! {r#"
         #!/usr/bin/env bash
-        #MISE tools = { "github:victor-software-house/verctl" = "0.0.1", "cargo:ctl-core" = "1.0.0" }
+        #MISE tools = { "packslip:victor-software-house/verctl" = "0.0.1", "cargo:ctl-core" = "1.0.0" }
 
         exec verctl "$@"
     "#};
@@ -486,7 +486,7 @@ mod tests {
                 &[("verctl", "0.0.2"), ("ctl-core", "1.2.3")][..],
                 Outcome::Serves(indoc! {r#"
                     #!/usr/bin/env bash
-                    #MISE tools = { "github:victor-software-house/verctl" = "0.0.2", "cargo:ctl-core" = "1.2.3" }
+                    #MISE tools = { "packslip:victor-software-house/verctl" = "0.0.2", "cargo:ctl-core" = "1.2.3" }
 
                     exec verctl "$@"
                 "#}),
@@ -496,7 +496,7 @@ mod tests {
                 &[("verctl", "1.0.0"), ("ctl-core", "1.0.0")][..],
                 Outcome::Serves(indoc! {r#"
                     #!/usr/bin/env bash
-                    #MISE tools = { "github:victor-software-house/verctl" = "1.0.0", "cargo:ctl-core" = "1.0.0" }
+                    #MISE tools = { "packslip:victor-software-house/verctl" = "1.0.0", "cargo:ctl-core" = "1.0.0" }
 
                     exec verctl "$@"
                 "#}),
@@ -796,7 +796,7 @@ mod tests {
         let root = repo(&[(
             TEMPLATE_PATH,
             indoc! {r#"
-                {%- set tool = "github:victor-software-house/verctl" -%}
+                {%- set tool = "packslip:victor-software-house/verctl" -%}
                 {%- set path = "tasks/ver" -%}
                 {{ tool }} = "{{ versions["verctl"] }}"
             "#},
@@ -810,7 +810,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             read(&root, "tasks/ver/ver"),
-            "github:victor-software-house/verctl = \"0.0.2\"\n"
+            "packslip:victor-software-house/verctl = \"0.0.2\"\n"
         );
     }
 
@@ -935,7 +935,7 @@ mod tests {
             read(&root, SERVED),
             indoc! {r#"
                 #!/usr/bin/env bash
-                #MISE tools = { "github:victor-software-house/verctl" = "0.0.2", "cargo:ctl-core" = "1.2.3" }
+                #MISE tools = { "packslip:victor-software-house/verctl" = "0.0.2", "cargo:ctl-core" = "1.2.3" }
 
                 exec verctl "$@"
             "#}
