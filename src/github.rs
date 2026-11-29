@@ -996,9 +996,8 @@ pub struct Downloaded {
     pub name: String,
     /// Where it was saved.
     pub path: PathBuf,
-    /// The SHA-256 GitHub reports for the stored file, in lowercase hex, or
-    /// `None` when it reports none.
-    pub sha256: Option<String>,
+    /// The SHA-256 GitHub reports for the stored file, in lowercase hex.
+    pub sha256: String,
 }
 
 /// How long one asset download may take.
@@ -1014,8 +1013,9 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_mins(5);
 /// # Errors
 ///
 /// Returns an error when the GitHub client cannot be built, the Release does
-/// not exist or does not list one of `names`, a download fails, or a file
-/// cannot be written.
+/// not exist or does not list one of `names`, or GitHub reports no SHA-256
+/// digest for one. It also returns one when a download fails or a file cannot
+/// be written.
 ///
 /// [release assets]: https://docs.github.com/en/rest/releases/assets#get-a-release-asset
 pub fn download_release_assets(
@@ -1057,6 +1057,14 @@ async fn download_release_assets_with(
             !asset.url.is_empty(),
             "GitHub reports no API URL for asset {name} of {tag}"
         );
+        let sha256 = asset
+            .digest
+            .as_deref()
+            .and_then(|digest| digest.strip_prefix("sha256:"))
+            .map(str::to_owned)
+            .with_context(|| {
+                format!("GitHub reports no SHA-256 digest for asset {name} of {tag}")
+            })?;
         let body = download_asset(&http, token, &asset.url)
             .await
             .with_context(|| format!("download {name} from release {tag}"))?;
@@ -1065,11 +1073,7 @@ async fn download_release_assets_with(
         saved.push(Downloaded {
             name: (*name).to_owned(),
             path,
-            sha256: asset
-                .digest
-                .as_deref()
-                .and_then(|digest| digest.strip_prefix("sha256:"))
-                .map(str::to_owned),
+            sha256,
         });
     }
     Ok(saved)
@@ -3338,7 +3342,54 @@ mod tests {
         .unwrap();
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].name, "app.tar.gz");
-        assert_eq!(saved[0].sha256.as_deref(), Some("abc123"));
+        assert_eq!(saved[0].sha256, "abc123");
         assert_eq!(fs::read(dir.path().join("app.tar.gz")).unwrap(), b"tarball");
+    }
+
+    /// Storage that redirects again is refused: the client follows no
+    /// redirect, so a second 3xx body never becomes the asset.
+    #[tokio::test]
+    async fn a_second_redirect_fails_the_download() {
+        let server = MockServer::start().await;
+        let uri = server.uri();
+        upload_target_json(&serde_json::json!([{
+            "name": "app.tar.gz",
+            "state": "uploaded",
+            "url": format!("{uri}/repos/{OWNER}/{NAME}/releases/assets/9"),
+            "digest": "sha256:abc123"
+        }]))
+        .mount(&server)
+        .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/repos/{OWNER}/{NAME}/releases/assets/9")))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("location", format!("{uri}/storage/app.tar.gz")),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/storage/app.tar.gz"))
+            .respond_with(
+                ResponseTemplate::new(302).insert_header("location", format!("{uri}/elsewhere")),
+            )
+            .mount(&server)
+            .await;
+        let dir = tempfile::TempDir::new().unwrap();
+        let error = super::download_release_assets_with(
+            &crab(&uri),
+            "token",
+            &repo(),
+            TAG,
+            &["app.tar.gz"],
+            dir.path(),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("unexpected status 302"),
+            "{error:#}"
+        );
+        assert!(!dir.path().join("app.tar.gz").exists());
     }
 }

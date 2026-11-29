@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, fmt};
 
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, ensure};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -335,8 +335,7 @@ fn built(dir: &Path) -> Result<Vec<Artifact>> {
 }
 
 /// The tarballs `request.uploaded` names, downloaded from the draft into
-/// `work`. Each must match the digest GitHub reports for it, when it reports
-/// one.
+/// `work`. Each must match the digest GitHub reports for it.
 fn drafted(request: &Request<'_>, context: &Context, work: &TempDir) -> Result<Vec<Artifact>> {
     let names: Vec<&str> = request
         .uploaded
@@ -359,15 +358,13 @@ fn drafted(request: &Request<'_>, context: &Context, work: &TempDir) -> Result<V
         .into_iter()
         .map(|downloaded| {
             let sha256 = sha256(&downloaded.path)?;
-            if let Some(reported) = downloaded.sha256
-                && reported != sha256
-            {
-                bail!(
-                    "{} from the draft {} hashes to {sha256}, not the {reported} GitHub reports",
-                    downloaded.name,
-                    request.tag
-                );
-            }
+            ensure!(
+                downloaded.sha256 == sha256,
+                "{} from the draft {} hashes to {sha256}, not the {} GitHub reports",
+                downloaded.name,
+                request.tag,
+                downloaded.sha256
+            );
             Ok(Artifact {
                 name: downloaded.name,
                 sha256,
