@@ -971,6 +971,31 @@ fn release_packslip_without_packslip_on_path_says_so() {
     assert!(!stderr.contains("key text"), "{stderr}");
 }
 
+/// A key-signed bundle is verified against the public key, which packslip
+/// cannot derive from the secret one, so a key without it fails the run
+/// before any request.
+#[test]
+fn release_packslip_with_a_key_and_no_public_key_refuses() {
+    let root = packslip_root();
+    let bin = root.path().join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    let stub = bin.join("packslip");
+    fs::write(&stub, "#!/bin/sh\n").expect("stub");
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let output = packslip(root.path())
+        .env("VERCTL_PACKSLIP_KEY", "key text")
+        .env("PATH", &bin)
+        .output()
+        .expect("spawn");
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("VERCTL_PACKSLIP_PUBKEY is unset"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("key text"), "{stderr}");
+}
+
 /// A blank secret would sign keyless and write the release to the public
 /// log, so the run fails instead.
 #[test]
