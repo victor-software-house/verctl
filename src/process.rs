@@ -45,7 +45,7 @@ pub fn run_limited(argv: &[String], env: &[(&str, &str)], timeout: Duration) -> 
 const STDERR_TAIL: usize = 64 * 1024;
 
 /// Stream the command's stdout and stderr to this process's stderr.
-/// Actions then show cargo/bun as they run, and stdout holds only verctl's
+/// Actions then show cargo/bun as they run, and stdout contains only verctl's
 /// own report, so `--format json` stays parseable.
 /// The error keeps the last 64 KiB of the streamed output.
 /// A caller such as `release` reads it to recognise an already-published
@@ -89,7 +89,7 @@ pub fn run_inherit_env(argv: &[String], env: &[(&str, &str)], timeout: Duration)
 
 /// The variables that carry GitHub credentials.
 /// A publisher, a dependency build script, and an asset build all run as
-/// children of a job that holds a token able to write contents.
+/// children of a job that contains a token able to write contents.
 /// None of them inherits one.
 const GITHUB_CREDENTIALS: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
 

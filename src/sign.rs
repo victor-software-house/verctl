@@ -62,10 +62,10 @@ pub struct Request<'a> {
     pub version: &'a str,
     /// The commit the release is made at.
     pub commit: &'a str,
-    /// The tarballs the draft Release already holds, which `run` downloads
+    /// The tarballs the draft Release already has, which `run` downloads
     /// and signs with the ones in `assets_dir`.
     pub uploaded: &'a [String],
-    /// The directory holding this run's tarballs, where the bundle is
+    /// The directory containing this run's tarballs, where the bundle is
     /// written.
     pub assets_dir: &'a Path,
 }
@@ -85,7 +85,7 @@ pub struct Context {
     server: String,
     /// The API root, such as `https://api.github.com`.
     api: String,
-    /// The token that reads the draft, needed only when it holds tarballs.
+    /// The token that reads the draft, needed only when it contains tarballs.
     token: Option<String>,
 }
 
@@ -255,12 +255,12 @@ pub fn run(request: &Request<'_>, context: &Context) -> Result<Signed> {
 }
 
 /// The packslip executable in `path`, a `PATH` value: the first directory
-/// that holds an executable file named `packslip`.
+/// that contains an executable file named `packslip`.
 ///
 /// # Errors
 ///
 /// Returns an error naming the served `ver` task, which installs packslip,
-/// when no directory holds one.
+/// when no directory contains one.
 pub(crate) fn find_program(path: &OsStr) -> Result<PathBuf> {
     env::split_paths(path)
         .map(|dir| dir.join(PROGRAM))

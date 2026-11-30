@@ -41,7 +41,7 @@ pub struct PlanEntry {
 ///   candidate of the new tag.
 ///
 /// Such an entry has [`Bump::None`] and a `to` that differs from its `from`.
-/// Only a version that parses as semver and holds a prerelease is read this
+/// Only a version that parses as semver and contains a prerelease is read this
 /// way, so a package whose version is not semver fails the plan only when a
 /// fragment names it. A prerelease of `0.0.0`, such as `0.0.0-dev`, is the
 /// placeholder of a package that has not released ([`bump::unreleased`]), so

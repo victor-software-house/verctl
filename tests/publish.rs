@@ -648,7 +648,7 @@ fn publish_with_matching_changelog_asks_for_token() {
 }
 
 /// Both token variables set fail the run before it reads any file, and the
-/// error shows neither token. The directory holds no `.ctl/ver.yaml`, so a
+/// error shows neither token. The directory contains no `.ctl/ver.yaml`, so a
 /// run that got as far as the config would fail on that instead.
 #[test]
 fn both_registry_tokens_fail_before_any_work() {
@@ -751,7 +751,7 @@ async fn a_package_at_0_0_0_plans_nothing() {
     assert!(written.contains("pending=false"), "{written}");
 }
 
-/// `publish` asks no changelog section of a package at `0.0.0`, and goes on
+/// `publish` requires no changelog section of a package at `0.0.0`, and goes on
 /// to the token check.
 #[test]
 fn publish_asks_no_changelog_of_a_package_at_0_0_0() {
@@ -889,9 +889,9 @@ fn a_commit_off_the_default_branch_refuses_before_any_publish() {
     assert!(stderr.contains("GITHUB_TOKEN"), "{stderr}");
 }
 
-/// The completeness lookup inside `release` asks the registry with the token
-/// `release` holds, under the variable `--registry-token-env` names.
-/// The declared `query` lists the version only for that token, and GitHub holds
+/// The completeness lookup inside `release` queries the registry with the token
+/// `release` has, under the variable `--registry-token-env` names.
+/// The declared `query` lists the version only for that token, and GitHub has
 /// the tag and the Release.
 /// A lookup that went without the token would find the release incomplete and
 /// go on to publish.

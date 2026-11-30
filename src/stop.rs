@@ -60,7 +60,7 @@ impl Stop {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum Record {
-    /// The body holds no record.
+    /// The body contains no record.
     #[default]
     Absent,
     /// The record parsed.

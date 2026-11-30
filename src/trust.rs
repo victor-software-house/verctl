@@ -56,7 +56,7 @@ impl<'a> Request<'a> {
 ///
 /// Returns an error, before any request to crates.io, when the owner's token
 /// is unset. It also returns one when the default branch cannot be fetched,
-/// the repository does not resolve, or `request.names` holds a crate the
+/// the repository does not resolve, or `request.names` contains a crate the
 /// repository does not upload.
 pub fn run(config: &Config, root: &Path, request: &Request<'_>) -> Result<Vec<Row>> {
     let token = request.crates_io.owner_token.with_context(|| {

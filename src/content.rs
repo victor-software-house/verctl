@@ -72,7 +72,7 @@ impl Inputs {
 /// Fail unless the Version PR changes exactly what the version step writes
 /// from the merge-base.
 ///
-/// `root` is the directory holding `.ctl/`, and `config` the config on HEAD,
+/// `root` is the directory containing `.ctl/`, and `config` the config on HEAD,
 /// which names the served files. The plan, the pins, and `prepare.stage` come
 /// from the config at the merge-base, so a Version PR cannot widen what it may
 /// change. Nothing is checked when there is no repository, or no `origin` and
@@ -94,7 +94,7 @@ impl Inputs {
 ///
 /// It also returns one when the merge-base cannot be read (see
 /// [`MergeBase::read`]), or when the fragments there cannot be read or
-/// planned. The same holds when the replay cannot be written, or when
+/// planned. The same applies when the replay cannot be written, or when
 /// `cargo metadata` fails on a planned cargo manifest.
 pub fn check(
     root: &Path,
@@ -126,7 +126,7 @@ pub fn check(
 
 /// Whether the working tree deletes a fragment that exists at `base`, as a
 /// Version PR does when it consumes one. A Version PR that bumps no version
-/// still consumes its fragments, so `check versions` asks whether such a
+/// still consumes its fragments, so `check versions` tests whether such a
 /// pull request is the Version PR.
 ///
 /// # Errors
@@ -601,7 +601,7 @@ static NEXT_SCRATCH: AtomicU64 = AtomicU64::new(0);
 
 /// How many names [`Scratch::new`] tries before it fails, so a run of
 /// names another user created in the shared temporary directory ends it
-/// instead of holding it.
+/// instead of keeping it.
 const SCRATCH_ATTEMPTS: u32 = 1000;
 
 impl Scratch {

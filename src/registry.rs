@@ -42,7 +42,7 @@ pub const CRATES_IO_API: &str = "https://crates.io/api/v1";
 /// so a run can read crates.io's staging instance, or a test a recorded one.
 ///
 /// Its `Debug` output shows whether the token is set and hides it, so an
-/// error or a log line that prints it holds no secret.
+/// error or a log line that prints it contains no secret.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct CratesIo<'a> {
     /// The sparse index root, such as [`CRATES_IO_INDEX`], which the
@@ -613,11 +613,11 @@ const MAX_TRUSTED_PUBLISHER_PAGES: usize = 100;
 ///
 /// crates.io serves them only to an owner. `token`, an owner's API token,
 /// goes in the `Authorization` header of these requests and nowhere else.
-/// No URL, log line, or error holds it.
+/// No URL, log line, or error contains it.
 ///
 /// Each page's `meta.next_page` is a query string for the same path
 /// (`query_with_params` in crates.io's `src/util/request_helpers.rs`). It is
-/// followed until it is null, a page holds no entries, or the entries reach
+/// followed until it is null, a page contains no entries, or the entries reach
 /// `meta.total`. A `next_page` that leads to a page already read, and more
 /// than 100 pages, are errors, because following
 /// them may never end.
@@ -698,7 +698,7 @@ pub fn crates_io_github_configs(base: &str, name: &str, token: &str) -> Result<T
 pub enum Added {
     /// 200: the entry exists now.
     Created,
-    /// 409: the crate holds the most entries crates.io allows, which is 5.
+    /// 409: the crate contains the most entries crates.io allows, which is 5.
     AtLimit {
         /// crates.io's reason.
         detail: String,
@@ -731,7 +731,7 @@ enum Posted {
 /// `trusted-publishing` endpoint scope, which goes in the `Authorization`
 /// header and nowhere else (`create` in crates.io's
 /// `src/controllers/trustpub/github_configs/create.rs`). crates.io answers
-/// 200, 409 for a crate that holds 5 entries, and 400 for a token whose user
+/// 200, 409 for a crate that contains 5 entries, and 400 for a token whose user
 /// does not own the crate.
 ///
 /// On a 429 the call waits until the time `Retry-After` gives, as seconds or
@@ -1406,7 +1406,7 @@ mod tests {
             .unwrap()
     }
 
-    /// A page with no entries ends the paging, whatever its `next_page` says,
+    /// A page with no entries ends the paging, whatever its `next_page` shows,
     /// so a server that keeps offering a next page cannot hold the check.
     #[tokio::test]
     async fn a_page_with_no_entries_stops_the_paging() {
@@ -1459,7 +1459,7 @@ mod tests {
     }
 
     /// Once the entries reach `meta.total`, the paging ends, whatever
-    /// `next_page` says.
+    /// `next_page` shows.
     #[tokio::test]
     async fn the_paging_ends_at_the_total() {
         let server = MockServer::start().await;
@@ -1591,7 +1591,7 @@ mod tests {
     }
 
     /// A 200 adds the entry, and the one request carries the exact JSON
-    /// body, the raw token, and no other header that holds it.
+    /// body, the raw token, and no other header that contains it.
     #[tokio::test]
     async fn a_200_adds_the_entry() {
         let server = MockServer::start().await;

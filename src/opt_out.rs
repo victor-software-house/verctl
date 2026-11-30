@@ -45,12 +45,12 @@ pub(crate) fn opt_out(manifest: &Path, tree: &Path) -> Result<Option<&'static st
     Ok(opted)
 }
 
-/// How the `Cargo.toml` at `manifest`, holding `text`, sets
+/// How the `Cargo.toml` at `manifest`, containing `text`, sets
 /// `package.publish` to `false` or `[]`, or `None` when it does not.
 ///
 /// With `publish.workspace = true`, the value is `workspace.package.publish`
 /// of its workspace root. That root is the file `package.workspace` names.
-/// Without that key it is the same file when it holds a `[workspace]`, else
+/// Without that key it is the same file when it contains a `[workspace]`, else
 /// the nearest ancestor manifest that does, as Cargo finds it.
 ///
 /// The search stays inside `tree` and never passes through a symlink. The
@@ -109,7 +109,7 @@ fn denies(publish: &Item) -> Option<Denial> {
 /// The workspace root manifest of the package at `manifest`, parsed, when
 /// one exists inside `tree`. Every path is followed from `tree` without
 /// resolving a symlink, in the package's own path and in each candidate's.
-/// The merge-base copy holds no symlinks, so a manifest reached through one
+/// The merge-base copy contains no symlinks, so a manifest reached through one
 /// would let the two trees resolve different roots.
 fn workspace_root(
     manifest: &Path,
@@ -369,9 +369,9 @@ mod tests {
     }
 
     /// A workspace reached through a directory symlink does not count. That
-    /// holds whether `package.workspace` names the link or the package itself
-    /// sits below one. Skipping it matches the merge-base copy, which holds no
-    /// links.
+    /// applies whether `package.workspace` names the link or the package itself
+    /// sits below one. Skipping it matches the merge-base copy, which contains
+    /// no links.
     #[test]
     fn a_workspace_behind_a_directory_symlink_is_skipped() {
         let dir = TempDir::new().expect("tempdir");

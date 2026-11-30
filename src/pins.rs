@@ -12,7 +12,7 @@ use crate::config::{Config, PLACEHOLDER, Pin, PinPattern};
 /// A version as verctl writes one: digits and dots, then an optional
 /// candidate prerelease, `-<tag>.<count>`, such as `0.8.2-rc.1`.
 ///
-/// A pin names a version verctl wrote, so the pattern holds no other
+/// A pin names a version verctl wrote, so the pattern contains no other
 /// prerelease or build. A wider one would read `tool-1.2.3-linux-x64` against
 /// `tool-{version}-x64` as version `1.2.3-linux`, and the rewrite would drop
 /// `-linux`; this one matches nothing there, so the pin fails instead.
@@ -186,7 +186,7 @@ fn set_tool_version(entry: &mut Item, version: &str) -> Result<()> {
     }
 }
 
-/// What an entry that holds no version string reports.
+/// What an entry that contains no version string reports.
 const NO_VERSION: &str = "has no version string to rewrite";
 
 /// Swap the string in `held` for `version`, keeping the whitespace and the

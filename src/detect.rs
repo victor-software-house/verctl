@@ -11,7 +11,7 @@ use crate::git;
 pub struct Owner {
     /// The command, such as `cargo update --workspace`.
     pub argv: Vec<String>,
-    /// Where it runs: the directory holding the lockfile, or the manifest's
+    /// Where it runs: the directory containing the lockfile, or the manifest's
     /// when no lockfile exists yet.
     pub dir: PathBuf,
     /// The lockfile the command rewrites, when the tree has one.
@@ -106,7 +106,7 @@ fn javascript_owner(dir: &Path) -> Option<Owner> {
     None
 }
 
-/// `dir` and every ancestor up to the working tree that holds it.
+/// `dir` and every ancestor up to the working tree that contains it.
 ///
 /// The repository root is the ceiling: a lockfile above it belongs to
 /// some other project that happens to contain this one on disk. Without

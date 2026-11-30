@@ -23,7 +23,7 @@
 //! before it lands, so it passes with a notice to run `verctl release
 //! bootstrap` once it does.
 //!
-//! `registry` also holds a standalone package that crates.io lacks to the
+//! `registry` also limits a standalone package that crates.io lacks to the
 //! version where it starts, `0.0.0`, which `verctl release --new`
 //! publishes. A member of a shared-version group first publishes at the
 //! group's version and is exempt.
@@ -48,7 +48,7 @@ use crate::{bump, git, publish, publisher};
 pub struct Crate {
     /// The crate name, as its manifest spells it.
     pub name: String,
-    /// Whether the default branch's tip holds a manifest at the same path
+    /// Whether the default branch's tip has a manifest at the same path
     /// that names this crate.
     pub held: bool,
     /// The logins its package expects among the owners, or `None` when the
@@ -114,7 +114,7 @@ pub fn crates(config: &Config, root: &Path, candidates: &[String]) -> Result<Vec
         .collect()
 }
 
-/// Whether commit `tip` holds `manifest`, a path in the working tree, and its
+/// Whether commit `tip` has `manifest`, a path in the working tree, and its
 /// `package.name` there is `name`. A crate the pull request renames is not
 /// held under its new name.
 fn held_at(root: &Path, tip: &str, manifest: &Path, name: &str) -> Result<bool> {
@@ -156,7 +156,7 @@ pub(crate) fn crates_from_env(config: &Config, root: &Path) -> Result<(Vec<Crate
 /// `check registry`: each crate of `config` against the crates.io API at
 /// `api`, which needs no token. It fetches and resolves the default branch as
 /// `check versions` does, and reads the repository from
-/// [`github::repo`]. The report holds no freeze: the command adds it with
+/// [`github::repo`]. The report contains no freeze: the command adds it with
 /// [`crate::freeze::check`].
 ///
 /// # Errors
@@ -274,8 +274,8 @@ pub fn trust(config: &Config, root: &Path, api: &str, token: Option<&str>) -> Re
 /// `new_crates` allows, as a run of `release --new` creates it, passes with a
 /// notice.
 /// `trust` runs as `check trust`
-/// does when `owner_token` holds an owner's token, and is skipped otherwise,
-/// because a release under trusted publishing holds no such token. Both read
+/// does when `owner_token` has an owner's token, and is skipped otherwise,
+/// because a release under trusted publishing contains no such token. Both read
 /// the crates and the default branch once. With nothing to run, it reads
 /// nothing.
 ///
@@ -455,7 +455,7 @@ pub enum ProofRow {
         message: String,
     },
     /// A check `release_checks` names that did not run, because `variable`
-    /// holds no owner's token.
+    /// contains no owner's token.
     Skipped {
         /// The check that did not run.
         check: ReleaseCheck,
@@ -531,7 +531,7 @@ pub(crate) fn slug(repository: &Repo) -> String {
     format!("{}/{}", repository.owner, repository.name)
 }
 
-/// The fix for a crate crates.io lacks while the default branch holds it.
+/// The fix for a crate crates.io lacks while the default branch has it.
 fn bootstrap_fix(name: &str) -> String {
     format!(
         "{name}: missing from crates.io, though the default branch holds it; run `verctl release bootstrap {name}` at the default branch's tip"
@@ -603,7 +603,7 @@ impl RegistryReport {
 pub struct RegistryRow {
     /// The crate name.
     pub name: String,
-    /// Whether the default branch's tip holds the crate.
+    /// Whether the default branch's tip has the crate.
     pub held: bool,
     /// What crates.io holds, and what the check made of it.
     #[serde(flatten)]
@@ -660,14 +660,14 @@ impl RegistryRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum RegistryState {
-    /// crates.io lacks a crate the default branch holds: the check fails.
+    /// crates.io lacks a crate the default branch has: the check fails.
     Missing,
     /// crates.io lacks a crate only the checked commit adds: the check
     /// passes, and the crate needs its bootstrap once it lands.
     New,
     /// crates.io lacks a standalone package whose version is not `0.0.0`,
     /// where a never-published package starts: the check fails, whether the
-    /// default branch holds the crate or not.
+    /// default branch has the crate or not.
     NotAtZero {
         /// The version the package holds.
         version: String,
@@ -675,7 +675,7 @@ pub enum RegistryState {
     /// crates.io lacks the crate and the run, started with `--new`,
     /// creates it with the registry token: the check passes with a notice.
     Creates,
-    /// crates.io holds the crate.
+    /// crates.io has the crate.
     Present {
         /// The user logins crates.io lists as owners.
         owners: Vec<String>,
@@ -830,7 +830,7 @@ impl TrustReport {
 pub struct TrustRow {
     /// The crate name.
     pub name: String,
-    /// Whether the default branch's tip holds the crate.
+    /// Whether the default branch's tip has the crate.
     pub held: bool,
     /// What the check found.
     #[serde(flatten)]
@@ -850,7 +850,7 @@ pub enum TrustState {
         /// The entries crates.io holds for the crate.
         entries: Vec<GithubConfig>,
     },
-    /// crates.io lacks a crate the default branch holds: the check fails.
+    /// crates.io lacks a crate the default branch has: the check fails.
     Missing,
     /// crates.io lacks a crate only the checked commit adds: the check
     /// passes, and the crate needs its bootstrap once it lands.

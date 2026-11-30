@@ -159,7 +159,7 @@ impl RegistryToken {
     ///
     /// # Errors
     ///
-    /// Returns an error when `secret` holds no token.
+    /// Returns an error when `secret` contains no token.
     pub(crate) fn resolve_new(
         secret: Option<String>,
         trusted: Option<String>,

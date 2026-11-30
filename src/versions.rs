@@ -70,7 +70,7 @@ impl Skip {
 pub struct VersionRow {
     /// Package name from the config.
     pub name: String,
-    /// Manifest path, relative to the directory holding `.ctl/`.
+    /// Manifest path, relative to the directory containing `.ctl/`.
     pub path: String,
     /// Version in the working tree.
     pub local: String,

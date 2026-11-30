@@ -296,7 +296,7 @@ impl Lockfile {
     /// Whether a bump of `member` cannot change this `format` lockfile at
     /// `lock_dir`, so its owner has nothing to do.
     ///
-    /// That holds only when the lockfile has an entry for the member and no
+    /// That applies only when the lockfile has an entry for the member and no
     /// such entry follows the member's version. A member with no entry stays
     /// uncertain in every format, so the owner runs. A `Cargo.lock` or
     /// `uv.lock` may name it by a name this check does not know. That happens

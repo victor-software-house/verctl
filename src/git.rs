@@ -65,8 +65,8 @@ const NEED_FULL_FETCH: &str =
 
 /// File contents at the merge-base of HEAD and the default branch.
 ///
-/// Paths are relative to `root` (the directory holding `.ctl/`) and are mapped
-/// onto the git workdir so `-c crates/foo/.ctl/ver.yaml` still hits the
+/// Paths are relative to `root` (the directory containing `.ctl/`) and are
+/// mapped onto the git workdir so `-c crates/foo/.ctl/ver.yaml` still hits the
 /// right blob. One repository open for the whole list.
 ///
 /// Every entry is `None` when there is no repository, or when the repository
@@ -302,7 +302,7 @@ impl MergeBase {
     }
 }
 
-/// What the working tree holds at a path, as the merge-base tree records it:
+/// What the working tree contains at a path, as the merge-base tree records it:
 /// a symlink's target, or a file's bytes.
 #[derive(Debug, PartialEq, Eq)]
 enum Worktree {
@@ -342,7 +342,7 @@ pub fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
 }
 
 /// Every entry in `tree` other than a directory, by path, with its object and
-/// kind. A symlink or a submodule holds no bytes the version step writes, so
+/// kind. A symlink or a submodule contains no bytes the version step writes, so
 /// the content check never replays one. It still lists one that changed.
 fn files_of(tree: &gix::Tree<'_>) -> Result<BTreeMap<String, (gix::ObjectId, EntryKind)>> {
     Ok(tree
@@ -360,7 +360,7 @@ fn files_of(tree: &gix::Tree<'_>) -> Result<BTreeMap<String, (gix::ObjectId, Ent
         .collect())
 }
 
-/// The text of `path` at commit `sha`, or `None` when that commit holds no
+/// The text of `path` at commit `sha`, or `None` when that commit contains no
 /// such file.
 ///
 /// # Errors
@@ -471,8 +471,8 @@ pub fn added_by(root: &Path, path: &Path) -> Result<Option<AddedBy>> {
 /// [`added_by`] from `start` instead of HEAD.
 ///
 /// A fragment a candidate's Version PR deleted is gone from HEAD, so its
-/// origin is found from a commit that still holds it: the first parent of the
-/// commit that deleted it.
+/// origin is found from a commit that still contains it: the first parent of
+/// the commit that deleted it.
 ///
 /// # Errors
 ///
@@ -548,7 +548,7 @@ pub struct Deleted {
     pub path: PathBuf,
     /// Its text in the first parent.
     pub text: String,
-    /// Full hex SHA of the first parent: the newest commit that holds the
+    /// Full hex SHA of the first parent: the newest commit that contains the
     /// file.
     pub parent: String,
 }
@@ -556,18 +556,18 @@ pub struct Deleted {
 /// The files under `dir` that each candidate's Version PR deleted since the
 /// version in `manifest` was last stable, newest first.
 ///
-/// The walk follows HEAD's first parents. A commit whose first parent holds
+/// The walk follows HEAD's first parents. A commit whose first parent contains
 /// another version in `manifest` set a version. The first such commit that set
 /// a version with no prerelease ends the walk, and its own deletions are left
 /// out: they belong to that stable release. Every other commit that set a
 /// version is a candidate's Version PR, and each file under `dir` its first
-/// parent holds and it does not is listed. The merge queue lands a Version PR
-/// as a merge commit, so the fragments it consumed show in that diff. A
+/// parent contains and it does not is listed. The merge queue lands a Version
+/// PR as a merge commit, so the fragments it consumed show in that diff. A
 /// commit that set no version deleted no fragment a release consumed, so its
 /// deletions are skipped. With no stable version on the history, the walk
 /// reads to the root commit.
 ///
-/// `read` returns `None` when a revision of the file holds no version, which
+/// `read` returns `None` when a revision of the file contains no version, which
 /// counts as a different version.
 ///
 /// # Errors
@@ -673,18 +673,18 @@ pub struct VersionCommit {
     pub depth: usize,
 }
 
-/// What a commit holds at a package's path.
+/// What a commit contains at a package's path.
 #[derive(Debug)]
 enum PackageFile {
-    /// The commit holds no file at the path.
+    /// The commit contains no file at the path.
     Missing,
-    /// The commit holds a file there, and `read` finds this version in it, or
-    /// none.
+    /// The commit contains a file there, and `read` finds this version in it,
+    /// or none.
     Present(Option<String>),
 }
 
-/// What `commit` holds at `rel`. Only a path with no tree entry is
-/// [`PackageFile::Missing`]. A directory, submodule or symlink there holds
+/// What `commit` contains at `rel`. Only a path with no tree entry is
+/// [`PackageFile::Missing`]. A directory, submodule or symlink there contains
 /// no version, and a lookup or read failure is an error, so neither passes
 /// as a commit made before the file existed.
 fn package_file_at(
@@ -714,9 +714,9 @@ fn package_file_at(
 }
 
 impl PackageFile {
-    /// Whether a release tag on a commit holding this names `wanted`. A commit
-    /// made before the file existed does, because the tag's name renders the
-    /// version. A file that holds another version, or none, does not.
+    /// Whether a release tag on a commit containing this names `wanted`. A
+    /// commit made before the file existed does, because the tag's name renders
+    /// the version. A file that contains another version, or none, does not.
     fn is_release_of(&self, wanted: &str) -> bool {
         match self {
             Self::Missing => true,
@@ -737,8 +737,9 @@ impl PackageFile {
 ///   release.
 /// - A tagged commit that left the first-parent history while HEAD keeps it. A
 ///   forkctl append publish rewrites a branch and merges it back with its old
-///   tip as the second parent. Only that parent then holds the tagged commit.
-///   The new first-parent commit at the same version may change other files.
+///   tip as the second parent. Only that parent then contains the tagged
+///   commit. The new first-parent commit at the same version may change other
+///   files.
 /// - A tag on a commit made before the package's file existed, such as one
 ///   before the version moved to a `VERSION` file. The tag's name renders the
 ///   version, so that commit is the release.
@@ -812,7 +813,7 @@ pub fn tagged_commit(
     merged_release(&repo, &line, sha, &wanted, &version_at)
 }
 
-/// `sha` as a release that HEAD holds only through a merge: a commit off the
+/// `sha` as a release that HEAD has only through a merge: a commit off the
 /// first-parent `line` (HEAD first) that carries `wanted`. Its depth is the
 /// index of the oldest commit on `line` that contains it.
 ///
@@ -1173,7 +1174,7 @@ pub fn ensure_full_history(root: &Path, branch: &str, fetch: &FetchDefault) -> R
 /// Fetch `origin/<branch>` so a merge-base with HEAD can be computed: when the
 /// ref is missing, or when the clone is shallow.
 ///
-/// A pull request checkout from `actions/checkout` holds only the depth-1
+/// A pull request checkout from `actions/checkout` contains only the depth-1
 /// merge ref, with no `origin/<base>` and a parentless HEAD. Undoing the
 /// boundary sends the parents of every commit the clone marks shallow, HEAD
 /// included, so the walk from HEAD reaches the base branch.
@@ -1209,7 +1210,8 @@ pub fn ensure_comparable(root: &Path, branch: &str, fetch: &FetchDefault) -> Res
 
 /// Fetches `branch` alone into `origin/<branch>`, through a remote that carries
 /// only that refspec and no tags, so the configured `origin` refspecs cannot
-/// widen the fetch. `shallow` says what happens to a shallow clone's boundary.
+/// widen the fetch. `shallow` controls what happens to a shallow clone's
+/// boundary.
 fn fetch_one_branch(
     repo: &gix::Repository,
     branch: &str,
@@ -1293,7 +1295,7 @@ fn prove_default_history(root: &Path, candidates: &[String]) -> Result<Option<St
     }
 }
 
-/// The working tree that holds `dir`, canonicalized.
+/// The working tree that contains `dir`, canonicalized.
 ///
 /// The ceiling for an upward file search: nothing above a repository
 /// root belongs to the project inside it.
@@ -1310,8 +1312,8 @@ pub fn workdir_covering(dir: &Path) -> Option<PathBuf> {
 /// vendored trees, and anything else gitignored is not part of what this repo
 /// publishes.
 ///
-/// The index holds paths from the working tree. `root` is a project inside it
-/// (one repository may hold several), so anything outside `root` is not this
+/// The index contains paths from the working tree. `root` is a project inside
+/// it (one repository may hold several), so anything outside `root` is not this
 /// project's. What is left is rebased onto `root`.
 ///
 /// A tree with no repository tracks nothing (it cannot serve a file by tag). A
@@ -2247,7 +2249,7 @@ mod tests {
 
     /// An app released at `0.0.16` from `project.yml`, then versioned through
     /// a new `VERSION` file at the same version. Returns the release commit,
-    /// which holds no `VERSION`.
+    /// which contains no `VERSION`.
     fn released_before_the_version_file(dir: &Path) -> String {
         init(dir);
         write_project(dir, "0.0.16");
@@ -2258,7 +2260,7 @@ mod tests {
     }
 
     /// A release commit beside `main`, made before `main` gained its
-    /// `VERSION` file at `0.0.16`. HEAD is `main`, which holds the release
+    /// `VERSION` file at `0.0.16`. HEAD is `main`, which contains the release
     /// commit only once [`keep_merged`] merges it. Returns the release commit.
     fn released_beside_the_version_file(dir: &Path) -> String {
         init(dir);

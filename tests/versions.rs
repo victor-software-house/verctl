@@ -59,8 +59,8 @@ fn repo_with_origin_main(version: &str) -> TempDir {
 }
 
 /// A Version PR's changes left in the working tree. The merge-base on
-/// `origin/main` holds demo 1.0.0 and one patch fragment. The tree holds 1.0.1,
-/// its CHANGELOG section, and no fragment.
+/// `origin/main` has demo 1.0.0 and one patch fragment. The tree contains
+/// 1.0.1, its CHANGELOG section, and no fragment.
 fn version_pr() -> TempDir {
     let dir = TempDir::new().unwrap();
     common::init(dir.path());

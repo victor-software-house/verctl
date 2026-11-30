@@ -198,7 +198,7 @@ fn a_file_with_two_owners_is_refused_before_any_write() {
 }
 
 /// A candidate where a pin's version goes is a version verctl wrote, so
-/// `version` moves it with the manifest and the pinned file holds the new
+/// `version` moves it with the manifest and the pinned file contains the new
 /// version.
 #[test]
 fn a_prerelease_pin_moves_with_the_version() {

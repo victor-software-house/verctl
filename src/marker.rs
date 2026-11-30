@@ -1,5 +1,5 @@
 //! A package's version on one marker line of any file type.
-//! The line holds a comment opener (`#`, `//`, or `<!--`), `version:`, a
+//! The line contains a comment opener (`#`, `//`, or `<!--`), `version:`, a
 //! space, and the version, with an optional `-->` after it.
 //!
 //! A single file can be a package, such as one reusable workflow. Its
@@ -18,7 +18,7 @@ const OPENERS: [&str; 3] = ["<!--", "//", "#"];
 /// The key every marker line spells.
 const KEY: &str = "version:";
 
-/// The one marker line: where its version sits and what it holds.
+/// The one marker line: where its version sits and what it contains.
 struct Marker<'a> {
     /// Byte range of the version text in the file.
     start: usize,
@@ -31,8 +31,8 @@ struct Marker<'a> {
 ///
 /// # Errors
 ///
-/// Returns an error when the file holds no marker line, more than one, or one
-/// whose value is not a version. The error names the line numbers.
+/// Returns an error when the file contains no marker line, more than one, or
+/// one whose value is not a version. The error lists the line numbers.
 pub(crate) fn read(raw: &str) -> Result<String> {
     Ok(marker(raw)?.version.to_owned())
 }
@@ -80,8 +80,9 @@ fn marker(raw: &str) -> Result<Marker<'_>> {
 }
 
 /// The marker on `line`, when the line is one. The line starts at byte
-/// `offset` of the file. It holds optional indentation, an opener, `version:`,
-/// one space, the value, and nothing after it but `-->` for an HTML comment.
+/// `offset` of the file. It contains optional indentation, an opener,
+/// `version:`, one space, the value, and nothing after it but `-->` for an HTML
+/// comment.
 fn parse_line(line: &str, offset: usize) -> Option<Marker<'_>> {
     let content = line.trim_end_matches(['\n', '\r']);
     let trimmed = content.trim_start();

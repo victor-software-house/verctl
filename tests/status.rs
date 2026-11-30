@@ -1054,7 +1054,7 @@ fn manifest(package: &str, version: &str) -> String {
     "#}
 }
 
-/// A GitHub that holds no tag and no Release, so every version a plan holds is
+/// A GitHub that contains no tag and no Release, so every version a plan has is
 /// unpublished. Each tag in `never_asked` fails the test when the plan looks it
 /// up.
 async fn github_without_releases(never_asked: &[&str]) -> MockServer {
@@ -1192,7 +1192,7 @@ async fn packages_bumped_at_different_commits_are_planned_at_head() {
 
 /// A version HEAD does not hold stays unreleased.
 /// The commit `A` set `core` to 0.3.1, and the commit `C` set it to 0.4.0.
-/// The plan holds 0.4.0 only, and GitHub is never asked about 0.3.1.
+/// The plan has 0.4.0 only, and GitHub is never asked about 0.3.1.
 #[tokio::test]
 async fn a_version_head_no_longer_holds_is_not_planned() {
     let root = TempDir::new().expect("tempdir");
@@ -1228,7 +1228,7 @@ async fn a_version_head_no_longer_holds_is_not_planned() {
 }
 
 /// HEAD one commit past the commit that set the version, with the version
-/// unpublished: the plan holds the version at HEAD.
+/// unpublished: the plan has the version at HEAD.
 #[tokio::test]
 async fn head_past_the_version_commit_plans_the_version_at_head() {
     let root = TempDir::new().expect("tempdir");
@@ -1265,7 +1265,7 @@ async fn head_past_the_version_commit_plans_the_version_at_head() {
 /// A release tag at an older commit at the same version does not move the plan.
 /// The commit `A` set `demo` to 0.4.6 and carries the tag, and no Release
 /// exists.
-/// HEAD is the commit `B` on top, so the plan holds the version at `B`.
+/// HEAD is the commit `B` on top, so the plan has the version at `B`.
 #[tokio::test]
 async fn a_tag_at_an_older_commit_still_plans_head() {
     let root = TempDir::new().expect("tempdir");
@@ -1476,7 +1476,7 @@ async fn status_names_the_rulesets_without_a_queue_tier() {
     );
 }
 
-/// No rule at all is the tier `neither`, and `status` says the freeze is
+/// No rule at all is the tier `neither`, and `status` shows the freeze is
 /// reported and not enforced.
 #[tokio::test]
 async fn status_names_the_neither_tier() {
@@ -1495,7 +1495,7 @@ async fn status_names_the_neither_tier() {
 
 /// Rules that hold no `required_status_checks` rule, only `deletion` and
 /// `pull_request`, make nothing require `check registry`: the tier is
-/// `neither`, and `status` says the freeze is reported and not enforced.
+/// `neither`, and `status` shows the freeze is reported and not enforced.
 #[tokio::test]
 async fn status_names_the_neither_tier_without_required_checks() {
     let printed =

@@ -7,8 +7,8 @@
 //!
 //! Omit `assets` when there is no host binary. Override `prepare`, `build`,
 //! and `binary` when the stock rust recipe is the wrong stack, and set `dir`
-//! and `files` when a tarball holds more than the binary. A target that ships
-//! other files lists its own `files`. PR CI never reads this list.
+//! and `files` when a tarball contains more than the binary. A target that
+//! ships other files lists its own `files`. PR CI never reads this list.
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
@@ -68,7 +68,7 @@ pub struct Matrix {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AssetsPlan {
     /// Name of the binary: the start of each tarball name, and what the
-    /// tarball holds unless `dir` and `files` say otherwise.
+    /// tarball contains unless `dir` and `files` specify otherwise.
     pub bin: String,
     /// The first package's current version.
     pub version: String,
@@ -85,7 +85,7 @@ pub struct AssetsPlan {
     /// How each target is prepared and built, by target id.
     #[serde(skip)]
     recipes: BTreeMap<String, Recipe>,
-    /// What each target's tarball holds, by target id.
+    /// What each target's tarball contains, by target id.
     #[serde(skip)]
     packs: BTreeMap<String, Pack>,
 }
@@ -98,7 +98,7 @@ struct Recipe {
     build: Vec<String>,
 }
 
-/// What a target's tarball holds, with placeholders still in it.
+/// What a target's tarball contains, with placeholders still in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Pack {
     /// The one built binary at this path, packed as `bin`.
@@ -216,7 +216,7 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
 
 /// The manifest's path from the directory verctl runs in, which is the
 /// checkout root in the release workflow. `.ctl/ver.yaml` writes the path
-/// from the directory that holds `.ctl/`, so a config in a nested project
+/// from the directory that contains `.ctl/`, so a config in a nested project
 /// gets that project's directory in front, and the signing step finds it.
 fn from_checkout(root: &Path, manifest: &Path) -> String {
     if root == Path::new(".") {
@@ -376,11 +376,11 @@ pub fn own_build(plan: &AssetsPlan) -> Result<PathBuf> {
     env::current_exe().context("the path of the running verctl")
 }
 
-/// Builds the target `id` and writes a tarball to `root`. The tarball holds
+/// Builds the target `id` and writes a tarball to `root`. The tarball contains
 /// its binary, or the target's `files` under `dir`, or the shared ones.
 ///
 /// With `prebuilt`, nothing is built: neither `prepare` nor `build` runs, and
-/// the tarball holds that file as `bin`. The file is staged in
+/// the tarball contains that file as `bin`. The file is staged in
 /// `.verctl-prebuilt-{id}` under `root`, beside the tarball, and removed after
 /// `tar` runs.
 ///
@@ -391,8 +391,8 @@ pub fn own_build(plan: &AssetsPlan) -> Result<PathBuf> {
 /// - `id` is not a target in `plan`;
 /// - the prepare, build, or `tar` command cannot run, times out, or exits
 ///   unsuccessfully;
-/// - the release binary, or a path the target's `files` list holds, is missing
-///   after the build;
+/// - the release binary, or a path the target's `files` list contains, is
+///   missing after the build;
 /// - a path is not valid UTF-8;
 /// - `prebuilt` is given and the target packs `files` under `dir`, because a
 ///   prebuilt binary replaces only the one-binary pack;
@@ -427,9 +427,9 @@ pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) 
     Ok(tarball)
 }
 
-/// Writes `tarball` holding `files` from `dir`. A staged prebuilt directory is
-/// removed after this returns, whatever it returns, and the caller reports this
-/// error before a failed removal.
+/// Writes `tarball` containing `files` from `dir`. A staged prebuilt directory
+/// is removed after this returns, whatever it returns, and the caller reports
+/// this error before a failed removal.
 fn tar(tarball: &Path, dir: &Path, files: Vec<String>) -> Result<()> {
     let mut tar = process::argv(&[
         "tar",
@@ -688,7 +688,7 @@ pub fn build_vendored(plan: &VendoredPlan, id: &str, root: &Path) -> Result<Path
 
 /// Creates the set's Release at HEAD when it is missing, uploads `archive`,
 /// then uploads `<archive>.sha256` written from the digest GitHub reports for
-/// the stored archive. An asset the Release already holds is reported as
+/// the stored archive. An asset the Release already has is reported as
 /// `already`.
 ///
 /// # Errors
@@ -1180,7 +1180,7 @@ mod tests {
         assert!(!text.contains("triple"), "{text}");
     }
 
-    /// A root holding `config`'s plan and a prebuilt file that is not
+    /// A root containing `config`'s plan and a prebuilt file that is not
     /// executable, so a mode of `0755` in the tarball comes from `build`.
     fn prebuilt_root(extra: &str) -> (tempfile::TempDir, super::AssetsPlan, PathBuf) {
         let config = with(extra).unwrap();

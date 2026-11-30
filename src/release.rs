@@ -79,7 +79,7 @@ pub fn env_token() -> Option<String> {
 /// failing the release.
 /// That manifest matters to the release only when something serves it.
 /// A template that mentions a missing version fails at render time, and the
-/// error names the template and the package.
+/// error shows the template and the package.
 #[must_use]
 pub fn served_versions(
     root: &Path,
@@ -106,7 +106,7 @@ pub fn served_versions(
 
 /// Fragments the version step consumes.
 /// Those are each fragment that names a package in `plan`, and each fragment
-/// that bumps nothing, such as one holding only `demo: none`.
+/// that bumps nothing, such as one containing only `demo: none`.
 /// No later Version PR would consume that second kind either.
 #[must_use]
 pub fn contributing_fragments<'a>(
@@ -264,7 +264,7 @@ pub struct Recovered {
     pub fragment: Fragment,
     /// The file, where the working tree held it.
     pub file: PathBuf,
-    /// Full hex SHA of a commit that still holds the file.
+    /// Full hex SHA of a commit that still contains the file.
     pub parent: String,
 }
 
@@ -362,7 +362,7 @@ pub fn changelog_sections(plan: &[PlanEntry], fragments: &[Fragment]) -> Result<
 }
 
 /// One `## name version` section per plan entry, each fragment a bullet that
-/// links where it came from when `origins` holds the origin.
+/// links where it came from when `origins` contains the origin.
 ///
 /// A fragment's first paragraph is the bullet, so the link and the period
 /// follow its last line.
