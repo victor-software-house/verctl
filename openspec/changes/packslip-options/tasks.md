@@ -8,7 +8,7 @@ The pull request's CI verifies every compile, format, lint, and test task.
   Verify: the `config` packslip tests pass in CI, including the path form, an unknown mode and an empty mapping.
 - [ ] 1.2 A target's `packslip` table is kept unread, and a `path` key fails the load.
   Verify: the `config` target-table tests pass in CI.
-- [ ] 1.3 `assets.generated` writes each file from its command and packs it, compiled and prebuilt.
+- [ ] 1.3 `assets.generated` writes each file from its command and packs it, compiled and prebuilt, and refuses an absolute path, a `..` component and a repeated path.
   Verify: the `assets` generated tests pass in CI, listing the tarball with `tar`.
 
 ## 2. Signing
@@ -20,7 +20,8 @@ The pull request's CI verifies every compile, format, lint, and test task.
 
 ## 3. Workflow
 
-- [ ] 3.1 `publish` runs the attest step by mode and `mise run ver release packslip`, with no `jdx/packslip` step, and requests `attestations: write`.
+- [ ] 3.1 `publish` runs the attest step when `attest` is `true` and `mise run ver release packslip`, with no `jdx/packslip` step.
+  Each asset job attests its tarball when `attest` is `link`, and both jobs request `attestations: write`.
   Verify: `mise run lint:workflows` and `mise run lint:workflow-policy` pass in CI.
 - [ ] 3.2 `actions/packslip` runs the same two steps from `env:`.
   Verify: the action lint passes in CI.

@@ -62,6 +62,7 @@ assets:
 
 verctl runs each `run` and writes its standard output to `path`, under the directory the tarball is cut from, before it packs.
 Each `path` joins the files packed.
+The load refuses a `path` that is absolute, contains a `..` component, or repeats another entry's, so no file lands outside the tarball's directory or outside an install prefix.
 
 `{binary}` is the path of the binary the target built, or of the one `--prebuilt-self` staged, so both kinds of run pack the same files.
 The asset job runs on the target's own platform, so the binary can run there.
@@ -94,12 +95,13 @@ It lost because two code paths would download the same files and sign the same m
 With `attest: true`, the `publish` job attests this run's tarballs with `actions/attest-build-provenance` before the verb runs.
 A tarball already on the draft was attested by the run that uploaded it, and the packslip links its attestation by digest, as key mode does today.
 
-With `link`, no step attests, and the packslip links attestations the asset jobs made.
+With `link`, each asset job attests its own tarball as it builds it, and `publish` runs no attest step.
+The packslip links those attestations, as it does in a hand-written workflow whose jobs attest.
 With `false`, nothing is attested or linked.
 
 mise refuses a release without provenance once it has installed one with it ([provenance pin][provenance-pin]).
 So `false` is a choice to make before the first release.
-The job requests `attestations: write` whatever the value, because GitHub checks a called job's permissions when the run starts.
+The `assets` and `publish` jobs request `attestations: write` whatever the value, because GitHub checks a called job's permissions when the run starts.
 
 ### 6. The workflow that runs the step signs
 

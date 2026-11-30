@@ -39,6 +39,8 @@ verctl SHALL copy it unread into the `[[artifact]]` entry it writes for that tar
 ### Requirement: Generated files are packed beside the binary
 
 `assets.generated` MAY list entries of `path` and `run`.
+
+The load SHALL refuse a `path` that is absolute, contains a `..` component, or repeats another entry's path.
 For each target, verctl SHALL run `run`, with `{binary}` replaced by the path of the built or staged binary, and SHALL write its standard output to `path` under the directory the tarball is cut from.
 
 Each `path` SHALL join the files the tarball packs, in a compiled run and a `--prebuilt-self` run alike.
@@ -47,6 +49,11 @@ Each `path` SHALL join the files the tarball packs, in a compiled run and a `--p
 
 - **WHEN** `assets.generated` lists `path: share/usage/{bin}.kdl` with `run: ["{binary}", "--usage-spec"]`, and `release asset linux-x64 --prebuilt-self` runs
 - **THEN** the tarball contains `verctl` and `share/usage/verctl.kdl`, and the spec is the output of the staged binary
+
+#### Scenario: A path outside the tarball
+
+- **WHEN** an `assets.generated` entry sets `path: ../share/x.kdl` or `path: /etc/x`
+- **THEN** the load fails and names that entry's `path`
 
 #### Scenario: A failing command
 
@@ -84,11 +91,17 @@ When it is set, the verb SHALL pass the key as a file of mode `0600` in a tempor
 - **WHEN** the verb runs with `VERCTL_PACKSLIP_KEY` set
 - **THEN** the argv contains `--key <file>` and `--no-log`, and the file is gone after the run
 
-### Requirement: The publish job attests by the declared mode
+### Requirement: The release attests by the declared mode
 
 With `attest: true`, the `publish` job SHALL attest the tarballs this run built with `actions/attest-build-provenance` before `mise run ver release packslip`.
-With `link` or `false`, it SHALL run no attest step.
-The job SHALL request `attestations: write` whatever the mode.
+With `link`, each asset job SHALL attest the tarball it built, and `publish` SHALL run no attest step.
+No job SHALL attest when `attest` is `false`.
+The `assets` and `publish` jobs SHALL request `attestations: write` whatever the mode.
+
+#### Scenario: Link mode in the reusable workflow
+
+- **WHEN** `attest` is `link` and the asset jobs build two tarballs
+- **THEN** each asset job attests its tarball, and the bundle links both attestations by digest
 
 #### Scenario: A rerun whose tarballs are all on the draft
 
