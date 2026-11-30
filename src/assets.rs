@@ -557,6 +557,9 @@ fn generate(
 /// Writes `content` to `relative`, a path of plain components, under `dir` as
 /// a new regular file, making the directories on the way, and refuses a path
 /// whose directory is a link, so the file cannot land outside `dir`.
+///
+/// A regular file already at the path, left by an earlier run in the same
+/// tree, is removed first. Anything else there fails the write.
 fn write_new_file(dir: &Path, relative: &str, content: &str) -> Result<()> {
     let mut at = dir.to_path_buf();
     let mut parts = relative.split('/').peekable();
@@ -576,6 +579,17 @@ fn write_new_file(dir: &Path, relative: &str, content: &str) -> Result<()> {
             }
             Err(error) => return Err(error).with_context(|| at.display().to_string()),
         }
+    }
+    match fs::symlink_metadata(&at) {
+        Ok(meta) if meta.is_file() => {
+            fs::remove_file(&at).with_context(|| format!("remove {}", at.display()))?;
+        }
+        Ok(_) => anyhow::bail!(
+            "{} is a link, a directory, or a device, not a regular file an earlier run left",
+            at.display()
+        ),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).with_context(|| at.display().to_string()),
     }
     let mut file = OpenOptions::new()
         .write(true)

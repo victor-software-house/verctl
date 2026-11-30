@@ -808,6 +808,60 @@ fn a_failing_generated_command_names_its_path_and_writes_no_tarball() {
     assert!(!root.path().join("demo_1.2.3_linux_x64.tar.gz").exists());
 }
 
+/// A second `release asset` in the same tree finds the file the first one
+/// wrote, replaces it, and packs the fresh output.
+#[test]
+fn a_second_run_in_the_same_tree_packs_the_fresh_output() {
+    let root = generated_root(indoc! {r#"
+        generated:
+          - path: share/usage/{bin}.kdl
+            run: ["{binary}"]
+    "#});
+    let tarball = root.path().join("demo_1.2.3_linux_x64.tar.gz");
+    json(&run(
+        root.path(),
+        &["release", "asset", "linux-x64", "--format", "json"],
+    ));
+    assert_eq!(
+        entry_bytes(&tarball, "share/usage/demo.kdl"),
+        b"spec of demo\n"
+    );
+    fs::write(
+        root.path().join("out/demo"),
+        indoc! {"
+            #!/bin/sh
+            echo newer spec of demo
+        "},
+    )
+    .expect("binary");
+    json(&run(
+        root.path(),
+        &["release", "asset", "linux-x64", "--format", "json"],
+    ));
+    assert_eq!(
+        entry_bytes(&tarball, "share/usage/demo.kdl"),
+        b"newer spec of demo\n"
+    );
+}
+
+/// Only a regular file is replaced. A directory at the path fails the build
+/// by that path.
+#[test]
+fn a_directory_at_a_generated_path_is_refused() {
+    let root = generated_root(indoc! {r#"
+        generated:
+          - path: share/usage/demo.kdl
+            run: ["echo", spec]
+    "#});
+    fs::create_dir_all(root.path().join("out/share/usage/demo.kdl")).expect("directory");
+    let output = run(root.path(), &["release", "asset", "linux-x64"]);
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("share/usage/demo.kdl"), "{stderr}");
+    assert!(stderr.contains("not a regular file"), "{stderr}");
+    assert!(!root.path().join("demo_1.2.3_linux_x64.tar.gz").exists());
+}
+
 /// A directory the build left as a link could send the file outside the
 /// tarball's directory, so the build refuses it by name.
 #[test]
