@@ -597,8 +597,58 @@ pub struct AssetTarget {
     /// no verctl code. The entry's `path` is the tarball's, which verctl
     /// writes, so the table sets none. Omit to add nothing to the entry.
     #[serde(default)]
-    #[garde(inner(custom(a_packslip_table)))]
-    pub packslip: Option<serde_json::Map<String, serde_json::Value>>,
+    #[garde(custom(a_packslip_table))]
+    pub packslip: ArtifactTable,
+}
+
+/// The table a target's `packslip` adds to its `[[artifact]]` entry, as the
+/// TOML the release.toml carries. It is empty when the target sets none.
+///
+/// The load converts the YAML once, so the writer never converts it again
+/// and no value TOML cannot hold reaches it.
+#[derive(Debug, Clone, Default)]
+pub struct ArtifactTable(toml_edit::Table);
+
+impl ArtifactTable {
+    /// Each key with its value, in key order.
+    pub fn entries(&self) -> impl Iterator<Item = (&str, &toml_edit::Item)> {
+        self.0.iter()
+    }
+
+    /// Whether the table sets `key`.
+    #[must_use]
+    pub fn contains_key(&self, key: &str) -> bool {
+        self.0.contains_key(key)
+    }
+
+    /// The value of `key`, when the table sets it.
+    #[must_use]
+    pub fn get(&self, key: &str) -> Option<&toml_edit::Item> {
+        self.0.get(key)
+    }
+}
+
+/// The TOML text of the table, one line per key.
+impl fmt::Display for ArtifactTable {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, formatter)
+    }
+}
+
+/// Two tables are equal when they render the same text.
+impl PartialEq for ArtifactTable {
+    fn eq(&self, other: &Self) -> bool {
+        self.to_string() == other.to_string()
+    }
+}
+
+impl Eq for ArtifactTable {}
+
+impl<'de> Deserialize<'de> for ArtifactTable {
+    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let table = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
+        toml_table(&table).map(Self).map_err(de::Error::custom)
+    }
 }
 
 /// How the Release's packslip is made: the committed file that names what
@@ -934,19 +984,40 @@ fn packslip_needs_assets(packslip: &Option<Packslip>, config: &Config) -> garde:
     Ok(())
 }
 
-/// The table of a target's `packslip` reaches the release.toml unread, so only
-/// what verctl itself would break is refused: the `path` verctl writes, and a
-/// value TOML cannot hold.
-fn a_packslip_table(
-    table: &serde_json::Map<String, serde_json::Value>,
-    _: &Config,
-) -> garde::Result {
+/// The release.toml that `packslip.manifest` names, read from `path` and
+/// parsed, with `named` as the path its errors show.
+///
+/// A manifest sets no `artifact`, since the path of an entry changes every
+/// version. A target's `packslip` table replaces it.
+///
+/// # Errors
+///
+/// Returns an error when the file cannot be read, is not a TOML table, or sets
+/// `artifact`.
+pub(crate) fn read_packslip_manifest(path: &Path, named: &Path) -> Result<toml_edit::DocumentMut> {
+    let text = fs::read_to_string(path)
+        .with_context(|| format!("packslip.manifest: read {}", named.display()))?;
+    let document = text
+        .parse::<toml_edit::DocumentMut>()
+        .with_context(|| format!("packslip.manifest: {} is not a TOML table", named.display()))?;
+    ensure!(
+        !document.contains_key("artifact"),
+        "packslip.manifest: {} sets `artifact`, whose paths change every version: set a target's table under `assets.<id>.packslip` instead",
+        named.display()
+    );
+    Ok(document)
+}
+
+/// The table of a target's `packslip` reaches the release.toml unread. This
+/// refuses only the `path` verctl writes. The table's own parse refuses a value
+/// TOML cannot hold.
+fn a_packslip_table(table: &ArtifactTable, _: &Config) -> garde::Result {
     if table.contains_key("path") {
         return Err(garde::Error::new(
             "sets `packslip.path`, the tarball's own path, which verctl writes: delete it",
         ));
     }
-    toml_table(table).map(drop).map_err(garde::Error::new)
+    Ok(())
 }
 
 /// `table` as TOML, key for key, so a target's `packslip` reaches the
@@ -956,7 +1027,7 @@ fn a_packslip_table(
 ///
 /// Returns the key and the reason when a value has no TOML form: `null`, or
 /// an integer beyond TOML's range.
-pub(crate) fn toml_table(
+fn toml_table(
     table: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<toml_edit::Table, String> {
     let mut converted = toml_edit::Table::new();
@@ -2128,15 +2199,7 @@ impl Config {
             "packslip.manifest: {} is not a file git tracks; commit it, or remove `packslip.manifest`",
             manifest.display()
         );
-        let text = fs::read_to_string(root.join(manifest))
-            .with_context(|| format!("packslip.manifest: read {}", manifest.display()))?;
-        text.parse::<toml_edit::DocumentMut>().with_context(|| {
-            format!(
-                "packslip.manifest: {} is not a TOML table",
-                manifest.display()
-            )
-        })?;
-        Ok(())
+        read_packslip_manifest(&root.join(manifest), manifest).map(drop)
     }
 
     /// A config from text in memory, named as the file a repo writes.
@@ -2352,16 +2415,21 @@ mod tests {
         .unwrap();
         let table = config.assets.expect("assets").targets["darwin-arm64"]
             .packslip
-            .clone()
-            .expect("packslip table");
-        assert_eq!(
-            serde_json::Value::Object(table.clone()),
-            serde_json::json!({ "requires": { "os_min": "11.0" } })
-        );
-        assert_eq!(
-            toml_table(&table).expect("toml").to_string(),
-            "requires = { os_min = \"11.0\" }\n"
-        );
+            .clone();
+        assert_eq!(table.to_string(), "requires = { os_min = \"11.0\" }\n");
+    }
+
+    /// A target that sets no `packslip` has an empty table.
+    #[test]
+    fn a_target_without_a_packslip_table_has_an_empty_one() {
+        let config = load(&formatdoc! {"
+            {PACKAGE}
+            assets:
+              linux-x64: {{}}
+        "})
+        .unwrap();
+        let table = &config.assets.expect("assets").targets["linux-x64"].packslip;
+        assert_eq!(table.entries().count(), 0);
     }
 
     /// The tarball's `path` is verctl's to write, and TOML has no null.

@@ -6,10 +6,10 @@ use serde_json::json;
 use tempfile::TempDir;
 
 use super::{
-    Artifact, Context, Declared, Request, Source, create_argv, find_program, release_toml_text,
-    run, write_key,
+    Artifact, Context, Declared, Request, Source, create_argv, ensure_recorded, find_program,
+    release_toml_text, run, verify_argv, write_key,
 };
-use crate::config::Attest;
+use crate::config::{ArtifactTable, Attest};
 use crate::github::Repo;
 
 /// The SHA-256 of the one-byte files `a` and `b`.
@@ -18,9 +18,12 @@ const SHA_B: &str = "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59
 
 const KEY_TEXT: &str = "SECRET KEY TEXT";
 
+const PUBKEY: &str = "PUBLIC KEY LINE";
+
 fn context(packslip: &Path, temp: &Path, key: Option<&str>) -> Context {
     Context {
         key: key.map(str::to_owned),
+        pubkey: key.map(|_| PUBKEY.to_owned()),
         packslip: packslip.to_owned(),
         temp: temp.to_owned(),
         repo: Repo {
@@ -33,10 +36,16 @@ fn context(packslip: &Path, temp: &Path, key: Option<&str>) -> Context {
     }
 }
 
+/// A table as the load parses it from the target's YAML.
+fn table(value: serde_json::Value) -> ArtifactTable {
+    serde_json::from_value(value).expect("table")
+}
+
 fn declared(name: &str) -> Declared {
     Declared {
+        id: name.trim_end_matches(".tar.gz").to_owned(),
         name: name.to_owned(),
-        table: None,
+        table: ArtifactTable::default(),
     }
 }
 
@@ -57,14 +66,14 @@ fn artifact(
     name: &str,
     sha256: &str,
     source: Source,
-    table: Option<serde_json::Value>,
+    entries: Option<serde_json::Value>,
 ) -> Artifact {
     Artifact {
         name: name.to_owned(),
         sha256: sha256.to_owned(),
         source,
         path: PathBuf::from("/assets").join(name),
-        table: table.and_then(|table| table.as_object().cloned()),
+        table: entries.map_or_else(ArtifactTable::default, table),
     }
 }
 
@@ -239,6 +248,155 @@ fn the_key_file_is_private_and_goes_with_its_directory() {
 }
 
 #[test]
+fn a_keyless_verify_requires_the_job_issuer_and_the_repository() {
+    let context = context(Path::new("/bin/packslip"), Path::new("/tmp"), None);
+    assert_eq!(
+        verify_argv(&context, Path::new("/assets/packslip.sigstore.json")).expect("argv"),
+        [
+            "/bin/packslip",
+            "verify",
+            "--json",
+            "--issuer",
+            "https://token.actions.githubusercontent.com",
+            "--source-repository",
+            "https://github.com/acme/app",
+            "/assets/packslip.sigstore.json",
+        ]
+    );
+}
+
+#[test]
+fn a_key_verify_requires_the_public_key_and_accepts_no_log_entry() {
+    let context = context(
+        Path::new("/bin/packslip"),
+        Path::new("/tmp"),
+        Some(KEY_TEXT),
+    );
+    assert_eq!(
+        verify_argv(&context, Path::new("/assets/packslip.sigstore.json")).expect("argv"),
+        [
+            "/bin/packslip",
+            "verify",
+            "--json",
+            "--pubkey",
+            PUBKEY,
+            "--allow-unlogged",
+            "/assets/packslip.sigstore.json",
+        ]
+    );
+}
+
+fn macos_requiring_os_min() -> Declared {
+    Declared {
+        id: "darwin-arm64".to_owned(),
+        name: "app_1.2.0_macos_arm64.tar.gz".to_owned(),
+        table: table(json!({ "requires": { "os_min": "11.0" } })),
+    }
+}
+
+#[test]
+fn a_statement_that_records_each_requires_key_passes() {
+    let report = json!({
+        "artifacts": [
+            { "name": "app_1.2.0_linux_x64.tar.gz" },
+            {
+                "name": "app_1.2.0_macos_arm64.tar.gz",
+                "requires": { "os_min": "11.0", "libs": [] }
+            },
+        ]
+    })
+    .to_string();
+    ensure_recorded(
+        &[
+            declared("app_1.2.0_linux_x64.tar.gz"),
+            macos_requiring_os_min(),
+        ],
+        &report,
+    )
+    .expect("recorded");
+}
+
+#[test]
+fn a_dropped_requires_key_fails_naming_the_target_and_the_key() {
+    let report = json!({
+        "artifacts": [{ "name": "app_1.2.0_macos_arm64.tar.gz", "requires": { "libs": [] } }]
+    })
+    .to_string();
+    let error = ensure_recorded(&[macos_requiring_os_min()], &report).expect_err("dropped");
+    let message = format!("{error:#}");
+    assert!(message.contains("target darwin-arm64"), "{message}");
+    assert!(message.contains("requires.os_min"), "{message}");
+    assert!(
+        message.contains("assets.darwin-arm64.packslip"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_target_the_statement_lacks_fails_by_name() {
+    let report = json!({ "artifacts": [] }).to_string();
+    let error = ensure_recorded(&[macos_requiring_os_min()], &report).expect_err("absent");
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("app_1.2.0_macos_arm64.tar.gz"),
+        "{message}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_fails_after_signing_when_the_statement_drops_a_requires_key() {
+    let (root, assets, temp, packslip) = stubbed();
+    let mut tarball = declared("a.tar.gz");
+    tarball.table = table(json!({ "requires": { "os_min": "11.0" } }));
+    let tarballs = [tarball, declared("b.tar.gz")];
+
+    let error = run(
+        &request(&assets, &tarballs),
+        &context(&packslip, &temp, None),
+    )
+    .expect_err("dropped key");
+
+    let message = format!("{error:#}");
+    assert!(message.contains("target a: "), "{message}");
+    assert!(message.contains("requires.os_min"), "{message}");
+    assert!(assets.join("packslip.sigstore.json").is_file());
+
+    fs::write(
+        root.path().join("bin/report.json"),
+        report(&json!({ "os_min": "11.0" })),
+    )
+    .expect("report");
+    run(
+        &request(&assets, &tarballs),
+        &context(&packslip, &temp, None),
+    )
+    .expect("recorded");
+}
+
+#[test]
+fn a_manifest_that_sets_an_artifact_is_refused() {
+    let root = TempDir::new().expect("tmp");
+    let manifest = root.path().join("packslip.toml");
+    fs::write(
+        &manifest,
+        indoc! {r#"
+            bin = ["app"]
+
+            [[artifact]]
+            path = "dist/app.tar.gz"
+        "#},
+    )
+    .expect("manifest");
+    let mut request = request(Path::new("/assets"), &[]);
+    request.manifest = Some(&manifest);
+    let error = release_toml_text(&request, &two_artifacts()).expect_err("artifact");
+    let message = format!("{error:#}");
+    assert!(message.contains("packslip.manifest"), "{message}");
+    assert!(message.contains("assets.<id>.packslip"), "{message}");
+}
+
+#[test]
 fn a_path_without_packslip_names_the_ver_task() {
     let empty = TempDir::new().expect("tmp");
     let error = find_program(empty.path().as_os_str()).expect_err("no packslip");
@@ -247,13 +405,20 @@ fn a_path_without_packslip_names_the_ver_task() {
     assert!(message.contains("mise run ver"), "{message}");
 }
 
-/// A stand-in for packslip: it records its argv, its environment, and copies
-/// of the key file and the release.toml, then writes the bundle into `--out`.
+/// A stand-in for packslip. `verify` records its argv and prints the
+/// `report.json` beside it. Any other verb records its argv, its environment,
+/// and copies of the key file and the release.toml, then writes the bundle
+/// into `--out`.
 #[cfg(unix)]
 const STUB: &str = indoc! {r#"
     #!/bin/sh
     record="$(dirname "$0")/record"
     mkdir -p "$record"
+    if [ "$1" = verify ]; then
+      printf '%s\n' "$@" > "$record/verify-args"
+      cat "$(dirname "$0")/report.json"
+      exit 0
+    fi
     printf '%s\n' "$@" > "$record/args"
     env > "$record/env"
     prev=""
@@ -276,8 +441,21 @@ fn stub(dir: &Path) -> PathBuf {
     path
 }
 
+/// The report the stub prints for the tarballs `a` and `b`, which record
+/// `requires` as given.
+#[cfg(unix)]
+fn report(requires: &serde_json::Value) -> String {
+    json!({
+        "artifacts": [
+            { "name": "a.tar.gz", "requires": requires },
+            { "name": "b.tar.gz" },
+        ]
+    })
+    .to_string()
+}
+
 /// The directories a stub run needs: the built tarballs `a` and `b`, the
-/// stub, and an empty temporary directory.
+/// stub, and an empty temporary directory. The stub's report records nothing.
 #[cfg(unix)]
 fn stubbed() -> (TempDir, PathBuf, PathBuf, PathBuf) {
     let root = TempDir::new().expect("tmp");
@@ -289,6 +467,7 @@ fn stubbed() -> (TempDir, PathBuf, PathBuf, PathBuf) {
     fs::write(assets.join("a.tar.gz"), "a").expect("a");
     fs::write(assets.join("notes.txt"), "not a tarball").expect("notes");
     let packslip = stub(&root.path().join("bin"));
+    fs::write(root.path().join("bin/report.json"), report(&json!({}))).expect("report");
     (root, assets, temp, packslip)
 }
 
@@ -338,6 +517,11 @@ fn a_stub_packslip_signs_with_the_key_and_the_key_is_gone() {
         "{release_toml}"
     );
     assert!(!Path::new(key).exists(), "{key} outlived the run");
+    let verify = fs::read_to_string(record.join("verify-args")).expect("verify args");
+    let verify: Vec<&str> = verify.lines().collect();
+    assert!(verify.contains(&"--allow-unlogged"), "{verify:?}");
+    assert!(verify.contains(&PUBKEY), "{verify:?}");
+    assert!(!verify.contains(&"--issuer"), "{verify:?}");
     assert_eq!(fs::read_dir(&temp).expect("temp").count(), 0);
     let env = fs::read_to_string(record.join("env")).expect("env");
     assert!(
@@ -369,6 +553,9 @@ fn a_stub_packslip_signs_keyless_and_leaves_no_key() {
     assert!(!lines.contains(&"--key"), "{args}");
     assert!(!lines.contains(&"--no-log"), "{args}");
     assert!(!record.join("key").exists());
+    let verify = fs::read_to_string(record.join("verify-args")).expect("verify args");
+    assert!(verify.contains("--source-repository\n"), "{verify}");
+    assert!(!verify.contains("--pubkey"), "{verify}");
     assert_eq!(fs::read_dir(&temp).expect("temp").count(), 0);
 }
 

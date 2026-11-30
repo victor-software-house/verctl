@@ -1706,12 +1706,17 @@ const LINUX: &str = "demo_1.2.0_linux_x64.tar.gz";
 /// The SHA-256 of the one-byte file `b`.
 const SHA_B: &str = "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d";
 
-/// A stand-in for packslip that records its argv and a copy of the
-/// release.toml, then writes the bundle into `--out`.
+/// A stand-in for packslip. `verify` prints the `report.json` beside it. Any
+/// other verb records its argv and a copy of the release.toml, then writes
+/// the bundle into `--out`.
 const PACKSLIP_STUB: &str = indoc! {r#"
     #!/bin/sh
     record="$(dirname "$0")/record"
     mkdir -p "$record"
+    if [ "$1" = verify ]; then
+      cat "$(dirname "$0")/report.json"
+      exit 0
+    fi
     printf '%s\n' "$@" > "$record/args"
     prev=""
     for arg in "$@"; do
@@ -1746,6 +1751,17 @@ fn two_target_packslip(root: &Path) {
     let stub = root.join("bin/packslip");
     fs::write(&stub, PACKSLIP_STUB).unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        root.join("bin/report.json"),
+        serde_json::json!({
+            "artifacts": [
+                { "name": MACOS, "requires": { "os_min": "11.0" } },
+                { "name": LINUX },
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
     fs::create_dir_all(root.join("assets")).unwrap();
     fs::write(root.join("assets").join(MACOS), "a").unwrap();
     common::init(root);
@@ -1833,7 +1849,8 @@ async fn a_rerun_downloads_the_tarball_the_draft_has_and_lists_both() {
 }
 
 /// A download that hashes to something else than the digest GitHub reports
-/// fails by the tarball's name, and packslip never runs.
+/// fails by the tarball's name, packslip never runs, and the tarball is not
+/// left in the assets directory.
 #[tokio::test]
 async fn a_digest_mismatch_fails_before_packslip_runs() {
     let root = TempDir::new().unwrap();
@@ -1845,6 +1862,7 @@ async fn a_digest_mismatch_fails_before_packslip_runs() {
     assert!(stderr.contains(LINUX), "{stderr}");
     assert!(stderr.contains("GitHub reports"), "{stderr}");
     assert!(!root.path().join("bin/record").exists());
+    assert!(!root.path().join("assets").join(LINUX).exists());
 }
 
 /// A tarball that is neither in the directory nor on the draft fails the run

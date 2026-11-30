@@ -17,6 +17,12 @@
 //! setting, such as a host minimum, reaches the signed bundle without a file
 //! name that changes every version.
 //!
+//! Once packslip has signed, [`run`] verifies the bundle with
+//! `packslip verify`. A keyless bundle must come from the job's issuer and the
+//! repository. A key-signed bundle must match the key in [`PUBKEY`], and has no
+//! log entry. [`run`] then checks the signed statement for each key a target's
+//! `packslip.requires` sets. packslip drops a misspelled key without an error.
+//!
 //! The key text comes only from [`KEY`], never from argv, and reaches packslip
 //! only as a file of mode `0600` in a temporary directory. That directory is
 //! removed on every return path. On GitHub Actions it sits under
@@ -30,6 +36,7 @@
 //! [packslip action]: https://github.com/jdx/packslip/blob/9d5b1c469ba90d26b6dbd0a0162e84a95da524d5/action.yml
 //! [create]: https://github.com/jdx/packslip/blob/9d5b1c469ba90d26b6dbd0a0162e84a95da524d5/src/main.rs
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -38,13 +45,13 @@ use std::time::Duration;
 use std::{env, fmt};
 
 use anyhow::{Context as _, Result, ensure};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table};
 
 use crate::assets::{self, AssetsPlan};
-use crate::config::{self, Attest, Config};
+use crate::config::{self, ArtifactTable, Attest, Config};
 use crate::github::{self, Repo};
 use crate::{process, release};
 
@@ -53,6 +60,17 @@ use crate::{process, release};
 /// reaches an argv, and no command verctl starts inherits it. Unset or empty,
 /// the packslip is signed keyless.
 pub const KEY: &str = "VERCTL_PACKSLIP_KEY";
+
+/// The variable `release packslip` reads the public key from, as the line
+/// of the `release.pub` file `packslip keygen` wrote, when it signs with a
+/// key. packslip cannot derive the public key from the secret one, and the
+/// bundle carries only a hash of it, so the verification that follows signing
+/// needs it. Unset when signing keyless.
+pub const PUBKEY: &str = "VERCTL_PACKSLIP_PUBKEY";
+
+/// The OIDC issuer of GitHub Actions, which a keyless bundle's certificate
+/// names.
+const ISSUER: &str = "https://token.actions.githubusercontent.com";
 
 /// The packslip executable `release packslip` runs from `PATH`.
 const PROGRAM: &str = "packslip";
@@ -70,10 +88,12 @@ const RELEASE_TOML: &str = "release.toml";
 /// One tarball the Release declares, and what its target adds to the entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Declared {
+    /// The target's id, which names it in an error.
+    pub id: String,
     /// The file name, which the Release serves it under.
     pub name: String,
     /// The target's `packslip` table, copied unread into the entry.
-    pub table: Option<serde_json::Map<String, serde_json::Value>>,
+    pub table: ArtifactTable,
 }
 
 /// The tarballs `plan` declares, in its order, each with the `packslip`
@@ -84,12 +104,13 @@ pub fn declared(config: &Config, plan: &AssetsPlan) -> Vec<Declared> {
         .include
         .iter()
         .map(|row| Declared {
+            id: row.id.clone(),
             name: row.asset.clone(),
             table: config
                 .assets
                 .as_ref()
                 .and_then(|assets| assets.targets.get(&row.id))
-                .and_then(|target| target.packslip.clone()),
+                .map_or_default(|target| target.packslip.clone()),
         })
         .collect()
 }
@@ -124,6 +145,9 @@ pub struct Request<'a> {
 pub struct Context {
     /// The secret key text, when the packslip is signed with a key.
     key: Option<String>,
+    /// The public key that verifies a key-signed bundle, set exactly when
+    /// `key` is.
+    pubkey: Option<String>,
     /// The packslip executable found on `PATH`.
     packslip: PathBuf,
     /// The directory the temporary directory is created in.
@@ -150,8 +174,9 @@ impl Context {
     ///
     /// Returns an error, before any request to GitHub, when [`KEY`] contains
     /// only whitespace, since a blank secret would silently sign keyless, or
-    /// when no packslip executable is on `PATH`. It also returns one when the
-    /// repository does not resolve.
+    /// when no packslip executable is on `PATH`. It also returns one when
+    /// [`KEY`] is set and [`PUBKEY`] is not, since the bundle could not be
+    /// verified, or when the repository does not resolve.
     pub fn from_env(root: &Path) -> Result<Self> {
         let key = env::var(KEY).ok().filter(|key| !key.is_empty());
         ensure!(
@@ -159,11 +184,13 @@ impl Context {
             "{KEY} is blank: set it to the text of the key file `packslip keygen` wrote, or unset it to sign keyless"
         );
         let packslip = find_program(&env::var_os("PATH").unwrap_or_default())?;
+        let pubkey = key.is_some().then(public_key).transpose()?;
         let temp = env::var_os("RUNNER_TEMP")
             .filter(|dir| !dir.is_empty())
             .map_or_else(env::temp_dir, PathBuf::from);
         Ok(Self {
             key,
+            pubkey,
             packslip,
             temp,
             repo: github::repo(root)?,
@@ -179,6 +206,7 @@ impl fmt::Debug for Context {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Context")
             .field("key", &self.key.as_ref().map(|_| "<set>"))
+            .field("pubkey", &self.pubkey)
             .field("packslip", &self.packslip)
             .field("temp", &self.temp)
             .field("repo", &self.repo)
@@ -187,6 +215,17 @@ impl fmt::Debug for Context {
             .field("token", &self.token.as_ref().map(|_| "<set>"))
             .finish()
     }
+}
+
+/// The line [`PUBKEY`] contains, trimmed.
+fn public_key() -> Result<String> {
+    env::var(PUBKEY)
+        .ok()
+        .map(|line| line.trim().to_owned())
+        .filter(|line| !line.is_empty())
+        .with_context(|| {
+            format!("{PUBKEY} is unset: set it to the public-key line of the release.pub that `packslip keygen` wrote, so the signed bundle can be verified")
+        })
 }
 
 /// `name` when it is set and not empty, else `default`, with no trailing
@@ -237,7 +276,7 @@ pub struct Artifact {
     path: PathBuf,
     /// The target's table, which the release.toml entry carries.
     #[serde(skip)]
-    table: Option<serde_json::Map<String, serde_json::Value>>,
+    table: ArtifactTable,
 }
 
 /// What `release packslip` wrote.
@@ -268,7 +307,9 @@ pub struct Signed {
 /// - a tarball is neither in `assets_dir` nor on the draft, or the draft cannot
 ///   be read without a token;
 /// - a download fails, or does not match the digest GitHub reports;
-/// - `packslip create` fails, or writes no bundle.
+/// - `packslip create` fails, or writes no bundle;
+/// - `packslip verify` rejects the bundle, or the signed statement lacks a key
+///   that a target's `packslip.requires` sets.
 pub fn run(request: &Request<'_>, context: &Context) -> Result<Signed> {
     let work = tempfile::Builder::new()
         .prefix("verctl-packslip-")
@@ -279,7 +320,7 @@ pub fn run(request: &Request<'_>, context: &Context) -> Result<Signed> {
         .as_deref()
         .map(|text| write_key(&work, text))
         .transpose()?;
-    let artifacts = gather(request, context)?;
+    let artifacts = gather(request, context, work.path())?;
     let release_toml = work.path().join(RELEASE_TOML);
     fs::write(&release_toml, release_toml_text(request, &artifacts)?)
         .with_context(|| release_toml.display().to_string())?;
@@ -291,6 +332,9 @@ pub fn run(request: &Request<'_>, context: &Context) -> Result<Signed> {
         "packslip create wrote no {}",
         bundle.display()
     );
+    let verify = verify_argv(context, &bundle)?;
+    let report = process::run_limited(&verify, &[], TIMEOUT).context("packslip verify")?;
+    ensure_recorded(request.tarballs, &report)?;
     Ok(Signed {
         bundle: bundle.display().to_string(),
         artifacts,
@@ -303,7 +347,7 @@ pub fn run(request: &Request<'_>, context: &Context) -> Result<Signed> {
 /// finds the targets an earlier run uploaded. Only a tarball this run could
 /// not build is looked for there, so a run that built them all reads nothing
 /// from GitHub.
-fn gather(request: &Request<'_>, context: &Context) -> Result<Vec<Artifact>> {
+fn gather(request: &Request<'_>, context: &Context, work: &Path) -> Result<Vec<Artifact>> {
     let lacking: Vec<&str> = request
         .tarballs
         .iter()
@@ -311,7 +355,7 @@ fn gather(request: &Request<'_>, context: &Context) -> Result<Vec<Artifact>> {
         .filter(|name| !request.assets_dir.join(name).is_file())
         .collect();
     if !lacking.is_empty() {
-        fetch(request, context, &lacking)?;
+        fetch(request, context, &lacking, work)?;
     }
     request
         .tarballs
@@ -333,9 +377,13 @@ fn gather(request: &Request<'_>, context: &Context) -> Result<Vec<Artifact>> {
         .collect()
 }
 
-/// Download `lacking` from the draft of `request.tag` into `assets_dir`.
-/// Each file must match the digest GitHub reports for it.
-fn fetch(request: &Request<'_>, context: &Context, lacking: &[&str]) -> Result<()> {
+/// Download `lacking` from the draft of `request.tag` into `work`, check each
+/// file against the digest GitHub reports for it, and only then move them all
+/// into `assets_dir`, so a mismatch leaves nothing there.
+///
+/// `work` and `assets_dir` must be on one file system, since the move is a
+/// rename.
+fn fetch(request: &Request<'_>, context: &Context, lacking: &[&str], work: &Path) -> Result<()> {
     let token = context.token.as_deref().with_context(|| {
         format!(
             "{} are not in {}, so the draft {} may hold them, and reading it needs GITHUB_TOKEN or GH_TOKEN",
@@ -357,15 +405,9 @@ fn fetch(request: &Request<'_>, context: &Context, lacking: &[&str]) -> Result<(
         request.assets_dir.display(),
         request.tag
     );
-    fs::create_dir_all(request.assets_dir)
-        .with_context(|| request.assets_dir.display().to_string())?;
-    for downloaded in github::download_release_assets(
-        token,
-        &context.repo,
-        request.tag,
-        lacking,
-        request.assets_dir,
-    )? {
+    let downloads =
+        github::download_release_assets(token, &context.repo, request.tag, lacking, work)?;
+    for downloaded in &downloads {
         let sha256 = sha256(&downloaded.path)?;
         ensure!(
             downloaded.sha256 == sha256,
@@ -374,6 +416,96 @@ fn fetch(request: &Request<'_>, context: &Context, lacking: &[&str]) -> Result<(
             request.tag,
             downloaded.sha256
         );
+    }
+    fs::create_dir_all(request.assets_dir)
+        .with_context(|| request.assets_dir.display().to_string())?;
+    for downloaded in downloads {
+        let target = request.assets_dir.join(&downloaded.name);
+        fs::rename(&downloaded.path, &target).with_context(|| {
+            format!("move {} to {}", downloaded.path.display(), target.display())
+        })?;
+    }
+    Ok(())
+}
+
+/// The `packslip verify` argv for `bundle`, which prints the verified report
+/// as JSON.
+///
+/// A key-signed bundle must match the public key and has no log entry. A
+/// keyless one must come from GitHub Actions' issuer and the repository
+/// the release is made from.
+fn verify_argv(context: &Context, bundle: &Path) -> Result<Vec<String>> {
+    let mut argv = vec![
+        utf8(&context.packslip)?.to_owned(),
+        "verify".to_owned(),
+        "--json".to_owned(),
+    ];
+    if let Some(pubkey) = &context.pubkey {
+        argv.extend([
+            "--pubkey".to_owned(),
+            pubkey.clone(),
+            "--allow-unlogged".to_owned(),
+        ]);
+    } else {
+        argv.extend([
+            "--issuer".to_owned(),
+            ISSUER.to_owned(),
+            "--source-repository".to_owned(),
+            format!(
+                "{}/{}/{}",
+                context.server, context.repo.owner, context.repo.name
+            ),
+        ]);
+    }
+    argv.push(utf8(bundle)?.to_owned());
+    Ok(argv)
+}
+
+/// The part of the `packslip verify --json` report that the check reads.
+#[derive(Debug, Deserialize)]
+struct Report {
+    /// The artifacts the verified statement lists.
+    artifacts: Vec<Listed>,
+}
+
+/// One artifact of the verified statement.
+#[derive(Debug, Deserialize)]
+struct Listed {
+    /// The file name.
+    name: String,
+    /// What the statement records the artifact requires of the host, by key.
+    #[serde(default)]
+    requires: BTreeMap<String, serde_json::Value>,
+}
+
+/// Fails when the signed statement records no value for a key that a target's
+/// `packslip.requires` sets. packslip drops a key it does not know, so a
+/// misspelled one would otherwise ship unrecorded.
+fn ensure_recorded(tarballs: &[Declared], report: &str) -> Result<()> {
+    let report: Report = serde_json::from_str(report).context("the packslip verify report")?;
+    for declared in tarballs {
+        let Some(wanted) = declared.table.get("requires").and_then(Item::as_table_like) else {
+            continue;
+        };
+        let listed = report
+            .artifacts
+            .iter()
+            .find(|listed| listed.name == declared.name)
+            .with_context(|| {
+                format!(
+                    "the signed statement lists no {}, of target {}",
+                    declared.name, declared.id
+                )
+            })?;
+        for (key, _) in wanted.iter() {
+            ensure!(
+                listed.requires.contains_key(key),
+                "target {}: the signed statement records no requires.{key} for {}, so packslip dropped the key it sets in assets.{}.packslip: check its spelling",
+                declared.id,
+                declared.name,
+                declared.id
+            );
+        }
     }
     Ok(())
 }
@@ -453,35 +585,24 @@ fn utf8(path: &Path) -> Result<&str> {
 /// The release.toml `packslip create` reads: the repository's manifest, or
 /// `bin` alone when it names none, then an `[[artifact]]` entry for each
 /// tarball with its path and its target's table.
-///
-/// packslip keeps the entry of a file name the manifest already lists, so an
-/// entry the repository wrote for a tarball by hand stays as it wrote it.
 fn release_toml_text(request: &Request<'_>, artifacts: &[Artifact]) -> Result<String> {
     let mut document = if let Some(path) = request.manifest {
-        fs::read_to_string(path)
-            .with_context(|| path.display().to_string())?
-            .parse::<DocumentMut>()
-            .with_context(|| format!("{} is not TOML", path.display()))?
+        config::read_packslip_manifest(path, path)?
     } else {
         let mut document = DocumentMut::new();
         document["bin"] = toml_edit::value(Array::from_iter([request.bin]));
         document
     };
-    let entries = document
-        .entry("artifact")
-        .or_insert(Item::ArrayOfTables(ArrayOfTables::new()))
-        .as_array_of_tables_mut()
-        .context("`artifact` in the manifest is not an array of tables")?;
+    let mut entries = ArrayOfTables::new();
     for artifact in artifacts {
         let mut entry = Table::new();
         entry.insert("path", toml_edit::value(utf8(&artifact.path)?));
-        if let Some(table) = &artifact.table {
-            for (key, item) in config::toml_table(table).map_err(anyhow::Error::msg)? {
-                entry.insert(&key, item);
-            }
+        for (key, item) in artifact.table.entries() {
+            entry.insert(key, item.clone());
         }
         entries.push(entry);
     }
+    document.insert("artifact", Item::ArrayOfTables(entries));
     Ok(document.to_string())
 }
 
