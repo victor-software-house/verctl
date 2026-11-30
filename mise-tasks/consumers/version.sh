@@ -1,7 +1,8 @@
 #!/bin/sh
 #MISE description="Resolve the release the consumer check installs"
-# A finished Self-release run names when it started, and the check takes the
-# newest release published since. One run publishes every unreleased version
+# A finished Self-release run names when it started and ended, and the check
+# takes the newest release published between the two. Self-release runs one at
+# a time, so no other run publishes in that window. One run publishes every unreleased version
 # commit, and the newest is the one a consumer installs. A run that published
 # nothing writes an empty tag, so the plan stops.
 # A dispatch names a version, or none for the latest release.
@@ -12,9 +13,9 @@ set -eu
 tag=
 if [ -n "${RUN_STARTED_AT:-}" ]; then
   tag=$(gh release list --exclude-drafts --limit 20 --json tagName,publishedAt \
-    --jq "[.[] | select(.publishedAt >= \"$RUN_STARTED_AT\")] | sort_by(.publishedAt) | last | .tagName // empty")
+    --jq "[.[] | select(.publishedAt >= \"$RUN_STARTED_AT\" and .publishedAt <= \"$RUN_UPDATED_AT\")] | sort_by(.publishedAt) | last | .tagName // empty")
   if [ -z "$tag" ]; then
-    echo "✔ no release was published since $RUN_STARTED_AT, so there is nothing to check"
+    echo "✔ no release was published from $RUN_STARTED_AT to $RUN_UPDATED_AT, so there is nothing to check"
     printf 'tag=\n' >>"$GITHUB_OUTPUT"
     exit 0
   fi
