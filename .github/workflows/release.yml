@@ -55,10 +55,11 @@ name: Release
 #
 # `release packslip` then signs with that key and records no log entry. The
 # attestations use GitHub's private Sigstore instance for a private
-# repository, which GitHub offers on Enterprise Cloud. Every verctl that plan
-# accepts has `release packslip`. The served ver task installs packslip, which
-# the caller's lock must list, so the caller runs `mise lock` when it moves
-# the pin and the include. A consumer of a key-signed packslip pins the key in
+# repository, which GitHub offers on Enterprise Cloud. A verctl without
+# `release packslip` writes no packslip-attest output, so publish fails
+# naming that verctl when .ctl/ver.yaml sets a packslip manifest. The served
+# ver task installs packslip, which the caller's lock must list, so the
+# caller runs `mise lock` when it moves the pin and the include. A consumer of a key-signed packslip pins the key in
 # its mise config, with the public-key line of the release.pub that keygen
 # wrote, and accepts the missing log entry:
 #
@@ -497,6 +498,17 @@ jobs:
           pattern: verctl-asset-*
           merge-multiple: true
           path: ${{ runner.temp }}/assets
+      # The plan accepts a verctl older than the first one with `release
+      # packslip`. That verctl writes the manifest path and no packslip-attest
+      # output, so the Sign step would skip and the Release would ship without
+      # its bundle.
+      - name: Require a verctl that signs the packslip
+        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.packslip-attest == '' && needs.plan.outputs.declared != ''
+        env:
+          VERCTL_VERSION: ${{ needs.plan.outputs.verctl-version }}
+        run: |
+          echo "::error::the caller pins verctl $VERCTL_VERSION, which has no release packslip: pin a verctl that has it"
+          exit 1
       # A rerun whose tarballs are all on the draft built none, so the
       # directory the bundle is written into may not exist yet.
       - name: Make the assets directory
