@@ -56,10 +56,11 @@ Each `path` SHALL join the files the tarball packs, in a compiled run and a `--p
 
 ### Requirement: A generated path stays inside the tarball
 
-The load SHALL refuse an `assets.generated` `path` that is absolute, contains a `..` component, or repeats another entry's path.
-It SHALL check each path with its placeholders expanded for each target, after removing `.` components and repeated separators.
+The load SHALL check each `assets.generated` `path` with its placeholders expanded for each target.
+It SHALL compare paths after removing `.` components and repeated separators, and with case folded, since macOS file systems ignore case.
 
-It SHALL also refuse an empty `path`, one that ends in `/`, and one that names or sits under a file the tarball already packs, such as the binary.
+It SHALL refuse a `path` that is empty, absolute, ends in `/`, contains a `..` component, or contains a backslash.
+It SHALL also refuse a `path` that equals, contains or sits under another entry's path or a file the tarball already packs, such as the binary.
 
 #### Scenario: A path outside the tarball
 
@@ -68,7 +69,7 @@ It SHALL also refuse an empty `path`, one that ends in `/`, and one that names o
 
 #### Scenario: A path that replaces the binary
 
-- **WHEN** `assets.bin` is `demo` and an `assets.generated` entry sets `path: ./demo`
+- **WHEN** `assets.bin` is `demo` and an `assets.generated` entry sets `path: ./demo`, `path: Demo` or `path: demo/x`
 - **THEN** the load fails and names that entry's `path` and the binary
 
 ### Requirement: release packslip signs every tarball of the Release
