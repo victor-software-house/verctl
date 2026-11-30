@@ -799,6 +799,46 @@ queue:
     notes:
       - 2026-11-29 (UTC), verctl 0.8.6-rc.14 ships --min-version. The operator accepted clap's unexpected-argument error for a caller on a verctl that predates the option.
 
+  - id: VER-156
+    title: Configure each part of the packslip per repository
+    scope: verctl release, reusable release workflow, actions/packslip
+    outcome: >-
+      A repository sets its packslip manifest, provenance mode, per-target
+      settings and generated files in .ctl/ver.yaml, and one verb signs the
+      packslip keyless or with a key, from the reusable workflow or its own.
+    blocked_by: []
+    plan: openspec/changes/packslip-options/proposal.md
+    acceptance:
+      - The packslip-options OpenSpec change's tasks pass, with the evidence under each.
+      - A new packslip key, top-level or per artifact, needs no verctl code.
+    notes:
+      - '2026-11-30, the operator asked that every part of the packslip be configurable per repository, that the man page and usage spec ship inside each tarball, that per-target settings go in a table per asset target, and that the signing verb be named for the packslip it signs. The release-sign verb and the uploaded output go with no compatibility path (operator, 2026-11-30).'
+
+  - id: VER-157
+    title: Read the declarations file in every format ctl-core reads
+    scope: config loading, docs
+    outcome: >-
+      A repository writes its declarations as .ctl/ver.yaml, .ctl/ver.toml,
+      .ctl/ver.json or .ctl/ver.jsonc, and verctl reads each the same way.
+    blocked_by: []
+    acceptance:
+      - verctl finds the file through ctl-core's lookup, which refuses two files for one name.
+      - The same declarations in each format load to the same Config, proven by one test per format.
+    notes:
+      - '2026-11-30, the operator asked that every ctl CLI accept YAML, TOML, JSON and JSONC for its .ctl file. It waits on the ctl-core release that adds the lookup and the JSONC format.'
+
+  - id: VER-158
+    title: Ship verctl's man page inside its tarballs
+    scope: .ctl/packslip.toml, .ctl/ver.yaml
+    outcome: >-
+      verctl's tarballs contain a man page the binary prints, and its packslip
+      declares it, so mise and Homebrew install it.
+    blocked_by: [VER-156]
+    acceptance:
+      - An assets.generated entry writes share/man/man1/verctl.1, and the packslip lists it as a man resource.
+    notes:
+      - '2026-11-30, it waits on the ctl-core release whose binaries print a man page.'
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
