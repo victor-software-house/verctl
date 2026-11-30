@@ -164,8 +164,10 @@ pins:
 - `match` is **literal text** instead of a regex, with `{version}` where the version goes.  
   Exactly one placeholder.  
   `.`, `?`, `//`, and `$` mean themselves, so a pattern is readable by whoever maintains the file it describes.
+
 - A **version** is dotted numerics (`0.0.2`, `1.2.3`, `0.0.10`).  
   Nothing else.
+
 - **Each side of the version needs a boundary.**  
   `{version}` matches digits and dots, so an open side lets a longer version match by its numeric head.  
   `version: {version}` would rewrite `version: 0.1.1-rc1` to `0.1.2-rc1`.
@@ -188,19 +190,24 @@ pins:
 
 - Every verb that reads `.ctl/ver.yaml` refuses a pattern with an open side, naming the pattern and the side.  
   With both boundaries, a longer version fails to match, and the arity stops the release.
+
 - **The file cannot decide the boundary for you.**  
   `download/v{version}-linux` against `download/v1.2.3-linux-x64.tar.gz` is correct and pins 1.2.3.  
   A rule that refused every `-` in the file would stop real releases.  
   One case stays open, and only the author can close it: a prerelease that starts with the pattern's own text.  
   `download/v{version}-linux` against `download/v1.2.3-linux.1-linux.tar.gz` pins 1.2.3 and keeps `-linux.1`.
+
 - `whole_line` marks a match that **owns its line** instead of sitting inside one.  
   A frontmatter key or a shell assignment owns its line.  
   Declaring that beats naming a neighbour, because a match that spells out the text after it breaks when that text moves.
+
 - Without `whole_line`, a pattern matches anywhere.  
   That suits an inline spelling: `github:org/tool@1.2.3` is part of a longer line.
+
 - `whole_line` also decides two cases the version alphabet cannot:
   - The same words inside a sentence are not the line.
   - A line ending in `0.1.1-rc1` does not end where the version does, so it fails to match, and the declared arity stops the release.
+
 - `occurrences` is **how often the file must hold the spelling**.  
   A bare count is not always the useful shape, so the vocabulary is explicit:
 
@@ -217,10 +224,12 @@ pins:
   Each pin declares it, and too few or too many both stop the release.  
   Too few means the pin tracks nothing, and too many means a version spelling nobody accounted for.  
   When a document gains a mention, someone has to raise its arity on purpose.
+
 - `tool` is the one structural form.  
   It covers a mise `[tools]` entry in a file that parses as TOML.  
   It also covers every `?ref=v…` include in that file whose URL path names the tool's own repository.  
   A sibling repo's include is not ours to move.
+
 - A `tool` include whose ref starts with a version and goes on, such as `?ref=v1.2.3-rc1`, fails the release and leaves the file as it was.  
   A ref that is not a version, such as a branch, is not a pin and stays put.
 

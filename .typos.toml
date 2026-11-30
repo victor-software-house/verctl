@@ -1,10 +1,15 @@
 # Spelling, checked by `mise run lint:typos`.
+[default]
+extend-ignore-re = [
+  # A changelog links each entry to its commit as [`abc1234`](…).
+  # A hash is not a word, yet a short one can spell a typo, such as 71c9abd.
+  "\\[`[0-9a-f]{7,40}`\\]",
+  # Commit hashes the work queue cites.
+  "\\b[0-9a-f]{7,40}\\b",
+]
+
 [files]
 extend-exclude = ["*.lock"]
-
-[default]
-# Commit hashes the work queue cites.
-extend-ignore-re = ["\\b[0-9a-f]{7,40}\\b"]
 
 [default.extend-words]
 # pnpm link labels in a research note, and the flate2 crate.

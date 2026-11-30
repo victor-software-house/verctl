@@ -40,7 +40,7 @@ jobs:
           persist-credentials: false
       - uses: victor-software-house/actions/mise@83044282a4cb70dc14016a1178941fd28de38156 # main, 2026-11-10
         with:
-          version: 2026.8.2
+          version: 2026.11.15
           cache: true
       - run: mise install --locked
       - id: plan
@@ -60,7 +60,7 @@ jobs:
           fetch-depth: 0
       - uses: victor-software-house/actions/mise@83044282a4cb70dc14016a1178941fd28de38156 # main, 2026-11-10
         with:
-          version: 2026.8.2
+          version: 2026.11.15
           cache: true
       - run: mise install --locked
       - name: Verify
