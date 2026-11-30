@@ -44,6 +44,9 @@ The pull request's CI verifies every compile, format, lint, and test task.
 
 - [ ] 4.1 mise installs and locks the release on every declared target, completes the first TAB in bash, zsh and fish, and installs the usage spec and the skill.
   Verify: a workflow whose matrix comes from the plan's asset targets runs `mise use`, `mise lock` for every target platform, a TAB through a pseudo-terminal in each shell, and `mise skills ls`.
+  - 2026-11-30 (UTC): the [consumers run][consumers-run] for 7d5da8a passed on all five targets of [v0.8.6-rc.16][rc16].
+    Each installed, locked, listed the verbs on the first Tab in three shells, and found the skill and the usage spec.
+    macOS checks Homebrew's bash, because the first Tab in its bash 3.2 lists no verb.
 
 ## 5. Docs
 
@@ -55,3 +58,4 @@ The pull request's CI verifies every compile, format, lint, and test task.
 [pr-454]: https://github.com/victor-software-house/verctl/pull/454
 [release-run]: https://github.com/victor-software-house/verctl/actions/runs/46426353853
 [rc16]: https://github.com/victor-software-house/verctl/releases/tag/v0.8.6-rc.16
+[consumers-run]: https://github.com/victor-software-house/verctl/actions/runs/46437685040

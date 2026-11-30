@@ -15,8 +15,6 @@ name: Consumers
 # A dispatch takes a version, or the latest release, prereleases included.
 
 on:
-  push:
-    branches: [ci/156-packslip-consumers]
   release:
     types: [published]
   workflow_dispatch:
