@@ -35,7 +35,9 @@ on:
 permissions:
   contents: read
 
-# One check per release, so a rerun of a version waits for the one running.
+# Runs from one trigger and input wait for each other. The consumer jobs also
+# take a group per resolved version and target, which a release run and a
+# dispatch of the same release share.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.workflow_run.head_sha || inputs.version || 'latest' }}
   cancel-in-progress: false
@@ -106,6 +108,12 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    # One check per release and target. The key is the version the plan
+    # resolved, so a release run and a dispatch of the same release wait for
+    # each other.
+    concurrency:
+      group: ${{ github.workflow }}-${{ needs.plan.outputs.version }}-${{ matrix.id }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
