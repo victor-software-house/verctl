@@ -44,7 +44,7 @@ State notes are from the code on `main` at [cb1be28][main], read on 2026-11-09 (
 - [ ] 5.1 `release.yml` replaces `version-pr.yml` and `publish.yml` in this repository, and the asset jobs attest each archive.
   Proof: the 0.8.0 release passes CI, and `gh attestation verify` passes for each 0.8.0 asset
   - 2026-11-09, partly shipped: the reusable `release.yml` replaced `version-pr.yml` and `publish.yml` ([#166][pr166]). Remaining: attestation, which no workflow runs yet.
-- [ ] 5.2 The 0.8.0 minor merges with one `minor` fragment per breaking change; proof: the 0.8.0 Version PR passes `check` on its first run. The release goes from merge to a published Release with both assets. A rerun reports every step `already`
+- [ ] 5.2 The 0.8.0 minor merges with one `minor` fragment per breaking change. Its proof has three parts: the 0.8.0 Version PR passes `check` on its first run, the release goes from merge to a published Release with both assets, and a rerun reports every step `already`
   - 2026-11-09, not started.
 - [ ] 5.3 qctl, forkctl, ctl-core, unixd, and yamled move to 0.8.0.
   Delete `prepare`, and adopt the two workflows.

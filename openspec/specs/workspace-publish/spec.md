@@ -34,7 +34,7 @@ timeout. A member with `publish = false` SHALL never be published.
 ### Requirement: Members publish in dependency order
 
 A member SHALL be published after every published member it depends on
-through a normal or build dependency. The same applies for a development
+through a normal or build dependency. The same applies to a development
 dependency that declares a version. A path-only development dependency SHALL
 NOT order publishes.
 

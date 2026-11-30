@@ -600,8 +600,8 @@ pub(crate) struct Scratch(PathBuf);
 static NEXT_SCRATCH: AtomicU64 = AtomicU64::new(0);
 
 /// How many names [`Scratch::new`] tries before it fails, so a run of
-/// names another user created in the shared temporary directory ends it
-/// instead of keeping it.
+/// names another user created in the shared temporary directory makes it
+/// fail instead of retrying forever.
 const SCRATCH_ATTEMPTS: u32 = 1000;
 
 impl Scratch {

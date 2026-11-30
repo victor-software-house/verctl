@@ -24,8 +24,8 @@ Its `assets.files` key stays out, because [VER-081][ver-011] gives that key anot
 4. `release` run again at a commit whose Release is a draft publishes it once every declared asset is uploaded.
    Otherwise it reports `draft <url> lacks <names>` and succeeds.
 5. A draft is incomplete, even with every asset.
-   A published Release that lacks a declared asset is incomplete when GitHub has it mutable, with only the missing targets planned.
-   When GitHub has it immutable it counts complete, plans no asset job, and `status` and `release` warn that a later version must ship the asset.
+   A published Release that lacks a declared asset is incomplete when GitHub keeps it mutable, with only the missing targets planned.
+   When GitHub keeps it immutable it counts complete, plans no asset job, and `status` and `release` warn that a later version must ship the asset.
 6. The reusable workflow gains a `finalize` job after `assets`, and its `plan` job needs `contents: write`, because GitHub lists drafts only to a token with push access.
 
 ## Capabilities

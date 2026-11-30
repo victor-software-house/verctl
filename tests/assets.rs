@@ -403,7 +403,7 @@ fn a_config_after_asset_wins_over_one_before_it() {
     assert_eq!(report["tarball"], "./demo_1.2.3_linux_x64.tar.gz");
 }
 
-/// The build runs as a child of a job that contains a `GITHUB_TOKEN` able to
+/// The build runs as a child of a job that has a `GITHUB_TOKEN` able to
 /// write contents, and sees neither GitHub credential.
 #[test]
 fn an_asset_build_sees_no_github_credential() {

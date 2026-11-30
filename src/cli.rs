@@ -139,7 +139,7 @@ pub struct ReleaseOptions {
     pub declared_assets: Vec<String>,
     /// Create and publish tags and Releases only. `release` runs no publisher,
     /// and refuses a package whose version the registry does not list, so a
-    /// job that contains no registry credential cannot upload.
+    /// job that has no registry credential cannot upload.
     #[arg(long)]
     pub releases_only: bool,
     /// The directory containing the tarballs `release asset` built. `release`

@@ -300,7 +300,7 @@ impl<'a> Settings<'a> {
 ///
 /// # Errors
 ///
-/// Returns an error when a freezing event contains no `GITHUB_TOKEN`, when the
+/// Returns an error when `GITHUB_TOKEN` is unset on a freezing event, when the
 /// event payload cannot be read, when the wait runs out (`wait_for_release`),
 /// or when the search or the label read fails. On any other event a lookup
 /// GitHub or a registry gave no answer to is a [`Freeze::NotChecked`]

@@ -89,7 +89,7 @@ pub fn run_inherit_env(argv: &[String], env: &[(&str, &str)], timeout: Duration)
 
 /// The variables that carry GitHub credentials.
 /// A publisher, a dependency build script, and an asset build all run as
-/// children of a job that contains a token able to write contents.
+/// children of a job that has a token able to write contents.
 /// None of them inherits one.
 const GITHUB_CREDENTIALS: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
 

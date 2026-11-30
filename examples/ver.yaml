@@ -115,7 +115,7 @@ assets:
     runner: big
 
   # A name outside darwin-arm64 / linux-x64 describes a platform verctl has
-  # nothing about, so it must describe all of it.
+  # no built-in record for, so it must describe all of it.
   linux-arm64:
     runner: ns
     os: linux
@@ -154,7 +154,7 @@ vendored:
     files: [lib/libexample.a, include, LICENSE]
     notes: vendor/libexample.md
     # Each key is `{id}`, the platform name in the archive. verctl has no
-    # vendored platform, so every target names its machine.
+    # built-in vendored platform, so every target names its machine.
     targets:
       linux-x64:
         runner: ns
@@ -179,7 +179,7 @@ templates:
   suffix: .jinja
 
 # A version spelling, named once here and listed by every file that carries it,
-# so two files that carry the same thing carry it in one place. `match` is literal
+# so a spelling two files share is declared in one place. `match` is literal
 # text with `{version}` where the version goes; `occurrences` is how often a
 # listing file must say it, and both too few and too many stop the release.
 #

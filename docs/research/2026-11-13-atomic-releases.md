@@ -168,7 +168,7 @@ What it can enforce depends on the plan (section 10):
 2. **Tier 2, rulesets without a queue.**
    Public repositories on every plan have them, and private ones on Pro or Team.
    1. The job that runs `check registry` is required on every pull request, with "require branches to be up to date".
-      The tested head then has the default branch's tip, and the merge commit has the same tree.
+      The tested head then contains the default branch's tip, and the merge commit has the same tree.
       The release on the landing push runs at the merge commit (`github.sha`), so its draft and its tag name that commit, never the Version PR's head.
    2. The up-to-date rule makes each pull request run it again after the Version PR lands, which enforces the freeze.
 3. **Tier 3, neither.**
