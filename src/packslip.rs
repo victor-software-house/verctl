@@ -76,6 +76,10 @@ const TIMEOUT: Duration = Duration::from_mins(10);
 /// The file name of the key inside the temporary directory.
 const KEY_FILE: &str = "packslip.key";
 
+/// The start of the name of the folder inside the assets directory that a
+/// draft tarball is downloaded into.
+const DOWNLOAD_DIR_PREFIX: &str = ".verctl-download-";
+
 /// The file name of the release.toml inside the temporary directory.
 const RELEASE_TOML: &str = "release.toml";
 
@@ -311,7 +315,7 @@ pub fn run(request: &Request<'_>, context: &Context) -> Result<Signed> {
         .as_deref()
         .map(|text| write_key(&work, text))
         .transpose()?;
-    let artifacts = gather(request, context, work.path())?;
+    let artifacts = gather(request, context)?;
     let release_toml = work.path().join(RELEASE_TOML);
     fs::write(&release_toml, release_toml_text(request, &artifacts)?)
         .with_context(|| release_toml.display().to_string())?;
@@ -338,7 +342,7 @@ pub fn run(request: &Request<'_>, context: &Context) -> Result<Signed> {
 /// finds the targets an earlier run uploaded. Only a tarball this run could
 /// not build is looked for there, so a run that built them all reads nothing
 /// from GitHub.
-fn gather(request: &Request<'_>, context: &Context, work: &Path) -> Result<Vec<Artifact>> {
+fn gather(request: &Request<'_>, context: &Context) -> Result<Vec<Artifact>> {
     let lacking: Vec<&str> = request
         .tarballs
         .iter()
@@ -346,7 +350,7 @@ fn gather(request: &Request<'_>, context: &Context, work: &Path) -> Result<Vec<A
         .filter(|name| !request.assets_dir.join(name).is_file())
         .collect();
     if !lacking.is_empty() {
-        fetch(request, context, &lacking, work)?;
+        fetch(request, context, &lacking)?;
     }
     request
         .tarballs
@@ -368,13 +372,12 @@ fn gather(request: &Request<'_>, context: &Context, work: &Path) -> Result<Vec<A
         .collect()
 }
 
-/// Download `lacking` from the draft of `request.tag` into `work`, check each
-/// file against the digest GitHub reports for it, and only then move them all
-/// into `assets_dir`, so a mismatch leaves nothing there.
-///
-/// `work` and `assets_dir` must be on one file system, since the move is a
-/// rename.
-fn fetch(request: &Request<'_>, context: &Context, lacking: &[&str], work: &Path) -> Result<()> {
+/// Download `lacking` from the draft of `request.tag` into a dot-named folder
+/// in `assets_dir`, check each file against the digest GitHub reports for it,
+/// and only then move them all up into `assets_dir`, so a mismatch leaves no
+/// tarball there. The folder is inside `assets_dir` so the move never crosses
+/// a file system, and it is removed whatever the outcome.
+fn fetch(request: &Request<'_>, context: &Context, lacking: &[&str]) -> Result<()> {
     let token = context.token.as_deref().with_context(|| {
         format!(
             "{} are not in {}, so the draft {} may hold them, and reading it needs GITHUB_TOKEN or GH_TOKEN",
@@ -396,8 +399,19 @@ fn fetch(request: &Request<'_>, context: &Context, lacking: &[&str], work: &Path
         request.assets_dir.display(),
         request.tag
     );
-    let downloads =
-        github::download_release_assets(token, &context.repo, request.tag, lacking, work)?;
+    fs::create_dir_all(request.assets_dir)
+        .with_context(|| request.assets_dir.display().to_string())?;
+    let staging = tempfile::Builder::new()
+        .prefix(DOWNLOAD_DIR_PREFIX)
+        .tempdir_in(request.assets_dir)
+        .with_context(|| format!("create a folder in {}", request.assets_dir.display()))?;
+    let downloads = github::download_release_assets(
+        token,
+        &context.repo,
+        request.tag,
+        lacking,
+        staging.path(),
+    )?;
     for downloaded in &downloads {
         let sha256 = sha256(&downloaded.path)?;
         ensure!(
@@ -408,8 +422,6 @@ fn fetch(request: &Request<'_>, context: &Context, lacking: &[&str], work: &Path
             downloaded.sha256
         );
     }
-    fs::create_dir_all(request.assets_dir)
-        .with_context(|| request.assets_dir.display().to_string())?;
     for downloaded in downloads {
         let target = request.assets_dir.join(&downloaded.name);
         fs::rename(&downloaded.path, &target).with_context(|| {

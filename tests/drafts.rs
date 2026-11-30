@@ -1818,6 +1818,16 @@ fn release_packslip(root: &Path, server: &MockServer) -> Output {
         .unwrap()
 }
 
+/// The names in `dir`, sorted, so a leftover folder shows.
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
 /// A rerun finds the Linux tarball on the draft and the macOS one in the
 /// directory. Afterwards the directory has both, and the release.toml has an
 /// entry for each, the macOS one with its target's table.
@@ -1832,6 +1842,11 @@ async fn a_rerun_downloads_the_tarball_the_draft_has_and_lists_both() {
     assert_eq!(fs::read_to_string(assets.join(LINUX)).unwrap(), "b");
     assert_eq!(fs::read_to_string(assets.join(MACOS)).unwrap(), "a");
     assert!(assets.join("packslip.sigstore.json").is_file());
+    assert_eq!(
+        names(&assets),
+        [LINUX, MACOS, "packslip.sigstore.json"],
+        "no download folder is left"
+    );
     let recorded = fs::read_to_string(root.path().join("bin/record/release.toml")).unwrap();
     assert_eq!(
         recorded.replace(assets.to_str().unwrap(), "ASSETS"),
@@ -1849,8 +1864,8 @@ async fn a_rerun_downloads_the_tarball_the_draft_has_and_lists_both() {
 }
 
 /// A download that hashes to something else than the digest GitHub reports
-/// fails by the tarball's name, packslip never runs, and the tarball is not
-/// left in the assets directory.
+/// fails by the tarball's name, packslip never runs, and the assets directory
+/// keeps neither the tarball nor a download folder.
 #[tokio::test]
 async fn a_digest_mismatch_fails_before_packslip_runs() {
     let root = TempDir::new().unwrap();
@@ -1863,6 +1878,11 @@ async fn a_digest_mismatch_fails_before_packslip_runs() {
     assert!(stderr.contains("GitHub reports"), "{stderr}");
     assert!(!root.path().join("bin/record").exists());
     assert!(!root.path().join("assets").join(LINUX).exists());
+    assert_eq!(
+        names(&root.path().join("assets")),
+        [MACOS],
+        "no download folder is left"
+    );
 }
 
 /// A tarball that is neither in the directory nor on the draft fails the run
