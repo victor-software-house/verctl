@@ -114,6 +114,7 @@ jobs:
       - name: Check out the workflow's commit in the container
         if: matrix.container
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git init -q
           git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
