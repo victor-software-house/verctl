@@ -53,7 +53,7 @@ Leave a raw `\n` only when that *is* the test:
 A repo writes its declarations in **`.ctl/ver.yaml`** and nowhere else, and its served-file templates in `.ctl/templates/`.  
 `.ctl/` is shared with the other ctl CLIs (qctl reads `.ctl/q.yaml`, forkctl `.ctl/fork.yaml`), so nothing under it is verctl's by virtue of sitting there.  
 `verctl.toml` is gone: not read, not tolerated.  
-Every `path` in the file is relative to the directory holding `.ctl/`, which `config::root_of` derives.
+Every `path` in the file is relative to the directory containing `.ctl/`, which `config::root_of` derives.
 
 A template in that tree must be tracked, and one the repo neither tracks nor ignores fails the run.  
 Rendering nothing would leave the stale file served, and that is the failure served files exist to end.  
@@ -180,7 +180,7 @@ This repo's other tasks live in `mise-tasks/`.
 CI adds `deny:advisories`, `semver`, and `cargo package`.  
 Its `ci.yml` keeps the `plan` job and the `verify` matrix, so a public repo stays on hosted runners.  
 `.rumdl.toml` and `.typos.toml` carry local exceptions.  
-`mise.dev.toml` holds only the hook tools and arms the git hooks on `mise install`.  
+`mise.dev.toml` contains only the hook tools and arms the git hooks on `mise install`.  
 CI runs `MISE_ENV=ci`.
 
 `self-release.yml` builds verctl once per platform in its `build` job.  
@@ -230,7 +230,7 @@ The version check accepts the versions that PR brings, because `main` carries th
 
 ### The release freeze
 
-`check registry` also fails while the default branch holds a version whose release is incomplete, and names each pending `<name>@<version>`.  
+`check registry` also fails while the default branch has a version whose release is incomplete, and names each pending `<name>@<version>`.  
 It fails only when the Actions event is `pull_request`, `pull_request_target`, or `merge_group`, and then needs `GITHUB_TOKEN`.  
 On any other event, and locally, the pending release is a notice.  
 `release` and `release --dry-run` run `registry` without the freeze.
@@ -256,5 +256,5 @@ The squash title is the PR title, and its body is the PR description.
 ## Changes
 
 Plan a behaviour or contract change as an OpenSpec change in `openspec/changes/<name>/` before writing code.  
-`openspec/config.yaml` holds this repository's context and rules, and `openspec validate <name>` checks the change.  
+`openspec/config.yaml` contains this repository's context and rules, and `openspec validate <name>` checks the change.  
 One change maps to one `tasks.yaml` row.

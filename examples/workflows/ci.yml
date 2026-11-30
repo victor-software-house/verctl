@@ -3,13 +3,13 @@
 #
 # runs-on must be known before a job exists, so the machine cannot come from
 # a tool running inside that job. `plan` reads the config on a fixed runner
-# and hands the labels down — the same bootstrap the publish lane uses for
+# and hands the labels down, the same bootstrap the publish lane uses for
 # asset targets. verctl comes from the pinned release tarball, so `plan`
 # installs a binary rather than compiling anything.
 name: CI
 
 on:
-  # The version check knows the Version PR by its head repository, head
+  # The version check finds the Version PR by its head repository, head
   # branch, and base, read through the API when it runs, so no label event
   # needs a run. Changing a pull request's base starts no run: re-run the
   # workflow by hand after retargeting one.

@@ -135,14 +135,14 @@ A `pins` entry is a standing admission that a file is hand-authored.
   `versions["<package name>"]`, keyed by the names in `packages`.  
   No bare `version` shorthand, even for a single-package repo: the served file should name what it pins.
 - **Every package is in it**, including the ones this release does not bump.  
-  It holds the manifests as they read now, with the release's versions over them.  
+  It contains the manifests as they read now, with the release's versions over them.  
   A whole file cannot be rendered from half a map.  
-  A served file may name a package no fragment bumped, and then it holds that package's current version.
+  A served file may name a package no fragment bumped, and then it has that package's current version.
 
 ## 4. What a pattern is allowed to be
 
 A pattern is a named spelling.  
-It is declared once and **listed by every file that holds it**.  
+It is declared once and **listed by every file that contains it**.  
 A spelling two files share is written once.  
 Which files hold it is written down, rather than implied by where an entry sits:
 
@@ -170,10 +170,10 @@ pins:
   `{version}` matches digits and dots, so an open side lets a longer version match by its numeric head.  
   `version: {version}` would rewrite `version: 0.1.1-rc1` to `0.1.2-rc1`.
   - A side's literal is the text between `{version}` and the pattern's edge, on that side.
-  - A side is bounded when its literal holds at least one character that is not a digit, `.`, `-`, or `+`.  
+  - A side is bounded when its literal contains at least one character that is not a digit, `.`, `-`, or `+`.  
     A version and its prerelease or build hold only those four.
   - The character next to `{version}` must not be a digit, or a `.` with a digit beyond it.  
-    This holds even when the rest of the literal bounds the side.  
+    This applies even when the rest of the literal bounds the side.  
     `v{version}.5x` against `v1.2.3.5x` would pin 1.2.3 and keep `.5x`.
   - Under `whole_line`, the line start or end bounds the side, unless the literal on that side is made only of those four characters.
 
@@ -210,7 +210,7 @@ pins:
   | `"once"` | exactly one | the same thing, said out loud |
   | `"many"` | one or more, count unknown | a document whose examples come and go, where only "still tracked" is worth asserting |
   | `"never"` | none | a spelling that was retired and must stay gone |
-  | `{exactly: 2}` | exactly that many | a file that holds it a known number of times |
+  | `{exactly: 2}` | exactly that many | a file that contains it a known number of times |
   | `{at_least: 2}` | that many or more | a floor without a ceiling |
 
   verctl never infers arity.  
