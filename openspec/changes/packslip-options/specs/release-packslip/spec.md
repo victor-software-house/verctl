@@ -57,9 +57,9 @@ Each `path` SHALL join the files the tarball packs, in a compiled run and a `--p
 ### Requirement: A generated path stays inside the tarball
 
 The load SHALL refuse an `assets.generated` `path` that is absolute, contains a `..` component, or repeats another entry's path.
-It SHALL compare paths after removing `.` components and repeated separators.
+It SHALL check each path with its placeholders expanded for each target, after removing `.` components and repeated separators.
 
-It SHALL also refuse an empty `path`, one that ends in `/`, and one that names a file the tarball already packs, such as the binary.
+It SHALL also refuse an empty `path`, one that ends in `/`, and one that names or sits under a file the tarball already packs, such as the binary.
 
 #### Scenario: A path outside the tarball
 
