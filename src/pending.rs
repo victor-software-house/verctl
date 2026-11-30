@@ -129,10 +129,6 @@ pub struct PendingCommit {
     /// hold, drafts and missing ones alike. The workflow hands them to each
     /// leg, which declares exactly these.
     pub declared: Vec<String>,
-    /// The declared tarballs the Release already has, empty when no
-    /// Release exists yet. The publish job downloads them to sign the
-    /// packslip beside the tarballs this run built.
-    pub uploaded: Vec<String>,
 }
 
 /// A package whose release is incomplete.
@@ -182,8 +178,6 @@ struct PackageState {
     shortfall: Option<Shortfall>,
     /// The file names of every asset the Release is checked for.
     declared: Vec<String>,
-    /// The declared tarballs the Release already holds.
-    uploaded: Vec<String>,
 }
 
 /// Find every incomplete release of a version HEAD's manifests hold.
@@ -792,11 +786,6 @@ fn state_of(
             .map(|target| target.asset.clone())
             .chain(bundle.map(str::to_owned))
             .collect(),
-        uploaded: declared
-            .iter()
-            .filter(|target| release.assets.contains(&target.asset))
-            .map(|target| target.asset.clone())
-            .collect(),
     }
 }
 
@@ -805,7 +794,6 @@ struct AtCommit {
     packages: Vec<PendingPackage>,
     missing: Vec<(MatrixTarget, String)>,
     declared: Vec<String>,
-    uploaded: Vec<String>,
 }
 
 /// Group incomplete packages by the commit that releases them. Assets belong
@@ -825,11 +813,9 @@ fn group(states: Vec<PackageState>) -> Pending {
                 packages: Vec::new(),
                 missing: Vec::new(),
                 declared: Vec::new(),
-                uploaded: Vec::new(),
             });
         slot.packages.push(state.package);
         slot.declared.extend(state.declared);
-        slot.uploaded.extend(state.uploaded);
         let tag = state.assets_tag;
         slot.missing.extend(
             state
@@ -856,7 +842,6 @@ fn group(states: Vec<PackageState>) -> Pending {
             sha,
             packages: at.packages,
             declared: at.declared,
-            uploaded: at.uploaded,
         });
     }
     pending
@@ -868,14 +853,13 @@ struct AssetMatrix<'a> {
 }
 
 /// Append `commits` (a JSON list of HEAD, or empty), `pending`, `assets` (a
-/// job matrix of commit, target id, and labels), `declared`, `uploaded`, and
-/// `commit` to the step output file `path`.
+/// job matrix of commit, target id, and labels), `declared`, and `commit` to
+/// the step output file `path`.
 /// `declared` is the comma-separated file names of the assets HEAD's Release
 /// is expected to hold, the packslip bundle included, empty when there are none
 /// or nothing is pending, so a leg declares the same set the plan scheduled.
-/// `uploaded` is the space-separated file names of the declared tarballs the
-/// Release already has, empty when no Release exists, and `commit` is the
-/// commit those releases are made at, empty when nothing is pending.
+/// `commit` is the commit those releases are made at, empty when nothing is
+/// pending.
 ///
 /// # Errors
 ///
@@ -897,12 +881,6 @@ pub fn write_github_output(pending: &Pending, path: &Path) -> Result<()> {
         .flat_map(|commit| commit.declared.iter().map(String::as_str))
         .collect::<Vec<_>>()
         .join(",");
-    let uploaded = pending
-        .commits
-        .iter()
-        .flat_map(|commit| commit.uploaded.iter().map(String::as_str))
-        .collect::<Vec<_>>()
-        .join(" ");
     let commit = pending
         .commits
         .first()
@@ -912,7 +890,6 @@ pub fn write_github_output(pending: &Pending, path: &Path) -> Result<()> {
         pending={pending}
         assets={assets}
         declared={declared}
-        uploaded={uploaded}
         commit={commit}
         ",
         pending = !pending.is_empty(),
@@ -1476,6 +1453,9 @@ mod tests {
               build: [cargo]
               dir: dist
               files: [demo]
+              generated:
+                - path: share/demo.txt
+                  run: [spec]
               linux-x64: {}
         "};
         let single = indoc! {"
@@ -1560,7 +1540,6 @@ mod tests {
                 pending=true
                 assets={"include":[]}
                 declared=
-                uploaded=
                 commit=aaa
             "#}
         );
@@ -1573,16 +1552,15 @@ mod tests {
                 pending=false
                 assets={"include":[]}
                 declared=
-                uploaded=
                 commit=
             "#}
         );
     }
 
     /// A draft that contains every tarball but not the bundle is still pending,
-    /// plans no asset job, and lists the tarballs the publish job downloads.
+    /// plans no asset job, and declares the bundle with the tarballs.
     #[test]
-    fn a_draft_without_its_bundle_is_pending_and_lists_what_it_holds() {
+    fn a_draft_without_its_bundle_is_pending_and_plans_no_asset_job() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("output");
         let declared = [target("darwin-arm64"), target("linux-x64")];
@@ -1607,16 +1585,13 @@ mod tests {
             ),
             "{written}"
         );
-        assert!(
-            written.contains("uploaded=demo-darwin-arm64.tar.gz demo-linux-x64.tar.gz"),
-            "{written}"
-        );
+        assert!(!written.contains("uploaded"), "{written}");
     }
 
-    /// With no Release yet, nothing is uploaded, and the bundle is still
-    /// declared for the Release the run creates.
+    /// With no Release yet, the bundle is still declared for the Release the
+    /// run creates.
     #[test]
-    fn with_no_release_nothing_is_uploaded() {
+    fn with_no_release_the_bundle_is_still_declared() {
         let declared = [target("linux-x64")];
         let state = state_of(
             &entry("demo", "0.4.6"),
@@ -1628,7 +1603,6 @@ mod tests {
             Some(BUNDLE),
         );
         let pending = group(vec![state]);
-        assert_eq!(pending.commits[0].uploaded, Vec::<String>::new());
         assert_eq!(
             pending.commits[0].declared,
             ["demo-linux-x64.tar.gz", "packslip.sigstore.json"]

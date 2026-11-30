@@ -8,6 +8,8 @@ use ctl_core::completion::CompletionCommand;
 use ctl_core::{ColorLong, DryRunArgs, EnvPrefix, FormatArgs, flags, parser};
 use semver::Version;
 
+use crate::config::Attest;
+
 /// Stack-agnostic version PRs from Changesets-format fragments.
 ///
 /// `env_prefix` binds every long option, at every depth, to `VERCTL_<LONG>`,
@@ -53,9 +55,9 @@ pub enum Command {
     Version(VersionArgs),
     /// Release the versions on HEAD: publish with cargo or bun, and create the
     /// GitHub Release.
-    /// `release asset <target>` builds one asset, `release sign` signs the
-    /// packslip with a key, `release --new` may create the crates crates.io
-    /// lacks, `release trust` registers the trusted publisher, and `release
+    /// `release asset <target>` builds one asset, `release packslip` signs the
+    /// packslip, `release --new` may create the crates crates.io lacks,
+    /// `release trust` registers the trusted publisher, and `release
     /// bootstrap` is `release --new` then `release trust`.
     Release(ReleaseArgs),
     /// Rewrite pins and render served templates at the versions on HEAD.
@@ -102,7 +104,7 @@ pub struct ReleaseArgs {
     /// The options of a release, which `release bootstrap` takes too.
     #[command(flatten)]
     pub options: ReleaseOptions,
-    /// `release asset <target>`, `release sign`, `release bootstrap`, or
+    /// `release asset <target>`, `release packslip`, `release bootstrap`, or
     /// `release trust`. Without one, `release` publishes.
     #[command(subcommand)]
     pub step: Option<ReleaseStep>,
@@ -322,12 +324,13 @@ pub enum ReleaseStep {
     /// `release --assets-dir` uploads it. A vendored set's archive is built
     /// and uploaded here, unless `--dry-run`.
     Asset(AssetArgs),
-    /// Sign the packslip of a private repository's release with the key in
-    /// `VERCTL_PACKSLIP_KEY`, and record no transparency-log entry. It signs
-    /// the tarballs in `--assets-dir` and downloads the ones `--uploaded`
-    /// names from the draft. It needs `packslip` on `PATH`; the served
+    /// Sign the packslip of the Release the config declares: keyless with the
+    /// job's identity, or with the key in `VERCTL_PACKSLIP_KEY` and no
+    /// transparency-log entry. It downloads the declared tarballs the draft
+    /// has and `--assets-dir` lacks, and writes the release.toml with each
+    /// target's `packslip` table. It needs `packslip` on `PATH`; the served
     /// `ver` task installs it.
-    Sign(SignArgs),
+    Packslip(PackslipArgs),
     /// `release --new` for the crates named, or every crate crates.io lacks,
     /// then `release trust` for each crate that run created. It takes every
     /// option `release` takes, and needs `VERCTL_REGISTRY_TOKEN` and
@@ -386,16 +389,18 @@ pub struct AssetArgs {
     pub prebuilt_self: bool,
 }
 
-/// Arguments of `release sign`: the values the release workflow's plan
+/// Arguments of `release packslip`: the values the release workflow's plan
 /// writes. Each reads its `VERCTL_*` variable, so the workflow sets `env:`
 /// and runs the bare verb. The key has no flag. It comes from
 /// `VERCTL_PACKSLIP_KEY` alone and never reaches an argv.
 #[derive(Debug, Args)]
 #[non_exhaustive]
-pub struct SignArgs {
+pub struct PackslipArgs {
     /// The packslip manifest, a release.toml: the plan's `packslip` output.
+    /// When omitted, the config's `packslip.manifest` counts, and without
+    /// that the packslip lists `assets.bin` and no resource.
     #[arg(long, value_name = "PATH", value_hint = clap::ValueHint::FilePath)]
-    pub manifest: PathBuf,
+    pub manifest: Option<PathBuf>,
     /// The release tag, such as `v1.2.0`: the plan's `tag` output.
     #[arg(long)]
     pub tag: String,
@@ -406,13 +411,13 @@ pub struct SignArgs {
     /// The commit the release is made at: the plan's `commit` output.
     #[arg(long, value_name = "SHA")]
     pub commit: String,
-    /// The tarballs the draft Release already has, separated by spaces:
-    /// the plan's `uploaded` output. `release sign` downloads them and signs
-    /// them with the ones in `--assets-dir`. None when omitted.
-    #[arg(long, value_name = "NAMES", value_delimiter = ' ')]
-    pub uploaded: Vec<String>,
-    /// The directory containing this run's tarballs, where the bundle
-    /// `packslip.sigstore.json` is written.
+    /// How the tarballs are attested, `true`, `link`, or `false`: the plan's
+    /// `packslip-attest` output. When omitted, the config's `packslip.attest`
+    /// counts. `false` links no attestation.
+    #[arg(long, value_name = "MODE")]
+    pub attest: Option<Attest>,
+    /// The directory containing this run's tarballs, where the downloaded
+    /// tarballs and the bundle `packslip.sigstore.json` are written.
     #[arg(long, value_name = "DIR", value_hint = clap::ValueHint::DirPath)]
     pub assets_dir: PathBuf,
 }
@@ -686,6 +691,7 @@ mod tests {
     use semver::Version;
 
     use super::{AfterVerb, Check, Cli, Command, Valued};
+    use crate::config::Attest;
     use crate::registry::CRATES_IO_API;
 
     /// Parse as `App` does: variables the command line overrules are unbound
@@ -877,14 +883,14 @@ mod tests {
         }
     }
 
-    /// `release sign` reads each plan value from its flag, and splits
-    /// `--uploaded` on spaces, as the plan writes it.
+    /// `release packslip` reads each plan value from its flag, and an
+    /// `--attest` that is not `true`, `link`, or `false` fails to parse.
     #[test]
-    fn release_sign_takes_the_plan_values() {
+    fn release_packslip_takes_the_plan_values() {
         let cli = parse(&[
             "verctl",
             "release",
-            "sign",
+            "packslip",
             "--manifest",
             ".ctl/packslip.toml",
             "--tag",
@@ -893,22 +899,43 @@ mod tests {
             "1.2.0",
             "--commit",
             "abc",
-            "--uploaded",
-            "a.tar.gz b.tar.gz",
+            "--attest",
+            "link",
             "--assets-dir",
             "assets",
         ])
         .expect("parse");
         let Command::Release(super::ReleaseArgs {
-            step: Some(super::ReleaseStep::Sign(sign)),
+            step: Some(super::ReleaseStep::Packslip(packslip)),
             ..
         }) = cli.command
         else {
-            panic!("expected release sign");
+            panic!("expected release packslip");
         };
-        assert_eq!(sign.uploaded, ["a.tar.gz", "b.tar.gz"]);
-        assert_eq!(sign.release_version, "1.2.0");
-        assert_eq!(sign.assets_dir, Path::new("assets"));
+        assert_eq!(
+            packslip.manifest.as_deref(),
+            Some(Path::new(".ctl/packslip.toml"))
+        );
+        assert_eq!(packslip.attest, Some(Attest::Link));
+        assert_eq!(packslip.release_version, "1.2.0");
+        assert_eq!(packslip.assets_dir, Path::new("assets"));
+        let error = parse(&[
+            "verctl",
+            "release",
+            "packslip",
+            "--tag",
+            "v1.2.0",
+            "--release-version",
+            "1.2.0",
+            "--commit",
+            "abc",
+            "--attest",
+            "maybe",
+            "--assets-dir",
+            "assets",
+        ])
+        .expect_err("maybe is no mode");
+        assert_eq!(error.exit_code(), 2);
     }
 
     /// `release asset` takes its target as an argument or from
@@ -1145,13 +1172,13 @@ mod tests {
                 .as_slice(),
             ),
             (
-                "sign",
+                "packslip",
                 [
                     ("manifest", "VERCTL_MANIFEST"),
                     ("tag", "VERCTL_TAG"),
                     ("release_version", "VERCTL_RELEASE_VERSION"),
                     ("commit", "VERCTL_COMMIT"),
-                    ("uploaded", "VERCTL_UPLOADED"),
+                    ("attest", "VERCTL_ATTEST"),
                     ("assets_dir", "VERCTL_ASSETS_DIR"),
                 ]
                 .as_slice(),

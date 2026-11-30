@@ -11,6 +11,8 @@
 //! ships other files lists its own `files`. PR CI never reads this list.
 
 use std::collections::BTreeMap;
+use std::fs::OpenOptions;
+use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -19,7 +21,7 @@ use std::{env, fs};
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
-use crate::config::{AssetTarget, Assets, Config};
+use crate::config::{AssetTarget, Assets, Attest, Config, Generated};
 use crate::{git, github, process, release, runners};
 
 /// Time limit for each build step of one target.
@@ -76,10 +78,10 @@ pub struct AssetsPlan {
     pub tag: String,
     /// Whether any target is declared.
     pub has_assets: bool,
-    /// The packslip manifest, from the directory verctl runs in. When it is
-    /// set, the Release that carries the tarballs also declares [`BUNDLE`].
+    /// The packslip the Release carries. When it is set, the Release that
+    /// carries the tarballs also declares [`BUNDLE`].
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub packslip: Option<String>,
+    pub packslip: Option<PackslipPlan>,
     /// The build matrix.
     pub matrix: Matrix,
     /// How each target is prepared and built, by target id.
@@ -88,6 +90,20 @@ pub struct AssetsPlan {
     /// What each target's tarball contains, by target id.
     #[serde(skip)]
     packs: BTreeMap<String, Pack>,
+    /// The files written from a command's output into every tarball.
+    #[serde(skip)]
+    generated: Vec<Generated>,
+}
+
+/// The packslip a Release carries, as `packslip` declares it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PackslipPlan {
+    /// The manifest, from the directory verctl runs in. None when the
+    /// packslip lists `bin` and no resource.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<String>,
+    /// How the tarballs are attested.
+    pub attest: Attest,
 }
 
 /// The commands that produce a target's binary, with placeholders still in
@@ -204,13 +220,17 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         version: version.clone(),
         tag,
         has_assets: !include.is_empty(),
-        packslip: config
-            .packslip
-            .as_ref()
-            .map(|path| from_checkout(root, path)),
+        packslip: config.packslip.as_ref().map(|packslip| PackslipPlan {
+            manifest: packslip
+                .manifest
+                .as_ref()
+                .map(|path| from_checkout(root, path)),
+            attest: packslip.attest,
+        }),
         matrix: Matrix { include },
         recipes,
         packs,
+        generated: assets.generated,
     })
 }
 
@@ -288,10 +308,11 @@ struct GithubMatrix {
     include: Vec<GithubRow>,
 }
 
-/// Appends `has_assets`, `tag`, the GitHub-facing matrix, `version`, and
-/// `packslip` to the step output file `path`.
-/// `packslip` is the manifest path, empty when none is set, so a workflow signs
-/// only when it names one.
+/// Appends `has_assets`, `tag`, the GitHub-facing matrix, `version`,
+/// `packslip`, and `packslip-attest` to the step output file `path`.
+/// `packslip` is the manifest path, empty when none is set.
+/// `packslip-attest` is `true`, `link`, or `false`, and empty when the config
+/// sets no `packslip`, so a workflow signs only when it is not empty.
 ///
 /// # Errors
 ///
@@ -307,10 +328,19 @@ pub fn write_github_output(plan: &AssetsPlan, path: &Path) -> Result<()> {
             labels: row.labels.clone(),
         })
         .collect();
-    let packslip = plan.packslip.as_deref().unwrap_or_default();
+    let manifest = plan
+        .packslip
+        .as_ref()
+        .and_then(|packslip| packslip.manifest.as_deref())
+        .unwrap_or_default();
+    let attest = plan
+        .packslip
+        .as_ref()
+        .map_or("", |packslip| packslip.attest.as_str());
     let extra = ctl_core::formatdoc! {"
         version={version}
-        packslip={packslip}
+        packslip={manifest}
+        packslip-attest={attest}
     ", version = plan.version};
     write_matrix_output(path, plan.has_assets, &plan.tag, include, &extra)
 }
@@ -408,15 +438,17 @@ pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) 
         .packs
         .get(id)
         .with_context(|| format!("target {id:?} is not in assets"))?;
-    let (dir, files) = match prebuilt {
-        Some(binary) => (
-            stage_prebuilt(plan, id, pack, binary, root)?,
-            vec![plan.bin.clone()],
-        ),
+    let (dir, files, binary) = match prebuilt {
+        Some(binary) => {
+            let dir = stage_prebuilt(plan, id, pack, binary, root)?;
+            let staged = dir.join(&plan.bin);
+            (dir, vec![plan.bin.clone()], staged)
+        }
         None => compile(plan, target, pack, root)?,
     };
     let tarball = root.join(&target.asset);
-    let packed = tar(&tarball, &dir, files);
+    let packed =
+        generate(plan, target, &dir, &binary, files).and_then(|files| tar(&tarball, &dir, files));
     if prebuilt.is_some() {
         let removed = fs::remove_dir_all(&dir).with_context(|| format!("remove {}", dir.display()));
         packed?;
@@ -437,6 +469,7 @@ fn tar(tarball: &Path, dir: &Path, files: Vec<String>) -> Result<()> {
         tarball.to_str().context("tarball path")?,
         "-C",
         dir.to_str().context("dir")?,
+        "--",
     ]);
     tar.extend(files);
     process::run_inherit(&tar, Duration::from_mins(2)).context("tar")?;
@@ -444,13 +477,14 @@ fn tar(tarball: &Path, dir: &Path, files: Vec<String>) -> Result<()> {
 }
 
 /// Runs the target's `prepare` and `build`, then returns the directory its
-/// tarball is cut from and the entries it holds.
+/// tarball is cut from, the entries it holds, and the binary the build made.
+/// A target that packs `files` under `dir` has the binary at `dir/{bin}`.
 fn compile(
     plan: &AssetsPlan,
     target: &MatrixTarget,
     pack: &Pack,
     root: &Path,
-) -> Result<(PathBuf, Vec<String>)> {
+) -> Result<(PathBuf, Vec<String>, PathBuf)> {
     let ctx = target_ctx(plan, target);
     let recipe = plan
         .recipes
@@ -471,7 +505,7 @@ fn compile(
                 binary.display()
             );
             let dir = binary.parent().context("binary parent")?.to_path_buf();
-            Ok((dir, vec![plan.bin.clone()]))
+            Ok((dir, vec![plan.bin.clone()], binary))
         }
         Pack::Files { dir, files, list } => {
             let dir = root.join(expand_one(dir, &ctx));
@@ -484,9 +518,86 @@ fn compile(
                     packed.display()
                 );
             }
-            Ok((dir, files))
+            let binary = dir.join(&plan.bin);
+            Ok((dir, files, binary))
         }
     }
+}
+
+/// Writes each `generated` file under `dir` from the output of its command,
+/// and returns `files` with their paths added, so the tarball packs them
+/// beside what the build made. `{binary}` is `binary`.
+fn generate(
+    plan: &AssetsPlan,
+    target: &MatrixTarget,
+    dir: &Path,
+    binary: &Path,
+    mut files: Vec<String>,
+) -> Result<Vec<String>> {
+    let mut ctx = target_ctx(plan, target);
+    ctx.insert("binary", binary.to_str().context("binary path")?.to_owned());
+    for entry in &plan.generated {
+        let relative = components(&expand_one(&entry.path, &ctx)).join("/");
+        if entry.run.iter().any(|part| part.contains("{binary}")) {
+            anyhow::ensure!(
+                binary.is_file(),
+                "assets.generated {relative}: {} is not a file, and its `run` uses it as {{binary}}",
+                binary.display()
+            );
+        }
+        let content = process::run_limited(&expand(&entry.run, &ctx), &[], BUILD_TIMEOUT)
+            .with_context(|| format!("assets.generated {relative}"))?;
+        write_new_file(dir, &relative, &content)
+            .with_context(|| format!("assets.generated {relative}"))?;
+        files.push(relative);
+    }
+    Ok(files)
+}
+
+/// Writes `content` to `relative`, a path of plain components, under `dir` as
+/// a new regular file, making the directories on the way, and refuses a path
+/// whose directory is a link, so the file cannot land outside `dir`.
+///
+/// A regular file already at the path, left by an earlier run in the same
+/// tree, is removed first. Anything else there fails the write.
+fn write_new_file(dir: &Path, relative: &str, content: &str) -> Result<()> {
+    let mut at = dir.to_path_buf();
+    let mut parts = relative.split('/').peekable();
+    while let Some(part) = parts.next() {
+        at.push(part);
+        if parts.peek().is_none() {
+            break;
+        }
+        match fs::symlink_metadata(&at) {
+            Ok(meta) => anyhow::ensure!(
+                meta.is_dir(),
+                "{} is a link or a file, not a directory",
+                at.display()
+            ),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                fs::create_dir(&at).with_context(|| format!("create {}", at.display()))?;
+            }
+            Err(error) => return Err(error).with_context(|| at.display().to_string()),
+        }
+    }
+    match fs::symlink_metadata(&at) {
+        Ok(meta) if meta.is_file() => {
+            fs::remove_file(&at).with_context(|| format!("remove {}", at.display()))?;
+        }
+        Ok(_) => anyhow::bail!(
+            "{} is a link, a directory, or a device, not a regular file an earlier run left",
+            at.display()
+        ),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).with_context(|| at.display().to_string()),
+    }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&at)
+        .with_context(|| format!("create {}", at.display()))?;
+    file.write_all(content.as_bytes())
+        .with_context(|| format!("write {}", at.display()))
 }
 
 /// Copies `binary` as `bin`, mode `0755`, into a fresh directory under `root`
@@ -841,6 +952,148 @@ pub(crate) fn tarball_clash(assets: &Assets, bin: &str) -> Option<(String, Strin
     None
 }
 
+/// The target triple a target builds for: its own, else its built-in
+/// record's. `None` for a target outside the built-in set that names none,
+/// which fails when the assets are planned.
+fn triple<'a>(id: &str, spec: &'a AssetTarget) -> Option<&'a str> {
+    let known = KNOWN.iter().find(|known| known.id == id);
+    spec.triple.as_deref().or(known.map(|known| known.triple))
+}
+
+/// The placeholders an `assets.generated` path may use.
+const GENERATED_PLACEHOLDERS: [&str; 5] = ["{bin}", "{id}", "{os}", "{arch}", "{triple}"];
+
+/// The first reason an `assets.generated` path of `assets` is wrong, in the
+/// words the load reports, or `None` when every path is sound.
+///
+/// Each path is expanded for each target, since `{id}` and `{triple}` give a
+/// target its own file. A path must stay inside the tarball, name one file in
+/// plain ASCII, and neither equal nor contain nor sit under another path of
+/// the target or a file its tarball packs, such as `bin`. Paths are compared
+/// without `.` components and repeated separators, and with case folded,
+/// because macOS file systems ignore case. A target outside the built-in set
+/// that names no os, arch, or triple is skipped: planning refuses it.
+pub(crate) fn generated_problem(assets: &Assets, bin: &str) -> Option<String> {
+    for (at, entry) in assets.generated.iter().enumerate() {
+        let rest = GENERATED_PLACEHOLDERS
+            .iter()
+            .fold(entry.path.clone(), |rest, placeholder| {
+                rest.replace(placeholder, "")
+            });
+        if rest.contains(['{', '}']) {
+            return Some(format!(
+                "assets.generated[{at}].path {:?} has a '{{' or '}}' that is not {}",
+                entry.path,
+                GENERATED_PLACEHOLDERS.join(", ")
+            ));
+        }
+    }
+    for (id, spec) in &assets.targets {
+        let (Some((os, arch)), Some(triple)) = (platform(id, spec), triple(id, spec)) else {
+            continue;
+        };
+        let ctx = BTreeMap::from([
+            ("bin", bin.to_owned()),
+            ("id", id.clone()),
+            ("os", os.to_owned()),
+            ("arch", arch.to_owned()),
+            ("triple", triple.to_owned()),
+        ]);
+        let packed: Vec<String> = if assets.dir.is_some() {
+            spec.files
+                .as_ref()
+                .unwrap_or(&assets.files)
+                .iter()
+                .map(|file| expand_one(&file.display().to_string(), &ctx))
+                .collect()
+        } else {
+            vec![bin.to_owned()]
+        };
+        let mut seen: Vec<(usize, Vec<String>)> = Vec::new();
+        for (at, entry) in assets.generated.iter().enumerate() {
+            let expanded = expand_one(&entry.path, &ctx);
+            let named = format!("assets.generated[{at}].path {:?} (target {id})", entry.path);
+            if let Some(reason) = unsafe_path(&expanded) {
+                return Some(format!("{named} {reason}"));
+            }
+            let parts = plain_parts(&expanded);
+            if parts.is_empty() {
+                return Some(format!("{named} names the tarball's directory, not a file"));
+            }
+            if let Some((other, _)) = seen.iter().find(|(_, taken)| overlaps(taken, &parts)) {
+                return Some(format!(
+                    "{named} equals, contains, or sits under assets.generated[{other}].path: each names its own file"
+                ));
+            }
+            if let Some(file) = packed.iter().find(|file| {
+                let taken = plain_parts(file);
+                !taken.is_empty() && overlaps(&taken, &parts)
+            }) {
+                return Some(format!(
+                    "{named} would replace {file:?}, which the tarball already packs"
+                ));
+            }
+            seen.push((at, parts));
+        }
+    }
+    None
+}
+
+/// Why `path` could leave the tarball or name a file two ways, or `None`.
+fn unsafe_path(path: &str) -> Option<String> {
+    if path.is_empty() {
+        return Some("is empty".to_owned());
+    }
+    if path.starts_with('/') {
+        return Some("is absolute: write it relative to the tarball's directory".to_owned());
+    }
+    if path.ends_with('/') {
+        return Some("ends in /: it names a directory, not a file".to_owned());
+    }
+    let mut parts = path.split('/');
+    if parts.clone().any(|part| part == "..") {
+        return Some("has a .. component, which leaves the tarball's directory".to_owned());
+    }
+    if let Some(part) = parts.clone().find(|part| part.starts_with('-')) {
+        return Some(format!(
+            "has the component {part:?}, which starts with '-': tar would read it as an option"
+        ));
+    }
+    parts
+        .find(|part| {
+            !part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        })
+        .map(|part| {
+            format!(
+                "has the component {part:?}: use only ASCII letters, digits, '.', '_', and '-', so no spelling names one file two ways"
+            )
+        })
+}
+
+/// The components of `path` that name something: no `.`, and no empty one from
+/// a repeated separator. Their case is kept, as the file system keeps it.
+fn components(path: &str) -> Vec<&str> {
+    path.split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect()
+}
+
+/// [`components`] with ASCII case folded, which is how two paths are told to
+/// name one file on a file system that ignores case.
+fn plain_parts(path: &str) -> Vec<String> {
+    components(path)
+        .into_iter()
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
+/// Whether one of the two component lists equals or begins with the other.
+fn overlaps(left: &[String], right: &[String]) -> bool {
+    left.starts_with(right) || right.starts_with(left)
+}
+
 fn strings(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| (*part).to_owned()).collect()
 }
@@ -879,6 +1132,15 @@ mod tests {
 
     use super::{STOCK_BUILD, STOCK_PREPARE, plan, strings};
     use crate::config::Config;
+
+    /// `text` with every line indented by `spaces`, so a block written at the
+    /// left margin can sit under a key.
+    fn indented(text: &str, spaces: usize) -> String {
+        let pad = " ".repeat(spaces);
+        text.lines()
+            .map(|line| [pad.as_str(), line, "\n"].concat())
+            .collect()
+    }
 
     fn load(yaml: &str) -> Result<Config> {
         Config::parse(yaml)
@@ -1438,14 +1700,16 @@ mod tests {
         let config = with(indoc::indoc! {"
             assets:
               linux-x64: {}
-            packslip: .ctl/packslip.toml
+            packslip: { manifest: .ctl/packslip.toml }
         "})
         .unwrap();
         let plan = planned(&config, "1.2.3").unwrap();
+        let manifest = plan
+            .packslip
+            .as_ref()
+            .and_then(|packslip| packslip.manifest.as_deref());
         assert!(
-            plan.packslip
-                .as_deref()
-                .is_some_and(|path| path.ends_with("/.ctl/packslip.toml")),
+            manifest.is_some_and(|path| path.ends_with("/.ctl/packslip.toml")),
             "{:?}",
             plan.packslip
         );
@@ -1455,6 +1719,7 @@ mod tests {
         let text = fs::read_to_string(&out).unwrap();
         assert!(text.contains("version=1.2.3"), "{text}");
         assert!(text.contains("/.ctl/packslip.toml\n"), "{text}");
+        assert!(text.contains("packslip-attest=true\n"), "{text}");
         let none = planned(
             &with(indoc::indoc! {"
                 assets:
@@ -1483,7 +1748,7 @@ mod tests {
     #[test]
     fn a_packslip_without_a_target_fails_the_load() {
         let error = with(indoc::indoc! {"
-            packslip: .ctl/packslip.toml
+            packslip: { manifest: .ctl/packslip.toml }
         "})
         .expect_err("no target");
         assert!(format!("{error:#}").contains("assets target"), "{error:#}");
@@ -1566,5 +1831,136 @@ mod tests {
         "})
         .expect_err("a typo'd recipe key must fail the load");
         assert!(format!("{error:#}").contains("compile"), "{error:#}");
+    }
+
+    /// A packslip with no manifest still signs: the plan names the mode and an
+    /// empty manifest.
+    #[test]
+    fn a_packslip_without_a_manifest_still_names_its_mode() {
+        let config = with(indoc::indoc! {"
+            assets:
+              linux-x64: {}
+            packslip: { attest: link }
+        "})
+        .unwrap();
+        let plan = planned(&config, "1.2.3").unwrap();
+        let dir = tempfile::TempDir::new().unwrap();
+        let out = dir.path().join("out");
+        super::write_github_output(&plan, &out).unwrap();
+        let text = fs::read_to_string(&out).unwrap();
+        assert!(text.contains("\npackslip=\n"), "{text}");
+        assert!(text.contains("\npackslip-attest=link\n"), "{text}");
+    }
+
+    /// Each refusal names the entry's path and what is wrong with it.
+    #[test]
+    fn a_generated_path_that_leaves_the_tarball_fails_the_load() {
+        for (path, said) in [
+            ("../share/x.kdl", "has a .. component"),
+            ("share/../../x", "has a .. component"),
+            ("/etc/x", "is absolute"),
+            ("-x/y.kdl", "starts with '-'"),
+            ("share/--help", "starts with '-'"),
+            ("share/", "ends in /"),
+            ("", "is empty"),
+            (".", "names the tarball's directory"),
+            ("share\\x.kdl", "use only ASCII"),
+            ("share/caf\u{e9}.kdl", "use only ASCII"),
+            (
+                "share/{version}.kdl",
+                "not {bin}, {id}, {os}, {arch}, {triple}",
+            ),
+        ] {
+            let error = with(&indoc::formatdoc! {r"
+                assets:
+                  generated:
+                    - path: '{path}'
+                      run: [spec]
+                  linux-x64: {{}}
+            "})
+            .expect_err(path);
+            let text = format!("{error:#}");
+            assert!(text.contains("assets.generated[0].path"), "{path}: {text}");
+            assert!(text.contains(said), "{path}: {text}");
+        }
+    }
+
+    /// A path that equals, contains, or sits under another one, or replaces
+    /// the binary, however it is spelled, fails the load.
+    #[test]
+    fn generated_paths_name_distinct_files() {
+        for (paths, said) in [
+            (
+                &["share/a.kdl", "./share//a.kdl"][..],
+                "assets.generated[0]",
+            ),
+            (&["share/a.kdl", "Share/A.kdl"][..], "assets.generated[0]"),
+            (&["share", "share/a.kdl"][..], "assets.generated[0]"),
+            (&["share/a.kdl", "share"][..], "assets.generated[0]"),
+            (&["./demo"][..], "\"demo\""),
+            (&["Demo"][..], "\"demo\""),
+            (&["demo/x"][..], "\"demo\""),
+        ] {
+            let listed: String = paths
+                .iter()
+                .map(|path| {
+                    indented(
+                        &indoc::formatdoc! {"
+                            - path: {path}
+                              run: [spec]
+                        "},
+                        4,
+                    )
+                })
+                .collect();
+            let error = with(&indoc::formatdoc! {"
+                assets:
+                  bin: demo
+                  generated:
+                {listed}  linux-x64: {{}}
+            "})
+            .expect_err(&listed);
+            let text = format!("{error:#}");
+            assert!(text.contains(said), "{listed}: {text}");
+            assert!(text.contains("target linux-x64"), "{listed}: {text}");
+        }
+    }
+
+    /// A path with `{id}` names a file per target, so two targets that share
+    /// a directory never meet, and a packed file elsewhere is no conflict.
+    #[test]
+    fn a_generated_path_is_checked_for_each_target() {
+        let config = with(indoc::indoc! {"
+            assets:
+              bin: demo
+              generated:
+                - path: share/usage/{bin}.kdl
+                  run: ['{binary}', --usage-spec]
+                - path: share/{id}.txt
+                  run: [spec]
+              darwin-arm64: {}
+              linux-x64: {}
+        "})
+        .unwrap();
+        assert_eq!(config.assets.expect("assets").generated.len(), 2);
+    }
+
+    /// The files a target packs under `dir` count as packed, after the
+    /// placeholders of that target expand.
+    #[test]
+    fn a_generated_path_may_not_replace_a_listed_file() {
+        let error = with(indoc::indoc! {"
+            assets:
+              dir: out/{triple}
+              files: [demo, LICENSE]
+              generated:
+                - path: license
+                  run: [spec]
+              linux-x64: {}
+        "})
+        .expect_err("license is LICENSE");
+        let text = format!("{error:#}");
+        assert!(text.contains("assets.generated[0].path"), "{text}");
+        assert!(text.contains("\"LICENSE\""), "{text}");
     }
 }

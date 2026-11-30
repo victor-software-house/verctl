@@ -1,6 +1,6 @@
 # What mise's packslip backend needs to install verctl: its executable, its
-# shell completions and its skill. The release workflow signs this with the
-# tarballs of each Release, so nothing here changes per release.
+# shell completions, its usage spec and its skill. The release workflow signs
+# this with the tarballs of each Release, so nothing here changes per release.
 bin = ["verctl"]
 
 # mise runs this on the first TAB, and caches the output per version.
@@ -15,3 +15,11 @@ shells = ["bash", "zsh", "fish", "powershell", "elvish"]
 kind = "skill"
 name = "verctl"
 repo = "skills/verctl"
+
+# The usage spec every tarball contains, which the generated entry of
+# .ctl/ver.yaml writes. mise installs it from the file.
+[[resource]]
+kind = "cli-spec"
+format = "usage"
+bin = "verctl"
+archive = "share/usage/verctl.kdl"

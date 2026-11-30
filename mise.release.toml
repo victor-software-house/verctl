@@ -8,6 +8,11 @@
 # RUNNER_TEMP is empty outside a runner, where `mise lock` still reads this
 # file, so the template reads it with a default instead of failing there.
 
+# packslip signs the packslip keyless in the release run. verctl's own lane
+# has no served ver task to install it.
+[tools]
+packslip = "1.11.5"
+
 [env]
 _.path = ['{{ get_env(name="RUNNER_TEMP", default="") }}/verctl-build']
 

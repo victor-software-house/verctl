@@ -92,6 +92,7 @@ pub(crate) mod marker;
 pub mod members;
 /// Whether a manifest opts its package out of publishing.
 pub(crate) mod opt_out;
+pub mod packslip;
 pub mod pending;
 pub mod pins;
 /// The plan of version bumps for a release.
@@ -109,7 +110,6 @@ pub mod release;
 pub mod runners;
 /// cargo-semver-checks at the release type the pending release allows.
 pub mod semver_check;
-pub mod sign;
 pub mod stop;
 pub mod templates;
 pub mod trust;

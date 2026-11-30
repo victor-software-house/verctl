@@ -1,11 +1,12 @@
 //! The `release asset` command, run through the binary. It covers package
 //! tarballs, which it builds and never uploads, and vendored sets beside
 //! them, whose archives it uploads unless `--dry-run`. It also covers what
-//! `release sign` refuses before it reaches GitHub.
+//! `release packslip` refuses before it reaches GitHub.
 
 mod common;
 
 use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -662,14 +663,344 @@ fn an_undeclared_vendored_set_lists_the_declared_ones() {
     assert!(stderr.contains("declared: libexample"), "{stderr}");
 }
 
-/// `release sign` in `root`, with the plan values in the variables the
+/// `text` with every line indented by `spaces`, so a block written at the
+/// left margin can sit under a key.
+fn indented(text: &str, spaces: usize) -> String {
+    let pad = " ".repeat(spaces);
+    text.lines()
+        .map(|line| [pad.as_str(), line, "\n"].concat())
+        .collect()
+}
+
+/// A package whose config has `generated`, the `assets.generated` list
+/// written at the left margin, with the built binary a script that prints a
+/// line, already in place.
+fn generated_root(generated: &str) -> TempDir {
+    let root = TempDir::new().expect("tmp");
+    let generated = indented(generated, 2);
+    common::write_config(
+        root.path(),
+        &formatdoc! {r#"
+            packages:
+              - name: demo
+                path: Cargo.toml
+            assets:
+              build: ["true"]
+              binary: out/{{bin}}
+            {generated}  linux-x64: {{}}
+        "#},
+    );
+    fs::write(
+        root.path().join("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "1.2.3"
+        "#},
+    )
+    .expect("cargo");
+    fs::create_dir_all(root.path().join("out")).expect("out");
+    let binary = root.path().join("out/demo");
+    fs::write(
+        &binary,
+        indoc! {"
+            #!/bin/sh
+            echo spec of demo
+        "},
+    )
+    .expect("binary");
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).expect("chmod");
+    root
+}
+
+/// A generated file is written from the built binary's output and packed
+/// beside the binary.
+#[test]
+fn a_generated_file_is_packed_beside_the_binary() {
+    let root = generated_root(indoc! {r#"
+        generated:
+          - path: share/usage/{bin}.kdl
+            run: ["{binary}"]
+    "#});
+    json(&run(
+        root.path(),
+        &["release", "asset", "linux-x64", "--format", "json"],
+    ));
+    let tarball = root.path().join("demo_1.2.3_linux_x64.tar.gz");
+    assert_eq!(entries(&tarball), ["demo", "share/usage/demo.kdl"]);
+    assert_eq!(
+        entry_bytes(&tarball, "share/usage/demo.kdl"),
+        b"spec of demo\n"
+    );
+}
+
+/// A prebuilt run packs the files the staged verctl prints, so a compiled and
+/// a prebuilt tarball hold the same files.
+#[test]
+fn a_prebuilt_run_packs_the_spec_of_the_staged_binary() {
+    let root = TempDir::new().expect("tmp");
+    common::write_config(
+        root.path(),
+        &formatdoc! {r#"
+            packages:
+              - name: demo
+                path: Cargo.toml
+            runners:
+              box:
+                labels: [ubuntu-26.04]
+            assets:
+              generated:
+                - path: share/usage/{{bin}}.kdl
+                  run: ["{{binary}}", --usage-spec]
+              own:
+                runner: box
+                os: linux
+                arch: x64
+                triple: {triple}
+                tarball: "{{bin}}_{{version}}_own.tar.gz"
+        "#, triple = env!("BUILD_TARGET")},
+    );
+    let version = env!("CARGO_PKG_VERSION");
+    fs::write(
+        root.path().join("Cargo.toml"),
+        formatdoc! {r#"
+            [package]
+            name = "demo"
+            version = "{version}"
+        "#},
+    )
+    .expect("cargo");
+    let output = common::verctl()
+        .current_dir(root.path())
+        .args([
+            "release",
+            "asset",
+            "own",
+            "--prebuilt-self",
+            "--format",
+            "json",
+        ])
+        .output()
+        .expect("spawn");
+    json(&output);
+    let tarball = root.path().join(format!("demo_{version}_own.tar.gz"));
+    assert_eq!(entries(&tarball), ["demo", "share/usage/demo.kdl"]);
+    let spec = common::verctl()
+        .arg("--usage-spec")
+        .output()
+        .expect("spawn verctl");
+    assert_eq!(entry_bytes(&tarball, "share/usage/demo.kdl"), spec.stdout);
+}
+
+/// A command that fails fails the build by the entry's path, and no tarball
+/// is written.
+#[test]
+fn a_failing_generated_command_names_its_path_and_writes_no_tarball() {
+    let root = generated_root(indoc! {r#"
+        generated:
+          - path: share/x.kdl
+            run: ["false"]
+    "#});
+    let output = run(root.path(), &["release", "asset", "linux-x64"]);
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("share/x.kdl"), "{stderr}");
+    assert!(!root.path().join("demo_1.2.3_linux_x64.tar.gz").exists());
+}
+
+/// A second `release asset` in the same tree finds the file the first one
+/// wrote, replaces it, and packs the fresh output.
+#[test]
+fn a_second_run_in_the_same_tree_packs_the_fresh_output() {
+    let root = generated_root(indoc! {r#"
+        generated:
+          - path: share/usage/{bin}.kdl
+            run: ["{binary}"]
+    "#});
+    let tarball = root.path().join("demo_1.2.3_linux_x64.tar.gz");
+    json(&run(
+        root.path(),
+        &["release", "asset", "linux-x64", "--format", "json"],
+    ));
+    assert_eq!(
+        entry_bytes(&tarball, "share/usage/demo.kdl"),
+        b"spec of demo\n"
+    );
+    fs::write(
+        root.path().join("out/demo"),
+        indoc! {"
+            #!/bin/sh
+            echo newer spec of demo
+        "},
+    )
+    .expect("binary");
+    json(&run(
+        root.path(),
+        &["release", "asset", "linux-x64", "--format", "json"],
+    ));
+    assert_eq!(
+        entry_bytes(&tarball, "share/usage/demo.kdl"),
+        b"newer spec of demo\n"
+    );
+}
+
+/// Only a regular file is replaced. A directory at the path fails the build
+/// by that path.
+#[test]
+fn a_directory_at_a_generated_path_is_refused() {
+    let root = generated_root(indoc! {r#"
+        generated:
+          - path: share/usage/demo.kdl
+            run: ["echo", spec]
+    "#});
+    fs::create_dir_all(root.path().join("out/share/usage/demo.kdl")).expect("directory");
+    let output = run(root.path(), &["release", "asset", "linux-x64"]);
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("share/usage/demo.kdl"), "{stderr}");
+    assert!(stderr.contains("not a regular file"), "{stderr}");
+    assert!(!root.path().join("demo_1.2.3_linux_x64.tar.gz").exists());
+}
+
+/// A directory the build left as a link could send the file outside the
+/// tarball's directory, so the build refuses it by name.
+#[test]
+fn a_link_in_the_generated_directory_is_refused() {
+    let root = generated_root(indoc! {r#"
+        generated:
+          - path: share/usage/demo.kdl
+            run: ["echo", spec]
+    "#});
+    fs::create_dir_all(root.path().join("elsewhere")).expect("elsewhere");
+    symlink("../elsewhere", root.path().join("out/share")).expect("link");
+    let output = run(root.path(), &["release", "asset", "linux-x64"]);
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("share"), "{stderr}");
+    assert!(!root.path().join("demo_1.2.3_linux_x64.tar.gz").exists());
+    assert!(!root.path().join("elsewhere/usage").exists());
+}
+
+/// A package whose `assets` mapping is `assets`, written at the left
+/// margin, over an `out/` directory that has a `LICENSE`.
+fn dir_root(assets: &str) -> TempDir {
+    let root = TempDir::new().expect("tmp");
+    let assets = indented(assets, 2);
+    common::write_config(
+        root.path(),
+        &formatdoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+            assets:
+            {assets}  linux-x64: {{}}
+        "},
+    );
+    fs::write(
+        root.path().join("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "1.2.3"
+        "#},
+    )
+    .expect("cargo");
+    fs::create_dir_all(root.path().join("out")).expect("out");
+    fs::write(root.path().join("out/LICENSE"), "license").expect("license");
+    root
+}
+
+/// A command that uses `{binary}` needs the target to have built it. A target
+/// that packs files under `dir` does not promise that, so the build fails by
+/// the path and `assets.generated` before it runs anything.
+#[test]
+fn a_generated_command_names_the_missing_binary_of_a_files_target() {
+    let root = dir_root(indoc! {r#"
+        build: ["true"]
+        dir: out
+        files: [LICENSE]
+        generated:
+          - path: share/x.kdl
+            run: ["{binary}"]
+    "#});
+    let output = run(root.path(), &["release", "asset", "linux-x64"]);
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("assets.generated"), "{stderr}");
+    assert!(stderr.contains("out/demo"), "{stderr}");
+    assert!(!root.path().join("demo_1.2.3_linux_x64.tar.gz").exists());
+}
+
+/// The tarball stores the path the way the file system keeps it, with no
+/// `.` component and no repeated separator, and its case as written.
+#[test]
+fn a_generated_file_is_packed_under_its_plain_path() {
+    let root = generated_root(indoc! {r#"
+        generated:
+          - path: ./Share//usage/{bin}.kdl
+            run: ["{binary}"]
+    "#});
+    json(&run(
+        root.path(),
+        &["release", "asset", "linux-x64", "--format", "json"],
+    ));
+    let tarball = root.path().join("demo_1.2.3_linux_x64.tar.gz");
+    assert_eq!(entries(&tarball), ["demo", "Share/usage/demo.kdl"]);
+}
+
+/// A packed name that starts with `-` reaches tar as a file name.
+#[test]
+fn a_packed_name_that_starts_with_a_dash_is_not_an_option() {
+    let root = dir_root(indoc! {r#"
+        build: ["true"]
+        dir: out
+        files: ["-notes.txt"]
+    "#});
+    fs::write(root.path().join("out/-notes.txt"), "notes").expect("notes");
+    json(&run(
+        root.path(),
+        &["release", "asset", "linux-x64", "--format", "json"],
+    ));
+    let tarball = root.path().join("demo_1.2.3_linux_x64.tar.gz");
+    assert_eq!(entries(&tarball), ["-notes.txt"]);
+}
+
+/// A repository that signs a packslip: one target, and a manifest git tracks.
+fn packslip_root() -> TempDir {
+    let root = TempDir::new().expect("tmp");
+    common::write_config(
+        root.path(),
+        indoc! {"
+            packages:
+              - name: app
+                path: Cargo.toml
+            packslip: { manifest: .ctl/packslip.toml }
+            assets:
+              linux-x64: {}
+        "},
+    );
+    fs::write(
+        root.path().join("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "app"
+            version = "1.2.0"
+        "#},
+    )
+    .expect("cargo");
+    fs::write(root.path().join(".ctl/packslip.toml"), "bin = [\"app\"]\n").expect("manifest");
+    common::init(root.path());
+    common::commit_all(root.path(), "chore: packslip");
+    root
+}
+
+/// `release packslip` in `root`, with the plan values in the variables the
 /// release workflow sets.
-fn sign(root: &Path) -> Command {
+fn packslip(root: &Path) -> Command {
     let mut command = common::verctl();
     command
         .current_dir(root)
-        .args(["release", "sign"])
-        .env("VERCTL_MANIFEST", ".ctl/packslip.toml")
+        .args(["release", "packslip"])
         .env("VERCTL_TAG", "v1.2.0")
         .env("VERCTL_RELEASE_VERSION", "1.2.0")
         .env("VERCTL_COMMIT", "0123456789abcdef0123456789abcdef01234567")
@@ -679,20 +1010,11 @@ fn sign(root: &Path) -> Command {
 }
 
 #[test]
-fn release_sign_without_the_key_names_its_variable() {
-    let root = TempDir::new().expect("tmp");
-    let output = sign(root.path()).output().expect("spawn");
-    assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("VERCTL_PACKSLIP_KEY is unset"), "{stderr}");
-}
-
-#[test]
-fn release_sign_without_packslip_on_path_says_so() {
-    let root = TempDir::new().expect("tmp");
+fn release_packslip_without_packslip_on_path_says_so() {
+    let root = packslip_root();
     let empty = root.path().join("empty");
     fs::create_dir_all(&empty).expect("dir");
-    let output = sign(root.path())
+    let output = packslip(root.path())
         .env("VERCTL_PACKSLIP_KEY", "key text")
         .env("PATH", &empty)
         .output()
@@ -701,4 +1023,74 @@ fn release_sign_without_packslip_on_path_says_so() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("packslip is not on PATH"), "{stderr}");
     assert!(!stderr.contains("key text"), "{stderr}");
+}
+
+/// A key-signed bundle is verified against `packslip.pubkey`, which packslip
+/// cannot derive from the secret key, so a key without it fails the run
+/// before any request.
+#[test]
+fn release_packslip_with_a_key_and_no_public_key_refuses() {
+    let root = packslip_root();
+    let bin = root.path().join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    let stub = bin.join("packslip");
+    fs::write(&stub, "#!/bin/sh\n").expect("stub");
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let output = packslip(root.path())
+        .env("VERCTL_PACKSLIP_KEY", "key text")
+        .env("PATH", &bin)
+        .output()
+        .expect("spawn");
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("packslip.pubkey is unset"), "{stderr}");
+    assert!(!stderr.contains("key text"), "{stderr}");
+}
+
+/// A keyless signature needs the job's OIDC token, so a run without the two
+/// variables the runner sets fails before any request, naming both.
+#[test]
+fn release_packslip_keyless_without_the_oidc_variables_refuses() {
+    let root = packslip_root();
+    let bin = root.path().join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    let stub = bin.join("packslip");
+    fs::write(&stub, "#!/bin/sh\n").expect("stub");
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let output = packslip(root.path())
+        .env("PATH", &bin)
+        .env_remove("ACTIONS_ID_TOKEN_REQUEST_URL")
+        .env_remove("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+        .output()
+        .expect("spawn");
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("ACTIONS_ID_TOKEN_REQUEST_URL"), "{stderr}");
+    assert!(
+        stderr.contains("ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
+        "{stderr}"
+    );
+}
+
+/// A blank secret would sign keyless and write the release to the public
+/// log, so the run fails instead.
+#[test]
+fn release_packslip_with_a_blank_key_refuses() {
+    let root = packslip_root();
+    let output = packslip(root.path())
+        .env("VERCTL_PACKSLIP_KEY", "  ")
+        .output()
+        .expect("spawn");
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("VERCTL_PACKSLIP_KEY is blank"), "{stderr}");
+}
+
+#[test]
+fn release_packslip_without_a_packslip_in_the_config_says_so() {
+    let root = files_root();
+    let output = packslip(root.path()).output().expect("spawn");
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("sets no `packslip`"), "{stderr}");
 }

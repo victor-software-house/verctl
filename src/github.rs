@@ -988,6 +988,21 @@ async fn asset_sha256_with(crab: &Octocrab, repo: &Repo, tag: &str, name: &str) 
         .with_context(|| format!("GitHub reports no SHA-256 digest for asset {name} of {tag}"))
 }
 
+/// The names of the assets of the Release of `tag`, draft or published,
+/// whose upload completed.
+///
+/// # Errors
+///
+/// Returns an error when the GitHub client cannot be built, or when no
+/// Release exists for `tag`.
+pub fn uploaded_assets(token: &str, repo: &Repo, tag: &str) -> Result<Vec<String>> {
+    block(async {
+        let crab = client(token)?;
+        let release = upload_target(&crab, repo, Target::Tag(tag)).await?;
+        Ok(release.uploaded().into_iter().map(str::to_owned).collect())
+    })
+}
+
 /// A Release asset [`download_release_assets`] saved.
 #[derive(Debug)]
 #[non_exhaustive]

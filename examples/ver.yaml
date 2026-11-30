@@ -133,10 +133,32 @@ assets:
 #     triple: x86_64-unknown-linux-musl
 #     tarball: "{bin}_{version}_linux_x64_musl.tar.gz"
 #
-# A committed packslip release.toml, which git must track, makes the Release
-# also carry a signed packslip.sigstore.json, so mise's packslip backend
-# installs, locks and completes the tool. The caller grants attestations: write.
-# packslip: .ctl/packslip.toml
+# Files written from a command's output and packed beside the binary in every
+# tarball, such as a usage spec the built binary prints. The path stays inside
+# the tarball, and {binary} is the binary the target built.
+#
+#   generated:
+#     - path: share/usage/{bin}.kdl
+#       run: ["{binary}", --usage-spec]
+#
+# A target's packslip table is copied unread into its [[artifact]] entry of
+# the packslip, such as a host minimum:
+#
+#   darwin-arm64:
+#     packslip:
+#       requires: { os_min: "11.0" }
+#
+# `packslip` makes the Release also carry a signed packslip.sigstore.json, so
+# mise's packslip backend installs, locks and completes the tool. `manifest` is
+# a committed packslip release.toml, which git must track. `attest` is true,
+# link or false: who attests the tarballs' build provenance, which the packslip
+# links. The caller grants attestations: write. `pubkey` is the line of the
+# release.pub that `packslip keygen` wrote, which a release signed with a key
+# needs to verify its bundle.
+# packslip:
+#   manifest: .ctl/packslip.toml
+#   attest: true
+#   pubkey: <release.pub line>
 
 # Release assets built from someone else's source, at that source's version,
 # so mise can install them as a `github:` tool. Fragments never bump

@@ -27,10 +27,11 @@ name: Release
 # request. plan needs it to list draft Releases, which GitHub shows only to a
 # token with push access.
 #
-# Every caller grants attestations: write too, which publish requests to
-# attest the tarballs it signs into a packslip. It matters only to a caller
-# whose .ctl/ver.yaml sets packslip, but GitHub checks it for every caller,
-# so a caller that moves its pin to a release that has this job grants it.
+# Every caller grants attestations: write too, which assets and publish
+# request to attest the tarballs the packslip lists. It matters only to a
+# caller whose .ctl/ver.yaml sets packslip, but GitHub checks it for every
+# caller, so a caller that moves its pin to a release that has these jobs
+# grants it.
 #
 # One flow, at the commit that started the run: plan every incomplete
 # release of the versions that commit contains, build the tarballs the draft
@@ -38,9 +39,12 @@ name: Release
 # to the draft, publishes to the registries, and publishes the draft last,
 # which creates the tag. Then it opens or updates the Version PR. Every job
 # checks out that one commit.
-# With packslip set in .ctl/ver.yaml, publish first signs the tarballs, the
-# ones this run built and the ones the draft already has, into
-# packslip.sigstore.json beside them, and release uploads it with them.
+# With packslip set in .ctl/ver.yaml, publish runs `mise run ver release
+# packslip`, which signs the tarballs, the ones this run built and the ones
+# the draft already has, into packslip.sigstore.json beside them, and release
+# uploads it with them. packslip.attest in .ctl/ver.yaml decides who attests
+# the tarballs' build provenance: with true, publish attests the ones this run
+# built; with link, each asset job attests its own; with false, no job does.
 # The signature is keyless by default: the certificate and the Sigstore log
 # entry record the organization, repository, workflow, and tag publicly.
 # A private repository that wants its releases signed and private passes the
@@ -49,14 +53,16 @@ name: Release
 #       secrets:
 #         packslip-key: ${{ secrets.PACKSLIP_KEY }}
 #
-# publish then runs `mise run ver release sign`, which signs with that key
-# and records no log entry. Before it, publish attests the build provenance
-# of the tarballs this run built, with GitHub's private Sigstore instance for
-# a private repository, which GitHub offers on Enterprise Cloud. Every
-# verctl that plan accepts has `release sign`. Key mode needs a caller lock that
-# lists packslip: the served ver task installs it, so the caller runs
-# `mise lock` when it moves the pin and the include. A consumer pins
-# the key in its mise config, with the public-key line of the release.pub
+# `release packslip` then signs with that key and records no log entry, and
+# verifies the bundle against packslip.pubkey from .ctl/ver.yaml, the line of
+# the release.pub that keygen wrote. The attestations use GitHub's private
+# Sigstore instance for a private repository, which GitHub offers on
+# Enterprise Cloud. A verctl without `release packslip` writes no
+# packslip-attest output, so publish fails naming that verctl when
+# .ctl/ver.yaml sets a packslip manifest. The served ver task installs
+# packslip, which the caller's lock must list, so the caller runs `mise lock`
+# when it moves the pin and the include. A consumer of a key-signed packslip
+# pins the key in its mise config, with the public-key line of the release.pub
 # that keygen wrote, and accepts the missing log entry:
 #
 #   [tools]
@@ -248,11 +254,11 @@ jobs:
       # that scheduled the asset jobs.
       declared: ${{ steps.plan.outputs.declared }}
       # The packslip manifest .ctl/ver.yaml names, empty when it names none.
-      # publish signs the Release only when this and declared are set.
       packslip: ${{ steps.plan.outputs.packslip }}
-      # The declared tarballs the Release already has, space separated:
-      # publish downloads them to sign them with the ones this run built.
-      uploaded: ${{ steps.plan.outputs.uploaded }}
+      # How the tarballs are attested: true, link, or false, and empty when
+      # .ctl/ver.yaml sets no packslip. publish signs the Release only when
+      # this and declared are set.
+      packslip-attest: ${{ steps.plan.outputs.packslip-attest }}
       # The tag, version and commit of that Release.
       tag: ${{ steps.plan.outputs.tag }}
       version: ${{ steps.plan.outputs.version }}
@@ -324,7 +330,8 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read # builds the tarball; publish uploads it to the draft
-      id-token: write # downloads tools through the release mirror
+      id-token: write # downloads tools through the release mirror and signs the attestation
+      attestations: write # the build provenance of the tarball, when packslip.attest is link
     # One tool at a time, in every mise command of the job. On macOS runners,
     # rustup fails to rename a component download ("could not rename
     # 'downloaded' file") when mise installs two Rust toolchains at once.
@@ -394,6 +401,15 @@ jobs:
           VERCTL_PREBUILT_SELF: ${{ inputs.verctl-artifact != '' }}
         # The plan's verctl, as in publish.
         run: mise exec ${VERCTL_TOOL:+"${VERCTL_TOOL}"} -- verctl release asset
+      # With packslip.attest set to link, each job attests the tarball it
+      # built, and publish attests nothing. The packslip links the attestation
+      # by the tarball's digest. The glob matches the one file, as the upload
+      # below does.
+      - name: Attest the tarball
+        if: needs.plan.outputs.packslip-attest == 'link'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "**/${{ matrix.asset }}"
       # publish downloads every verctl-asset-* artifact of the run into one
       # directory, so a rerun of publish alone finds the same tarballs. The
       # tarball sits beside the config's root, which the config input moves,
@@ -438,7 +454,6 @@ jobs:
       group: verctl-publish-${{ github.repository }}
       cancel-in-progress: false
     env:
-      PACKSLIP_KEY_SET: ${{ secrets.packslip-key != '' }}
       REGISTRY_TOKEN_SET: ${{ secrets.registry-token != '' }}
       # The verctl plan checked, which the install step below takes from the
       # run's lock and the verctl steps run through mise exec. Empty with
@@ -485,46 +500,43 @@ jobs:
           pattern: verctl-asset-*
           merge-multiple: true
           path: ${{ runner.temp }}/assets
+      # The plan accepts a verctl older than the first one with `release
+      # packslip`. That verctl writes the manifest path and no packslip-attest
+      # output, so the Sign step would skip and the Release would ship without
+      # its bundle.
+      - name: Require a verctl that signs the packslip
+        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.packslip-attest == '' && needs.plan.outputs.declared != ''
+        env:
+          VERCTL_VERSION: ${{ needs.plan.outputs.verctl-version }}
+        run: |
+          echo "::error::the caller pins verctl $VERCTL_VERSION, which has no release packslip: pin a verctl that has it"
+          exit 1
       # A rerun whose tarballs are all on the draft built none, so the
       # directory the bundle is written into may not exist yet.
       - name: Make the assets directory
-        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != ''
+        if: needs.plan.outputs.packslip-attest != '' && needs.plan.outputs.declared != ''
         env:
           ASSETS_DIR: ${{ runner.temp }}/assets
         run: mkdir -p "${ASSETS_DIR}"
-      # Signs this run's tarballs and the ones the draft has into
-      # ${{ runner.temp }}/assets/packslip.sigstore.json, which release
-      # uploads. upload is false so this step needs no write access to the
-      # Release, and attest records each tarball's build provenance. It runs
-      # only without the packslip-key secret, which the next two steps use.
-      - name: Sign the packslip
-        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != '' && env.PACKSLIP_KEY_SET != 'true'
-        uses: jdx/packslip@9d5b1c469ba90d26b6dbd0a0162e84a95da524d5 # v1.11.5
-        with:
-          manifest: ${{ needs.plan.outputs.packslip }}
-          artifacts: ${{ runner.temp }}/assets/*.tar.gz
-          download: ${{ needs.plan.outputs.uploaded }}
-          tag: ${{ needs.plan.outputs.tag }}
-          version: ${{ needs.plan.outputs.version }}
-          commit: ${{ needs.plan.outputs.commit }}
-          upload: false
-          attest: true
-          out: ${{ runner.temp }}/assets
-      # The key mode of the same signing, for a private repository. The
-      # tarballs the draft already has were attested by the run that
-      # uploaded them, so this step attests only the ones this run built, as
-      # the action's attest: link mode assumes of an earlier job.
-      - name: Attest the tarballs for the key-signed packslip
-        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != '' && env.PACKSLIP_KEY_SET == 'true' && needs.assets.result == 'success'
+      # With packslip.attest set to true, this run's tarballs are attested
+      # here. A tarball already on the draft was attested by the run that
+      # uploaded it, and the packslip links its attestation by digest, so a
+      # rerun that built none skips this step.
+      - name: Attest the tarballs
+        if: needs.plan.outputs.packslip-attest == 'true' && needs.plan.outputs.declared != '' && needs.assets.result == 'success'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/assets/*.tar.gz
-      # verctl downloads the tarballs on the draft, writes the key to a
-      # 0600 file in a temporary directory it removes, and runs packslip
-      # create --key --no-log over every tarball. The served ver task
-      # installs packslip, which the caller's mise.lock records.
-      - name: Sign the packslip with the key
-        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.declared != '' && env.PACKSLIP_KEY_SET == 'true'
+      # verctl downloads the tarballs the draft has and the directory lacks,
+      # writes the release.toml with each target's packslip table, and runs
+      # packslip create into ${{ runner.temp }}/assets/packslip.sigstore.json,
+      # which release uploads. Without the packslip-key secret the signature
+      # is keyless, with this job's identity. With it, verctl writes the key
+      # to a 0600 file in a temporary directory it removes, and signs with no
+      # log entry. The served ver task installs packslip, which the caller's
+      # mise.lock records.
+      - name: Sign the packslip
+        if: needs.plan.outputs.packslip-attest != '' && needs.plan.outputs.declared != ''
         env:
           GITHUB_TOKEN: ${{ github.token }}
           VERCTL_PACKSLIP_KEY: ${{ secrets.packslip-key }}
@@ -532,9 +544,9 @@ jobs:
           VERCTL_TAG: ${{ needs.plan.outputs.tag }}
           VERCTL_RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           VERCTL_COMMIT: ${{ needs.plan.outputs.commit }}
-          VERCTL_UPLOADED: ${{ needs.plan.outputs.uploaded }}
+          VERCTL_ATTEST: ${{ needs.plan.outputs.packslip-attest }}
           VERCTL_ASSETS_DIR: ${{ runner.temp }}/assets
-        run: mise run ver release sign
+        run: mise run ver release packslip
       # crates.io matches the token's repository and the caller's workflow
       # file against the crate's trusted publishers, and the action's post
       # step revokes the token when the job ends. publish-new creates a crate
@@ -555,7 +567,7 @@ jobs:
           VERCTL_DECLARED_ASSETS: ${{ needs.plan.outputs.declared }}
           # The tarballs the asset jobs built. A declared tarball the draft
           # already has may be absent: the plan built only those it lacks.
-          VERCTL_ASSETS_DIR: ${{ (needs.assets.result == 'success' || needs.plan.outputs.packslip != '') && format('{0}/assets', runner.temp) || '' }}
+          VERCTL_ASSETS_DIR: ${{ (needs.assets.result == 'success' || needs.plan.outputs.packslip-attest != '') && format('{0}/assets', runner.temp) || '' }}
           VERCTL_ALLOW_WORKFLOW_CHANGE: ${{ inputs.allow-workflow-change }}
           VERCTL_ALLOW_OFF_DEFAULT_BRANCH: ${{ inputs.allow-off-default-branch }}
           # The token is read only under its declared name. A caller whose

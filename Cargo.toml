@@ -113,6 +113,9 @@ strip = "symbols"
 
 [dependencies]
 anyhow = "1.0.100"
+# The payload of the OIDC token `release packslip` reads the signing workflow
+# from. reqwest already builds this version, so declaring it adds no crate.
+base64 = "0.23.1"
 bytes = "1.11.1"
 clap = { version = "4.6.5", default-features = false, features = [
   # clap does not build without it.
@@ -166,10 +169,10 @@ reqwest = { version = "0.13.5", default-features = false, features = [
 semver = "1.0.27"
 tokio = { version = "1.50.0", features = ["rt", "macros", "time", "net"] }
 serde = { version = "1.0.228", features = ["derive"] }
-# The digests `release sign` links each tarball's provenance by. octocrab
+# The digests `release packslip` links each tarball's provenance by. octocrab
 # already builds this version, so declaring it adds no crate.
 sha2 = "0.10.9"
-# The private directory that contains the packslip key for `release sign`. gix
+# The private directory that contains the packslip key for `release packslip`. gix
 # already builds this version, so declaring it adds no crate.
 tempfile = "3.23.0"
 toml_edit = "0.25.19"

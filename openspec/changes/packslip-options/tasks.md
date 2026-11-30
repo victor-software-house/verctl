@@ -4,8 +4,8 @@ The pull request's CI verifies every compile, format, lint, and test task.
 
 ## 1. Configuration
 
-- [ ] 1.1 `packslip` parses as a mapping of `manifest` and `attest`, and the path form fails with the mapping in its message.
-  Verify: the `config` packslip tests pass in CI, including the path form, an unknown mode and an empty mapping.
+- [ ] 1.1 `packslip` parses as a mapping of `manifest`, `attest` and `pubkey`, and the path form fails with the mapping in its message.
+  Verify: the `config` packslip tests pass in CI, including the path form, an unknown mode, an empty mapping and a blank public key.
 - [ ] 1.2 A target's `packslip` table is kept unread, and a `path` key fails the load.
   Verify: the `config` target-table tests pass in CI.
 - [ ] 1.3 `assets.generated` writes each file from its command and packs it, compiled and prebuilt, and refuses an absolute path, a `..` component and a repeated path.
@@ -14,7 +14,7 @@ The pull request's CI verifies every compile, format, lint, and test task.
 ## 2. Signing
 
 - [ ] 2.1 `release packslip` replaces `release sign`, and no file names `release sign` afterwards.
-  Verify: the `packslip` tests pass in CI against a mocked API, with an insta snapshot of the written release.toml and of each argv; `rg 'release sign'` finds nothing outside archived changes.
+  Verify: the `packslip` tests pass in CI against a mocked API, comparing the written release.toml and each argv with `indoc!` text in `assert_eq!`; `rg -w 'release sign' src tests .github actions examples tasks .ctl` finds nothing.
 - [ ] 2.2 The `uploaded` output is gone from the plan and its readers.
   Verify: the `status` snapshots pass in CI, and `rg -w uploaded src tests .github` finds no plan output.
 

@@ -1,0 +1,91 @@
+name: verctl packslip
+description: >-
+  Sign the packslip of the Release the declarations file describes, after the
+  asset jobs built the tarballs and before `verctl release` uploads them.
+  With `attest` set to `true`, it first attests the tarballs in the assets
+  directory, when it has any. It then runs `verctl release packslip`, which
+  downloads the declared tarballs the draft has and the directory lacks, and
+  writes `packslip.sigstore.json` beside them. The job needs
+  `id-token: write` and `attestations: write`, and `verctl` and `packslip` on
+  PATH.
+author: victor-software-house
+branding:
+  icon: package
+  color: gray-dark
+
+inputs:
+  token:
+    description: Token that reads the draft Release. Default GITHUB_TOKEN.
+    required: false
+    default: ${{ github.token }}
+  config:
+    description: Path to the declarations file. Empty means verctl's default, `.ctl/ver.yaml`.
+    required: false
+    default: ""
+  manifest:
+    description: The packslip manifest, from the plan's `packslip` output. Empty means the declarations file's `packslip.manifest`.
+    required: false
+    default: ""
+  attest:
+    description: >-
+      How the tarballs are attested, from the plan's `packslip-attest` output:
+      `true` attests the tarballs in `assets-dir` here, `link` links the
+      attestations the asset jobs made, and `false` links none.
+    required: true
+  tag:
+    description: The release tag, from the plan's `tag` output.
+    required: true
+  release-version:
+    description: The version the packslip records, from the plan's `version` output.
+    required: true
+  commit:
+    description: The commit the release is made at, from the plan's `commit` output.
+    required: true
+  assets-dir:
+    description: >-
+      Directory holding the tarballs the asset jobs built. The tarballs the
+      draft already has are downloaded into it, and the bundle is written to it.
+    required: true
+  key:
+    description: >-
+      The secret key text that `packslip keygen` writes, to sign with that key
+      and no transparency-log entry. Empty signs keyless with the job's identity.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # A rerun whose tarballs are all on the draft built none, so the directory
+    # has no tarball for the attest step to read.
+    - name: Look for tarballs to attest
+      id: tarballs
+      if: inputs.attest == 'true'
+      shell: bash
+      env:
+        ASSETS_DIR: ${{ inputs.assets-dir }}
+      run: |
+        if compgen -G "${ASSETS_DIR}/*.tar.gz" > /dev/null
+        then
+          echo found=true >> "$GITHUB_OUTPUT"
+        else
+          echo found=false >> "$GITHUB_OUTPUT"
+        fi
+    - name: Attest the tarballs
+      if: steps.tarballs.outputs.found == 'true'
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-path: ${{ inputs.assets-dir }}/*.tar.gz
+    - name: Sign the packslip
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        VERCTL_CONFIG: ${{ inputs.config }}
+        VERCTL_MANIFEST: ${{ inputs.manifest }}
+        VERCTL_ATTEST: ${{ inputs.attest }}
+        VERCTL_TAG: ${{ inputs.tag }}
+        VERCTL_RELEASE_VERSION: ${{ inputs.release-version }}
+        VERCTL_COMMIT: ${{ inputs.commit }}
+        VERCTL_ASSETS_DIR: ${{ inputs.assets-dir }}
+        VERCTL_PACKSLIP_KEY: ${{ inputs.key }}
+      run: exec verctl release packslip

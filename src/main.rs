@@ -9,8 +9,8 @@ use ctl_core::prelude::*;
 use ctl_core::shell;
 use semver::Version;
 use verctl::cli::{
-    AfterVerb, AssetArgs, BootstrapArgs, Check, CheckArgs, CiArgs, Cli, Command, ReleaseArgs,
-    ReleaseOptions, ReleaseStep, RenderArgs, SemverArgs, SignArgs, StatusArgs, TrustArgs,
+    AfterVerb, AssetArgs, BootstrapArgs, Check, CheckArgs, CiArgs, Cli, Command, PackslipArgs,
+    ReleaseArgs, ReleaseOptions, ReleaseStep, RenderArgs, SemverArgs, StatusArgs, TrustArgs,
     VersionArgs,
 };
 use verctl::config::{self, Config};
@@ -18,18 +18,18 @@ use verctl::content::Inputs;
 use verctl::fragment::{self, Bump};
 use verctl::registry_token::{NewCrates, RegistryToken};
 use verctl::{
-    assets, bootstrap, ci, first_publish, freeze, git, github, lookup, pending, pins, prepare,
-    publish, registry, registry_check, registry_token, release, semver_check, sign, templates,
+    assets, bootstrap, ci, first_publish, freeze, git, github, lookup, packslip, pending, pins,
+    prepare, publish, registry, registry_check, registry_token, release, semver_check, templates,
     trust, versions,
 };
 
 mod presentation;
 
 use presentation::{
-    AssetsReport, CheckReport, CheckResult, CiReport, CratesReport, InstructionsReport, PartialRow,
-    ReleaseReport, ReleaseRow, RenderReport, Report, SemverReport, SignReport, StatusAssets,
-    StatusFragment, StatusPackage, StatusReport, Unchecked, VendoredReport, VersionBump,
-    VersionCheckReport, VersionReport,
+    AssetsReport, CheckReport, CheckResult, CiReport, CratesReport, InstructionsReport,
+    PackslipReport, PartialRow, ReleaseReport, ReleaseRow, RenderReport, Report, SemverReport,
+    StatusAssets, StatusFragment, StatusPackage, StatusReport, Unchecked, VendoredReport,
+    VersionBump, VersionCheckReport, VersionReport,
 };
 
 const INSTRUCTIONS: &str = include_str!("instructions.md");
@@ -60,7 +60,7 @@ fn execute(cli: Cli) -> Result<Report> {
                 Some(name) => vendored_report(asset, &args, name).map(Report::Vendored),
                 None => asset_report(asset, &args).map(Report::Assets),
             },
-            Some(ReleaseStep::Sign(step)) => sign_report(step, &args).map(Report::Sign),
+            Some(ReleaseStep::Packslip(step)) => packslip_report(step, &args).map(Report::Packslip),
             Some(ReleaseStep::Bootstrap(step)) => {
                 bootstrap_report(step, &args).map(Report::Release)
             }
@@ -659,24 +659,37 @@ fn asset_report(args: &AssetArgs, release: &ReleaseArgs) -> Result<AssetsReport>
     })
 }
 
-/// `release sign`: sign the packslip with the key in `VERCTL_PACKSLIP_KEY`
-/// and no transparency-log entry. The repository comes from the root of the
-/// config named before `sign`, which is not read.
-fn sign_report(args: &SignArgs, release: &ReleaseArgs) -> Result<SignReport> {
+/// `release packslip`: sign the packslip of the Release the config declares,
+/// keyless, or with the key in `VERCTL_PACKSLIP_KEY` and no transparency-log
+/// entry. The manifest and the mode a flag or its variable gives win over the
+/// config's, as every option does. The config is the one named before
+/// `packslip`.
+fn packslip_report(args: &PackslipArgs, release: &ReleaseArgs) -> Result<PackslipReport> {
     if release.dry_run() {
-        bail!("release sign signs for real and takes no --dry-run");
+        bail!("release packslip signs for real and takes no --dry-run");
     }
-    let context = sign::Context::from_env(&config::root_of(&release.config))?;
-    let request = sign::Request {
-        manifest: &args.manifest,
+    let config = Config::load(&release.config)?;
+    let root = &config::root_of(&release.config);
+    let declared = config
+        .packslip
+        .as_ref()
+        .context("the config sets no `packslip`: there is no packslip to sign")?;
+    let planned = assets::plan(&config, root)?;
+    let tarballs = packslip::declared(&config, &planned);
+    let context = packslip::Context::from_env(root, declared.pubkey.as_deref())?;
+    let from_config = declared.manifest.as_ref().map(|path| root.join(path));
+    let request = packslip::Request {
+        manifest: args.manifest.as_deref().or(from_config.as_deref()),
+        bin: &planned.bin,
+        tarballs: &tarballs,
         tag: &args.tag,
         version: &args.release_version,
         commit: &args.commit,
-        uploaded: &args.uploaded,
+        attest: args.attest.unwrap_or(declared.attest),
         assets_dir: &args.assets_dir,
     };
-    Ok(SignReport {
-        signed: sign::run(&request, &context)?,
+    Ok(PackslipReport {
+        signed: packslip::run(&request, &context)?,
     })
 }
 

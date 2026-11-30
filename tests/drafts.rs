@@ -4,13 +4,16 @@
 
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::{env, fs};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use indoc::{formatdoc, indoc};
 use tempfile::TempDir;
-use wiremock::matchers::{method, path, path_regex, query_param};
+use wiremock::matchers::{header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const CONFIG: &str = indoc! {"
@@ -1589,7 +1592,7 @@ fn crates_with_a_packslip(root: &Path, uri: &str, packages: &[(&str, Upload)]) -
             packages:
             {entries}assets:
               linux-x64: {{}}
-            packslip: packslip.toml
+            packslip: {{ manifest: packslip.toml }}
         "},
     );
     common::on_default_branch(root);
@@ -1663,9 +1666,10 @@ async fn a_missing_bundle_leaves_the_draft_and_warns() {
 }
 
 /// A draft that contains every tarball but not the bundle is still pending,
-/// and the plan lists the tarballs the signing step downloads.
+/// and the plan names the manifest and the attestation mode the signing step
+/// reads.
 #[tokio::test]
-async fn a_draft_without_its_bundle_is_planned_with_its_tarballs_uploaded() {
+async fn a_draft_without_its_bundle_is_planned_with_the_signing_values() {
     let root = TempDir::new().unwrap();
     let server = MockServer::start().await;
     let head = crates_with_a_packslip(root.path(), &server.uri(), &[("core", Upload::Listed)]);
@@ -1685,8 +1689,8 @@ async fn a_draft_without_its_bundle_is_planned_with_its_tarballs_uploaded() {
     for expected in [
         "pending=true".to_owned(),
         format!("declared={TARBALL},{BUNDLE}"),
-        format!("uploaded={TARBALL}"),
         "packslip=packslip.toml".to_owned(),
+        "packslip-attest=true".to_owned(),
         "version=0.4.0".to_owned(),
         format!("tag={TAG}"),
         format!("commit={head}"),
@@ -1694,6 +1698,263 @@ async fn a_draft_without_its_bundle_is_planned_with_its_tarballs_uploaded() {
     ] {
         assert!(written.contains(&expected), "{expected}: {written}");
     }
+}
+
+/// The two tarballs of a packslip over two targets, the macOS one with a host
+/// minimum.
+const MACOS: &str = "demo_1.2.0_macos_arm64.tar.gz";
+const LINUX: &str = "demo_1.2.0_linux_x64.tar.gz";
+
+/// The SHA-256 of the one-byte file `b`.
+const SHA_B: &str = "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d";
+
+/// A stand-in for packslip. `verify` records its argv and prints the
+/// `report.json` beside it. Any other verb records its argv and a copy of
+/// the release.toml, then writes the bundle into `--out`.
+const PACKSLIP_STUB: &str = indoc! {r#"
+    #!/bin/sh
+    record="$(dirname "$0")/record"
+    mkdir -p "$record"
+    if [ "$1" = verify ]; then
+      printf '%s\n' "$@" > "$record/verify-args"
+      cat "$(dirname "$0")/report.json"
+      exit 0
+    fi
+    printf '%s\n' "$@" > "$record/args"
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = --manifest ]; then cp "$arg" "$record/release.toml"; fi
+      if [ "$prev" = --out ]; then out="$arg"; fi
+      prev="$arg"
+    done
+    printf '{}' > "$out/packslip.sigstore.json"
+"#};
+
+/// A repository whose packslip lists a tarball for each of two targets, with
+/// the stub on a `bin` directory beside it. The built macOS tarball is in
+/// `assets`, so a run has to download the Linux one from the draft.
+fn two_target_packslip(root: &Path) {
+    common::write_config(
+        root,
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+            packslip: { manifest: packslip.toml }
+            assets:
+              darwin-arm64:
+                packslip:
+                  requires: { os_min: \"11.0\" }
+              linux-x64: {}
+        "},
+    );
+    fs::write(root.join("Cargo.toml"), manifest("1.2.0")).unwrap();
+    fs::write(root.join("packslip.toml"), "bin = [\"demo\"]\n").unwrap();
+    fs::create_dir_all(root.join("bin")).unwrap();
+    let stub = root.join("bin/packslip");
+    fs::write(&stub, PACKSLIP_STUB).unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        root.join("bin/report.json"),
+        serde_json::json!({
+            "artifacts": [
+                { "name": MACOS, "requires": { "os_min": "11.0" } },
+                { "name": LINUX },
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("assets")).unwrap();
+    fs::write(root.join("assets").join(MACOS), "a").unwrap();
+    common::init(root);
+    common::commit_all(root, "chore: packslip");
+}
+
+/// The bearer token the runner gives the job for its OIDC token request.
+const REQUEST_TOKEN: &str = "request-bearer";
+
+/// The `job_workflow_ref` claim of the OIDC token the mock issues.
+const WORKFLOW_REF: &str = "acme/demo/.github/workflows/release.yml@refs/tags/v1.2.0";
+
+/// GitHub with a draft of `v1.2.0` that has the Linux tarball. It reports the
+/// tarball with `digest` and serves the byte `b`. It also issues the job's
+/// OIDC token for the audience `sigstore`, naming [`WORKFLOW_REF`].
+async fn github_with_the_linux_tarball(digest: &str) -> MockServer {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+    let payload =
+        URL_SAFE_NO_PAD.encode(serde_json::json!({ "job_workflow_ref": WORKFLOW_REF }).to_string());
+    Mock::given(method("GET"))
+        .and(path("/oidc"))
+        .and(query_param("audience", "sigstore"))
+        .and(header("authorization", format!("Bearer {REQUEST_TOKEN}")))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "value": format!("e30.{payload}.c2ln") })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/releases/tags/v1.2.0"))
+        .respond_with(not_found())
+        .mount(&server)
+        .await;
+    let mut draft = full_release(&uri, 1, "v1.2.0", "abc", true, &[]);
+    draft["assets"] = serde_json::json!([{
+        "name": LINUX,
+        "state": "uploaded",
+        "url": format!("{uri}/repos/acme/demo/releases/assets/9"),
+        "digest": format!("sha256:{digest}")
+    }]);
+    listed(&server, serde_json::json!([draft])).await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/releases/assets/9"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes("b"))
+        .mount(&server)
+        .await;
+    server
+}
+
+/// `release packslip` against `server`, with the stub first on PATH.
+fn release_packslip(root: &Path, server: &MockServer) -> Output {
+    off_actions()
+        .current_dir(root)
+        .args(["release", "packslip"])
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                root.join("bin").display(),
+                env::var("PATH").unwrap_or_default()
+            ),
+        )
+        .env("GITHUB_REPOSITORY", "acme/demo")
+        .env("GITHUB_TOKEN", "test")
+        .env("GITHUB_API_URL", server.uri())
+        .env(
+            "ACTIONS_ID_TOKEN_REQUEST_URL",
+            format!("{}/oidc?api-version=2.0", server.uri()),
+        )
+        .env("ACTIONS_ID_TOKEN_REQUEST_TOKEN", REQUEST_TOKEN)
+        .env("VERCTL_TAG", "v1.2.0")
+        .env("VERCTL_RELEASE_VERSION", "1.2.0")
+        .env("VERCTL_COMMIT", "0123456789abcdef0123456789abcdef01234567")
+        .env("VERCTL_ASSETS_DIR", root.join("assets"))
+        .output()
+        .unwrap()
+}
+
+/// The names in `dir`, sorted, so a leftover folder shows.
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// A rerun finds the Linux tarball on the draft and the macOS one in the
+/// directory. Afterwards the directory has both, and the release.toml has an
+/// entry for each, the macOS one with its target's table.
+#[tokio::test]
+async fn a_rerun_downloads_the_tarball_the_draft_has_and_lists_both() {
+    let root = TempDir::new().unwrap();
+    two_target_packslip(root.path());
+    let server = github_with_the_linux_tarball(SHA_B).await;
+    let output = release_packslip(root.path(), &server);
+    assert!(output.status.success(), "{output:?}");
+    let assets = root.path().join("assets");
+    assert_eq!(fs::read_to_string(assets.join(LINUX)).unwrap(), "b");
+    assert_eq!(fs::read_to_string(assets.join(MACOS)).unwrap(), "a");
+    assert!(assets.join("packslip.sigstore.json").is_file());
+    assert_eq!(
+        names(&assets),
+        [LINUX, MACOS, "packslip.sigstore.json"],
+        "no download folder is left"
+    );
+    let recorded = fs::read_to_string(root.path().join("bin/record/release.toml")).unwrap();
+    assert_eq!(
+        recorded.replace(assets.to_str().unwrap(), "ASSETS"),
+        indoc! {r#"
+            bin = ["demo"]
+
+            [[artifact]]
+            path = "ASSETS/demo_1.2.0_macos_arm64.tar.gz"
+            requires = { os_min = "11.0" }
+
+            [[artifact]]
+            path = "ASSETS/demo_1.2.0_linux_x64.tar.gz"
+        "#}
+    );
+}
+
+/// A keyless run verifies the bundle against the issuer and the exact
+/// certificate identity of the workflow the job's OIDC token names, and passes
+/// no `--source-repository`, which packslip refuses beside `--identity`.
+#[tokio::test]
+async fn a_keyless_run_verifies_the_workflow_the_oidc_token_names() {
+    let root = TempDir::new().unwrap();
+    two_target_packslip(root.path());
+    let server = github_with_the_linux_tarball(SHA_B).await;
+    let output = release_packslip(root.path(), &server);
+    assert!(output.status.success(), "{output:?}");
+    let verify = fs::read_to_string(root.path().join("bin/record/verify-args")).unwrap();
+    let assets = root.path().join("assets");
+    assert_eq!(
+        verify.replace(assets.to_str().unwrap(), "ASSETS"),
+        indoc! {"
+            verify
+            --json
+            --issuer
+            https://token.actions.githubusercontent.com
+            --identity
+            https://github.com/acme/demo/.github/workflows/release.yml@refs/tags/v1.2.0
+            ASSETS/packslip.sigstore.json
+        "}
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!format!("{stdout}{stderr}").contains(REQUEST_TOKEN));
+}
+
+/// A download that hashes to something else than the digest GitHub reports
+/// fails by the tarball's name, packslip never runs, and the assets directory
+/// keeps neither the tarball nor a download folder.
+#[tokio::test]
+async fn a_digest_mismatch_fails_before_packslip_runs() {
+    let root = TempDir::new().unwrap();
+    two_target_packslip(root.path());
+    let server = github_with_the_linux_tarball(&"0".repeat(64)).await;
+    let output = release_packslip(root.path(), &server);
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(LINUX), "{stderr}");
+    assert!(stderr.contains("GitHub reports"), "{stderr}");
+    assert!(!root.path().join("bin/record").exists());
+    assert!(!root.path().join("assets").join(LINUX).exists());
+    assert_eq!(
+        names(&root.path().join("assets")),
+        [MACOS],
+        "no download folder is left"
+    );
+}
+
+/// A tarball that is neither in the directory nor on the draft fails the run
+/// by its name.
+#[tokio::test]
+async fn a_tarball_on_neither_side_fails_by_name() {
+    let root = TempDir::new().unwrap();
+    two_target_packslip(root.path());
+    fs::remove_file(root.path().join("assets").join(MACOS)).unwrap();
+    let server = github_with_the_linux_tarball(SHA_B).await;
+    let output = release_packslip(root.path(), &server);
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(MACOS), "{stderr}");
+    assert!(stderr.contains("neither in"), "{stderr}");
+    assert!(!root.path().join("bin/record").exists());
 }
 
 /// A manifest git does not track fails the load, naming the field and the
@@ -1707,5 +1968,8 @@ async fn an_untracked_packslip_manifest_fails_the_load() {
     let output = run(root.path(), &server, &["status"]);
     assert!(!output.status.success(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("packslip: packslip.toml"), "{stderr}");
+    assert!(
+        stderr.contains("packslip.manifest: packslip.toml"),
+        "{stderr}"
+    );
 }
