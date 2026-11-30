@@ -50,3 +50,18 @@ When `publish-new` and `crates-io-trusted-publishing` are set and the `registry-
 
 - **WHEN** a caller sets `publish-new: true` and `crates-io-trusted-publishing: true` and maps no `registry-token`
 - **THEN** the `Get a crates.io token by trusted publishing` step is skipped, and the `Publish` step fails naming `registry-token`
+
+### Requirement: Plan requires a minimum verctl through verctl
+
+The plan job SHALL run `mise run ver status --min-version "${MINIMUM}" --github-output "$GITHUB_OUTPUT"`, with `MINIMUM` set to `0.8.6-rc.14`, and SHALL run no shell version comparison.
+Without `verctl-artifact`, the plan job SHALL then run `mise install --locked packslip:victor-software-house/verctl@<version>`, `<version>` being the `verctl-version` that `status` wrote.
+
+#### Scenario: A verctl older than the option
+
+- **WHEN** a caller's pin chooses verctl `0.8.6-rc.13`
+- **THEN** Plan fails on clap's unexpected-argument error for `--min-version`, and no asset job runs
+
+#### Scenario: A lock without the packslip entry
+
+- **WHEN** a caller's pin chooses verctl `0.8.6-rc.14` and its `mise.lock` lists no `packslip:victor-software-house/verctl` entry at that version
+- **THEN** `Install the planned verctl from the lock` fails with mise's message, and no asset job runs

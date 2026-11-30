@@ -3,25 +3,25 @@ name: Release
 # verctl's reusable release workflow. A repository calls it from a thin caller
 # that triggers on push to the default branch and on workflow_dispatch:
 #
-#   jobs:
-#     release:
-#       uses: victor-software-house/verctl/.github/workflows/release.yml@<sha>
-#       permissions:
-#         contents: write
-#         pull-requests: write
-#         id-token: write
-#         attestations: write
-#       with:
-#         crates-io-trusted-publishing: true
-#       secrets:
-#         app-client-id: ${{ secrets.CHANGESET_VERSION_APP_CLIENT_ID }}
-#         app-private-key: ${{ secrets.CHANGESET_VERSION_APP_PRIVATE_KEY }}
+#     jobs:
+#       release:
+#         uses: victor-software-house/verctl/.github/workflows/release.yml@<sha>
+#         permissions:
+#           contents: write
+#           pull-requests: write
+#           id-token: write
+#           attestations: write
+#         with:
+#           crates-io-trusted-publishing: true
+#         secrets:
+#           app-client-id: ${{ secrets.CHANGESET_VERSION_APP_CLIENT_ID }}
+#           app-private-key: ${{ secrets.CHANGESET_VERSION_APP_PRIVATE_KEY }}
 #
-# GitHub checks each called job's permissions when the run starts, so every
-# caller grants id-token: write, which every job requests: publish for
-# crates.io trusted publishing, and each job for the organization's mise
-# action, which downloads tools through the release mirror. A job without
-# the grant downloads from GitHub and logs a notice.
+# GitHub checks each called job's permissions when the run starts. So every
+# caller grants id-token: write, which every job requests. publish needs it
+# for crates.io trusted publishing. Each job needs it for the organization's
+# mise action, which downloads tools through the release mirror. A job
+# without the grant downloads from GitHub and logs a notice.
 #
 # Every caller also grants contents: write, which plan, publish, and propose
 # request. plan needs it to list draft Releases, which GitHub shows only to a
@@ -33,13 +33,13 @@ name: Release
 # so a caller that moves its pin to a release that has this job grants it.
 #
 # One flow, at the commit that started the run: plan every incomplete
-# release of the versions that commit holds, build the tarballs the draft
+# release of the versions that commit contains, build the tarballs the draft
 # Release lacks, then release in one job. There verctl uploads the tarballs
 # to the draft, publishes to the registries, and publishes the draft last,
 # which creates the tag. Then it opens or updates the Version PR. Every job
 # checks out that one commit.
 # With packslip set in .ctl/ver.yaml, publish first signs the tarballs, the
-# ones this run built and the ones the draft already holds, into
+# ones this run built and the ones the draft already has, into
 # packslip.sigstore.json beside them, and release uploads it with them.
 # The signature is keyless by default: the certificate and the Sigstore log
 # entry record the organization, repository, workflow, and tag publicly.
@@ -67,11 +67,14 @@ name: Release
 # version they list, and the draft keeps the tarballs it holds. Every job is
 # safe to rerun, and every step sets its settings in env. plan and propose
 # run `mise run ver <verb>`, where the served task execs the verctl the
-# caller pins; the other jobs install and run that same version. verctl's own release passes verctl-artifact
-# instead, so each job runs the verctl that run built once for its platform.
+# caller pins; the other jobs install and run that same version. verctl's own
+# release passes verctl-artifact instead, so each job runs the verctl that run
+# built once for its platform.
 #
 # Every other job needs plan, so plan alone checks that the pinned verctl is
-# 0.8.6-rc.14 or later.
+# 0.8.6-rc.14 or later: it runs `status --min-version`, which fails an older
+# verctl before status runs. A verctl that predates the option fails on clap's
+# unexpected-argument error instead.
 #
 # Every job loads the mise profiles mise-env names. A caller keeps tools that
 # only its own tasks need, such as a Python stack, in a profile mise-env
@@ -241,22 +244,23 @@ jobs:
       pending: ${{ steps.plan.outputs.pending }}
       assets: ${{ steps.plan.outputs.assets }}
       # The comma-separated asset file names the run's Release is expected to
-      # hold. publish declares exactly these, so it agrees with the plan that
-      # scheduled the asset jobs.
+      # contain. publish declares exactly these, so its list matches the plan
+      # that scheduled the asset jobs.
       declared: ${{ steps.plan.outputs.declared }}
       # The packslip manifest .ctl/ver.yaml names, empty when it names none.
       # publish signs the Release only when this and declared are set.
       packslip: ${{ steps.plan.outputs.packslip }}
-      # The declared tarballs the Release already holds, space separated:
+      # The declared tarballs the Release already has, space separated:
       # publish downloads them to sign them with the ones this run built.
       uploaded: ${{ steps.plan.outputs.uploaded }}
       # The tag, version and commit of that Release.
       tag: ${{ steps.plan.outputs.tag }}
       version: ${{ steps.plan.outputs.version }}
       commit: ${{ steps.plan.outputs.commit }}
-      # The verctl every later job runs, whatever its checked-out commit pins.
-      # Empty with verctl-artifact: each job runs that build instead.
-      verctl-version: ${{ steps.minimum.outputs.version }}
+      # The version of the verctl plan ran. Without verctl-artifact, every
+      # later job installs and runs it, whatever its checked-out commit pins.
+      # With verctl-artifact, each job runs that build and ignores this output.
+      verctl-version: ${{ steps.plan.outputs.verctl-version }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -284,42 +288,29 @@ jobs:
         env:
           BUILD_DIR: ${{ runner.temp }}/verctl-build
         run: chmod +x "${BUILD_DIR}/verctl"
-      - name: Require verctl 0.8.6-rc.14 or later
-        id: minimum
-        # The caller's pin at HEAD chooses verctl, apart from this workflow's
-        # ref. A build from this run already matches the workflow, so it skips.
-        # Every later job runs the version this step checked, so it checks once.
-        # 0.8.6-rc.14 is the first release whose served ver task installs
-        # packslip:victor-software-house/verctl, so a caller whose ver task
-        # reports it has that tool in its lock, which the later jobs install
-        # by that name. sort -V sorts `~` before the end of a
-        # version, so each `-` becomes `~` and a candidate sorts below its
-        # stable release, as in semver.
-        if: inputs.verctl-artifact == ''
-        env:
-          MINIMUM: 0.8.6-rc.14
-        run: |
-          installed="$(mise run --quiet ver --version)"
-          installed="${installed##* }"
-          lowest="$(printf '%s\n' "${MINIMUM//-/\~}" "${installed//-/\~}" | sort -V | head -n 1)"
-          if [ "${lowest}" != "${MINIMUM//-/\~}" ]; then
-            echo "::error::verctl ${installed} is older than ${MINIMUM}, the minimum this release workflow needs. Move the verctl pin and the workflow ref together."
-            exit 1
-          fi
-          # The later jobs install this version by the packslip name from the
-          # run's lock. Doing it here fails a caller whose lock lacks that entry
-          # at plan, with mise's own message.
-          mise install --locked "packslip:victor-software-house/verctl@${installed}"
-          echo "version=${installed}" >> "${GITHUB_OUTPUT}"
       - name: Plan
         id: plan
+        # The caller's pin at HEAD chooses verctl, apart from this workflow's
+        # ref, so plan checks it once for every later job: --min-version fails
+        # a verctl older than MINIMUM before status runs. 0.8.6-rc.14 is the
+        # first release with --min-version, and the first whose served ver
+        # task installs packslip:victor-software-house/verctl.
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          MINIMUM: 0.8.6-rc.14
           VERCTL_SKIP_ASSETS: ${{ !inputs.assets }}
           # A standalone package at 0.0.0 that crates.io lacks is planned only
           # when the publish job will create it.
           VERCTL_NEW: ${{ inputs.publish-new }}
-        run: mise run ver status --github-output "$GITHUB_OUTPUT"
+        run: mise run ver status --min-version "${MINIMUM}" --github-output "$GITHUB_OUTPUT"
+      # The later jobs install the planned verctl by its packslip name from the
+      # run's lock. Installing it here fails a caller whose lock lacks that
+      # entry before any asset job, with mise's own message.
+      - name: Install the planned verctl from the lock
+        if: inputs.verctl-artifact == ''
+        env:
+          VERCTL_TOOL: packslip:victor-software-house/verctl@${{ steps.plan.outputs.verctl-version }}
+        run: mise install --locked "${VERCTL_TOOL}"
 
   assets:
     name: ${{ matrix.id }}
@@ -334,10 +325,10 @@ jobs:
     permissions:
       contents: read # builds the tarball; publish uploads it to the draft
       id-token: write # downloads tools through the release mirror
-    # One tool at a time, in every mise command of the job: on macOS runners
+    # One tool at a time, in every mise command of the job. On macOS runners,
     # rustup fails to rename a component download ("could not rename
-    # 'downloaded' file") when mise installs two Rust toolchains at once,
-    # which failed the darwin-arm64 asset of verctl 0.6.0 (run 40147490485).
+    # 'downloaded' file") when mise installs two Rust toolchains at once.
+    # That failed the darwin-arm64 asset of verctl 0.6.0 (run 40147490485).
     env:
       MISE_JOBS: 1
       # The verctl plan checked, which the install step below takes from the
@@ -501,7 +492,7 @@ jobs:
         env:
           ASSETS_DIR: ${{ runner.temp }}/assets
         run: mkdir -p "${ASSETS_DIR}"
-      # Signs this run's tarballs and the ones the draft holds into
+      # Signs this run's tarballs and the ones the draft has into
       # ${{ runner.temp }}/assets/packslip.sigstore.json, which release
       # uploads. upload is false so this step needs no write access to the
       # Release, and attest records each tarball's build provenance. It runs
@@ -520,7 +511,7 @@ jobs:
           attest: true
           out: ${{ runner.temp }}/assets
       # The key mode of the same signing, for a private repository. The
-      # tarballs the draft already holds were attested by the run that
+      # tarballs the draft already has were attested by the run that
       # uploaded them, so this step attests only the ones this run built, as
       # the action's attest: link mode assumes of an earlier job.
       - name: Attest the tarballs for the key-signed packslip
@@ -528,7 +519,7 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/assets/*.tar.gz
-      # verctl downloads the tarballs the draft holds, writes the key to a
+      # verctl downloads the tarballs on the draft, writes the key to a
       # 0600 file in a temporary directory it removes, and runs packslip
       # create --key --no-log over every tarball. The served ver task
       # installs packslip, which the caller's mise.lock records.
@@ -563,7 +554,7 @@ jobs:
           VERCTL_SKIP_ASSETS: ${{ !inputs.assets || needs.plan.outputs.declared == '' }}
           VERCTL_DECLARED_ASSETS: ${{ needs.plan.outputs.declared }}
           # The tarballs the asset jobs built. A declared tarball the draft
-          # already holds may be absent: the plan built only those it lacks.
+          # already has may be absent: the plan built only those it lacks.
           VERCTL_ASSETS_DIR: ${{ (needs.assets.result == 'success' || needs.plan.outputs.packslip != '') && format('{0}/assets', runner.temp) || '' }}
           VERCTL_ALLOW_WORKFLOW_CHANGE: ${{ inputs.allow-workflow-change }}
           VERCTL_ALLOW_OFF_DEFAULT_BRANCH: ${{ inputs.allow-off-default-branch }}
@@ -579,15 +570,15 @@ jobs:
           VERCTL_TRUSTED_PUBLISHING_TOKEN: ${{ steps.crates-io.outputs.token }}
           VERCTL_REGISTRY_TOKEN_ENV: ${{ inputs.registry-token-env }}
           VERCTL_NEW: ${{ inputs.publish-new }}
-        # The plan's verctl, not the one this commit's served task pins, which
-        # may predate this workflow. VERCTL_TOOL is empty with verctl-artifact,
-        # and this run's build runs from PATH.
+        # This runs the plan's verctl. The served task of this commit may pin
+        # an older verctl that predates this workflow. VERCTL_TOOL is empty
+        # with verctl-artifact, and this run's build runs from PATH.
         run: mise exec ${VERCTL_TOOL:+"${VERCTL_TOOL}"} -- verctl release
 
   propose:
     name: Open or update the Version PR
     needs: [plan, publish]
-    # A failed publish holds the next Version PR back, so the failure is
+    # A failed publish skips the next Version PR, so the failure is
     # fixed before another version lands on top of it.
     if: >-
       !cancelled() &&

@@ -22,7 +22,7 @@ When the running verctl's version is lower than `<VERSION>` in semver order, the
 #### Scenario: The plan job
 
 - **WHEN** verctl `0.8.6-rc.15` runs `verctl status --github-output "$GITHUB_OUTPUT"`
-- **THEN** the file holds `verctl-version=0.8.6-rc.15`
+- **THEN** the file contains `verctl-version=0.8.6-rc.15`
 
 ### Requirement: release asset packs the running verctl
 
@@ -33,7 +33,7 @@ A target of another triple SHALL compile with its own `prepare` and `build`.
 #### Scenario: The target of its own triple
 
 - **WHEN** an `x86_64-unknown-linux-gnu` verctl `0.8.6-rc.15` runs `VERCTL_PREBUILT_SELF=true verctl release asset linux-x64` in a repository at `0.8.6-rc.15`
-- **THEN** the tarball holds that verctl's bytes as `verctl`
+- **THEN** the tarball contains that verctl's bytes as `verctl`
 
 #### Scenario: A musl target
 
