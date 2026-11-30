@@ -62,7 +62,9 @@ assets:
 
 verctl runs each `run` and writes its standard output to `path`, under the directory the tarball is cut from, before it packs.
 Each `path` joins the files packed.
+
 The load refuses a `path` that is absolute, contains a `..` component, or repeats another entry's, so no file lands outside the tarball's directory or outside an install prefix.
+It also refuses an empty path, a directory, and one that would replace a packed file such as the binary.
 
 `{binary}` is the path of the binary the target built, or of the one `--prebuilt-self` staged, so both kinds of run pack the same files.
 The asset job runs on the target's own platform, so the binary can run there.

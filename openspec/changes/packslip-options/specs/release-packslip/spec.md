@@ -39,9 +39,8 @@ verctl SHALL copy it unread into the `[[artifact]]` entry it writes for that tar
 ### Requirement: Generated files are packed beside the binary
 
 `assets.generated` MAY list entries of `path` and `run`.
-
-The load SHALL refuse a `path` that is absolute, contains a `..` component, or repeats another entry's path.
-For each target, verctl SHALL run `run`, with `{binary}` replaced by the path of the built or staged binary, and SHALL write its standard output to `path` under the directory the tarball is cut from.
+For each target, verctl SHALL run `run`, with `{binary}` replaced by the path of the built or staged binary.
+It SHALL write the command's standard output to `path` under the directory the tarball is cut from.
 
 Each `path` SHALL join the files the tarball packs, in a compiled run and a `--prebuilt-self` run alike.
 
@@ -50,15 +49,27 @@ Each `path` SHALL join the files the tarball packs, in a compiled run and a `--p
 - **WHEN** `assets.generated` lists `path: share/usage/{bin}.kdl` with `run: ["{binary}", "--usage-spec"]`, and `release asset linux-x64 --prebuilt-self` runs
 - **THEN** the tarball contains `verctl` and `share/usage/verctl.kdl`, and the spec is the output of the staged binary
 
+#### Scenario: A failing command
+
+- **WHEN** a `generated` command exits non-zero
+- **THEN** `release asset` fails, names the entry's `path`, and writes no tarball
+
+### Requirement: A generated path stays inside the tarball
+
+The load SHALL refuse an `assets.generated` `path` that is absolute, contains a `..` component, or repeats another entry's path.
+It SHALL compare paths after removing `.` components and repeated separators.
+
+It SHALL also refuse an empty `path`, one that ends in `/`, and one that names a file the tarball already packs, such as the binary.
+
 #### Scenario: A path outside the tarball
 
 - **WHEN** an `assets.generated` entry sets `path: ../share/x.kdl` or `path: /etc/x`
 - **THEN** the load fails and names that entry's `path`
 
-#### Scenario: A failing command
+#### Scenario: A path that replaces the binary
 
-- **WHEN** a `generated` command exits non-zero
-- **THEN** `release asset` fails, names the entry's `path`, and writes no tarball
+- **WHEN** `assets.bin` is `demo` and an `assets.generated` entry sets `path: ./demo`
+- **THEN** the load fails and names that entry's `path` and the binary
 
 ### Requirement: release packslip signs every tarball of the Release
 
