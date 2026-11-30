@@ -62,7 +62,7 @@ platforms:
 project: rust-crate
 prose_fail_level: error
 published: true
-repository_id: 0
+repository_id: 1336420517
 repository_visibility: public
 rust_nightly: nightly-2026-11-01
 rust_version: 1.100.0
