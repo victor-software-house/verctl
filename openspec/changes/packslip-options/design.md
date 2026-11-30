@@ -89,8 +89,18 @@ It does five things:
 3. It adds one `--provenance` link per tarball unless `attest` is `false`.
 4. It runs `packslip create`: keyless with `--sign oidc` when `VERCTL_PACKSLIP_KEY` is unset, and with `--key` and `--no-log` when it is set.
 5. It runs `packslip verify` on the bundle, and compares each `requires` key a target sets with the signed statement.
-   Keyless, `verify` requires GitHub Actions' issuer and the repository as the source.
+   Keyless, `verify` requires GitHub Actions' issuer and the certificate identity of the job that signs.
    With a key, it requires `packslip.pubkey` and accepts the missing log entry.
+
+The identity is `https://github.com/<job_workflow_ref>`.
+The verb requests the job's OIDC token for the audience `sigstore` from `ACTIONS_ID_TOKEN_REQUEST_URL` and reads the claim from the token's payload.
+The runner issued the token, so the signature is not checked, and the token is never printed.
+The claim names the reusable workflow when one runs the step and the caller's workflow otherwise, which is the signer.
+Without the two request variables, keyless mode fails before any request to GitHub.
+
+packslip refuses `--source-repository` beside `--identity`, so the verb passes only the identity.
+`verify` still runs under the project `github.com/<owner>/<repo>` that `create --project` wrote into the statement.
+A project name requires the certificate's source repository to be that repository, so the identity narrows the policy and does not replace it.
 
 packslip reads each `[[artifact]]` entry's file at the path the entry gives ([merge rule][create-merge]).
 The action's `download` input saves into a new temporary directory, which no entry written before it can name.

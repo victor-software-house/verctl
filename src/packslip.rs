@@ -18,11 +18,14 @@
 //! name that changes every version.
 //!
 //! Once packslip has signed, [`run`] verifies the bundle with
-//! `packslip verify`. A keyless bundle must come from the job's issuer and the
-//! repository. A key-signed bundle must match `packslip.pubkey` from the
-//! config, and has no log entry. [`run`] then checks the signed statement for
-//! each key a target's `packslip.requires` sets. packslip drops a misspelled
-//! key without an error.
+//! `packslip verify`. A keyless bundle must come from the job's issuer and
+//! the exact certificate identity of the workflow that signed, which [`run`]
+//! reads from the job's OIDC token. The statement names the project
+//! `github.com/<owner>/<repo>`, so packslip also requires the certificate's
+//! source repository to be this repository. A key-signed bundle must match
+//! `packslip.pubkey` from the config, and has no log entry. [`run`] then checks
+//! the signed statement for each key a target's `packslip.requires` sets.
+//! packslip drops a misspelled key without an error.
 //!
 //! The key text comes only from [`KEY`], never from argv, and reaches packslip
 //! only as a file of mode `0600` in a temporary directory. That directory is
@@ -45,7 +48,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, fmt};
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, anyhow, ensure};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -65,6 +70,19 @@ pub const KEY: &str = "VERCTL_PACKSLIP_KEY";
 /// The OIDC issuer of GitHub Actions, which a keyless bundle's certificate
 /// names.
 const ISSUER: &str = "https://token.actions.githubusercontent.com";
+
+/// The variable that contains the URL a GitHub Actions job requests its OIDC
+/// token from. The job needs `id-token: write` for the runner to set it.
+const OIDC_URL: &str = "ACTIONS_ID_TOKEN_REQUEST_URL";
+
+/// The variable that contains the bearer token for [`OIDC_URL`].
+const OIDC_TOKEN: &str = "ACTIONS_ID_TOKEN_REQUEST_TOKEN";
+
+/// The audience of the OIDC token, which Sigstore's Fulcio accepts.
+const OIDC_AUDIENCE: &str = "sigstore";
+
+/// How long the OIDC token request may take.
+const OIDC_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The packslip executable `release packslip` runs from `PATH`.
 const PROGRAM: &str = "packslip";
@@ -159,6 +177,34 @@ pub struct Context {
     /// The token that reads the draft, needed only when the draft has a
     /// tarball the assets directory lacks.
     token: Option<String>,
+    /// Where the job requests the OIDC token that names its signing workflow,
+    /// set exactly when the packslip is signed keyless.
+    oidc: Option<OidcRequest>,
+}
+
+/// The URL and bearer token of the job's OIDC token request.
+struct OidcRequest {
+    /// The value of [`OIDC_URL`].
+    url: String,
+    /// The value of [`OIDC_TOKEN`].
+    token: String,
+}
+
+impl OidcRequest {
+    /// The request the runner describes in [`OIDC_URL`] and [`OIDC_TOKEN`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming both variables when either is unset or empty.
+    fn from_env() -> Result<Self> {
+        let read = |name| env::var(name).ok().filter(|value| !value.is_empty());
+        match (read(OIDC_URL), read(OIDC_TOKEN)) {
+            (Some(url), Some(token)) => Ok(Self { url, token }),
+            _ => Err(anyhow!(
+                "keyless signing needs the job's OIDC token, and {OIDC_URL} or {OIDC_TOKEN} is unset: run on GitHub Actions with `id-token: write`, or sign with {KEY}"
+            )),
+        }
+    }
 }
 
 impl Context {
@@ -175,7 +221,9 @@ impl Context {
     /// only whitespace, since a blank secret would silently sign keyless, or
     /// when no packslip executable is on `PATH`. It also returns one when
     /// [`KEY`] is set and `pubkey` is not, since the bundle could not be
-    /// verified, or when the repository does not resolve.
+    /// verified, when the packslip is signed keyless and
+    /// `ACTIONS_ID_TOKEN_REQUEST_URL` or `ACTIONS_ID_TOKEN_REQUEST_TOKEN` is
+    /// unset, or when the repository does not resolve.
     pub fn from_env(root: &Path, pubkey: Option<&str>) -> Result<Self> {
         let key = env::var(KEY).ok().filter(|key| !key.is_empty());
         ensure!(
@@ -191,6 +239,7 @@ impl Context {
                 })
             })
             .transpose()?;
+        let oidc = key.is_none().then(OidcRequest::from_env).transpose()?;
         let temp = env::var_os("RUNNER_TEMP")
             .filter(|dir| !dir.is_empty())
             .map_or_else(env::temp_dir, PathBuf::from);
@@ -203,11 +252,13 @@ impl Context {
             server: env_or("GITHUB_SERVER_URL", "https://github.com"),
             api: env_or("GITHUB_API_URL", "https://api.github.com"),
             token: release::env_token(),
+            oidc,
         })
     }
 }
 
-/// Every field but the key and the token, which print as `<set>`.
+/// Every field but the key, the token and the OIDC request, which print as
+/// `<set>`.
 impl fmt::Debug for Context {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Context")
@@ -219,6 +270,7 @@ impl fmt::Debug for Context {
             .field("server", &self.server)
             .field("api", &self.api)
             .field("token", &self.token.as_ref().map(|_| "<set>"))
+            .field("oidc", &self.oidc.as_ref().map(|_| "<set>"))
             .finish()
     }
 }
@@ -302,6 +354,8 @@ pub struct Signed {
 /// - a tarball is neither in `assets_dir` nor on the draft, or the draft cannot
 ///   be read without a token;
 /// - a download fails, or does not match the digest GitHub reports;
+/// - keyless, the job's OIDC token cannot be requested, or names no
+///   `job_workflow_ref`;
 /// - `packslip create` fails, or writes no bundle;
 /// - `packslip verify` rejects the bundle, or the signed statement lacks a key
 ///   that a target's `packslip.requires` sets.
@@ -319,6 +373,11 @@ pub fn run(request: &Request<'_>, context: &Context) -> Result<Signed> {
     let release_toml = work.path().join(RELEASE_TOML);
     fs::write(&release_toml, release_toml_text(request, &artifacts)?)
         .with_context(|| release_toml.display().to_string())?;
+    let identity = context
+        .oidc
+        .as_ref()
+        .map(|oidc| signer_identity(oidc, &context.server))
+        .transpose()?;
     let create = create_argv(request, context, key.as_deref(), &release_toml, &artifacts)?;
     process::run_inherit(&create, TIMEOUT).context("packslip create")?;
     let bundle = request.assets_dir.join(assets::BUNDLE);
@@ -327,7 +386,7 @@ pub fn run(request: &Request<'_>, context: &Context) -> Result<Signed> {
         "packslip create wrote no {}",
         bundle.display()
     );
-    let verify = verify_argv(context, &bundle)?;
+    let verify = verify_argv(context, &bundle, identity.as_deref())?;
     let report = process::run_limited(&verify, &[], TIMEOUT).context("packslip verify")?;
     ensure_recorded(request.tarballs, &report)?;
     Ok(Signed {
@@ -435,9 +494,13 @@ fn fetch(request: &Request<'_>, context: &Context, lacking: &[&str]) -> Result<(
 /// as JSON.
 ///
 /// A key-signed bundle must match the public key and has no log entry. A
-/// keyless one must come from GitHub Actions' issuer and the repository
-/// the release is made from.
-fn verify_argv(context: &Context, bundle: &Path) -> Result<Vec<String>> {
+/// keyless one must come from GitHub Actions' issuer and the certificate
+/// identity of `identity`, the workflow that signed.
+///
+/// The statement names `github.com/<owner>/<repo>`. Under that project,
+/// packslip requires the certificate's source repository to be that
+/// repository. `--source-repository` cannot do this beside `--identity`.
+fn verify_argv(context: &Context, bundle: &Path, identity: Option<&str>) -> Result<Vec<String>> {
     let mut argv = vec![
         utf8(&context.packslip)?.to_owned(),
         "verify".to_owned(),
@@ -450,18 +513,79 @@ fn verify_argv(context: &Context, bundle: &Path) -> Result<Vec<String>> {
             "--allow-unlogged".to_owned(),
         ]);
     } else {
+        let identity = identity.context("a keyless bundle needs the signing identity")?;
         argv.extend([
             "--issuer".to_owned(),
             ISSUER.to_owned(),
-            "--source-repository".to_owned(),
-            format!(
-                "{}/{}/{}",
-                context.server, context.repo.owner, context.repo.name
-            ),
+            "--identity".to_owned(),
+            identity.to_owned(),
         ]);
     }
     argv.push(utf8(bundle)?.to_owned());
     Ok(argv)
+}
+
+/// The certificate identity of the job that signs: `server` and the
+/// `job_workflow_ref` claim of the OIDC token the job requests for
+/// [`OIDC_AUDIENCE`], as Fulcio records it.
+///
+/// The claim names the reusable workflow when one runs the step, and the
+/// caller's workflow otherwise. Since the runner issued the token, the claim
+/// is read without checking the signature. No error or log shows the token.
+fn signer_identity(oidc: &OidcRequest, server: &str) -> Result<String> {
+    let workflow_ref = github::block(workflow_ref(oidc))?;
+    Ok(format!("{server}/{workflow_ref}"))
+}
+
+/// The `job_workflow_ref` claim of the token `oidc` issues.
+async fn workflow_ref(oidc: &OidcRequest) -> Result<String> {
+    #[derive(Deserialize)]
+    struct Issued {
+        value: String,
+    }
+    #[derive(Deserialize)]
+    struct Claims {
+        job_workflow_ref: String,
+    }
+    let http = reqwest::Client::builder()
+        .user_agent(format!("verctl/{}", env!("CARGO_PKG_VERSION")))
+        .timeout(OIDC_TIMEOUT)
+        .build()
+        .context("HTTP client")?;
+    let separator = if oidc.url.contains('?') { '&' } else { '?' };
+    let response = http
+        .get(format!("{}{separator}audience={OIDC_AUDIENCE}", oidc.url))
+        .bearer_auth(&oidc.token)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(reqwest::Error::without_url)
+        .with_context(|| format!("request the OIDC token from {OIDC_URL}"))?;
+    let body = response
+        .bytes()
+        .await
+        .map_err(reqwest::Error::without_url)
+        .with_context(|| format!("read the OIDC token from {OIDC_URL}"))?;
+    let issued: Issued = serde_json::from_slice(&body)
+        .ok()
+        .with_context(|| format!("the answer of {OIDC_URL} has no OIDC token"))?;
+    let payload = issued
+        .value
+        .split('.')
+        .nth(1)
+        .ok_or_else(|| anyhow!("the OIDC token of {OIDC_URL} is not a JWT"))?;
+    let payload = URL_SAFE_NO_PAD
+        .decode(payload)
+        .ok()
+        .with_context(|| format!("the OIDC token of {OIDC_URL} is not base64url"))?;
+    let claims: Claims = serde_json::from_slice(&payload)
+        .ok()
+        .with_context(|| format!("the OIDC token of {OIDC_URL} has no job_workflow_ref claim"))?;
+    ensure!(
+        !claims.job_workflow_ref.is_empty(),
+        "the OIDC token of {OIDC_URL} has an empty job_workflow_ref claim"
+    );
+    Ok(claims.job_workflow_ref)
 }
 
 /// The part of the `packslip verify --json` report that the check reads.

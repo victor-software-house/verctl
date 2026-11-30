@@ -1,13 +1,19 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use indoc::indoc;
 use serde_json::json;
 use tempfile::TempDir;
+use tokio::runtime::Builder;
+use wiremock::matchers::{header, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{
-    Artifact, Context, Declared, Request, Source, create_argv, ensure_recorded, find_program,
-    release_toml_text, run, verify_argv, write_key,
+    Artifact, Context, Declared, OidcRequest, Request, Source, create_argv, ensure_recorded,
+    find_program, release_toml_text, run, signer_identity, verify_argv, write_key,
 };
 use crate::config::{ArtifactTable, Attest};
 use crate::github::Repo;
@@ -19,6 +25,80 @@ const SHA_B: &str = "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59
 const KEY_TEXT: &str = "SECRET KEY TEXT";
 
 const PUBKEY: &str = "PUBLIC KEY LINE";
+
+/// The workflow that signs, as the OIDC token's claim names it.
+const WORKFLOW_REF: &str = "acme/app/.github/workflows/release.yml@refs/tags/v1.2.0";
+
+/// The certificate identity of [`WORKFLOW_REF`].
+const IDENTITY: &str = "https://github.com/acme/app/.github/workflows/release.yml@refs/tags/v1.2.0";
+
+/// The bearer token the runner gives the job for its OIDC token request.
+const REQUEST_TOKEN: &str = "REQUEST BEARER";
+
+/// A JWT whose payload carries `claims`, with a signature nobody checks.
+fn jwt(claims: &serde_json::Value) -> String {
+    let payload = URL_SAFE_NO_PAD.encode(claims.to_string());
+    format!("e30.{payload}.c2ln")
+}
+
+/// A mock of the runner's OIDC token endpoint, which answers
+/// `audience=sigstore` with a token for [`WORKFLOW_REF`].
+///
+/// wiremock serves from a thread of its own, so the server outlives the
+/// runtime that started it and the blocking `run` can call it.
+fn token_endpoint() -> &'static MockServer {
+    static SERVER: OnceLock<MockServer> = OnceLock::new();
+    SERVER.get_or_init(|| {
+        Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime")
+            .block_on(async {
+                let server = MockServer::start().await;
+                Mock::given(method("GET"))
+                    .and(path("/oidc"))
+                    .and(query_param("api-version", "2.0"))
+                    .and(query_param("audience", "sigstore"))
+                    .and(header("authorization", format!("Bearer {REQUEST_TOKEN}")))
+                    .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                        "value": jwt(&json!({ "job_workflow_ref": WORKFLOW_REF })),
+                    })))
+                    .mount(&server)
+                    .await;
+                server
+            })
+    })
+}
+
+/// A server whose token endpoint answers every request with `status` and
+/// `body`, and the request that reaches it.
+fn answering(status: u16, body: serde_json::Value) -> (MockServer, OidcRequest) {
+    let server = Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime")
+        .block_on(async {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .respond_with(ResponseTemplate::new(status).set_body_json(body))
+                .mount(&server)
+                .await;
+            server
+        });
+    let request = OidcRequest {
+        url: format!("{}/oidc", server.uri()),
+        token: REQUEST_TOKEN.to_owned(),
+    };
+    (server, request)
+}
+
+/// The request a keyless run makes against [`token_endpoint`].
+fn oidc() -> OidcRequest {
+    OidcRequest {
+        url: format!("{}/oidc?api-version=2.0", token_endpoint().uri()),
+        token: REQUEST_TOKEN.to_owned(),
+    }
+}
 
 fn context(packslip: &Path, temp: &Path, key: Option<&str>) -> Context {
     Context {
@@ -33,6 +113,7 @@ fn context(packslip: &Path, temp: &Path, key: Option<&str>) -> Context {
         server: "https://github.com".to_owned(),
         api: "https://api.github.com".to_owned(),
         token: None,
+        oidc: key.is_none().then(oidc),
     }
 }
 
@@ -248,18 +329,23 @@ fn the_key_file_is_private_and_goes_with_its_directory() {
 }
 
 #[test]
-fn a_keyless_verify_requires_the_job_issuer_and_the_repository() {
+fn a_keyless_verify_requires_the_job_issuer_and_the_signing_workflow() {
     let context = context(Path::new("/bin/packslip"), Path::new("/tmp"), None);
     assert_eq!(
-        verify_argv(&context, Path::new("/assets/packslip.sigstore.json")).expect("argv"),
+        verify_argv(
+            &context,
+            Path::new("/assets/packslip.sigstore.json"),
+            Some(IDENTITY)
+        )
+        .expect("argv"),
         [
             "/bin/packslip",
             "verify",
             "--json",
             "--issuer",
             "https://token.actions.githubusercontent.com",
-            "--source-repository",
-            "https://github.com/acme/app",
+            "--identity",
+            IDENTITY,
             "/assets/packslip.sigstore.json",
         ]
     );
@@ -273,7 +359,7 @@ fn a_key_verify_requires_the_public_key_and_accepts_no_log_entry() {
         Some(KEY_TEXT),
     );
     assert_eq!(
-        verify_argv(&context, Path::new("/assets/packslip.sigstore.json")).expect("argv"),
+        verify_argv(&context, Path::new("/assets/packslip.sigstore.json"), None).expect("argv"),
         [
             "/bin/packslip",
             "verify",
@@ -284,6 +370,54 @@ fn a_key_verify_requires_the_public_key_and_accepts_no_log_entry() {
             "/assets/packslip.sigstore.json",
         ]
     );
+}
+
+#[test]
+fn the_signing_identity_is_the_job_workflow_ref_of_the_oidc_token() {
+    assert_eq!(
+        signer_identity(&oidc(), "https://github.com").expect("identity"),
+        IDENTITY
+    );
+}
+
+#[test]
+fn an_oidc_token_without_the_claim_fails_and_is_never_shown() {
+    let cases = [
+        (
+            200,
+            json!({ "value": "TOKEN-WITHOUT-DOTS" }),
+            "is not a JWT",
+        ),
+        (
+            200,
+            json!({ "value": "e30.!!SECRET!!.c2ln" }),
+            "is not base64url",
+        ),
+        (
+            200,
+            json!({ "value": jwt(&json!({ "sub": "SECRET-SUBJECT" })) }),
+            "has no job_workflow_ref claim",
+        ),
+        (200, json!({ "token": "x" }), "has no OIDC token"),
+        (
+            403,
+            json!({ "message": "SECRET-BODY" }),
+            "request the OIDC token",
+        ),
+    ];
+    for (status, body, expected) in cases {
+        let (_server, request) = answering(status, body);
+        let error = signer_identity(&request, "https://github.com").expect_err("no claim");
+        let message = format!("{error:#}");
+        assert!(message.contains(expected), "{message}");
+        assert!(
+            message.contains("ACTIONS_ID_TOKEN_REQUEST_URL"),
+            "{message}"
+        );
+        for secret in ["SECRET", "TOKEN-WITHOUT-DOTS", REQUEST_TOKEN] {
+            assert!(!message.contains(secret), "{message}");
+        }
+    }
 }
 
 fn macos_requiring_os_min() -> Declared {
@@ -554,8 +688,14 @@ fn a_stub_packslip_signs_keyless_and_leaves_no_key() {
     assert!(!lines.contains(&"--no-log"), "{args}");
     assert!(!record.join("key").exists());
     let verify = fs::read_to_string(record.join("verify-args")).expect("verify args");
-    assert!(verify.contains("--source-repository\n"), "{verify}");
-    assert!(!verify.contains("--pubkey"), "{verify}");
+    let verify: Vec<&str> = verify.lines().collect();
+    let identity = verify
+        .iter()
+        .position(|line| *line == "--identity")
+        .and_then(|at| verify.get(at + 1));
+    assert_eq!(identity, Some(&IDENTITY), "{verify:?}");
+    assert!(!verify.contains(&"--source-repository"), "{verify:?}");
+    assert!(!verify.contains(&"--pubkey"), "{verify:?}");
     assert_eq!(fs::read_dir(&temp).expect("temp").count(), 0);
 }
 

@@ -1047,6 +1047,31 @@ fn release_packslip_with_a_key_and_no_public_key_refuses() {
     assert!(!stderr.contains("key text"), "{stderr}");
 }
 
+/// A keyless signature needs the job's OIDC token, so a run without the two
+/// variables the runner sets fails before any request, naming both.
+#[test]
+fn release_packslip_keyless_without_the_oidc_variables_refuses() {
+    let root = packslip_root();
+    let bin = root.path().join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    let stub = bin.join("packslip");
+    fs::write(&stub, "#!/bin/sh\n").expect("stub");
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let output = packslip(root.path())
+        .env("PATH", &bin)
+        .env_remove("ACTIONS_ID_TOKEN_REQUEST_URL")
+        .env_remove("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+        .output()
+        .expect("spawn");
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("ACTIONS_ID_TOKEN_REQUEST_URL"), "{stderr}");
+    assert!(
+        stderr.contains("ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
+        "{stderr}"
+    );
+}
+
 /// A blank secret would sign keyless and write the release to the public
 /// log, so the run fails instead.
 #[test]

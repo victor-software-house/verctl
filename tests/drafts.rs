@@ -9,9 +9,11 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::{env, fs};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use indoc::{formatdoc, indoc};
 use tempfile::TempDir;
-use wiremock::matchers::{method, path, path_regex, query_param};
+use wiremock::matchers::{header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const CONFIG: &str = indoc! {"
@@ -1706,14 +1708,15 @@ const LINUX: &str = "demo_1.2.0_linux_x64.tar.gz";
 /// The SHA-256 of the one-byte file `b`.
 const SHA_B: &str = "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d";
 
-/// A stand-in for packslip. `verify` prints the `report.json` beside it. Any
-/// other verb records its argv and a copy of the release.toml, then writes
-/// the bundle into `--out`.
+/// A stand-in for packslip. `verify` records its argv and prints the
+/// `report.json` beside it. Any other verb records its argv and a copy of
+/// the release.toml, then writes the bundle into `--out`.
 const PACKSLIP_STUB: &str = indoc! {r#"
     #!/bin/sh
     record="$(dirname "$0")/record"
     mkdir -p "$record"
     if [ "$1" = verify ]; then
+      printf '%s\n' "$@" > "$record/verify-args"
       cat "$(dirname "$0")/report.json"
       exit 0
     fi
@@ -1768,11 +1771,30 @@ fn two_target_packslip(root: &Path) {
     common::commit_all(root, "chore: packslip");
 }
 
+/// The bearer token the runner gives the job for its OIDC token request.
+const REQUEST_TOKEN: &str = "request-bearer";
+
+/// The `job_workflow_ref` claim of the OIDC token the mock issues.
+const WORKFLOW_REF: &str = "acme/demo/.github/workflows/release.yml@refs/tags/v1.2.0";
+
 /// GitHub with a draft of `v1.2.0` that has the Linux tarball. It reports the
-/// tarball with `digest` and serves the byte `b`.
+/// tarball with `digest` and serves the byte `b`. It also issues the job's
+/// OIDC token for the audience `sigstore`, naming [`WORKFLOW_REF`].
 async fn github_with_the_linux_tarball(digest: &str) -> MockServer {
     let server = MockServer::start().await;
     let uri = server.uri();
+    let payload =
+        URL_SAFE_NO_PAD.encode(serde_json::json!({ "job_workflow_ref": WORKFLOW_REF }).to_string());
+    Mock::given(method("GET"))
+        .and(path("/oidc"))
+        .and(query_param("audience", "sigstore"))
+        .and(header("authorization", format!("Bearer {REQUEST_TOKEN}")))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "value": format!("e30.{payload}.c2ln") })),
+        )
+        .mount(&server)
+        .await;
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/releases/tags/v1.2.0"))
         .respond_with(not_found())
@@ -1810,6 +1832,11 @@ fn release_packslip(root: &Path, server: &MockServer) -> Output {
         .env("GITHUB_REPOSITORY", "acme/demo")
         .env("GITHUB_TOKEN", "test")
         .env("GITHUB_API_URL", server.uri())
+        .env(
+            "ACTIONS_ID_TOKEN_REQUEST_URL",
+            format!("{}/oidc?api-version=2.0", server.uri()),
+        )
+        .env("ACTIONS_ID_TOKEN_REQUEST_TOKEN", REQUEST_TOKEN)
         .env("VERCTL_TAG", "v1.2.0")
         .env("VERCTL_RELEASE_VERSION", "1.2.0")
         .env("VERCTL_COMMIT", "0123456789abcdef0123456789abcdef01234567")
@@ -1861,6 +1888,35 @@ async fn a_rerun_downloads_the_tarball_the_draft_has_and_lists_both() {
             path = "ASSETS/demo_1.2.0_linux_x64.tar.gz"
         "#}
     );
+}
+
+/// A keyless run verifies the bundle against the issuer and the exact
+/// certificate identity of the workflow the job's OIDC token names, and passes
+/// no `--source-repository`, which packslip refuses beside `--identity`.
+#[tokio::test]
+async fn a_keyless_run_verifies_the_workflow_the_oidc_token_names() {
+    let root = TempDir::new().unwrap();
+    two_target_packslip(root.path());
+    let server = github_with_the_linux_tarball(SHA_B).await;
+    let output = release_packslip(root.path(), &server);
+    assert!(output.status.success(), "{output:?}");
+    let verify = fs::read_to_string(root.path().join("bin/record/verify-args")).unwrap();
+    let assets = root.path().join("assets");
+    assert_eq!(
+        verify.replace(assets.to_str().unwrap(), "ASSETS"),
+        indoc! {"
+            verify
+            --json
+            --issuer
+            https://token.actions.githubusercontent.com
+            --identity
+            https://github.com/acme/demo/.github/workflows/release.yml@refs/tags/v1.2.0
+            ASSETS/packslip.sigstore.json
+        "}
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!format!("{stdout}{stderr}").contains(REQUEST_TOKEN));
 }
 
 /// A download that hashes to something else than the digest GitHub reports
