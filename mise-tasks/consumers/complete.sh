@@ -15,16 +15,20 @@ project=${CONSUMER_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/consumer}
 rc=$(mktemp -d)
 session=tab-$usage_shell
 mise=$(command -v mise)
+bash=bash
+if [ "$(uname -s)" = Darwin ]; then
+  bash=$(brew --prefix)/bin/bash
+fi
 
 case "$usage_shell" in
   bash)
     printf 'eval "$(%s activate bash)"\nPS1="$ "\n' "$mise" >"$rc/bashrc"
     printf 'set show-all-if-ambiguous on\n' >"$rc/inputrc"
-    shell="env INPUTRC=$rc/inputrc bash --noprofile --rcfile $rc/bashrc -i"
+    shell="env INPUTRC=$rc/inputrc $bash --noprofile --rcfile $rc/bashrc -i"
     ;;
   zsh)
     printf 'eval "$(%s activate zsh)"\nPS1="$ "\n' "$mise" >"$rc/.zshrc"
-    shell="env ZDOTDIR=$rc zsh -i"
+    shell="env ZDOTDIR=$rc zsh -d -i"
     ;;
   fish)
     mkdir "$rc/fish"

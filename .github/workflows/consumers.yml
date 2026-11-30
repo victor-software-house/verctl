@@ -106,15 +106,33 @@ jobs:
       LIBC: ${{ matrix.libc }}
       GITHUB_TOKEN: ${{ github.token }}
     steps:
-      # Alpine has neither curl, which the mise action needs, nor git.
-      - name: Install what the Alpine container lacks
+      # A JavaScript action does not run in an Alpine container on an arm64
+      # runner, so a container job sets up with the container's own tools.
+      - name: Install curl and git in the container
         if: matrix.container
         run: apk add --no-cache curl git
+      - name: Check out the workflow's commit in the container
+        if: matrix.container
+        run: |
+          git init -q
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      # mise is not installed yet, so this task file runs with sh.
+      - name: Install mise in the container
+        if: matrix.container
+        env:
+          MISE_VERSION: 2026.11.15
+        run: sh mise-tasks/consumers/bootstrap.sh
+      - name: Trust the checkout in the container
+        if: matrix.container
+        run: mise trust
       - name: Check out the workflow's commit
+        if: ${{ !matrix.container }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up mise
+        if: ${{ !matrix.container }}
         uses: victor-software-house/actions/mise@bead5c01b61e14ecf1e923a5bcff97e8c421f151 # main, 2026-11-11
         with:
           version: 2026.11.15
