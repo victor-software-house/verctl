@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use crate::{registry_token, sign};
+use crate::{packslip, registry_token};
 
 /// How long a driver command may run.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_mins(1);
@@ -96,7 +96,7 @@ const GITHUB_CREDENTIALS: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
 /// `argv[0]` with its arguments and `env`, without the variables a registry
 /// token arrives in ([`registry_token::SOURCES`]), the owner's token
 /// ([`registry_token::OWNER`]), a GitHub credential
-/// ([`GITHUB_CREDENTIALS`]), or the packslip key ([`sign::KEY`]), so no
+/// ([`GITHUB_CREDENTIALS`]), or the packslip key ([`packslip::KEY`]), so no
 /// command verctl starts inherits one.
 ///
 /// A command that needs one gets it back through `env` under the variable it
@@ -109,7 +109,7 @@ fn command(argv: &[String], env: &[(&str, &str)]) -> duct::Expression {
     );
     registry_token::SOURCES
         .iter()
-        .chain(&[registry_token::OWNER, sign::KEY])
+        .chain(&[registry_token::OWNER, packslip::KEY])
         .chain(&GITHUB_CREDENTIALS)
         .fold(expression, |expression, variable| {
             expression.env_remove(variable)

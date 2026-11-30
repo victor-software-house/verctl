@@ -40,10 +40,13 @@ runners:
   arm64:
     labels: [ubuntu-26.04-arm]
 
-# The committed packslip manifest: the verctl executable, its completions and
-# its skill. The release signs it into packslip.sigstore.json, so mise's
-# packslip backend installs, locks and completes verctl.
-packslip: .ctl/packslip.toml
+# The committed packslip manifest: the verctl executable, its completions, its
+# skill and its usage spec. The release signs it into packslip.sigstore.json, so
+# mise's packslip backend installs, locks and completes verctl. attest is the
+# default, `true`, and is written out so the mode is read here.
+packslip:
+  manifest: .ctl/packslip.toml
+  attest: true
 
 # One key per host binary; the name is the job, the tarball, and the platform.
 # Omit for a library. darwin-arm64 and linux-x64 are built-in records, so
@@ -62,6 +65,11 @@ packslip: .ctl/packslip.toml
 # `ci` is deliberately absent. This repo is public, so the default, one
 # `verify` job on ubuntu-26.04, is exactly what it needs.
 assets:
+  # Every tarball also contains the usage spec the built verctl prints, which
+  # the cli-spec resource of .ctl/packslip.toml installs as a file.
+  generated:
+    - path: share/usage/{bin}.kdl
+      run: ["{binary}", --usage-spec]
   darwin-arm64: {}
   linux-x64: {}
   linux-arm64:

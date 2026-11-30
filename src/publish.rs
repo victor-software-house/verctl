@@ -1639,7 +1639,6 @@ mod tests {
                     listed: false,
                 }],
                 declared: Vec::new(),
-                uploaded: Vec::new(),
             }
         }
 

@@ -317,6 +317,26 @@ assets:
     build: [mise, run, "musl:build", "{triple}"]
 ```
 
+`assets.generated` lists files that `verctl release asset` writes from a command's output and packs beside the binary.  
+A usage spec or a man page the built binary prints is the usual case, because mise installs a man page only from a file in the tarball:
+
+```yaml
+assets:
+  generated:
+    - path: share/usage/{bin}.kdl
+      run: ["{binary}", --usage-spec]
+  linux-x64: {}
+```
+
+`run` uses no shell, and `{binary}` is the binary the target built, or the one `--prebuilt-self` staged, so both kinds of run pack the same files.  
+`path` is relative to the directory the tarball is cut from, and takes `{bin}`, `{id}`, `{os}`, `{arch}`, and `{triple}`.  
+verctl checks each path for each target when it loads the config.  
+A path may not be empty or absolute, end in `/`, or hold a `..` component.  
+Each component uses only ASCII letters, digits, `.`, `_`, and `-`, so no spelling names one file two ways.  
+A path may not equal, contain, or sit under another path or a file the tarball packs, such as the binary, compared without `.` components and with case folded.  
+verctl writes each file as a new regular file, and refuses a path whose directory is a link.  
+A command that fails fails `release asset` by its `path`, and no tarball is written.
+
 ## Tarball names and the packslip
 
 A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`.  
@@ -334,39 +354,84 @@ assets:
     tarball: "{bin}_{version}_linux_x64_musl.tar.gz"
 ```
 
-`packslip` names a committed [packslip release.toml](https://packslip.dev/docs/release-toml/): the executables and the resources, such as completions and a skill, that ship beside them.  
-With it set, the Release that carries the tarballs also carries `packslip.sigstore.json`, which the reusable workflow signs with its own identity, so mise's `packslip:` backend installs, locks, and completes the tool.
+`packslip` is a mapping of two optional keys.  
+`manifest` names a committed [packslip release.toml](https://packslip.dev/docs/release-toml/): the executables and the resources, such as completions, a usage spec, and a skill, that ship beside them.  
+With `packslip` set, the Release that carries the tarballs also carries `packslip.sigstore.json`, which the reusable workflow signs with its own identity, so mise's `packslip:` backend installs, locks, and completes the tool.
 
 ```yaml
-packslip: .ctl/packslip.toml
+packslip:
+  manifest: .ctl/packslip.toml
+  attest: true
 ```
 
-The load fails when git does not track the file.  
+The load fails when git does not track the manifest or it is not a TOML table.  
 verctl does not read its keys: packslip validates the file when it signs.  
+Without `manifest`, the packslip lists `assets.bin` and no resource.  
+The older form `packslip: .ctl/packslip.toml` is refused with the mapping to write.  
 Until the bundle is uploaded the Release is incomplete, so a draft without it stays a draft and a rerun finishes it.  
-`verctl status --github-output` writes `packslip` (the path, empty when unset), `version`, `uploaded` (the declared tarballs the Release already has, separated by spaces), `commit`, and `verctl-version` (the version of the verctl that ran).
+`verctl status --github-output` writes `packslip` (the manifest path, empty when none), `packslip-attest` (the mode, empty when `packslip` is unset), `version`, `commit`, and `verctl-version` (the version of the verctl that ran).
+
+`attest` is `true`, `link`, or `false`, and `true` when omitted.  
+With `true`, the `publish` job attests this run's tarballs with `actions/attest-build-provenance` before it signs.  
+With `link`, each asset job attests its own tarball, and `publish` attests nothing.  
+With `false`, nothing is attested and the packslip links no attestation.  
+A tarball already on the draft was attested by the run that uploaded it, and the packslip links its attestation by digest.  
+mise refuses a release without provenance once it has installed one with it, so choose `false` before the first release.
+
+packslip takes a host minimum, such as `os_min` or `glibc_min`, per artifact, by a file name that changes every version.  
+A target sets `packslip`, a table that verctl copies unread into that target's `[[artifact]]` entry, with the tarball's path added:
+
+```yaml
+assets:
+  darwin-arm64:
+    packslip:
+      requires: { os_min: "11.0" }
+```
+
+packslip validates every key in the table, so a key packslip adds later needs no verctl code, and the load refuses only a `path` key, which verctl writes.  
+packslip drops an unknown key inside `requires` without an error, so read each minimum back from the signed bundle.
+
+`verctl release packslip` signs the packslip, keyless or with a key.  
+It downloads each declared tarball that the draft has and `--assets-dir` lacks, and checks each against the digest GitHub reports.  
+It writes a `release.toml` of the manifest and one `[[artifact]]` entry per tarball, then runs `packslip create`, which writes `packslip.sigstore.json` into `--assets-dir`.  
+Each tarball gets a `--provenance` link to its GitHub attestation, unless `attest` is `false`.  
+`--manifest`, `--tag`, `--release-version`, `--commit`, `--attest`, and `--assets-dir` read the `VERCTL_*` variables the workflow sets, and `--manifest` and `--attest` default to the config's values.
 
 `verctl release` uploads `packslip.sigstore.json` from `--assets-dir` with the tarballs.  
-When the bundle is not there, it uploads the tarballs, leaves the draft, and warns `draft <url> lacks packslip.sigstore.json`.  
+When the bundle is not there, it uploads the tarballs, leaves the draft, and warns `draft <url> lacks packslip.sigstore.json`.
+
+A hand-written release workflow signs with `actions/packslip`, which runs the attest step for `attest: true` and then `verctl release packslip`, with every value in `env:`:
+
+```yaml
+- uses: victor-software-house/verctl/actions/packslip@<sha> # vX.Y.Z
+  with:
+    manifest: ${{ needs.plan.outputs.packslip }}
+    attest: ${{ needs.plan.outputs.packslip-attest }}
+    tag: ${{ needs.plan.outputs.tag }}
+    release-version: ${{ needs.plan.outputs.version }}
+    commit: ${{ needs.plan.outputs.commit }}
+    assets-dir: ${{ runner.temp }}/assets
+```
+
+The job needs `id-token: write` and `attestations: write`.  
+The bundle's certificate names the workflow that runs the action.
 
 ### A key-signed packslip for a private repository
 
 Keyless signing writes the organization, repository, workflow, and tag to the public Sigstore log.  
 A private repository can sign with a key instead, which records no log entry.  
 Run `packslip keygen --out release.key` and store the text of `release.key` as a secret, then pass it as `packslip-key`.  
-With the secret set, the `publish` job skips the keyless step and runs `mise run ver release sign`.  
-That verb signs with `packslip create --key --no-log` over this run's tarballs and the ones the draft holds, and records no log entry.  
-Before it, the job attests the tarballs this run built with `actions/attest-build-provenance`.  
-For a private repository, that attestation uses GitHub's private Sigstore instance, an Enterprise Cloud feature.  
-Without the secret the job signs keyless, as before.
+With the secret set, `mise run ver release packslip` signs with `packslip create --key --no-log` in place of `--sign oidc`.  
+For a private repository, the attestations use GitHub's private Sigstore instance, an Enterprise Cloud feature.  
+Without the secret the job signs keyless.
 
-Key mode needs three things on the caller's side:
+Signing needs two things on the caller's side:
 
-1. a verctl pin and `ver` task include at a release that has `release sign`; an older pin fails the plan job with an unrecognized subcommand, before any asset job runs;
-2. a fresh `mise lock`, because the served `ver` task installs packslip through mise's `packslip:` backend, and a locked config installs only what its lock lists;
-3. `attestations: write` for the caller's `publish` job, as for keyless signing.
+1. a verctl pin and `ver` task include at a release that has `release packslip`;
+2. a fresh `mise lock`, because the served `ver` task installs packslip through mise's `packslip:` backend, and a locked config installs only what its lock lists.
 
-`verctl release sign` reads the key text from `VERCTL_PACKSLIP_KEY` alone and writes it to a `0600` file in a temporary directory that it removes when it returns.
+`verctl release packslip` reads the key text from `VERCTL_PACKSLIP_KEY` alone and writes it to a `0600` file in a temporary directory that it removes when it returns.  
+A key of only whitespace fails the run, because it would sign keyless.
 
 ```yaml
 jobs:
@@ -465,7 +530,7 @@ The `plan` job needs `contents: write`, as `publish` and `propose` do.
 GitHub lists a draft Release only to a token with push access, and without it `plan` cannot see a draft.  
 A caller grants `contents: write` to the whole called workflow.
 
-The `publish` job requests `attestations: write`, so every caller grants it too, whether or not it sets `packslip`.  
+The `assets` and `publish` jobs request `attestations: write`, so every caller grants it too, whether or not it sets `packslip`.  
 GitHub checks a called job's permissions when the run starts, so a caller that moves its pin to a release with the signing step adds the grant in the same change.
 
 Every Release starts as a draft with no tag, and the tag appears only when the draft is published, after every registry upload.  
@@ -519,6 +584,7 @@ There is no local token setup.
 | [`actions/version-pr`](actions/version-pr/action.yml) | Open or update the Version PR |
 | [`actions/publish`](actions/publish/action.yml) | Run after that PR merges |
 | [`actions/asset`](actions/asset/action.yml) | Build one native target's tarball for the release job |
+| [`actions/packslip`](actions/packslip/action.yml) | Sign the packslip after the asset jobs, before `actions/publish` |
 
 For a hand-written workflow, use these actions; most repositories call the reusable workflow instead.
 

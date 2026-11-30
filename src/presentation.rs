@@ -2,7 +2,8 @@ use ctl_core::prelude::{Document, Fields, Notice, NoticeLevel, Outcome, Present,
 use ctl_core::shell::Script;
 use serde::Serialize;
 use verctl::{
-    assets, ci, first_publish, freeze, publish, registry_check, semver_check, sign, stop, versions,
+    assets, ci, first_publish, freeze, packslip, publish, registry_check, semver_check, stop,
+    versions,
 };
 
 #[derive(Serialize)]
@@ -17,7 +18,7 @@ pub(super) enum Report {
     Render(RenderReport),
     Assets(AssetsReport),
     Vendored(VendoredReport),
-    Sign(SignReport),
+    Packslip(PackslipReport),
     Ci(CiReport),
     Semver(SemverReport),
     Script(Script),
@@ -35,7 +36,7 @@ impl Present for Report {
             Self::Render(report) => report.present(),
             Self::Assets(report) => report.present(),
             Self::Vendored(report) => report.present(),
-            Self::Sign(report) => report.present(),
+            Self::Packslip(report) => report.present(),
             Self::Ci(report) => report.present(),
             Self::Semver(report) => report.present(),
             Self::Script(report) => report.present(),
@@ -53,7 +54,7 @@ impl Present for Report {
             | Self::Render(_)
             | Self::Assets(_)
             | Self::Vendored(_)
-            | Self::Sign(_)
+            | Self::Packslip(_)
             | Self::Ci(_)
             | Self::Semver(_)
             | Self::Script(_) => Outcome::Success,
@@ -969,12 +970,12 @@ impl Present for AssetsReport {
 }
 
 #[derive(Serialize)]
-pub(super) struct SignReport {
+pub(super) struct PackslipReport {
     #[serde(flatten)]
-    pub(super) signed: sign::Signed,
+    pub(super) signed: packslip::Signed,
 }
 
-impl Present for SignReport {
+impl Present for PackslipReport {
     /// The tarballs the packslip lists, then the bundle written.
     fn present(&self) -> Document {
         let table = self.signed.artifacts.iter().fold(

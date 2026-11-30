@@ -1,13 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
-use std::fmt;
 use std::path::{Component, Path, PathBuf};
+use std::str::FromStr;
+use std::{fmt, fs};
 
 use anyhow::{Context, Result, bail, ensure};
 use ctl_core::input::{FieldPath, Input};
 use ctl_core::validate;
 use ctl_core::validate::{at_least_one, cannot_be_empty, inside_the_repo};
 use garde::Validate;
+use serde::de::value::MapAccessDeserializer;
 use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize, de};
 
@@ -494,6 +496,12 @@ pub struct Assets {
     #[serde(default)]
     #[garde(custom(files_come_with_dir), inner(custom(inside_the_repo)))]
     pub files: Vec<PathBuf>,
+    /// Files written from a command's output and packed into the tarball of
+    /// every target beside the binary, such as a usage spec or a man page the
+    /// built binary prints. Omit when the tarball contains nothing generated.
+    #[serde(default)]
+    #[garde(dive, custom(generated_paths_are_sound))]
+    pub generated: Vec<Generated>,
     /// Every remaining sub-mapping: `assets.linux-x64` and friends. A typo'd
     /// recipe key lands here and fails as an unknown target, loudly. The
     /// map is flattened, so garde names a target's field
@@ -509,8 +517,38 @@ impl Assets {
     /// The keys under `assets` that are settings, every other key being a
     /// target id. A reader that takes only the target ids of an old config
     /// leaves these out.
-    pub(crate) const SETTINGS: [&'static str; 6] =
-        ["bin", "prepare", "build", "binary", "dir", "files"];
+    pub(crate) const SETTINGS: [&'static str; 7] = [
+        "bin",
+        "prepare",
+        "build",
+        "binary",
+        "dir",
+        "files",
+        "generated",
+    ];
+}
+
+/// One file `release asset` writes from a command's output and packs into a
+/// tarball. A host that installs the tarball then gets a file it cannot
+/// generate at install time, such as a man page, which mise installs only from
+/// a file.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq, Validate)]
+#[serde(deny_unknown_fields)]
+#[garde(context(Config))]
+#[garde(allow_unvalidated)]
+#[non_exhaustive]
+pub struct Generated {
+    /// Where the file lands under the directory the tarball is cut from, with
+    /// `{bin}`, `{id}`, `{os}`, `{arch}`, and `{triple}`. The load checks it
+    /// for each target: it stays inside the tarball, names one file, and
+    /// replaces nothing the tarball packs.
+    pub path: String,
+    /// The command whose standard output is the file's content, run without a
+    /// shell. `{binary}` is the binary the target built, or the one
+    /// `--prebuilt-self` staged, and the placeholders of `path` and
+    /// `{version}` are replaced too.
+    #[garde(custom(at_least_one("argument")))]
+    pub run: Vec<String>,
 }
 
 /// One build target: the platform it produces and the single machine that
@@ -553,6 +591,153 @@ pub struct AssetTarget {
         inner(custom(at_least_one("file")), inner(custom(inside_the_repo)))
     )]
     pub files: Option<Vec<PathBuf>>,
+    /// A table copied unread into this target's `[[artifact]]` entry of the
+    /// packslip release.toml, such as `requires: { os_min: "11.0" }`. packslip
+    /// reads and validates every key in it, so a key packslip adds later needs
+    /// no verctl code. The entry's `path` is the tarball's, which verctl
+    /// writes, so the table sets none. Omit to add nothing to the entry.
+    #[serde(default)]
+    #[garde(inner(custom(a_packslip_table)))]
+    pub packslip: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+/// How the Release's packslip is made: the committed file that names what
+/// ships, and whether the tarballs are attested.
+///
+/// A mapping, so a repository changes one part without restating the other.
+/// The path form `packslip: <path>` is refused with the mapping to write.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Validate)]
+#[garde(context(Config))]
+#[garde(allow_unvalidated)]
+#[non_exhaustive]
+pub struct Packslip {
+    /// A packslip release.toml, relative to the directory containing `.ctl/`,
+    /// that names what does not change per release: the executables and the
+    /// resources that ship beside them. [`Config::load`] checks that git tracks
+    /// the file and that it parses as a TOML table. Omit to list `assets.bin`
+    /// and no resource.
+    #[garde(inner(custom(inside_the_repo)))]
+    pub manifest: Option<PathBuf>,
+    /// How the tarballs are attested. Omit for `true`.
+    pub attest: Attest,
+}
+
+/// The keys a `packslip` mapping reads, once its value is known to be one.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PackslipKeys {
+    #[serde(default)]
+    manifest: Option<PathBuf>,
+    #[serde(default)]
+    attest: Attest,
+}
+
+impl<'de> Deserialize<'de> for Packslip {
+    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(PackslipVisitor)
+    }
+}
+
+struct PackslipVisitor;
+
+impl<'de> Visitor<'de> for PackslipVisitor {
+    type Value = Packslip;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a mapping of `manifest` and `attest`")
+    }
+
+    fn visit_str<E: de::Error>(self, manifest: &str) -> Result<Packslip, E> {
+        Err(E::custom(format!(
+            "packslip is a mapping now: write `packslip: {{ manifest: {manifest} }}`"
+        )))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Packslip, A::Error> {
+        let keys = PackslipKeys::deserialize(MapAccessDeserializer::new(map))?;
+        Ok(Packslip {
+            manifest: keys.manifest,
+            attest: keys.attest,
+        })
+    }
+}
+
+/// Where the tarballs' build provenance is attested, which the packslip
+/// links by digest.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Attest {
+    /// The `publish` job attests the tarballs this run built.
+    #[default]
+    True,
+    /// Each asset job attests its own tarball as it builds it, so a
+    /// hand-written workflow whose jobs attest needs no step in `publish`.
+    Link,
+    /// Nothing is attested or linked.
+    False,
+}
+
+impl Attest {
+    /// The word a file, a flag, and a plan output write.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::True => "true",
+            Self::Link => "link",
+            Self::False => "false",
+        }
+    }
+}
+
+impl fmt::Display for Attest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Attest {
+    type Err = String;
+
+    fn from_str(word: &str) -> Result<Self, String> {
+        match word {
+            "true" => Ok(Self::True),
+            "link" => Ok(Self::Link),
+            "false" => Ok(Self::False),
+            other => Err(format!(
+                "packslip.attest must be true, link, or false, not {other:?}"
+            )),
+        }
+    }
+}
+
+impl Serialize for Attest {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for Attest {
+    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(AttestVisitor)
+    }
+}
+
+struct AttestVisitor;
+
+impl Visitor<'_> for AttestVisitor {
+    type Value = Attest;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("packslip.attest: true, link, or false")
+    }
+
+    fn visit_bool<E: de::Error>(self, flag: bool) -> Result<Attest, E> {
+        Ok(if flag { Attest::True } else { Attest::False })
+    }
+
+    fn visit_str<E: de::Error>(self, word: &str) -> Result<Attest, E> {
+        word.parse().map_err(E::custom)
+    }
 }
 
 /// Release assets built from someone else's source, at that source's version,
@@ -736,7 +921,7 @@ fn every_tarball_is_its_own(assets: &Option<Assets>, config: &Config) -> garde::
     clippy::ref_option,
     reason = "garde passes the field as it is declared"
 )]
-fn packslip_needs_assets(packslip: &Option<PathBuf>, config: &Config) -> garde::Result {
+fn packslip_needs_assets(packslip: &Option<Packslip>, config: &Config) -> garde::Result {
     let has_targets = config
         .assets
         .as_ref()
@@ -747,6 +932,83 @@ fn packslip_needs_assets(packslip: &Option<PathBuf>, config: &Config) -> garde::
         ));
     }
     Ok(())
+}
+
+/// The table of a target's `packslip` reaches the release.toml unread, so only
+/// what verctl itself would break is refused: the `path` verctl writes, and a
+/// value TOML cannot hold.
+fn a_packslip_table(
+    table: &serde_json::Map<String, serde_json::Value>,
+    _: &Config,
+) -> garde::Result {
+    if table.contains_key("path") {
+        return Err(garde::Error::new(
+            "sets `packslip.path`, the tarball's own path, which verctl writes: delete it",
+        ));
+    }
+    toml_table(table).map(drop).map_err(garde::Error::new)
+}
+
+/// `table` as TOML, key for key, so a target's `packslip` reaches the
+/// release.toml the way the file wrote it.
+///
+/// # Errors
+///
+/// Returns the key and the reason when a value has no TOML form: `null`, or
+/// an integer beyond TOML's range.
+pub(crate) fn toml_table(
+    table: &serde_json::Map<String, serde_json::Value>,
+) -> Result<toml_edit::Table, String> {
+    let mut converted = toml_edit::Table::new();
+    for (key, value) in table {
+        let value = toml_value(value).map_err(|reason| format!("{key}: {reason}"))?;
+        converted.insert(key, toml_edit::Item::Value(value));
+    }
+    Ok(converted)
+}
+
+fn toml_value(value: &serde_json::Value) -> Result<toml_edit::Value, String> {
+    match value {
+        serde_json::Value::Null => Err("null has no TOML form: delete the key".to_owned()),
+        serde_json::Value::Bool(flag) => Ok((*flag).into()),
+        serde_json::Value::Number(number) => match (number.as_i64(), number.as_f64()) {
+            (Some(integer), _) => Ok(integer.into()),
+            (None, Some(float)) if number.is_f64() => Ok(float.into()),
+            _ => Err(format!("{number} is beyond the integers TOML holds")),
+        },
+        serde_json::Value::String(text) => Ok(text.as_str().into()),
+        serde_json::Value::Array(items) => {
+            let mut array = toml_edit::Array::new();
+            for item in items {
+                array.push(toml_value(item)?);
+            }
+            Ok(array.into())
+        }
+        serde_json::Value::Object(entries) => {
+            let mut inline = toml_edit::InlineTable::new();
+            for (key, entry) in entries {
+                let entry = toml_value(entry).map_err(|reason| format!("{key}: {reason}"))?;
+                inline.insert(key.as_str(), entry);
+            }
+            Ok(inline.into())
+        }
+    }
+}
+
+/// Every `assets.generated` path, expanded for each target, stays inside the
+/// tarball and names a file nothing else in it names.
+fn generated_paths_are_sound(_: &[Generated], config: &Config) -> garde::Result {
+    let Some(assets) = &config.assets else {
+        return Ok(());
+    };
+    let Some(package) = config.packages.first() else {
+        return Ok(());
+    };
+    let bin = assets.bin.as_deref().unwrap_or(&package.name);
+    match assets::generated_problem(assets, bin) {
+        Some(problem) => Err(garde::Error::new(problem)),
+        None => Ok(()),
+    }
 }
 
 /// `dir` without `files` would pack nothing for a target that lists none of
@@ -926,15 +1188,13 @@ pub struct Config {
     #[serde(default)]
     #[garde(dive, custom(every_tarball_is_its_own))]
     pub assets: Option<Assets>,
-    /// A packslip release.toml, relative to the directory containing `.ctl/`,
-    /// that names what does not change per release: the executables and the
-    /// resources that ship beside them. When it is set, the Release that
+    /// The packslip the Release carries. When it is set, the Release that
     /// carries the tarballs also carries `packslip.sigstore.json`, signed by
-    /// the release workflow. [`Config::load`] checks that git tracks the file.
-    /// Omit to publish no packslip.
+    /// the release workflow. `{}` signs a packslip that lists `assets.bin`
+    /// and attests the tarballs. Omit to publish no packslip.
     #[serde(default)]
-    #[garde(inner(custom(inside_the_repo)), custom(packslip_needs_assets))]
-    pub packslip: Option<PathBuf>,
+    #[garde(dive, custom(packslip_needs_assets))]
+    pub packslip: Option<Packslip>,
     /// Asset sets built from someone else's source at its own version, by
     /// name. Omit when the repo vendors nothing.
     #[serde(default)]
@@ -1838,15 +2098,20 @@ impl Config {
     /// line it comes from.
     pub fn load(path: &Path) -> Result<Self> {
         let config = Self::from_input(Input::read(path)?)?;
-        config.packslip_is_tracked(&root_of(path))?;
+        config.packslip_manifest_is_sound(&root_of(path))?;
         Ok(config)
     }
 
-    /// The `packslip` manifest must be a file git tracks, so the release
-    /// workflow, which checks out the commit, reads it there. Only `load`
-    /// checks: `parse` reads text in memory and has no tree to check.
-    fn packslip_is_tracked(&self, root: &Path) -> Result<()> {
-        let Some(manifest) = &self.packslip else {
+    /// The `packslip.manifest` must be a file git tracks, so the release
+    /// workflow, which checks out the commit, reads it there, and it must
+    /// parse as a TOML table. Only `load` checks: `parse` reads text in
+    /// memory and has no tree to check.
+    fn packslip_manifest_is_sound(&self, root: &Path) -> Result<()> {
+        let Some(manifest) = self
+            .packslip
+            .as_ref()
+            .and_then(|packslip| packslip.manifest.as_ref())
+        else {
             return Ok(());
         };
         let plain = |path: &Path| {
@@ -1860,9 +2125,17 @@ impl Config {
             .any(|known| plain(known) == wanted);
         ensure!(
             tracked,
-            "packslip: {} is not a file git tracks; commit it, or remove `packslip`",
+            "packslip.manifest: {} is not a file git tracks; commit it, or remove `packslip.manifest`",
             manifest.display()
         );
+        let text = fs::read_to_string(root.join(manifest))
+            .with_context(|| format!("packslip.manifest: read {}", manifest.display()))?;
+        text.parse::<toml_edit::DocumentMut>().with_context(|| {
+            format!(
+                "packslip.manifest: {} is not a TOML table",
+                manifest.display()
+            )
+        })?;
         Ok(())
     }
 
@@ -2014,6 +2287,100 @@ mod tests {
                 format!("{error:#}").contains("has publisher: none"),
                 "{extra}: {error:#}"
             );
+        }
+    }
+
+    /// `packslip` is a mapping of `manifest` and `attest`, and the path form
+    /// it replaced fails with the mapping to write.
+    #[test]
+    fn packslip_is_a_mapping_and_the_path_form_shows_it() {
+        let with = |packslip: &str| {
+            load(&formatdoc! {"
+                {PACKAGE}
+                assets:
+                  linux-x64: {{}}
+                packslip: {packslip}
+            "})
+        };
+        let both = with("{ manifest: .ctl/packslip.toml, attest: link }").unwrap();
+        let both = both.packslip.expect("packslip");
+        assert_eq!(
+            both.manifest.as_deref(),
+            Some(Path::new(".ctl/packslip.toml"))
+        );
+        assert_eq!(both.attest, Attest::Link);
+        let off = with("{ attest: false }")
+            .unwrap()
+            .packslip
+            .expect("packslip");
+        assert_eq!((off.manifest, off.attest), (None, Attest::False));
+        let empty = with("{}").unwrap().packslip.expect("packslip");
+        assert_eq!((empty.manifest, empty.attest), (None, Attest::True));
+        let report = format!("{:#}", with(".ctl/packslip.toml").expect_err("path form"));
+        assert!(
+            report.contains("packslip: { manifest: .ctl/packslip.toml }"),
+            "{report}"
+        );
+    }
+
+    /// An `attest` that is not `true`, `link`, or `false` names the field and
+    /// the three values.
+    #[test]
+    fn an_unknown_attest_mode_names_the_three_values() {
+        let error = load(&formatdoc! {"
+            {PACKAGE}
+            assets:
+              linux-x64: {{}}
+            packslip: {{ attest: maybe }}
+        "})
+        .expect_err("maybe is no mode");
+        let report = format!("{error:#}");
+        assert!(report.contains("packslip.attest"), "{report}");
+        assert!(report.contains("true, link, or false"), "{report}");
+    }
+
+    /// A target's `packslip` table is kept as written, and renders as TOML.
+    #[test]
+    fn a_target_packslip_table_is_kept_unread() {
+        let config = load(&formatdoc! {r#"
+            {PACKAGE}
+            assets:
+              darwin-arm64:
+                packslip:
+                  requires: {{ os_min: "11.0" }}
+        "#})
+        .unwrap();
+        let table = config.assets.expect("assets").targets["darwin-arm64"]
+            .packslip
+            .clone()
+            .expect("packslip table");
+        assert_eq!(
+            serde_json::Value::Object(table.clone()),
+            serde_json::json!({ "requires": { "os_min": "11.0" } })
+        );
+        assert_eq!(
+            toml_table(&table).expect("toml").to_string(),
+            "requires = { os_min = \"11.0\" }\n"
+        );
+    }
+
+    /// The tarball's `path` is verctl's to write, and TOML has no null.
+    #[test]
+    fn a_target_packslip_table_refuses_a_path_and_a_null() {
+        for (key, said) in [
+            ("path: elsewhere.tar.gz", "packslip.path"),
+            ("requires: ~", "null has no TOML form"),
+        ] {
+            let error = load(&formatdoc! {"
+                {PACKAGE}
+                assets:
+                  darwin-arm64:
+                    packslip:
+                      {key}
+            "})
+            .expect_err(key);
+            let report = format!("{error:#}");
+            assert!(report.contains(said), "{key}: {report}");
         }
     }
 
