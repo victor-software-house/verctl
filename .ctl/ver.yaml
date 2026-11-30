@@ -70,9 +70,18 @@ assets:
   generated:
     - path: share/usage/{bin}.kdl
       run: ["{binary}", --usage-spec]
-  darwin-arm64: {}
-  linux-x64: {}
+  # Host minimums, read from the binaries CI built for v0.8.6-rc.16: macOS
+  # minos from otool -l, and the highest GLIBC_ symbol version from objdump -T.
+  # The musl builds load no shared library, so they set none.
+  darwin-arm64:
+    packslip:
+      requires: { os_min: "11.0" }
+  linux-x64:
+    packslip:
+      requires: { glibc_min: "2.39" }
   linux-arm64:
+    packslip:
+      requires: { glibc_min: "2.39" }
     runner: arm64
     os: linux
     arch: arm64
