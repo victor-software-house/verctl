@@ -59,14 +59,14 @@ dir: other/.changeset
 
 1. A pull request that changes behaviour adds a fragment ([Fragments](#fragments)).
 2. Each push to the default branch runs the release workflow ([Release workflow](#release-workflow)).  
-   It releases every incomplete version HEAD holds, from HEAD, then opens or updates the Version PR.
+   It releases every incomplete version HEAD has, from HEAD, then opens or updates the Version PR.
 3. A person merges the Version PR, and verctl never merges it ([Version PR](#version-pr)).
 4. The push that merges it releases the new versions ([Release](#release)).  
    That is the registry publish, the tag and GitHub Release, and the assets.
 
 ## Configuration
 
-`.ctl/ver.yaml` holds the configuration, and one section covers each top-level key:
+`.ctl/ver.yaml` contains the configuration, and one section covers each top-level key:
 
 | Key | Section |
 |:--|:--|
@@ -139,7 +139,7 @@ Removing the key makes the next Version PR write the stable version, even with n
 The base follows the highest pending bump:
 
 1. A stable version bumps as without the key: `0.8.1` with a patch gives `0.8.2-rc.1`.
-2. A candidate keeps its base when the base already holds the bump: `0.8.2-rc.1` with a patch gives `0.8.2-rc.2`.
+2. A candidate keeps its base when the base already has the bump: `0.8.2-rc.1` with a patch gives `0.8.2-rc.2`.
    A patch always does, a minor when the patch is 0, and a major when the minor and patch are 0.
 3. Otherwise the base bumps again, and the count starts at 1: `1.2.4-rc.1` with a minor gives `1.3.0-rc.1`.
 
@@ -186,14 +186,14 @@ It also reports whether the crate's newest version came through trusted publishi
 That report is evidence and never fails the check.  
 A rerun repeats every request.
 
-The existence proof applies to each crate the default branch's tip holds, found as `check versions` finds that branch.  
-A crate the default branch holds and crates.io lacks fails, naming `verctl release bootstrap <name>` as the fix.
+The existence proof applies to each crate the default branch's tip has, found as `check versions` finds that branch.  
+A crate the default branch has and crates.io lacks fails, naming `verctl release bootstrap <name>` as the fix.
 
 A crate only the checked commit adds passes while crates.io lacks it.  
 Its notice names `verctl release bootstrap` as the step once it lands.  
-When crates.io holds that name, the owner proof applies to it as to any crate.
+When crates.io has that name, the owner proof applies to it as to any crate.
 
-A standalone package that crates.io lacks fails when its version is not `0.0.0`, whether the default branch holds it or only the checked commit adds it.  
+A standalone package that crates.io lacks fails when its version is not `0.0.0`, whether the default branch has it or only the checked commit adds it.  
 The failure names the crate, its version, and `0.0.0`, and says `verctl release --new` publishes it there.  
 A workspace member is exempt.  
 The release proof runs `registry`, so it inherits the rule.
@@ -216,14 +216,14 @@ crates.io's staging instance, `https://staging.crates.io/api/v1`, is the other u
 
 ### The release freeze
 
-`check registry` also fails while the default branch holds a version whose release is incomplete, so HEAD never moves past an unreleased version.  
+`check registry` also fails while the default branch has a version whose release is incomplete, so HEAD never moves past an unreleased version.  
 It names each pending release as `<name>@<version>`.
 
 It fails only when the Actions event, `GITHUB_EVENT_NAME`, is `pull_request`, `pull_request_target`, or `merge_group`, and then it needs `GITHUB_TOKEN` or `GH_TOKEN`, naming `GITHUB_TOKEN` when none is set.  
 On any other event, and locally, the pending release is a notice and the check never fails on it.  
 `release` and `release --dry-run` run `registry` without the freeze, because that run is the pending release, or changes nothing.
 
-The pending releases are the incomplete ones at HEAD, as `status` lists them, whose version equals the one the merge-base with the default branch holds, the comparison `check versions` makes.  
+The pending releases are the incomplete ones at HEAD, as `status` lists them, whose version equals the one the merge-base with the default branch has, the comparison `check versions` makes.  
 So the Version PR, or a merge group whose earlier entry is the Version PR, does not freeze itself on its own new versions.
 
 Before it decides, the check lists the runs of the `release_workflow` file at the default branch's tip that are `queued`, `waiting`, `pending`, or `in_progress`.  
@@ -246,11 +246,11 @@ The freeze only protects the default branch where a rule makes `check registry` 
 |:--|:--|:--|
 | `merge queue` | a `required_status_checks` rule and a `merge_queue` rule | the job that runs `check registry` is required on the merge-group commit |
 | `rulesets without a queue` | a `required_status_checks` rule and no `merge_queue` rule | the job is required on every pull request, with "require branches to be up to date", so it runs again after the Version PR lands |
-| `neither` | no `required_status_checks` rule, whatever other rules apply | nothing makes `check registry` required: `status` says the freeze is reported, not enforced, so run `check versions registry` on the Version PR, updated to the default branch's tip, before merging it, and again if the default branch moves |
+| `neither` | no `required_status_checks` rule, whatever other rules apply | nothing makes `check registry` required: `status` shows the freeze is reported, not enforced, so run `check versions registry` on the Version PR, updated to the default branch's tip, before merging it, and again if the default branch moves |
 
 Without a token, or when GitHub answers the read with a 403 or a 404, `status` shows the tier as unknown and says why.  
 That never fails `status`.  
-JSON holds the tier as `tier`, with a `state` of `merge-queue`, `rulesets-without-a-queue`, `neither`, or `unknown`.
+JSON contains the tier as `tier`, with a `state` of `merge-queue`, `rulesets-without-a-queue`, `neither`, or `unknown`.
 
 ### Authoring rules
 
@@ -290,7 +290,7 @@ The App token behind a Version PR reads a private organization member as `CONTRI
 ### Template context
 
 Context: `summary` is a fragment's first paragraph, and the link and period follow its last line.  
-`continuations` holds each later line.  
+`continuations` contains each later line.  
 The stock template indents every line after the first two spaces under the bullet.  
 So a second paragraph, a list, or a code fence stays in the entry.
 
@@ -301,7 +301,7 @@ The rest are `pull_request`, `commit`, `summary_has_terminal`, `dependencies`, a
 
 Releases run through verctl's reusable workflow, `victor-software-house/verctl/.github/workflows/release.yml`.  
 A thin caller (`examples/workflows/release.yml`) calls it on push to the default branch and on `workflow_dispatch`.  
-It plans every incomplete release of the versions HEAD holds and publishes them from HEAD.  
+It plans every incomplete release of the versions HEAD has and publishes them from HEAD.  
 Then it builds the tarballs the draft Release lacks.
 One job uploads them to the draft, publishes to the registries, and publishes the draft last, which creates the tag.
 Last it opens or updates the Version PR.
@@ -390,7 +390,7 @@ The Releases API then needs `workflows: write`, which `GITHUB_TOKEN` cannot hold
 So the draft is created where the 403 cannot happen.  
 Only a run allowed past that proof with `--allow-workflow-change` can meet it.  
 The draft comes before every upload, so the 403 then stops the run with nothing published, and `release` names the permission.  
-Rerun from the default branch tip, or with a token that holds it.
+Rerun from the default branch tip, or with a token that has it.
 
 ## Version PR
 
@@ -483,7 +483,7 @@ The version comparison gives way in three cases:
 - in a merge queue run (a `merge_group` event), which skips the check.
 
 A Version PR's head repository is this repository, and its head branch is `verctl/release/<base>` for the base it targets.  
-A merge queue entry's pull request already compared its own versions, and an entry behind the Version PR holds its versions.
+A merge queue entry's pull request already compared its own versions, and an entry behind the Version PR has its versions.
 
 Labels, title, and body are never read, and neither is `GITHUB_HEAD_REF`.  
 When a version differs, the check reads the pull request's head repository, head branch, and base through the API.  
@@ -527,7 +527,7 @@ Whether it publishes comes from four settings:
 - a Cargo `publish` key, inherited from the workspace root with `publish.workspace`;
 - `private` in `package.json`.
 
-A setting the release branch already holds at its merge-base with HEAD passes too.  
+A setting the release branch already has at its merge-base with HEAD passes too.  
 A merge queue run skips both rules.
 
 ## Release
@@ -537,13 +537,13 @@ A merge queue run skips both rules.
 `release` ships the versions HEAD's manifests hold, from HEAD, then a GitHub Release, whichever commit set each version.  
 A version HEAD's manifests do not hold stays unreleased: no run releases it.
 
-Its release tag may instead sit on a commit that HEAD holds only through a merge.  
+Its release tag may instead sit on a commit that HEAD has only through a merge.  
 An example is a forkctl append publish on a merge's second parent.  
 That passes when the package's version there equals its version at HEAD.
-A release tag on a commit that holds no file at the package's path, such as one made before the version moved to a `VERSION` file, passes too, because the tag's name already says the version.
+A release tag on a commit that has no file at the package's path, such as one made before the version moved to a `VERSION` file, passes too, because the tag's name already says the version.
 A tag on a commit HEAD does not contain, or at another version, fails.
 
-A release is complete when the registry lists the version, its tag and published Release exist, and the Release holds every declared asset.  
+A release is complete when the registry lists the version, its tag and published Release exist, and the Release has every declared asset.  
 verctl checks a release for an asset target only when `.ctl/ver.yaml` declares it both at HEAD and at the release's commit: the commit its tag names, or HEAD.  
 A target added later never reopens a release.  
 `--skip-assets` (`VERCTL_SKIP_ASSETS`) leaves assets out.
@@ -559,7 +559,7 @@ A complete release runs no proof.
 `release_checks` lists names from `registry` and `trust`, and is `[registry, trust]` when omitted.  
 `[]` turns the proof off.  
 Another name, or a name listed twice, fails the load.  
-`trust` runs only when `VERCTL_OWNER_TOKEN` holds an owner's token, and the report lists it as `skipped` otherwise.
+`trust` runs only when `VERCTL_OWNER_TOKEN` contains an owner's token, and the report lists it as `skipped` otherwise.
 
 The proof replays no `version`, runs no `cargo publish --dry-run`, and builds no tarball.  
 The Version PR's `check versions`, CI's `cargo package`, and the release workflow's asset matrix prove those before the release.
@@ -585,16 +585,16 @@ An immutable Release takes no asset once published, so the tarballs go on the dr
 
 A failure before the last step leaves no tag, and a rerun resumes.  
 A draft the rerun finds at HEAD keeps the tarballs it holds.  
-A draft at another commit holds tarballs built from other code, so `release` deletes it and creates a new one.  
+A draft at another commit has tarballs built from other code, so `release` deletes it and creates a new one.  
 A published Release whose tag names a commit other than HEAD fails the run before any upload.  
-A draft is incomplete even when it holds every asset.
+A draft is incomplete even when it has every asset.
 
 When an upload fails, `release` appends a stop record to the draft's notes before it exits: an HTML comment with the package, the cause, and the time the registry gave for the next attempt.  
-`status` reports a release with some, but not all, of its registry-checked uploads live as `partially published: <live> of <total> crates live`, with the cause and the resume time the record holds, as the last run reported them.  
+`status` reports a release with some, but not all, of its registry-checked uploads live as `partially published: <live> of <total> crates live`, with the cause and the resume time the record contains, as the last run reported them.  
 A record that does not parse shows as `stop record unreadable`, and a draft with no record shows the count alone.  
 The record is display only: what is live comes from the registry, a rerun replaces the record, and publishing the draft drops it.
 
-`--assets-dir <dir>` (`VERCTL_ASSETS_DIR`) holds the declared tarballs the draft lacks.  
+`--assets-dir <dir>` (`VERCTL_ASSETS_DIR`) contains the declared tarballs the draft lacks.  
 The run fails before any write when a declared tarball is neither on the draft nor in the directory.  
 `--skip-assets` declares no asset, so a draft found is published without its assets.  
 `--declared-assets` (`VERCTL_DECLARED_ASSETS`) names the asset files a run declares, comma separated.  
@@ -607,7 +607,7 @@ A hand-written workflow builds each tarball with `actions/asset`, hands the tarb
 `actions/asset` uploads nothing, so no tag exists before the registry uploads.  
 A vendored set's Release is still created published, so immutable Releases are not yet safe for a repository with vendored sets.
 
-A published Release that lacks a declared asset stays incomplete, and only the missing targets are planned, unless GitHub holds it immutable.  
+A published Release that lacks a declared asset stays incomplete, and only the missing targets are planned, unless GitHub keeps it immutable.  
 An immutable Release can take no asset, so it counts complete and plans no asset job.  
 `status` and `release` then warn, naming the tag and the missing assets, that a later version must ship them.
 
@@ -615,7 +615,7 @@ An immutable Release can take no asset, so it counts complete and plans no asset
 
 `status` lists HEAD's incomplete releases under `unreleased`.  
 With `--github-output <file>` it fetches the full history and needs `GITHUB_TOKEN` or `GH_TOKEN`.  
-It then writes `commits` (a JSON list holding HEAD when anything is pending), `pending`, `assets` (a job matrix of commit, target, and labels), and `declared` (the comma-separated asset names HEAD's Release is expected to hold).  
+It then writes `commits` (a JSON list containing HEAD when anything is pending), `pending`, `assets` (a job matrix of commit, target, and labels), and `declared` (the comma-separated asset names HEAD's Release is expected to hold).  
 It writes them beside the asset plan's `has_assets`, `tag`, and `matrix`.  
 It also writes `verctl-version`, the version of the verctl that ran.
 
@@ -680,7 +680,7 @@ It lists each crate's trusted publisher entries and adds this repository's entry
 The entry names the `origin` repository, the workflow file `release_workflow` names, and no environment, so it is the entry `check trust` proves.  
 It reports `already set` for a crate whose entry matches, and never edits or deletes another entry.  
 It needs `VERCTL_OWNER_TOKEN` before any request, a dry run included.  
-A crate crates.io lacks fails with the bootstrap that creates it, a crate that holds 5 entries, the crates.io limit, fails naming the limit, and the other crates are still handled.  
+A crate crates.io lacks fails with the bootstrap that creates it, a crate that has 5 entries, the crates.io limit, fails naming the limit, and the other crates are still handled.  
 The run exits non-zero when any row failed.  
 On a 429 it waits for the `Retry-After` header, seconds or an HTTP date, and sends the request again, at most 10 times.  
 `--dry-run` (`-n`) lists the entries it would add and sends no `POST`, and `--crates-io-api` (`VERCTL_CRATES_IO_API`) names the API it reads.
@@ -728,11 +728,11 @@ Locally `git clone` already has the ref; otherwise run `git remote set-head orig
 A package's manifest names its publisher: `Cargo.toml` publishes with cargo, and `package.json` with bun.  
 Cargo and bun are stock recipes.  
 Name `publisher` only to choose another.  
-A `publishers` entry holds a command, argv plus placeholders, and adds another stack without a new verb.
+A `publishers` entry contains a command, argv plus placeholders, and adds another stack without a new verb.
 
 ### Publish options
 
-`publish` as a mapping holds options of the package's publisher.  
+`publish` as a mapping contains options of the package's publisher.  
 Options keep the publisher's upload command, its registry check, and the member-by-member upload of a workspace.  
 `publish` as a list replaces the whole upload command, and the package then has no registry check unless it sets `query`.
 
@@ -742,7 +742,7 @@ Set it when CI already builds the packed crate on every commit the default branc
 Bun has no options.
 
 An option the publisher does not have, a value of the wrong type, and options beside a replaced command fail the load.  
-The error names the setting to remove.  
+The error shows the setting to remove.  
 The plan lists an option that differs from its default beside the publisher, such as `cargo, no verify`.
 
 ### Release only
@@ -777,7 +777,7 @@ A stock cargo package whose `path` is a virtual workspace manifest publishes eac
 A virtual workspace manifest has a `[workspace]` table and no `[package]`.  
 Each member publishes as `cargo publish --package <member>` and is checked against the index on its own.  
 When a member's upload fails on the publish-age cooldown for members of the same workspace alone, such as a sibling released seconds earlier in the run, `release` runs that upload once more with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, and that run decides.  
-When the cooldown refuses any other crate, the upload fails without a second run, and the error names each refused crate that is not a member.  
+When the cooldown refuses any other crate, the upload fails without a second run, and the error lists each refused crate that is not a member.  
 The second run happens only when the upload passes `--locked` or `--frozen`, which keep every other dependency at its locked version.  
 A `publish` list on the package runs that one command instead, and `publish` options apply to each member.
 
@@ -816,14 +816,14 @@ Native tarballs are the `assets` matrix, only when an `assets` target is declare
 `verctl release asset <target>` (`VERCTL_TARGET`) builds the tarball and uploads nothing, as `actions/asset` does.  
 `verctl release` uploads it to the draft from `--assets-dir`, before any registry upload.  
 `--dry-run` builds it the same way.  
-A tarball holds the one `binary` (default `target/{triple}/release/{bin}`), packed as `bin`.
+A tarball contains the one `binary` (default `target/{triple}/release/{bin}`), packed as `bin`.
 `--prebuilt-self` (`VERCTL_PREBUILT_SELF`, `true` or `false`) packs the running verctl as `bin` for a target whose `triple` is the one this verctl was compiled for, and runs neither `prepare` nor `build` for it.  
 A target with another triple builds with its own `prepare` and `build`, so a glibc build never ships in a musl tarball.  
 It refuses a release of another version than the running verctl's, and a target that packs `files`.  
 It does not combine with `--vendored`.  
-verctl's own release workflow sets it, so each tarball holds the build the run made once per platform.
+verctl's own release workflow sets it, so each tarball contains the build the run made once per platform.
 
-When a release holds more, such as a second executable, a service unit, or a licence, set `assets.dir` and `assets.files` instead of `binary`.  
+When a release has more, such as a second executable, a service unit, or a licence, set `assets.dir` and `assets.files` instead of `binary`.  
 `release asset` checks that each listed path exists, then packs `tar czf <asset> -C <dir> <files>`.  
 It replaces `{bin}`, `{version}`, `{id}`, `{os}`, `{arch}`, and `{triple}` in them.
 
@@ -861,7 +861,7 @@ A tarball already on the draft was attested by the run that uploaded it.
 A consumer's mise config sets the tool options `pubkey` (the `release.pub` line) and `allow_unlogged = true`.
 
 `verctl release sign` takes the plan's values from `--manifest`, `--tag`, `--release-version`, `--commit`, `--uploaded`, and `--assets-dir`, each bound to its `VERCTL_*` variable.  
-`--uploaded` (`VERCTL_UPLOADED`) lists the tarballs the draft holds, separated by spaces.  
+`--uploaded` (`VERCTL_UPLOADED`) lists the tarballs the draft has, separated by spaces.  
 The key text comes from `VERCTL_PACKSLIP_KEY` alone: no flag takes it, and no command verctl starts inherits it.  
 `release sign` downloads the `--uploaded` tarballs with `GITHUB_TOKEN` and checks each against the digest GitHub reports.  
 It writes the key to a `0600` file in a temporary directory, under `RUNNER_TEMP` when that is set, and removes the directory when it returns.  
@@ -871,7 +871,7 @@ It needs `packslip` on `PATH`, and the served `ver` task pins packslip 1.11.5 fo
 So key mode needs a verctl pin and `ver` task include at a release with `release sign`, and a fresh `mise lock`, after which the lock lists packslip.  
 An older pin fails the plan job with an unrecognized subcommand, before any asset job runs.
 
-`status --github-output` writes `packslip` (the path, empty when unset), `version`, `uploaded` (the declared tarballs the Release already holds, separated by spaces), and `commit`.  
+`status --github-output` writes `packslip` (the path, empty when unset), `version`, `uploaded` (the declared tarballs the Release already has, separated by spaces), and `commit`.  
 `release` uploads `packslip.sigstore.json` from `--assets-dir` (`VERCTL_ASSETS_DIR`) with the tarballs.  
 When the bundle is not there, it uploads the tarballs, leaves the draft, and warns `draft <url> lacks packslip.sigstore.json`.  
 A rerun signs again and publishes.
@@ -902,14 +902,14 @@ It then packs `tar czf <archive> -C <dir> <files>`.
 Unless `--dry-run`, it then creates the Release at HEAD when it is missing, never marked latest, with `notes` as its body.  
 It attaches the archive and `<archive>.sha256`, written from the digest GitHub reports for the stored archive.
 
-An asset the Release already holds is `already`.  
+An asset the Release already has is `already`.  
 To replace an archive, delete it and its `.sha256` together.
 
 ## Version files
 
 ### Manifests
 
-A package's `path` names the file that holds its version.  
+A package's `path` names the file that contains its version.  
 `Cargo.toml`, `package.json`, and `pyproject.toml` need no driver.  
 `version` rewrites `workspace.package.version` or `package.version`, `version`, and `project.version` in place and keeps every other byte.
 
@@ -928,7 +928,7 @@ A Go module with no publisher releases on GitHub only.
 
 ### VERSION files and markers
 
-A `VERSION` file holds one version and a newline.  
+A `VERSION` file contains one version and a newline.  
 A missing one reads as `0.0.0`: `check` leaves it missing and `version` writes it.  
 Its directory must exist, or the plan fails before any write.  
 With no publisher, a `VERSION` package releases on GitHub only.
@@ -954,7 +954,7 @@ Such a script repeats the match a pattern declares, without the boundary checks 
 
 Consumers run their pin, because the verctl they install is independent of the version they release.  
 `verctl render` rewrites collocated `packslip:…/verctl` entries (and `?ref=v…` includes) and renders every template, at the versions on HEAD.  
-`version` does the same at the versions it writes, so the Version PR commit holds them.
+`version` does the same at the versions it writes, so the Version PR commit contains them.
 
 `release` pushes nothing but the tag.  
 `version` rewrites `pins` on the Version PR commit the tag will name, so the released tree carries its own pins.  
@@ -965,7 +965,7 @@ A pin that must name an already-published tarball, such as a repo's own bootstra
 A `patterns.match` needs a boundary on each side of `{version}`.  
 A side's literal is the text between `{version}` and the pattern's edge, on that side.
 
-A side is bounded when its literal holds at least one character that is not a digit, `.`, `-`, or `+`.  
+A side is bounded when its literal contains at least one character that is not a digit, `.`, `-`, or `+`.  
 Under `whole_line: true`, the line start or end bounds the side, unless the literal on that side is made only of those four characters.
 
 The character next to `{version}` must not be a digit, or a `.` with a digit beyond it: `v{version}.5x` would read `v1.2.3.5x` as 1.2.3.
@@ -974,7 +974,7 @@ Loading `.ctl/ver.yaml` refuses a pattern with an open side, naming it and the s
 `{version}` matches a version verctl writes, stable or a candidate `<tag>.<count>`, so `0.8.2-rc.1` moves to `0.8.2-rc.2` or to `0.8.2` whole.  
 A version verctl never writes, such as `1.2.3-linux` or `1.0.0+build.5`, matches nothing, so the pin fails instead of dropping part of it.
 
-An include whose `?ref=v…` holds a whole version moves the same way.
+An include whose `?ref=v…` contains a whole version moves the same way.
 One that starts with a digit and is not a whole version, such as `?ref=v1.2.3_local`, fails, naming the file, instead of having its numeric head rewritten.
 
 ### Served templates
@@ -1032,7 +1032,7 @@ It runs `cargo semver-checks --release-type minor` against the baseline cargo-se
 
 It skips a crate whose package has a pending `minor` or `major` fragment.  
 It skips one whose package a pending fragment bumps by `patch!`, for that release only.  
-On the Version PR the fragment is gone, so it skips a crate one patch above crates.io whose new CHANGELOG section holds `### Breaking`.
+On the Version PR the fragment is gone, so it skips a crate one patch above crates.io whose new CHANGELOG section contains `### Breaking`.
 
 It also skips one whose manifest's major.minor differs from that baseline, because the Version PR already moved it.  
 A crate with no crates.io release is skipped too.

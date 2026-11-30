@@ -57,7 +57,7 @@ dir: other/.changeset
 
 1. A pull request that changes behaviour adds a fragment.
 2. Each push to the default branch runs the release workflow.  
-   It releases every incomplete version HEAD holds, from HEAD, then opens or updates the Version PR.
+   It releases every incomplete version HEAD has, from HEAD, then opens or updates the Version PR.
 3. A person merges the Version PR, and verctl never merges it.
 4. The push that merges it releases the new versions.
 
@@ -94,7 +94,7 @@ A crate crates.io lacks first publishes through `verctl release --new`, which pu
 Only the operator sets a package's `prerelease: <tag>` in `.ctl/ver.yaml`, such as `prerelease: rc`.
 While it is set, each Version PR writes a candidate such as `0.8.2-rc.1`, published and released so that only a consumer who names it receives it.
 Removing the key makes the next Version PR write the stable version, whose section lists every candidate's changes.
-`verctl instructions` holds the version rules and what each publisher does with a candidate.
+`verctl instructions` contains the version rules and what each publisher does with a candidate.
 
 ## Changelog
 
@@ -129,17 +129,17 @@ The replay runs no lockfile owner and no `prepare.after` command.
 Any other pull request fails when it adds a CHANGELOG section for a version.  
 It also fails when it changes whether a package publishes without a fragment that bumps it above `none`.
 
-`check registry` needs no token for its crate proofs: each crates.io crate the default branch holds exists and lists every login `owners` names.  
+`check registry` needs no token for its crate proofs: each crates.io crate the default branch has exists and lists every login `owners` names.  
 It reports the newest version's trusted publishing as evidence.  
 A crate only the pull request adds passes with a notice to run `verctl release bootstrap` once it lands, unless it is a standalone package at a version other than `0.0.0`, which fails.  
 `check trust` needs an owner's token in `VERCTL_OWNER_TOKEN`.  
 It proves that a trusted publisher entry names the repository and `release_workflow` (`release.yml` when omitted).
 
-`check registry` also freezes the default branch: on a `pull_request`, `pull_request_target`, or `merge_group` event it fails, naming each `<name>@<version>`, while a version the default branch holds is not fully released, and it then needs `GITHUB_TOKEN`.  
+`check registry` also freezes the default branch: on a `pull_request`, `pull_request_target`, or `merge_group` event it fails, naming each `<name>@<version>`, while a version the default branch has is not fully released, and it then needs `GITHUB_TOKEN`.  
 It first waits for a `release_workflow` run at the default branch's tip, up to `--release-wait <SECONDS>` (`VERCTL_RELEASE_WAIT`, 1800).  
 A pull request labelled `verctl: unfreeze` passes the freeze and no other proof; a merge group reads the label of its pull request through the API.  
 Anywhere else the pending release is a notice, and `release` runs `registry` without the freeze.  
-`status` names the enforcement tier of the default branch's rules: `merge queue`, `rulesets without a queue`, or `neither`, which holds no `required_status_checks` rule and where the freeze is reported and not enforced; without a token it shows the tier as unknown.
+`status` names the enforcement tier of the default branch's rules: `merge queue`, `rulesets without a queue`, or `neither`, which has no `required_status_checks` rule and where the freeze is reported and not enforced; without a token it shows the tier as unknown.
 
 ## First publish
 
@@ -170,8 +170,8 @@ A version HEAD's manifests do not hold stays unreleased.
 A Release with declared assets is a draft until every asset is uploaded, and `release` run again publishes it.  
 A hand-written workflow that runs `actions/publish` and then `actions/asset` runs `verctl release` again after its uploads.  
 `--skip-assets` also publishes an existing draft without its assets.  
-A release tag on a commit HEAD holds only through a merge passes when the version there matches HEAD's.
-A release tag on a commit that holds no file at the package's path, such as one made before the version moved to a `VERSION` file, passes too, because the tag's name already says the version.
+A release tag on a commit HEAD has only through a merge passes when the version there matches HEAD's.
+A release tag on a commit that has no file at the package's path, such as one made before the version moved to a `VERSION` file, passes too, because the tag's name already says the version.
 
 ### Proofs and refusals
 
@@ -211,10 +211,10 @@ A publisher that exits zero while the registry never lists the version fails.
 Set `query` on a package or a `publishers` entry for another registry, and `query: []` to turn the check off.
 
 A workspace member whose upload fails on the publish-age cooldown for members of the same workspace alone, such as a sibling released seconds earlier in the run, is uploaded once more with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, and that run decides.  
-Any other crate the cooldown refuses fails the upload, and the error names each one that is not a member.
+Any other crate the cooldown refuses fails the upload, and the error lists each one that is not a member.
 The second run happens only when the upload passes `--locked` or `--frozen`, which keep every other dependency at its locked version.
 
-`publish` as a mapping holds options of the package's publisher and keeps its registry check.  
+`publish` as a mapping contains options of the package's publisher and keeps its registry check.  
 `publish: {verify: false}` makes cargo upload with `--no-verify`, for a crate CI already packs on every commit to the default branch.  
 `publish` as a list replaces the whole upload command.  
 An option the publisher does not have fails the load.
@@ -230,8 +230,8 @@ The tag is created at HEAD and re-read; a tag that names another commit fails.
 
 ### Package tarballs
 
-An `assets` tarball holds the one `binary`.  
-Set `assets.dir` and `assets.files` instead when it holds more (a second executable, a service unit, a licence).  
+An `assets` tarball contains the one `binary`.  
+Set `assets.dir` and `assets.files` instead when it contains more (a second executable, a service unit, a licence).  
 `release asset` packs `tar czf <asset> -C <dir> <files>` with `{triple}` and the other placeholders replaced.  
 A target that ships other files, such as a tool built only on Linux, lists its own `files`, which replace `assets.files` for that target.
 A target that needs another toolchain, such as a musl build, sets its own `prepare` and `build`, which replace the shared ones for that target alone.
@@ -277,7 +277,7 @@ One whose `project.dynamic` lists `version` fails, because its build backend set
 A `go.mod` package keeps its version as `// vX.Y.Z` on the `module` line.  
 With no publisher, it releases on GitHub only, and a v2 bump needs the `/v2` module path first.
 
-A `VERSION` file holds only the version.  
+A `VERSION` file contains only the version.  
 A missing one in an existing directory reads as `0.0.0` until `version` writes it.  
 With no publisher it releases on GitHub only.
 
@@ -323,7 +323,7 @@ Otherwise the task freezes on whatever version the file happens to name.
 A `patterns.match` needs a boundary on each side of `{version}`.  
 A side's literal is the text between `{version}` and the pattern's edge, on that side.
 
-A side is bounded when its literal holds at least one character that is not a digit, `.`, `-`, or `+`.  
+A side is bounded when its literal contains at least one character that is not a digit, `.`, `-`, or `+`.  
 Under `whole_line: true`, the line start or end bounds the side, unless the literal on that side is made only of those four characters.
 
 The character next to `{version}` must not be a digit, or a `.` with a digit beyond it: `v{version}.5x` would read `v1.2.3.5x` as 1.2.3.
