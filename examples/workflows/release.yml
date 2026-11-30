@@ -11,7 +11,7 @@ permissions:
   contents: write # tags, Releases, and assets
   pull-requests: write # the Version PR when no App secret is mapped
   id-token: write # every job requests it: crates.io trusted publishing and the release mirror
-  attestations: write # the publish job attests the tarballs it signs into a packslip
+  attestations: write # the assets and publish jobs attest the tarballs the packslip lists
 
 jobs:
   release:
@@ -32,7 +32,7 @@ jobs:
       # off for that release:
       # registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
       # A private repository signs its packslip with a key and no
-      # transparency-log entry through `verctl release sign`. It needs a
+      # transparency-log entry through `verctl release packslip`. It needs a
       # verctl pin that has that verb and a fresh `mise lock`, which then
       # lists packslip. Consumers set pubkey and allow_unlogged:
       # packslip-key: ${{ secrets.PACKSLIP_KEY }}
