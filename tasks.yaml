@@ -813,6 +813,7 @@ queue:
       - A new packslip key, top-level or per artifact, needs no verctl code.
     notes:
       - '2026-11-30, the operator asked that every part of the packslip be configurable per repository, that the man page and usage spec ship inside each tarball, that per-target settings go in a table per asset target, and that the signing verb be named for the packslip it signs. The release-sign verb and the uploaded output go with no compatibility path (operator, 2026-11-30).'
+      - '2026-11-30, the operator chose a committed packslip.pubkey for the key-mode check (operator, 2026-11-30).'
 
   - id: VER-157
     title: Read the declarations file in every format ctl-core reads

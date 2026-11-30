@@ -152,10 +152,13 @@ assets:
 # mise's packslip backend installs, locks and completes the tool. `manifest` is
 # a committed packslip release.toml, which git must track. `attest` is true,
 # link or false: who attests the tarballs' build provenance, which the packslip
-# links. The caller grants attestations: write.
+# links. The caller grants attestations: write. `pubkey` is the line of the
+# release.pub that `packslip keygen` wrote, which a release signed with a key
+# needs to verify its bundle.
 # packslip:
 #   manifest: .ctl/packslip.toml
 #   attest: true
+#   pubkey: <release.pub line>
 
 # Release assets built from someone else's source, at that source's version,
 # so mise can install them as a `github:` tool. Fragments never bump

@@ -670,6 +670,23 @@ pub struct Packslip {
     pub manifest: Option<PathBuf>,
     /// How the tarballs are attested. Omit for `true`.
     pub attest: Attest,
+    /// The public key that verifies a key-signed bundle: the line of the
+    /// `release.pub` that `packslip keygen` wrote. packslip cannot derive it
+    /// from the secret key, and the bundle carries only a hash of it. The
+    /// release needs it when it signs with a key, and keyless signing ignores
+    /// it. Omit when the release signs keyless.
+    #[garde(inner(custom(a_public_key_line)))]
+    pub pubkey: Option<String>,
+}
+
+/// A `packslip.pubkey` that has text in it.
+fn a_public_key_line(line: &str, _: &Config) -> garde::Result {
+    if line.trim().is_empty() {
+        return Err(garde::Error::new(
+            "cannot be empty — it is the line of the release.pub that `packslip keygen` wrote",
+        ));
+    }
+    Ok(())
 }
 
 /// The keys a `packslip` mapping reads, once its value is known to be one.
@@ -680,6 +697,8 @@ struct PackslipKeys {
     manifest: Option<PathBuf>,
     #[serde(default)]
     attest: Attest,
+    #[serde(default)]
+    pubkey: Option<String>,
 }
 
 impl<'de> Deserialize<'de> for Packslip {
@@ -694,7 +713,7 @@ impl<'de> Visitor<'de> for PackslipVisitor {
     type Value = Packslip;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a mapping of `manifest` and `attest`")
+        formatter.write_str("a mapping of `manifest`, `attest` and `pubkey`")
     }
 
     fn visit_str<E: de::Error>(self, manifest: &str) -> Result<Packslip, E> {
@@ -708,6 +727,7 @@ impl<'de> Visitor<'de> for PackslipVisitor {
         Ok(Packslip {
             manifest: keys.manifest,
             attest: keys.attest,
+            pubkey: keys.pubkey,
         })
     }
 }
@@ -2353,8 +2373,8 @@ mod tests {
         }
     }
 
-    /// `packslip` is a mapping of `manifest` and `attest`, and the path form
-    /// it replaced fails with the mapping to write.
+    /// `packslip` is a mapping of `manifest`, `attest` and `pubkey`, and the
+    /// path form it replaced fails with the mapping to write.
     #[test]
     fn packslip_is_a_mapping_and_the_path_form_shows_it() {
         let with = |packslip: &str| {
@@ -2378,12 +2398,37 @@ mod tests {
             .expect("packslip");
         assert_eq!((off.manifest, off.attest), (None, Attest::False));
         let empty = with("{}").unwrap().packslip.expect("packslip");
-        assert_eq!((empty.manifest, empty.attest), (None, Attest::True));
+        assert_eq!(
+            (empty.manifest, empty.attest, empty.pubkey),
+            (None, Attest::True, None)
+        );
+        let keyed = with("{ pubkey: RWQexample }")
+            .unwrap()
+            .packslip
+            .expect("packslip");
+        assert_eq!(keyed.pubkey.as_deref(), Some("RWQexample"));
         let report = format!("{:#}", with(".ctl/packslip.toml").expect_err("path form"));
         assert!(
             report.contains("packslip: { manifest: .ctl/packslip.toml }"),
             "{report}"
         );
+    }
+
+    /// A `pubkey` with no text in it fails the load, naming the field.
+    #[test]
+    fn a_blank_pubkey_fails_the_load() {
+        for blank in ["''", "'  '"] {
+            let error = load(&formatdoc! {"
+                {PACKAGE}
+                assets:
+                  linux-x64: {{}}
+                packslip: {{ pubkey: {blank} }}
+            "})
+            .expect_err(blank);
+            let report = format!("{error:#}");
+            assert!(report.contains("packslip.pubkey"), "{blank}: {report}");
+            assert!(report.contains("cannot be empty"), "{blank}: {report}");
+        }
     }
 
     /// An `attest` that is not `true`, `link`, or `false` names the field and

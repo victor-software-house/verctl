@@ -19,9 +19,10 @@
 //!
 //! Once packslip has signed, [`run`] verifies the bundle with
 //! `packslip verify`. A keyless bundle must come from the job's issuer and the
-//! repository. A key-signed bundle must match the key in [`PUBKEY`], and has no
-//! log entry. [`run`] then checks the signed statement for each key a target's
-//! `packslip.requires` sets. packslip drops a misspelled key without an error.
+//! repository. A key-signed bundle must match `packslip.pubkey` from the
+//! config, and has no log entry. [`run`] then checks the signed statement for
+//! each key a target's `packslip.requires` sets. packslip drops a misspelled
+//! key without an error.
 //!
 //! The key text comes only from [`KEY`], never from argv, and reaches packslip
 //! only as a file of mode `0600` in a temporary directory. That directory is
@@ -60,13 +61,6 @@ use crate::{process, release};
 /// reaches an argv, and no command verctl starts inherits it. Unset or empty,
 /// the packslip is signed keyless.
 pub const KEY: &str = "VERCTL_PACKSLIP_KEY";
-
-/// The variable `release packslip` reads the public key from, as the line
-/// of the `release.pub` file `packslip keygen` wrote, when it signs with a
-/// key. packslip cannot derive the public key from the secret one, and the
-/// bundle carries only a hash of it, so the verification that follows signing
-/// needs it. Unset when signing keyless.
-pub const PUBKEY: &str = "VERCTL_PACKSLIP_PUBKEY";
 
 /// The OIDC issuer of GitHub Actions, which a keyless bundle's certificate
 /// names.
@@ -145,8 +139,8 @@ pub struct Request<'a> {
 pub struct Context {
     /// The secret key text, when the packslip is signed with a key.
     key: Option<String>,
-    /// The public key that verifies a key-signed bundle, set exactly when
-    /// `key` is.
+    /// The public key that verifies a key-signed bundle, the config's
+    /// `packslip.pubkey`, kept exactly when `key` is set.
     pubkey: Option<String>,
     /// The packslip executable found on `PATH`.
     packslip: PathBuf,
@@ -164,27 +158,35 @@ pub struct Context {
 }
 
 impl Context {
-    /// The context of this process: the key from [`KEY`] when it is set,
-    /// packslip from `PATH`, the temporary directory under `RUNNER_TEMP` (else
-    /// the system one), the repository from [`github::repo`],
-    /// `GITHUB_SERVER_URL` and `GITHUB_API_URL` (else github.com), and
-    /// `GITHUB_TOKEN` or `GH_TOKEN`.
+    /// The context of this process: the key from [`KEY`] when it is set, and
+    /// then `pubkey`, the config's `packslip.pubkey`, to verify the bundle
+    /// with. It also takes packslip from `PATH`, the temporary directory under
+    /// `RUNNER_TEMP` (else the system one), the repository from
+    /// [`github::repo`], and `GITHUB_SERVER_URL` and `GITHUB_API_URL` (else
+    /// github.com). The token is `GITHUB_TOKEN` or `GH_TOKEN`.
     ///
     /// # Errors
     ///
     /// Returns an error, before any request to GitHub, when [`KEY`] contains
     /// only whitespace, since a blank secret would silently sign keyless, or
     /// when no packslip executable is on `PATH`. It also returns one when
-    /// [`KEY`] is set and [`PUBKEY`] is not, since the bundle could not be
+    /// [`KEY`] is set and `pubkey` is not, since the bundle could not be
     /// verified, or when the repository does not resolve.
-    pub fn from_env(root: &Path) -> Result<Self> {
+    pub fn from_env(root: &Path, pubkey: Option<&str>) -> Result<Self> {
         let key = env::var(KEY).ok().filter(|key| !key.is_empty());
         ensure!(
             key.as_ref().is_none_or(|key| !key.trim().is_empty()),
             "{KEY} is blank: set it to the text of the key file `packslip keygen` wrote, or unset it to sign keyless"
         );
         let packslip = find_program(&env::var_os("PATH").unwrap_or_default())?;
-        let pubkey = key.is_some().then(public_key).transpose()?;
+        let pubkey = key
+            .is_some()
+            .then(|| {
+                pubkey.map(|line| line.trim().to_owned()).with_context(|| {
+                    "packslip.pubkey is unset: set it to the line of the release.pub that `packslip keygen` wrote, so the signed bundle can be verified"
+                })
+            })
+            .transpose()?;
         let temp = env::var_os("RUNNER_TEMP")
             .filter(|dir| !dir.is_empty())
             .map_or_else(env::temp_dir, PathBuf::from);
@@ -215,17 +217,6 @@ impl fmt::Debug for Context {
             .field("token", &self.token.as_ref().map(|_| "<set>"))
             .finish()
     }
-}
-
-/// The line [`PUBKEY`] contains, trimmed.
-fn public_key() -> Result<String> {
-    env::var(PUBKEY)
-        .ok()
-        .map(|line| line.trim().to_owned())
-        .filter(|line| !line.is_empty())
-        .with_context(|| {
-            format!("{PUBKEY} is unset: set it to the public-key line of the release.pub that `packslip keygen` wrote, so the signed bundle can be verified")
-        })
 }
 
 /// `name` when it is set and not empty, else `default`, with no trailing

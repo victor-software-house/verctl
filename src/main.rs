@@ -676,7 +676,7 @@ fn packslip_report(args: &PackslipArgs, release: &ReleaseArgs) -> Result<Packsli
         .context("the config sets no `packslip`: there is no packslip to sign")?;
     let planned = assets::plan(&config, root)?;
     let tarballs = packslip::declared(&config, &planned);
-    let context = packslip::Context::from_env(root)?;
+    let context = packslip::Context::from_env(root, declared.pubkey.as_deref())?;
     let from_config = declared.manifest.as_ref().map(|path| root.join(path));
     let request = packslip::Request {
         manifest: args.manifest.as_deref().or(from_config.as_deref()),

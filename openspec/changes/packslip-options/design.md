@@ -17,11 +17,17 @@ packslip's CLI also signs keyless with the job's OIDC identity ([`--sign oidc`][
 packslip:
   manifest: .ctl/packslip.toml
   attest: true
+  pubkey: <release.pub line>
 ```
 
 `manifest` names the committed release.toml, which must be tracked and parse as a TOML table.
 Omitted, the packslip lists `assets.bin` and no resource.
 `attest` takes `true`, `link` or `false`, as the action does, and is `true` when omitted.
+
+`pubkey` is the line of the `release.pub` that `packslip keygen` wrote.
+packslip cannot derive it from the secret key, and the bundle carries only a hash of it, so a release signed with a key needs it to verify the bundle.
+The load refuses an empty value, and keyless signing ignores it.
+A key without it fails `release packslip` before any request to GitHub, naming `packslip.pubkey`.
 
 The path form is refused with an error that shows the mapping, and no reader keeps it.
 
@@ -76,12 +82,15 @@ It lost because the tarball would no longer contain everything a host installs, 
 
 `verctl release packslip` replaces `verctl release sign`.
 The signature it makes is a packslip's, so the verb names the packslip.
-It does four things:
+It does five things:
 
 1. It downloads each declared tarball the draft has and `VERCTL_ASSETS_DIR` lacks, and checks each against GitHub's digest, as `release sign` does.
 2. It writes a release.toml: the repository's manifest, plus one `[[artifact]]` entry per declared tarball with its path in `VERCTL_ASSETS_DIR` and its target's table.
 3. It adds one `--provenance` link per tarball unless `attest` is `false`.
 4. It runs `packslip create`: keyless with `--sign oidc` when `VERCTL_PACKSLIP_KEY` is unset, and with `--key` and `--no-log` when it is set.
+5. It runs `packslip verify` on the bundle, and compares each `requires` key a target sets with the signed statement.
+   Keyless, `verify` requires GitHub Actions' issuer and the repository as the source.
+   With a key, it requires `packslip.pubkey` and accepts the missing log entry.
 
 packslip reads each `[[artifact]]` entry's file at the path the entry gives ([merge rule][create-merge]).
 The action's `download` input saves into a new temporary directory, which no entry written before it can name.

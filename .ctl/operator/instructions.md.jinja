@@ -853,7 +853,7 @@ Two targets that render the same name fail the load, naming both.
 
 ### Packslip
 
-`packslip` in `.ctl/ver.yaml` is a mapping of `manifest` and `attest`, and each key is optional.  
+`packslip` in `.ctl/ver.yaml` is a mapping of `manifest`, `attest`, and `pubkey`, and each key is optional.  
 `packslip: <path>` is refused with the mapping to write: `packslip: { manifest: <path> }`.
 
 `manifest` is the path of a committed packslip `release.toml`: the executables and the resources, such as completions, a usage spec, and a skill, that ship beside them.  
@@ -882,7 +882,9 @@ It takes the plan's values from `--manifest`, `--tag`, `--release-version`, `--c
 When `--manifest` or `--attest` is omitted, the config's `packslip.manifest` or `packslip.attest` counts.  
 It downloads each declared tarball that the draft has and `--assets-dir` lacks with `GITHUB_TOKEN`, and checks each against the digest GitHub reports.  
 It writes a `release.toml`: the manifest, or `bin = [assets.bin]` when there is none, and an `[[artifact]]` entry for each declared tarball, with its path in `--assets-dir` and its target's `packslip` table.  
-It then runs `packslip create`, which writes the bundle into `--assets-dir`, with a `--provenance` link to each tarball's GitHub attestation unless `attest` is `false`.
+It then runs `packslip create`, which writes the bundle into `--assets-dir`, with a `--provenance` link to each tarball's GitHub attestation unless `attest` is `false`.  
+Then it runs `packslip verify` on the bundle, and fails naming the target and key when the signed statement lacks a `requires` key that a target's `packslip` table sets.  
+A keyless bundle must come from the job's issuer and the repository, and a key-signed one must match `pubkey` and may lack a log entry.
 
 Without `VERCTL_PACKSLIP_KEY`, the signature is keyless, made with `--sign oidc` and the job's identity.  
 It writes the organization, repository, workflow, and tag to the public Sigstore log.  
@@ -890,6 +892,9 @@ A private repository passes the `packslip-key` secret, the text of the key file 
 The key text comes from `VERCTL_PACKSLIP_KEY` alone: no flag takes it, and no command verctl starts inherits it.  
 It goes to a `0600` file in a temporary directory, under `RUNNER_TEMP` when that is set, which the verb removes when it returns.  
 A key of only whitespace fails the run, because it would sign keyless.  
+`pubkey` is the line of the `release.pub` that `packslip keygen` wrote.  
+Signing with `VERCTL_PACKSLIP_KEY` needs it, because packslip cannot derive it from the secret key, and the run fails before any request to GitHub when it is unset.  
+Keyless signing ignores it, and the load fails when it has no text.  
 For a private repository, the attestations use GitHub's private Sigstore instance, an Enterprise Cloud feature.  
 A consumer of a key-signed packslip sets the mise tool options `pubkey` (the `release.pub` line) and `allow_unlogged = true`.
 

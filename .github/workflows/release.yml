@@ -53,15 +53,17 @@ name: Release
 #       secrets:
 #         packslip-key: ${{ secrets.PACKSLIP_KEY }}
 #
-# `release packslip` then signs with that key and records no log entry. The
-# attestations use GitHub's private Sigstore instance for a private
-# repository, which GitHub offers on Enterprise Cloud. A verctl without
-# `release packslip` writes no packslip-attest output, so publish fails
-# naming that verctl when .ctl/ver.yaml sets a packslip manifest. The served
-# ver task installs packslip, which the caller's lock must list, so the
-# caller runs `mise lock` when it moves the pin and the include. A consumer of a key-signed packslip pins the key in
-# its mise config, with the public-key line of the release.pub that keygen
-# wrote, and accepts the missing log entry:
+# `release packslip` then signs with that key and records no log entry, and
+# verifies the bundle against packslip.pubkey from .ctl/ver.yaml, the line of
+# the release.pub that keygen wrote. The attestations use GitHub's private
+# Sigstore instance for a private repository, which GitHub offers on
+# Enterprise Cloud. A verctl without `release packslip` writes no
+# packslip-attest output, so publish fails naming that verctl when
+# .ctl/ver.yaml sets a packslip manifest. The served ver task installs
+# packslip, which the caller's lock must list, so the caller runs `mise lock`
+# when it moves the pin and the include. A consumer of a key-signed packslip
+# pins the key in its mise config, with the public-key line of the release.pub
+# that keygen wrote, and accepts the missing log entry:
 #
 #   [tools]
 #   "packslip:github.com/<owner>/<repo>" = { version = "latest", pubkey = "<release.pub line>", allow_unlogged = true }

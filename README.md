@@ -354,7 +354,7 @@ assets:
     tarball: "{bin}_{version}_linux_x64_musl.tar.gz"
 ```
 
-`packslip` is a mapping of two optional keys.  
+`packslip` is a mapping of three optional keys.  
 `manifest` names a committed [packslip release.toml](https://packslip.dev/docs/release-toml/): the executables and the resources, such as completions, a usage spec, and a skill, that ship beside them.  
 With `packslip` set, the Release that carries the tarballs also carries `packslip.sigstore.json`, which the reusable workflow signs with its own identity, so mise's `packslip:` backend installs, locks, and completes the tool.
 
@@ -362,6 +362,7 @@ With `packslip` set, the Release that carries the tarballs also carries `packsli
 packslip:
   manifest: .ctl/packslip.toml
   attest: true
+  pubkey: <release.pub line>
 ```
 
 The load fails when git does not track the manifest or it is not a TOML table.  
@@ -391,10 +392,15 @@ assets:
 packslip validates every key in the table, so a key packslip adds later needs no verctl code, and the load refuses only a `path` key, which verctl writes.  
 packslip drops an unknown key inside `requires` without an error, so read each minimum back from the signed bundle.
 
+`pubkey` is the line of the `release.pub` that `packslip keygen` wrote, and only a release signed with a key needs it.  
+Keyless signing ignores it, and the load fails when it has no text.  
+
 `verctl release packslip` signs the packslip, keyless or with a key.  
 It downloads each declared tarball that the draft has and `--assets-dir` lacks, and checks each against the digest GitHub reports.  
 It writes a `release.toml` of the manifest and one `[[artifact]]` entry per tarball, then runs `packslip create`, which writes `packslip.sigstore.json` into `--assets-dir`.  
 Each tarball gets a `--provenance` link to its GitHub attestation, unless `attest` is `false`.  
+It then runs `packslip verify` on the bundle and fails naming the target and key when the signed statement lacks a `requires` key that a target's `packslip` table sets.  
+A keyless bundle must come from the job's issuer and the repository, and a key-signed one must match `pubkey` and may lack a log entry.  
 `--manifest`, `--tag`, `--release-version`, `--commit`, `--attest`, and `--assets-dir` read the `VERCTL_*` variables the workflow sets, and `--manifest` and `--attest` default to the config's values.
 
 `verctl release` uploads `packslip.sigstore.json` from `--assets-dir` with the tarballs.  
@@ -431,7 +437,8 @@ Signing needs two things on the caller's side:
 2. a fresh `mise lock`, because the served `ver` task installs packslip through mise's `packslip:` backend, and a locked config installs only what its lock lists.
 
 `verctl release packslip` reads the key text from `VERCTL_PACKSLIP_KEY` alone and writes it to a `0600` file in a temporary directory that it removes when it returns.  
-A key of only whitespace fails the run, because it would sign keyless.
+A key of only whitespace fails the run, because it would sign keyless.  
+A key without `packslip.pubkey` in `.ctl/ver.yaml` fails the run before any request to GitHub, because packslip cannot derive the public key from the secret one.
 
 ```yaml
 jobs:

@@ -16,7 +16,7 @@ Queue row: [VER-156][ver-156].
 
 ## Changes
 
-1. `packslip` becomes a mapping of `manifest` and `attest`.
+1. `packslip` becomes a mapping of `manifest`, `attest` and `pubkey`.
    The path form `packslip: .ctl/packslip.toml` is refused.
 2. An asset target may set `packslip`, a table verctl copies into that target's `[[artifact]]` entry.
 3. `assets.generated` lists files written from a command's output and packed beside the binary.
