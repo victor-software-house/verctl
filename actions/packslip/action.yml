@@ -3,10 +3,11 @@ description: >-
   Sign the packslip of the Release the declarations file describes, after the
   asset jobs built the tarballs and before `verctl release` uploads them.
   With `attest` set to `true`, it first attests the tarballs in the assets
-  directory. It then runs `verctl release packslip`, which downloads the
-  declared tarballs the draft has and the directory lacks, and writes
-  `packslip.sigstore.json` beside them. The job needs `id-token: write` and
-  `attestations: write`, and `verctl` and `packslip` on PATH.
+  directory, when it has any. It then runs `verctl release packslip`, which
+  downloads the declared tarballs the draft has and the directory lacks, and
+  writes `packslip.sigstore.json` beside them. The job needs
+  `id-token: write` and `attestations: write`, and `verctl` and `packslip` on
+  PATH.
 author: victor-software-house
 branding:
   icon: package
@@ -55,8 +56,23 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Attest the tarballs
+    # A rerun whose tarballs are all on the draft built none, so the directory
+    # has no tarball for the attest step to read.
+    - name: Look for tarballs to attest
+      id: tarballs
       if: inputs.attest == 'true'
+      shell: bash
+      env:
+        ASSETS_DIR: ${{ inputs.assets-dir }}
+      run: |
+        if compgen -G "${ASSETS_DIR}/*.tar.gz" > /dev/null
+        then
+          echo found=true >> "$GITHUB_OUTPUT"
+        else
+          echo found=false >> "$GITHUB_OUTPUT"
+        fi
+    - name: Attest the tarballs
+      if: steps.tarballs.outputs.found == 'true'
       uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
       with:
         subject-path: ${{ inputs.assets-dir }}/*.tar.gz
