@@ -21,6 +21,16 @@ It SHALL then require `packslip.pubkey`, and fail before any request to GitHub, 
 - **WHEN** the verb runs with `VERCTL_PACKSLIP_KEY` set and `packslip.pubkey` unset
 - **THEN** it fails before any request to GitHub and names `packslip.pubkey`
 
+### Requirement: The key text stays in its variable
+
+The key text SHALL come from `VERCTL_PACKSLIP_KEY` alone: no flag takes it.
+No command the verb starts, such as `gh`, `packslip` or a generated command, SHALL inherit the variable.
+
+#### Scenario: A child never sees the key
+
+- **WHEN** the verb runs with `VERCTL_PACKSLIP_KEY` set
+- **THEN** no argv contains the key text, and no command the verb starts has `VERCTL_PACKSLIP_KEY` in its environment
+
 ### Requirement: release packslip verifies the bundle it signs
 
 Once `packslip create` has written the bundle, the verb SHALL run `packslip verify` on it.
