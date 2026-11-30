@@ -34,9 +34,12 @@ Queue row: [VER-031][ledger].
    - its character next to `{version}` is neither a digit nor a `.` with a digit beyond it.
 
    Under `whole_line: true`, the line start or end bounds the side, unless that literal is only those four.
+
 2. **BREAKING:** a `tool` pin fails when its own include's `?ref=v` starts with a version and goes on, and leaves the file untouched.
    A ref that is not a version, such as a branch, stays put as before.
+
 3. A test writes a prerelease into a pinned file and asserts that `version` fails and leaves the file untouched.
+
 4. [docs/served-files.md](../../../../docs/served-files.md) section 4 states the enforced rule in place of the advice it gives now.
 
 ## Impact
