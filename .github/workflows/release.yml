@@ -67,11 +67,14 @@ name: Release
 # version they list, and the draft keeps the tarballs it holds. Every job is
 # safe to rerun, and every step sets its settings in env. plan and propose
 # run `mise run ver <verb>`, where the served task execs the verctl the
-# caller pins; the other jobs install and run that same version. verctl's own release passes verctl-artifact
-# instead, so each job runs the verctl that run built once for its platform.
+# caller pins; the other jobs install and run that same version. verctl's own
+# release passes verctl-artifact instead, so each job runs the verctl that run
+# built once for its platform.
 #
 # Every other job needs plan, so plan alone checks that the pinned verctl is
-# 0.8.6-rc.14 or later.
+# 0.8.6-rc.14 or later: it runs `status --min-version`, which fails an older
+# verctl before status runs. A verctl that predates the option fails on clap's
+# unexpected-argument error instead.
 #
 # Every job loads the mise profiles mise-env names. A caller keeps tools that
 # only its own tasks need, such as a Python stack, in a profile mise-env
@@ -254,9 +257,10 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       version: ${{ steps.plan.outputs.version }}
       commit: ${{ steps.plan.outputs.commit }}
-      # The verctl every later job runs, whatever its checked-out commit pins.
-      # Empty with verctl-artifact: each job runs that build instead.
-      verctl-version: ${{ steps.minimum.outputs.version }}
+      # The version of the verctl plan ran. Without verctl-artifact, every
+      # later job installs and runs it, whatever its checked-out commit pins.
+      # With verctl-artifact, each job runs that build and ignores this output.
+      verctl-version: ${{ steps.plan.outputs.verctl-version }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -284,42 +288,29 @@ jobs:
         env:
           BUILD_DIR: ${{ runner.temp }}/verctl-build
         run: chmod +x "${BUILD_DIR}/verctl"
-      - name: Require verctl 0.8.6-rc.14 or later
-        id: minimum
-        # The caller's pin at HEAD chooses verctl, apart from this workflow's
-        # ref. A build from this run already matches the workflow, so it skips.
-        # Every later job runs the version this step checked, so it checks once.
-        # 0.8.6-rc.14 is the first release whose served ver task installs
-        # packslip:victor-software-house/verctl, so a caller whose ver task
-        # reports it has that tool in its lock, which the later jobs install
-        # by that name. sort -V sorts `~` before the end of a
-        # version, so each `-` becomes `~` and a candidate sorts below its
-        # stable release, as in semver.
-        if: inputs.verctl-artifact == ''
-        env:
-          MINIMUM: 0.8.6-rc.14
-        run: |
-          installed="$(mise run --quiet ver --version)"
-          installed="${installed##* }"
-          lowest="$(printf '%s\n' "${MINIMUM//-/\~}" "${installed//-/\~}" | sort -V | head -n 1)"
-          if [ "${lowest}" != "${MINIMUM//-/\~}" ]; then
-            echo "::error::verctl ${installed} is older than ${MINIMUM}, the minimum this release workflow needs. Move the verctl pin and the workflow ref together."
-            exit 1
-          fi
-          # The later jobs install this version by the packslip name from the
-          # run's lock. Doing it here fails a caller whose lock lacks that entry
-          # at plan, with mise's own message.
-          mise install --locked "packslip:victor-software-house/verctl@${installed}"
-          echo "version=${installed}" >> "${GITHUB_OUTPUT}"
       - name: Plan
         id: plan
+        # The caller's pin at HEAD chooses verctl, apart from this workflow's
+        # ref, so plan checks it once for every later job: --min-version fails
+        # a verctl older than MINIMUM before status runs. 0.8.6-rc.14 is the
+        # first release with --min-version, and the first whose served ver
+        # task installs packslip:victor-software-house/verctl.
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          MINIMUM: 0.8.6-rc.14
           VERCTL_SKIP_ASSETS: ${{ !inputs.assets }}
           # A standalone package at 0.0.0 that crates.io lacks is planned only
           # when the publish job will create it.
           VERCTL_NEW: ${{ inputs.publish-new }}
-        run: mise run ver status --github-output "$GITHUB_OUTPUT"
+        run: mise run ver status --min-version "${MINIMUM}" --github-output "$GITHUB_OUTPUT"
+      # The later jobs install the planned verctl by its packslip name from the
+      # run's lock. Installing it here fails a caller whose lock lacks that
+      # entry before any asset job, with mise's own message.
+      - name: Install the planned verctl from the lock
+        if: inputs.verctl-artifact == ''
+        env:
+          VERCTL_TOOL: packslip:victor-software-house/verctl@${{ steps.plan.outputs.verctl-version }}
+        run: mise install --locked "${VERCTL_TOOL}"
 
   assets:
     name: ${{ matrix.id }}

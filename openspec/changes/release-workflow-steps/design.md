@@ -46,3 +46,20 @@ Under `publish-new`, the mint step's `if:` skips when `REGISTRY_TOKEN_SET` is fa
 Then no trusted-publishing token is minted for a run that fails.
 
 Alternative: keep the shell step. It lost because it repeats a check that verctl already runs and tests.
+
+## 5. The minimum check in verctl
+
+Plan runs `mise run ver status --min-version "${MINIMUM}" --github-output "$GITHUB_OUTPUT"`, with `MINIMUM: 0.8.6-rc.14` in its `env`.
+0.8.6-rc.14 is the first release with `--min-version`, and the first whose served `ver` task installs `packslip:victor-software-house/verctl`.
+`status --github-output` writes `verctl-version`, which the job exposes for the later jobs.
+A verctl that predates the option fails on clap's unexpected-argument error, not on the minimum message (operator, 2026-11-29).
+
+A step after Plan runs `mise install --locked "${VERCTL_TOOL}"`, with `VERCTL_TOOL` set to `packslip:victor-software-house/verctl@<verctl-version>`.
+It keeps the check that the caller's lock lists that entry, and fails before any asset job.
+Plan only reads, so the check after it still fails the run before anything is built or published.
+
+Alternative: keep the `sort -V` shell step.
+It lost because the policy allows one command per step, and verctl already compares versions in semver order.
+
+The override is the workflow ref: the minimum moves only with it.
+The disable path for the install step is `verctl-artifact`, under which every job runs the run's own build, which Plan checks too.

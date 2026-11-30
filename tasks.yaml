@@ -781,6 +781,24 @@ queue:
     notes:
       - '2026-11-29 (UTC), the operator moved the PATH entry into mise.release.toml and removed mise-ignored-config-paths, so callers scope tools with MISE_ENV profiles. Its only external caller pins the workflow at v0.7.2 and moves its Python stack into a profile when it moves the ref.'
 
+  - id: VER-155
+    title: Check the minimum verctl in release.yml through --min-version
+    scope: >-
+      .github/workflows/release.yml, src/instructions.md,
+      .ctl/operator/instructions.md.jinja
+    outcome: >-
+      The plan job checks the pinned verctl with status --min-version and installs
+      the planned verctl from the lock in one command, so the minimum step and its sort
+      -V script are gone.
+    blocked_by: []
+    acceptance:
+      - Plan runs mise run ver status --min-version with MINIMUM 0.8.6-rc.14, and no step compares versions with sort -V.
+      - Without verctl-artifact, one step after Plan runs mise install --locked for the planned packslip verctl.
+      - The plan job output verctl-version reads steps.plan.outputs.verctl-version.
+    plan: openspec/changes/release-workflow-steps/proposal.md
+    notes:
+      - 2026-11-29 (UTC), verctl 0.8.6-rc.14 ships --min-version. The operator accepted clap's unexpected-argument error for a caller on a verctl that predates the option.
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all

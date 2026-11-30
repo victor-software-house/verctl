@@ -11,8 +11,10 @@ This change removes the blocks that need no new verctl release:
 3. The `assets` and `publish` jobs install the plan's verctl in five commands, to export a `VERCTL_BIN` path that no job needs since every job checks out the run's commit.
 4. The `publish` job checks the `registry-token` secret in a shell step, which `verctl release --new` already does.
 5. The plan job checks for `release sign`, which every verctl from the 0.8.6-rc.14 minimum has.
+6. The plan job compares the pinned verctl against the minimum in a shell script of 9 lines, with `sort -V`.
+   verctl 0.8.6-rc.14 ships `--min-version`, so this check can move into verctl too.
 
-Queue row: [VER-154][ver-154].
+Queue rows: [VER-154][ver-154], and [VER-155][ver-155] for the minimum check.
 
 ## Changes
 
@@ -24,6 +26,10 @@ Queue row: [VER-154][ver-154].
 4. The registry-token check goes.
    The trusted-publishing mint step skips under `publish-new` without the secret, so no token is minted, and `verctl release --new` fails naming the secret.
 5. The `release sign --help` step goes.
+6. The minimum step goes.
+   Plan runs `mise run ver status --min-version "${MINIMUM}"`, with `MINIMUM` at 0.8.6-rc.14.
+   A one-command step after Plan installs the planned verctl with `mise install --locked`.
+   A verctl that predates `--min-version` fails on clap's unexpected-argument error (operator, 2026-11-29).
 
 ## Capabilities
 
@@ -34,8 +40,12 @@ Queue row: [VER-154][ver-154].
 ### Modified Capabilities
 
 None in `openspec/specs/`.
-This change supersedes design 1.4 of the open change `reusable-release-workflow` and its requirement that a caller can keep repository-only mise configs out of the release jobs.
-It also supersedes the `packslip-release` scenario in which plan fails at `Require release sign for the packslip key`.
+This change supersedes parts of four open changes:
+
+1. Design 1.4 of `reusable-release-workflow`, and its requirement that a caller can keep repository-only mise configs out of the release jobs.
+2. The `packslip-release` scenario in which plan fails at `Require release sign for the packslip key`.
+3. The `version-pr-proposal` requirement that the failure names both versions, for a verctl that predates `--min-version`.
+4. Decision 1 of `release-jobs-run-head-verctl`, since plan now writes `verctl-version` from `status`, also with `verctl-artifact`.
 
 ## Impact
 
@@ -44,6 +54,8 @@ It also supersedes the `packslip-release` scenario in which plan fails at `Requi
 3. Docs: the operator instructions with their template, and the README.
 4. Callers: the only external caller that passes `mise-ignored-config-paths` pins the workflow at v0.7.2.
    It moves its root Python stack into a profile when it moves the workflow ref.
-5. Release: a patch fragment marked `patch!` for the removed input.
+5. Release: a patch fragment marked `patch!` for the removed input, and a `patch` fragment for the minimum check.
+   Every caller the workflow accepts is on 0.8.6-rc.14 or later, which has `--min-version`.
 
 [ver-154]: ../../../tasks.yaml
+[ver-155]: ../../../tasks.yaml
