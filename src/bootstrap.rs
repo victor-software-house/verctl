@@ -55,7 +55,7 @@ pub struct Request<'a> {
 ///
 /// Returns an error, before any write, when a real run lacks the registry
 /// token or the owner's token, naming each missing one. It also returns one
-/// when `request.names` holds a crate the repository does not upload, and
+/// when `request.names` contains a crate the repository does not upload, and
 /// under the conditions of [`run_pending`].
 pub fn run(
     config: &Config,

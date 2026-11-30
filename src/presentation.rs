@@ -402,7 +402,7 @@ pub(super) struct StatusReport {
     /// set's under `--vendored`, and `null` when there is none.
     pub(super) assets: Option<StatusAssets>,
     /// Every package whose release at HEAD is incomplete. `null` means not
-    /// checked, never nothing pending; `unreleased_unchecked` says why.
+    /// checked, never nothing pending; `unreleased_unchecked` shows why.
     pub(super) unreleased: Option<Vec<ReleaseRow>>,
     /// Why `unreleased` was not checked, or `null` when it was.
     pub(super) unreleased_unchecked: Option<Unchecked>,
@@ -434,7 +434,7 @@ pub(super) struct PartialRow {
 }
 
 impl PartialRow {
-    /// One `partial` row, and one `stopped` row when the draft holds a stop
+    /// One `partial` row, and one `stopped` row when the draft contains a stop
     /// record.
     fn rows(&self, fields: Fields) -> Fields {
         let count = match self.live {
@@ -483,7 +483,7 @@ fn with_warnings(document: Document, notices: &[String]) -> Document {
 }
 
 /// Why `status` did not check for incomplete releases. The human view
-/// shows the top-level message, which fits on one line. JSON holds the whole
+/// shows the top-level message, which fits on one line. JSON contains the whole
 /// error chain, so the cause stays available to automation.
 #[derive(Clone, Serialize)]
 #[serde(into = "String")]

@@ -64,7 +64,7 @@ which a consumer's release job need not have.
 
 Any target other than crates.io, and an unknown one, needs `query` for a
 registry check.
-The same holds for an overridden upload command of any publisher.
+The same applies for an overridden upload command of any publisher.
 A bun package whose own argv runs `npm publish --registry …` would otherwise
 be checked against the registry the stock `bun pm view` queries.
 

@@ -65,7 +65,7 @@ A rerun SHALL repeat every request whatever the state of the pull request.
 
 #### Scenario: A rerun repeats the proof
 
-- **WHEN** `verctl check registry` failed on `demo-extra`, which the default branch holds, the operator ran `verctl release bootstrap demo-extra` at the default branch's tip, and the CI job reruns with "Re-run failed jobs"
+- **WHEN** `verctl check registry` failed on `demo-extra`, which the default branch has, the operator ran `verctl release bootstrap demo-extra` at the default branch's tip, and the CI job reruns with "Re-run failed jobs"
 - **THEN** the rerun queries crates.io again and exits zero
 
 ### Requirement: The `trust` check proves the trusted publisher with an owner's token
@@ -75,7 +75,7 @@ Without the token it SHALL fail and name the variable.
 
 #### Scenario: A missing entry
 
-- **WHEN** `VERCTL_OWNER_TOKEN` holds an owner's token, and crate `demo` has no trusted publisher entry naming `release.yml`
+- **WHEN** `VERCTL_OWNER_TOKEN` contains an owner's token, and crate `demo` has no trusted publisher entry naming `release.yml`
 - **THEN** `verctl check trust` exits non-zero and names `demo` as lacking a trusted publisher for `release.yml`
 
 #### Scenario: No token

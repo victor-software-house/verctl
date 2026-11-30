@@ -6,7 +6,7 @@ The pull request's CI runs compile, format, lint, and test tasks with `mise run 
 
 - [x] 1.1 `pending` leaves out a package at `0.0.0` before any lookup; proof: `a_package_at_0_0_0_plans_nothing` passes with the GitHub API address closed
   - Evidence: passed in [verify run 39726352572][run-2].
-- [x] 1.2 `publish` asks no changelog section of a package at `0.0.0`; proof: `publish_asks_no_changelog_of_a_package_at_0_0_0` passes
+- [x] 1.2 `publish` requires no changelog section from a package at `0.0.0`; proof: `publish_asks_no_changelog_of_a_package_at_0_0_0` passes
   - Evidence: passed in [verify run 39726352572][run-2].
 - [x] 1.3 A package at `0.0.0` gets no tag and no dry-run row; proof: `dry_run_leaves_out_a_package_at_0_0_0` passes
   - Evidence: passed in [verify run 39726352572][run-2].

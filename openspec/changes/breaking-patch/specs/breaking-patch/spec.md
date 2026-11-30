@@ -8,7 +8,7 @@ verctl SHALL fail the parse on `minor!`, `major!`, and `none!`, with a message t
 
 #### Scenario: A breaking patch
 
-- **WHEN** `.changeset/publish-options.md` sets `verctl: patch!`, and `Cargo.toml` holds `version = "0.8.0"`
+- **WHEN** `.changeset/publish-options.md` sets `verctl: patch!`, and `Cargo.toml` contains `version = "0.8.0"`
 - **THEN** `verctl version` writes `version = "0.8.1"`
 
 #### Scenario: The mark on a minor

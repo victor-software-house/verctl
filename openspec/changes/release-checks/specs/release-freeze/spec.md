@@ -2,17 +2,17 @@
 
 ### Requirement: The default branch freezes while a release is incomplete
 
-While the default branch holds a version whose release is incomplete, `verctl check registry` SHALL fail on every other pull request or merge group, and SHALL name the pending release.
+While the default branch has a version whose release is incomplete, `verctl check registry` SHALL fail on every other pull request or merge group, and SHALL name the pending release.
 It SHALL first wait for a running release workflow run at the default branch's tip, within its timeout, and SHALL decide after that run ends.
 
 #### Scenario: A pull request while a release is partial
 
-- **WHEN** `main` holds `demo` `0.4.0`, crates.io does not list it, no release run is active, and `verctl check registry` runs on another pull request
+- **WHEN** `main` contains `demo` `0.4.0`, crates.io does not list it, no release run is active, and `verctl check registry` runs on another pull request
 - **THEN** it exits non-zero and names `demo@0.4.0` as the pending release
 
 #### Scenario: A pull request during a normal release
 
-- **WHEN** `main` holds `demo` `0.4.0`, a `release.yml` run at the tip of `main` is in progress, and `verctl check registry` runs on another pull request
+- **WHEN** `main` contains `demo` `0.4.0`, a `release.yml` run at the tip of `main` is in progress, and `verctl check registry` runs on another pull request
 - **THEN** it waits for that run
 - **AND** when the run ends with `demo` `0.4.0` listed on crates.io and tag `v0.4.0` published, the check exits zero
 

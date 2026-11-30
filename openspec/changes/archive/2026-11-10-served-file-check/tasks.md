@@ -7,7 +7,7 @@ Compile, format, lint, and test tasks run in pull request CI with
 
 - [x] 1.1 `check` renders every template in memory and lists each differing target with its template, with or without fragments.
   Proof: integration tests for a hand-edited target, a matching tree, and an empty `.changeset/` pass in CI.
-  Evidence, 2026-11-10: shipped in [#276][verctl#276]. In `tests/served.rs`, whose fixture holds an empty `.changeset/`, `check_passes_when_every_served_file_matches` and `render_reverts_a_hand_edited_served_file` pass.
+  Evidence, 2026-11-10: shipped in [#276][verctl#276]. In `tests/served.rs`, whose fixture contains an empty `.changeset/`, `check_passes_when_every_served_file_matches` and `render_reverts_a_hand_edited_served_file` pass.
   `a_served_file_edited_by_hand_fails` in `tests/content.rs` covers the case with a fragment.
 - [x] 1.2 `check` fails on a pin whose pattern no longer matches or whose file names another version.
   Proof: integration tests for both cases pass in CI.

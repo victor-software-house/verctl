@@ -24,7 +24,7 @@ A virtual workspace manifest SHALL NOT count: its members decide one by one.
 
 ### Requirement: A written publisher wins over the manifest
 
-A package that names its `publisher`, declares a `publish` list, or uses a publisher whose `publishers` entry holds an `argv` SHALL be published as written, whatever its manifest says.
+A package that names its `publisher`, declares a `publish` list, or uses a publisher whose `publishers` entry contains an `argv` SHALL be published as written, whatever its manifest shows.
 
 #### Scenario: A named publisher wins
 

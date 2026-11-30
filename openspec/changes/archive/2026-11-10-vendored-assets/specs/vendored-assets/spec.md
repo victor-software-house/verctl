@@ -19,7 +19,7 @@ The load SHALL fail in any of these cases:
 - `files` or `targets` is empty
 - `dir`, a `files` entry, or `notes` leaves the repository
 - a target's `runner` is not declared in `runners`
-- a set name, a target key, or `version` is empty, `.`, `..`, or holds `/` or `\`
+- a set name, a target key, or `version` is empty, `.`, `..`, or contains `/` or `\`
 
 #### Scenario: Archive without the target
 
@@ -68,7 +68,7 @@ It SHALL use an existing Release unchanged, including one another job created af
 
 ### Requirement: Each archive ships a checksum file
 
-After uploading an archive, verctl SHALL upload `<archive>.sha256` holding `<hex>  <archive>` and a newline, where `<hex>` is the SHA-256 GitHub reports as the archive's `digest`.
+After uploading an archive, verctl SHALL upload `<archive>.sha256` containing `<hex>  <archive>` and a newline, where `<hex>` is the SHA-256 GitHub reports as the archive's `digest`.
 
 #### Scenario: Checksum from the stored archive
 
@@ -77,7 +77,7 @@ After uploading an archive, verctl SHALL upload `<archive>.sha256` holding `<hex
 
 ### Requirement: Existing assets are not uploaded again
 
-When the Release already holds a complete asset named like the archive or the checksum, the upload of that asset SHALL report `already`.
+When the Release already contains a complete asset named like the archive or the checksum, the upload of that asset SHALL report `already`.
 The upload SHALL NOT fail.
 
 #### Scenario: Rerun after success
@@ -92,4 +92,4 @@ The upload SHALL NOT fail.
 #### Scenario: Stock binary archive
 
 - **WHEN** a config declares `assets.linux-x64` for package `demo` at `1.2.3`
-- **THEN** `verctl assets --build linux-x64` writes `demo_1.2.3_linux_x64.tar.gz` holding only `demo`
+- **THEN** `verctl assets --build linux-x64` writes `demo_1.2.3_linux_x64.tar.gz` containing only `demo`

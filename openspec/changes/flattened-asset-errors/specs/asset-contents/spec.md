@@ -11,7 +11,7 @@ The load SHALL fail, naming the target, in any of these cases:
 
 `assets.dir` SHALL load without `assets.files` when every target declares its own `files`.
 
-A problem in a target SHALL name the path the file holds, `assets.<target>.<field>`, and SHALL be placed on the line of that field.
+A problem in a target SHALL name the path the file contains, `assets.<target>.<field>`, and SHALL be placed on the line of that field.
 
 #### Scenario: Target files without a directory
 

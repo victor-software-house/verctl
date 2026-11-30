@@ -10,7 +10,7 @@ Two of those tags are lightweight, and none has a Release.
 The actions repository has never been tagged.
 Five consumers sampled on 2026-11-09 pinned four different commits of it.
 
-Go modules have the same gap: `go.mod` holds no version.
+Go modules have the same gap: `go.mod` contains no version.
 
 The operator ruled on 2026-11-09 that a version always lives in a tracked file.
 A `VERSION` file is the fallback when nothing else declares one.
@@ -26,7 +26,7 @@ The operator chose all five version sources for the first slice (2026-11-09).
    1. `Cargo.toml` and `package.json`, as today.
    2. `pyproject.toml`: `project.version`. A `project.dynamic` that lists `version` fails the load, because a build backend owns that version.
    3. `go.mod`: a `// vX.Y.Z` comment on the `module` line, the form Knope reads and writes. A bump to major 2 or more is refused unless the module path already ends in that `/vN`, the rule the Go toolchain enforces.
-   4. `VERSION`: a file that holds the version and a newline, and nothing else.
+   4. `VERSION`: a file that contains the version and a newline, and nothing else.
    5. Any other text file, with `marker: true`: the version sits on one marker line, `# version: X.Y.Z`, in the file's own comment syntax.
       It serves a component that is a single file, such as a reusable workflow under `.github/workflows/`, where no other file can sit beside it.
 2. A missing `VERSION` file reads as `0.0.0`, as a new package does everywhere, and `prepare` creates it; `check` never writes it.
@@ -37,7 +37,7 @@ The operator chose all five version sources for the first slice (2026-11-09).
 
 ### New Capabilities
 
-- `version-files`: which tracked file holds a package's version, chosen by file name, with `VERSION` as the fallback.
+- `version-files`: which tracked file contains a package's version, chosen by file name, with `VERSION` as the fallback.
 
 ## Impact
 

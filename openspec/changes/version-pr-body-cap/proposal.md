@@ -14,19 +14,19 @@ Queue row: [VER-126][ver-126].
 
 ## Changes
 
-1. `pr_body` returns the trimmed changelog as it was when it holds at most 65,536 characters.
+1. `pr_body` returns the trimmed changelog as it was when it contains at most 65,536 characters.
 2. A longer changelog is cut at a line start, so the body keeps every whole line that fits.
 3. The cut never lands inside a fenced code block.
    A heading left as the last kept line is dropped, so the body never ends with an empty heading.
 4. The cut body ends with one line that points at the changelog files in the pull request's diff.
-5. `release::PR_BODY_LIMIT` holds the limit, and the budget for the changelog leaves room for the note.
+5. `release::PR_BODY_LIMIT` contains the limit, and the budget for the changelog leaves room for the note.
 6. The instructions state the cut.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `version-pr-body`: what the Version PR body holds, within and past GitHub's limit.
+- `version-pr-body`: what the Version PR body contains, within and past GitHub's limit.
 
 ### Modified Capabilities
 

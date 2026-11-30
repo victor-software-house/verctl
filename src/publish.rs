@@ -181,7 +181,7 @@ pub struct Scope {
     /// Create and publish tags and Releases only. The run starts no publisher
     /// and refuses a package the registry does not list.
     pub releases_only: bool,
-    /// The directory holding the tarballs `release asset` built. The run
+    /// The directory containing the tarballs `release asset` built. The run
     /// uploads from it each declared tarball the draft, or a mutable Release
     /// published at HEAD, lacks.
     /// `None` uploads nothing, and the run then fails when that Release lacks
@@ -280,7 +280,7 @@ pub struct PublishRun {
     pub created: Vec<String>,
 }
 
-/// Release, from HEAD, every package version HEAD holds whose release is
+/// Release, from HEAD, every package version HEAD has whose release is
 /// incomplete, whichever commit set it, and report nothing to release when
 /// every release is complete.
 /// A version HEAD's manifests do not hold is never released.
@@ -603,7 +603,7 @@ fn read_release<'a>(
     })))
 }
 
-/// The packages of `config` that `here` holds, with their plan entries.
+/// The packages of `config` that `here` has, with their plan entries.
 fn selected_packages<'a>(
     config: &'a Config,
     planned: &'a PublishPlan,
@@ -974,7 +974,7 @@ fn still_lacking(tag: &TagRelease, declared: &DeclaredAssets, files: &[PathBuf])
 /// The files in `dir` for each of `names` that `uploaded` lacks.
 ///
 /// With none lacking, `dir` is not needed. Otherwise every lacking name must
-/// be a file in `dir`, and the error names each one that is not.
+/// be a file in `dir`, and the error lists each one that is not.
 fn lacking(names: &[String], uploaded: &[&str], dir: Option<&Path>) -> Result<Vec<PathBuf>> {
     let wanted: Vec<&str> = names
         .iter()
@@ -1075,7 +1075,7 @@ impl TagRelease {
         })
     }
 
-    /// The Release this tag's draft becomes, at `head`, holding the assets
+    /// The Release this tag's draft becomes, at `head`, containing the assets
     /// `declared` gives this tag.
     fn release<'b>(
         &'b self,
@@ -1226,7 +1226,7 @@ fn dry_run_of(
 
 /// The pending commit at `head`.
 ///
-/// The plan holds HEAD only, so a plan that names another commit is a bug in
+/// The plan has HEAD only, so a plan that names another commit is a bug in
 /// the plan, and fails before anything is published.
 fn at_head<'a>(pending: &'a pending::Pending, head: &str) -> Result<&'a pending::PendingCommit> {
     let Some(here) = pending.at(head) else {
@@ -1248,7 +1248,7 @@ fn at_head<'a>(pending: &'a pending::Pending, head: &str) -> Result<&'a pending:
 ///
 /// The publisher and its registry `query` run with `registry_token`, under
 /// the variable it names. A `creating` upload, one that creates its crate,
-/// takes the token that creates crates where the token holds two
+/// takes the token that creates crates where the token has two
 /// ([`RegistryToken::env_for`]).
 /// No other command gets it.
 ///
@@ -1802,7 +1802,7 @@ mod tests {
             vec!["a.tar.gz".to_owned(), "b.tar.gz".to_owned()]
         }
 
-        /// A draft that holds every declared tarball needs no directory.
+        /// A draft that contains every declared tarball needs no directory.
         #[test]
         fn a_draft_with_every_asset_needs_no_directory() {
             let files = lacking(&names(), &["a.tar.gz", "b.tar.gz"], None).unwrap();

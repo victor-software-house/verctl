@@ -91,7 +91,7 @@ Both are worth describing, because they cover what a tool that runs releases can
 They read the manifest back out of the tarball and assert that no dependency field still names the workspace protocol.
 
 That check proves the package manager rewrote internal dependencies into registry versions.  
-A tarball that still holds the protocol installs as garbage for every consumer, and nothing else in a pipeline notices.
+A tarball that still contains the protocol installs as garbage for every consumer, and nothing else in a pipeline notices.
 
 They then build a throwaway consumer against the local tarballs and import every specifier in the packed `exports` map.  
 That catches export maps and type declarations that resolve only inside the workspace.
@@ -114,7 +114,7 @@ They keep both of verctl's checks and add three:
 
 1. The release SHA is an ancestor of the default branch.
 2. The workflow files at that SHA match the default branch.
-3. The first-parent branch holds exactly one version commit.
+3. The first-parent branch has exactly one version commit.
 
 The workflow-drift check is not obvious, and it cost them a release.  
 Retrying an old release SHA runs the workflow **at that SHA**.  
@@ -125,14 +125,14 @@ An explicit flag can turn off two of the three, and a run that turns one off pri
 
 They warn about one detail of building that flag.  
 Bind a dispatch input to a step-level `env:` and quote it, and never interpolate it into a `run:` string.  
-Over REST, dispatch inputs arrive as strings and are not coerced to booleans, and the job holds write permissions.
+Over REST, dispatch inputs arrive as strings and are not coerced to booleans, and the job has write permissions.
 
 Filed as the commit-proof row [`VER-035`][ledger].
 
 ## 5. A check that cannot run must not pass
 
 Two sites break one rule.  
-`publisher::expand` drops any argv part that holds an unresolved placeholder.  
+`publisher::expand` drops any argv part that contains an unresolved placeholder.  
 A typo then shortens the command line instead of failing, and the error appears in a later step under another name.
 
 `prove_default_history` returns success in four cases: no repo, no head, a head that cannot be peeled, and no upstream.  

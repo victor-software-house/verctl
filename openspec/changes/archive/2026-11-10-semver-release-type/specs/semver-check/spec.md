@@ -13,7 +13,7 @@ these:
 
 #### Scenario: A break on a 0.0.z crate
 
-- **WHEN** `demo` is at 0.0.2 on crates.io and in its manifest, `.changeset/` holds only `demo: patch`, and a public function was removed
+- **WHEN** `demo` is at 0.0.2 on crates.io and in its manifest, `.changeset/` contains only `demo: patch`, and a public function was removed
 - **THEN** `verctl semver` runs `cargo semver-checks --manifest-path Cargo.toml --package demo --baseline-version 0.0.2 --release-type minor`
 - **AND** it exits non-zero and names `demo@0.0.2`
 
@@ -35,7 +35,7 @@ baseline.
 
 #### Scenario: The Version PR
 
-- **WHEN** the manifest says 0.1.0 and crates.io's newest release is 0.0.2
+- **WHEN** the manifest shows 0.1.0 and crates.io's newest release is 0.0.2
 - **THEN** `verctl semver` reports `demo` as skipped
 
 ### Requirement: Each crate of a workspace package is checked

@@ -46,7 +46,7 @@ Every command returns one typed report.
 Pretty, `--color never`, and `--format json` render the same data.  
 JSON and human errors share that report contract; every error goes to stderr and stdout stays empty after a failed run.  
 `--quiet` suppresses only successful human output.  
-JSON is never coloured, whatever `CLICOLOR_FORCE` or `FORCE_COLOR` say, and a parse error under `--format json` is a JSON error even when the bad argument comes first.
+JSON is never coloured, whatever `CLICOLOR_FORCE` or `FORCE_COLOR` are set to, and a parse error under `--format json` is a JSON error even when the bad argument comes first.
 
 ## Fragments
 
@@ -77,7 +77,7 @@ To open at `0.1.0` on purpose, set `first_minor: true` on the package in `.ctl/v
 
 `release` and `status` leave a package at `0.0.0` out, so a repo can adopt the release workflow before its first release.  
 A standalone crates.io package at `0.0.0` joins the plan when crates.io lists that version and its tag is missing, or when `--new` allows the crate and crates.io lacks it.  
-A crate crates.io lacks first publishes through `verctl release --new`, at the version the default branch holds, which is `0.0.0` for a standalone package.  
+A crate crates.io lacks first publishes through `verctl release --new`, at the version the default branch has, which is `0.0.0` for a standalone package.  
 `check registry` fails a standalone package that crates.io lacks at any other version, and a workspace member is exempt.
 
 ## Release candidates
@@ -178,7 +178,7 @@ Which machines run the work is configuration.
 A **machine** is declared once under `runners`; the jobs that run on it name it.
 
 ```yaml
-# One machine. `labels` is how GitHub finds it — every label at once, so this
+# One machine. `labels` is how GitHub finds it: every label at once, so this
 # is a single machine carrying three labels, not three machines.
 runners:
   big:
@@ -209,7 +209,7 @@ Two sections take runners and no others, because of what config is for here:
 > **verctl decides how many jobs there are. Your workflow file decides where a
 > fixed job runs.**
 
-To declare N jobs, a static workflow has to hold N, and only the repo's config holds it.  
+To declare N jobs, a static workflow has to contain N, and only the repo's config contains it.  
 That fan-out is what `ci` and `assets` buy; the machine rides along on it.  
 No other job's machine is a config key.  
 The release workflow's `plan`, `publish`, and `propose` jobs run on its `runner` input, a JSON label list that defaults to `["ubuntu-26.04"]`.
@@ -265,7 +265,7 @@ With `--github-output`, both also write a matrix: GitHub needs `runs-on` before 
 
 ## Asset contents
 
-An `assets` tarball holds the one `binary`, default `target/{triple}/release/{bin}`, packed as `bin`.  
+An `assets` tarball contains the one `binary`, default `target/{triple}/release/{bin}`, packed as `bin`.  
 A release that ships more, such as a daemon beside its client, a service unit, or a licence, lists it instead:
 
 ```yaml
@@ -344,7 +344,7 @@ packslip: .ctl/packslip.toml
 The load fails when git does not track the file.  
 verctl does not read its keys: packslip validates the file when it signs.  
 Until the bundle is uploaded the Release is incomplete, so a draft without it stays a draft and a rerun finishes it.  
-`verctl status --github-output` writes `packslip` (the path, empty when unset), `version`, `uploaded` (the declared tarballs the Release already holds, separated by spaces), `commit`, and `verctl-version` (the version of the verctl that ran).
+`verctl status --github-output` writes `packslip` (the path, empty when unset), `version`, `uploaded` (the declared tarballs the Release already has, separated by spaces), `commit`, and `verctl-version` (the version of the verctl that ran).
 
 `verctl release` uploads `packslip.sigstore.json` from `--assets-dir` with the tarballs.  
 When the bundle is not there, it uploads the tarballs, leaves the draft, and warns `draft <url> lacks packslip.sigstore.json`.  
@@ -431,7 +431,7 @@ In the build job:
 The digest in that file is the one GitHub reports for the stored archive.  
 So a rerun whose build output differs in any byte still publishes a checksum that matches.
 
-An asset the Release already holds is reported as `already`.  
+An asset the Release already has is reported as `already`.  
 To replace an archive, delete it and its `.sha256` together.  
 `--dry-run` builds the archive and uploads nothing.
 
@@ -440,7 +440,7 @@ To replace an archive, delete it and its `.sha256` together.
 A repository releases through one thin caller of verctl's reusable workflow ([`examples/workflows/release.yml`](examples/workflows/release.yml)).  
 It triggers on push to the default branch and on `workflow_dispatch`, and runs one flow:
 
-1. `plan` runs `verctl status --github-output`, which lists every version HEAD holds whose release is incomplete.
+1. `plan` runs `verctl status --github-output`, which lists every version HEAD has whose release is incomplete.
 2. `assets` runs `verctl release asset`, which builds each tarball the draft Release lacks and uploads nothing.
 3. `publish` runs `verctl release --assets-dir`, which uploads the tarballs to the draft, publishes to the registries, and publishes the draft last, which creates the tag.
 4. `propose` opens or updates the Version PR.
@@ -502,7 +502,7 @@ The first push after the merge opens the Version PR from `verctl/release/<base>`
 Every job checks out the commit that started the run, so a release pending before the adoption releases from the first run after it.  
 A version HEAD's manifests do not hold stays unreleased.
 
-GitHub refuses a Release at a commit whose `.github/workflows` differs from the default branch unless the token holds `workflows: write`, which `GITHUB_TOKEN` cannot.  
+GitHub refuses a Release at a commit whose `.github/workflows` differs from the default branch unless the token has `workflows: write`, which `GITHUB_TOKEN` cannot.  
 `release` refuses a HEAD whose `.github/workflows` differs from the default branch tip, so its draft is created where that refusal cannot happen.
 
 ## Actions
@@ -537,16 +537,16 @@ The publisher reads the token as `CARGO_REGISTRY_TOKEN` for crates.io.
 A package with `publisher: none` is released on GitHub only: `release` creates its tag and Release, and `release asset` its tarballs, with no registry upload.  
 A manifest that opts out of publishing needs no `publisher: none`: a `Cargo.toml` with `publish = false` or `[]`, or a `package.json` with `"private": true`.
 
-`publish` on a package holds options of its publisher.  
+`publish` on a package has options of its publisher.  
 `publish: {verify: false}` makes cargo upload with `--no-verify`, for a crate CI already packs on every commit to the default branch, and keeps the crates.io check.
 
 `check [CHECK]...` runs each check it names once, from `fragments`, `served`, `versions`, `registry` and `trust`.  
 Bare `check` runs `fragments` and `served`, which need only the checkout, and `--all` (`-a`) runs every check.
 
-`check registry` proves, with no token, that each crates.io crate the default branch holds exists and lists every login the top-level or per-package `owners` names.  
+`check registry` proves, with no token, that each crates.io crate the default branch has exists and lists every login the top-level or per-package `owners` names.  
 `check trust` reads an owner's token from `VERCTL_OWNER_TOKEN` and proves that a trusted publisher entry names this repository and `release_workflow`, which is `release.yml` when omitted.
 
-`check registry` also freezes the default branch while it holds a version whose release is incomplete.  
+`check registry` also freezes the default branch while it has a version whose release is incomplete.  
 On a `pull_request`, `pull_request_target`, or `merge_group` event it fails, naming each pending `<name>@<version>`, and needs `GITHUB_TOKEN`.  
 Elsewhere the pending release is a notice.  
 Before it decides, it waits for a running `release_workflow` run at the default branch's tip, up to `--release-wait` seconds (`VERCTL_RELEASE_WAIT`, 1800 when omitted).  

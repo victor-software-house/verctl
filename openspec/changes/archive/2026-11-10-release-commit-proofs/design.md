@@ -11,7 +11,7 @@
    equals the tree at the default branch's tip. Equal tree ids are enough; no
    file is read.
 3. **One version commit.** For each package `publish` releases, the
-   first-parent line holds exactly one commit that changes its version. The
+   first-parent line contains exactly one commit that changes its version. The
    line runs from the package's newest release tag to the release commit. A
    package with no tag counts from the root.
 
@@ -78,7 +78,7 @@ variable maps to one flag, as every other verctl option does.
 publish step sets `VERCTL_ALLOW_WORKFLOW_CHANGE: ${{ inputs.allow-workflow-change }}`
 in its `env:` and runs the bare verb. No input is ever written into a `run:`
 string. Dispatch inputs reach a workflow as strings over the REST API, and
-the job holds write permissions. verctl parses the variable as clap parses
+the job has write permissions. verctl parses the variable as clap parses
 any boolean flag variable, so `"false"` is false.
 
 ## 4. Order inside publish

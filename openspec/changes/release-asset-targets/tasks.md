@@ -7,7 +7,7 @@ Compile, format, lint, and test tasks that must run before a push run on the bui
 
 - [ ] 1.1 `git::file_at(root, sha, path)` reads one file at a commit, or `None` when the commit lacks it.
   Verify: a `git` test reads a file at its first commit and gets `None` at a commit before it.
-- [ ] 1.2 `pending` keeps HEAD's targets for a release that holds every asset, and otherwise keeps only the ids `.ctl/ver.yaml` declared at the release commit. Earlier unreleased versions use their own commits.
+- [ ] 1.2 `pending` keeps HEAD's targets for a release that contains every asset, and otherwise keeps only the ids `.ctl/ver.yaml` declared at the release commit. Earlier unreleased versions use their own commits.
   Verify: `pending` tests for a target added after a release, a target the release commit declared, and a commit with no `.ctl/ver.yaml`.
 
 ## 2. Bundle

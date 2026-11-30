@@ -3,7 +3,7 @@
 # A release tool writes CHANGELOG.md; nobody edits it by hand.
 # OpenSpec schema templates hold placeholders instead of Markdown to render,
 # so their links and anchors point nowhere yet.
-# tests/testdata/ holds recorded fragments and rendered sections that tests
+# tests/testdata/ contains recorded fragments and rendered sections that tests
 # compare byte for byte, so a lint fix would break the test.
 exclude = [
   "target/**",

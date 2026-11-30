@@ -50,10 +50,10 @@ impl CommandField {
 #[non_exhaustive]
 pub struct DriverSpec {
     /// `toml` or `json`, edited at `keys`. `gomod` (the `// vX.Y.Z` comment on
-    /// a `go.mod` module line) and `version` (a file holding only the
+    /// a `go.mod` module line) and `version` (a file containing only the
     /// version) take no keys.
     pub format: Option<String>,
-    /// Key paths holding the version, tried in order.
+    /// Key paths containing the version, tried in order.
     pub keys: Option<Vec<String>>,
     /// Command that takes the manifest on stdin and prints the version.
     pub read: Option<CommandField>,
@@ -158,14 +158,14 @@ impl DriverSpec {
     }
 }
 
-/// One released package: its manifest, how that manifest holds the version, and
-/// how it is published.
+/// One released package: its manifest, how that manifest contains the version,
+/// and how it is published.
 #[derive(Debug, Clone, Deserialize)]
 #[non_exhaustive]
 pub struct PackageSpec {
     /// The name fragments, tags, and the changelog use for the package.
     pub name: String,
-    /// The manifest, relative to the directory holding `.ctl/`.
+    /// The manifest, relative to the directory containing `.ctl/`.
     pub path: PathBuf,
     /// A `drivers` entry or stock driver name. Omit to infer it from the
     /// manifest file name.
@@ -178,7 +178,7 @@ pub struct PackageSpec {
     pub noun: Option<String>,
     /// How the package is published, beyond what its manifest implies.
     ///
-    /// A mapping holds options of the publisher the package resolves to,
+    /// A mapping contains options of the publisher the package resolves to,
     /// which keeps its upload command and its registry check: `verify: false`
     /// for cargo. A list replaces the whole upload command, and the registry
     /// check goes with it unless `query` is set. When omitted, the publisher
@@ -223,7 +223,7 @@ pub struct PackageSpec {
     pub spec: DriverSpec,
     /// Every key under the package that no field above reads. A struct that
     /// flattens another cannot deny unknown fields, so this map collects them
-    /// and `no_unknown_package_keys` refuses the load when it holds one.
+    /// and `no_unknown_package_keys` refuses the load when it contains one.
     #[serde(flatten)]
     #[expect(
         clippy::zero_sized_map_values,
@@ -248,7 +248,7 @@ impl Prerelease {
     ///
     /// # Errors
     ///
-    /// Returns an error when `tag` is empty or holds anything but lowercase
+    /// Returns an error when `tag` is empty or contains anything but lowercase
     /// ASCII letters.
     pub fn new(tag: &str) -> Result<Self> {
         let tag = Self(tag.to_owned());
@@ -341,9 +341,9 @@ impl PackageSpec {
         spec.into_driver(driver_name.unwrap_or(self.name.as_str()))
     }
 
-    /// The version this package's file holds now, read through its driver.
+    /// The version this package's file contains now, read through its driver.
     /// Every command that reads a current version reads it here, so each
-    /// error names the package and its file.
+    /// error shows the package and its file.
     ///
     /// # Errors
     ///
@@ -418,7 +418,7 @@ impl<'de> Visitor<'de> for PublishVisitor {
     }
 }
 
-/// A package's version as its file holds it now, from
+/// A package's version as its file contains it now, from
 /// [`PackageSpec::current`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -461,7 +461,7 @@ pub struct Job {
 /// Native GitHub Release tarballs, plus the recipe every target shares. Omit
 /// for libraries. Each named sub-mapping is one target.
 ///
-/// A tarball holds the one `binary`, or the `files` packed from `dir`. Use
+/// A tarball contains the one `binary`, or the `files` packed from `dir`. Use
 /// `files` when a release needs more than its binary, such as a second
 /// executable, a service unit, or a licence. A target that ships other files
 /// lists its own `files`, which replace the shared list for that target.
@@ -478,11 +478,11 @@ pub struct Assets {
     pub build: Option<Vec<String>>,
     /// Path to the built binary, with `{bin}`, `{triple}`, `{os}`, and
     /// `{arch}`. Omit for `target/{triple}/release/{bin}`. Unused when `dir`
-    /// and `files` say what to pack, so it may not be set beside them.
+    /// and `files` specify what to pack, so it may not be set beside them.
     #[garde(custom(binary_is_not_beside_files))]
     pub binary: Option<String>,
     /// The directory `files` are packed from, relative to the directory
-    /// holding `.ctl/`, with the same placeholders as `binary`. Omit, with
+    /// containing `.ctl/`, with the same placeholders as `binary`. Omit, with
     /// `files`, to pack the one `binary`.
     #[serde(default)]
     #[garde(custom(dir_comes_with_files), inner(custom(inside_the_repo)))]
@@ -543,7 +543,7 @@ pub struct AssetTarget {
     /// render one name.
     #[garde(inner(custom(a_tarball_name)))]
     pub tarball: Option<String>,
-    /// The paths this target's tarball holds under `assets.dir`, in place of
+    /// The paths this target's tarball contains under `assets.dir`, in place of
     /// `assets.files`, with the same placeholders. Use it when a platform
     /// ships other files, such as a tool that builds only on Linux. Unset,
     /// the target packs `assets.files`; an empty list would pack nothing.
@@ -595,14 +595,14 @@ pub struct Vendored {
     #[serde(default)]
     pub build: Vec<String>,
     /// The directory the files are packed from, relative to the directory
-    /// holding `.ctl/`, with the same placeholders.
+    /// containing `.ctl/`, with the same placeholders.
     #[garde(custom(inside_the_repo))]
     pub dir: PathBuf,
     /// Paths under `dir` packed into the archive, each kept at its place under
     /// `dir`. A directory is packed whole.
     #[garde(custom(at_least_one("file")), inner(custom(inside_the_repo)))]
     pub files: Vec<PathBuf>,
-    /// The Release body, a file relative to the directory holding `.ctl/`.
+    /// The Release body, a file relative to the directory containing `.ctl/`.
     /// Omit for a Release with no body.
     #[garde(inner(custom(inside_the_repo)))]
     pub notes: Option<PathBuf>,
@@ -671,7 +671,7 @@ fn only_placeholders(allowed: &'static [&'static str]) -> impl Fn(&str, &Config)
 }
 
 /// `{name}`, `{version}`, and `{id}` are substituted into `archive` and
-/// `dir` after the load checked those templates. A value holding a path
+/// `dir` after the load checked those templates. A value containing a path
 /// separator or a parent step would therefore move the archive or the packed
 /// directory outside the repository.
 fn one_plain_name(value: &str, _: &Config) -> garde::Result {
@@ -802,8 +802,8 @@ fn files_come_with_dir(files: &[PathBuf], config: &Config) -> garde::Result {
 }
 
 /// A `binary` beside `dir` and `files`, shared or on a target, would never
-/// be read, and a reader would take it for what the tarball holds. The
-/// message names the first target whose own `files` conflict, so a config
+/// be read, and a reader would take it for what the tarball contains. The
+/// message shows the first target whose own `files` conflict, so a config
 /// with several targets points at one list.
 #[expect(
     clippy::ref_option,
@@ -907,7 +907,7 @@ pub struct Config {
     /// write, from `registry` and `trust`. Only registry state can change
     /// between the merge and the release, so the checks that prove anything
     /// else run before the merge and are not listed here. `trust` runs only
-    /// when `VERCTL_OWNER_TOKEN` holds an owner's token, and is reported as
+    /// when `VERCTL_OWNER_TOKEN` contains an owner's token, and is reported as
     /// skipped otherwise. When omitted, it is `[registry, trust]`; `[]` runs
     /// no check.
     #[serde(default = "ReleaseCheck::default_list")]
@@ -926,7 +926,7 @@ pub struct Config {
     #[serde(default)]
     #[garde(dive, custom(every_tarball_is_its_own))]
     pub assets: Option<Assets>,
-    /// A packslip release.toml, relative to the directory holding `.ctl/`,
+    /// A packslip release.toml, relative to the directory containing `.ctl/`,
     /// that names what does not change per release: the executables and the
     /// resources that ship beside them. When it is set, the Release that
     /// carries the tarballs also carries `packslip.sigstore.json`, signed by
@@ -1026,7 +1026,7 @@ fn every_pattern_bounds_the_version(
 ///
 /// A side's literal is the text between `{version}` and the pattern's edge on
 /// that side. A version and its prerelease or build hold only digits, `.`,
-/// `-`, and `+`. So the side is bounded when its literal holds some other
+/// `-`, and `+`. So the side is bounded when its literal contains some other
 /// character. Under `whole_line` the line start or end bounds a side whose
 /// literal is empty.
 ///
@@ -1101,7 +1101,7 @@ fn every_pattern_is_listed(
 #[garde(allow_unvalidated)]
 #[non_exhaustive]
 pub struct Pin {
-    /// The file, relative to the directory holding `.ctl/`.
+    /// The file, relative to the directory containing `.ctl/`.
     #[garde(custom(inside_the_repo))]
     pub file: PathBuf,
     /// A mise `[tools]` entry, in a file that parses as TOML. Its own
@@ -1324,7 +1324,7 @@ fn publish_options_fit_the_publisher(packages: &[PackageSpec], config: &Config) 
     Ok(())
 }
 
-/// `marker: true` says where the version is, so a `driver` or driver fields
+/// `marker: true` shows where the version is, so a `driver` or driver fields
 /// beside it would be a second answer nothing reads. `after` is the
 /// exception: it is what runs after the bump, not where the version is.
 fn a_marker_names_no_driver(packages: &[PackageSpec], _: &Config) -> garde::Result {
@@ -1407,10 +1407,10 @@ pub const FILE: &str = ".ctl/ver.yaml";
 
 /// The directory a config governs: what every `path` in it is relative to.
 ///
-/// Declarations sit in `<root>/.ctl/`, so the directory holding the file is a
-/// level too deep and its parent is the root. `-c crates/foo/.ctl/ver.yaml`
+/// Declarations sit in `<root>/.ctl/`, so the directory containing the file is
+/// a level too deep and its parent is the root. `-c crates/foo/.ctl/ver.yaml`
 /// therefore still governs `crates/foo`. A file outside a `.ctl` directory is
-/// read where it sits, which is what an ad-hoc `-c` asks for.
+/// read where it sits, which is what an ad-hoc `-c` requires.
 #[must_use]
 pub fn root_of(config: &Path) -> PathBuf {
     let dir = here(config.parent());
@@ -1592,7 +1592,7 @@ pub struct PinPattern {
     /// complaint names the id.
     ///
     /// A side is bounded when the text between `{version}` and the pattern's
-    /// edge holds a character that is not a digit, `.`, `-`, or `+`. The
+    /// edge contains a character that is not a digit, `.`, `-`, or `+`. The
     /// character next to `{version}` must not be a digit, or a `.` with a
     /// digit beyond it.
     ///
@@ -1607,7 +1607,7 @@ pub struct PinPattern {
     /// Whether the match is a whole line rather than text inside one.
     ///
     /// When unset, a pattern matches anywhere, which is what an inline
-    /// spelling wants: `github:org/tool@1.2.3` is inside a longer line.
+    /// spelling needs: `github:org/tool@1.2.3` is inside a longer line.
     ///
     /// A pattern that owns its line sets this flag instead of anchoring on
     /// whatever text happens to be next to it. The alternative is spelling the
@@ -1769,9 +1769,9 @@ pub struct Prepare {
 }
 
 /// Whether a key is present, whatever its value. serde reads an explicit null
-/// into `Option::None`, the same as an absent key. An `Option` therefore holds
-/// the same value for `version_label: ~` as for a file that never set it.
-/// serde calls this only when the key is in the document.
+/// into `Option::None`, the same as an absent key. An `Option` therefore
+/// contains the same value for `version_label: ~` as for a file that never set
+/// it. serde calls this only when the key is in the document.
 fn key_present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
     IgnoredAny::deserialize(deserializer).map(|_| true)
 }
@@ -1843,8 +1843,8 @@ impl Config {
     }
 
     /// The `packslip` manifest must be a file git tracks, so the release
-    /// workflow, which checks out the commit, finds it there. Only `load`
-    /// asks: `parse` reads text in memory and has no tree to check.
+    /// workflow, which checks out the commit, reads it there. Only `load`
+    /// checks: `parse` reads text in memory and has no tree to check.
     fn packslip_is_tracked(&self, root: &Path) -> Result<()> {
         let Some(manifest) = &self.packslip else {
             return Ok(());
@@ -2938,7 +2938,7 @@ mod tests {
     }
 
     /// The targets map is flattened under `assets`, so the file has no
-    /// `targets` key. The problem names the path the file holds and sits on
+    /// `targets` key. The problem names the path the file contains and sits on
     /// the line of `files`, the sixth after the three package lines.
     #[test]
     fn an_asset_target_problem_sits_on_its_own_line() {

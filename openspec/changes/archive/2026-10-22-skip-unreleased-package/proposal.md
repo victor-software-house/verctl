@@ -22,7 +22,7 @@ Queue row: [VER-077][ver-077].
    It does so before any registry or GitHub lookup, so the placeholder costs no request.
 2. `publish --plan` and `publish` therefore report `nothing to release` for a repository whose only package is at `0.0.0`.
    The reusable workflow goes on to open the Version PR.
-3. `publish` asks no changelog section of a package at `0.0.0`, so a released package beside a new one still passes the changelog check.
+3. `publish` requires no changelog section from a package at `0.0.0`, so a released package beside a new one still passes the changelog check.
 4. A package with a released version in the same repository is planned as before.
 5. A package at `0.0.0` gets no tag, and a dry run leaves it out.
    So a new package beside a released one does not break a shared `v{version}` tag.

@@ -24,7 +24,7 @@ None.
 
 ### Modified Capabilities
 
-- `asset-contents`: what a package asset tarball holds, from [package-asset-files][package-asset-files], gains a per-target list.
+- `asset-contents`: what a package asset tarball contains, from [package-asset-files][package-asset-files], gains a per-target list.
 
 ## Impact
 

@@ -551,7 +551,7 @@ async fn trust_dry_run_sends_no_post() {
     assert_eq!(count(&world.api, "POST").await, 0);
 }
 
-/// A crate that holds 5 entries, none of them this repository's, fails
+/// A crate that contains 5 entries, none of them this repository's, fails
 /// naming the crate and the limit, and sends no `POST` for it.
 #[tokio::test]
 async fn trust_fails_a_crate_at_the_limit() {
@@ -641,7 +641,7 @@ fn release_json(uri: &str, tag: &str, target: &str, draft: bool) -> Value {
     })
 }
 
-/// GitHub holds no tag and no Release for `tag`. It takes a new draft, id 1,
+/// GitHub has no tag and no Release for `tag`. It takes a new draft, id 1,
 /// and the update that publishes it, and serves the tag at `head` once the
 /// plan and the run have read it missing.
 async fn new_release(world: &World, tag: &str, head: &str) {

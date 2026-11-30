@@ -1,6 +1,6 @@
 //! The release freeze and the enforcement tier.
 //!
-//! While the default branch holds a version whose release is incomplete,
+//! While the default branch has a version whose release is incomplete,
 //! `check registry` fails every other pull request and merge group, so HEAD
 //! never moves past an unreleased version ([`check`]).
 //! It first waits for a release workflow run at the default branch's tip, so
@@ -37,7 +37,7 @@ pub const UNFREEZE_LABEL: &str = "verctl: unfreeze";
 const POLL: Duration = Duration::from_secs(30);
 
 /// The Actions event of a run that the freeze fails: a pull request, or a
-/// merge group, with what its payload holds about the label.
+/// merge group, with what its payload contains about the label.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Event {
@@ -155,7 +155,7 @@ fn queued_pull_request(head_ref: &str) -> Option<u64> {
 pub struct PendingRelease {
     /// The package name.
     pub name: String,
-    /// The version the default branch holds, which HEAD holds too.
+    /// The version the default branch has, which HEAD has too.
     pub version: String,
 }
 
@@ -179,7 +179,7 @@ pub enum Stance {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum Freeze {
-    /// No release of a version the default branch holds is incomplete.
+    /// No release of a version the default branch has is incomplete.
     Clear,
     /// Some are.
     Held {
@@ -300,7 +300,7 @@ impl<'a> Settings<'a> {
 ///
 /// # Errors
 ///
-/// Returns an error when a freezing event holds no `GITHUB_TOKEN`, when the
+/// Returns an error when `GITHUB_TOKEN` is unset on a freezing event, when the
 /// event payload cannot be read, when the wait runs out (`wait_for_release`),
 /// or when the search or the label read fails. On any other event a lookup
 /// GitHub or a registry gave no answer to is a [`Freeze::NotChecked`]
@@ -397,7 +397,7 @@ fn wait_for_release(
 }
 
 /// The incomplete releases at HEAD, kept when the version equals the one the
-/// merge-base with the default branch holds, the comparison `check versions`
+/// merge-base with the default branch has, the comparison `check versions`
 /// makes.
 fn held_releases(
     config: &Config,

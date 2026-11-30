@@ -16,7 +16,7 @@ published", and creates the tag and the Release at HEAD.
 [release-state-machine][rsm] redesigns all of this for a breaking minor and
 is paused. This change takes the part that needs no breaking change.
 
-This change holds the reusable workflow and its callers. The rest of the
+This change contains the reusable workflow and its callers. The rest of the
 same slice is split into four changes of its own.
 
 The registry check is
@@ -139,7 +139,7 @@ The publish job requests `id-token: write`, which every caller grants.
      commit running `verctl docs` ([docs-build-check][docs]).
    - A commit released before a later leg failed is still checked.
    - A commit whose release tag is missing has nothing to check.
-   - It never holds `propose` back.
+   - It never delays `propose`.
 5. `propose` runs after `publish` succeeds or is skipped, when
    `inputs.version-pr` is true. It checks out the pushed commit and runs
    `verctl prepare --pr` (`VERCTL_PR=true`). Concurrency group

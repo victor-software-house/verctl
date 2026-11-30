@@ -4,7 +4,7 @@
 
 Loading `.ctl/ver.yaml` SHALL fail on a pattern whose `match` has no boundary on either side of `{version}`.
 A side's literal is the text between `{version}` and the pattern's edge, on that side.
-A side SHALL be bounded when its literal holds at least one character that is not an ASCII digit, `.`, `-`, or `+`.
+A side SHALL be bounded when its literal contains at least one character that is not an ASCII digit, `.`, `-`, or `+`.
 
 The message SHALL name the pattern id and the side, and SHALL show what to change in `match` on that side.
 
@@ -31,7 +31,7 @@ The message SHALL name the pattern id and the side, and SHALL show what to chang
 
 #### Scenario: A file name after the version
 
-- **WHEN** `patterns.asset.match` is `download/v{version}-linux` and the pinned file holds `download/v1.2.3-linux-x64.tar.gz`
+- **WHEN** `patterns.asset.match` is `download/v{version}-linux` and the pinned file contains `download/v1.2.3-linux-x64.tar.gz`
 - **THEN** the pattern loads and `version` rewrites `1.2.3`
 
 ### Requirement: A digit next to the placeholder leaves a side open
@@ -65,13 +65,13 @@ With `whole_line: true`, the line start or end SHALL bound a side, unless the li
 
 ### Requirement: A prerelease in a pinned file stops the release
 
-`verctl version` SHALL fail, and SHALL leave the file unchanged, when a bounded pattern's file holds a prerelease where the version goes.
+`verctl version` SHALL fail, and SHALL leave the file unchanged, when a bounded pattern's file contains a prerelease where the version goes.
 
 #### Scenario: A prerelease frontmatter key
 
-- **WHEN** `skills/demo/SKILL.md` holds `version: 0.1.1-rc1`, its pattern is `version: {version}` with `whole_line: true`, and a fragment bumps `demo`
+- **WHEN** `skills/demo/SKILL.md` contains `version: 0.1.1-rc1`, its pattern is `version: {version}` with `whole_line: true`, and a fragment bumps `demo`
 - **THEN** `verctl version` exits non-zero, naming the file and the pattern
-- **AND** `skills/demo/SKILL.md` still holds `version: 0.1.1-rc1`
+- **AND** `skills/demo/SKILL.md` still contains `version: 0.1.1-rc1`
 
 ### Requirement: A tool pin refuses a prerelease include
 

@@ -8,7 +8,7 @@ Compile, format, lint, and test tasks that must run before a push run on the bui
 - [x] 1.1 `release::pr_body` returns a body of at most 65,536 characters at any changelog size, and leaves a shorter changelog as it was.
   Verify: the `release` tests `pr_body_at_the_limit_is_unchanged` and `pr_body_is_the_changelog` pass in CI.
   - 2026-11-12 (UTC): both tests print `ok` in the `verify` job of [CI run 43172384351][ci-run] at `c7a0ed7`, on [PR 351][pr-351].
-- [x] 1.2 A longer changelog keeps every whole line that fits, ends with the note, and holds valid UTF-8 at the cut.
+- [x] 1.2 A longer changelog keeps every whole line that fits, ends with the note, and contains valid UTF-8 at the cut.
   Verify: the `release` tests `pr_body_over_the_limit_keeps_the_bullets_that_fit` and `pr_body_cut_keeps_whole_multibyte_characters` pass in CI.
   - 2026-11-12 (UTC): both tests print `ok` in [CI run 43172384351][ci-run].
 - [x] 1.3 The cut never lands inside a fenced code block and never leaves a heading last.

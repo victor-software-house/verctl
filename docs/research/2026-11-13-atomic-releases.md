@@ -1,7 +1,7 @@
 # Atomic, idempotent releases: analysis
 
 Status: analysis, 2026-11-13.  
-Section 4 holds what the operator decided; section 9 holds what is still open.  
+Section 4 contains what the operator decided; section 9 contains what is still open.  
 Four OpenSpec changes carry the decisions: [`release-from-head`][ch-head], [`release-order`][ch-order], [`release-checks`][ch-checks] and [`first-publish`][ch-first].
 
 ## Contents
@@ -30,7 +30,7 @@ Four OpenSpec changes carry the decisions: [`release-from-head`][ch-head], [`rel
 5. Each later push retried the release at the version commit `1ecc0b5`.
    From 2026-11-11, each retry failed earlier, at `mise install --locked`, because mise 2026.11.6 refuses a locked download without a checksum, and that commit's lock has none for taplo.
 6. verctl refuses to release a newer version while an older one is unreleased, so shrub can release nothing until 0.7.0 completes.
-7. On 2026-11-13, shrub's `main` still holds 0.7.0, 24 commits past the version commit, with 3 fragments pending.
+7. On 2026-11-13, shrub's `main` still has 0.7.0, 24 commits past the version commit, with 3 fragments pending.
 
 The first failure was knowable before any upload: the crate did not exist, and the run used trusted publishing.
 
@@ -81,7 +81,7 @@ The operator decided these on 2026-11-13.
 
 1. **Check everything first, and fail closed.**
    Before any upload, the run proves:
-   1. every crate already exists on the registry and lists the repository's workflow as a trusted publisher, or the run holds a token that may create it;
+   1. every crate already exists on the registry and lists the repository's workflow as a trusted publisher, or the run has a token that may create it;
    2. every crate has the owners the `owners` key lists, through the crates.io owners API.
 
    That packages build is proven by `cargo package` in CI, that tarballs build by the release workflow's asset matrix, and that the Version PR matches a replay of `version` by `check versions`, so the release proves none of them again.
@@ -145,7 +145,7 @@ A version bump reaches the default branch only with its release, and nothing lan
    3. It uploads to the registries by trusted publishing, which meets no rate limit (section 6).
    4. It then publishes the draft Release, and that creates the tag.
 3. **The default branch freezes until the release completes.**
-   1. While the default branch holds a version whose release is incomplete, `check registry` fails every other pull request and names the pending release.
+   1. While the default branch has a version whose release is incomplete, `check registry` fails every other pull request and names the pending release.
    2. So HEAD never moves past an unreleased version commit, and a retry always runs at the version commit.
    3. The check first waits for the running release to finish, within its timeout.
       A pull request checked during a normal release then passes.
@@ -168,7 +168,7 @@ What it can enforce depends on the plan (section 10):
 2. **Tier 2, rulesets without a queue.**
    Public repositories on every plan have them, and private ones on Pro or Team.
    1. The job that runs `check registry` is required on every pull request, with "require branches to be up to date".
-      The tested head then holds the default branch's tip, and the merge commit has the same tree.
+      The tested head then contains the default branch's tip, and the merge commit has the same tree.
       The release on the landing push runs at the merge commit (`github.sha`), so its draft and its tag name that commit, never the Version PR's head.
    2. The up-to-date rule makes each pull request run it again after the Version PR lands, which enforces the freeze.
 3. **Tier 3, neither.**

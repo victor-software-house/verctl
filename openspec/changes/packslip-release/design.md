@@ -145,7 +145,7 @@ A target with another triple builds with its own `prepare` and `build` and packs
 The change `release-workflow-flags` made this replace `--prebuilt-triple`, which took the runner's host triple from a `rustc -vV` workflow step.
 
 Alternative: a rule in the workflow alone, comparing the matrix triple with the runner's.
-It lost because the matrix GitHub sees holds only each target's id and labels, by design, and a Rust function is covered by a test.
+It lost because the matrix GitHub sees contains only each target's id and labels, by design, and a Rust function is covered by a test.
 
 ### 9. Placement beside `assets`
 

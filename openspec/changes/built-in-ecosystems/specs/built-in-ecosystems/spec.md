@@ -34,12 +34,12 @@ with `"private": true` SHALL never be published.
 
 #### Scenario: A packed package still names a protocol
 
-- **WHEN** the packed `package.json` of `@demo/b` holds `"@demo/a": "workspace:*"`
+- **WHEN** the packed `package.json` of `@demo/b` contains `"@demo/a": "workspace:*"`
 - **THEN** `verctl release` exits non-zero before any registry request and names `@demo/b` and `@demo/a`
 
 #### Scenario: A packed package names a stale version
 
-- **WHEN** `@demo/a` is `1.1.0` in its manifest and the packed `package.json` of `@demo/b` holds `"@demo/a": "1.0.0"`
+- **WHEN** `@demo/a` is `1.1.0` in its manifest and the packed `package.json` of `@demo/b` contains `"@demo/a": "1.0.0"`
 - **THEN** `verctl release` exits non-zero before any registry request and names `bun.lock`
 
 #### Scenario: An old Bun

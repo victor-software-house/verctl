@@ -365,7 +365,7 @@ fn refuse_untracked(root: &Path, config: &Templates, tracked: &[PathBuf]) -> Res
 }
 
 /// Every template in `dir` and its subdirectories. A directory that is not
-/// there holds none: a repo serving nothing writes no source tree.
+/// there contains none: a repo serving nothing writes no source tree.
 ///
 /// Symlinks are skipped instead of followed. One pointing at an ancestor could
 /// otherwise recurse forever, and one pointing outside could pull a foreign
@@ -460,7 +460,7 @@ mod tests {
             .collect()
     }
 
-    /// A repo whose index holds exactly `files`, each with the given body.
+    /// A repo whose index contains exactly `files`, each with the given body.
     fn repo(files: &[(&str, &str)]) -> TempDir {
         let root = TempDir::new().unwrap();
         test_git::init(root.path());

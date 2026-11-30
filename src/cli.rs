@@ -139,10 +139,10 @@ pub struct ReleaseOptions {
     pub declared_assets: Vec<String>,
     /// Create and publish tags and Releases only. `release` runs no publisher,
     /// and refuses a package whose version the registry does not list, so a
-    /// job that holds no registry credential cannot upload.
+    /// job that has no registry credential cannot upload.
     #[arg(long)]
     pub releases_only: bool,
-    /// The directory holding the tarballs `release asset` built. `release`
+    /// The directory containing the tarballs `release asset` built. `release`
     /// uploads each declared one its draft, or its mutable published Release,
     /// lacks before any registry upload, and fails before it writes anything
     /// when one is missing. Without it, the Release must already hold every
@@ -257,7 +257,7 @@ impl AfterVerb {
 impl ReleaseOptions {
     /// These options with the ones written before the verb, as `release
     /// --dry-run bootstrap` writes them: a switch counts when either sets it,
-    /// and a list or a directory when this holds none. Each valued option
+    /// and a list or a directory when this contains none. Each valued option
     /// keeps the value after the verb only when `after` shows it was set
     /// there, and takes the value before the verb otherwise.
     #[must_use]
@@ -406,12 +406,12 @@ pub struct SignArgs {
     /// The commit the release is made at: the plan's `commit` output.
     #[arg(long, value_name = "SHA")]
     pub commit: String,
-    /// The tarballs the draft Release already holds, separated by spaces:
+    /// The tarballs the draft Release already has, separated by spaces:
     /// the plan's `uploaded` output. `release sign` downloads them and signs
     /// them with the ones in `--assets-dir`. None when omitted.
     #[arg(long, value_name = "NAMES", value_delimiter = ' ')]
     pub uploaded: Vec<String>,
-    /// The directory holding this run's tarballs, where the bundle
+    /// The directory containing this run's tarballs, where the bundle
     /// `packslip.sigstore.json` is written.
     #[arg(long, value_name = "DIR", value_hint = clap::ValueHint::DirPath)]
     pub assets_dir: PathBuf,
@@ -621,10 +621,10 @@ pub enum Check {
     /// Each declared manifest version matches the default branch, outside the
     /// Version PR.
     Versions,
-    /// Each crates.io crate the default branch holds exists and lists every
+    /// Each crates.io crate the default branch has exists and lists every
     /// login `owners` names; reports whether its newest version came through
     /// trusted publishing. On a pull request or a merge group it also fails
-    /// while a version the default branch holds is not fully released, and
+    /// while a version the default branch has is not fully released, and
     /// then needs `GITHUB_TOKEN`; elsewhere that is a notice.
     Registry,
     /// Each crates.io crate has a trusted publisher naming this repository and

@@ -449,8 +449,8 @@ fn not_found() -> ResponseTemplate {
 }
 
 /// A Release as GitHub returns it, complete enough for octocrab to read:
-/// release `id` for `tag` at `target`, holding `assets`.
-/// octocrab reads a full asset, so a Release it reads holds none.
+/// release `id` for `tag` at `target`, containing `assets`.
+/// octocrab reads a full asset, so a Release it reads contains none.
 fn full_release(
     uri: &str,
     id: u64,
@@ -631,7 +631,7 @@ async fn new_release(server: &MockServer, head: &str, assets: &[&str]) {
         .await;
 }
 
-/// The directory `--assets-dir` names, holding each of `names`.
+/// The directory `--assets-dir` names, containing each of `names`.
 fn tarballs(names: &[&str]) -> TempDir {
     let dir = TempDir::new().unwrap();
     for name in names {
@@ -658,7 +658,7 @@ fn first(seen: &[(String, String)], method: &str, path: &str) -> usize {
         .unwrap_or_else(|| panic!("no {method} {path} in {seen:?}"))
 }
 
-/// Whether `seen` holds a request with `method` whose path starts with
+/// Whether `seen` has a request with `method` whose path starts with
 /// `prefix`.
 fn sent(seen: &[(String, String)], method: &str, prefix: &str) -> bool {
     seen.iter()
@@ -721,7 +721,7 @@ async fn a_release_drafts_uploads_publishes_then_tags() {
     assert_eq!(published["target_commitish"], head.as_str(), "{published}");
 }
 
-/// crates.io's 429 on the second crate stops the run with the draft holding
+/// crates.io's 429 on the second crate stops the run with the draft containing
 /// its asset: the draft is never published and no tag is created. The only
 /// update writes the stop record into the draft's notes.
 #[tokio::test]
@@ -912,7 +912,7 @@ async fn a_tag_on_another_commit_fails_before_any_upload() {
     );
 }
 
-/// A draft at another commit holds tarballs built from other code, so it is
+/// A draft at another commit contains tarballs built from other code, so it is
 /// deleted and a draft is created at HEAD, which the run publishes.
 #[tokio::test]
 async fn a_stale_draft_is_deleted_and_created_again_at_head() {
@@ -1003,7 +1003,7 @@ async fn a_missing_tarball_fails_before_any_write() {
     assert!(!sent(&seen, "GET", "/__upload/"), "{seen:?}");
 }
 
-/// On a rerun the draft at HEAD already holds the declared tarball, so an
+/// On a rerun the draft at HEAD already has the declared tarball, so an
 /// empty `--assets-dir` is enough: nothing is uploaded, and the draft is
 /// published.
 #[tokio::test]
@@ -1109,7 +1109,7 @@ async fn a_mutable_published_release_takes_the_tarball_it_lacks() {
 }
 
 /// A stock cargo crate `demo` at `0.4.0`, whose upload check reads the
-/// crates.io index, with its changelog section, and `.ctl/ver.yaml` holding
+/// crates.io index, with its changelog section, and `.ctl/ver.yaml` containing
 /// `top` before its packages. Committed as the tip of `main`; returns HEAD.
 fn proof_crate(root: &Path, top: &str) -> String {
     common::write_config(
@@ -1662,7 +1662,7 @@ async fn a_missing_bundle_leaves_the_draft_and_warns() {
     assert_eq!(reads, 2, "only the plan and the run read the tag: {seen:?}");
 }
 
-/// A draft that holds every tarball but not the bundle is still pending,
+/// A draft that contains every tarball but not the bundle is still pending,
 /// and the plan lists the tarballs the signing step downloads.
 #[tokio::test]
 async fn a_draft_without_its_bundle_is_planned_with_its_tarballs_uploaded() {

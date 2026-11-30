@@ -37,7 +37,7 @@ description as body.
 This is the behaviour of `auto-merge.sh` today.
 
 The workflow passes the job's own token as `VERCTL_JOB_TOKEN`.
-verctl refuses auto-merge when the token it holds is that one, because a merge
+verctl refuses auto-merge when the token it has is that one, because a merge
 made with it starts no workflow.
 
 Alternative: keep `auto-merge.sh` and call it from the reusable workflow.

@@ -1,6 +1,6 @@
 //! The release freeze of `check registry`, through the binary, against a
 //! recorded GitHub and crates.io.
-//! A pull request or merge group fails while the default branch holds an
+//! A pull request or merge group fails while the default branch has an
 //! unreleased version, and any other event only reports it.
 //! The `verctl: unfreeze` label passes the freeze alone.
 
@@ -27,7 +27,7 @@ fn manifest(version: &str) -> String {
     "#}
 }
 
-/// A repository whose default branch holds `demo` at `version`, with `top`
+/// A repository whose default branch has `demo` at `version`, with `top`
 /// before the packages in `.ctl/ver.yaml`. Returns the directory and the tip
 /// of `main`.
 fn repository(top: &str, version: &str) -> (TempDir, String) {
@@ -53,7 +53,7 @@ fn not_found() -> ResponseTemplate {
     }))
 }
 
-/// What GitHub holds for the release of `demo` `0.4.0`.
+/// What GitHub has for the release of `demo` `0.4.0`.
 enum Release {
     /// No tag and no Release.
     Missing,
@@ -61,7 +61,7 @@ enum Release {
     Published { head: String },
 }
 
-/// A GitHub that answers the lookups of tag `v0.4.0` as `release` says.
+/// A GitHub that answers the lookups of tag `v0.4.0` as `release` shows.
 async fn github_with(release: &Release) -> MockServer {
     let server = MockServer::start().await;
     match release {
@@ -222,7 +222,7 @@ fn pull_request(labels: &[&str]) -> Event {
     }
 }
 
-/// A `merge_group` event whose group holds pull request 7.
+/// A `merge_group` event whose group has pull request 7.
 fn merge_group() -> Event {
     Event {
         name: "merge_group",
@@ -292,7 +292,7 @@ async fn paths(server: &MockServer) -> Vec<String> {
 
 const LABEL: &str = "verctl: unfreeze";
 
-/// `main` holds `demo` `0.4.0`, crates.io does not list it, and no release
+/// `main` has `demo` `0.4.0`, crates.io does not list it, and no release
 /// run is active: another pull request fails naming `demo@0.4.0`.
 #[tokio::test]
 async fn a_pull_request_freezes_on_a_partial_release() {
@@ -495,7 +495,7 @@ async fn a_merge_group_reads_the_label_of_its_pull_request() {
     );
 }
 
-/// The Version PR holds `demo` `0.4.0` while `main` holds `0.3.0`, and
+/// The Version PR has `demo` `0.4.0` while `main` has `0.3.0`, and
 /// crates.io lacks `0.4.0`: the pending release is not one the default branch
 /// holds, so the pull request does not freeze on it.
 #[tokio::test]

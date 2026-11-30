@@ -17,7 +17,7 @@ used tools. Each marks a release done from one signal, such as a label, a
 tag, or a registry entry. Each then loses a step after a partial failure.
 
 Queue row: [VER-011][ver-011].
-This change is one part of [release-state-machine][rsm], which holds the shared
+This change is one part of [release-state-machine][rsm], which contains the shared
 goals, decisions, and migration.
 
 ## Changes

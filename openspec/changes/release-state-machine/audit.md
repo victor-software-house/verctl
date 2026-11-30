@@ -3,7 +3,7 @@
 Read from the code on `main` at [cb1be28][main] (0.7.4) on 2026-11-09 (UTC).
 Docs were not taken as evidence.
 The 0.8.0 minor carries every breaking change verctl plans; later work ships as additive patches.
-[Its pull request stack][stack] already holds two breaks.
+[Its pull request stack][stack] already contains two breaks.
 The library `Driver` enum gains a `Text` variant, and every growable public enum is sealed.
 
 A break is a change to any of these:

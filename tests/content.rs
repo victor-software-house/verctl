@@ -112,7 +112,7 @@ impl Repo {
         }
     }
 
-    /// The check fails, and its message names each of `names`.
+    /// The check fails, and its message lists each of `names`.
     fn fails_naming(&self, names: &[&str]) {
         let message = format!("{:#}", self.check().expect_err("the check passed"));
         for name in names {
@@ -121,7 +121,7 @@ impl Repo {
     }
 }
 
-/// A fragment holding `bumps`, one `package: bump` line.
+/// A fragment containing `bumps`, one `package: bump` line.
 fn fragment(bumps: &str) -> String {
     formatdoc! {"
         ---
@@ -189,7 +189,7 @@ fn a_version_pr_that_carries_a_source_change_fails() {
     repo.fails_naming(&["src/main.rs", "does not write"]);
 }
 
-/// A symlink holds no bytes the version step writes, so retargeting one is a
+/// A symlink contains no bytes the version step writes, so retargeting one is a
 /// change the version step does not make.
 #[test]
 fn a_version_pr_that_retargets_a_symlink_fails() {

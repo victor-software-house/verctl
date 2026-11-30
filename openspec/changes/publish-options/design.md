@@ -22,25 +22,25 @@ A cargo setting therefore has no field to live in, and nothing separates what a 
 **Non-Goals:**
 
 1. Removing `publishers`, `publisher`, or `publish` as a list. That is the breaking minor in [release-state-machine][rsm].
-2. Options for the asset build. The asset jobs keep compiling from the version commit, with the mbx cache `release.yml` has; [VER-119][queue] holds the rest.
+2. Options for the asset build. The asset jobs keep compiling from the version commit, with the mbx cache `release.yml` has; [VER-119][queue] covers the rest.
 3. Steps, declared ecosystems, and the Lockfile block of [building-blocks][bb].
 4. Options for bun. Its publish moves to verctl's own registry client in [built-in-ecosystems][bie], which brings its options.
 
 ## Prior art
 
-Read on 2026-11-10 (UTC), from source where a link names a file.
+Read on 2026-11-10 (UTC), from source where a link points to a file.
 
 - **mise backends** ([docs][mise-backends], [`tool_version_options.rs`][mise-options], [`backend/cargo.rs`][mise-cargo])
   - A tool is `backend:name`. A short name resolves to a backend in a documented order, and `mise tool <name> --backend` prints the result.
   - One `Backend` trait has one implementation per backend, and each declares the option keys it accepts.
   - A tool's options are two parts flattened into one entry: `CoreToolOptions`, shared by every backend, and the backend's own keys.
-    `CargoOptions` is a typed view over those keys, one accessor per option, and the accessor holds the default.
+    `CargoOptions` is a typed view over those keys, one accessor per option, and the accessor contains the default.
   - An entry with no options is one string. Every resolved option records where it came from.
 - **mise workspace graph** ([docs][mise-graph])
   - One provider per stack parses the root manifest and names each project `cargo:<name>`.
   - `[monorepo.projects."<id>"]` overrides one inferred field at a time, and `mise tasks graph --explain` names the file behind each value.
 - **cargo-dist** ([`config/v1/mod.rs`][dist-v1], [`layer.rs`][dist-layer], [`builds/mod.rs`][dist-builds])
-  - A `…Layer` type is what a file holds, every field optional. A `…Config` type is complete, and the rest of the program reads only that.
+  - A `…Layer` type is what a file contains, every field optional. A `…Config` type is complete, and the rest of the program reads only that.
   - A tool's settings nest under the tool: `builds.cargo`, `builds.generic`.
   - `BoolOr<T>` lets one key be `false` or a mapping.
   - Its own header calls the half-resolved `…Inheritable` types a mistake and says defaults belong at the end, after every layer.
@@ -57,7 +57,7 @@ What they share, and what this design takes:
 
 1. The tool is inferred from files that already exist. A repository names it only to choose another.
 2. Options belong to the tool that reads them, and a wrong key is an error that names the tool.
-3. What the file holds and what the program uses are separate types, and defaults are applied once.
+3. What the file contains and what the program uses are separate types, and defaults are applied once.
 4. One key takes a short form or a mapping.
 5. The result can be shown with where it came from.
 
@@ -70,7 +70,7 @@ Four small types, each with one job.
 | `Publish` | `config` | What a package wrote under `publish`: `Options(map)` or `Command(argv)`. Read by a visitor, so a wrong shape is reported in the file's own words |
 | `CargoPublish` | `publisher` | The cargo publisher's options, complete: `verify: bool`. `CargoPublish::read` is the one place that names cargo's option keys, their types, and their defaults |
 | `Publisher` | `publisher` | How one package is published, resolved: the enum below |
-| `opt_out` | `opt_out` | Whether a manifest opts out of publishing, as words an error can repeat. It holds the Cargo and npm readers that `check` already used |
+| `opt_out` | `opt_out` | Whether a manifest opts out of publishing, as words an error can repeat. It contains the Cargo and npm readers that `check` already used |
 
 ```rust
 pub enum Publisher {

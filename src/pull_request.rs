@@ -28,7 +28,7 @@ use crate::publisher::{self, Publisher};
 ///
 /// `base` is the merge-base with the pull request's base.
 /// `release_candidates` name the release branch. A section or a publish
-/// setting that HEAD's merge-base with the release branch already holds came
+/// setting that HEAD's merge-base with the release branch already has came
 /// with a merge of that branch. It does not count.
 ///
 /// The publish-setting rule needs the config at the merge-base.
@@ -130,7 +130,7 @@ fn section_versions(changelog: &str) -> BTreeSet<Version> {
 /// Each package, declared at the merge-base and in the working tree, whose
 /// publish setting differs between them while no added fragment bumps it.
 ///
-/// A setting that HEAD's merge-base with the release branch already holds does
+/// A setting that HEAD's merge-base with the release branch already has does
 /// not count.
 fn publish_changes(
     root: &Path,
@@ -192,7 +192,7 @@ fn publish_changes(
 
 /// The config at a merge-base, read from a scratch copy of its tree.
 struct Snapshot {
-    /// Holds the copy until the snapshot drops.
+    /// Keeps the copy until the snapshot drops.
     scratch: Scratch,
     config: Config,
     root: PathBuf,

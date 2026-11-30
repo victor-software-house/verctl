@@ -14,7 +14,7 @@ This one resolves which package uses which file.
 
 ## Changes
 
-1. A `path` that names a directory resolves to the one manifest it holds, and to `<dir>/VERSION` when it holds none.
+1. A `path` that names a directory resolves to the one manifest it holds, and to `<dir>/VERSION` when it contains none.
    So `packages: [{name: templates, path: .}]` versions a repository with no manifest. A directory with two manifests fails the load and asks for a file path.
 2. A package whose version lives in `VERSION`, a marker line, or `go.mod`, with no `publisher`, releases on GitHub only (tag and Release), as `publisher: none` does today. Go modules need no upload: the Go proxy reads the tag.
    A `pyproject.toml` package must name its publisher until verctl ships a Python one.

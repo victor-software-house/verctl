@@ -129,7 +129,7 @@ impl PublisherSpec {
     }
 
     /// Expand `argv` for the package in `manifest`, then append what
-    /// `appended` asks for. `extra` adds placeholders.
+    /// `appended` requests. `extra` adds placeholders.
     fn assemble(
         &self,
         argv: &[String],
@@ -396,7 +396,7 @@ pub enum Publisher {
     Command {
         /// The `publishers` key, or the package's own name.
         name: String,
-        /// The recipe that holds the command.
+        /// The recipe that contains the command.
         recipe: PublisherSpec,
     },
 }
@@ -665,7 +665,7 @@ fn resolve_tagged(
 ///
 /// 1. The `publisher` it declares.
 /// 2. The stock one its manifest file implies, unless the version is on a
-///    marker line: a marker in a `Cargo.toml` says nothing about crates.io.
+///    marker line: a marker in a `Cargo.toml` shows nothing about crates.io.
 /// 3. A `publishers` entry or `publish` command under the package's own name.
 /// 4. `none` for a version source no registry reads, such as `go.mod`,
 ///    `VERSION`, or a marker line, whose release is its tag.
@@ -772,7 +772,7 @@ pub struct Upload {
     pub manifest: PathBuf,
     /// The upload command.
     pub argv: Vec<String>,
-    /// How `release` asks whether the version is already published.
+    /// How `release` checks whether the version is already published.
     pub check: RegistryCheck,
 }
 

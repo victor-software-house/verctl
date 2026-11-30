@@ -38,8 +38,8 @@ treats empty as unset.
 ## 4. The label goes without replacement
 
 `prepare.version_label` and `github::ensure_version_label` are removed. A
-`.ctl/ver.yaml` that sets `version_label` fails to load. The message names
-the key, shows that the Version PR is no longer labeled, and names the fix:
+`.ctl/ver.yaml` that sets `version_label` fails to load. The message shows
+the key, that the Version PR is no longer labeled, and the fix:
 delete the line.
 A load error is the only way to show this, because the file is the only place
 the key was ever set.
@@ -58,7 +58,7 @@ title variables.
 It would fail late, after the tree is written.
 
 The `plan` job's first verctl step reads `verctl --version` and fails when
-it is below 0.8.0. The message names the installed version and the minimum,
+it is below 0.8.0. The message shows the installed version and the minimum,
 and says to move the verctl pin and the workflow ref together.
 
 The minimum is a literal in the workflow, raised only when the workflow needs a

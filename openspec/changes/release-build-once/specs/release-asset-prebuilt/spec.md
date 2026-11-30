@@ -10,7 +10,7 @@ It SHALL fail, naming the target, for a target that packs `files`, and SHALL con
 #### Scenario: A build that would fail is skipped
 
 - **WHEN** `.ctl/ver.yaml` declares `assets.build: ["false"]` and `linux-x64: {}`, and an `x86_64-unknown-linux-gnu` verctl runs `verctl release asset linux-x64 --prebuilt-self` at its own version
-- **THEN** it writes the tarball holding one executable entry `verctl`, and does not run `false`
+- **THEN** it writes the tarball containing one executable entry `verctl`, and does not run `false`
 
 #### Scenario: A target that packs files
 

@@ -6,7 +6,7 @@ A release tags its commit before the registry uploads today.
 When an upload then fails, as `shrub-process` 0.7.0 did on crates.io, the tag names a release that never completed, and the uploads already made stay live.
 A draft Release can still be changed or deleted, a registry upload cannot, and a published tag reads as a finished release.
 
-The research note `docs/research/2026-11-13-atomic-releases.md` holds the analysis and the operator's decisions of 2026-11-13.
+The research note `docs/research/2026-11-13-atomic-releases.md` contains the analysis and the operator's decisions of 2026-11-13.
 This change follows [`release-from-head`][release-from-head].
 
 Queue row: [VER-134][ver-134].

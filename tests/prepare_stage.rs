@@ -708,9 +708,9 @@ const WORKSPACE_LOCK: &str = indoc! {r#"
     version = "1.0.0"
 "#};
 
-/// A committed repository that holds `files`, a config naming package `name` at
-/// the first of them with no publisher, and a pending patch for it. uv has no
-/// stock publisher, so a package without `publisher: none` fails the load.
+/// A committed repository that contains `files`, a config naming package `name`
+/// at the first of them with no publisher, and a pending patch for it. uv has
+/// no stock publisher, so a package without `publisher: none` fails the load.
 fn repo_with(root: &Path, name: &str, files: &[(&str, &str)]) {
     common::write_config(
         root,

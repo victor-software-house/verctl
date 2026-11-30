@@ -28,8 +28,8 @@ The asset jobs' builds are the other 3 of the 7 that can go; they stay with [VER
 2. The built-in cargo publisher has one option, `verify`.
    `verify: false` adds `--no-verify` to its upload, for one crate and for each workspace member.
 3. An option the package's publisher does not have fails the load.
-   The error names the package, the publisher, and the options that publisher has.
-4. A package whose manifest says it does not publish releases on GitHub only, with nothing written in `.ctl/ver.yaml`:
+   The error shows the package, the publisher, and the options that publisher has.
+4. A package whose manifest shows it does not publish releases on GitHub only, with nothing written in `.ctl/ver.yaml`:
    a `Cargo.toml` with `publish = false` or `publish = []`, and a `package.json` with `"private": true`.
 5. The plan shows the result: `via` reads `cargo, no verify` for a crate that skips the verify build.
 6. verctl's own package sets `publish: {verify: false}`.

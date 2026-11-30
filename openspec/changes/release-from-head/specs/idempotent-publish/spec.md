@@ -2,7 +2,7 @@
 
 ### Requirement: verctl publishes only at a version commit
 
-**Reason**: HEAD is the release reference. A run at a later commit releases the versions HEAD still holds, with HEAD's code, so it no longer sends the retry to the version commit.
+**Reason**: HEAD is the release reference. A run at a later commit releases the versions HEAD still has, with HEAD's code, so it no longer sends the retry to the version commit.
 
 **Migration**: none. A release that failed at its version commit resumes at whatever commit the default branch holds.
 
@@ -10,11 +10,11 @@
 
 **Reason**: HEAD is the release reference. A run releases every version HEAD's manifests hold whose release is incomplete, from HEAD, whichever commit set it.
 
-**Migration**: none. A version an older commit set and HEAD still holds is released from HEAD. A version HEAD no longer holds stays skipped.
+**Migration**: none. A version an older commit set and HEAD still has is released from HEAD. A version HEAD no longer has stays skipped.
 
 ## ADDED Requirements
 
-### Requirement: A release acts on every incomplete version HEAD holds
+### Requirement: A release acts on every incomplete version HEAD has
 
 `verctl release` SHALL publish, tag, and release, from HEAD, every package version HEAD's manifests hold whose release is incomplete.
 It SHALL leave out a version that HEAD's manifests no longer hold, and name no older commit in its plan.
@@ -29,7 +29,7 @@ It SHALL leave out a version that HEAD's manifests no longer hold, and name no o
 - **WHEN** the same history, and `verctl status --github-output "$GITHUB_OUTPUT"` runs at `C`
 - **THEN** it writes `commits=["<C>"]` and `pending=true` to `$GITHUB_OUTPUT`
 
-#### Scenario: A version HEAD no longer holds
+#### Scenario: A version HEAD no longer has
 
 - **WHEN** commit `A` set `core` to `0.3.1`, later commit `C` set it to `0.4.0`, neither is published, and `verctl release` runs at `C`
 - **THEN** it publishes `core@0.4.0` only, and `core@0.3.1` stays unpublished

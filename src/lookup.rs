@@ -42,10 +42,10 @@ pub fn unavailable(error: anyhow::Error) -> anyhow::Error {
     anyhow::Error::new(Unavailable(error))
 }
 
-/// Whether an HTTP answer with `status` says only that the server cannot
+/// Whether an HTTP answer with `status` shows only that the server cannot
 /// answer now: a 5xx, a 429, or a 403 whose `x-ratelimit-remaining` header in
 /// `headers` is `0`. GitHub answers its primary rate limit with that 403 or a
-/// 429, as its [rate limit docs] say; any other 403 is a refusal.
+/// 429, as its [rate limit docs] describe; any other 403 is a refusal.
 ///
 /// [rate limit docs]: https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-primary-rate-limit
 #[must_use]

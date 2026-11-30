@@ -12,5 +12,5 @@
 
 ## 3. Documents
 
-- [x] 3.1 Update AGENTS.md, the instructions, the operator skill and the README for `release --new`, `release trust`, `release bootstrap` and the `publish-new` input. Proof: `UPDATE_OPERATOR_DOCS=1 cargo test operator_docs` leaves no diff in CI. The instructions, the skill and the README cover the steps and the input, and AGENTS.md holds no operator invocation.
+- [x] 3.1 Update AGENTS.md, the instructions, the operator skill and the README for `release --new`, `release trust`, `release bootstrap` and the `publish-new` input. Proof: `UPDATE_OPERATOR_DOCS=1 cargo test operator_docs` leaves no diff in CI. The instructions, the skill and the README cover the steps and the input, and AGENTS.md contains no operator invocation.
 - [x] 3.2 A `patch!` fragment for verctl lists the stricter `check` under `### Breaking`. Proof: `.changeset/first-publish.md` is a `verctl: patch!` fragment, and `.changeset/new-and-bootstrap.md` lists the new surface, and `verctl version --dry-run` shows both entries under that heading.

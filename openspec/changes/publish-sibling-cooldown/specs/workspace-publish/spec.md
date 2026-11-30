@@ -14,7 +14,7 @@ The second run SHALL happen only when the upload's command passes `--locked` or 
 #### Scenario: A publisher without --locked
 
 - **WHEN** a `publish` list replaces the command with one that passes neither `--locked` nor `--frozen`, and the cooldown refuses a sibling
-- **THEN** the upload fails without a second run, and the error names the missing `--locked`
+- **THEN** the upload fails without a second run, and the error shows the missing `--locked`
 
 #### Scenario: A third-party crate too new
 

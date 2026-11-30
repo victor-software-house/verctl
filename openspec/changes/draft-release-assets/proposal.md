@@ -7,7 +7,7 @@ GitHub's advice is to create the Release as a draft, attach every asset, then pu
 
 `verctl release` creates every Release published, and `release asset` uploads afterwards.
 With immutable Releases on, the upload is refused and a Release ships without its tarballs.
-A Release that holds some declared assets and not others also counts complete once published, so nothing finishes it.
+A Release that contains some declared assets and not others also counts complete once published, so nothing finishes it.
 
 Queue row: [VER-011][ver-011], the drafted and finalize slice.
 It reuses the design of the closed pull request 228, adapted to the 0.8 verbs and code.
@@ -24,8 +24,8 @@ Its `assets.files` key stays out, because [VER-081][ver-011] gives that key anot
 4. `release` run again at a commit whose Release is a draft publishes it once every declared asset is uploaded.
    Otherwise it reports `draft <url> lacks <names>` and succeeds.
 5. A draft is incomplete, even with every asset.
-   A published Release that lacks a declared asset is incomplete when GitHub holds it mutable, with only the missing targets planned.
-   When GitHub holds it immutable it counts complete, plans no asset job, and `status` and `release` warn that a later version must ship the asset.
+   A published Release that lacks a declared asset is incomplete when GitHub keeps it mutable, with only the missing targets planned.
+   When GitHub keeps it immutable it counts complete, plans no asset job, and `status` and `release` warn that a later version must ship the asset.
 6. The reusable workflow gains a `finalize` job after `assets`, and its `plan` job needs `contents: write`, because GitHub lists drafts only to a token with push access.
 
 ## Capabilities

@@ -11,7 +11,7 @@ Compile, format, lint, and test tasks run in pull request CI with
 
 ## 2. docs.rs
 
-- [ ] 2.1 `released_crates` asks the crates.io index before waiting; proof: code review of `released_crates`
+- [ ] 2.1 `released_crates` queries the crates.io index before waiting; proof: code review of `released_crates`
 
 ## 3. Docs
 

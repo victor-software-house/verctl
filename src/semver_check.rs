@@ -103,7 +103,7 @@ struct Planned {
 ///
 /// - The plan, a manifest, a publisher, or the crates.io index cannot be read.
 /// - A crate is at 1.0 or later.
-/// - Any check fails or cannot run, in which case the error names each failed
+/// - Any check fails or cannot run, in which case the error lists each failed
 ///   crate.
 pub fn run(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<SemverLine>> {
     let planned = plan(config, root, fragments)?;
@@ -345,7 +345,7 @@ fn checkable(manifest: &Path) -> Result<bool> {
     Ok(!proc_macro)
 }
 
-/// The largest bump any fragment asks for `package`, or [`Bump::None`].
+/// The largest bump any fragment requests for `package`, or [`Bump::None`].
 fn pending_bump(fragments: &[Fragment], package: &str) -> Bump {
     fragments
         .iter()
@@ -367,7 +367,7 @@ fn read_changelog(path: &Path) -> Result<String> {
 
 /// Whether the Version PR already wrote a `patch!` release: `version` is above
 /// `baseline` in the same minor, and the CHANGELOG section of some version `v`
-/// with `baseline < v <= version` holds the Breaking heading.
+/// with `baseline < v <= version` contains the Breaking heading.
 /// The baseline is the last stable release, so the sections of a pre-release
 /// train above it are all in the compared delta, and each one's mark counts.
 /// The Version PR consumed the fragments, so the sections are where the mark is
@@ -504,7 +504,7 @@ mod tests {
 
     /// On the Version PR the fragment is gone, the manifest is one patch above
     /// crates.io, and the new section carries the Breaking heading. Once
-    /// crates.io holds that version, the same section does not count.
+    /// crates.io has that version, the same section does not count.
     #[test]
     fn the_version_pr_finds_the_mark_in_its_changelog_section() {
         let changelog = indoc! {"

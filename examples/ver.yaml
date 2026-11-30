@@ -1,5 +1,5 @@
 # A complete .ctl/ver.yaml. Every section here is live, not commented out, so
-# `tests/examples.rs` parses this exact file and plans from it — the examples
+# `tests/examples.rs` parses this exact file and plans from it, so the examples
 # cannot drift from the schema without failing the build. Copy it and delete
 # what you do not need; only `packages` is required.
 
@@ -47,19 +47,19 @@ packages:
     path: package.json
     publisher: bun
     registry: github
-    # changelog: docs/PKG.md  # defaults to CHANGELOG.md beside the manifest
-    # first_minor: true       # at 0.0.0, release 0.1.0 first instead of 0.0.1
+    # changelog: docs/PKG.md  # defaults to CHANGELOG.md beside the manifest.
+    # first_minor: true       # at 0.0.0, release 0.1.0 first instead of 0.0.1.
     # prerelease: rc          # release candidates, such as 0.4.0-rc.1, until removed
 
   # A file name that implies nothing, so both the driver and the publisher are
   # named. This is what the `plain` driver and `publishers.twine` above are
-  # for — nothing here is declared without a package that uses it.
+  # for: nothing here is declared without a package that uses it.
   - name: py-tool
     path: release.txt
     driver: plain
     publisher: twine
 
-# How release tags are named. Omit for `v{version}` — one tag when every
+# How release tags are named. Omit for `v{version}`: one tag when every
 # released package shares a version. Put `{name}` in the template for one
 # tag (and one Release) per package; each Release body is that package's
 # CHANGELOG section. A template with no `{name}` refuses a release that
@@ -81,7 +81,7 @@ proposal:
   # commit_message: "chore(release): version packages [skip ci]"
 
 # Machines are declared once. The key names one, `labels` is how GitHub finds
-# it — every label at once, so `big` is a single machine carrying three labels,
+# it: every label at once, so `big` is a single machine carrying three labels,
 # not three machines. verctl ships no built-in machine names: this section is
 # yours, and only `labels` ever reaches runs-on.
 runners:
@@ -97,7 +97,7 @@ runners:
 # is one host binary: the name is the job, the tarball, and the platform.
 assets:
   bin: verctl
-  # A tarball holds the one `binary`. When a release holds more, list it
+  # A tarball contains the one `binary`. When a release has more, list it
   # instead, and drop `binary`: `release asset` packs these from `dir`.
   # dir: target/{triple}/release
   # files: [verctl, verctld, "verctld@.service", LICENSE]
@@ -105,7 +105,7 @@ assets:
   # these for that target alone. A target that needs another toolchain sets
   # its own `prepare` and `build` the same way.
 
-  # darwin-arm64 and linux-x64 are built in, so naming one is enough — and it
+  # darwin-arm64 and linux-x64 are built in, so naming one is enough, and it
   # keeps free hosted minutes.
   darwin-arm64: {}
 
@@ -114,8 +114,8 @@ assets:
   linux-x64:
     runner: big
 
-  # A name outside darwin-arm64 / linux-x64 describes a platform verctl knows
-  # nothing about, so it must describe all of it.
+  # A name outside darwin-arm64 / linux-x64 describes a platform verctl has
+  # no built-in record for, so it must describe all of it.
   linux-arm64:
     runner: ns
     os: linux
@@ -153,8 +153,8 @@ vendored:
     dir: build/libexample/{id}
     files: [lib/libexample.a, include, LICENSE]
     notes: vendor/libexample.md
-    # Each key is `{id}`, the platform name in the archive. verctl knows no
-    # vendored platform, so every target names its machine.
+    # Each key is `{id}`, the platform name in the archive. verctl has no
+    # built-in vendored platform, so every target names its machine.
     targets:
       linux-x64:
         runner: ns
@@ -163,7 +163,7 @@ vendored:
 
 # PR and push validation. Omit `ci` for one `verify` job on ubuntu-26.04.
 # A job may name several machines: one check each, `verify (ns)` and
-# `verify (big)`. No os/arch/triple — validation does not cross-compile. A
+# `verify (big)`. No os/arch/triple: validation does not cross-compile. A
 # second job is a second key, and stays a separate check.
 ci:
   verify:
@@ -173,13 +173,13 @@ ci:
 
 # Where served-file templates live. These are the defaults, so a repo that
 # follows the convention writes no `templates` section at all. Each template
-# declares its own target — see docs/served-files.md.
+# declares its own target (see docs/served-files.md).
 templates:
   source: .ctl/templates
   suffix: .jinja
 
 # A version spelling, named once here and listed by every file that carries it,
-# so two files that say the same thing say it in one place. `match` is literal
+# so a spelling two files share is declared in one place. `match` is literal
 # text with `{version}` where the version goes; `occurrences` is how often a
 # listing file must say it, and both too few and too many stop the release.
 #
@@ -189,12 +189,12 @@ templates:
 # Each side of `{version}` must be bounded, so a longer version such as
 # `1.0.0-rc1` fails to match rather than have its numeric head rewritten. A
 # side is bounded when the literal text between `{version}` and the pattern's
-# edge, on that side, holds at least one character that is not a digit, `.`,
+# edge, on that side, contains at least one character that is not a digit, `.`,
 # `-`, or `+`. The character next to `{version}` must not be a digit, or a
 # `.` with a digit beyond it. Under `whole_line`, the line start or end bounds
 # the side, unless the literal on that side is made only of those four
 # characters.
-# `whole_line` says the match owns its line instead of sitting inside one, for a
+# `whole_line` marks that the match owns its line instead of sitting inside one, for a
 # frontmatter key or a shell assignment, and the line then marks both ends. It
 # beats naming the neighbouring text, which breaks when the neighbour moves.
 patterns:
@@ -211,8 +211,8 @@ patterns:
 
 # Files that carry a version and cannot be generated: `version` rewrites them
 # onto the Version PR commit, which is the commit the tag names, so the released
-# tree carries them. A file that must name an already-published tarball — the
-# pin a repo's own release lane installs — cannot be listed here either, because
+# tree carries them. A file that must name an already-published tarball (the
+# pin a repo's own release lane installs) cannot be listed here either, because
 # it can only move to a version that already exists.
 pins:
   # `tool` is the structural form: a mise `[tools]` entry, plus every `?ref=v…`
@@ -221,7 +221,7 @@ pins:
     tool: "packslip:victor-software-house/verctl"
     package: verctl
 
-  # `patterns` is the textual form, for a file with no format to speak of — a
+  # `patterns` is the textual form, for a file with no format to speak of: a
   # README sentence, a bash header. A file lists the patterns it carries by
   # name; a name nothing declares, a name listed twice, and a pattern no file
   # lists all fail the load.
@@ -234,7 +234,7 @@ pins:
     package: verctl
     patterns: [install]
 
-  # A bundled skill says which release its text describes, on its own line.
+  # A bundled skill shows which release its text describes, on its own line.
   - file: skills/verctl/SKILL.md
     package: verctl
     patterns: [frontmatter]

@@ -60,7 +60,7 @@ packslip: .ctl/packslip.toml
 # compiles, because that build is for the runner's glibc triple.
 #
 # `ci` is deliberately absent. This repo is public, so the default, one
-# `verify` job on ubuntu-26.04, is exactly what it wants.
+# `verify` job on ubuntu-26.04, is exactly what it needs.
 assets:
   darwin-arm64: {}
   linux-x64: {}

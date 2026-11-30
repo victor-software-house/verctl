@@ -9,7 +9,7 @@ A run that finds the tag and a published Release SHALL create neither, and SHALL
 
 #### Scenario: Two crates and one asset target, in order
 
-- **WHEN** a workspace holds crates `core` and `app` at `0.4.0`, `app` depends on `core`, `.ctl/ver.yaml` declares one asset target `linux-x86_64`, and `verctl release` runs at HEAD
+- **WHEN** a workspace contains crates `core` and `app` at `0.4.0`, `app` depends on `core`, `.ctl/ver.yaml` declares one asset target `linux-x86_64`, and `verctl release` runs at HEAD
 - **THEN** the run uploads the `linux-x86_64` asset to a draft Release for `v0.4.0`
 - **AND** it then publishes `core` and `app`, in that order
 - **AND** it then publishes the draft, which creates tag `v0.4.0` at HEAD
@@ -18,7 +18,7 @@ A run that finds the tag and a published Release SHALL create neither, and SHALL
 
 - **WHEN** the workspace above runs `verctl release`, `core` publishes, and `cargo publish` for `app` fails with status 429
 - **THEN** no tag `v0.4.0` exists and no published Release exists
-- **AND** a draft Release for `v0.4.0` holds the `linux-x86_64` asset
+- **AND** a draft Release for `v0.4.0` contains the `linux-x86_64` asset
 - **AND** `verctl status` lists the release as incomplete
 
 #### Scenario: A rerun finds the finished release

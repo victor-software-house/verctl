@@ -7,7 +7,7 @@ Members SHALL come only from the globs those files declare; no provider SHALL sc
 
 #### Scenario: A Bun workspace
 
-- **WHEN** the root `package.json` holds `"workspaces": ["packages/*"]` and `packages/a` and `packages/b` each hold a `package.json`
+- **WHEN** the root `package.json` contains `"workspaces": ["packages/*"]` and `packages/a` and `packages/b` each hold a `package.json`
 - **THEN** verctl releases `a` and `b` with no `packages` key in `.ctl/ver.yaml`
 
 #### Scenario: A directory no workspace file lists
@@ -17,17 +17,17 @@ Members SHALL come only from the globs those files declare; no provider SHALL sc
 
 ### Requirement: A root with no workspace file is one package
 
-When the root holds no workspace file, verctl SHALL release one package: the root manifest, or `VERSION` when the root holds no manifest.
+When the root contains no workspace file, verctl SHALL release one package: the root manifest, or `VERSION` when the root contains no manifest.
 
 #### Scenario: A repository with only a VERSION file
 
-- **WHEN** the root holds `VERSION` and no manifest, and `.ctl/ver.yaml` has no `packages` key
+- **WHEN** the root contains `VERSION` and no manifest, and `.ctl/ver.yaml` has no `packages` key
 - **THEN** verctl releases one package, versioned in `VERSION`
 
 ### Requirement: Every provider runs
 
 verctl SHALL run every provider in a fixed order and sort members by path.
-A root that holds two workspace kinds SHALL give the packages of both, never one merged package.
+A root that contains two workspace kinds SHALL give the packages of both, never one merged package.
 A provider that cannot read its file SHALL fail the load and name that file.
 
 #### Scenario: A Cargo and a Bun workspace at one root
@@ -57,7 +57,7 @@ A leading `!` SHALL exclude, `node_modules`, `.git`, and `target` SHALL always b
 
 #### Scenario: A directory of actions
 
-- **WHEN** `.ctl/ver.yaml` holds `discover: [actions/*, "!actions/internal"]` and `actions/setup/VERSION` and `actions/internal/VERSION` exist
+- **WHEN** `.ctl/ver.yaml` contains `discover: [actions/*, "!actions/internal"]` and `actions/setup/VERSION` and `actions/internal/VERSION` exist
 - **THEN** verctl releases `setup` and not `internal`
 
 ### Requirement: A package is named by the manifest
@@ -77,7 +77,7 @@ A member marked `"private": true` or `publish = false` SHALL still be versioned 
 
 #### Scenario: A private package
 
-- **WHEN** inferred package `internal` holds `"private": true` and `.changeset/fix.md` holds `internal: patch`
+- **WHEN** inferred package `internal` contains `"private": true` and `.changeset/fix.md` contains `internal: patch`
 - **THEN** `verctl version` bumps `internal`
 
 ### Requirement: status explains discovery

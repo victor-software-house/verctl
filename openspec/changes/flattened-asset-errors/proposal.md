@@ -4,7 +4,7 @@
 
 The targets under `assets` sit in a map that serde flattens into `Assets` ([`src/config.rs`][config]).
 garde names a target's field through the Rust field, as `assets.targets.linux-x64.files`.
-The file has no `targets` key, so the message names a path the file does not hold.
+The file has no `targets` key, so the message shows a path the file does not hold.
 ctl-core then stops at the last key that resolves and places the problem on the `assets:` line.
 
 ctl-core 0.7.3 lets a caller declare a flattened field with `Input::flattened` ([ctl-core PR 284][ctl-core#284]).

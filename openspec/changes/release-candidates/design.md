@@ -35,7 +35,7 @@ Today every version verctl writes is stable.
 
 ## Prior art
 
-Read on 2026-11-10 (UTC), from source where a link names a file.
+Read on 2026-11-10 (UTC), from source where a link points to a file.
 
 - **Changesets pre mode** ([docs][cs-pre], [`PreState`][cs-prestate])
   - `changeset pre enter <tag>` writes `.changeset/pre.json`: the mode, the tag, each package's version on entry, and the fragment ids already versioned.
@@ -172,7 +172,7 @@ The second set comes from history:
 1. verctl walks first-parent commits from `HEAD` back to the package's last stable version commit.
 2. In each commit's diff against its first parent, a deleted fragment file is read from that first parent.
    The merge queue lands a Version PR as a merge commit, so its deletions show in that diff.
-3. `git::added_by` gains a start commit, so a deleted fragment's origin resolves from the parent that still holds it.
+3. `git::added_by` gains a start commit, so a deleted fragment's origin resolves from the parent that still contains it.
    The function is `git::added_by_from`, so the public `added_by` keeps its signature.
 4. Only a commit that set the package's version counts. A pull request that deletes a stray fragment adds nothing.
 
@@ -224,7 +224,7 @@ It lost because a letter-bounded literal after `{version}` no longer ends the ve
 A pin names a version verctl wrote, so the narrow shape loses nothing.
 
 Pins move on every Version PR, candidates included.
-A pin names the version of the commit that holds it.
+A pin names the version of the commit that contains it.
 A candidate's served task and action then run the candidate's own binary, which is what a candidate is for.
 
 Alternative considered: pins skip candidates.

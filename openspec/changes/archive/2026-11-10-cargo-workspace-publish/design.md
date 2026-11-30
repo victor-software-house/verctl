@@ -86,7 +86,7 @@ which it skipped.
 
 crates.io answers a publish over its limit with status 429 and a message that
 reads `Please try again after <time>`. When an upload fails that way, verctl
-stops and exits non-zero. Its error names the member and that time. The
+stops and exits non-zero. Its error shows the member and that time. The
 error also gives the next step: a rerun skips every member the index lists.
 
 The tag and Release loop never runs, so no tag exists until every member is

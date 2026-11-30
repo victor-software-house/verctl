@@ -7,7 +7,7 @@ lockfile = true
 # This file is served: `.ctl/templates/mise.toml.jinja` renders it onto the
 # Version PR commit, which is the commit the tag names, so the tag carries an
 # example that installs itself. A verb added after the release you copy is not
-# in that tarball yet — pin the release that carries the verb you copied.
+# in that tarball yet: pin the release that carries the verb you copied.
 [tools]
 "packslip:victor-software-house/verctl" = "0.8.6-rc.14"
 

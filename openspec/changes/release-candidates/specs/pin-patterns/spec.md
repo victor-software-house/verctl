@@ -7,13 +7,13 @@ A bounded pattern's `{version}` SHALL match a version verctl writes: a stable ve
 
 #### Scenario: From a candidate to the next
 
-- **WHEN** `skills/demo/SKILL.md` holds `version: 0.8.0-rc.1`, its pattern is `version: {version}` with `whole_line: true`, and `verctl version` moves `demo` to `0.8.0-rc.2`
-- **THEN** `skills/demo/SKILL.md` holds `version: 0.8.0-rc.2`
+- **WHEN** `skills/demo/SKILL.md` contains `version: 0.8.0-rc.1`, its pattern is `version: {version}` with `whole_line: true`, and `verctl version` moves `demo` to `0.8.0-rc.2`
+- **THEN** `skills/demo/SKILL.md` contains `version: 0.8.0-rc.2`
 
 #### Scenario: From a candidate to stable
 
-- **WHEN** `README.md` holds `verctl@0.8.0-rc.2 in CI`, its pattern is `verctl@{version} in CI`, and `verctl version` moves `verctl` to `0.8.0`
-- **THEN** `README.md` holds `verctl@0.8.0 in CI`
+- **WHEN** `README.md` contains `verctl@0.8.0-rc.2 in CI`, its pattern is `verctl@{version} in CI`, and `verctl version` moves `verctl` to `0.8.0`
+- **THEN** `README.md` contains `verctl@0.8.0 in CI`
 
 ### Requirement: A tool pin moves a prerelease include
 

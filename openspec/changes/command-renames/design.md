@@ -52,7 +52,7 @@ builds and uploads that set's archive instead. One verb replaces the
 `--build` and `--upload` pair, so a workflow step cannot upload what it did
 not build.
 
-## 6. `status` holds the plan
+## 6. `status` contains the plan
 
 `status` reports the fragments, the asset plan, and the version commits
 with an incomplete release, under `unreleased`, oldest first.
@@ -61,8 +61,8 @@ with an incomplete release, under `unreleased`, oldest first.
 every other verb that reads the config.
 
 Finding unreleased commits queries GitHub, so it needs `GITHUB_TOKEN` or
-`GH_TOKEN`. Without one, `status` still succeeds. JSON holds `"unreleased":
-null` and `unreleased_unchecked` holds the reason. The human view reads
+`GH_TOKEN`. Without one, `status` still succeeds. JSON contains `"unreleased":
+null` and `unreleased_unchecked` contains the reason. The human view reads
 `unreleased  not checked (no GITHUB_TOKEN or GH_TOKEN)`. An empty list
 means checked and none, so the two never read alike.
 

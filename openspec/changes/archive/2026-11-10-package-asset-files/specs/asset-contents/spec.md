@@ -29,9 +29,9 @@ The load SHALL fail in any of these cases:
 - **WHEN** `assets` declares `binary: out/{bin}`, `dir: out`, and `files: [demo]`
 - **THEN** loading `.ctl/ver.yaml` fails with a message that names the fix: list the binary in `files`
 
-### Requirement: Without listed files a tarball holds the one binary
+### Requirement: Without listed files a tarball contains the one binary
 
-When `assets` declares neither `dir` nor `files`, `verctl assets --build <id>` SHALL pack only `bin` from the directory holding `binary`, as before.
+When `assets` declares neither `dir` nor `files`, `verctl assets --build <id>` SHALL pack only `bin` from the directory containing `binary`, as before.
 
 #### Scenario: Stock recipe
 

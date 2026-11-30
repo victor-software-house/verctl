@@ -13,7 +13,7 @@ shrub 0.7.0 shows the cost ([run 40251818311][shrub-070]):
 4. `refuse_skipped_versions` blocks every newer version, so shrub releases nothing.
 5. `main` has since moved 24 commits past the version commit, with 3 fragments pending.
 
-The research note `docs/research/2026-11-13-atomic-releases.md` holds the analysis, the registry limits, and the operator's decisions of 2026-11-13.
+The research note `docs/research/2026-11-13-atomic-releases.md` contains the analysis, the registry limits, and the operator's decisions of 2026-11-13.
 This change is the first of four that carry them out:
 
 1. `release-from-head`, this change;
@@ -29,7 +29,7 @@ Queue row: [VER-129][ver-129].
    A run releases the versions HEAD's manifests hold, from HEAD, whichever commit set them.
 2. **The old-commit path goes.**
    The oldest-first plan of every incomplete version commit, the jobs at old commits, the refusal to release anywhere but a version commit, and `refuse_skipped_versions` go.
-3. **A version HEAD no longer holds stays unreleased.**
+3. **A version HEAD no longer has stays unreleased.**
    Releasing it later is a separate opt-in that no change adds yet.
 4. **`release.yml` checks out one commit**, the one that triggered it.
 
@@ -39,7 +39,7 @@ No run checks out an old commit any more.
 ## Release
 
 A breaking patch, through a `patch!` fragment listed under `### Breaking` (operator, 2026-11-13).
-A version HEAD no longer holds is no longer released, `status --github-output` writes HEAD as the only commit, and a release no longer refuses a skipped version.
+A version HEAD no longer has is no longer released, `status --github-output` writes HEAD as the only commit, and a release no longer refuses a skipped version.
 
 [shrub-070]: https://github.com/victor-software-house/shrub/actions/runs/40251818311
 [release-order]: ../release-order/proposal.md

@@ -122,9 +122,9 @@ pub fn apply_with(
     Ok(next.to_string())
 }
 
-/// Whether a prerelease `version` already holds the base `bump` would reach.
+/// Whether a prerelease `version` already contains the base `bump` would reach.
 ///
-/// A base of `0.0.0` holds no release bump, because `0.0.0` is the
+/// A base of `0.0.0` contains no release bump, because `0.0.0` is the
 /// placeholder no release ever carries ([`unreleased`]): `0.0.0-alpha.1`
 /// with a patch reaches `0.0.1`.
 fn reaches(version: &Version, bump: Bump) -> bool {

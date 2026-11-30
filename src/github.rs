@@ -435,9 +435,9 @@ pub fn ensure_release(
     })
 }
 
-/// `shipped` says this run published a package under the tag. When nothing
-/// under it shipped, an existing published release belongs to the run that
-/// did, and its tag may name that earlier commit. A draft's tag is always
+/// `shipped` shows that this run published a package under the tag. When
+/// nothing under it shipped, an existing published release belongs to the run
+/// that did, and its tag may name that earlier commit. A draft's tag is always
 /// checked.
 async fn ensure_release_with(
     crab: &Octocrab,
@@ -549,7 +549,7 @@ impl Unpublished {
     }
 }
 
-/// Read what GitHub holds for `tag`: the tag and its Release, draft or
+/// Read what GitHub has for `tag`: the tag and its Release, draft or
 /// published, so a run reads what to create before it writes anything.
 ///
 /// A tag that exists must name `head`, whatever the Release's state: GitHub
@@ -712,7 +712,7 @@ pub(crate) fn release_url(token: &str, repo: &Repo, id: u64) -> Result<String> {
 /// Publish the draft `id` for `release`, which creates its tag at
 /// `release.sha`, and return the Release URL.
 ///
-/// The draft is read again first, so the check sees what GitHub holds: a
+/// The draft is read again first, so the check sees what GitHub has: a
 /// draft that lacks a declared asset is never published.
 ///
 /// # Errors
@@ -781,7 +781,7 @@ pub(crate) fn write_draft_body(
 /// Publish `draft` once every asset `release` declares is `uploaded` on it,
 /// and return its URL.
 ///
-/// The update sends the title and notes this run holds, `target_commitish`,
+/// The update sends the title and notes this run has, `target_commitish`,
 /// and the settings its stage sets, so a draft someone edited reads as this
 /// run would have written it.
 /// A candidate stays a prerelease and never becomes the latest.
@@ -1225,7 +1225,7 @@ async fn peel_tag(crab: &Octocrab, repo: &Repo, tag: &str, tag_sha: &str) -> Res
     Ok(peeled.object.sha)
 }
 
-/// What GitHub holds for one release tag.
+/// What GitHub has for one release tag.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ReleaseState {
@@ -1237,7 +1237,7 @@ pub struct ReleaseState {
     /// Whether that Release is a draft, which `release` publishes after its
     /// uploads.
     pub draft: bool,
-    /// Whether GitHub holds that Release immutable: once published, its
+    /// Whether GitHub keeps that Release immutable: once published, its
     /// assets and tag cannot change ([immutable releases]).
     ///
     /// [immutable releases]: https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases
@@ -1363,7 +1363,7 @@ pub(crate) struct ForgeRelease {
     target_commitish: String,
     draft: bool,
     /// Reported by GitHub for every Release. A server that does not report
-    /// it holds the Release mutable.
+    /// it keeps the Release mutable.
     #[serde(default)]
     immutable: bool,
     /// The notes. GitHub reports `null` for a Release with none.
@@ -1400,11 +1400,11 @@ struct ForgeAsset {
     /// the Release, a draft's included. GitHub reports it for every asset.
     #[serde(default)]
     url: String,
-    /// `uploaded` once GitHub holds the whole file; an upload that broke off
+    /// `uploaded` once GitHub has the whole file; an upload that broke off
     /// leaves the asset in another state.
     state: String,
     /// `sha256:<hex>` of the stored file. GitHub reports `null` for an asset
-    /// it holds no digest for.
+    /// it contains no digest for.
     #[serde(default)]
     digest: Option<String>,
 }
@@ -1422,7 +1422,7 @@ const MAX_RELEASE_PAGES: u32 = 10;
 ///
 /// A run looks up several tags, and a draft has no tag until it is
 /// published, so each missing tag would otherwise read the list again, up to
-/// ten pages each. The caller holds one for the lookups
+/// ten pages each. The caller has one for the lookups
 /// of a run, before it writes anything: a Release the run creates afterwards
 /// is not in it.
 #[derive(Debug, Default)]
@@ -2069,7 +2069,8 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_json(release_json("main")))
     }
 
-    /// A draft that holds `assets`, each a name and the state GitHub reports.
+    /// A draft that contains `assets`, each a name and the state GitHub
+    /// reports.
     fn draft_json(assets: &[(&str, &str)]) -> serde_json::Value {
         let mut json = release_json(PUBLISHED);
         json["draft"] = true.into();
@@ -2376,7 +2377,7 @@ mod tests {
         assert!(url.contains(TAG), "{url}");
     }
 
-    /// The draft as `GET /releases/{id}` returns it, holding `assets`.
+    /// The draft as `GET /releases/{id}` returns it, containing `assets`.
     fn draft_by_id(assets: &[(&str, &str)]) -> Mock {
         Mock::given(method("GET"))
             .and(path(format!("/repos/{OWNER}/{NAME}/releases/1")))

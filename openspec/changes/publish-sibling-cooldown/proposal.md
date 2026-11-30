@@ -10,7 +10,7 @@ The ctl-core 0.8.0-rc.2 release stopped this way at `ctl-layout`, after `ctl-inp
 ## Changes
 
 1. When a workspace member's `cargo publish` fails and cargo names as too new only crates that are members of the same workspace, verctl runs that upload once more with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, and that run decides.
-2. Any other cooldown rejection fails as today, and the error names the crates the cooldown refused and that they are not members.
+2. Any other cooldown rejection fails as today, and the error shows the crates the cooldown refused and that they are not members.
 3. The cooldown parser and the setting that semver already uses move to one module both share.
 
 ## Capabilities

@@ -85,7 +85,7 @@ pub fn members(manifest: &Path) -> Result<Vec<Member>> {
     in_publish_order(&metadata)
 }
 
-/// The version of every member of the workspace that holds `manifest`, by
+/// The version of every member of the workspace that contains `manifest`, by
 /// crate name, published or not.
 ///
 /// Cargo resolves member globs and `version.workspace = true`, so the Version

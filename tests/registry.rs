@@ -1,5 +1,5 @@
 //! The `registry` and `trust` checks against a recorded crates.io API and a
-//! repository whose default branch holds some of the crates.
+//! repository whose default branch has some of the crates.
 
 #![allow(
     clippy::unwrap_used,
@@ -52,7 +52,7 @@ fn repository(top: &str, held: &[&str], added: &[&str]) -> TempDir {
     repository_at(top, held, added, "0.1.0")
 }
 
-/// A repository whose default branch holds a package for each of `held`,
+/// A repository whose default branch has a package for each of `held`,
 /// at `<name>/Cargo.toml` and `held_version`, and whose working tree adds one
 /// at `0.0.0` for each of `added`, as a pull request would. `.ctl/ver.yaml`
 /// declares them all, after the top-level `top`.
@@ -327,7 +327,7 @@ async fn no_owners_skips_the_owner_proof() {
     );
 }
 
-/// A workspace whose default branch holds member `demo`, and whose working
+/// A workspace whose default branch has member `demo`, and whose working
 /// tree adds member `demo-extra` at `0.0.0`, as a pull request would.
 fn workspace_adding_a_member() -> TempDir {
     let dir = TempDir::new().unwrap();
@@ -394,7 +394,7 @@ async fn a_new_crate_on_a_pull_request() {
 }
 
 /// A new crate with owners set: with `owners: [any-victor]`, a crate neither
-/// the default branch nor crates.io holds runs no owner proof, and gets the
+/// the default branch nor crates.io has runs no owner proof, and gets the
 /// bootstrap notice.
 #[tokio::test]
 async fn a_new_crate_with_owners_set() {
@@ -410,7 +410,7 @@ async fn a_new_crate_with_owners_set() {
     assert_eq!(report.notices().len(), 1);
 }
 
-/// A new crate whose name crates.io holds: the owner proof applies as to any
+/// A new crate whose name crates.io has: the owner proof applies as to any
 /// other crate, so `alice`'s crate fails.
 #[tokio::test]
 async fn a_new_crate_whose_name_crates_io_holds() {
@@ -429,7 +429,7 @@ async fn a_new_crate_whose_name_crates_io_holds() {
     );
 }
 
-/// A crate the default branch holds at `0.0.0` and the registry lacks fails,
+/// A crate the default branch has at `0.0.0` and the registry lacks fails,
 /// named as missing from crates.io, with `verctl release bootstrap <name>` as
 /// the fix.
 #[tokio::test]
@@ -483,7 +483,7 @@ async fn registry_fails_a_new_standalone_crate_off_zero() {
 }
 
 /// A workspace member first publishes at the group's version, so the `0.0.0`
-/// rule leaves it out: one the default branch holds fails as missing, one it
+/// rule leaves it out: one the default branch has fails as missing, one it
 /// does not hold passes with the bootstrap notice, both at `0.7.0`.
 #[tokio::test]
 async fn registry_exempts_a_workspace_member() {

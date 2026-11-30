@@ -10,7 +10,7 @@ While its release stayed incomplete, `main` took 24 more commits.
 
 `check` also mixes two models today: bare `check` validates fragments and served files, and `check --versions` replaces that run instead of adding to it.
 
-The research note `docs/research/2026-11-13-atomic-releases.md` holds the analysis and the operator's decisions of 2026-11-13.
+The research note `docs/research/2026-11-13-atomic-releases.md` contains the analysis and the operator's decisions of 2026-11-13.
 This change follows [`release-order`][release-order].
 
 Queue row: [VER-135][ver-135].
@@ -27,7 +27,7 @@ Queue row: [VER-135][ver-135].
 3. **The `owners` key** lists the expected owners once, with a per-package override.
 4. **`release`** runs the registry checks `release_checks` names before its first upload, and `release --dry-run` prints the plan and runs the same checks; nothing another gate already proves runs again.
 5. **The freeze.**
-   While the default branch holds a version whose release is incomplete, the `registry` check fails every other pull request or merge group.
+   While the default branch has a version whose release is incomplete, the `registry` check fails every other pull request or merge group.
    A pull request labelled `verctl: unfreeze` passes.
 6. **Enforcement tiers.**
    `status` names the tier the default branch's rules give: a merge queue, rulesets without a queue, or neither.

@@ -17,7 +17,7 @@ Queue row: [VER-042][ver-042].
 
 1. `prepare` refuses a `minor` or `major` bump on a package whose version is
    `0.0.0`, with or without a pre-release or build suffix.
-   The error names the package, the rule, and the override.
+   The error shows the package, the rule, and the override.
 2. When fragments are pending, `check` loads `.ctl/ver.yaml` and plans them
    the way `prepare` does.
    A refused bump, or a fragment naming an undeclared package,
@@ -42,7 +42,7 @@ Alternatives considered:
 2. A `first_release: <version>` key.
    It lost because `major` on 0.x is already refused.
    So `0.1.0` is the only other version a first release could reach,
-   and a boolean holds the same choice.
+   and a boolean contains the same choice.
 
 ## Impact
 

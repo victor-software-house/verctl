@@ -25,7 +25,7 @@ Queue row: [VER-090][ver-090].
 
 ## Changes
 
-1. **BREAKING:** a top-level `proposal` block in `.ctl/ver.yaml` holds
+1. **BREAKING:** a top-level `proposal` block in `.ctl/ver.yaml` contains
    `title` and `commit_message`. `title` defaults to
    `chore(release): version packages`, and `commit_message` defaults to the
    title, which is what verctl writes today with neither variable set.

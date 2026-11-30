@@ -26,7 +26,7 @@ pub enum Format {
 pub enum Text {
     /// A `go.mod` whose `module` line ends in `// vX.Y.Z`.
     GoMod,
-    /// A `VERSION` file that holds one version and nothing else.
+    /// A `VERSION` file that contains one version and nothing else.
     Version,
     /// Any file, with the version on its one `version:` marker line.
     Marker,
@@ -60,7 +60,7 @@ impl Text {
     }
 }
 
-/// The version a `VERSION` file holds: one version and an optional final
+/// The version a `VERSION` file contains: one version and an optional final
 /// newline. Empty text, such as a file that does not exist yet
 /// ([`Driver::source`]), reads as a new package's `0.0.0`.
 fn read_version_file(raw: &str) -> Result<String> {
@@ -91,7 +91,8 @@ pub enum Driver {
     Path {
         /// The file format.
         format: Format,
-        /// Dotted key paths tried in order; the first that holds a string wins.
+        /// Dotted key paths tried in order; the first that contains a string
+        /// wins.
         keys: Vec<String>,
         /// Follow-up command to run after the bump, such as a lockfile refresh.
         after: Option<String>,
@@ -204,9 +205,9 @@ impl Driver {
     /// # Errors
     ///
     /// For a path driver, returns an error when `raw` is not valid TOML or
-    /// JSON, or when none of the configured keys holds a string. For a command
-    /// driver, returns an error when the filter cannot be run, times out,
-    /// exits unsuccessfully, or prints non-UTF-8 or oversized output.
+    /// JSON, or when none of the configured keys contains a string. For a
+    /// command driver, returns an error when the filter cannot be run, times
+    /// out, exits unsuccessfully, or prints non-UTF-8 or oversized output.
     pub fn read(&self, raw: &str) -> Result<String> {
         match self {
             Self::Text { text, .. } => text.read(raw),
@@ -223,7 +224,7 @@ impl Driver {
     /// # Errors
     ///
     /// Fails on the same conditions as [`Driver::read`]: unparsable input, no
-    /// configured key holding a string, or a command filter that fails.
+    /// configured key containing a string, or a command filter that fails.
     pub fn write(&self, raw: &str, new_version: &str) -> Result<String> {
         match self {
             Self::Text { text, .. } => text.write(raw, new_version),

@@ -8,7 +8,7 @@ for every later commit, so a rerun can tag a commit that was never published.
 This change derives each release's state from facts on every run and makes
 each transition guarded and repeatable.
 
-This change is one part of [release-state-machine][rsm], which holds the
+This change is one part of [release-state-machine][rsm], which contains the
 goals, the decisions, and the migration every part shares. How a release
 completes is [release-completion][rc].
 
@@ -124,7 +124,7 @@ There are two ways to resolve it:
 
 Rules that hold across all transitions:
 
-1. A transition whose postcondition already holds does nothing and reports
+1. A transition whose postcondition is already true does nothing and reports
    `already`. A rerun on any later commit is therefore safe.
 2. A failed transition stops the run. Nothing that depends on it is attempted.
    The next run starts from the facts.

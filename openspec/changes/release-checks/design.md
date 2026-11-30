@@ -1,6 +1,6 @@
 # Design
 
-The research note `docs/research/2026-11-13-atomic-releases.md` holds the evidence for each decision.
+The research note `docs/research/2026-11-13-atomic-releases.md` contains the evidence for each decision.
 The operator made each decision on 2026-11-13.
 
 The change covers crates.io.
@@ -67,7 +67,7 @@ The existence proof applies to the crates the default branch holds.
 A crate that only the pull request adds passes with a notice that it needs `release bootstrap` once it lands.
 
 After it lands, `check registry` fails every pull request until the operator runs `verctl release bootstrap`, or the `publish-new` workflow input lets the release do it.
-The first version is then the code the default branch holds, as [`first-publish`][first-publish] requires.
+The first version is then the code the default branch has, as [`first-publish`][first-publish] requires.
 
 **Alternative.**
 Bootstrap from the pull request's head before it merges.
@@ -111,7 +111,7 @@ Omit the key at both levels.
 ## 5. `release` proves only what can change after the merge
 
 **Decision.**
-Before its first upload, `release` runs the checks named in `release_checks`, by default `registry`, and `trust` when `VERCTL_OWNER_TOKEN` holds an owner's token.
+Before its first upload, `release` runs the checks named in `release_checks`, by default `registry`, and `trust` when `VERCTL_OWNER_TOKEN` contains an owner's token.
 Only registry state can change between the merge and the release: an owner removed, a crate taken, a trusted publisher deleted.
 Everything else is proven once, by the gate that already owns it:
 
@@ -139,7 +139,7 @@ It lost because each of those repeats a gate above, and the tarballs need one ru
 ## 6. Freeze the default branch until the release completes
 
 **Decision.**
-While the default branch holds a version whose release is incomplete, the `registry` check fails and names the pending release.
+While the default branch has a version whose release is incomplete, the `registry` check fails and names the pending release.
 It first waits for a running release workflow at the default branch's tip, within its timeout, so a pull request checked during a normal release passes.
 HEAD therefore never moves past an unreleased version.
 

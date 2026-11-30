@@ -6,12 +6,12 @@
 //! upload, which creates the tag.
 //! A draft is incomplete, and `release` run again publishes it.
 //! A published Release that lacks an asset is incomplete too, unless GitHub
-//! holds it immutable.
+//! keeps it immutable.
 //! An immutable Release takes no asset, so it counts complete with a
 //! [`Shortfall`] to warn about.
 //!
 //! HEAD is the release reference.
-//! The plan holds the versions HEAD's manifests hold, whichever commit set
+//! The plan has the versions HEAD's manifests contain, whichever commit set
 //! them, and no other version.
 //! `status` lists them, and `release` releases them from HEAD.
 
@@ -62,7 +62,7 @@ pub struct Partial {
     pub tag: String,
     /// The uploads with a registry check that their registry lists. `None`
     /// when a lookup after the first unlisted upload failed, so the count is
-    /// not known; the plan still holds the release as incomplete.
+    /// not known; the plan still lists the release as incomplete.
     pub live: Option<usize>,
     /// Every upload with a registry check under the tag's packages. A
     /// workspace package counts each member.
@@ -129,7 +129,7 @@ pub struct PendingCommit {
     /// hold, drafts and missing ones alike. The workflow hands them to each
     /// leg, which declares exactly these.
     pub declared: Vec<String>,
-    /// The declared tarballs the Release already holds, empty when no
+    /// The declared tarballs the Release already has, empty when no
     /// Release exists yet. The publish job downloads them to sign the
     /// packslip beside the tarballs this run built.
     pub uploaded: Vec<String>,
@@ -219,7 +219,7 @@ struct PackageState {
 ///
 /// A registry `query` runs with `registry_token` when one is given, as in
 /// `release`, because a private registry needs the same credential to answer.
-/// `status` holds none. A crates.io crate is read from the sparse index at
+/// `status` has none. A crates.io crate is read from the sparse index at
 /// `crates_io_index`.
 ///
 /// # Errors
@@ -240,7 +240,7 @@ struct PackageState {
 /// (see [`git::tagged_commit`]). Counting a release tagged in the wrong place
 /// as complete would hide it.
 ///
-/// `list` holds the Releases list for every tag the plan looks up, so a
+/// `list` has the Releases list for every tag the plan looks up, so a
 /// run that goes on to release reads it once.
 #[expect(
     clippy::too_many_arguments,
@@ -471,8 +471,8 @@ impl Count {
 /// the release is checked only for those its release commit declared too. A
 /// target added after the release never reopens it.
 ///
-/// A release that already holds every target's asset is checked for them all.
-/// `declared` is then never called, so its old config never has to parse.
+/// A release that already contains every target's asset is checked for them
+/// all. `declared` is then never called, so its old config never has to parse.
 /// Otherwise `declared` gives the target ids the release commit's config
 /// declared, and `None` for a commit with no config, which is checked for no
 /// asset.
@@ -493,7 +493,7 @@ fn checked_targets(
 }
 
 /// The bundle a release is checked for: HEAD declares `bundle`, and the
-/// release is checked for it when it already holds it, or when its version
+/// release is checked for it when it already contains it, or when its version
 /// commit set `packslip` too, which `declared` reads. A release that shipped
 /// before `packslip` stays complete.
 fn checked_bundle<'a>(
@@ -593,7 +593,7 @@ fn mapping_keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String
 }
 
 /// The version `driver` reads from one revision of a manifest, or `None` when
-/// that revision holds none.
+/// that revision contains none.
 fn version_in(driver: &Driver, raw: &str) -> Option<String> {
     driver
         .read(raw)
@@ -635,7 +635,7 @@ pub(crate) fn zero_planned(
 }
 
 /// The tag `release` creates for `entry`, a package at `0.0.0` that the plan
-/// holds ([`publish::zero_tags`]).
+/// has ([`publish::zero_tags`]).
 fn zero_tag(config: &Config, entry: &PublishEntry) -> Result<String> {
     publish::zero_tags(config, &[entry])?
         .into_iter()
@@ -668,7 +668,7 @@ fn tag_of(planned: &publish::PublishPlan, entry: &PublishEntry) -> Result<String
 /// either is the record. GitHub can serve the tag a moment after the Release,
 /// so a published Release whose tag is not served yet counts too.
 ///
-/// Each check reads where `asked` says, as [`RegistryCheck::lists`]
+/// Each check reads where `asked` points, as [`RegistryCheck::lists`]
 /// describes.
 fn registry_lists(
     config: &Config,
@@ -727,12 +727,12 @@ fn uploads_listed(
 
 /// One package's state at its release commit.
 ///
-/// A draft Release is incomplete even when it holds every declared asset: the
-/// next `release` run publishes it. A published Release with every declared
+/// A draft Release is incomplete even when it contains every declared asset:
+/// the next `release` run publishes it. A published Release with every declared
 /// asset is complete.
 ///
 /// A published Release that lacks declared assets depends on whether GitHub
-/// holds it immutable:
+/// keeps it immutable:
 ///
 /// - Immutable, it can take no asset, so it is complete and no asset job is
 ///   planned. The state carries a [`Shortfall`] for `status` and `release` to
@@ -874,7 +874,7 @@ struct AssetMatrix<'a> {
 /// is expected to hold, the packslip bundle included, empty when there are none
 /// or nothing is pending, so a leg declares the same set the plan scheduled.
 /// `uploaded` is the space-separated file names of the declared tarballs the
-/// Release already holds, empty when no Release exists, and `commit` is the
+/// Release already has, empty when no Release exists, and `commit` is the
 /// commit those releases are made at, empty when nothing is pending.
 ///
 /// # Errors
@@ -1025,7 +1025,7 @@ mod tests {
     }
 
     /// An upload named `name` whose query appends `name` to `dir/calls`, then
-    /// answers as `answer` says.
+    /// answers as `answer` specifies.
     fn upload(dir: &Path, name: &str, answer: Answer) -> Upload {
         let script = dir.join(format!("{name}.sh"));
         let reply = match answer {
@@ -1329,7 +1329,7 @@ mod tests {
         assert_eq!(jobs, ["darwin-arm64"]);
     }
 
-    /// A published Release GitHub holds immutable takes no asset, so it
+    /// A published Release GitHub keeps immutable takes no asset, so it
     /// counts complete, plans no asset job, and leaves a warning.
     #[test]
     fn an_immutable_release_missing_an_asset_is_complete_with_a_shortfall() {
@@ -1360,7 +1360,7 @@ mod tests {
         );
     }
 
-    /// A published Release GitHub holds mutable still takes assets, so only
+    /// A published Release GitHub keeps mutable still takes assets, so only
     /// the missing target is planned.
     #[test]
     fn a_mutable_release_missing_an_asset_stays_pending_for_that_target() {
@@ -1382,7 +1382,7 @@ mod tests {
         assert_eq!(pending.shortfalls, []);
     }
 
-    /// An immutable Release that holds every asset warns of nothing.
+    /// An immutable Release that contains every asset warns of nothing.
     #[test]
     fn an_immutable_release_with_every_asset_has_no_shortfall() {
         let declared = [target("linux-x64")];
@@ -1403,7 +1403,7 @@ mod tests {
     }
 
     /// A target added after a release leaves that release complete: its
-    /// version commit declared only `linux-x64`, and the Release holds it.
+    /// version commit declared only `linux-x64`, and the Release has it.
     #[test]
     fn a_target_added_after_a_release_does_not_reopen_it() {
         let targets = [target("linux-x64"), target("darwin-arm64")];
@@ -1579,7 +1579,7 @@ mod tests {
         );
     }
 
-    /// A draft that holds every tarball but not the bundle is still pending,
+    /// A draft that contains every tarball but not the bundle is still pending,
     /// plans no asset job, and lists the tarballs the publish job downloads.
     #[test]
     fn a_draft_without_its_bundle_is_pending_and_lists_what_it_holds() {
@@ -1636,7 +1636,7 @@ mod tests {
     }
 
     /// A published Release with every tarball but no bundle is incomplete, and
-    /// complete once it holds the bundle.
+    /// complete once it contains the bundle.
     #[test]
     fn a_published_release_is_complete_with_its_bundle() {
         let declared = [target("linux-x64")];

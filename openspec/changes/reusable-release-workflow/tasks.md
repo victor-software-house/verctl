@@ -7,7 +7,7 @@ change.
 ## 0. Decide
 
 - [x] 0.1 The operator reviews this change; proof: the spec pull request is approved, and any change of decision is folded into design.md
-  - 2026-10-17 (UTC): the spec merged as [#156][pr-156]. Queue row [VER-066][queue] records the operator's decision that the spec is reviewed before implementation; GitHub holds no approving review on the pull request. The operator's later rulings, the build rule and the tag rule, are in design.md sections 1.3 and 2.2.
+  - 2026-10-17 (UTC): the spec merged as [#156][pr-156]. Queue row [VER-066][queue] records the operator's decision that the spec is reviewed before implementation; GitHub has no approving review on the pull request. The operator's later rulings, the build rule and the tag rule, are in design.md sections 1.3 and 2.2.
 
 ## 3. Workflow
 

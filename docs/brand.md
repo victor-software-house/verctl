@@ -31,7 +31,7 @@ Banner-only tints: `#6f675c` (muted on cream), `#8d857a` (muted on ink), `#ddd6c
 
 A 32-unit square, corner radius 6.  
 Line from `7.5,24.5` to `22.5,9.5` at 2 units wide.  
-The line holds two nodes of radius 3, centred at `7.5,24.5` and `15,17`.  
+The line contains two nodes of radius 3, centred at `7.5,24.5` and `15,17`.  
 The new tag sits at `22.5,9.5` with radius 4.75.
 
 Every node centre satisfies `x + y = 32`, so the line needs no separate alignment.  

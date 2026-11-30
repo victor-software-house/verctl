@@ -24,7 +24,7 @@ That slice is an idempotent publish, one flow on push to the default branch
 plus dispatch, and the derived branch.
 The rest of that change stays paused.
 
-Queue rows: [VER-066][queue] and [VER-074][queue]. This change holds the workflow and its
+Queue rows: [VER-066][queue] and [VER-074][queue]. This change contains the workflow and its
 callers. The rest of slice B is split into four changes, each with its own
 proposal. They are [registry-publish-check][rpc],
 [`release-at-version-commit`][ravc], [docs-build-check][docs], and

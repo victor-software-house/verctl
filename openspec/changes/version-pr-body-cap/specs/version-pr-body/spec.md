@@ -2,13 +2,13 @@
 
 ### Requirement: A body within the limit is the changelog
 
-`verctl version --pr` SHALL send the trimmed changelog as the Version PR body when it holds at most 65,536 characters.
+`verctl version --pr` SHALL send the trimmed changelog as the Version PR body when it contains at most 65,536 characters.
 It SHALL send the line `Prepared by verctl.` when the changelog is empty.
 It SHALL count characters, not bytes.
 
 #### Scenario: A changelog at the limit
 
-- **WHEN** the trimmed changelog holds exactly 65,536 characters, all `é`
+- **WHEN** the trimmed changelog contains exactly 65,536 characters, all `é`
 - **THEN** the body equals the trimmed changelog byte for byte
 
 #### Scenario: An empty changelog
@@ -18,7 +18,7 @@ It SHALL count characters, not bytes.
 
 ### Requirement: A longer changelog is cut at a line start
 
-When the trimmed changelog holds more than 65,536 characters, `verctl version --pr` SHALL send the whole lines before the last line start that fits in the budget.
+When the trimmed changelog contains more than 65,536 characters, `verctl version --pr` SHALL send the whole lines before the last line start that fits in the budget.
 The budget is 65,536 characters minus the closing note and the blank line before it.
 The body SHALL hold at most 65,536 characters.
 
@@ -30,7 +30,7 @@ The body SHALL hold at most 65,536 characters.
 #### Scenario: Multibyte text at the cut
 
 - **WHEN** the budget ends inside the text `日本語のメモ 🦀 é ü`
-- **THEN** the body keeps whole lines and valid UTF-8, and holds at most 65,536 characters
+- **THEN** the body keeps whole lines and valid UTF-8, and contains at most 65,536 characters
 
 ### Requirement: The cut never lands inside a fenced code block
 
