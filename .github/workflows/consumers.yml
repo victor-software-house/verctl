@@ -17,8 +17,7 @@ name: Consumers
 # verctl publishes its Release with the job's GITHUB_TOKEN, and an event that
 # token causes starts no workflow, so a release event never reaches this one.
 # A finished Self-release run on main starts it instead. The plan checks the
-# release whose tag points at that run's commit, and stops when there is none,
-# as after a push that released nothing.
+# newest release that run published, and stops when it published none.
 
 on:
   workflow_run:
@@ -35,11 +34,11 @@ on:
 permissions:
   contents: read
 
-# Runs from one trigger and input wait for each other. The consumer jobs also
-# take a group per resolved version and target, which a release run and a
-# dispatch of the same release share.
+# Each run is its own group, so a pending check never replaces another one.
+# The consumer jobs take a group per resolved version and target, which every
+# check of one release shares, so two checks of a release wait for each other.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_sha || inputs.version || 'latest' }}
+  group: ${{ github.workflow }}-${{ github.run_id }}
   cancel-in-progress: false
 
 env:
@@ -78,7 +77,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_STARTED_AT: ${{ github.event.workflow_run.run_started_at }}
           VERSION_INPUT: ${{ inputs.version }}
         run: mise run consumers:version
       - name: Check out the release

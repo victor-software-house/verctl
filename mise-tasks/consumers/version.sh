@@ -1,19 +1,20 @@
 #!/bin/sh
 #MISE description="Resolve the release the consumer check installs"
-# A finished Self-release run names its commit, and the check takes the
-# release whose tag points at it. A run that released nothing writes an empty
-# tag, so the plan stops.
+# A finished Self-release run names when it started, and the check takes the
+# newest release published since. One run publishes every unreleased version
+# commit, and the newest is the one a consumer installs. A run that published
+# nothing writes an empty tag, so the plan stops.
 # A dispatch names a version, or none for the latest release.
 # The latest release includes prereleases.
 # The tag is v followed by the version, as verctl names it.
 set -eu
 
 tag=
-if [ -n "${HEAD_SHA:-}" ]; then
-  tag=$(git ls-remote --tags "https://github.com/$GH_REPO" |
-    awk -v sha="$HEAD_SHA" '$1 == sha { sub("^refs/tags/", "", $2); sub("\\^\\{\\}$", "", $2); print $2; exit }')
+if [ -n "${RUN_STARTED_AT:-}" ]; then
+  tag=$(gh release list --exclude-drafts --limit 20 --json tagName,publishedAt \
+    --jq "[.[] | select(.publishedAt >= \"$RUN_STARTED_AT\")] | sort_by(.publishedAt) | last | .tagName // empty")
   if [ -z "$tag" ]; then
-    echo "✔ no release points at $HEAD_SHA, so there is nothing to check"
+    echo "✔ no release was published since $RUN_STARTED_AT, so there is nothing to check"
     printf 'tag=\n' >>"$GITHUB_OUTPUT"
     exit 0
   fi
