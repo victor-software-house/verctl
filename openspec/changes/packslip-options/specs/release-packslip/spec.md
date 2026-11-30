@@ -1,10 +1,11 @@
 ## ADDED Requirements
 
-### Requirement: packslip is a mapping of manifest and attest
+### Requirement: packslip is a mapping of manifest, attest and pubkey
 
-`.ctl/ver.yaml` `packslip` SHALL be a mapping with the optional keys `manifest` and `attest`.
+`.ctl/ver.yaml` `packslip` SHALL be a mapping with the optional keys `manifest`, `attest` and `pubkey`.
 `manifest` SHALL name a tracked file that parses as a TOML table.
 `attest` SHALL take `true`, `link` or `false`, and SHALL be `true` when omitted.
+`pubkey` SHALL be a string with text in it, the line of the `release.pub` that `packslip keygen` wrote.
 
 #### Scenario: The path form
 
@@ -15,6 +16,11 @@
 
 - **WHEN** `packslip.attest` is `maybe`
 - **THEN** the load fails and names `packslip.attest` and the three values
+
+#### Scenario: A blank public key
+
+- **WHEN** `packslip.pubkey` is an empty string
+- **THEN** the load fails and names `packslip.pubkey`
 
 #### Scenario: No manifest
 
@@ -102,21 +108,6 @@ It SHALL add one `--provenance` link per tarball unless `attest` is `false`.
 
 - **WHEN** a downloaded tarball's SHA-256 differs from the digest GitHub reports
 - **THEN** the verb fails, names the tarball, and runs no `packslip create`
-
-### Requirement: release packslip signs keyless or with a key
-
-When `VERCTL_PACKSLIP_KEY` is unset, `verctl release packslip` SHALL run `packslip create` with `--sign oidc`.
-When it is set, the verb SHALL pass the key as a file of mode `0600` in a temporary directory it removes on every return path, with `--key` and `--no-log`.
-
-#### Scenario: Keyless
-
-- **WHEN** the verb runs with no `VERCTL_PACKSLIP_KEY`
-- **THEN** the argv contains `--sign oidc` and neither `--key` nor `--no-log`
-
-#### Scenario: A key
-
-- **WHEN** the verb runs with `VERCTL_PACKSLIP_KEY` set
-- **THEN** the argv contains `--key <file>` and `--no-log`, and the file is gone after the run
 
 ### Requirement: The release attests by the declared mode
 

@@ -30,11 +30,11 @@ Queue row: [VER-156][ver-156].
 
 ### New Capabilities
 
-None.
+- `packslip-signing`: the signing verb's keyless and key modes, and the verification of the bundle it signs.
 
 ### Modified Capabilities
 
-- `release-packslip`: the mapping, per-target tables, generated files, one signing verb for both modes, and the action for hand-written workflows.
+- `release-packslip`: the mapping, per-target tables, generated files, the download of the draft's tarballs, attesting, and the action for hand-written workflows.
 - `release-sign`: removed; `release packslip` covers it.
 
 ## Impact
