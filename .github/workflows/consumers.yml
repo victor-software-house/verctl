@@ -1,0 +1,132 @@
+name: Consumers
+
+# Checks what a consumer of a verctl release gets from mise.
+# Each job installs the release in an empty project and locks it for every
+# platform the release declares.
+# It then presses the Tab key after `verctl ` in bash, zsh and fish, and lists
+# the skill and the usage spec.
+# The steps are the mise tasks in mise-tasks/consumers.
+#
+# The matrix is the asset targets of the release's own .ctl/ver.yaml.
+# Each target runs on the runner the plan names for it.
+# A musl target runs in an Alpine container on that runner, so mise picks the
+# musl tarball.
+#
+# A dispatch takes a version, or the latest release, prereleases included.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The verctl version to check. Empty takes the latest release.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# One check per release, so a rerun of a version waits for the one running.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.release.tag_name || inputs.version || 'latest' }}
+  cancel-in-progress: false
+
+env:
+  MISE_ENV: ci
+  # The jobs check the release, not this repository's toolchain, so mise run
+  # installs none of the tools mise.toml declares.
+  MISE_AUTO_INSTALL: "false"
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-26.04
+    # Recent runs take under 2 minutes.
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      platforms: ${{ steps.plan.outputs.platforms }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Check out the workflow's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up mise
+        uses: victor-software-house/actions/mise@bead5c01b61e14ecf1e923a5bcff97e8c421f151 # main, 2026-11-11
+        with:
+          version: 2026.11.15
+          install_args: jq
+          cache: false
+      - name: Resolve the release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          VERSION_INPUT: ${{ inputs.version }}
+        run: mise run consumers:version
+      - name: Check out the release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ steps.version.outputs.tag }}
+          path: release
+      - name: Plan the targets
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_DIR: ${{ github.workspace }}/release
+        run: mise run consumers:plan
+
+  consumer:
+    name: ${{ matrix.id }}
+    needs: plan
+    if: fromJson(needs.plan.outputs.matrix).include[0] != null
+    runs-on: ${{ matrix.labels }}
+    # A musl target runs in Alpine, and the other targets run on the runner.
+    container: ${{ matrix.container }}
+    # Recent runs take under 5 minutes.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      PLATFORMS: ${{ needs.plan.outputs.platforms }}
+      TARGET_ARCH: ${{ matrix.arch }}
+      LIBC: ${{ matrix.libc }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      # Alpine has neither curl, which the mise action needs, nor git.
+      - name: Install what the Alpine container lacks
+        if: matrix.container
+        run: apk add --no-cache curl git
+      - name: Check out the workflow's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up mise
+        uses: victor-software-house/actions/mise@bead5c01b61e14ecf1e923a5bcff97e8c421f151 # main, 2026-11-11
+        with:
+          version: 2026.11.15
+          install: false
+          cache: false
+      - name: Install the shells
+        run: mise run consumers:shells
+      - name: Install and lock the release
+        run: mise run consumers:install
+      - name: Press TAB in bash
+        run: mise run consumers:complete bash
+      - name: Press TAB in zsh
+        run: mise run consumers:complete zsh
+      - name: Press TAB in fish
+        run: mise run consumers:complete fish
+      - name: List the skill and the usage spec
+        run: mise run consumers:skills
