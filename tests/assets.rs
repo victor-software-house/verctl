@@ -663,15 +663,32 @@ fn an_undeclared_vendored_set_lists_the_declared_ones() {
     assert!(stderr.contains("declared: libexample"), "{stderr}");
 }
 
-/// A package whose config has `assets.generated`, with the built binary a
-/// script that prints a line, already in place.
-fn generated_root(extra: &str) -> TempDir {
+/// `text` with every line indented by `spaces`, so a block written at the
+/// left margin can sit under a key.
+fn indented(text: &str, spaces: usize) -> String {
+    let pad = " ".repeat(spaces);
+    text.lines()
+        .map(|line| [pad.as_str(), line, "\n"].concat())
+        .collect()
+}
+
+/// A package whose config has `generated`, the `assets.generated` list
+/// written at the left margin, with the built binary a script that prints a
+/// line, already in place.
+fn generated_root(generated: &str) -> TempDir {
     let root = TempDir::new().expect("tmp");
+    let generated = indented(generated, 2);
     common::write_config(
         root.path(),
-        &format!(
-            "packages:\n  - name: demo\n    path: Cargo.toml\nassets:\n  build: [\"true\"]\n  binary: out/{{bin}}\n{extra}  linux-x64: {{}}\n"
-        ),
+        &formatdoc! {r#"
+            packages:
+              - name: demo
+                path: Cargo.toml
+            assets:
+              build: ["true"]
+              binary: out/{{bin}}
+            {generated}  linux-x64: {{}}
+        "#},
     );
     fs::write(
         root.path().join("Cargo.toml"),
@@ -684,7 +701,14 @@ fn generated_root(extra: &str) -> TempDir {
     .expect("cargo");
     fs::create_dir_all(root.path().join("out")).expect("out");
     let binary = root.path().join("out/demo");
-    fs::write(&binary, "#!/bin/sh\necho spec of demo\n").expect("binary");
+    fs::write(
+        &binary,
+        indoc! {"
+            #!/bin/sh
+            echo spec of demo
+        "},
+    )
+    .expect("binary");
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).expect("chmod");
     root
 }
@@ -693,9 +717,11 @@ fn generated_root(extra: &str) -> TempDir {
 /// beside the binary.
 #[test]
 fn a_generated_file_is_packed_beside_the_binary() {
-    let root = generated_root(
-        "  generated:\n    - path: share/usage/{bin}.kdl\n      run: [\"{binary}\"]\n",
-    );
+    let root = generated_root(indoc! {r#"
+        generated:
+          - path: share/usage/{bin}.kdl
+            run: ["{binary}"]
+    "#});
     json(&run(
         root.path(),
         &["release", "asset", "linux-x64", "--format", "json"],
@@ -770,7 +796,11 @@ fn a_prebuilt_run_packs_the_spec_of_the_staged_binary() {
 /// is written.
 #[test]
 fn a_failing_generated_command_names_its_path_and_writes_no_tarball() {
-    let root = generated_root("  generated:\n    - path: share/x.kdl\n      run: [\"false\"]\n");
+    let root = generated_root(indoc! {r#"
+        generated:
+          - path: share/x.kdl
+            run: ["false"]
+    "#});
     let output = run(root.path(), &["release", "asset", "linux-x64"]);
     assert!(!output.status.success(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -782,9 +812,11 @@ fn a_failing_generated_command_names_its_path_and_writes_no_tarball() {
 /// tarball's directory, so the build refuses it by name.
 #[test]
 fn a_link_in_the_generated_directory_is_refused() {
-    let root = generated_root(
-        "  generated:\n    - path: share/usage/demo.kdl\n      run: [\"echo\", spec]\n",
-    );
+    let root = generated_root(indoc! {r#"
+        generated:
+          - path: share/usage/demo.kdl
+            run: ["echo", spec]
+    "#});
     fs::create_dir_all(root.path().join("elsewhere")).expect("elsewhere");
     symlink("../elsewhere", root.path().join("out/share")).expect("link");
     let output = run(root.path(), &["release", "asset", "linux-x64"]);
@@ -793,6 +825,90 @@ fn a_link_in_the_generated_directory_is_refused() {
     assert!(stderr.contains("share"), "{stderr}");
     assert!(!root.path().join("demo_1.2.3_linux_x64.tar.gz").exists());
     assert!(!root.path().join("elsewhere/usage").exists());
+}
+
+/// A package whose `assets` mapping is `assets`, written at the left
+/// margin, over an `out/` directory that has a `LICENSE`.
+fn dir_root(assets: &str) -> TempDir {
+    let root = TempDir::new().expect("tmp");
+    let assets = indented(assets, 2);
+    common::write_config(
+        root.path(),
+        &formatdoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+            assets:
+            {assets}  linux-x64: {{}}
+        "},
+    );
+    fs::write(
+        root.path().join("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "1.2.3"
+        "#},
+    )
+    .expect("cargo");
+    fs::create_dir_all(root.path().join("out")).expect("out");
+    fs::write(root.path().join("out/LICENSE"), "license").expect("license");
+    root
+}
+
+/// A command that uses `{binary}` needs the target to have built it. A target
+/// that packs files under `dir` does not promise that, so the build fails by
+/// the path and `assets.generated` before it runs anything.
+#[test]
+fn a_generated_command_names_the_missing_binary_of_a_files_target() {
+    let root = dir_root(indoc! {r#"
+        build: ["true"]
+        dir: out
+        files: [LICENSE]
+        generated:
+          - path: share/x.kdl
+            run: ["{binary}"]
+    "#});
+    let output = run(root.path(), &["release", "asset", "linux-x64"]);
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("assets.generated"), "{stderr}");
+    assert!(stderr.contains("out/demo"), "{stderr}");
+    assert!(!root.path().join("demo_1.2.3_linux_x64.tar.gz").exists());
+}
+
+/// The tarball stores the path the way the file system keeps it, with no
+/// `.` component and no repeated separator, and its case as written.
+#[test]
+fn a_generated_file_is_packed_under_its_plain_path() {
+    let root = generated_root(indoc! {r#"
+        generated:
+          - path: ./Share//usage/{bin}.kdl
+            run: ["{binary}"]
+    "#});
+    json(&run(
+        root.path(),
+        &["release", "asset", "linux-x64", "--format", "json"],
+    ));
+    let tarball = root.path().join("demo_1.2.3_linux_x64.tar.gz");
+    assert_eq!(entries(&tarball), ["demo", "Share/usage/demo.kdl"]);
+}
+
+/// A packed name that starts with `-` reaches tar as a file name.
+#[test]
+fn a_packed_name_that_starts_with_a_dash_is_not_an_option() {
+    let root = dir_root(indoc! {r#"
+        build: ["true"]
+        dir: out
+        files: ["-notes.txt"]
+    "#});
+    fs::write(root.path().join("out/-notes.txt"), "notes").expect("notes");
+    json(&run(
+        root.path(),
+        &["release", "asset", "linux-x64", "--format", "json"],
+    ));
+    let tarball = root.path().join("demo_1.2.3_linux_x64.tar.gz");
+    assert_eq!(entries(&tarball), ["-notes.txt"]);
 }
 
 /// A repository that signs a packslip: one target, and a manifest git tracks.

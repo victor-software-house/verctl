@@ -60,6 +60,7 @@ The load SHALL check each `assets.generated` `path` with its placeholders expand
 It SHALL refuse a `path` that is empty, absolute, ends in `/`, or contains a `..` component.
 
 Each component SHALL use only ASCII letters, digits, `.`, `_` and `-`, so no backslash or Unicode form can name one file two ways.
+No component SHALL start with `-`, which tar would read as an option.
 
 #### Scenario: A path outside the tarball
 

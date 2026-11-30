@@ -469,6 +469,7 @@ fn tar(tarball: &Path, dir: &Path, files: Vec<String>) -> Result<()> {
         tarball.to_str().context("tarball path")?,
         "-C",
         dir.to_str().context("dir")?,
+        "--",
     ]);
     tar.extend(files);
     process::run_inherit(&tar, Duration::from_mins(2)).context("tar")?;
@@ -536,7 +537,14 @@ fn generate(
     let mut ctx = target_ctx(plan, target);
     ctx.insert("binary", binary.to_str().context("binary path")?.to_owned());
     for entry in &plan.generated {
-        let relative = expand_one(&entry.path, &ctx);
+        let relative = components(&expand_one(&entry.path, &ctx)).join("/");
+        if entry.run.iter().any(|part| part.contains("{binary}")) {
+            anyhow::ensure!(
+                binary.is_file(),
+                "assets.generated {relative}: {} is not a file, and its `run` uses it as {{binary}}",
+                binary.display()
+            );
+        }
         let content = process::run_limited(&expand(&entry.run, &ctx), &[], BUILD_TIMEOUT)
             .with_context(|| format!("assets.generated {relative}"))?;
         write_new_file(dir, &relative, &content)
@@ -546,15 +554,12 @@ fn generate(
     Ok(files)
 }
 
-/// Writes `content` to `relative` under `dir` as a new regular file, making
-/// the directories on the way, and refuses a path whose directory is a link,
-/// so the file cannot land outside `dir`.
+/// Writes `content` to `relative`, a path of plain components, under `dir` as
+/// a new regular file, making the directories on the way, and refuses a path
+/// whose directory is a link, so the file cannot land outside `dir`.
 fn write_new_file(dir: &Path, relative: &str, content: &str) -> Result<()> {
     let mut at = dir.to_path_buf();
-    let mut parts = relative
-        .split('/')
-        .filter(|part| !part.is_empty() && *part != ".")
-        .peekable();
+    let mut parts = relative.split('/').peekable();
     while let Some(part) = parts.next() {
         at.push(part);
         if parts.peek().is_none() {
@@ -1035,6 +1040,11 @@ fn unsafe_path(path: &str) -> Option<String> {
     if parts.clone().any(|part| part == "..") {
         return Some("has a .. component, which leaves the tarball's directory".to_owned());
     }
+    if let Some(part) = parts.clone().find(|part| part.starts_with('-')) {
+        return Some(format!(
+            "has the component {part:?}, which starts with '-': tar would read it as an option"
+        ));
+    }
     parts
         .find(|part| {
             !part
@@ -1048,11 +1058,19 @@ fn unsafe_path(path: &str) -> Option<String> {
         })
 }
 
-/// The components of `path` that name something: no `.`, no empty one from a
-/// repeated separator, and ASCII case folded.
-fn plain_parts(path: &str) -> Vec<String> {
+/// The components of `path` that name something: no `.`, and no empty one from
+/// a repeated separator. Their case is kept, as the file system keeps it.
+fn components(path: &str) -> Vec<&str> {
     path.split('/')
         .filter(|part| !part.is_empty() && *part != ".")
+        .collect()
+}
+
+/// [`components`] with ASCII case folded, which is how two paths are told to
+/// name one file on a file system that ignores case.
+fn plain_parts(path: &str) -> Vec<String> {
+    components(path)
+        .into_iter()
         .map(str::to_ascii_lowercase)
         .collect()
 }
@@ -1100,6 +1118,15 @@ mod tests {
 
     use super::{STOCK_BUILD, STOCK_PREPARE, plan, strings};
     use crate::config::Config;
+
+    /// `text` with every line indented by `spaces`, so a block written at the
+    /// left margin can sit under a key.
+    fn indented(text: &str, spaces: usize) -> String {
+        let pad = " ".repeat(spaces);
+        text.lines()
+            .map(|line| [pad.as_str(), line, "\n"].concat())
+            .collect()
+    }
 
     fn load(yaml: &str) -> Result<Config> {
         Config::parse(yaml)
@@ -1818,6 +1845,8 @@ mod tests {
             ("../share/x.kdl", "has a .. component"),
             ("share/../../x", "has a .. component"),
             ("/etc/x", "is absolute"),
+            ("-x/y.kdl", "starts with '-'"),
+            ("share/--help", "starts with '-'"),
             ("share/", "ends in /"),
             ("", "is empty"),
             (".", "names the tarball's directory"),
@@ -1858,14 +1887,24 @@ mod tests {
             (&["Demo"][..], "\"demo\""),
             (&["demo/x"][..], "\"demo\""),
         ] {
-            let listed = paths
+            let listed: String = paths
                 .iter()
-                .map(|path| format!("    - path: {path}\n      run: [spec]\n"))
-                .collect::<Vec<_>>()
-                .concat();
-            let error = with(&format!(
-                "assets:\n  bin: demo\n  generated:\n{listed}  linux-x64: {{}}\n"
-            ))
+                .map(|path| {
+                    indented(
+                        &indoc::formatdoc! {"
+                            - path: {path}
+                              run: [spec]
+                        "},
+                        4,
+                    )
+                })
+                .collect();
+            let error = with(&indoc::formatdoc! {"
+                assets:
+                  bin: demo
+                  generated:
+                {listed}  linux-x64: {{}}
+            "})
             .expect_err(&listed);
             let text = format!("{error:#}");
             assert!(text.contains(said), "{listed}: {text}");
