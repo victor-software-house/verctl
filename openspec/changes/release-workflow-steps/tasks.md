@@ -7,7 +7,7 @@ The pull request's CI verifies every lint and test task.
 - [ ] 1.1 `release.yml` has no `mise-ignored-config-paths` input, step, output or `cache_key_prefix`.
   Verify: `rg -n 'mise-ignored-config-paths|MISE_IGNORED_CONFIG_PATHS|cache_key_prefix' .github/workflows/release.yml` finds nothing, and `mise run lint:workflows` and `mise run policy` pass.
 - [ ] 1.2 Each build step runs only `chmod +x`, and `mise.release.toml` puts the build first on PATH.
-  Verify: with `RUNNER_TEMP` set to a folder holding a stub `verctl-build/verctl`, `MISE_ENV=release mise run ver status` and `MISE_ENV=release mise exec -- verctl release` both run the stub, and `mise run hooks:lockfile` passes with `RUNNER_TEMP` unset.
+  Verify: with `RUNNER_TEMP` set to a folder that contains a stub `verctl-build/verctl`, `MISE_ENV=release mise run ver status` and `MISE_ENV=release mise exec -- verctl release` both run the stub, and `mise run hooks:lockfile` passes with `RUNNER_TEMP` unset.
 - [ ] 1.3 `assets` and `publish` set `VERCTL_TOOL` and run `mise exec ${VERCTL_TOOL:+"${VERCTL_TOOL}"} -- verctl`.
   Verify: `rg -n VERCTL_BIN .github` finds nothing.
 - [ ] 1.4 The registry-token and `release sign --help` steps are gone, and the mint step checks `REGISTRY_TOKEN_SET`.
