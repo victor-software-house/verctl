@@ -57,20 +57,34 @@ Each `path` SHALL join the files the tarball packs, in a compiled run and a `--p
 ### Requirement: A generated path stays inside the tarball
 
 The load SHALL check each `assets.generated` `path` with its placeholders expanded for each target.
-It SHALL compare paths after removing `.` components and repeated separators, and with case folded, since macOS file systems ignore case.
+It SHALL refuse a `path` that is empty, absolute, ends in `/`, or contains a `..` component.
 
-It SHALL refuse a `path` that is empty, absolute, ends in `/`, contains a `..` component, or contains a backslash.
-It SHALL also refuse a `path` that equals, contains or sits under another entry's path or a file the tarball already packs, such as the binary.
+Each component SHALL use only ASCII letters, digits, `.`, `_` and `-`, so no backslash or Unicode form can name one file two ways.
 
 #### Scenario: A path outside the tarball
 
 - **WHEN** an `assets.generated` entry sets `path: ../share/x.kdl` or `path: /etc/x`
 - **THEN** the load fails and names that entry's `path`
 
+### Requirement: Generated paths name distinct files
+
+The load SHALL compare expanded paths after removing `.` components and repeated separators, and with case folded, since macOS file systems ignore case.
+It SHALL refuse a `path` that equals, contains or sits under another entry's path or a file the tarball already packs, such as the binary.
+
 #### Scenario: A path that replaces the binary
 
 - **WHEN** `assets.bin` is `demo` and an `assets.generated` entry sets `path: ./demo`, `path: Demo` or `path: demo/x`
 - **THEN** the load fails and names that entry's `path` and the binary
+
+### Requirement: A generated file is a regular file
+
+verctl SHALL write each file itself, as a new regular file, and SHALL refuse a `path` whose directories include a link.
+The tarball SHALL contain each generated file as a regular file.
+
+#### Scenario: A link in the directory
+
+- **WHEN** the build left `share` as a symlink and an `assets.generated` entry sets `path: share/usage/demo.kdl`
+- **THEN** `release asset` fails, names `share`, and writes no tarball
 
 ### Requirement: release packslip signs every tarball of the Release
 
