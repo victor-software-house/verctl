@@ -13,10 +13,18 @@ name: Consumers
 # musl tarball.
 #
 # A dispatch takes a version, or the latest release, prereleases included.
+#
+# verctl publishes its Release with the job's GITHUB_TOKEN, and an event that
+# token causes starts no workflow, so a release event never reaches this one.
+# A finished Self-release run on main starts it instead. The plan checks the
+# release whose tag points at that run's commit, and stops when there is none,
+# as after a push that released nothing.
 
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: [Self-release]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       version:
@@ -29,7 +37,7 @@ permissions:
 
 # One check per release, so a rerun of a version waits for the one running.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.release.tag_name || inputs.version || 'latest' }}
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_sha || inputs.version || 'latest' }}
   cancel-in-progress: false
 
 env:
@@ -41,12 +49,14 @@ env:
 jobs:
   plan:
     name: Plan
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-26.04
     # Recent runs take under 2 minutes.
     timeout-minutes: 10
     permissions:
       contents: read
     outputs:
+      tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       platforms: ${{ steps.plan.outputs.platforms }}
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -66,16 +76,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           VERSION_INPUT: ${{ inputs.version }}
         run: mise run consumers:version
       - name: Check out the release
+        if: steps.version.outputs.tag != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ steps.version.outputs.tag }}
           path: release
       - name: Plan the targets
+        if: steps.version.outputs.tag != ''
         id: plan
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -86,7 +98,7 @@ jobs:
   consumer:
     name: ${{ matrix.id }}
     needs: plan
-    if: fromJson(needs.plan.outputs.matrix).include[0] != null
+    if: needs.plan.outputs.tag != '' && fromJson(needs.plan.outputs.matrix).include[0] != null
     runs-on: ${{ matrix.labels }}
     # A musl target runs in Alpine, and the other targets run on the runner.
     container: ${{ matrix.container }}
