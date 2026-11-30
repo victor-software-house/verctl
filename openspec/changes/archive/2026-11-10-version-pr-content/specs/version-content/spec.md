@@ -11,20 +11,20 @@ nothing included. It SHALL report the commands and steps it ran under
 
 #### Scenario: A cargo package with a tracked Cargo.lock
 
-- **WHEN** `demo` at `Cargo.toml` is `0.3.0`, `Cargo.lock` is tracked, and `.changeset/fix.md` holds `demo: patch`
+- **WHEN** `demo` at `Cargo.toml` is `0.3.0`, `Cargo.lock` is tracked, and `.changeset/fix.md` contains `demo: patch`
 - **THEN** `verctl version --format json` exits zero
 - **AND** `Cargo.toml` and `Cargo.lock` both record `demo` at `0.3.1`
 - **AND** the report's `after` lists `cargo update --workspace`
 
 #### Scenario: A fragment that bumps nothing is consumed
 
-- **WHEN** `.changeset/docs.md` holds only `demo: none` and no other fragment is pending
+- **WHEN** `.changeset/docs.md` contains only `demo: none` and no other fragment is pending
 - **THEN** `verctl version` removes `.changeset/docs.md` and changes no manifest
 
 ### Requirement: A Version PR changes only what the version step writes
 
 A Version PR SHALL fail when it changes any path outside what the version step
-writes. That write set holds manifests, lockfiles, CHANGELOGs, pinned and served
+writes. That write set contains manifests, lockfiles, CHANGELOGs, pinned and served
 files, consumed fragments, and the paths `prepare.stage` names, read from the
 configuration at the merge-base. `check` SHALL constrain only which paths that
 `prepare.stage` names change, not their content, which the Version PR's review

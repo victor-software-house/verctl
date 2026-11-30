@@ -14,7 +14,7 @@ The crates.io rate limit for new crates stopped two runs.
 Two workflow pull requests merged before the retry.
 The third run uploaded every crate and then failed to create the Release
 (run 39198937088).
-The operator finished it by hand with a token that holds the permission.
+The operator finished it by hand with a token that has the permission.
 
 The operator decided on 2026-10-19 against granting `workflows: write` to
 any App, and for tagging at merge instead.

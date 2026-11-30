@@ -29,7 +29,7 @@ already guarantees for the commit it hands to the run.
 When GitHub refuses an early Release with 403 for a missing permission, the
 uploads still run.
 The run fails at the end, naming the refusal beside any later failure.
-A rerun with a token that holds the permission then has only the Release left
+A rerun with a token that has the permission then has only the Release left
 to do.
 
 Any other early failure, such as an existing tag that names another commit,

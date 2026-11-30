@@ -40,10 +40,10 @@ Public override and disable path: omit `--prebuilt-self`, or set `VERCTL_PREBUIL
 
 The `Build the tarball` step sets `VERCTL_PREBUILT_SELF` to `true` when `inputs.verctl-artifact` is set.
 The build job compiled `github.sha`, and `--prebuilt-self` refuses a release of another version than the running verctl's.
-So a tarball never holds a binary of another version.
+So a tarball never contains a binary of another version.
 
 The release names that same commit, so a binary is never built from newer source than its tag.
-verctl plans only the versions HEAD holds, with HEAD as the plan commit (`src/pending.rs:311-314`), and every job checks out the run's commit.
+verctl plans only the versions HEAD has, with HEAD as the plan commit (`src/pending.rs:311-314`), and every job checks out the run's commit.
 publish creates the draft with `target_commitish` set to HEAD (`src/publish.rs:1085-1089`, `src/github.rs:670-675`), and GitHub creates the tag there when it publishes the draft.
 
 A tag or a published Release at another commit fails publish before any upload (`src/github.rs:590-612`).

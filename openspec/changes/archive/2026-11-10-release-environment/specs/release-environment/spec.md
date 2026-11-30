@@ -22,15 +22,15 @@ Otherwise it SHALL read only `registry-token`.
 
 #### Scenario: Token kept in the environment
 
-- **WHEN** a caller passes `environment: release` and `secrets: inherit`, and the `release` environment holds `CARGO_REGISTRY_TOKEN`
+- **WHEN** a caller passes `environment: release` and `secrets: inherit`, and the `release` environment has `CARGO_REGISTRY_TOKEN`
 - **THEN** `verctl publish` runs with `CARGO_REGISTRY_TOKEN` set to the environment's value
 
 #### Scenario: No environment, repository secret present
 
-- **WHEN** a caller passes `secrets: inherit` and no `environment`, and the repository holds `CARGO_REGISTRY_TOKEN`
+- **WHEN** a caller passes `secrets: inherit` and no `environment`, and the repository contains `CARGO_REGISTRY_TOKEN`
 - **THEN** the `publish` job reads no registry token, as before
 
-#### Scenario: Trusted publishing in an environment that holds a token
+#### Scenario: Trusted publishing in an environment that contains a token
 
-- **WHEN** a caller passes `environment: release`, `crates-io-trusted-publishing: true`, and `secrets: inherit`, and the `release` environment holds `CARGO_REGISTRY_TOKEN`
+- **WHEN** a caller passes `environment: release`, `crates-io-trusted-publishing: true`, and `secrets: inherit`, and the `release` environment has `CARGO_REGISTRY_TOKEN`
 - **THEN** the `publish` job publishes with the trusted-publishing token and does not fail the "not both" guard

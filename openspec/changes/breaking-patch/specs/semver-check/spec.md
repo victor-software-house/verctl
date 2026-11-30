@@ -6,7 +6,7 @@
 It SHALL report the crate as `skipped: patch! fragment` and run no check for it.
 A pending `minor` or `major` fragment SHALL keep its own decision.
 
-On a Version PR, `verctl semver` SHALL also skip a crate one patch above its crates.io baseline when the CHANGELOG section of the manifest version holds `### Breaking`.
+On a Version PR, `verctl semver` SHALL also skip a crate one patch above its crates.io baseline when the CHANGELOG section of the manifest version contains `### Breaking`.
 
 #### Scenario: A marked break
 
@@ -15,15 +15,15 @@ On a Version PR, `verctl semver` SHALL also skip a crate one patch above its cra
 
 #### Scenario: The next release checks again
 
-- **WHEN** the Version PR consumed `.changeset/library-api.md`, crates.io holds 0.8.1, and `.changeset/` holds only `verctl: patch`
+- **WHEN** the Version PR consumed `.changeset/library-api.md`, crates.io has 0.8.1, and `.changeset/` contains only `verctl: patch`
 - **THEN** `verctl semver` runs `cargo semver-checks` for `verctl` against 0.8.1
 
 #### Scenario: The Version PR of a marked patch
 
-- **WHEN** the Version PR consumed `.changeset/library-api.md`, `Cargo.toml` holds `version = "0.8.1"`, crates.io holds 0.8.0, and `CHANGELOG.md` has `## verctl 0.8.1` with `### Breaking`
+- **WHEN** the Version PR consumed `.changeset/library-api.md`, `Cargo.toml` contains `version = "0.8.1"`, crates.io has 0.8.0, and `CHANGELOG.md` has `## verctl 0.8.1` with `### Breaking`
 - **THEN** `verctl semver` reports `verctl` as `skipped: patch! fragment`
 
 #### Scenario: A minor beside the mark
 
-- **WHEN** `.changeset/` holds `demo: patch!` and `demo: minor`
+- **WHEN** `.changeset/` contains `demo: patch!` and `demo: minor`
 - **THEN** `verctl semver` reports `demo` as `skipped: minor fragment`

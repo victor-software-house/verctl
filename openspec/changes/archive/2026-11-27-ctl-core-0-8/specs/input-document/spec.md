@@ -8,10 +8,10 @@ The command line SHALL win over the environment, the environment over the docume
 
 #### Scenario: Status from a JSON document
 
-- **WHEN** `verctl status --input doc.json --format json` runs where `doc.json` holds `{"dir": "other/.changeset"}`
+- **WHEN** `verctl status --input doc.json --format json` runs where `doc.json` contains `{"dir": "other/.changeset"}`
 - **THEN** it writes the same report as `verctl status --dir other/.changeset --format json`
 
 #### Scenario: An unknown key
 
-- **WHEN** `doc.yaml` holds `dirr: other` and `verctl status --input doc.yaml` runs
+- **WHEN** `doc.yaml` contains `dirr: other` and `verctl status --input doc.yaml` runs
 - **THEN** it exits 2, and the error names `doc.yaml`, line 1 and the key `dirr`

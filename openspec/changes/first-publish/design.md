@@ -1,6 +1,6 @@
 # Design
 
-The research note `docs/research/2026-11-13-atomic-releases.md` holds the evidence for each decision.
+The research note `docs/research/2026-11-13-atomic-releases.md` contains the evidence for each decision.
 The operator made the decisions on 2026-11-13 and 2026-11-14.
 
 ## 1. `release --new`
@@ -70,7 +70,7 @@ It lost because they are one act, and a crate created without its entry stays un
 **Override.**
 None needed: `release --new` and `release trust` run alone.
 
-## 4. The first version is the one the default branch holds
+## 4. The first version is the one the default branch has
 
 **Decision.**
 A standalone package first publishes at `0.0.0`, where verctl already starts it, and `check registry` fails a never-published standalone package at any other version.

@@ -17,30 +17,30 @@ A member of a shared-version group, a workspace member with `version.workspace =
 
 #### Scenario: A patch fragment on a new package
 
-- **WHEN** `Cargo.toml` declares version `0.0.0` for package `demo` and `.changeset/first.md` holds `demo: patch`
+- **WHEN** `Cargo.toml` declares version `0.0.0` for package `demo` and `.changeset/first.md` contains `demo: patch`
 - **THEN** `verctl version --dry-run` plans `demo` from `0.0.0` to `0.0.1`
 
 #### Scenario: A minor fragment on a new package
 
-- **WHEN** `Cargo.toml` declares version `0.0.0` for package `demo` and `.changeset/first.md` holds `demo: minor`
+- **WHEN** `Cargo.toml` declares version `0.0.0` for package `demo` and `.changeset/first.md` contains `demo: minor`
 - **THEN** `verctl version --dry-run` exits non-zero
 - **AND** its error names `package demo` and `first_minor`
 
 #### Scenario: The operator opens a package at 0.1.0
 
-- **WHEN** package `demo` at `0.0.0` declares `first_minor: true` in `.ctl/ver.yaml` and `.changeset/first.md` holds `demo: minor`
+- **WHEN** package `demo` at `0.0.0` declares `first_minor: true` in `.ctl/ver.yaml` and `.changeset/first.md` contains `demo: minor`
 - **THEN** `verctl version --dry-run` plans `demo` from `0.0.0` to `0.1.0`
 
 #### Scenario: A none fragment on a new package
 
-- **WHEN** package `demo` at `0.0.0` has only `.changeset/first.md` holding `demo: none`
+- **WHEN** package `demo` at `0.0.0` has only `.changeset/first.md` containing `demo: none`
 - **THEN** `verctl version --dry-run` plans no bump and exits zero
 
 #### Scenario: A new standalone package first publishes at 0.0.0
 
 - **WHEN** package `demo` at `0.0.0` is absent from crates.io and `verctl release --new` runs
 - **THEN** it publishes `demo` `0.0.0`
-- **AND** the first Version PR for `demo`, with `.changeset/first.md` holding `demo: patch`, plans `0.0.0` to `0.0.1`
+- **AND** the first Version PR for `demo`, with `.changeset/first.md` containing `demo: patch`, plans `0.0.0` to `0.0.1`
 
 #### Scenario: A never-published package at another version
 

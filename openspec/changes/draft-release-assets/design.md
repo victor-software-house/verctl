@@ -94,7 +94,7 @@ A hand-run `release` has no such variable and declares the commit's own targets.
 
 ### 7. A job without registry credentials
 
-`finalize` holds no registry token, and a run there must never upload.
+`finalize` contains no registry token, and a run there must never upload.
 `release --releases-only` (`VERCTL_RELEASES_ONLY`) creates and publishes tags and Releases and starts no publisher.
 It refuses a package whose version the registry does not list, so a publish that failed stops the leg.
 

@@ -88,11 +88,11 @@ It SHALL read the repository from the `origin` remote and the workflow file from
 
 `verctl release trust` SHALL read the owner's token from `VERCTL_OWNER_TOKEN`, because crates.io adds an entry only for a token with the `trusted-publishing` scope.
 Without it, it SHALL exit non-zero naming the variable and send no request.
-A crate that already holds 5 entries, the crates.io limit, SHALL fail naming the limit, and the other crates SHALL still be handled.
+A crate that already contains 5 entries, the crates.io limit, SHALL fail naming the limit, and the other crates SHALL still be handled.
 
 #### Scenario: A crate at the limit
 
-- **WHEN** crate `demo` holds 5 entries, none naming this repository, and `verctl release trust` runs
+- **WHEN** crate `demo` has 5 entries, none naming this repository, and `verctl release trust` runs
 - **THEN** it exits non-zero naming `demo` and the limit of 5, and sends no `POST` for `demo`
 
 #### Scenario: No owner's token
@@ -118,4 +118,4 @@ verctl SHALL publish no placeholder version.
 #### Scenario: A name to reserve
 
 - **WHEN** an operator runs `verctl release bootstrap demo-next --version 0.0.0` to create `demo-next` at a version its manifest does not hold
-- **THEN** verctl refuses the unknown `--version` option, because no command takes a version other than the one the manifest holds
+- **THEN** verctl refuses the unknown `--version` option, because no command takes a version other than the one the manifest contains

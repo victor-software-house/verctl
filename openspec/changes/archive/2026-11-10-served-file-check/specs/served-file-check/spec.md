@@ -4,7 +4,7 @@
 
 `verctl check` SHALL render every template in `.ctl/templates/` at the
 versions the manifests hold, and SHALL fail when a target's bytes differ from
-the rendering. It SHALL do so whether or not `.changeset/` holds fragments,
+the rendering. It SHALL do so whether or not `.changeset/` contains fragments,
 and SHALL name every differing target with its template before it exits.
 
 #### Scenario: A served file edited by hand
@@ -27,7 +27,7 @@ than the one the manifest holds.
 
 #### Scenario: A pins entry left behind
 
-- **WHEN** a `pins` entry on `tools.toml` matches `demo` at 0.7.3, `Cargo.toml` holds `demo` 0.7.4, and `verctl check` runs
+- **WHEN** a `pins` entry on `tools.toml` matches `demo` at 0.7.3, `Cargo.toml` contains `demo` 0.7.4, and `verctl check` runs
 - **THEN** it exits non-zero and names `tools.toml`
 
 ### Requirement: A served file has one owner
@@ -51,9 +51,9 @@ SHALL name `verctl render`.
 #### Scenario: A hand edit reverted
 
 - **WHEN** `tasks/ver/ver` was edited by hand, `verctl check` fails, and `verctl render` runs
-- **THEN** `tasks/ver/ver` holds its template's output again and `verctl check` exits zero
+- **THEN** `tasks/ver/ver` contains its template's output again and `verctl check` exits zero
 
 #### Scenario: A template changed with no fragment pending
 
 - **WHEN** `.ctl/templates/ver.jinja` is edited, `.changeset/` is empty, and `verctl render` runs
-- **THEN** `tasks/ver/ver` holds the new output and `verctl check` exits zero
+- **THEN** `tasks/ver/ver` contains the new output and `verctl check` exits zero

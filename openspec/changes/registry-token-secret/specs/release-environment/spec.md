@@ -12,22 +12,22 @@ When `environment` is set, the `publish` job SHALL receive the environment's val
 
 #### Scenario: Token kept in the environment
 
-- **WHEN** a caller passes `environment: release` and maps `registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}`, and only the `release` environment holds `CARGO_REGISTRY_TOKEN`
+- **WHEN** a caller passes `environment: release` and maps `registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}`, and only the `release` environment has `CARGO_REGISTRY_TOKEN`
 - **THEN** `verctl publish` runs with `CARGO_REGISTRY_TOKEN` set to the environment's value
 
 #### Scenario: No environment, repository secret present
 
-- **WHEN** a caller passes `secrets: inherit` and no `environment`, and the repository holds `CARGO_REGISTRY_TOKEN`
+- **WHEN** a caller passes `secrets: inherit` and no `environment`, and the repository contains `CARGO_REGISTRY_TOKEN`
 - **THEN** the `publish` job reads no registry token, as before
 
-#### Scenario: Trusted publishing in an environment that holds a token
+#### Scenario: Trusted publishing in an environment that contains a token
 
-- **WHEN** a caller passes `environment: release` and `crates-io-trusted-publishing: true`, maps no `registry-token`, and the `release` environment holds `CARGO_REGISTRY_TOKEN`
+- **WHEN** a caller passes `environment: release` and `crates-io-trusted-publishing: true`, maps no `registry-token`, and the `release` environment has `CARGO_REGISTRY_TOKEN`
 - **THEN** the `publish` job publishes with the trusted-publishing token and does not fail the "not both" guard
 
 #### Scenario: A token reached only through secrets: inherit
 
-- **WHEN** a caller passes `environment: release` and `secrets: inherit`, maps no `registry-token`, and the `release` environment holds `CARGO_REGISTRY_TOKEN`
+- **WHEN** a caller passes `environment: release` and `secrets: inherit`, maps no `registry-token`, and the `release` environment has `CARGO_REGISTRY_TOKEN`
 - **THEN** the `publish` job reads no registry token
 
 ## ADDED Requirements
@@ -61,4 +61,4 @@ It SHALL start no other command with the token, and SHALL start no command with 
 #### Scenario: A build sees no token
 
 - **WHEN** `verctl release asset linux-x64 --dry-run` runs with `VERCTL_REGISTRY_TOKEN` and `VERCTL_TRUSTED_PUBLISHING_TOKEN` set
-- **THEN** the asset build's environment holds neither variable
+- **THEN** the asset build's environment has neither variable

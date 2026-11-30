@@ -30,7 +30,7 @@ Read on 2026-11-10 (UTC).
 - **cargo-semver-checks lint levels** ([README][csc-levels]): `[package.metadata.cargo-semver-checks.lints]` sets each lint to `deny`, `warn`, or `allow`.
   It applies to every run until the table is edited again, which is why [#235][pr-235] existed.
 - **Conventional Commits** ([1.0.0][cc]): `!` after the type, as in `feat!:`, marks a breaking change, and tools render those commits under a breaking heading.
-- **Upstream drift exception** in another repository of ours: a patch changeset holds the package, the reason, and the task that removes it.
+- **Upstream drift exception** in another repository of ours: a patch changeset contains the package, the reason, and the task that removes it.
   The gate reads the pending changesets, skips only while that changeset is pending, and the changelog template lists it under its own heading.
 
 What this design takes:
@@ -89,7 +89,7 @@ The Version PR consumes the fragment, yet it still runs the Semver step with the
 
 There the mark is read from the version's CHANGELOG section: a `### Breaking` heading skips the crate the same way.
 `group_entries` writes the heading in Rust, so no custom template can drop it.
-Once crates.io holds the version, the section does not count.
+Once crates.io has the version, the section does not count.
 
 The row label is `skipped: patch! fragment`.
 

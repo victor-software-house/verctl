@@ -6,7 +6,7 @@
    - The action enables auto-merge and exits.
      GitHub merges when the required checks pass.
    - Alternative: poll the checks inside the workflow and merge.
-     Lost: it holds a runner for the whole CI run and duplicates what branch
+     Lost: it occupies a runner for the whole CI run and duplicates what branch
      rules already enforce.
 2. **Refuse without a required check.**
    - The action reads the base branch's rules through

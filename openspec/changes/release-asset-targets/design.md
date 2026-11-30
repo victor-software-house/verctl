@@ -27,10 +27,10 @@ A target added after a release therefore reopens that release.
 
 ### 1. A release is checked for the HEAD targets that the release commit also declared
 
-`checked_targets(targets, assets, declared)` returns `targets` unchanged when the Release already holds every asset.
+`checked_targets(targets, assets, declared)` returns `targets` unchanged when the Release already contains every asset.
 Otherwise it reads `.ctl/ver.yaml` at `sha` and keeps the targets whose id that config declares under `assets.targets`.
 
-The intersection keeps HEAD's matrix, which holds the runner, triple, and file name each job uses.
+The intersection keeps HEAD's matrix, which contains the runner, triple, and file name each job uses.
 The old commit decides only which ids are checked.
 
 Alternatives considered:

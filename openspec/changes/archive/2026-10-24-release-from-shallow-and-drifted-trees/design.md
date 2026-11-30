@@ -52,7 +52,7 @@ Other failures keep their current message.
 
 The fix in the workflow would mint a GitHub App token with
 `workflows: write` for the publish job. The App the Version PR already uses
-holds `contents: write`, `metadata: read`, and `pull_requests: write`, and no
+contains `contents: write`, `metadata: read`, and `pull_requests: write`, and no
 `workflows`.
 Granting it widens what that App can change in every installed repository,
 so it was an operator decision.

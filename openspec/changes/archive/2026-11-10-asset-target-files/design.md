@@ -2,7 +2,7 @@
 
 ## Context
 
-`assets.dir` and `assets.files` set what every target's tarball holds ([package-asset-files][package-asset-files]).  
+`assets.dir` and `assets.files` set what every target's tarball contains ([package-asset-files][package-asset-files]).  
 Its design weighed per-target lists and left them out, because no caller then shipped different files per platform.  
 One caller now does, as the proposal shows.
 
@@ -15,7 +15,7 @@ One caller now does, as the proposal shows.
    A build argv already takes the placeholders, such as `mise run "build:{os}"`, so each target can build what its list needs.  
    A per-target `build` was considered and lost for the same reason.
 3. **Replace, not merge.**  
-   A target's list is the whole tarball, so a reader sees what it holds in one place.  
+   A target's list is the whole tarball, so a reader sees what it contains in one place.  
    Adding to the shared list was considered and lost: it cannot drop a shared file.  
    Dropping one is the case that started this change.
 4. **An unset target list means the shared one, and an empty list fails.**  

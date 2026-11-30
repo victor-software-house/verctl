@@ -17,7 +17,7 @@ step refreshes lockfiles itself, and the report field `next` becomes `after`.
 
 ## Changes
 
-This change holds what every part shares: the goals, `.ctl/ver.yaml`, the
+This change contains what every part shares: the goals, `.ctl/ver.yaml`, the
 decisions, the workaround inventory, and the migration. Each part is its own
 change with its own proposal. The parts are [derived-release-state][drs],
 [release-completion][rc], [`version-pr-identity`][vpi],

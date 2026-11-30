@@ -49,7 +49,7 @@ docs.rs still reports `doc_status` false or answers 404.
 
 #### Scenario: A tag only the remote has
 
-- **WHEN** the checkout holds no tags and `origin` has `v0.4.6` naming HEAD, where `demo@0.4.6` is released
+- **WHEN** the checkout contains no tags and `origin` has `v0.4.6` naming HEAD, where `demo@0.4.6` is released
 - **THEN** `verctl docs` polls docs.rs for `demo@0.4.6`
 
 #### Scenario: An annotated tag

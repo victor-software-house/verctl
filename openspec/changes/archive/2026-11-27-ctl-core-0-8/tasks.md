@@ -7,7 +7,7 @@ All of the change shipped in [#432][verctl#432], merged as [c7747ab][merge] and 
 
 - [x] 1.1 Pin ctl-core `=0.8.0-rc.2` in both dependency tables with `input-document` and `input-json`, and take it past the cooldown with `mise run update:own`.
   Verify: `cargo tree -d` lists one copy of each ctl crate and of serde-saphyr.
-  - 2026-11-27 (UTC), pinned in [132ac01][c132ac01]: [`Cargo.toml`][cargo-toml] holds `ctl-core = "=0.8.0-rc.2"` with `input`, `input-document`, `input-json`, `surface` and `usage`.
+  - 2026-11-27 (UTC), pinned in [132ac01][c132ac01]: [`Cargo.toml`][cargo-toml] contains `ctl-core = "=0.8.0-rc.2"` with `input`, `input-document`, `input-json`, `surface` and `usage`.
     It names ctl-core in one dependency table, so the pin sits in the only table that lists it.
   - 2026-11-27 (UTC), departure: `mise run update:own` did not move the lock.
     It refuses the added crates erased-serde 0.4.11 and typeid 1.0.3, which no trusted owner publishes.
@@ -15,7 +15,7 @@ All of the change shipped in [#432][verctl#432], merged as [c7747ab][merge] and 
     The lock diff of [132ac01][c132ac01] added ctl-input, erased-serde and typeid, dropped yamled, and moved the ctl crates and vsh-serde-saphyr.
   - 2026-11-27 (UTC), read from [`Cargo.lock`][cargo-lock] at the merge commit: one entry each for ctl-core, ctl-input, ctl-layout, ctl-term, ctl-text and vsh-serde-saphyr.
     The ctl crates are all at 0.8.0-rc.2.
-    Nobody ran `cargo tree -d`; one lock entry per name means the graph holds one copy of each.
+    Nobody ran `cargo tree -d`; one lock entry per name means the graph contains one copy of each.
 - [x] 1.2 Migrate every 0.8 break by the changelog's migration notes, and accept snapshots from a real run.
   Verify: `mise run verify` passes on the build host.
   - 2026-11-27 (UTC), migrated in [ec72091][cec72091] and [f20dd98][cf20dd98].

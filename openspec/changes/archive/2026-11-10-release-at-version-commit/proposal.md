@@ -22,7 +22,7 @@ It ships as a patch.
 2. `verctl publish --plan` lists every incomplete version commit, oldest
    first, so one workflow run releases all of them in order.
 3. `verctl publish` checks the tag and the Release before it creates them.
-   When everything already holds it reports `nothing to release` and exits
+   When everything is already true it reports `nothing to release` and exits
    zero.
 
 ## Capabilities

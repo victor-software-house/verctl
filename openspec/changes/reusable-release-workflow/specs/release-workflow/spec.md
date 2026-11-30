@@ -85,7 +85,7 @@ job SHALL read the pull request event, its head branch, or its labels.
 - **WHEN** a commit that changes no manifest version lands on `main` and every release at its versions is complete
 - **THEN** `plan` reports nothing pending, `publish` and `assets` are skipped, and `propose` opens or updates the Version PR
 
-#### Scenario: A failed publish holds the next Version PR
+#### Scenario: A failed publish blocks the next Version PR
 
 - **WHEN** `cargo publish` fails in the `publish` job
 - **THEN** `propose` does not run, and the next push to `main` plans the same version commit again
@@ -119,7 +119,7 @@ caller SHALL grant `contents: write` and `pull-requests: write`.
 #### Scenario: A repository without the App or the Actions setting
 
 - **WHEN** a caller maps no App secrets and that repository setting is off
-- **THEN** `propose` exits non-zero and its error names the setting
+- **THEN** `propose` exits non-zero and its error shows the setting
 
 ### Requirement: Steps pass settings through the environment
 

@@ -1,6 +1,6 @@
 # Design
 
-The research note `docs/research/2026-11-13-atomic-releases.md` holds the evidence for each decision.
+The research note `docs/research/2026-11-13-atomic-releases.md` contains the evidence for each decision.
 The operator made each decision on 2026-11-13.
 
 ## 1. Order: draft, registries, then the tag

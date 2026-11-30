@@ -2,7 +2,7 @@
 
 ## Motivation
 
-[docs/served-files.md](../../../../docs/served-files.md) section 6 holds the rule
+[docs/served-files.md](../../../../docs/served-files.md) section 6 contains the rule
 that `check` compares every served file to what its template renders at the
 versions on HEAD.
 It does not.
@@ -27,10 +27,10 @@ Queue row: [VER-020][ver-020].
    HEAD and fails on each served file whose bytes differ, naming the file and
    its template. It does so with or without fragments.
 2. **BREAKING:** `verctl check` fails when a `pins` entry no longer matches
-   at its declared count, or holds a version other than the one on HEAD.
+   at its declared count, or contains a version other than the one on HEAD.
 3. **BREAKING:** `version`, `check`, and `render` fail before writing
    anything when a template's target is also a `pins` file. The message
-   names the file and both declarations.
+   shows the file and both declarations.
 4. **BREAKING:** `verctl render` rewrites the `pins` entries, then renders
    every template, at the versions on HEAD. It writes what `check`
    compares, so it is the one command that fixes a failed check.
@@ -41,7 +41,7 @@ Queue row: [VER-020][ver-020].
 1. Code: `src/main.rs` (`check_report`, `render_report`),
    `src/templates.rs`, `src/pins.rs`.
 2. Docs: `docs/served-files.md` section 6 becomes true; `src/instructions.md`,
-   `skills/verctl/SKILL.md`, and `AGENTS.md` say what `check` verifies.
+   `skills/verctl/SKILL.md`, and `AGENTS.md` state what `check` verifies.
 3. A repository with a hand-edited served file fails `check` on its next pull
    request. The fix is `verctl render`.
 

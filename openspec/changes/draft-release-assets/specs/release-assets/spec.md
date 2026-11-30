@@ -37,11 +37,11 @@ The `releases` of the report SHALL list URLs only.
 ### Requirement: Release lookups see drafts
 
 verctl SHALL find a Release for a tag whether it is a draft or published, and SHALL count an asset only when its state is `uploaded`.
-A draft Release SHALL count as an incomplete release, even when it holds every declared asset.
+A draft Release SHALL count as an incomplete release, even when it contains every declared asset.
 
 #### Scenario: A draft with every asset
 
-- **WHEN** the Release for `v1.2.0` is a draft that holds every declared asset
+- **WHEN** the Release for `v1.2.0` is a draft that contains every declared asset
 - **THEN** `verctl status --github-output` lists its version commit and no asset job
 
 #### Scenario: A draft hidden from the tag endpoint
@@ -111,5 +111,5 @@ Its `plan` job SHALL request `contents: write`, so it lists draft Releases.
 
 #### Scenario: The plan job reads a draft
 
-- **WHEN** a draft Release holds every declared asset and the `plan` job runs with `contents: write`
+- **WHEN** a draft Release contains every declared asset and the `plan` job runs with `contents: write`
 - **THEN** the plan lists the draft's version commit with no asset job, and `finalize` publishes it

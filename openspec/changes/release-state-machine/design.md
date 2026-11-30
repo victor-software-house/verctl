@@ -24,7 +24,7 @@ more of the same.
 
 ## Parts
 
-This change holds the goals, the configuration, the decisions, the
+This change contains the goals, the configuration, the decisions, the
 workarounds, and the migration that every part shares. Each part is its own
 change with its own proposal:
 
@@ -301,7 +301,7 @@ In 0.x, a minor is where breaking changes go. Every breaking change therefore
 ships in one release, 0.8.0, and everything after it is a patch that adds
 without breaking.
 
-**What 0.8.0 holds:** every interface a consumer sees.
+**What 0.8.0 contains:** every interface a consumer sees.
 
 1. The final `.ctl/ver.yaml` schema and every removal.
 2. The command set.

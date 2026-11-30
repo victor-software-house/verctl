@@ -18,7 +18,7 @@ It SHALL download the `--uploaded` tarballs from the draft and run `packslip cre
 
 #### Scenario: No packslip
 
-- **WHEN** no directory on `PATH` holds an executable `packslip`
+- **WHEN** no directory on `PATH` contains an executable `packslip`
 - **THEN** `verctl release sign` fails with `packslip is not on PATH` and names `mise run ver`
 
 ### Requirement: release sign leaves no key file

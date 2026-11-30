@@ -56,7 +56,7 @@ version, the commit that set it, and the command that publishes it first.
 - **WHEN** `demo` is tagged at 0.7.4. Commit `aaa1111` on the first-parent line sets it to 0.7.5, a later commit sets 0.7.6, and `verctl publish` runs at the later commit
 - **THEN** it exits non-zero and publishes nothing
 - **AND** the message names `demo` 0.7.5 as unreleased and `aaa1111` as the commit that set it
-- **AND** the message names the next step: run `verctl publish --plan`, which lists `aaa1111` first, and publish that commit before this one
+- **AND** the message shows the next step: run `verctl publish --plan`, which lists `aaa1111` first, and publish that commit before this one
 
 ### Requirement: A skipped version has one definition
 

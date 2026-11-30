@@ -20,7 +20,7 @@ Queue row: [VER-139][ver-139].
 
 1. When `cargo semver-checks` fails and cargo names a requirement as too new for the cooldown, `verctl semver` reads the crates.io owners of each crate so named.
 2. When every such crate has an owner that `CARGO_TRUSTED_OWNERS` lists, `verctl semver` runs the check once more with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, and that run decides.
-3. Otherwise the check fails as today, and the error names the crates the cooldown rejected and why no retry ran.
+3. Otherwise the check fails as today, and the error shows the crates the cooldown rejected and why no retry ran.
 
 ## Release
 

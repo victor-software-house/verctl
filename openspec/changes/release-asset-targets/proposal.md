@@ -9,7 +9,7 @@ A release made before the target existed then lacks it, so the release counts as
 A caller hit this on 2026-11-11:
 
 1. One commit moved it to verctl 0.8.0, added a `darwin-arm64` target, and added a patch fragment.
-2. The plan then listed its `0.0.1` release, which holds only the `linux-x64` tarball, as incomplete.
+2. The plan then listed its `0.0.1` release, which contains only the `linux-x64` tarball, as incomplete.
 3. The publish job checked out that release's commit, which pins verctl 0.7.4, and failed on `unrecognized subcommand 'release'`.
 4. The asset jobs and the Version PR job were skipped, so no Version PR opens.
 

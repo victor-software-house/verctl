@@ -8,7 +8,7 @@ A package in no group SHALL move on its own.
 
 #### Scenario: One member's fragment moves the group
 
-- **WHEN** group `cli` holds `verctl` and `verctl-core`, both at `1.2.0`, and `.changeset/feat.md` holds `verctl-core: minor`
+- **WHEN** group `cli` contains `verctl` and `verctl-core`, both at `1.2.0`, and `.changeset/feat.md` contains `verctl-core: minor`
 - **THEN** `verctl version` moves both to `1.3.0`
 
 ### Requirement: Changesets groups are read when none are declared
@@ -18,7 +18,7 @@ A `linked` entry SHALL fail the load and name the `groups` entry to write instea
 
 #### Scenario: A repository moving from Changesets
 
-- **WHEN** `.changeset/config.json` holds `"fixed": [["a", "b"]]` and `.ctl/ver.yaml` has no `groups`
+- **WHEN** `.changeset/config.json` contains `"fixed": [["a", "b"]]` and `.ctl/ver.yaml` has no `groups`
 - **THEN** a fragment bumping `a` also bumps `b`
 
 ### Requirement: The default tag shape follows the package count
@@ -54,12 +54,12 @@ A template that gives it another tag SHALL fail the load.
 
 ### Requirement: A group gets one tag and one Release
 
-A group SHALL get one tag and one Release, whose body holds each member's CHANGELOG section.
+A group SHALL get one tag and one Release, whose body contains each member's CHANGELOG section.
 
 #### Scenario: Releasing a group
 
 - **WHEN** group `cli` releases `1.3.0`
-- **THEN** `verctl publish` creates the tag `cli/v1.3.0` and one Release holding both members' sections
+- **THEN** `verctl publish` creates the tag `cli/v1.3.0` and one Release containing both members' sections
 
 ### Requirement: Floating major tags are opt-in
 

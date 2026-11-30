@@ -5,7 +5,7 @@
 `assets` builds one binary per target from the first package, at that package's version, and uploads it to the Release `publish` made.
 A vendored library has none of those.
 Its version is upstream's.
-Its archive holds a library, headers, and a license.
+Its archive contains a library, headers, and a license.
 Nothing else creates its Release.
 
 ## Goals and non-goals
@@ -23,7 +23,7 @@ Non-goals:
 
 ## Decisions
 
-### 1. A separate `vendored` section holds the sets
+### 1. A separate `vendored` section contains the sets
 
 Each set is a named entry under `vendored`, with its own version and tag.
 
@@ -55,14 +55,14 @@ The disable path for the build is to omit `build`, and an earlier workflow step 
 
 ### 4. The checksum file comes from GitHub's digest
 
-After the archive upload, verctl reads the asset's `digest` (`sha256:<hex>`) from the Release and uploads `<archive>.sha256` holding `<hex>  <archive>`, the `sha256sum` format.
+After the archive upload, verctl reads the asset's `digest` (`sha256:<hex>`) from the Release and uploads `<archive>.sha256` containing `<hex>  <archive>`, the `sha256sum` format.
 
 Alternative: hash the local archive.
 It lost on reruns.
 Two builds of one source tree are not byte-identical.
 So a rerun whose archive upload reports `already` would publish a checksum of a file GitHub does not hold.
 
-Deriving it from GitHub's digest makes the checksum agree with the stored archive whichever run uploaded it, and it needs no new dependency.
+Deriving it from GitHub's digest makes the checksum match the stored archive whichever run uploaded it, and it needs no new dependency.
 
 GitHub reports `digest` on every release asset ([REST API][assets-api]).
 

@@ -22,11 +22,11 @@ Any other value under `publish` SHALL fail the load, and the error SHALL name bo
 
 - **WHEN** `demo` declares `publish: fast`
 - **THEN** every command that loads `.ctl/ver.yaml` exits non-zero
-- **AND** the error names a mapping of options and a list that is the whole upload command
+- **AND** the error shows a mapping of options and a list that is the whole upload command
 
 ### Requirement: Options are checked against the publisher at load
 
-The load SHALL fail when a package's `publish` mapping holds a key its publisher has no option for.
+The load SHALL fail when a package's `publish` mapping contains a key its publisher has no option for.
 The error SHALL name the package, the publisher, the key, and the options that publisher has.
 An option whose value has the wrong type SHALL fail the load and name the type it takes.
 

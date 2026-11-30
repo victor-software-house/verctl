@@ -2,7 +2,7 @@
 
 ## 1. Versions on HEAD
 
-`check` renders with the version each package's manifest holds in the
+`check` renders with the version each package's manifest contains in the
 working tree, the same map `version` builds for templates when no fragment
 bumps anything. On a feature branch those are the released versions, and on
 the Version PR they are the new ones `version` wrote. Either way a served
@@ -35,7 +35,7 @@ names another version.
 A template's target is known only after the template renders, so the
 refusal runs wherever templates render: `version` before any write, `check`,
 and `render`. `version` cannot render over a pin. `status` reads no config
-and is not covered. The message names the target, the template path, and
+and is not covered. The message shows the target, the template path, and
 the `pins` entry by its file and package.
 
 Alternative considered: refuse the overlap in `Config::load`. It lost

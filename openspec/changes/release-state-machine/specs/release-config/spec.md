@@ -50,7 +50,7 @@ it.
 #### Scenario: A leftover prepare section
 
 - **WHEN** `.ctl/ver.yaml` declares `prepare: {after: [cargo, update, --workspace], stage: [Cargo.lock]}`
-- **THEN** `verctl status` exits non-zero and its error names the cargo Lockfile block as the refresh of `Cargo.lock`
+- **THEN** `verctl status` exits non-zero and its error shows the cargo Lockfile block as the refresh of `Cargo.lock`
 - **AND** the error names `version` steps with `writes` as the home of other commands
 
 #### Scenario: A leftover pins section

@@ -73,7 +73,7 @@ On a bump to v2 or later it rewrites the module path, and it tags `v{version}` o
 
 The common rule: discovery is declared once at the root, as the stack's own declaration or as globs.
 No tool scans every manifest on disk.
-A package is named by the manifest, and a directory that holds a manifest is the unit.
+A package is named by the manifest, and a directory that contains a manifest is the unit.
 
 ## 4. Internal dependency ranges and publish order
 
@@ -103,7 +103,7 @@ Defaults keep a simple repository simple, so that complexity is opt-in.
 A consumer moves a pin only when the thing it pins changed.
 The model is five small primitives that compose:
 
-| Primitive | Holds | Default |
+| Primitive | Contains | Default |
 |:--|:--|:--|
 | Version source | one tracked file and where the version sits in it: a manifest key, a `VERSION` file, or a marker line | chosen by file name |
 | Package | a name, a version source, and the files it owns | one package per repository; owned files are the version source's directory |

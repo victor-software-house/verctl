@@ -25,7 +25,7 @@ pins rewrite took in verctl 0.7.
 #### Scenario: A served file
 
 - **WHEN** `.ctl/templates/ver.jinja` renders `tasks/ver/ver` and `verctl render` runs
-- **THEN** `tasks/ver/ver` holds the template's output at the versions on HEAD
+- **THEN** `tasks/ver/ver` contains the template's output at the versions on HEAD
 
 ### Requirement: The release command releases HEAD
 
@@ -66,28 +66,28 @@ SHALL fail `status`.
 #### Scenario: A lookup that cannot run
 
 - **WHEN** `GITHUB_TOKEN` is set, the clone has no GitHub `origin`, and `verctl status --format json` runs
-- **THEN** it exits zero, `unreleased` is `null`, and `unreleased_unchecked` holds the error
+- **THEN** it exits zero, `unreleased` is `null`, and `unreleased_unchecked` contains the error
 - **AND** `verctl status --github-output out` in the same clone exits non-zero
 
 #### Scenario: No answer from GitHub
 
 - **WHEN** `GITHUB_TOKEN` is set, GitHub answers the release tag lookup with a 503, and `verctl status --format json` runs
-- **THEN** it exits zero, `unreleased` is `null`, and `unreleased_unchecked` holds the error
+- **THEN** it exits zero, `unreleased` is `null`, and `unreleased_unchecked` contains the error
 
 #### Scenario: A rejected token
 
 - **WHEN** `GITHUB_TOKEN` is set, GitHub answers the release tag lookup with a 401, and `verctl status` runs
-- **THEN** it exits non-zero and the error names the tag
+- **THEN** it exits non-zero and the error shows the tag
 
 #### Scenario: A release tag on a tree
 
 - **WHEN** `GITHUB_TOKEN` is set, GitHub reports that tag `v1.0.0` names a tree, and `verctl status` runs
-- **THEN** it exits non-zero and the error names the tag
+- **THEN** it exits non-zero and the error shows the tag
 
 #### Scenario: A release tag on the wrong commit
 
 - **WHEN** `GITHUB_TOKEN` is set and GitHub reports that tag `v1.0.0` names a commit HEAD does not hold at `demo@1.0.0`, and `verctl status` runs
-- **THEN** it exits non-zero and the error names the tag
+- **THEN** it exits non-zero and the error shows the tag
 
 ### Requirement: status writes the release plan
 
@@ -99,7 +99,7 @@ or unshallow the clone.
 #### Scenario: A package at 0.0.0
 
 - **WHEN** `.ctl/ver.yaml` declares only `demo` at `0.0.0` and `verctl status --github-output out` runs with a token
-- **THEN** `out` holds `pending=false` and `commits=[]`
+- **THEN** `out` contains `pending=false` and `commits=[]`
 
 ### Requirement: A removed verb names the replacement verb
 
@@ -112,7 +112,7 @@ them. None SHALL appear in `--help`. The usage spec SHALL mark each
 #### Scenario: The old version verb
 
 - **WHEN** a user runs `verctl prepare --pr`
-- **THEN** it exits 2 and stderr says `prepare is now version: run verctl version`
+- **THEN** it exits 2 and stderr shows `prepare is now version: run verctl version`
 
 #### Scenario: The old pin verb under JSON
 
@@ -122,7 +122,7 @@ them. None SHALL appear in `--help`. The usage spec SHALL mark each
 #### Scenario: The old assets verb
 
 - **WHEN** a user runs `verctl assets --build linux-x64 --upload`
-- **THEN** it exits 2 and stderr says `assets is now release asset: run verctl release asset`
+- **THEN** it exits 2 and stderr shows `assets is now release asset: run verctl release asset`
 
 #### Scenario: The old plan flag
 

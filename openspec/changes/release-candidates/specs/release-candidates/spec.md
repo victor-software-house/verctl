@@ -14,7 +14,7 @@ When `prerelease` is omitted, the package SHALL release stable versions.
 #### Scenario: A tag with a digit
 
 - **WHEN** `.ctl/ver.yaml` declares package `verctl` with `prerelease: rc1`, and `verctl check` runs
-- **THEN** it exits non-zero, naming `verctl`, `prerelease`, and the lowercase letters a tag holds
+- **THEN** it exits non-zero, naming `verctl`, `prerelease`, and the lowercase letters a tag contains
 
 ### Requirement: A Version PR writes a candidate while `prerelease` is set
 
@@ -31,22 +31,22 @@ The count SHALL be the current count plus 1 when the base and the tag are unchan
 
 #### Scenario: The first candidate of a minor
 
-- **WHEN** `Cargo.toml` holds `version = "0.7.4"`, the package sets `prerelease: rc`, and a fragment holds `verctl: minor`
+- **WHEN** `Cargo.toml` contains `version = "0.7.4"`, the package sets `prerelease: rc`, and a fragment contains `verctl: minor`
 - **THEN** `verctl version` writes `version = "0.8.0-rc.1"`
 
 #### Scenario: A fix on top of a candidate
 
-- **WHEN** `Cargo.toml` holds `version = "0.8.0-rc.1"`, the package sets `prerelease: rc`, and a fragment holds `verctl: patch`
+- **WHEN** `Cargo.toml` contains `version = "0.8.0-rc.1"`, the package sets `prerelease: rc`, and a fragment contains `verctl: patch`
 - **THEN** `verctl version` writes `version = "0.8.0-rc.2"`
 
-#### Scenario: A minor that the base already holds
+#### Scenario: A minor that the base already contains
 
-- **WHEN** `Cargo.toml` holds `version = "0.8.0-rc.2"`, the package sets `prerelease: rc`, and a fragment holds `verctl: minor`
+- **WHEN** `Cargo.toml` contains `version = "0.8.0-rc.2"`, the package sets `prerelease: rc`, and a fragment contains `verctl: minor`
 - **THEN** `verctl version` writes `version = "0.8.0-rc.3"`
 
 #### Scenario: A minor above a patch candidate
 
-- **WHEN** `Cargo.toml` holds `version = "1.2.4-rc.1"`, the package sets `prerelease: rc`, and a fragment holds `verctl: minor`
+- **WHEN** `Cargo.toml` contains `version = "1.2.4-rc.1"`, the package sets `prerelease: rc`, and a fragment contains `verctl: minor`
 - **THEN** `verctl version` writes `version = "1.3.0-rc.1"`
 
 ### Requirement: A candidate version in another shape fails the plan
@@ -56,7 +56,7 @@ The error SHALL name the version and the shape verctl writes.
 
 #### Scenario: A count with no dot
 
-- **WHEN** `Cargo.toml` holds `version = "0.8.0-rc1"`, the package sets `prerelease: rc`, and a fragment holds `verctl: patch`
+- **WHEN** `Cargo.toml` contains `version = "0.8.0-rc1"`, the package sets `prerelease: rc`, and a fragment contains `verctl: patch`
 - **THEN** `verctl version` exits non-zero, naming `0.8.0-rc1` and `0.8.0-rc.2` as the shape it writes
 - **AND** `Cargo.toml` is unchanged
 
@@ -68,12 +68,12 @@ A new tag that sorts below the current tag SHALL fail the plan, naming both vers
 
 #### Scenario: From beta to rc
 
-- **WHEN** `Cargo.toml` holds `version = "0.8.0-beta.2"`, the package sets `prerelease: rc`, and no fragment is pending
+- **WHEN** `Cargo.toml` contains `version = "0.8.0-beta.2"`, the package sets `prerelease: rc`, and no fragment is pending
 - **THEN** `verctl version` writes `version = "0.8.0-rc.1"`
 
 #### Scenario: Back from rc to beta
 
-- **WHEN** `Cargo.toml` holds `version = "0.8.0-rc.2"`, the package sets `prerelease: beta`, and no fragment is pending
+- **WHEN** `Cargo.toml` contains `version = "0.8.0-rc.2"`, the package sets `prerelease: beta`, and no fragment is pending
 - **THEN** `verctl version` exits non-zero, naming `0.8.0-rc.2` and `0.8.0-beta.1`
 
 ### Requirement: Removing `prerelease` releases the stable version
@@ -83,12 +83,12 @@ A package whose current version is a prerelease and that omits `prerelease` SHAL
 
 #### Scenario: The stable release with nothing new
 
-- **WHEN** `Cargo.toml` holds `version = "0.8.0-rc.2"`, the package omits `prerelease`, and no fragment is pending
+- **WHEN** `Cargo.toml` contains `version = "0.8.0-rc.2"`, the package omits `prerelease`, and no fragment is pending
 - **THEN** `verctl version` writes `version = "0.8.0"`
 
 #### Scenario: A major that the base does not hold
 
-- **WHEN** `Cargo.toml` holds `version = "1.3.0-rc.2"`, the package omits `prerelease`, and a fragment holds `verctl: major`
+- **WHEN** `Cargo.toml` contains `version = "1.3.0-rc.2"`, the package omits `prerelease`, and a fragment contains `verctl: major`
 - **THEN** `verctl version` writes `version = "2.0.0"`
 
 ### Requirement: The stable section lists every candidate's changes

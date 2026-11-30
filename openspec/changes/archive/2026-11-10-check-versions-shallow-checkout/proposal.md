@@ -4,7 +4,7 @@
 
 `verctl check --versions` compares each manifest to the merge-base of HEAD and the default branch, but it never fetches.
 The pull request checkout of `actions/checkout` is a depth-1 fetch of `refs/pull/<n>/merge`.
-It holds no `origin/<base>`, and HEAD has no parents.
+It has no `origin/<base>`, and HEAD has no parents.
 
 The check fails there on every pull request with this error:
 

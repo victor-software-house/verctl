@@ -1,6 +1,6 @@
 # Design
 
-The research note `docs/research/2026-11-13-atomic-releases.md` holds the evidence for each decision.
+The research note `docs/research/2026-11-13-atomic-releases.md` contains the evidence for each decision.
 The operator made each decision on 2026-11-13.
 
 The change covers every kind of package that verctl releases.
@@ -20,11 +20,11 @@ It lost because an old commit's environment breaks with time, as shrub's lock di
 **Override.**
 A later, separate opt-in may release a skipped version; this change adds none.
 
-## 2. A release runs at any commit that holds an incomplete version
+## 2. A release runs at any commit that contains an incomplete version
 
 **Decision.**
 `verctl release` no longer refuses a commit that is not a version commit.
-At a later commit it releases the versions HEAD still holds, with HEAD's code.
+At a later commit it releases the versions HEAD still has, with HEAD's code.
 
 **Alternative.**
 Keep the refusal and name the version commit, as today.

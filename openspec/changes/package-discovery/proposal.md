@@ -27,7 +27,7 @@ The files each package owns, and the `check` that uses them, are in [`package-ow
 
    A root with no workspace file is one package: its root manifest, or `VERSION` when it has none.
    No provider scans the tree; members come only from the globs a workspace file declares.
-2. Every provider runs. A root that holds both `Cargo.toml` and `package.json` gives two packages, never one fused package.
+2. Every provider runs. A root that contains both `Cargo.toml` and `package.json` gives two packages, never one fused package.
    Providers run in a fixed order, members sort by path, and a provider that cannot read its file reports itself broken without hiding the others.
 3. A `packages` entry is keyed by the inferred name and overrides that package field by field; `remove: true` drops it.
    An entry whose name nothing inferred needs a `path` and adds a package, so a repository can still list every package by hand.

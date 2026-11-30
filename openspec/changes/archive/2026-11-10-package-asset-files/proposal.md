@@ -2,7 +2,7 @@
 
 ## Motivation
 
-A package asset tarball holds exactly one file.
+A package asset tarball contains exactly one file.
 `assets --build` runs `tar czf <asset> -C <parent of binary> <bin>` ([`src/assets.rs`][assets]).
 A package whose release is a daemon, its client, a systemd unit, and a licence ships a tarball with only the first of the four.
 

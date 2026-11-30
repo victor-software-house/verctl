@@ -35,7 +35,7 @@ A JSON failure SHALL go to stderr, and stdout SHALL stay empty after a failed ru
 #### Scenario: Status piped
 
 - **WHEN** `verctl status | cat` runs with no `--format` and no `VERCTL_FORMAT`
-- **THEN** each line holds tab-separated columns and no box-drawing characters
+- **THEN** each line contains tab-separated columns and no box-drawing characters
 
 #### Scenario: A JSON failure
 
