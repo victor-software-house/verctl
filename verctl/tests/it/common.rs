@@ -163,8 +163,8 @@ pub(crate) fn on_default_branch(dir: &Path) {
 }
 
 /// The workspace root directory (one level above the `verctl` crate manifest).
-pub fn repo_root() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+pub(crate) fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("workspace root")
         .to_path_buf()
