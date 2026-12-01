@@ -5,12 +5,16 @@ use std::fs;
 use std::path::PathBuf;
 
 use indoc::{formatdoc, indoc};
+use serde_json::json;
 use tempfile::TempDir;
+use tokio::task;
 use verctl::config::Config;
 use verctl::driver::{Driver, Format};
 use verctl::fragment::{self, Bump, Fragment, Group, PackageBump};
 use verctl::prepare::PlanEntry;
 use verctl::{config, release};
+use wiremock::matchers::{body_partial_json, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::common;
 
@@ -797,4 +801,124 @@ fn a_patch_bang_entry_is_breaking_only_in_its_package() {
 
         "}
     );
+}
+
+#[tokio::test]
+async fn version_pr_closes_stale_open_pr_with_release_commit_comment() {
+    let root = TempDir::new().unwrap();
+    common::write_demo_package(root.path());
+    common::on_default_branch(root.path());
+    let head = common::git(root.path(), &["rev-parse", "HEAD"]);
+    let pr_url = "https://github.com/acme/demo/pull/42";
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/pulls"))
+        .and(query_param("state", "open"))
+        .and(query_param("head", "acme:verctl/release/main"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+            "id": 1,
+            "number": 42,
+            "url": "https://api.github.com/repos/acme/demo/pulls/42",
+            "html_url": pr_url,
+            "locked": false,
+            "head": {
+                "ref": "verctl/release/main",
+                "sha": "0000000000000000000000000000000000000001",
+                "repo": {
+                    "id": 2,
+                    "name": "demo",
+                    "full_name": "acme/demo",
+                    "url": "https://api.github.com/repos/acme/demo"
+                }
+            },
+            "base": {
+                "ref": "main",
+                "sha": head
+            }
+        }])))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let expected_comment =
+        format!("Closing this Version PR: no pending fragments remain on `main` at {head}.");
+    Mock::given(method("POST"))
+        .and(path("/repos/acme/demo/issues/42/comments"))
+        .and(body_partial_json(json!({ "body": expected_comment })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 99 })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path("/repos/acme/demo/pulls/42"))
+        .and(body_partial_json(json!({ "state": "closed" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "number": 42,
+            "state": "closed",
+            "html_url": pr_url
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let uri = server.uri();
+    let dir = root.path().to_path_buf();
+    let output = task::spawn_blocking(move || {
+        common::verctl()
+            .current_dir(&dir)
+            .env("GITHUB_TOKEN", "test-token")
+            .env("GITHUB_API_URL", &uri)
+            .env("VERCTL_DEFAULT_BRANCH", "main")
+            .args(["version", "--pr", "--format", "json"])
+            .output()
+            .expect("spawn")
+    })
+    .await
+    .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert_eq!(value["closed_pr"], pr_url);
+    assert!(value["pr"].is_null(), "{value}");
+}
+
+#[tokio::test]
+async fn version_pr_noops_when_no_stale_pr_is_open() {
+    let root = TempDir::new().unwrap();
+    common::write_demo_package(root.path());
+    common::on_default_branch(root.path());
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/pulls"))
+        .and(query_param("state", "open"))
+        .and(query_param("head", "acme:verctl/release/main"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let uri = server.uri();
+    let dir = root.path().to_path_buf();
+    let output = task::spawn_blocking(move || {
+        common::verctl()
+            .current_dir(&dir)
+            .env("GITHUB_TOKEN", "test-token")
+            .env("GITHUB_API_URL", &uri)
+            .env("VERCTL_DEFAULT_BRANCH", "main")
+            .args(["version", "--pr", "--format", "json"])
+            .output()
+            .expect("spawn")
+    })
+    .await
+    .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert_eq!(value["pr"], "no-op");
+    assert!(value.get("closed_pr").is_none(), "{value}");
 }

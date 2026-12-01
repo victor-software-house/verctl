@@ -118,6 +118,8 @@ It fails before writing anything when none is set; it never guesses `main`.
 Unset or empty, the title is `chore(release): version packages` and the message is the title.  
 The Version PR gets no label.
 
+When no pending fragments remain and a token is set, `version --pr` closes any open `verctl/release/<base>` pull request with a comment naming the base branch and `HEAD` commit.
+
 ### Checks on pull requests
 
 `check [CHECK]...` runs `fragments`, `served`, `versions`, `registry`, and `trust`, each once, as named; bare `check` runs `fragments` and `served`, and `--all` (`-a`) runs every check.  

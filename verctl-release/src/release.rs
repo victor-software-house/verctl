@@ -709,6 +709,33 @@ pub fn open_or_update_pr(
     }))
 }
 
+/// Closes an open `verctl/release/<base>` pull request when no pending
+/// fragments remain, posting a comment that names the release commit (`HEAD`).
+///
+/// Returns `Ok(None)` when no Version PR is open for `pr.base`.
+///
+/// # Errors
+///
+/// Returns an error when the repository remote, `HEAD` commit, pull-request
+/// lookup, comment, or close request fails.
+pub fn close_stale_pr(root: &Path, token: &str, pr: &VersionPr) -> Result<Option<PrAction>> {
+    let repo = forge::repo(root)?;
+    let branch = version_branch(&pr.base);
+    let Some(existing) = github::existing_pr(token, &repo, &branch)? else {
+        return Ok(None);
+    };
+    let head = git::head_sha(root)?;
+    let comment = format!(
+        "Closing this Version PR: no pending fragments remain on `{base}` at {head}.",
+        base = pr.base,
+    );
+    let url = github::close_pr(token, &repo, existing.number, &comment)?;
+    Ok(Some(PrAction {
+        number: existing.number,
+        url,
+    }))
+}
+
 /// The most characters GitHub accepts in a pull request body.
 ///
 /// A longer body fails with "body is too long (maximum is 65536 characters)"

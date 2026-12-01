@@ -21,6 +21,7 @@ queue:
       - A test covers a Version PR opened before the release commit landed, then closed by the next run.
     notes:
       - '2026-11-22, a consumer repository saw a run open a Version PR from main just before an earlier Version PR merged in the same queue group. The earlier run released the candidate and left the second Version PR open with a tree identical to main; it was closed by hand (operator, 2026-11-22).'
+    plan: openspec/changes/close-stale-version-pr/proposal.md
 
   - id: VER-011
     title: Finish the Changesets-shaped release loop
