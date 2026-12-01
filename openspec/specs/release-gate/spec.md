@@ -26,7 +26,7 @@ It SHALL first wait up to `--release-wait` (`VERCTL_RELEASE_WAIT`, default 1800s
 - **WHEN** the active release run at `main`'s tip outlasts `--release-wait`
 - **THEN** `verctl check registry` exits non-zero naming the run URL and timeout
 
-### Requirement: Flat five-variant gate JSON representation
+### Requirement: Flat six-variant gate JSON representation
 
 `verctl check registry --format json` SHALL serialize the gate under `"gate"` with `"state"` set to one of `open`, `blocked`, `advisory`, `repairing`, `bypassed`, or `unavailable`, with no `stance` field and no `held` state.
 
