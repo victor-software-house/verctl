@@ -224,7 +224,7 @@ impl MergeBase {
             .cloned()
             .collect();
         candidates.extend(
-            status_paths(&repo, Vec::new(), false)
+            status_paths(&repo, Vec::new(), IgnoredFiles::Skip)
                 .context("git status")?
                 .into_iter()
                 .filter(|path| files.contains_key(path) || head_files.contains_key(path)),
@@ -1737,16 +1737,6 @@ pub fn matches_stage(pattern: &str, rel: &str) -> bool {
         .is_ok_and(|compiled| compiled.matches(rel) || compiled.matches(&format!("./{rel}")))
 }
 
-/// Fail if the worktree has dirty paths outside `allowed` and `globs`.
-///
-/// Returns dirty paths that match `globs` (modified, untracked, or
-/// deleted files). Directories are skipped. Same `git status` walk as
-/// the unexpected-dirty check; not a filesystem glob. Renames are not
-/// tracked, so a moved file shows as its old and its new path, each of
-/// which must be allowed.
-///
-/// # Errors
-///
 /// Whether `assert_only_allowed` and status lookups inspect gitignored files.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum IgnoredFiles {
@@ -1757,6 +1747,16 @@ pub enum IgnoredFiles {
     Include,
 }
 
+/// Fail if the worktree has dirty paths outside `allowed` and `globs`.
+///
+/// Returns dirty paths that match `globs` (modified, untracked, or
+/// deleted files). Directories are skipped. Same `git status` walk as
+/// the unexpected-dirty check; not a filesystem glob. Renames are not
+/// tracked, so a moved file shows as its old and its new path, each of
+/// which must be allowed.
+///
+/// # Errors
+///
 /// Returns an error when `git status` cannot be computed, or when a dirty
 /// path is neither in `allowed` nor matched by `globs`. The latter error lists
 /// those paths. A root outside a repository is not an error and returns an

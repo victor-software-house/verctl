@@ -304,6 +304,18 @@ pub struct NewRelease<'a> {
     pub assets: &'a [String],
 }
 
+/// Whether a release run uploaded a package under a tag.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PackageUpload {
+    /// This run published a package under the tag, so an existing release's
+    /// tag must match `sha`.
+    #[default]
+    Shipped,
+    /// Nothing under the tag shipped in this run; an existing published
+    /// release may stay at its earlier commit.
+    Skipped,
+}
+
 /// Create `tag` at `sha` if it is missing. Returns the release HTML URL.
 ///
 /// A new Release is a [`Stage::Stable`] one, with GitHub's defaults, and is
@@ -323,18 +335,6 @@ pub struct NewRelease<'a> {
 /// - The release cannot be created, or a draft found cannot be published.
 /// - The tag does not point at `sha`.
 ///
-/// Whether a release run uploaded a package under a tag.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum PackageUpload {
-    /// This run published a package under the tag, so an existing release's
-    /// tag must match `sha`.
-    #[default]
-    Shipped,
-    /// Nothing under the tag shipped in this run; an existing published
-    /// release may stay at its earlier commit.
-    Skipped,
-}
-
 /// The tag is checked against an existing release only when `upload` is
 /// [`PackageUpload::Shipped`].
 pub fn ensure_release(

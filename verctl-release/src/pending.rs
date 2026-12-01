@@ -185,6 +185,16 @@ struct PackageState {
     declared: Vec<String>,
 }
 
+/// Whether declared release assets count toward completeness.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AssetMode {
+    /// Declared assets must be present on the Release.
+    #[default]
+    Include,
+    /// Leave declared assets out of the completeness check and draft.
+    Skip,
+}
+
 /// Find every incomplete release of a version HEAD's manifests contain.
 ///
 /// The plan commit is HEAD for every package. A release tag only has to sit at
@@ -208,8 +218,9 @@ struct PackageState {
 /// Every package is planned at HEAD, whichever commit set its version.
 /// A version HEAD's manifests do not contain is never looked up.
 ///
-/// With `skip_assets`, declared assets do not count toward completeness, so a
-/// repository that turns assets off still reaches nothing to release.
+/// With `assets` set to [`AssetMode::Skip`], declared assets do not count
+/// toward completeness, so a repository that turns assets off still reaches
+/// nothing to release.
 /// A non-empty `declared_assets` keeps only the targets whose tarball it names,
 /// as `release --declared-assets` does.
 ///
@@ -239,16 +250,6 @@ struct PackageState {
 /// (see [`git::tagged_commit`]). Counting a release tagged in the wrong place
 /// as complete would hide it.
 ///
-/// Whether declared release assets count toward completeness.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum AssetMode {
-    /// Declared assets must be present on the Release.
-    #[default]
-    Include,
-    /// Leave declared assets out of the completeness check and draft.
-    Skip,
-}
-
 /// `list` has the Releases list for every tag the plan looks up, so a
 /// run that goes on to release reads it once.
 #[expect(
@@ -919,6 +920,12 @@ fn uploads_listed_with(
     Ok(listed)
 }
 
+#[derive(Clone, Copy)]
+enum RegistryPresence {
+    Listed,
+    Missing,
+}
+
 /// One package's state at its release commit.
 ///
 /// A draft Release is incomplete even when it contains every declared asset:
@@ -936,12 +943,6 @@ fn uploads_listed_with(
 /// `bundle` is the packslip bundle the Release is checked for, when its
 /// version commit declared one. It counts as a declared asset, but no asset
 /// job builds it: the publish job signs it from the tarballs.
-#[derive(Clone, Copy)]
-enum RegistryPresence {
-    Listed,
-    Missing,
-}
-
 fn state_of(
     entry: &publish::Entry,
     commit: VersionCommit,

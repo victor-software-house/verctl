@@ -1378,6 +1378,12 @@ fn every_pattern_bounds_the_version(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum MatchScope {
+    Inline,
+    WholeLine,
+}
+
 /// What leaves one side of the placeholder open, if anything does.
 ///
 /// A side's literal is the text between `{version}` and the pattern's edge on
@@ -1389,12 +1395,6 @@ fn every_pattern_bounds_the_version(
 /// The character next to `{version}` also matters. A digit there, or a `.`
 /// with a digit beyond it, lets the regex end a version early or start it
 /// late. `v{version}.5x` reads `v1.2.3.5x` as 1.2.3, so that side is open.
-#[derive(Clone, Copy)]
-enum MatchScope {
-    Inline,
-    WholeLine,
-}
-
 fn unbounded(before: &str, after: &str, scope: MatchScope) -> Option<String> {
     let sides = [
         (
