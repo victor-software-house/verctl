@@ -18,4 +18,4 @@ Today those repair pull requests fail `verctl check registry` unless they carry 
 - **BREAKING** library change: adds `Gate::Repairing { pending }` to the exhaustive `gate::Gate` enum (covered by a `patch!` changeset on `0.8.6-rc.x`).
 - Unlabelled pull requests and repair-labelled pull requests that edit package files remain blocked while a default-branch release is incomplete.
 
-[ledger]: ../../../tasks.yaml
+[ledger]: ../../../../tasks.yaml

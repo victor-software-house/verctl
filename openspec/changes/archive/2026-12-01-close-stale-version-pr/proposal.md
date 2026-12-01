@@ -17,4 +17,4 @@ The next run sees no pending fragments and currently returns `no-op`, leaving th
 - Non-breaking addition to `verctl-github`, `verctl-release`, and `VersionReport` (`closed_pr` is omitted from JSON when `None`).
 - Local `verctl version --pr` runs without a token and with no pending fragments stay `no-op`.
 
-[ledger]: ../../../tasks.yaml
+[ledger]: ../../../../tasks.yaml
