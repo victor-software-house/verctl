@@ -33,7 +33,7 @@ stage.
 ### Requirement: HEAD is the release commit
 
 A release run SHALL release the versions HEAD's manifests contain, from HEAD (see `idempotent-publish`).
-An existing tag that points to a commit on HEAD's first-parent history at the same version still satisfies completeness, so a finished release is never reopened.
+An existing tag that points to a commit HEAD contains, on or off the first-parent history, at the same version still satisfies completeness, so a finished release is never reopened.
 
 #### Scenario: HEAD moved past an unreleased version commit
 
@@ -42,7 +42,7 @@ An existing tag that points to a commit on HEAD's first-parent history at the sa
 
 #### Scenario: Existing tag at an earlier commit at the same version
 
-- **WHEN** commit `A` set `demo` to `0.4.0`, tag `v0.4.0` points to `A` on HEAD's first-parent history with `demo@0.4.0` on crates.io and its Release complete, and `verctl status --format json` runs at `B`
+- **WHEN** commit `A` set `demo` to `0.4.0`, tag `v0.4.0` points to `A` (a commit HEAD contains, on or off first-parent history) with `demo@0.4.0` on crates.io and its Release complete, and `verctl status --format json` runs at `B`
 - **THEN** `verctl status --format json` reports no pending release for `demo@0.4.0`
 
 ### Requirement: Each transition is guarded and repeatable
@@ -66,16 +66,16 @@ anything that depends on it.
 ### Requirement: Publish precedes tag, and tags land on HEAD
 
 verctl SHALL create a tag only after every publishing package the tag names is published (publishing the draft Release creates the tag at HEAD).
-It SHALL treat an existing tag that peels to a commit at a different version, or outside HEAD's first-parent history, as a conflict that stops the release.
+It SHALL treat an existing tag that peels to a commit at a different version, or a commit HEAD does not contain, as a conflict that stops the release.
 
 #### Scenario: A tag on a commit at another version
 
 - **WHEN** remote tag `v0.4.0` peels to a commit where `demo` is at `0.3.9` instead of `0.4.0`
 - **THEN** `verctl release` exits non-zero before any side effect naming the tag and both commits
 
-#### Scenario: A tag outside first-parent history
+#### Scenario: A tag on a commit HEAD does not contain
 
-- **WHEN** remote tag `v0.4.0` peels to a commit at `demo@0.4.0` reachable from HEAD only through a merge's second parent
+- **WHEN** remote tag `v0.4.0` peels to an unrelated commit outside HEAD's ancestry
 - **THEN** `verctl release` exits non-zero naming the tag and HEAD
 
 #### Scenario: Two crates, two tags
