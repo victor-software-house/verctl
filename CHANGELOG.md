@@ -1,5 +1,14 @@
 # Changelog
 
+## verctl 0.8.6-rc.17
+
+### Fixed
+
+- Ignore workspace member crates added after an already-tagged release commit
+  when checking pending releases, and treat unbootstrappable workspace members on
+  a clear freeze as new notices so `propose` and the next Version PR stay
+  unblocked ([#460](https://github.com/victor-software-house/verctl/pull/460)).
+
 ## verctl 0.8.6-rc.16
 
 ### Breaking
