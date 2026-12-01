@@ -157,6 +157,10 @@ empty_drop = "deny"
 renamed_function_params = "deny"
 # Use bool::then or bool::then_some instead of `if cond { Some(x) } else { None }`.
 if_then_some_else_none = "deny"
+# Use Option::map_or or map_or_else instead of if let / else.
+option_if_let_else = "deny"
+# Pull shared statements out of if/else and match arms.
+branches_sharing_code = "deny"
 # Catch clones whose source is unused and collections built only to iterate or count.
 redundant_clone = "deny"
 needless_collect = "deny"
