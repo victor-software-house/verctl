@@ -679,7 +679,7 @@ async fn a_repair_label_is_refused_when_package_source_or_fragment_changed() {
 
 #[tokio::test]
 async fn the_repair_label_passes_the_gate_and_still_fails_missing_owner() {
-    let (repo, tip) = repository("", "0.4.0");
+    let (repo, tip) = repository("owners: [any-victor]\n", "0.4.0");
     fs::write(
         repo.path().join("mise.toml"),
         "min_version = \"2026.11.16\"\n",
