@@ -623,6 +623,7 @@ Bare `check` runs `fragments` and `served`, which need only the checkout, and `-
 On a `pull_request`, `pull_request_target`, or `merge_group` event it fails, naming each pending `<name>@<version>`, and needs `GITHUB_TOKEN`.  
 Elsewhere the pending release is a notice.  
 Before it decides, it waits for a running `release_workflow` run at the default branch's tip, up to `--release-wait` seconds (`VERCTL_RELEASE_WAIT`, 1800 when omitted).  
+A pull request labelled `verctl: repair-release` passes the gate when it changes only release/CI plumbing (no fragments, manifests, lockfiles, changelogs, or source files).  
 A pull request labelled `verctl: bypass-gate` bypasses the gate and no other proof, for a release that can never complete.  
 `release` and `release --dry-run` run `registry` without the gate.
 

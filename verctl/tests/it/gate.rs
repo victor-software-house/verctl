@@ -291,6 +291,7 @@ async fn paths(server: &MockServer) -> Vec<String> {
 }
 
 const LABEL: &str = "verctl: bypass-gate";
+const REPAIR_LABEL: &str = "verctl: repair-release";
 
 /// `main` has `demo` `0.4.0`, crates.io does not list it, and no release
 /// run is active: another pull request fails naming `demo@0.4.0`.
@@ -579,5 +580,131 @@ async fn a_push_only_reports_the_pending_release() {
             "state": "advisory",
             "pending": [{ "name": "demo", "version": "0.4.0" }],
         })
+    );
+}
+
+#[tokio::test]
+async fn a_release_plumbing_repair_pr_passes_the_gate_with_repair_label() {
+    let (repo, tip) = repository("", "0.4.0");
+    fs::write(
+        repo.path().join("mise.toml"),
+        "min_version = \"2026.11.16\"\n",
+    )
+    .unwrap();
+    common::commit_all(repo.path(), "chore: bump verctl pin");
+    let github = github_with(&Release::Missing).await;
+    runs(&github, &tip, &[], None).await;
+    let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
+
+    let output = check(
+        repo.path(),
+        &github,
+        &registry,
+        &pull_request(&[REPAIR_LABEL]),
+        &["--format", "json"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let raw = String::from_utf8_lossy(&output.stdout);
+    let parsed: Value = serde_json::from_str(&raw).expect("JSON report");
+    assert_eq!(
+        parsed["checks"][0]["gate"],
+        json!({
+            "state": "repairing",
+            "pending": [{ "name": "demo", "version": "0.4.0" }],
+        })
+    );
+
+    let pretty = check(
+        repo.path(),
+        &github,
+        &registry,
+        &pull_request(&[REPAIR_LABEL]),
+        &[],
+    );
+    assert!(pretty.status.success(), "{pretty:?}");
+    let said = printed(&pretty);
+    assert!(
+        said.contains(&format!(
+            "the label `{REPAIR_LABEL}` admits this release-plumbing repair pull request"
+        )),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+async fn a_repair_labelled_merge_group_passes_when_only_plumbing_changed() {
+    let (repo, tip) = repository("", "0.4.0");
+    fs::create_dir_all(repo.path().join("tasks/ver")).unwrap();
+    fs::write(repo.path().join("tasks/ver/ver"), "#!/usr/bin/env bash\n").unwrap();
+    common::commit_all(repo.path(), "chore: update ver task");
+    let github = github_with(&Release::Missing).await;
+    runs(&github, &tip, &[], None).await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/pulls/7"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "number": 7,
+            "labels": [{ "id": 2, "name": REPAIR_LABEL, "color": "0e8a16", "default": false }],
+        })))
+        .mount(&github)
+        .await;
+    let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
+    let output = check(repo.path(), &github, &registry, &merge_group(), &[]);
+    assert!(output.status.success(), "{output:?}");
+    let said = printed(&output);
+    assert!(said.contains(REPAIR_LABEL), "{said}");
+}
+
+#[tokio::test]
+async fn a_repair_label_is_refused_when_package_source_or_fragment_changed() {
+    let (repo, tip) = repository("", "0.4.0");
+    fs::create_dir_all(repo.path().join("src")).unwrap();
+    fs::write(repo.path().join("src/lib.rs"), "pub fn x() {}\n").unwrap();
+    common::commit_all(repo.path(), "feat: touch source");
+    let github = github_with(&Release::Missing).await;
+    runs(&github, &tip, &[], None).await;
+    let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
+
+    let output = check(
+        repo.path(),
+        &github,
+        &registry,
+        &pull_request(&[REPAIR_LABEL]),
+        &[],
+    );
+    assert!(!output.status.success(), "{output:?}");
+    let said = printed(&output);
+    assert!(said.contains(REPAIR_LABEL), "{said}");
+    assert!(said.contains("src/lib.rs"), "{said}");
+}
+
+#[tokio::test]
+async fn the_repair_label_passes_the_gate_and_still_fails_missing_owner() {
+    let (repo, tip) = repository("", "0.4.0");
+    fs::write(
+        repo.path().join("mise.toml"),
+        "min_version = \"2026.11.16\"\n",
+    )
+    .unwrap();
+    common::commit_all(repo.path(), "chore: bump verctl pin");
+    let github = github_with(&Release::Missing).await;
+    runs(&github, &tip, &[], None).await;
+    let registry = crates_io(&["0.3.0"], &["alice"]).await;
+
+    let output = check(
+        repo.path(),
+        &github,
+        &registry,
+        &pull_request(&[REPAIR_LABEL]),
+        &[],
+    );
+    assert!(!output.status.success(), "{output:?}");
+    let said = printed(&output);
+    assert!(
+        said.contains("demo: lacks owner any-victor on crates.io, which lists alice"),
+        "{said}"
+    );
+    assert!(
+        !said.contains("finish or repair that release first"),
+        "{said}"
     );
 }

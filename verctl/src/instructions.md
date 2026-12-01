@@ -250,6 +250,8 @@ While one runs it reads again every 30 seconds, and it searches for the pending 
 `--release-wait <SECONDS>` (`VERCTL_RELEASE_WAIT`, 1800 when omitted) bounds the wait, and past it the check fails naming the run's URL and the limit.  
 `--crates-io-index <URL>` (`VERCTL_CRATES_IO_INDEX`) names the sparse index the search reads, crates.io itself when omitted.
 
+A pull request labelled `verctl: repair-release` passes the release gate when every file it changes since the default branch's merge-base is release/CI plumbing (`.github/workflows/`, `.ctl/`, `.config/mise/`, `mise*.toml`, `mise*.lock`, `mise-tasks/`, `tasks/`, `actions/`, `.copier-answers.yml`).  
+Any fragment, manifest, changelog, lockfile, or source file edit fails under `verctl: repair-release`.  
 A pull request labelled `verctl: bypass-gate` bypasses the release gate, for a release that can never complete.  
 The label bypasses the gate alone: every other `registry` proof still applies.  
 The check then shows a notice per pending release that names the label.  

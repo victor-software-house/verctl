@@ -265,6 +265,7 @@ queue:
       - The freeze still refuses every other pull request while a release is incomplete.
     notes:
       - '2026-11-27, ctl-core 0.8.0-rc.2 stopped on the publish-age cooldown; the pin bump to verctl 0.8.6-rc.9 that repairs it failed the freeze, and passed only with the verctl: unfreeze label.'
+    plan: openspec/changes/repair-release-gate/proposal.md
 
   - id: VER-157
     title: Read the declarations file in every format ctl-core reads

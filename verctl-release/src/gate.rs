@@ -5,6 +5,9 @@
 //! never moves past an unreleased version ([`check`]).
 //! It first waits for a release workflow run at the default branch's tip, so
 //! a pull request checked during a normal release passes.
+//! A pull request labelled [`REPAIR_LABEL`] whose diff touches only
+//! release/CI plumbing passes the release gate so a broken release can be
+//! repaired.
 //! A pull request labelled [`BYPASS_LABEL`] bypasses the release gate alone,
 //! for a release that can never complete.
 //!
@@ -37,6 +40,11 @@ use crate::{forge, pending, publish, publisher, release};
 /// The label of a pull request that bypasses the release gate. It follows the
 /// `tool: state` form of release-please's `autorelease: pending`.
 pub const BYPASS_LABEL: &str = "verctl: bypass-gate";
+
+/// The label of a release-plumbing repair pull request that passes the
+/// release gate when it modifies no package manifests, lockfiles, changelogs,
+/// source files, or fragments.
+pub const REPAIR_LABEL: &str = "verctl: repair-release";
 
 /// How long the wait for a running release sleeps between two reads of its
 /// workflow runs.
@@ -126,22 +134,20 @@ impl Event {
         }))
     }
 
-    /// Whether the pull request carries [`BYPASS_LABEL`]. A merge group reads
-    /// the labels of its pull request through the API.
+    /// The labels on the pull request. A merge group reads the labels of its
+    /// pull request through the API.
     ///
     /// # Errors
     ///
     /// Returns an error when the API cannot give a merge group's labels, as
     /// described for [`github::pull_labels`].
-    fn bypasses(&self, token: &str, repo: &github::Repo) -> Result<bool> {
+    fn labels(&self, token: &str, repo: &github::Repo) -> Result<Vec<String>> {
         match self {
-            Self::PullRequest { labels } => Ok(labels.iter().any(|label| label == BYPASS_LABEL)),
+            Self::PullRequest { labels } => Ok(labels.clone()),
             Self::MergeGroup {
                 pull_request: Some(number),
-            } => Ok(github::pull_labels(token, repo, *number)?
-                .iter()
-                .any(|label| label == BYPASS_LABEL)),
-            Self::MergeGroup { pull_request: None } => Ok(false),
+            } => github::pull_labels(token, repo, *number),
+            Self::MergeGroup { pull_request: None } => Ok(Vec::new()),
         }
     }
 }
@@ -184,6 +190,12 @@ pub enum Gate {
         /// Each pending release, in package order.
         pending: Vec<PendingRelease>,
     },
+    /// The pull request carries [`REPAIR_LABEL`] and modifies only
+    /// release/CI plumbing: each pending release is a notice naming the label.
+    Repairing {
+        /// Each pending release, in package order.
+        pending: Vec<PendingRelease>,
+    },
     /// The pull request carries [`BYPASS_LABEL`]: each pending release is a
     /// notice naming the label.
     Bypassed {
@@ -207,7 +219,7 @@ impl Gate {
                 .iter()
                 .map(|release| {
                     format!(
-                        "`{name}@{version}` is not fully released on the default branch; finish or repair that release first, or label this pull request `{BYPASS_LABEL}` for a release that can never complete",
+                        "`{name}@{version}` is not fully released on the default branch; finish or repair that release first, label a release-plumbing repair PR `{REPAIR_LABEL}`, or label this pull request `{BYPASS_LABEL}` for a release that can never complete",
                         name = release.name,
                         version = release.version,
                     )
@@ -215,6 +227,7 @@ impl Gate {
                 .collect(),
             Self::Open
             | Self::Advisory { .. }
+            | Self::Repairing { .. }
             | Self::Bypassed { .. }
             | Self::Unavailable { .. } => Vec::new(),
         }
@@ -230,6 +243,16 @@ impl Gate {
                 .map(|release| {
                     format!(
                         "`{name}@{version}` is not fully released on the default branch; a pull request or merge group fails on it, and this run only reports it",
+                        name = release.name,
+                        version = release.version,
+                    )
+                })
+                .collect(),
+            Self::Repairing { pending } => pending
+                .iter()
+                .map(|release| {
+                    format!(
+                        "`{name}@{version}` is not fully released on the default branch; the label `{REPAIR_LABEL}` admits this release-plumbing repair pull request",
                         name = release.name,
                         version = release.version,
                     )
@@ -336,12 +359,120 @@ pub(crate) fn check_for_registry(
     if pending.is_empty() {
         return Ok((Gate::Open, post_tag_members));
     }
-    let gate = if event.bypasses(&token, &repo)? {
+    let labels = event.labels(&token, &repo)?;
+    let gate = if labels.iter().any(|label| label == BYPASS_LABEL) {
         Gate::Bypassed { pending }
+    } else if labels.iter().any(|label| label == REPAIR_LABEL) {
+        let disallowed = repair_disallowed_paths(root, config)?;
+        ensure!(
+            disallowed.is_empty(),
+            "label `{REPAIR_LABEL}` only applies to release-plumbing changes, not: {paths}; move those edits to another pull request, or label this pull request `{BYPASS_LABEL}` for a release that can never complete",
+            paths = disallowed.join(", "),
+        );
+        Gate::Repairing { pending }
     } else {
         Gate::Blocked { pending }
     };
     Ok((gate, BTreeSet::new()))
+}
+
+/// Changed paths relative to the default-branch merge-base that a
+/// [`REPAIR_LABEL`] pull request may not touch.
+fn repair_disallowed_paths(root: &Path, config: &Config) -> Result<Vec<String>> {
+    let Some(base) = git::MergeBase::read(root, &git::release_branch_candidates())? else {
+        bail!(
+            "label `{REPAIR_LABEL}` requires a merge-base with the default branch to verify only release-plumbing files changed"
+        );
+    };
+    Ok(disallowed_repair_paths(base.changed(), config, root))
+}
+
+/// Filters `changed` to the paths a [`REPAIR_LABEL`] pull request is not
+/// allowed to modify: fragments, package manifests, changelogs, lockfiles,
+/// and anything outside release/CI plumbing.
+fn disallowed_repair_paths(changed: &[String], config: &Config, root: &Path) -> Vec<String> {
+    let package_paths: BTreeSet<String> = config
+        .packages
+        .iter()
+        .flat_map(|spec| {
+            let manifest = normalize_rel(&spec.path);
+            let changelog = spec
+                .changelog_path(root)
+                .strip_prefix(root)
+                .map(normalize_rel)
+                .unwrap_or_else(|_| normalize_rel(&spec.changelog_path(root)));
+            [manifest, changelog]
+        })
+        .collect();
+    changed
+        .iter()
+        .filter(|path| {
+            let clean = path.trim_start_matches("./");
+            package_paths.contains(clean)
+                || is_package_artifact(clean)
+                || !is_release_plumbing(clean)
+        })
+        .cloned()
+        .collect()
+}
+
+fn normalize_rel(path: &Path) -> String {
+    path.to_string_lossy()
+        .trim_start_matches("./")
+        .replace('\\', "/")
+}
+
+/// Whether `path` is a Changesets fragment or a standard package manifest or
+/// lockfile that a release-repair pull request may never edit.
+fn is_package_artifact(path: &str) -> bool {
+    if path == ".changeset" || path.starts_with(".changeset/") {
+        return true;
+    }
+    let file_name = Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    matches!(
+        file_name,
+        "Cargo.toml"
+            | "Cargo.lock"
+            | "package.json"
+            | "bun.lock"
+            | "bun.lockb"
+            | "package-lock.json"
+            | "pnpm-lock.yaml"
+            | "yarn.lock"
+            | "pyproject.toml"
+            | "uv.lock"
+            | "poetry.lock"
+            | "pdm.lock"
+            | "go.mod"
+            | "go.sum"
+            | "VERSION"
+    )
+}
+
+/// Whether `path` belongs to release/CI plumbing that a [`REPAIR_LABEL`] pull
+/// request may change to let an incomplete release finish.
+fn is_release_plumbing(path: &str) -> bool {
+    path.starts_with(".github/workflows/")
+        || path.starts_with(".github/workflow-policy/")
+        || path == ".github/actionlint.yaml"
+        || path.starts_with(".ctl/")
+        || path.starts_with(".config/mise/")
+        || path.starts_with("mise-tasks/")
+        || path.starts_with("tasks/")
+        || path.starts_with("actions/")
+        || path == ".copier-answers.yml"
+        || path == ".miserc.toml"
+        || is_root_mise_file(path)
+}
+
+fn is_root_mise_file(path: &str) -> bool {
+    !path.contains('/')
+        && (path == "mise.toml"
+            || path == "mise.lock"
+            || (path.starts_with("mise.") && (path.ends_with(".toml") || path.ends_with(".lock"))))
 }
 
 /// The gate on an event that never fails it.
@@ -613,5 +744,61 @@ impl Enforcement {
             Self::Neither => Some("reported, not enforced"),
             Self::MergeQueue | Self::RulesetsWithoutQueue | Self::Unknown { .. } => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use indoc::indoc;
+    use verctl_core::config::Config;
+
+    use super::{disallowed_repair_paths, is_release_plumbing};
+
+    #[test]
+    fn release_plumbing_paths_are_admitted_and_package_files_are_refused() {
+        let config = Config::parse(indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "})
+        .expect("config");
+        let allowed = [
+            ".github/workflows/release.yml",
+            ".ctl/ver.yaml",
+            ".ctl/templates/ver.jinja",
+            ".config/mise/conf.d/rust.toml",
+            "mise.toml",
+            "mise.lock",
+            "mise.release.toml",
+            "mise.ci.lock",
+            "mise-tasks/release.toml",
+            "tasks/ver/ver",
+            "actions/publish/action.yml",
+            ".copier-answers.yml",
+        ];
+        for path in allowed {
+            assert!(is_release_plumbing(path), "expected plumbing: {path}");
+        }
+        let changed: Vec<String> = allowed.iter().map(|path| (*path).to_owned()).collect();
+        assert!(disallowed_repair_paths(&changed, &config, Path::new(".")).is_empty());
+
+        let rejected = [
+            "Cargo.toml",
+            "Cargo.lock",
+            "CHANGELOG.md",
+            "src/lib.rs",
+            ".changeset/fix.md",
+            "verctl-core/src/lib.rs",
+            "package.json",
+            "VERSION",
+        ];
+        let rejected_changed: Vec<String> =
+            rejected.iter().map(|path| (*path).to_owned()).collect();
+        assert_eq!(
+            disallowed_repair_paths(&rejected_changed, &config, Path::new(".")),
+            rejected_changed
+        );
     }
 }
