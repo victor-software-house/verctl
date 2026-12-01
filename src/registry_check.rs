@@ -28,6 +28,7 @@
 //! publishes. A member of a shared-version group first publishes at the
 //! group's version and is exempt.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -176,13 +177,13 @@ pub fn registry(config: &Config, root: &Path, api: &str) -> Result<RegistryRepor
 
 /// `check registry` with its [`Freeze`] attached.
 ///
-/// When `freeze` is [`Freeze::Clear`], every non-zero version on the default
-/// branch is already tagged and complete. A workspace member at a non-zero
-/// version that crates.io lacks therefore did not exist at that tag and cannot
-/// run `verctl release bootstrap` until the next Version PR bumps the version,
-/// so its row downgrades from [`RegistryState::Missing`] to
-/// [`RegistryState::New`]. Standalone packages and `0.0.0` workspace members
-/// stay [`RegistryState::Missing`].
+/// When `freeze` is [`Freeze::Clear`], `pending` returns the exact set of
+/// workspace member crate names absent from their package's already-tagged
+/// release commit. Those crates cannot run `verctl release bootstrap` until
+/// the next Version PR bumps the version, so their rows downgrade from
+/// [`RegistryState::Missing`] to [`RegistryState::New`]. Every other missing
+/// crate (standalone packages, `0.0.0` workspace members, and crates present
+/// at the tagged commit) stays [`RegistryState::Missing`].
 ///
 /// # Errors
 ///
@@ -203,9 +204,10 @@ pub fn registry_with_freeze(
             freeze: None,
         },
     };
-    let freeze = freeze::check(config, config_path, root, settings)?;
-    if matches!(freeze, Freeze::Clear) {
-        downgrade_unbootstrappable_workspace_members(&mut report, &crates);
+    let (freeze, post_tag_members) =
+        freeze::check_for_registry(config, config_path, root, settings)?;
+    if matches!(freeze, Freeze::Clear) && !post_tag_members.is_empty() {
+        downgrade_unbootstrappable_workspace_members(&mut report, &post_tag_members);
     }
     Ok(RegistryReport {
         freeze: Some(freeze),
@@ -213,13 +215,12 @@ pub fn registry_with_freeze(
     })
 }
 
-fn downgrade_unbootstrappable_workspace_members(report: &mut RegistryReport, crates: &[Crate]) {
+fn downgrade_unbootstrappable_workspace_members(
+    report: &mut RegistryReport,
+    post_tag_members: &BTreeSet<String>,
+) {
     for row in &mut report.crates {
-        if row.state == RegistryState::Missing
-            && crates.iter().any(|listed| {
-                listed.name == row.name && !listed.standalone && !bump::unreleased(&listed.version)
-            })
-        {
+        if row.state == RegistryState::Missing && post_tag_members.contains(&row.name) {
             row.state = RegistryState::New;
         }
     }
@@ -923,30 +924,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clear_freeze_downgrades_only_nonzero_workspace_members_from_missing_to_new() {
-        let crates = [
-            Crate {
-                name: "demo-core".to_owned(),
-                held: true,
-                owners: Some(vec!["any-victor".to_owned()]),
-                version: "0.1.0".to_owned(),
-                standalone: false,
-            },
-            Crate {
-                name: "zero-member".to_owned(),
-                held: true,
-                owners: Some(vec!["any-victor".to_owned()]),
-                version: "0.0.0".to_owned(),
-                standalone: false,
-            },
-            Crate {
-                name: "standalone".to_owned(),
-                held: true,
-                owners: Some(vec!["any-victor".to_owned()]),
-                version: "0.0.0".to_owned(),
-                standalone: true,
-            },
-        ];
+    fn clear_freeze_downgrades_only_post_tag_members_from_missing_to_new() {
+        let post_tag_members = BTreeSet::from(["demo-core".to_owned()]);
         let mut report = RegistryReport {
             crates: vec![
                 RegistryRow {
@@ -955,7 +934,7 @@ mod tests {
                     state: RegistryState::Missing,
                 },
                 RegistryRow {
-                    name: "zero-member".to_owned(),
+                    name: "tagged-member".to_owned(),
                     held: true,
                     state: RegistryState::Missing,
                 },
@@ -967,7 +946,7 @@ mod tests {
             ],
             freeze: None,
         };
-        downgrade_unbootstrappable_workspace_members(&mut report, &crates);
+        downgrade_unbootstrappable_workspace_members(&mut report, &post_tag_members);
         assert_eq!(report.crates[0].state, RegistryState::New);
         assert_eq!(report.crates[1].state, RegistryState::Missing);
         assert_eq!(report.crates[2].state, RegistryState::Missing);

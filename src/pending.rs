@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use ctl_core::input::Input;
-use glob::Pattern;
+use glob::{MatchOptions, Pattern};
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use toml_edit::{Array, DocumentMut, Item};
@@ -52,6 +52,9 @@ pub struct Pending {
     pub shortfalls: Vec<Shortfall>,
     /// Releases whose registries list some, but not all, of their uploads.
     pub partials: Vec<Partial>,
+    /// Workspace member crate names that did not exist at their package's
+    /// already-tagged release commit and were skipped when checking that tag.
+    pub(crate) post_tag_members: BTreeSet<String>,
 }
 
 /// A release whose registries list some, but not all, of the uploads that
@@ -270,6 +273,7 @@ pub fn pending(
     let mut states = Vec::new();
     let mut releases: BTreeMap<String, ReleaseState> = BTreeMap::new();
     let mut counts: BTreeMap<String, Count> = BTreeMap::new();
+    let mut post_tag_members: BTreeSet<String> = BTreeSet::new();
     for (index, (spec, entry)) in config.packages.iter().zip(&planned.packages).enumerate() {
         let zero = bump::unreleased(&entry.version);
         if zero && !zero_planned(config, root, spec, entry, crates_io_index, new_crates)? {
@@ -317,7 +321,17 @@ pub fn pending(
         };
         let tagged_at =
             (!release_commit.eq_ignore_ascii_case(&head)).then_some(release_commit.as_str());
-        let listed = registry_lists(config, root, spec, entry, release, tagged_at, asked, count)?;
+        let listed = registry_lists(
+            config,
+            root,
+            spec,
+            entry,
+            release,
+            tagged_at,
+            asked,
+            count,
+            &mut post_tag_members,
+        )?;
         let head_targets: &[MatrixTarget] = if index == 0 { &targets } else { &[] };
         let declared = checked_targets(head_targets, &release.assets, || {
             declared_at(root, config_path, &release_commit)
@@ -345,6 +359,7 @@ pub fn pending(
         .collect();
     Ok(Pending {
         partials,
+        post_tag_members,
         ..group(states)
     })
 }
@@ -674,6 +689,10 @@ fn tag_of(planned: &publish::PublishPlan, entry: &PublishEntry) -> Result<String
 /// release and is not owed by it. That matches [`checked_targets`] and
 /// [`checked_bundle`] so adding a workspace crate never reopens an already
 /// tagged release or blocks the next Version PR.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal helper passing the release lookup context and post-tag accumulator"
+)]
 fn registry_lists(
     config: &Config,
     root: &Path,
@@ -683,6 +702,7 @@ fn registry_lists(
     tagged_at: Option<&str>,
     asked: Asked<'_>,
     count: Option<&mut Count>,
+    post_tag_members: &mut BTreeSet<String>,
 ) -> Result<bool> {
     if entry.argv.is_empty() {
         return Ok(true);
@@ -706,7 +726,12 @@ fn registry_lists(
         let RegistryCheck::CratesIo { name } = &upload.check else {
             return Ok(true);
         };
-        Ok(known.contains(name))
+        if known.contains(name) {
+            Ok(true)
+        } else {
+            post_tag_members.insert(name.clone());
+            Ok(false)
+        }
     })
 }
 
@@ -721,10 +746,13 @@ fn registry_lists(
 /// package on crates.io and therefore counts as absent at `sha`.
 fn cargo_packages_at(root: &Path, sha: &str, spec_manifest: &Path) -> Result<BTreeSet<String>> {
     let mut names = BTreeSet::new();
+    let root_canon = root
+        .canonicalize()
+        .with_context(|| format!("resolve {}", root.display()))?;
     let canonical = spec_manifest
         .canonicalize()
         .with_context(|| format!("resolve {}", spec_manifest.display()))?;
-    let Some(root_raw) = git::file_at(root, sha, &canonical)? else {
+    let Some(root_raw) = git::file_at(&root_canon, sha, &canonical)? else {
         return Ok(names);
     };
     let root_doc = root_raw
@@ -741,9 +769,13 @@ fn cargo_packages_at(root: &Path, sha: &str, spec_manifest: &Path) -> Result<BTr
         return Ok(names);
     }
     let exclude = workspace_globs(workspace.get("exclude"))?;
-    let spec_dir = canonical.parent().unwrap_or(root);
-    let prefix = relative_prefix(root, spec_dir)?;
-    for (rel, raw) in git::files_named_at(root, sha, spec_dir, "Cargo.toml")? {
+    let spec_dir = canonical.parent().unwrap_or(&root_canon);
+    let prefix = relative_prefix(&root_canon, spec_dir)?;
+    let opts = MatchOptions {
+        require_literal_separator: true,
+        ..MatchOptions::new()
+    };
+    for (rel, raw) in git::files_named_at(&root_canon, sha, spec_dir, "Cargo.toml")? {
         let rel_path = Path::new(&rel);
         let under_spec = if prefix.as_os_str().is_empty() {
             rel_path
@@ -759,8 +791,12 @@ fn cargo_packages_at(root: &Path, sha: &str, spec_manifest: &Path) -> Result<BTr
             continue;
         }
         let member_str = member_dir.to_string_lossy();
-        if !members.iter().any(|pat| pat.matches(&member_str))
-            || exclude.iter().any(|pat| pat.matches(&member_str))
+        if !members
+            .iter()
+            .any(|pat| pat.matches_with(&member_str, opts))
+            || exclude.iter().any(|pat| {
+                pat.matches_with(&member_str, opts) || member_dir.starts_with(pat.as_str())
+            })
         {
             continue;
         }
@@ -806,16 +842,9 @@ fn workspace_globs(item: Option<&Item>) -> Result<Vec<Pattern>> {
 }
 
 fn relative_prefix(root: &Path, dir: &Path) -> Result<PathBuf> {
-    let root = root
-        .canonicalize()
-        .with_context(|| format!("resolve {}", root.display()))?;
-    let dir = dir
-        .canonicalize()
-        .with_context(|| format!("resolve {}", dir.display()))?;
-    Ok(dir
-        .strip_prefix(&root)
-        .unwrap_or(Path::new(""))
-        .to_path_buf())
+    dir.strip_prefix(root)
+        .map(Path::to_path_buf)
+        .with_context(|| format!("{} is outside {}", dir.display(), root.display()))
 }
 
 /// Where a registry check reads: the crates.io sparse index for a crate, and
@@ -1063,12 +1092,12 @@ mod tests {
 
     use super::{
         Asked, Count, DeclaredTargets, PackageState, Pending, PendingAsset, PendingPackage,
-        Shortfall, checked_bundle, checked_targets, group, state_of, uploads_listed,
-        write_github_output,
+        Shortfall, cargo_packages_at, checked_bundle, checked_targets, group, state_of,
+        uploads_listed, uploads_listed_with, write_github_output,
     };
     use crate::assets::{BUNDLE, MatrixTarget};
     use crate::config::{Assets, Config};
-    use crate::git::VersionCommit;
+    use crate::git::{self, VersionCommit};
     use crate::github::ReleaseState;
     use crate::publish::PublishEntry;
     use crate::publisher::Upload;
@@ -1919,14 +1948,18 @@ mod tests {
 
         let demo_manifest = root.join("crates/demo/Cargo.toml");
         let core_manifest = root.join("crates/demo-core/Cargo.toml");
+        let nested_fixture = root.join("crates/demo-core/tests/fixtures/nested/Cargo.toml");
         let fixture_manifest = root.join("tests/fixtures/demo-extra/Cargo.toml");
         let excluded_manifest = root.join("crates/demo-excluded/Cargo.toml");
+        let excluded_sub = root.join("crates/demo-excluded/sub/Cargo.toml");
         let private_manifest = root.join("crates/demo-private/Cargo.toml");
         for path in [
             &demo_manifest,
             &core_manifest,
+            &nested_fixture,
             &fixture_manifest,
             &excluded_manifest,
+            &excluded_sub,
             &private_manifest,
         ] {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1935,7 +1968,7 @@ mod tests {
             &root_manifest,
             indoc! {r#"
                 [workspace]
-                members = ["crates/*"]
+                members = ["crates/*", "crates/demo-excluded/*"]
                 exclude = ["crates/demo-excluded"]
             "#},
         )
@@ -1959,6 +1992,15 @@ mod tests {
         )
         .unwrap();
         fs::write(
+            &nested_fixture,
+            indoc! {r#"
+                [package]
+                name = "demo-nested-fixture"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        fs::write(
             &fixture_manifest,
             indoc! {r#"
                 [package]
@@ -1972,6 +2014,15 @@ mod tests {
             indoc! {r#"
                 [package]
                 name = "demo-excluded"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        fs::write(
+            &excluded_sub,
+            indoc! {r#"
+                [package]
+                name = "demo-excluded-sub"
                 version = "0.1.0"
             "#},
         )
@@ -1994,14 +2045,17 @@ mod tests {
         assert!(single_names.contains("demo"));
         assert!(!single_names.contains("demo-core"));
 
-        // Non-members (fixtures), excluded directories, and `publish = false`
-        // members are excluded. A publishable member that later moves to
-        // another directory still matches by crate name.
+        // Non-members (nested and top-level fixtures), excluded directories and
+        // their children, and `publish = false` members are excluded. A
+        // publishable member that later moves to another directory still
+        // matches by crate name.
         let workspace_names = cargo_packages_at(root, &workspace_sha, &root_manifest).unwrap();
         assert!(workspace_names.contains("demo"));
         assert!(workspace_names.contains("demo-core"));
+        assert!(!workspace_names.contains("demo-nested-fixture"));
         assert!(!workspace_names.contains("demo-extra"));
         assert!(!workspace_names.contains("demo-excluded"));
+        assert!(!workspace_names.contains("demo-excluded-sub"));
         assert!(!workspace_names.contains("demo-private"));
 
         // A crate that existed at `workspace_sha` and is still missing from the
