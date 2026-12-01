@@ -56,10 +56,10 @@ fn execute(cli: Cli) -> Result<Report> {
         Command::Check(args) => check_report(&args).map(Report::Check),
         Command::Version(args) => version_report(&args).map(Report::Version),
         Command::Release(args) => match &args.step {
-            Some(ReleaseStep::Asset(asset)) => match &asset.vendored {
-                Some(name) => vendored_report(asset, &args, name).map(Report::Vendored),
-                None => asset_report(asset, &args).map(Report::Assets),
-            },
+            Some(ReleaseStep::Asset(asset)) => asset.vendored.as_ref().map_or_else(
+                || asset_report(asset, &args).map(Report::Assets),
+                |name| vendored_report(asset, &args, name).map(Report::Vendored),
+            ),
             Some(ReleaseStep::Packslip(step)) => packslip_report(step, &args).map(Report::Packslip),
             Some(ReleaseStep::Bootstrap(step)) => {
                 bootstrap_report(step, &args).map(Report::Release)
@@ -1028,6 +1028,6 @@ mod tests {
         }
         let stable = Version::parse("0.8.6").unwrap();
         assert!(super::require_version("0.8.6-rc.14", Some(&stable)).is_err());
-        assert!(super::require_version("0.0.1", None).is_ok());
+        super::require_version("0.0.1", None).unwrap();
     }
 }

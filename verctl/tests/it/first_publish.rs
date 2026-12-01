@@ -623,16 +623,16 @@ fn gh_not_found() -> ResponseTemplate {
 
 /// A draft Release as GitHub returns it, complete enough for octocrab to read.
 fn draft_release_json(uri: &str, tag: &str, target: &str) -> Value {
-    release_json(uri, tag, target, json!(true))
+    release_json(uri, tag, target, &json!(true))
 }
 
 /// A published Release as GitHub returns it, complete enough for octocrab to
 /// read.
 fn published_release_json(uri: &str, tag: &str, target: &str) -> Value {
-    release_json(uri, tag, target, json!(false))
+    release_json(uri, tag, target, &json!(false))
 }
 
-fn release_json(uri: &str, tag: &str, target: &str, draft: Value) -> Value {
+fn release_json(uri: &str, tag: &str, target: &str, draft: &Value) -> Value {
     json!({
         "url": format!("{uri}/repos/acme/demo/releases/1"),
         "html_url": format!("https://github.com/acme/demo/releases/tag/{tag}"),

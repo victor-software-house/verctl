@@ -145,6 +145,8 @@ pub fn check_name(job: &str, machine: &str, machines: &[Machine]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use ctl_core::input::Input;
 
     use super::{Machine, check_name, declared, of, one};
@@ -356,7 +358,10 @@ mod tests {
             name: "macos".into(),
             labels: vec!["macos-27".into()],
         };
-        assert_eq!(check_name("verify", "linux", &[linux.clone()]), "verify");
+        assert_eq!(
+            check_name("verify", "linux", slice::from_ref(&linux)),
+            "verify"
+        );
         assert_eq!(
             check_name("verify", "linux", &[linux, macos]),
             "verify (linux)"

@@ -11,6 +11,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use indoc::{formatdoc, indoc};
 use tempfile::TempDir;
+use verctl::pending::Assets;
 use wiremock::matchers::{header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -78,14 +79,14 @@ fn two_versions(root: &Path) -> (String, String) {
 }
 
 fn draft_release_json(tag: &str, assets: &[&str]) -> serde_json::Value {
-    release_json(tag, serde_json::json!(true), assets)
+    release_json(tag, &serde_json::json!(true), assets)
 }
 
 fn published_release_json(tag: &str, assets: &[&str]) -> serde_json::Value {
-    release_json(tag, serde_json::json!(false), assets)
+    release_json(tag, &serde_json::json!(false), assets)
 }
 
-fn release_json(tag: &str, draft: serde_json::Value, assets: &[&str]) -> serde_json::Value {
+fn release_json(tag: &str, draft: &serde_json::Value, assets: &[&str]) -> serde_json::Value {
     serde_json::json!({
         "id": 1,
         "html_url": format!("https://github.com/acme/demo/releases/tag/{tag}"),
@@ -425,20 +426,20 @@ fn crate_entry(root: &Path, uri: &str, name: &str, upload: Upload) -> String {
 }
 
 /// Crates at `0.4.0` in config order, each as [`crate_entry`] writes it,
-/// sharing tag [`TAG`]. With `assets`, that tag carries the `linux-x64`
-/// tarball [`TARBALL`]. Returns HEAD, the tip of `origin/main`.
-fn crates(root: &Path, uri: &str, packages: &[(&str, Upload)], assets: bool) -> String {
+/// sharing tag [`TAG`]. With [`Assets::Include`], that tag
+/// carries the `linux-x64` tarball [`TARBALL`]. Returns HEAD, the tip of
+/// `origin/main`.
+fn crates(root: &Path, uri: &str, packages: &[(&str, Upload)], assets: Assets) -> String {
     let entries: String = packages
         .iter()
         .map(|(name, upload)| crate_entry(root, uri, name, *upload))
         .collect();
-    let targets = if assets {
-        indoc! {"
+    let targets = match assets {
+        Assets::Include => indoc! {"
             assets:
               linux-x64: {}
-        "}
-    } else {
-        ""
+        "},
+        Assets::Skip => "",
     };
     common::write_config(
         root,
@@ -467,7 +468,7 @@ fn draft_full_release(
     target: &str,
     assets: &[&str],
 ) -> serde_json::Value {
-    full_release(uri, id, tag, target, serde_json::json!(true), assets)
+    full_release(uri, id, tag, target, &serde_json::json!(true), assets)
 }
 
 fn published_full_release(
@@ -477,7 +478,7 @@ fn published_full_release(
     target: &str,
     assets: &[&str],
 ) -> serde_json::Value {
-    full_release(uri, id, tag, target, serde_json::json!(false), assets)
+    full_release(uri, id, tag, target, &serde_json::json!(false), assets)
 }
 
 fn full_release(
@@ -485,7 +486,7 @@ fn full_release(
     id: u64,
     tag: &str,
     target: &str,
-    draft: serde_json::Value,
+    draft: &serde_json::Value,
     assets: &[&str],
 ) -> serde_json::Value {
     serde_json::json!({
@@ -711,7 +712,7 @@ async fn a_release_drafts_uploads_publishes_then_tags() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::Succeeds)],
-        true,
+        Assets::Include,
     );
     new_release(&server, &head, &[TARBALL]).await;
     let dir = tarballs(&[TARBALL]);
@@ -760,7 +761,7 @@ async fn a_rate_limit_on_the_second_crate_leaves_the_draft_and_no_tag() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::RateLimited)],
-        true,
+        Assets::Include,
     );
     new_release(&server, &head, &[TARBALL]).await;
     let dir = tarballs(&[TARBALL]);
@@ -833,7 +834,7 @@ async fn a_rerun_skips_every_crate_the_registry_lists() {
             ("util", Upload::Listed),
             ("app", Upload::Succeeds),
         ],
-        false,
+        Assets::Skip,
     );
     new_release(&server, &head, &[]).await;
     let output = release(root.path(), &server, &[]);
@@ -856,7 +857,7 @@ async fn a_finished_release_writes_nothing() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Listed), ("app", Upload::Listed)],
-        false,
+        Assets::Skip,
     );
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/git/ref/tags/{TAG}")))
@@ -900,7 +901,7 @@ async fn a_tag_on_another_commit_fails_before_any_upload() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::Succeeds)],
-        false,
+        Assets::Skip,
     );
     fs::write(root.path().join("README"), "later\n").unwrap();
     let head = common::commit_all(root.path(), "docs: later");
@@ -952,7 +953,7 @@ async fn a_stale_draft_is_deleted_and_created_again_at_head() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Listed)],
-        false,
+        Assets::Skip,
     );
     let uri = server.uri();
     let stale = "1111111111111111111111111111111111111111";
@@ -1009,7 +1010,7 @@ async fn a_missing_tarball_fails_before_any_write() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::Succeeds)],
-        true,
+        Assets::Include,
     );
     new_release(&server, &head, &[TARBALL]).await;
     let dir = tarballs(&[]);
@@ -1043,7 +1044,7 @@ async fn a_draft_at_head_that_holds_every_tarball_needs_none_in_the_directory() 
         root.path(),
         &server.uri(),
         &[("core", Upload::Listed)],
-        true,
+        Assets::Include,
     );
     let uri = server.uri();
     tag_after(&server, TAG, &head, 2).await;
@@ -1081,7 +1082,7 @@ async fn a_mutable_published_release_takes_the_tarball_it_lacks() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Listed)],
-        true,
+        Assets::Include,
     );
     let uri = server.uri();
     Mock::given(method("GET"))
@@ -1415,7 +1416,7 @@ async fn a_dry_run_fails_on_a_tag_at_another_commit() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::Succeeds)],
-        false,
+        Assets::Skip,
     );
     fs::write(root.path().join("README"), "later\n").unwrap();
     let head = common::commit_all(root.path(), "docs: later");
@@ -1462,7 +1463,7 @@ async fn a_dry_run_fails_on_a_workflow_change_unless_allowed() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds)],
-        false,
+        Assets::Skip,
     );
     let workflow = root.path().join(".github/workflows/ci.yml");
     fs::create_dir_all(workflow.parent().unwrap()).unwrap();
@@ -1522,7 +1523,7 @@ async fn a_dry_run_reports_a_listed_version_as_present() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Listed), ("app", Upload::Succeeds)],
-        false,
+        Assets::Skip,
     );
     new_release(&server, &head, &[]).await;
     let report = dry_run_json(root.path(), &server);
@@ -1556,7 +1557,7 @@ async fn a_dry_run_reports_a_published_release_as_completed() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Listed)],
-        true,
+        Assets::Include,
     );
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/git/ref/tags/{TAG}")))
@@ -1594,7 +1595,7 @@ async fn a_dry_run_without_a_token_fails_naming_it() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds)],
-        false,
+        Assets::Skip,
     );
     let output = off_actions()
         .current_dir(root.path())

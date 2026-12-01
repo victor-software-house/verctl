@@ -270,8 +270,13 @@ async fn every_crate_is_ready() {
         .crates
         .iter()
         .map(|row| match &row.state {
-            State::Present { trusted, .. } => trusted,
-            State::Missing | State::New | State::Creates | State::NotAtZero { .. } => {
+            State::Present {
+                trusted,
+                owners: _,
+                expected: _,
+                lacking: _,
+            } => trusted,
+            State::Missing | State::New | State::Creates | State::NotAtZero { version: _ } => {
                 panic!("{row:?}")
             }
         })
@@ -563,7 +568,12 @@ async fn trust_with_a_missing_entry() {
     entries(&server, "demo", &["self-release.yml"]).await;
     entries(&server, "demo-core", &["release.yml"]).await;
     let report = trust(&server, crates_of(repo.path()), &config.release_workflow).await;
-    let trust_check::Report::Set { crates, .. } = &report else {
+    let trust_check::Report::Set {
+        crates,
+        repository: _,
+        workflow: _,
+    } = &report
+    else {
         panic!("{report:?}");
     };
     assert!(
@@ -592,7 +602,12 @@ async fn trust_with_a_refused_crate_still_checks_the_next() {
     refused(&server, "demo").await;
     entries(&server, "demo-core", &["release.yml"]).await;
     let report = trust(&server, crates_of(repo.path()), &config.release_workflow).await;
-    let trust_check::Report::Set { crates, .. } = &report else {
+    let trust_check::Report::Set {
+        crates,
+        repository: _,
+        workflow: _,
+    } = &report
+    else {
         panic!("{report:?}");
     };
     assert_eq!(

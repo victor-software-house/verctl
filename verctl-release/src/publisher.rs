@@ -40,7 +40,7 @@ pub fn registry_check(
     let publisher = Publisher::of(config, spec, root)?;
     let (name, recipe) = match &publisher {
         Publisher::ReleaseOnly => return Ok(Check::Unchecked),
-        Publisher::Cargo { recipe, .. } => ("cargo", recipe),
+        Publisher::Cargo { recipe, options: _ } => ("cargo", recipe),
         Publisher::Bun { recipe } => ("bun", recipe),
         Publisher::Command { name, recipe } => (name.as_str(), recipe),
     };
@@ -55,8 +55,11 @@ pub fn registry_check(
         return query_check(recipe, argv, spec, &manifest, version, ExtraArgs::Nothing);
     }
     match &publisher {
-        Publisher::ReleaseOnly | Publisher::Command { .. } => Ok(Check::Unchecked),
-        Publisher::Cargo { .. } => {
+        Publisher::ReleaseOnly | Publisher::Command { name: _, recipe: _ } => Ok(Check::Unchecked),
+        Publisher::Cargo {
+            recipe: _,
+            options: _,
+        } => {
             let target = registry::cargo_target(
                 spec.registry.as_deref(),
                 &manifest,
@@ -70,17 +73,19 @@ pub fn registry_check(
                 CargoTarget::Other | CargoTarget::Unknown => Check::Unchecked,
             })
         }
-        Publisher::Bun { recipe } => match &recipe.query {
-            Some(argv) => query_check(
-                recipe,
-                argv,
-                spec,
-                &manifest,
-                version,
-                ExtraArgs::StockQuery,
-            ),
-            None => Ok(Check::Unchecked),
-        },
+        Publisher::Bun { recipe } => recipe.query.as_ref().map_or_else(
+            || Ok(Check::Unchecked),
+            |argv| {
+                query_check(
+                    recipe,
+                    argv,
+                    spec,
+                    &manifest,
+                    version,
+                    ExtraArgs::StockQuery,
+                )
+            },
+        ),
     }
 }
 
@@ -590,7 +595,7 @@ mod tests {
                 path: Cargo.toml
                 query: []
         "});
-        let Check::Query { argv, .. } = &found[0] else {
+        let Check::Query { argv, dir: _ } = &found[0] else {
             panic!("expected a query, got {:?}", found[0]);
         };
         assert_eq!(argv, &["registry-cli", "demo@0.4.6"]);
@@ -605,7 +610,7 @@ mod tests {
                 path: package.json
                 publisher: bun
         "});
-        let Check::Query { argv, .. } = &found[0] else {
+        let Check::Query { argv, dir: _ } = &found[0] else {
             panic!("expected a query, got {:?}", found[0]);
         };
         assert_eq!(argv, &["bun", "pm", "view", "@acme/web@0.4.6", "version"]);
@@ -620,7 +625,7 @@ mod tests {
                 publisher: bun
                 registry: github
         "});
-        let Check::Query { argv, .. } = &found[0] else {
+        let Check::Query { argv, dir: _ } = &found[0] else {
             panic!("expected a query, got {:?}", found[0]);
         };
         assert_eq!(
@@ -652,7 +657,7 @@ mod tests {
                   - --from
                   - '{registry}'
         "});
-        let Check::Query { argv, .. } = &found[0] else {
+        let Check::Query { argv, dir: _ } = &found[0] else {
             panic!("expected a query, got {:?}", found[0]);
         };
         assert_eq!(
@@ -823,10 +828,13 @@ mod tests {
     fn shape(publisher: &super::Publisher) -> String {
         match publisher {
             super::Publisher::ReleaseOnly => "release only".into(),
-            super::Publisher::Cargo { options, .. } if options.verify => "cargo".into(),
-            super::Publisher::Cargo { .. } => "cargo, no verify".into(),
-            super::Publisher::Bun { .. } => "bun".into(),
-            super::Publisher::Command { name, .. } => format!("command {name}"),
+            super::Publisher::Cargo { options, recipe: _ } if options.verify => "cargo".into(),
+            super::Publisher::Cargo {
+                recipe: _,
+                options: _,
+            } => "cargo, no verify".into(),
+            super::Publisher::Bun { recipe: _ } => "bun".into(),
+            super::Publisher::Command { name, recipe: _ } => format!("command {name}"),
         }
     }
 

@@ -108,7 +108,7 @@ pub fn crates(config: &Config, root: &Path, candidates: &[String]) -> Result<Vec
             .into_iter()
             .filter_map(|upload| match &upload.check {
                 Check::CratesIo { name } => Some((name.clone(), upload)),
-                Check::Query { .. } | Check::Unchecked => None,
+                Check::Query { argv: _, dir: _ } | Check::Unchecked => None,
             })
             .collect();
         if on_crates_io.is_empty() {
@@ -418,8 +418,15 @@ impl Proof {
         self.rows()
             .into_iter()
             .filter_map(|row| match row {
-                ProofRow::Failed { message, .. } => Some(message),
-                ProofRow::Notice { .. } | ProofRow::Skipped { .. } => None,
+                ProofRow::Failed { message, check: _ } => Some(message),
+                ProofRow::Notice {
+                    check: _,
+                    message: _,
+                }
+                | ProofRow::Skipped {
+                    check: _,
+                    variable: _,
+                } => None,
             })
             .collect()
     }
@@ -438,7 +445,12 @@ impl Proof {
         if let Some(report) = &mut resolved.registry {
             report.crates.retain(|row| !created.contains(&row.name));
         }
-        if let Some(trust_check::Report::Set { crates, .. }) = &mut resolved.trust {
+        if let Some(trust_check::Report::Set {
+            crates,
+            repository: _,
+            workflow: _,
+        }) = &mut resolved.trust
+        {
             crates.retain(|row| !trusted.contains(&row.name));
         }
         resolved.rows()
@@ -616,7 +628,10 @@ impl Row {
             State::Missing => Some(bootstrap_fix(&self.name)),
             State::NotAtZero { version } => Some(zero_fix(&self.name, version)),
             State::Present {
-                owners, lacking, ..
+                owners,
+                lacking,
+                expected: _,
+                trusted: _,
             } if !lacking.is_empty() => Some(format!(
                 "{name}: lacks owner {lacking} on crates.io, which lists {found}; add it with `cargo owner --add`, or change owners in .ctl/ver.yaml",
                 name = self.name,
@@ -627,7 +642,14 @@ impl Row {
                     owners.join(", ")
                 },
             )),
-            State::New | State::Creates | State::Present { .. } => None,
+            State::New
+            | State::Creates
+            | State::Present {
+                owners: _,
+                expected: _,
+                lacking: _,
+                trusted: _,
+            } => None,
         }
     }
 
@@ -640,11 +662,23 @@ impl Row {
                 "{name}: crates.io lacks it; this run creates it with the registry token",
                 name = self.name
             )),
-            State::Present { expected: None, .. } => Some(format!(
+            State::Present {
+                expected: None,
+                owners: _,
+                lacking: _,
+                trusted: _,
+            } => Some(format!(
                 "{name}: owner proof skipped; set owners in .ctl/ver.yaml to prove them",
                 name = self.name
             )),
-            State::Missing | State::NotAtZero { .. } | State::Present { .. } => None,
+            State::Missing
+            | State::NotAtZero { version: _ }
+            | State::Present {
+                owners: _,
+                expected: _,
+                lacking: _,
+                trusted: _,
+            } => None,
         }
     }
 }
@@ -736,7 +770,7 @@ impl Evidence {
             Self::ThisRepository { repository } | Self::OtherRepository { repository } => {
                 format!("trusted from {repository}")
             }
-            Self::GitLab { .. } => "gitlab".to_owned(),
+            Self::GitLab { project_path: _ } => "gitlab".to_owned(),
             Self::Untrusted => "not trusted".to_owned(),
         }
     }

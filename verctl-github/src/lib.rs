@@ -580,7 +580,7 @@ async fn open_draft_with(
         body,
         sha,
         stage,
-        ..
+        assets: _,
     } = *release;
     let repos = crab.repos(&repo.owner, &repo.name);
     let releases = repos.releases();
@@ -1069,7 +1069,7 @@ async fn download_asset(http: &reqwest::Client, token: &str, url: &str) -> Resul
 fn release_error(error: octocrab::Error, tag: &str, sha: &str) -> anyhow::Error {
     let forbidden = matches!(
         &error,
-        octocrab::Error::GitHub { source, .. } if source.status_code.as_u16() == 403
+        octocrab::Error::GitHub { source, backtrace: _ } if source.status_code.as_u16() == 403
     );
     let error = anyhow::Error::new(error).context("create GitHub release");
     if forbidden {
@@ -1130,8 +1130,11 @@ async fn read_tag(crab: &Octocrab, repo: &Repo, tag: &str) -> Result<Option<Stri
         Err(error) => return Err(lookup_failed(error, format!("read tag {tag}"))),
     };
     match git_ref.object {
-        Object::Commit { sha, .. } => Ok(Some(sha)),
-        Object::Tag { sha: tag_sha, .. } => peel_tag(crab, repo, tag, &tag_sha).await.map(Some),
+        Object::Commit { sha, url: _ } => Ok(Some(sha)),
+        Object::Tag {
+            sha: tag_sha,
+            url: _,
+        } => peel_tag(crab, repo, tag, &tag_sha).await.map(Some),
         other => bail!("tag {tag} names {other:?}, not a commit"),
     }
 }
@@ -1262,7 +1265,7 @@ async fn release_state_with(
 /// `Service` also carries a request that the client blocks before sending.
 /// It counts only when an I/O or body error caused it.
 fn lookup_failed(error: octocrab::Error, context: String) -> anyhow::Error {
-    let refused = matches!(&error, octocrab::Error::GitHub { source, .. }
+    let refused = matches!(&error, octocrab::Error::GitHub { source, backtrace: _ }
     if lookup::no_answer(
         source.status_code.as_u16(),
         source
@@ -1271,15 +1274,30 @@ fn lookup_failed(error: octocrab::Error, context: String) -> anyhow::Error {
             .and_then(|headers| headers.get("x-ratelimit-remaining"))
             .map(HeaderValue::as_bytes),
     ));
-    let body = matches!(&error, octocrab::Error::Hyper { .. });
-    let service = matches!(&error, octocrab::Error::Service { .. });
+    let body = matches!(
+        &error,
+        octocrab::Error::Hyper {
+            source: _,
+            backtrace: _
+        }
+    );
+    let service = matches!(
+        &error,
+        octocrab::Error::Service {
+            source: _,
+            backtrace: _
+        }
+    );
     let error = anyhow::Error::new(error);
     let transport = service
         && error.chain().any(|cause| {
             cause.is::<io::Error>()
                 || matches!(
                     cause.downcast_ref::<octocrab::Error>(),
-                    Some(octocrab::Error::Hyper { .. })
+                    Some(octocrab::Error::Hyper {
+                        source: _,
+                        backtrace: _
+                    })
                 )
         });
     let error = error.context(context);
@@ -1291,7 +1309,7 @@ fn lookup_failed(error: octocrab::Error, context: String) -> anyhow::Error {
 }
 
 fn is_not_found(error: &octocrab::Error) -> bool {
-    matches!(error, octocrab::Error::GitHub { source, .. } if source.status_code.as_u16() == 404)
+    matches!(error, octocrab::Error::GitHub { source, backtrace: _ } if source.status_code.as_u16() == 404)
 }
 
 /// The part of a Release verctl reads, draft or published.
@@ -1559,7 +1577,7 @@ async fn upload_release_asset_with(
     settle: &[Duration],
 ) -> Result<String> {
     let tag = match target {
-        Target::Tag(tag) | Target::Id { tag, .. } => tag,
+        Target::Tag(tag) | Target::Id { tag, id: _ } => tag,
     };
     let release = upload_target(crab, repo, target).await?;
     if release.uploaded().contains(&name) {
@@ -1614,7 +1632,7 @@ async fn upload_release_asset_with(
 ///
 /// [upload a release asset]: https://docs.github.com/en/rest/releases/assets#upload-a-release-asset
 fn is_already_exists(error: &octocrab::Error) -> bool {
-    matches!(error, octocrab::Error::GitHub { source, .. }
+    matches!(error, octocrab::Error::GitHub { source, backtrace: _ }
     if source.status_code.as_u16() == 422
         && source.errors.iter().flatten().any(|detail| {
             detail.get("code").and_then(serde_json::Value::as_str) == Some("already_exists")
@@ -2009,7 +2027,7 @@ mod tests {
 
     #[test]
     fn rejects_non_github() {
-        assert!(parse_remote("https://gitlab.com/acme/app.git").is_err());
+        parse_remote("https://gitlab.com/acme/app.git").unwrap_err();
     }
 
     const OWNER: &str = "acme";

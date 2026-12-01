@@ -1100,10 +1100,9 @@ fn workflows_differ_at(root: &Path, run_sha: Option<&str>) -> Result<Option<Stri
     let head = repo
         .head_commit()
         .context("release cannot compare workflows: HEAD has no commit")?;
-    let (run, label) = match run_sha.and_then(|sha| find_commit_by_hex(&repo, sha)) {
-        Some(commit) => (commit, "GITHUB_SHA"),
-        None => (head, "HEAD"),
-    };
+    let (run, label) = run_sha
+        .and_then(|sha| find_commit_by_hex(&repo, sha))
+        .map_or((head, "HEAD"), |commit| (commit, "GITHUB_SHA"));
     let upstream = default_upstream_commit(&repo, &candidate_names(env_base_ref().as_deref()))?
         .context("release cannot compare workflows: there is no `origin` remote")?;
     let upstream = repo.find_commit(upstream)?;
@@ -1163,7 +1162,10 @@ impl fmt::Debug for FetchDefault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Origin => f.write_str("Origin"),
-            Self::GitHub { repository, .. } => f
+            Self::GitHub {
+                repository,
+                token: _,
+            } => f
                 .debug_struct("GitHub")
                 .field("token", &"<redacted>")
                 .field("repository", repository)
@@ -1352,7 +1354,10 @@ fn fetch_one_branch(
     let spec = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
     let url = match fetch {
         FetchDefault::Origin => origin_url_of(repo)?,
-        FetchDefault::GitHub { repository, .. } => github_https_url(repository),
+        FetchDefault::GitHub {
+            repository,
+            token: _,
+        } => github_https_url(repository),
     };
     let remote = repo
         .remote_at(url.as_str())
@@ -1370,7 +1375,10 @@ fn fetch_one_branch(
             .with_context(|| format!("git fetch {spec}"))?
             .with_shallow(shallow)
             .receive(Discard, &interrupt),
-        FetchDefault::GitHub { token, .. } => connection
+        FetchDefault::GitHub {
+            token,
+            repository: _,
+        } => connection
             .with_credentials(github_credentials(token))
             .prepare_fetch(Discard, ref_map::Options::default())
             .with_context(|| format!("git fetch {spec}"))?
@@ -1854,7 +1862,7 @@ fn status_paths(
             &item,
             status::Item::IndexWorktree(index_worktree::Item::DirectoryContents {
                 entry,
-                ..
+                collapsed_directory_status: _
             }) if matches!(entry.status, Status::Ignored(_))
         );
         if is_ignored == include_ignored {

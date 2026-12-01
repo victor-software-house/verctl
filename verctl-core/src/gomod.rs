@@ -39,10 +39,8 @@ struct ModuleLine<'a> {
 /// block, or carries a comment there that is not `vX.Y.Z`.
 pub(crate) fn read(raw: &str) -> Result<String> {
     let line = module_line(raw)?;
-    match line.comment {
-        None => Ok(UNRELEASED.to_owned()),
-        Some(comment) => version_in(comment),
-    }
+    line.comment
+        .map_or_else(|| Ok(UNRELEASED.to_owned()), version_in)
 }
 
 /// `raw` with the `module` line's comment set to `// v<new_version>`, every
@@ -97,10 +95,7 @@ pub(crate) fn accepts(raw: &str, new_version: &str) -> Result<()> {
     if suffix == wanted {
         return Ok(());
     }
-    let needed = match wanted {
-        Some(major) => format!("{base}/v{major}"),
-        None => base.to_owned(),
-    };
+    let needed = wanted.map_or_else(|| base.to_owned(), |major| format!("{base}/v{major}"));
     bail!(
         "go.mod declares module {}, but version {new_version} needs module {needed}: Go resolves a module from v2 on only at a path ending in /v<major>; change the module path in the same pull request",
         line.path
@@ -139,14 +134,14 @@ fn refuse_deprecated(line: &ModuleLine<'_>) -> Result<()> {
 ///
 /// [`deprecatedRE`]: https://github.com/golang/mod/blob/b5136e5ba156da612a1efc6e49b55988a134a5e0/modfile/rule.go#L877
 fn deprecated_above(above: &str) -> bool {
-    let block: Vec<&str> = above
+    let mut top_down: Vec<&str> = above
         .lines()
         .rev()
         .map(str::trim)
         .map_while(|line| line.strip_prefix("//"))
         .map(str::trim)
         .collect();
-    let top_down: Vec<&str> = block.into_iter().rev().collect();
+    top_down.reverse();
     let paragraphs: Vec<&[&str]> = top_down.split(|text| text.is_empty()).collect();
     let notice = paragraphs.iter().position(|paragraph| {
         paragraph
@@ -300,7 +295,7 @@ mod tests {
         let raw = "module example.com/demo // Deprecated: use example.com/next\n";
         let error = read(raw).unwrap_err();
         assert!(format!("{error:#}").contains("Deprecated"), "{error:#}");
-        assert!(write(raw, "1.0.0").is_err());
+        write(raw, "1.0.0").unwrap_err();
     }
 
     #[test]
@@ -328,7 +323,7 @@ mod tests {
             // Deprecated: use example.com/next.
             module example.com/demo
         "};
-        assert!(write(later_paragraph, "0.0.1").is_err());
+        write(later_paragraph, "0.0.1").unwrap_err();
         let notice_then_docs = indoc! {"
             // Deprecated: use example.com/next.
             //
@@ -380,12 +375,12 @@ mod tests {
 
     #[test]
     fn a_file_without_a_module_line_fails() {
-        assert!(read("go 1.25\n").is_err());
+        read("go 1.25\n").unwrap_err();
         let block = indoc! {"
             module (
                 example.com/demo
             )
         "};
-        assert!(read(block).is_err());
+        read(block).unwrap_err();
     }
 }

@@ -182,7 +182,7 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
     }
     Ok(AssetsPlan {
         bin,
-        version: version.clone(),
+        version,
         tag,
         has_assets: !include.is_empty(),
         packslip: config.packslip.as_ref().map(|packslip| PackslipPlan {
@@ -246,10 +246,10 @@ fn pack(assets: &Assets, id: &str, spec: &AssetTarget) -> Pack {
                 .unwrap_or_else(|| STOCK_BINARY.to_owned()),
         );
     };
-    let (files, list) = match &spec.files {
-        Some(files) => (files, format!("assets.{id}.files")),
-        None => (&assets.files, "assets.files".to_owned()),
-    };
+    let (files, list) = spec.files.as_ref().map_or_else(
+        || (&assets.files, "assets.files".to_owned()),
+        |files| (files, format!("assets.{id}.files")),
+    );
     Pack::Files {
         dir: dir.display().to_string(),
         files: files

@@ -4,4 +4,5 @@
 # so Static checks stays zero-compile.
 "fragments" = { description = "Fail on a pending fragment version would refuse", run = "cargo run -p verctl -- check" }
 "ver" = { description = "Run verctl from this checkout", run = "cargo run -p verctl --" }
+"check:registry" = { description = "Registry state and the release gate (network)", run = "mise run ver check registry" }
 "semver" = { description = "Public API changes against the last release (network)", run = "mise run ver semver" }

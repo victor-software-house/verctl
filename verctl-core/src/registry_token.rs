@@ -194,10 +194,9 @@ impl RegistryToken {
     /// where a trusted-publishing token would otherwise be used.
     #[must_use]
     pub fn creation_env(&self) -> (&str, &str) {
-        match &self.creation {
-            Some(creation) => (&self.variable, creation),
-            None => self.env(),
-        }
+        self.creation
+            .as_ref()
+            .map_or_else(|| self.env(), |creation| (&self.variable, creation))
     }
 }
 
@@ -258,9 +257,7 @@ mod tests {
     /// Without `--new`, both tokens still fail.
     #[test]
     fn both_tokens_still_fail_without_new() {
-        assert!(
-            RegistryToken::resolve(Some("secr3t".into()), Some("trust3d".into()), "X").is_err()
-        );
+        RegistryToken::resolve(Some("secr3t".into()), Some("trust3d".into()), "X").unwrap_err();
     }
 
     /// `--new` without the registry token fails naming the variable and the

@@ -165,7 +165,7 @@ impl Present for CheckReport {
                 CheckResult::Versions(report) => report.details(document),
                 CheckResult::Registry(report) => registry_details(report, document),
                 CheckResult::Trust(report) => trust_details(report, document),
-                CheckResult::Fragments { .. } | CheckResult::Served => document,
+                CheckResult::Fragments { ok: _ } | CheckResult::Served => document,
             },
         )
     }
@@ -176,7 +176,7 @@ impl Present for CheckReport {
             CheckResult::Versions(report) => !report.drifted().is_empty(),
             CheckResult::Registry(report) => !report.failures().is_empty(),
             CheckResult::Trust(report) => !report.failures().is_empty(),
-            CheckResult::Fragments { .. } | CheckResult::Served => false,
+            CheckResult::Fragments { ok: _ } | CheckResult::Served => false,
         });
         if failed {
             Outcome::Error
@@ -214,9 +214,11 @@ fn trust_summary(report: &trust_check::Report) -> String {
         trust_check::Report::Unset { variable } => {
             format!("not checked, {variable} is unset")
         }
-        trust_check::Report::Set { crates, .. } => {
-            crate_summary(crates.len(), report.failures().len())
-        }
+        trust_check::Report::Set {
+            crates,
+            repository: _,
+            workflow: _,
+        } => crate_summary(crates.len(), report.failures().len()),
     }
 }
 
@@ -243,14 +245,14 @@ fn registry_details(report: &registry_check::Report, document: Document) -> Docu
                 registry_check::State::Creates => {
                     ("created by this run", "-".to_owned(), "-".to_owned())
                 }
-                registry_check::State::NotAtZero { .. } => {
+                registry_check::State::NotAtZero { version: _ } => {
                     ("not at 0.0.0", "-".to_owned(), "-".to_owned())
                 }
                 registry_check::State::Present {
                     owners,
                     lacking,
                     trusted,
-                    ..
+                    expected: _,
                 } => (
                     if lacking.is_empty() {
                         "ok"
@@ -274,41 +276,48 @@ fn registry_details(report: &registry_check::Report, document: Document) -> Docu
 /// `document` with the `trust` table, its notices, and its failures.
 fn trust_details(report: &trust_check::Report, document: Document) -> Document {
     let document = match report {
-        trust_check::Report::Set { crates, .. } if !crates.is_empty() => {
-            document.table(crates.iter().fold(
-                Table::new(["crate", "state", "entries"]).id_column(0),
-                |table, row| {
-                    let (state, entries) = match &row.state {
-                        trust_check::State::Trusted => ("trusted", "-".to_owned()),
-                        trust_check::State::Untrusted { entries } => (
-                            "no entry",
-                            if entries.is_empty() {
-                                "-".to_owned()
-                            } else {
-                                entries
-                                    .iter()
-                                    .map(|entry| {
-                                        format!(
-                                            "{owner}/{name} {file}",
-                                            owner = entry.repository_owner,
-                                            name = entry.repository_name,
-                                            file = entry.workflow_filename
-                                        )
-                                    })
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            },
-                        ),
-                        trust_check::State::Missing => ("missing", "-".to_owned()),
-                        trust_check::State::New => ("new", "-".to_owned()),
-                        trust_check::State::Creates => ("created by this run", "-".to_owned()),
-                        trust_check::State::Refused { detail } => ("refused", detail.clone()),
-                    };
-                    table.row([row.name.clone(), state.to_owned(), entries])
-                },
-            ))
+        trust_check::Report::Set {
+            crates,
+            repository: _,
+            workflow: _,
+        } if !crates.is_empty() => document.table(crates.iter().fold(
+            Table::new(["crate", "state", "entries"]).id_column(0),
+            |table, row| {
+                let (state, entries) = match &row.state {
+                    trust_check::State::Trusted => ("trusted", "-".to_owned()),
+                    trust_check::State::Untrusted { entries } => (
+                        "no entry",
+                        if entries.is_empty() {
+                            "-".to_owned()
+                        } else {
+                            entries
+                                .iter()
+                                .map(|entry| {
+                                    format!(
+                                        "{owner}/{name} {file}",
+                                        owner = entry.repository_owner,
+                                        name = entry.repository_name,
+                                        file = entry.workflow_filename
+                                    )
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        },
+                    ),
+                    trust_check::State::Missing => ("missing", "-".to_owned()),
+                    trust_check::State::New => ("new", "-".to_owned()),
+                    trust_check::State::Creates => ("created by this run", "-".to_owned()),
+                    trust_check::State::Refused { detail } => ("refused", detail.clone()),
+                };
+                table.row([row.name.clone(), state.to_owned(), entries])
+            },
+        )),
+        trust_check::Report::Set {
+            repository: _,
+            workflow: _,
+            crates: _,
         }
-        trust_check::Report::Set { .. } | trust_check::Report::Unset { .. } => document,
+        | trust_check::Report::Unset { variable: _ } => document,
     };
     with_findings(document, &report.notices(), &report.failures())
 }
@@ -427,18 +436,22 @@ impl PartialRow {
     /// One `partial` row, and one `stopped` row when the draft contains a stop
     /// record.
     fn rows(&self, fields: Fields) -> Fields {
-        let count = match self.live {
-            Some(live) => format!(
-                "{live} of {total} {noun} live",
-                total = self.total,
-                noun = self.noun
-            ),
-            None => format!(
-                "{total} {noun}, live ones not counted (a registry lookup failed)",
-                total = self.total,
-                noun = self.noun
-            ),
-        };
+        let count = self.live.map_or_else(
+            || {
+                format!(
+                    "{total} {noun}, live ones not counted (a registry lookup failed)",
+                    total = self.total,
+                    noun = self.noun
+                )
+            },
+            |live| {
+                format!(
+                    "{live} of {total} {noun} live",
+                    total = self.total,
+                    noun = self.noun
+                )
+            },
+        );
         let fields = fields.row(
             "partial",
             format!("{tag}: partially published: {count}", tag = self.tag),
@@ -742,9 +755,14 @@ impl ReleaseReport {
             registry_check::ProofRow::Skipped { check, variable } => {
                 fields.row("skipped", format!("{}, {variable} is unset", check.name()))
             }
-            registry_check::ProofRow::Failed { .. } | registry_check::ProofRow::Notice { .. } => {
-                fields
+            registry_check::ProofRow::Failed {
+                check: _,
+                message: _,
             }
+            | registry_check::ProofRow::Notice {
+                check: _,
+                message: _,
+            } => fields,
         })
     }
 
@@ -761,7 +779,10 @@ impl ReleaseReport {
                 registry_check::ProofRow::Notice { check, message } => {
                     notices.push(format!("{}: {message}", check.name()));
                 }
-                registry_check::ProofRow::Skipped { .. } => {}
+                registry_check::ProofRow::Skipped {
+                    check: _,
+                    variable: _,
+                } => {}
             }
         }
         with_findings(document, &notices, &failures)
@@ -860,11 +881,15 @@ impl Present for ReleaseReport {
     /// An error when the proof of a dry run failed, after the plan is shown.
     /// `release` itself stops with an error before it reports.
     fn outcome(&self) -> Outcome {
-        if self
-            .proof
-            .iter()
-            .any(|row| matches!(row, registry_check::ProofRow::Failed { .. }))
-            || self.trust.iter().any(|row| row.failure().is_some())
+        if self.proof.iter().any(|row| {
+            matches!(
+                row,
+                registry_check::ProofRow::Failed {
+                    check: _,
+                    message: _
+                }
+            )
+        }) || self.trust.iter().any(|row| row.failure().is_some())
         {
             Outcome::Error
         } else {

@@ -790,7 +790,7 @@ fn verctl_format_selects_json_and_the_flag_wins() {
         .output()
         .expect("spawn");
     assert!(output.status.success());
-    assert!(serde_json::from_slice::<serde_json::Value>(&output.stdout).is_err());
+    serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap_err();
 }
 
 /// A composite action sets `VERCTL_CONFIG` to `""` for an input it was not

@@ -59,14 +59,14 @@ pub fn plan(config: &Config) -> Result<CiPlan> {
     let mut include = Vec::new();
     if config.ci.is_empty() {
         let resolved = machines(config, DEFAULT_JOB, None)?;
-        push(&mut include, DEFAULT_JOB, resolved);
+        push(&mut include, DEFAULT_JOB, &resolved);
         return Ok(CiPlan {
             matrix: Matrix { include },
         });
     }
     for (id, job) in &config.ci {
         let resolved = machines(config, id, job.runners.as_ref())?;
-        push(&mut include, id, resolved);
+        push(&mut include, id, &resolved);
     }
     Ok(CiPlan {
         matrix: Matrix { include },
@@ -81,11 +81,11 @@ fn machines(
     runners::of(config, "ci job", id, named, DEFAULT_MACHINE, DEFAULT_LABELS)
 }
 
-fn push(include: &mut Vec<CiJob>, id: &str, resolved: Vec<runners::Machine>) {
-    for machine in &resolved {
+fn push(include: &mut Vec<CiJob>, id: &str, resolved: &[runners::Machine]) {
+    for machine in resolved {
         include.push(CiJob {
             id: id.to_owned(),
-            name: runners::check_name(id, &machine.name, &resolved),
+            name: runners::check_name(id, &machine.name, resolved),
             machine: machine.name.clone(),
             labels: machine.labels.clone(),
         });

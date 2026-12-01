@@ -245,7 +245,15 @@ impl Change {
     /// lockfile owner makes for a bump.
     #[must_use]
     pub fn is_member_version(&self) -> bool {
-        matches!(self, Self::Member { .. })
+        matches!(
+            self,
+            Self::Member {
+                label: _,
+                name: _,
+                from: _,
+                to: _
+            }
+        )
     }
 }
 
@@ -257,7 +265,10 @@ impl fmt::Display for Change {
             Self::Removed(label) => write!(f, "`{label}` was removed"),
             Self::Changed(label) => write!(f, "`{label}` changed"),
             Self::Member {
-                label, from, to, ..
+                label,
+                from,
+                to,
+                name: _,
             } => write!(
                 f,
                 "`{label}` moved from {} to {}",

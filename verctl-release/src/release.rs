@@ -602,16 +602,17 @@ pub fn require_changelog_versions<'a>(
 pub fn prepend_changelog(path: &Path, section: &str) -> Result<()> {
     match fs::read_to_string(path) {
         Ok(existing) => {
-            let next = if let Some(rest) = existing.strip_prefix("# Changelog\n") {
-                let rest = rest.trim_start();
-                formatdoc! {"
-                    # Changelog
+            let next = existing.strip_prefix("# Changelog\n").map_or_else(
+                || formatdoc!("{section}{existing}"),
+                |rest| {
+                    let rest = rest.trim_start();
+                    formatdoc! {"
+                        # Changelog
 
-                    {section}{rest}"
-                }
-            } else {
-                formatdoc!("{section}{existing}")
-            };
+                        {section}{rest}"
+                    }
+                },
+            );
             fs::write(path, next).with_context(|| path.display().to_string())
         }
         Err(error) if error.kind() == ErrorKind::NotFound => fs::write(

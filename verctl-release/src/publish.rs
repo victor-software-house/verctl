@@ -486,7 +486,7 @@ fn finish_releases(
             continue;
         }
         match opened {
-            ReleaseHandle::Published { url, .. } => {
+            ReleaseHandle::Published { url, id: _ } => {
                 warnings.push(format!("release {url} lacks {}", owed.join(", ")));
                 releases.push(url);
             }
@@ -797,26 +797,29 @@ fn creates(upload: &Upload, new_crates: &NewCrates, api: &str) -> Result<bool> {
         registry::Check::CratesIo { name } if new_crates.allows(name) => {
             Ok(registry::crates_io_user_owners(api, name)?.is_none())
         }
-        registry::Check::CratesIo { .. }
-        | registry::Check::Query { .. }
+        registry::Check::CratesIo { name: _ }
+        | registry::Check::Query { argv: _, dir: _ }
         | registry::Check::Unchecked => Ok(false),
     }
 }
 
 /// The stop of a failed `upload` of `entry`, and the error that failed it.
 fn stopped(entry: &Entry, upload: &Upload, error: anyhow::Error) -> UploadFailure {
-    let stop = if let Some(limited) = error.downcast_ref::<RateLimited>() {
-        stop::Stop::new(
-            &upload.name,
-            &upload.version,
-            RATE_LIMIT,
-            limited.limit.retry_after.clone(),
-        )
-    } else {
-        let message = format!("{error:#}");
-        let cause = message.lines().next().unwrap_or_default();
-        stop::Stop::new(&upload.name, &upload.version, cause, None)
-    };
+    let stop = error.downcast_ref::<RateLimited>().map_or_else(
+        || {
+            let message = format!("{error:#}");
+            let cause = message.lines().next().unwrap_or_default();
+            stop::Stop::new(&upload.name, &upload.version, cause, None)
+        },
+        |limited| {
+            stop::Stop::new(
+                &upload.name,
+                &upload.version,
+                RATE_LIMIT,
+                limited.limit.retry_after.clone(),
+            )
+        },
+    );
     UploadFailure {
         package: entry.name.clone(),
         stop: Box::new(stop),
@@ -1036,7 +1039,7 @@ impl ReleaseHandle {
     /// The id of the Release the run uploads the tarballs to.
     const fn id(&self) -> u64 {
         match self {
-            Self::Published { id, .. } | Self::Draft(id) => *id,
+            Self::Published { id, url: _ } | Self::Draft(id) => *id,
         }
     }
 }
@@ -1128,7 +1131,7 @@ impl TagRelease {
         opened: ReleaseHandle,
     ) -> Result<String> {
         match opened {
-            ReleaseHandle::Published { url, .. } => Ok(url),
+            ReleaseHandle::Published { url, id: _ } => Ok(url),
             ReleaseHandle::Draft(id) => {
                 github::publish_draft(token, repo, &self.release(head, declared), id)
             }
@@ -1485,10 +1488,10 @@ impl From<&Entry> for Row {
 ///
 /// Returns an error when [`git::ensure_full_history`] fails.
 pub fn full_history(root: &Path) -> Result<()> {
-    match git::configured_default_branch() {
-        Some(branch) => git::ensure_full_history(root, &branch, &git::FetchDefault::from_env()),
-        None => Ok(()),
-    }
+    git::configured_default_branch().map_or_else(
+        || Ok(()),
+        |branch| git::ensure_full_history(root, &branch, &git::FetchDefault::from_env()),
+    )
 }
 
 /// The changelog, ancestry, and workflow proofs, which need no token. Each

@@ -715,7 +715,9 @@ mod tests {
         match parse(&words).expect("parse") {
             Cli {
                 command: Command::Version(args),
-                ..
+                format: _,
+                color: _,
+                min_version: _,
             } => args,
             _ => panic!("expected version"),
         }
@@ -756,7 +758,9 @@ mod tests {
         match parse(&words).expect("parse") {
             Cli {
                 command: Command::Check(args),
-                ..
+                format: _,
+                color: _,
+                min_version: _,
             } => args.selected(),
             _ => panic!("expected check"),
         }
@@ -865,7 +869,7 @@ mod tests {
         for name in ["prepare", "pin", "publish", "assets"] {
             assert!(command.find_subcommand(name).is_none(), "{name}");
         }
-        assert!(parse(&["verctl", "release", "--dry-run"]).is_ok());
+        parse(&["verctl", "release", "--dry-run"]).unwrap();
     }
 
     /// `--registry-token-env` takes a variable name a shell could export, and
@@ -914,7 +918,7 @@ mod tests {
         .expect("parse");
         let Command::Release(super::ReleaseArgs {
             step: Some(super::ReleaseStep::Packslip(packslip)),
-            ..
+            options: _,
         }) = cli.command
         else {
             panic!("expected release packslip");
@@ -952,7 +956,7 @@ mod tests {
         let cli = parse(&["verctl", "release", "asset", "linux-x64", "--dry-run"]).expect("parse");
         let Command::Release(super::ReleaseArgs {
             step: Some(super::ReleaseStep::Asset(asset)),
-            ..
+            options: _,
         }) = cli.command
         else {
             panic!("expected release asset");
@@ -983,7 +987,7 @@ mod tests {
             parse(&["verctl", "release", "asset", "linux-x64", "--prebuilt-self"]).expect("parse");
         let Command::Release(super::ReleaseArgs {
             step: Some(super::ReleaseStep::Asset(asset)),
-            ..
+            options: _,
         }) = cli.command
         else {
             panic!("expected release asset");

@@ -662,7 +662,10 @@ pub(crate) fn zero_planned(
     let [
         Upload {
             check: Check::CratesIo { name },
-            ..
+            name: _,
+            version: _,
+            manifest: _,
+            argv: _,
         },
     ] = uploads.as_slice()
     else {
@@ -743,7 +746,7 @@ fn registry_lists(
         Some(sha)
             if uploads
                 .iter()
-                .any(|upload| matches!(upload.check, Check::CratesIo { .. })) =>
+                .any(|upload| matches!(upload.check, Check::CratesIo { name: _ })) =>
         {
             Some(cargo_packages_at(root, sha, &spec_manifest)?)
         }
@@ -905,12 +908,13 @@ fn uploads_listed_with(
         }
         let live = match (&upload.check, count.as_deref_mut()) {
             (Check::Unchecked, _) => release.tag.is_some() || (release.release && !release.draft),
-            (check @ (Check::CratesIo { .. } | Check::Query { .. }), None) => {
+            (check @ (Check::CratesIo { name: _ } | Check::Query { argv: _, dir: _ }), None) => {
                 check.lists(asked.index, &upload.version, asked.env)?
             }
-            (check @ (Check::CratesIo { .. } | Check::Query { .. }), Some(count)) => {
-                count.ask(check, &upload.version, asked, noun)?
-            }
+            (
+                check @ (Check::CratesIo { name: _ } | Check::Query { argv: _, dir: _ }),
+                Some(count),
+            ) => count.ask(check, &upload.version, asked, noun)?,
         };
         listed &= live;
         if !listed && count.is_none() {
@@ -1349,7 +1353,7 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let uploads = [upload(dir.path(), "a", Answer::Fails)];
         let mut count = Count::default();
-        assert!(uploads_listed(&uploads, "crate", &draft(&[]), PUBLIC, Some(&mut count)).is_err());
+        uploads_listed(&uploads, "crate", &draft(&[]), PUBLIC, Some(&mut count)).unwrap_err();
     }
 
     /// Mixed nouns under one tag read as packages.
