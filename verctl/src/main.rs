@@ -238,6 +238,34 @@ fn version_pr_target(
     Ok(Some((token, version_pr)))
 }
 
+fn empty_version_report(
+    args: &VersionArgs,
+    config: &config::Config,
+    root: &Path,
+    dry_run: bool,
+) -> Result<VersionReport> {
+    let closed_pr = if args.open_pr()
+        && !dry_run
+        && let Some(token) = release::env_token()
+        && forge::repo(root).is_ok()
+        && let Ok(version_pr) = release::VersionPr::new(&config.proposal, root)
+    {
+        release::close_stale_pr(root, &token, &version_pr)?.map(|closed| closed.url)
+    } else {
+        None
+    };
+    Ok(VersionReport {
+        bumps: Vec::new(),
+        changelog: String::new(),
+        consume: Vec::new(),
+        pins: Vec::new(),
+        pr: (args.open_pr() && closed_pr.is_none()).then(|| "no-op".to_owned()),
+        closed_pr,
+        after: Vec::new(),
+        dry_run,
+    })
+}
+
 fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let dry_run = args.dry_run();
     let config = forge::load_config(&args.config)?;
@@ -245,26 +273,7 @@ fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let root = &config::root_of(&args.config);
     let plan = prepare::plan(&config, &fragments, root)?;
     if plan.is_empty() && release::contributing_fragments(&plan, &fragments).is_empty() {
-        let closed_pr = if args.open_pr()
-            && !dry_run
-            && let Some(token) = release::env_token()
-            && forge::repo(root).is_ok()
-            && let Ok(version_pr) = release::VersionPr::new(&config.proposal, root)
-        {
-            release::close_stale_pr(root, &token, &version_pr)?.map(|closed| closed.url)
-        } else {
-            None
-        };
-        return Ok(VersionReport {
-            bumps: Vec::new(),
-            changelog: String::new(),
-            consume: Vec::new(),
-            pins: Vec::new(),
-            pr: (args.open_pr() && closed_pr.is_none()).then(|| "no-op".to_owned()),
-            closed_pr,
-            after: Vec::new(),
-            dry_run,
-        });
+        return empty_version_report(args, &config, root, dry_run);
     }
     let recovered = release::recovered_fragments(root, &args.dir, &plan, &fragments)?;
     let target = version_pr_target(args, &config, root)?;
