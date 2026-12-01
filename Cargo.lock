@@ -3579,7 +3579,7 @@ checksum = "b6c140620e7ffbb22c2dee59cafe6084a59b5ffc27a8859a5f0d494b5d52b6be"
 
 [[package]]
 name = "verctl"
-version = "0.8.6-rc.17"
+version = "0.8.6-rc.18"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3602,7 +3602,7 @@ dependencies = [
 
 [[package]]
 name = "verctl-core"
-version = "0.8.6-rc.17"
+version = "0.8.6-rc.18"
 dependencies = [
  "anyhow",
  "ctl-core",
@@ -3622,7 +3622,7 @@ dependencies = [
 
 [[package]]
 name = "verctl-git"
-version = "0.8.6-rc.17"
+version = "0.8.6-rc.18"
 dependencies = [
  "anyhow",
  "gix",
@@ -3637,7 +3637,7 @@ dependencies = [
 
 [[package]]
 name = "verctl-github"
-version = "0.8.6-rc.17"
+version = "0.8.6-rc.18"
 dependencies = [
  "anyhow",
  "bytes",
@@ -3654,7 +3654,7 @@ dependencies = [
 
 [[package]]
 name = "verctl-registry"
-version = "0.8.6-rc.17"
+version = "0.8.6-rc.18"
 dependencies = [
  "anyhow",
  "indoc",
@@ -3671,7 +3671,7 @@ dependencies = [
 
 [[package]]
 name = "verctl-release"
-version = "0.8.6-rc.17"
+version = "0.8.6-rc.18"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
