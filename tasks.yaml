@@ -5,24 +5,9 @@ prefix: VER
 style:
   timezone: "-03:00"
   section_order: [queue, horizon, archive]
-active: VER-143
+active: VER-011
 
 queue:
-  - id: VER-143
-    title: Close the Version PR when nothing is pending
-    scope: release
-    outcome: >-
-      When a push to the default branch leaves no pending fragments, the release
-      workflow closes an open Version PR with a comment that names the release commit,
-      instead of leaving a PR whose tree equals the branch.
-    blocked_by: []
-    acceptance:
-      - version --pr closes the open verctl/release/<base> pull request, with a comment naming the commit that released its versions, when status finds no pending fragment.
-      - A test covers a Version PR opened before the release commit landed, then closed by the next run.
-    notes:
-      - '2026-11-22, a consumer repository saw a run open a Version PR from main just before an earlier Version PR merged in the same queue group. The earlier run released the candidate and left the second Version PR open with a tree identical to main; it was closed by hand (operator, 2026-11-22).'
-    plan: openspec/changes/close-stale-version-pr/proposal.md
-
   - id: VER-011
     title: Finish the Changesets-shaped release loop
     scope: verctl
@@ -252,20 +237,6 @@ queue:
     notes:
       - Blocked on ctl-core CTC-036, live regions and progress, which owns streams and the live region.
       - 'Decided 2026-11-13 (operator): the mode follows the run, and a flag only overrides it.'
-
-  - id: VER-146
-    title: Let a release repair pass the release freeze
-    scope: src/check
-    outcome: >-
-      A pull request that repairs an incomplete release, such as a verctl pin bump,
-      merges without a label meant for releases that can never complete.
-    blocked_by: []
-    acceptance:
-      - The freeze names a way to pass it for a pull request whose merge lets the pending release complete.
-      - The freeze still refuses every other pull request while a release is incomplete.
-    notes:
-      - '2026-11-27, ctl-core 0.8.0-rc.2 stopped on the publish-age cooldown; the pin bump to verctl 0.8.6-rc.9 that repairs it failed the freeze, and passed only with the verctl: unfreeze label.'
-    plan: openspec/changes/repair-release-gate/proposal.md
 
   - id: VER-157
     title: Read the declarations file in every format ctl-core reads
@@ -844,6 +815,35 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-146
+    title: Let a release repair pass the release freeze
+    scope: src/check
+    outcome: >-
+      A pull request that repairs an incomplete release, such as a verctl pin bump,
+      merges without a label meant for releases that can never complete.
+    notes:
+      - '2026-11-27, ctl-core 0.8.0-rc.2 stopped on the publish-age cooldown; the pin bump to verctl 0.8.6-rc.9 that repairs it failed the freeze, and passed only with the verctl: unfreeze label.'
+    plan: openspec/changes/archive/2026-12-01-repair-release-gate/proposal.md
+    completed: 2026-12-01T18:15:58
+    evidence:
+      - 'Shipped in PR #474 (a7e4a03d); pull requests labelled verctl: repair-release pass the release gate when every changed path is release or CI plumbing.'
+    disposition: completed
+
+  - id: VER-143
+    title: Close the Version PR when nothing is pending
+    scope: release
+    outcome: >-
+      When a push to the default branch leaves no pending fragments, the release
+      workflow closes an open Version PR with a comment that names the release commit,
+      instead of leaving a PR whose tree equals the branch.
+    notes:
+      - '2026-11-22, a consumer repository saw a run open a Version PR from main just before an earlier Version PR merged in the same queue group. The earlier run released the candidate and left the second Version PR open with a tree identical to main; it was closed by hand (operator, 2026-11-22).'
+    plan: openspec/changes/archive/2026-12-01-close-stale-version-pr/proposal.md
+    completed: 2026-12-01T18:15:58
+    evidence:
+      - 'Shipped in PR #472 (83a2d3f0) and hardened in PR #474 (a7e4a03d); version --pr closes a stale open Version PR with a comment naming HEAD when no fragments remain pending.'
+    disposition: completed
+
   - id: VER-108
     title: Split verctl into crates and modules by concept
     scope: refactor
