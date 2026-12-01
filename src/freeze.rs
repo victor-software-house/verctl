@@ -315,7 +315,7 @@ pub fn check(
     check_for_registry(config, config_path, root, settings).map(|(freeze, _)| freeze)
 }
 
-/// [`check`], alongside the workspace member crate names that `pending` proved
+/// [`check`], alongside the names of workspace crates that `pending` proved
 /// were absent at their package's already-tagged release commit (empty unless
 /// the freeze is [`Freeze::Clear`]).
 pub(crate) fn check_for_registry(

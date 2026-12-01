@@ -384,8 +384,8 @@ fn blob_at(tree: &gix::Tree<'_>, rel: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&blob.data).into_owned())
 }
 
-/// Every blob named `file_name` under `dir` at commit `sha`, as `(repo-relative
-/// path, UTF-8 text)` pairs.
+/// Every blob named `file_name` under `dir` at commit `sha`, as
+/// `(path relative to dir, UTF-8 text)` pairs.
 ///
 /// # Errors
 ///
@@ -416,15 +416,22 @@ pub fn files_named_at(
         if path.file_name().and_then(|name| name.to_str()) != Some(file_name) {
             continue;
         }
-        if !dir_rel.as_os_str().is_empty() && !path.starts_with(&dir_rel) {
+        let under_dir = if dir_rel.as_os_str().is_empty() {
+            path
+        } else if let Ok(stripped) = path.strip_prefix(&dir_rel) {
+            stripped
+        } else {
             continue;
-        }
+        };
         let blob = repo
             .find_object(oid)
             .with_context(|| format!("read {rel} at commit {sha}"))?
             .try_into_blob()
             .with_context(|| format!("{rel} at commit {sha} is not a blob"))?;
-        found.push((rel, String::from_utf8_lossy(&blob.data).into_owned()));
+        found.push((
+            under_dir.to_string_lossy().into_owned(),
+            String::from_utf8_lossy(&blob.data).into_owned(),
+        ));
     }
     Ok(found)
 }

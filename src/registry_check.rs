@@ -178,12 +178,13 @@ pub fn registry(config: &Config, root: &Path, api: &str) -> Result<RegistryRepor
 /// `check registry` with its [`Freeze`] attached.
 ///
 /// When `freeze` is [`Freeze::Clear`], `pending` returns the exact set of
-/// workspace member crate names absent from their package's already-tagged
-/// release commit. Those crates cannot run `verctl release bootstrap` until
-/// the next Version PR bumps the version, so their rows downgrade from
-/// [`RegistryState::Missing`] to [`RegistryState::New`]. Every other missing
-/// crate (standalone packages, `0.0.0` workspace members, and crates present
-/// at the tagged commit) stays [`RegistryState::Missing`].
+/// workspace crate names absent from their package's already-tagged release
+/// commit. Those crates cannot run `verctl release bootstrap` until the next
+/// Version PR bumps the version, so their rows downgrade from
+/// [`RegistryState::Missing`] to [`RegistryState::New`].
+///
+/// Every other missing crate (standalone packages, `0.0.0` workspace members,
+/// and crates present at the tagged commit) stays [`RegistryState::Missing`].
 ///
 /// # Errors
 ///

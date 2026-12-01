@@ -18,7 +18,7 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use ctl_core::input::Input;
@@ -770,21 +770,12 @@ fn cargo_packages_at(root: &Path, sha: &str, spec_manifest: &Path) -> Result<BTr
     }
     let exclude = workspace_globs(workspace.get("exclude"))?;
     let spec_dir = canonical.parent().unwrap_or(&root_canon);
-    let prefix = relative_prefix(&root_canon, spec_dir)?;
     let opts = MatchOptions {
         require_literal_separator: true,
         ..MatchOptions::new()
     };
     for (rel, raw) in git::files_named_at(&root_canon, sha, spec_dir, "Cargo.toml")? {
-        let rel_path = Path::new(&rel);
-        let under_spec = if prefix.as_os_str().is_empty() {
-            rel_path
-        } else if let Ok(stripped) = rel_path.strip_prefix(&prefix) {
-            stripped
-        } else {
-            continue;
-        };
-        let Some(member_dir) = under_spec.parent() else {
+        let Some(member_dir) = Path::new(&rel).parent() else {
             continue;
         };
         if member_dir.as_os_str().is_empty() {
@@ -839,12 +830,6 @@ fn workspace_globs(item: Option<&Item>) -> Result<Vec<Pattern>> {
         }
     }
     Ok(patterns)
-}
-
-fn relative_prefix(root: &Path, dir: &Path) -> Result<PathBuf> {
-    dir.strip_prefix(root)
-        .map(Path::to_path_buf)
-        .with_context(|| format!("{} is outside {}", dir.display(), root.display()))
 }
 
 /// Where a registry check reads: the crates.io sparse index for a crate, and
