@@ -1861,7 +1861,7 @@ mod tests {
 
         use indoc::{formatdoc, indoc};
         use tempfile::TempDir;
-        use verctl_core::registry_token::{NewCrates, RegistryToken};
+        use verctl_core::registry_token::{NewCrates, PublishKind, RegistryToken};
         use verctl_registry::{self as registry, CRATES_IO_INDEX, CratesIo};
 
         use super::super::{Entry, publish_checked, rate_limited, run_uploads};
