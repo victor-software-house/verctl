@@ -281,6 +281,7 @@ fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         &config.templates,
         &config.pins,
         &served,
+        Some(&verctl::cli::operator_surface()),
     )?);
     let cwd = env::current_dir()
         .and_then(|dir| dir.canonicalize())
@@ -312,6 +313,7 @@ fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         &config.templates,
         &config.pins,
         &served,
+        Some(&verctl::cli::operator_surface()),
     )?);
     let consumed = release::contributing_fragments(&plan, &fragments);
     let changelogs = release::write_changelogs_with(&config, root, &plan, &shown, &origins)?;
@@ -572,7 +574,7 @@ fn bootstrap_report(step: &BootstrapArgs, before: &ReleaseArgs) -> Result<Releas
     let after = SubcommandOverrides::read(&env::args_os().collect::<Vec<_>>())?;
     let options = step.options.clone().under(&before.options, &after);
     let (registry_token, token_notice) = new_token(&options, true)?;
-    let config = Config::load(&options.config)?;
+    let config = verctl::forge::load_config(&options.config)?;
     let root = &config::root_of(&options.config);
     let owner_token = registry_token::owner_token();
     let request = bootstrap::Request {
@@ -597,7 +599,7 @@ fn bootstrap_report(step: &BootstrapArgs, before: &ReleaseArgs) -> Result<Releas
 /// because the list of entries needs it.
 fn trust_report(args: &TrustArgs, release: &ReleaseArgs) -> Result<CratesReport> {
     let path = args.config_under(release);
-    let config = Config::load(path)?;
+    let config = verctl::forge::load_config(path)?;
     let root = &config::root_of(path);
     let owner_token = registry_token::owner_token();
     let crates_io = registry::CratesIo {
@@ -648,7 +650,7 @@ fn render_report(args: &RenderArgs) -> Result<RenderReport> {
 /// `--config` counts before or after `asset`.
 fn asset_report(args: &AssetArgs, release: &ReleaseArgs) -> Result<AssetsReport> {
     let path = args.config_under(release);
-    let config = Config::load(path)?;
+    let config = verctl::forge::load_config(path)?;
     let root = &config::root_of(path);
     let planned = assets::plan(&config, root)?;
     let own = if args.prebuilt_self {
@@ -675,7 +677,7 @@ fn packslip_report(args: &PackslipArgs, release: &ReleaseArgs) -> Result<Packsli
     if release.dry_run() {
         bail!("release packslip signs for real and takes no --dry-run");
     }
-    let config = Config::load(&release.config)?;
+    let config = verctl::forge::load_config(&release.config)?;
     let root = &config::root_of(&release.config);
     let declared = config
         .packslip
@@ -704,7 +706,7 @@ fn packslip_report(args: &PackslipArgs, release: &ReleaseArgs) -> Result<Packsli
 /// the target, then upload it with its checksum unless `--dry-run`.
 fn vendored_report(args: &AssetArgs, release: &ReleaseArgs, name: &str) -> Result<VendoredReport> {
     let path = args.config_under(release);
-    let config = Config::load(path)?;
+    let config = verctl::forge::load_config(path)?;
     let root = &config::root_of(path);
     let planned = assets::plan_vendored(&config, name)?;
     let archive = assets::build_vendored(&planned, &args.target, root)?;

@@ -4,8 +4,6 @@
 use std::error::Error;
 use std::fmt;
 
-use reqwest::header::HeaderMap;
-
 /// A lookup that could not run. Three cases qualify:
 ///
 /// - The walk reached a shallow clone's boundary.
@@ -43,19 +41,16 @@ pub fn unavailable(error: anyhow::Error) -> anyhow::Error {
 }
 
 /// Whether an HTTP answer with `status` shows only that the server cannot
-/// answer now: a 5xx, a 429, or a 403 whose `x-ratelimit-remaining` header in
-/// `headers` is `0`. GitHub answers its primary rate limit with that 403 or a
+/// answer now: a 5xx, a 429, or a 403 whose `x-ratelimit-remaining` header
+/// value is `0`. GitHub answers its primary rate limit with that 403 or a
 /// 429, as its [rate limit docs] describe; any other 403 is a refusal.
 ///
 /// [rate limit docs]: https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-primary-rate-limit
 #[must_use]
-pub fn no_answer(status: reqwest::StatusCode, headers: Option<&HeaderMap>) -> bool {
-    status.is_server_error()
-        || status == reqwest::StatusCode::TOO_MANY_REQUESTS
-        || (status == reqwest::StatusCode::FORBIDDEN
-            && headers
-                .and_then(|headers| headers.get("x-ratelimit-remaining"))
-                .is_some_and(|remaining| remaining.as_bytes() == b"0"))
+pub fn no_answer(status: u16, rate_limit_remaining: Option<&[u8]>) -> bool {
+    (500..600).contains(&status)
+        || status == 429
+        || (status == 403 && rate_limit_remaining == Some(b"0"))
 }
 
 /// Whether `error`, or a cause under its context, is a lookup that could not

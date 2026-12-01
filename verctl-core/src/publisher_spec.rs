@@ -695,3 +695,13 @@ pub fn publisher_name<'a>(config: &Config, spec: &'a PackageSpec) -> &'a str {
 fn releases_on_github_only(file_name: &str) -> bool {
     matches!(file_name, "go.mod" | "VERSION")
 }
+
+/// The built-in publisher inferred from a manifest file name.
+#[must_use]
+pub fn stock_publisher_for_file(file_name: &str) -> Option<&'static str> {
+    match file_name {
+        "Cargo.toml" => Some("cargo"),
+        "package.json" => Some("bun"),
+        _ => None,
+    }
+}

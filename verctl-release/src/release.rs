@@ -637,7 +637,7 @@ pub struct VersionPr {
     pub title: String,
     /// `proposal.commit_message`; unset or empty means the title.
     pub message: String,
-    /// The branch resolved by [`github::base_branch`].
+    /// The branch resolved by [`crate::forge::base_branch`].
     pub base: String,
 }
 
@@ -647,7 +647,7 @@ impl VersionPr {
     /// # Errors
     ///
     /// Returns an error when no base branch can be resolved, as
-    /// [`github::base_branch`] describes.
+    /// [`crate::forge::base_branch`] describes.
     pub fn new(proposal: &Proposal, root: &Path) -> Result<Self> {
         Ok(Self {
             title: proposal.title().to_owned(),

@@ -285,14 +285,6 @@ fn manifest_name(manifest: &Path) -> Result<String> {
     name.with_context(|| format!("{} names no package", manifest.display()))
 }
 
-fn stock_publisher_for_file(file_name: &str) -> Option<&'static str> {
-    match file_name {
-        "Cargo.toml" => Some("cargo"),
-        "package.json" => Some("bun"),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;

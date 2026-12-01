@@ -821,7 +821,13 @@ async fn post(url: &str, token: &str, body: &str) -> Result<HttpOutcome> {
             .with_context(|| format!("POST {url}: {status} with no Retry-After header"))?;
         return Ok(HttpOutcome::Limited(header.to_owned()));
     }
-    if lookup::no_answer(status, Some(response.headers())) {
+    if lookup::no_answer(
+        status.as_u16(),
+        response
+            .headers()
+            .get("x-ratelimit-remaining")
+            .map(HeaderValue::as_bytes),
+    ) {
         return Err(lookup::unavailable(anyhow::anyhow!("POST {url}: {status}")));
     }
     let outcome = match status {
@@ -995,7 +1001,15 @@ async fn answer(url: &str, token: Option<&str>) -> Result<QueryReply> {
                 .await
                 .map_err(|error| unanswered(error, url))?,
         )),
-        status if lookup::no_answer(status, Some(response.headers())) => {
+        status
+            if lookup::no_answer(
+                status.as_u16(),
+                response
+                    .headers()
+                    .get("x-ratelimit-remaining")
+                    .map(HeaderValue::as_bytes),
+            ) =>
+        {
             Err(lookup::unavailable(anyhow::anyhow!("GET {url}: {status}")))
         }
         status => bail!("GET {url}: {status}"),

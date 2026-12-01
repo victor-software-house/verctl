@@ -2,7 +2,6 @@
 //! branch rules, and workflow runs.
 
 use std::cell::OnceCell;
-use std::fs::OpenOptions;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -14,6 +13,7 @@ use octocrab::models::repos::Object;
 use octocrab::params::State;
 use octocrab::params::repos::Reference;
 use octocrab::repos::releases::MakeLatest;
+use reqwest::header::HeaderValue;
 use reqwest::redirect::Policy;
 use tokio::runtime::Builder;
 use tokio::time;
@@ -1197,7 +1197,14 @@ async fn release_state_with(
 /// It counts only when an I/O or body error caused it.
 fn lookup_failed(error: octocrab::Error, context: String) -> anyhow::Error {
     let refused = matches!(&error, octocrab::Error::GitHub { source, .. }
-        if lookup::no_answer(source.status_code, source.headers.as_ref()));
+    if lookup::no_answer(
+        source.status_code.as_u16(),
+        source
+            .headers
+            .as_ref()
+            .and_then(|headers| headers.get("x-ratelimit-remaining"))
+            .map(HeaderValue::as_bytes),
+    ));
     let body = matches!(&error, octocrab::Error::Hyper { .. });
     let service = matches!(&error, octocrab::Error::Service { .. });
     let error = anyhow::Error::new(error);
