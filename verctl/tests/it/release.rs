@@ -994,6 +994,7 @@ fn version_pr_noops_with_token_when_no_github_remote() {
         .env("GITHUB_TOKEN", "test-token")
         .env_remove("GITHUB_REPOSITORY")
         .env_remove("GITHUB_REF_NAME")
+        .env("GITHUB_API_URL", "http://127.0.0.1:9")
         .args(["version", "--pr", "--format", "json"])
         .output()
         .expect("spawn");
