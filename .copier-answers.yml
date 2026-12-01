@@ -88,8 +88,12 @@ rust_nightly: nightly-2026-11-01
 rust_version: 1.100.0
 test_profiles: []
 tokio: true
-verify_tasks: []
-verify_timeout: 8
+verify_tasks:
+- verify:lint
+- verify:test
+- verify:doc
+- verify:features
+verify_timeout: 15
 workflow_policy:
 - drafts
 - concurrency

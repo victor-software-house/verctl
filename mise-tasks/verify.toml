@@ -7,7 +7,9 @@
   "check:repo",
 ] }
 "verify:lint" = { description = "Clippy shard for CI", depends = ["lint"] }
-"verify:test" = { description = "Unit and integration test shard for CI", depends = ["test"] }
+"verify:test" = { description = "Unit and integration test shard for CI", depends = [
+  "test",
+] }
 "verify:doc" = { description = "Rustdoc and doc-test shard for CI", depends = [
   "doc",
   "test:doc",
