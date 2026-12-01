@@ -1,0 +1,35 @@
+[package]
+name = "verctl-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Core configuration, manifest, fragment, changelog, and version domain logic for verctl"
+license.workspace = true
+repository.workspace = true
+keywords = ["version", "changelog", "changeset", "release"]
+categories = ["development-tools"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cap-lints", "warn"]
+
+[dependencies]
+anyhow.workspace = true
+ctl-core = { workspace = true, features = ["input", "input-json"] }
+duct.workspace = true
+garde.workspace = true
+jsonc-parser.workspace = true
+minijinja.workspace = true
+os_pipe.workspace = true
+regex.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml_edit.workspace = true
+
+[dev-dependencies]
+indoc.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

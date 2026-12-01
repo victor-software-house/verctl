@@ -1,0 +1,24 @@
+//! Consolidated integration test suite for `verctl`.
+
+mod common;
+
+mod action_publish;
+mod assets;
+mod bump;
+mod changelog;
+mod completion;
+mod content;
+mod drafts;
+mod examples;
+mod first_publish;
+mod fragment;
+mod gate;
+mod lockfile;
+mod prepare_stage;
+mod publish;
+mod registry;
+mod release;
+mod served;
+mod status;
+mod usage;
+mod versions;

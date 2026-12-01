@@ -1,0 +1,28 @@
+[package]
+name = "verctl-git"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Git repository access and history queries for verctl"
+license.workspace = true
+repository.workspace = true
+keywords = ["git", "version", "release"]
+categories = ["development-tools"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cap-lints", "warn"]
+
+[dependencies]
+anyhow.workspace = true
+gix.workspace = true
+verctl-core.workspace = true
+
+[dev-dependencies]
+indoc.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

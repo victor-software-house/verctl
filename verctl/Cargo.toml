@@ -1,0 +1,48 @@
+[package]
+name = "verctl"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Stack-agnostic version PRs from Changesets-format fragments"
+license.workspace = true
+repository.workspace = true
+keywords = ["version", "changelog", "mise", "changeset", "release"]
+categories = ["command-line-utilities", "development-tools"]
+autotests = false
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cap-lints", "warn"]
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+ctl-core = { workspace = true, features = [
+  "completion",
+  "input",
+  "input-document",
+  "input-json",
+  "surface",
+  "usage",
+] }
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+verctl-core.workspace = true
+verctl-git.workspace = true
+verctl-github.workspace = true
+verctl-registry.workspace = true
+verctl-release.workspace = true
+
+[dev-dependencies]
+indoc.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+wiremock.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+[tasks."check:repo"]
+description = "Run every repository check"
+depends = [{ tag = "check", optional = true }]
+run = [
+  'test ! -e mise-tasks/check/local.sh || { echo "✘ remove mise-tasks/check/local.sh"; exit 1; }',
+]

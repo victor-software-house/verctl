@@ -65,4 +65,4 @@ A commit without `.ctl/ver.yaml` predates the file, so no target was declared th
 1. **A target dropped from HEAD stops counting for old releases.** That was already true.
 2. **A shallow clone may lack the version commit.** `version_commit` already needs that commit and fails with its own message first.
 
-[pending]: ../../../../src/pending.rs
+[pending]: ../../../../verctl-release/src/pending.rs

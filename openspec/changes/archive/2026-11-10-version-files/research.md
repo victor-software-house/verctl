@@ -175,8 +175,8 @@ The order is:
 | [`dependent-ranges`](../../dependent-ranges/proposal.md) | internal dependency ranges and publish order |
 | [`release-immutability`](../../release-immutability/proposal.md) | annotated tags, immutable Releases, and how consumers' pins follow a release |
 
-[config]: ../../../../src/config.rs
-[members]: ../../../../src/members.rs
+[config]: ../../../../verctl-core/src/config.rs
+[members]: ../../../../verctl-core/src/members.rs
 [nx-actions]: https://github.com/nrwl/nx/blob/b68115cd05cd2b79c36b216f6c03dafb8266f1e0/packages/nx/src/command-line/release/version/version-actions.ts#L201
 [knope-files]: https://github.com/knope-dev/knope/blob/7a906587d66e81c12d5e3e145a8536510c56f7aa/crates/knope-versioning/src/versioned_file/mod.rs#L347-L361
 [knope-go]: https://github.com/knope-dev/knope/blob/7a906587d66e81c12d5e3e145a8536510c56f7aa/crates/knope-versioning/src/versioned_file/go_mod.rs#L28-L160
