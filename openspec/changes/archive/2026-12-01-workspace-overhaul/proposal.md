@@ -43,5 +43,5 @@ Because `verctl` is still on `0.8.x-rc` with no external Rust library consumers,
 3. Operator surfaces: `.ctl/operator/instructions.md.jinja`, `.ctl/templates/SKILL.md.jinja`, `AGENTS.md`, `README.md`, and `docs/served-files.md`.
 4. Releases: the five new `verctl-*` crates bootstrap on crates.io via `verctl release bootstrap` after the next Version PR (Design A, [PR 460][pr-460]).
 
-[ledger]: ../../../tasks.yaml
+[ledger]: ../../../../tasks.yaml
 [pr-460]: https://github.com/victor-software-house/verctl/pull/460

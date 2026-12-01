@@ -5,24 +5,22 @@ prefix: VER
 style:
   timezone: "-03:00"
   section_order: [queue, horizon, archive]
-active: VER-108
+active: VER-143
 
 queue:
-  - id: VER-108
-    title: Split verctl into crates and modules by concept
-    scope: refactor
+  - id: VER-143
+    title: Close the Version PR when nothing is pending
+    scope: release
     outcome: >-
-      Each verctl concept has one home: a workspace crate where it carries its own heavy dependency or a consumer wants it alone, a module otherwise, released at one version as ctl-core is.
-    notes:
-      - git.rs held 3481 lines and 30 public functions, config.rs 2524, github.rs 1638, at main 2665f11.
-      - Split git.rs into branches, history, remote, and worktree; move the release proofs beside release; split config.rs per .ctl/ver.yaml section; move each in-file test module into its own file; move command handlers out of main.rs.
-      - Each split is a pure move in its own pull request, proved by the existing tests (operator, 2026-11-10).
-      - 'Candidates for crates: git on gix, the GitHub client, config and drivers with lockfiles, registries and publishers; the verctl crate stays the facade and the binary (operator, 2026-11-10).'
-      - 2026-12-01, operator promoted VER-108 onto the 0.8.x-rc train to execute the full workspace split, module/type overhaul, release-gate rename, typed registry origin field, and complete removal of hold/held/holds.
+      When a push to the default branch leaves no pending fragments, the release
+      workflow closes an open Version PR with a comment that names the release commit,
+      instead of leaving a PR whose tree equals the branch.
     blocked_by: []
     acceptance:
-      - verctl is a multi-crate Cargo workspace with domain-scoped types, clean JSON reports, renamed release gate, and zero hold/held/holds identifiers.
-    plan: openspec/changes/workspace-overhaul/proposal.md
+      - version --pr closes the open verctl/release/<base> pull request, with a comment naming the commit that released its versions, when status finds no pending fragment.
+      - A test covers a Version PR opened before the release commit landed, then closed by the next run.
+    notes:
+      - '2026-11-22, a consumer repository saw a run open a Version PR from main just before an earlier Version PR merged in the same queue group. The earlier run released the candidate and left the second Version PR open with a tree identical to main; it was closed by hand (operator, 2026-11-22).'
 
   - id: VER-011
     title: Finish the Changesets-shaped release loop
@@ -253,20 +251,6 @@ queue:
     notes:
       - Blocked on ctl-core CTC-036, live regions and progress, which owns streams and the live region.
       - 'Decided 2026-11-13 (operator): the mode follows the run, and a flag only overrides it.'
-
-  - id: VER-143
-    title: Close the Version PR when nothing is pending
-    scope: release
-    outcome: >-
-      When a push to the default branch leaves no pending fragments, the release
-      workflow closes an open Version PR with a comment that names the release commit,
-      instead of leaving a PR whose tree equals the branch.
-    blocked_by: []
-    acceptance:
-      - version --pr closes the open verctl/release/<base> pull request, with a comment naming the commit that released its versions, when status finds no pending fragment.
-      - A test covers a Version PR opened before the release commit landed, then closed by the next run.
-    notes:
-      - '2026-11-22, a consumer repository saw a run open a Version PR from main just before an earlier Version PR merged in the same queue group. The earlier run released the candidate and left the second Version PR open with a tree identical to main; it was closed by hand (operator, 2026-11-22).'
 
   - id: VER-146
     title: Let a release repair pass the release freeze
@@ -858,6 +842,23 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-108
+    title: Split verctl into crates and modules by concept
+    scope: refactor
+    outcome: >-
+      Each verctl concept has one home: a workspace crate where it carries its own heavy dependency or a consumer wants it alone, a module otherwise, released at one version as ctl-core is.
+    notes:
+      - git.rs held 3481 lines and 30 public functions, config.rs 2524, github.rs 1638, at main 2665f11.
+      - Split git.rs into branches, history, remote, and worktree; move the release proofs beside release; split config.rs per .ctl/ver.yaml section; move each in-file test module into its own file; move command handlers out of main.rs.
+      - Each split is a pure move in its own pull request, proved by the existing tests (operator, 2026-11-10).
+      - 'Candidates for crates: git on gix, the GitHub client, config and drivers with lockfiles, registries and publishers; the verctl crate stays the facade and the binary (operator, 2026-11-10).'
+      - 2026-12-01, operator promoted VER-108 onto the 0.8.x-rc train to execute the full workspace split, module/type overhaul, release-gate rename, typed registry origin field, and complete removal of hold/held/holds.
+    plan: openspec/changes/archive/2026-12-01-workspace-overhaul/proposal.md
+    completed: 2026-12-01T16:37:31
+    evidence:
+      - openspec/changes/archive/2026-12-01-workspace-overhaul/
+    disposition: completed
+
   - id: VER-152
     title: Serve packslip pins for verctl
     scope: "verctl: release"
