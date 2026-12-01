@@ -226,10 +226,10 @@ impl Gate {
                 })
                 .collect(),
             Self::Open
-            | Self::Advisory { .. }
-            | Self::Repairing { .. }
-            | Self::Bypassed { .. }
-            | Self::Unavailable { .. } => Vec::new(),
+            | Self::Advisory { pending: _ }
+            | Self::Repairing { pending: _ }
+            | Self::Bypassed { pending: _ }
+            | Self::Unavailable { reason: _ } => Vec::new(),
         }
     }
 
@@ -271,7 +271,7 @@ impl Gate {
             Self::Unavailable { reason } => {
                 vec![format!("release gate not checked: {reason}")]
             }
-            Self::Open | Self::Blocked { .. } => Vec::new(),
+            Self::Open | Self::Blocked { pending: _ } => Vec::new(),
         }
     }
 }
@@ -548,7 +548,7 @@ fn pending_default_releases(
         config_path,
         root,
         token,
-        false,
+        pending::Assets::Include,
         &[],
         None,
         index,
@@ -745,7 +745,7 @@ impl Enforcement {
     pub const fn gap(&self) -> Option<&'static str> {
         match self {
             Self::Neither => Some("reported, not enforced"),
-            Self::MergeQueue | Self::RulesetsWithoutQueue | Self::Unknown { .. } => None,
+            Self::MergeQueue | Self::RulesetsWithoutQueue | Self::Unknown { reason: _ } => None,
         }
     }
 }

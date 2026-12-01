@@ -140,7 +140,7 @@ impl Report {
                 .iter()
                 .filter_map(|row| match &row.state {
                     State::Missing => Some(bootstrap_fix(&row.name)),
-                    State::Untrusted { .. } => Some(format!(
+                    State::Untrusted { entries: _ } => Some(format!(
                         "{name}: lacks a trusted publisher for {workflow} in {repository}; add one on crates.io that names this repository and workflow file",
                         name = row.name,
                         repository = repository.as_deref().unwrap_or("this repository"),
@@ -160,8 +160,8 @@ impl Report {
     #[must_use]
     pub fn notices(&self) -> Vec<String> {
         match self {
-            Self::Unset { .. } => Vec::new(),
-            Self::Set { crates, .. } => crates
+            Self::Unset { variable: _ } => Vec::new(),
+            Self::Set { crates, repository: _, workflow: _ } => crates
                 .iter()
                 .filter_map(|row| match row.state {
                     State::New => Some(bootstrap_notice(&row.name)),
@@ -170,9 +170,9 @@ impl Report {
                         name = row.name
                     )),
                     State::Trusted
-                    | State::Untrusted { .. }
+                    | State::Untrusted { entries: _ }
                     | State::Missing
-                    | State::Refused { .. } => None,
+                    | State::Refused { detail: _ } => None,
                 })
                 .collect(),
         }

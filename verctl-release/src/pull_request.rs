@@ -264,16 +264,14 @@ enum Publishes {
 }
 
 impl fmt::Display for Publishes {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::No => formatter.write_str("publishes nothing"),
-            Self::Yes => formatter.write_str("publishes"),
-            Self::Members(members) if members.is_empty() => {
-                formatter.write_str("publishes no member")
-            }
+            Self::No => f.write_str("publishes nothing"),
+            Self::Yes => f.write_str("publishes"),
+            Self::Members(members) if members.is_empty() => f.write_str("publishes no member"),
             Self::Members(members) => {
                 let names: Vec<&str> = members.iter().map(String::as_str).collect();
-                write!(formatter, "publishes {}", names.join(", "))
+                write!(f, "publishes {}", names.join(", "))
             }
         }
     }
@@ -302,9 +300,12 @@ fn publishes(
     }
     Ok(Some(match publisher {
         Publisher::ReleaseOnly => Publishes::No,
-        Publisher::Cargo { .. } | Publisher::Bun { .. } | Publisher::Command { .. } => {
-            Publishes::Yes
+        Publisher::Cargo {
+            recipe: _,
+            options: _,
         }
+        | Publisher::Bun { recipe: _ }
+        | Publisher::Command { name: _, recipe: _ } => Publishes::Yes,
     }))
 }
 

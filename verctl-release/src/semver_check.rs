@@ -282,8 +282,13 @@ fn plan(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<Targ
             let version = Version::parse(&upload.version)
                 .with_context(|| format!("{name}: semver {:?}", upload.version))?;
             let baseline = registry::crates_io_baseline(registry::CRATES_IO_INDEX, name, &version)?;
-            let breaking =
-                pending_mark || released_mark(&changelog, &entry.name, &version, baseline.as_ref());
+            let breaking = if pending_mark
+                || released_mark(&changelog, &entry.name, &version, baseline.as_ref())
+            {
+                BreakingMark::Marked
+            } else {
+                BreakingMark::None
+            };
             let skip = skip_reason(name, bump, breaking, &version, baseline.as_ref())?;
             crates.push(Target {
                 line: Row {
@@ -404,13 +409,19 @@ fn marked_breaking(fragments: &[Fragment], package: &str) -> bool {
         .any(|named| named.name == package && named.breaking)
 }
 
+#[derive(Clone, Copy)]
+enum BreakingMark {
+    None,
+    Marked,
+}
+
 /// Why a crate at `version` whose package has `bump` pending, marked `patch!`
-/// when `breaking`, is not checked against `baseline`, or `None` when it is
-/// checked.
+/// when `breaking` is [`BreakingMark::Marked`], is not checked against
+/// `baseline`, or `None` when it is checked.
 fn skip_reason(
     name: &str,
     bump: Bump,
-    breaking: bool,
+    breaking: BreakingMark,
     version: &Version,
     baseline: Option<&Version>,
 ) -> Result<Option<Decision>> {
@@ -425,7 +436,7 @@ fn skip_reason(
     if bump >= Bump::Minor {
         return Ok(Some(Decision::MinorPending));
     }
-    if breaking {
+    if matches!(breaking, BreakingMark::Marked) {
         return Ok(Some(Decision::BreakingPatch));
     }
     if (baseline.major, baseline.minor) != (version.major, version.minor) {
@@ -446,8 +457,8 @@ mod tests {
     use verctl_core::fragment::{Bump, Fragment, PackageBump};
 
     use super::{
-        Decision, Retry, checkable, has_library, marked_breaking, pending_bump, released_mark,
-        retry_decision, skip_reason,
+        BreakingMark, Decision, Retry, checkable, has_library, marked_breaking, pending_bump,
+        released_mark, retry_decision, skip_reason,
     };
 
     fn version(raw: &str) -> Version {
@@ -455,12 +466,12 @@ mod tests {
     }
 
     fn skip(bump: Bump, current: &str, baseline: Option<&str>) -> Option<Decision> {
-        skip_marked(bump, false, current, baseline)
+        skip_marked(bump, BreakingMark::None, current, baseline)
     }
 
     fn skip_marked(
         bump: Bump,
-        breaking: bool,
+        breaking: BreakingMark,
         current: &str,
         baseline: Option<&str>,
     ) -> Option<Decision> {
@@ -494,11 +505,11 @@ mod tests {
     #[test]
     fn a_patch_bang_fragment_skips_the_check_for_its_release_only() {
         assert_eq!(
-            skip_marked(Bump::Patch, true, "0.8.0", Some("0.8.0")),
+            skip_marked(Bump::Patch, BreakingMark::Marked, "0.8.0", Some("0.8.0")),
             Some(Decision::BreakingPatch)
         );
         assert_eq!(
-            skip_marked(Bump::Patch, false, "0.8.1", Some("0.8.1")),
+            skip_marked(Bump::Patch, BreakingMark::None, "0.8.1", Some("0.8.1")),
             None
         );
     }
@@ -636,7 +647,7 @@ mod tests {
     #[test]
     fn a_minor_beside_the_mark_keeps_its_own_decision() {
         assert_eq!(
-            skip_marked(Bump::Minor, true, "0.8.0", Some("0.8.0")),
+            skip_marked(Bump::Minor, BreakingMark::Marked, "0.8.0", Some("0.8.0")),
             Some(Decision::MinorPending)
         );
     }
@@ -724,7 +735,14 @@ mod tests {
 
     #[test]
     fn a_crate_at_1_0_fails() {
-        let error = skip_reason("demo", Bump::Patch, false, &version("1.0.0"), None).unwrap_err();
+        let error = skip_reason(
+            "demo",
+            Bump::Patch,
+            BreakingMark::None,
+            &version("1.0.0"),
+            None,
+        )
+        .unwrap_err();
         assert!(format!("{error:#}").contains("1.0"), "{error:#}");
     }
 

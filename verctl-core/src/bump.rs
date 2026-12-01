@@ -13,6 +13,16 @@ pub fn unreleased(version: &str) -> bool {
         .is_ok_and(|version| (version.major, version.minor, version.patch) == (0, 0, 0))
 }
 
+/// Whether a `0.0.0` package opens at `0.0.1` or `0.1.0`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FirstRelease {
+    /// A new package opens at `0.0.1` from a patch fragment (the default).
+    #[default]
+    Patch,
+    /// A new package opens at `0.1.0` (`first_minor: true`).
+    Minor,
+}
+
 /// The stable version `bump` moves `current` to: [`apply_with`] for a package
 /// that sets no `prerelease`.
 ///
@@ -22,8 +32,8 @@ pub fn unreleased(version: &str) -> bool {
 /// # Errors
 ///
 /// Returns an error as [`apply_with`] does without a `prerelease`.
-pub fn apply(current: &str, bump: Bump, first_minor: bool) -> Result<String> {
-    apply_with(current, bump, first_minor, None)
+pub fn apply(current: &str, bump: Bump, first: FirstRelease) -> Result<String> {
+    apply_with(current, bump, first, None)
 }
 
 /// The version `bump` moves `current` to, as a stable release or, when the
@@ -63,7 +73,7 @@ pub fn apply(current: &str, bump: Bump, first_minor: bool) -> Result<String> {
 pub fn apply_with(
     current: &str,
     bump: Bump,
-    first_minor: bool,
+    first: FirstRelease,
     prerelease: Option<&Prerelease>,
 ) -> Result<String> {
     let version = Version::parse(current).with_context(|| format!("semver {current:?}"))?;
@@ -77,7 +87,7 @@ pub fn apply_with(
     if bump == Bump::None && settled {
         return Ok(current.to_owned());
     }
-    if unreleased(current) && bump > Bump::Patch && !first_minor {
+    if unreleased(current) && bump > Bump::Patch && first == FirstRelease::Patch {
         bail!(
             "0.0.0 refuses a {} bump: a new package releases 0.0.1 first, from a patch \
              fragment; set `first_minor: true` on the package to open at 0.1.0",

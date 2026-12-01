@@ -581,14 +581,18 @@ impl Publisher {
         tree: &Path,
     ) -> Result<(Self, Option<&'static str>)> {
         let declared = Self::declared(config, spec).map_err(anyhow::Error::msg)?;
-        let built_in = matches!(declared, Self::Cargo { .. } | Self::Bun { .. });
+        let built_in = matches!(
+            declared,
+            Self::Cargo {
+                recipe: _,
+                options: _
+            } | Self::Bun { recipe: _ }
+        );
         if spec.publisher.is_some() || !built_in {
             return Ok((declared, None));
         }
-        Ok(match opt_out::opt_out(&root.join(&spec.path), tree)? {
-            Some(reason) => (Self::ReleaseOnly, Some(reason)),
-            None => (declared, None),
-        })
+        Ok(opt_out::opt_out(&root.join(&spec.path), tree)?
+            .map_or((declared, None), |reason| (Self::ReleaseOnly, Some(reason))))
     }
 }
 
@@ -722,7 +726,7 @@ fn resolve_tagged(
             label = format!("{label}, {note}");
         }
     }
-    if matches!(publisher, Publisher::Bun { .. })
+    if matches!(publisher, Publisher::Bun { recipe: _ })
         && let Some(tag) = dist_tag
     {
         argv.extend(["--tag".to_owned(), tag.to_owned()]);

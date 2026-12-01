@@ -7,13 +7,20 @@ use verctl::changelog::{
     Commit, Dependency, PullRequest, ReleaseInput, render_dependencies, render_release,
 };
 
-fn pr(external: bool) -> PullRequest {
+fn internal_pr() -> PullRequest {
     PullRequest {
         number: 12,
         url: "https://github.com/org/repo/pull/12".into(),
         user: Some("ext".into()),
         user_url: Some("https://github.com/ext".into()),
-        external_author: external,
+        external_author: false,
+    }
+}
+
+fn external_pr() -> PullRequest {
+    PullRequest {
+        external_author: true,
+        ..internal_pr()
     }
 }
 
@@ -43,7 +50,7 @@ fn release_template_varies_by_data() {
             input: ReleaseInput {
                 summary: "Restore mise.toml".into(),
                 continuations: vec![],
-                pull_request: Some(pr(false)),
+                pull_request: Some(internal_pr()),
                 commit: Some(commit()),
             },
             authors: &["ext"],
@@ -54,7 +61,7 @@ fn release_template_varies_by_data() {
             input: ReleaseInput {
                 summary: "Restore mise.toml".into(),
                 continuations: vec![],
-                pull_request: Some(pr(true)),
+                pull_request: Some(external_pr()),
                 commit: None,
             },
             authors: &["owner"],
@@ -90,7 +97,7 @@ fn release_template_varies_by_data() {
             input: ReleaseInput {
                 summary: "Restore mise.toml".into(),
                 continuations: vec!["More detail.".into(), String::new(), "- A list.".into()],
-                pull_request: Some(pr(false)),
+                pull_request: Some(internal_pr()),
                 commit: None,
             },
             authors: &[],
@@ -106,7 +113,7 @@ fn release_template_varies_by_data() {
             input: ReleaseInput {
                 summary: "Restore the config file\nwhen it is missing.".into(),
                 continuations: vec![],
-                pull_request: Some(pr(false)),
+                pull_request: Some(internal_pr()),
                 commit: None,
             },
             authors: &[],
@@ -170,7 +177,7 @@ fn release_template_varies_by_data() {
             input: ReleaseInput {
                 summary: "Restore mise.toml.".into(),
                 continuations: vec![],
-                pull_request: Some(pr(false)),
+                pull_request: Some(internal_pr()),
                 commit: None,
             },
             authors: &[],
@@ -192,7 +199,7 @@ fn release_template_varies_by_data() {
             input: ReleaseInput {
                 summary: "Wait for it...".into(),
                 continuations: vec![],
-                pull_request: Some(pr(false)),
+                pull_request: Some(internal_pr()),
                 commit: None,
             },
             authors: &[],
@@ -203,7 +210,7 @@ fn release_template_varies_by_data() {
             input: ReleaseInput {
                 summary: "Ship it?".into(),
                 continuations: vec![],
-                pull_request: Some(pr(false)),
+                pull_request: Some(internal_pr()),
                 commit: None,
             },
             authors: &[],
@@ -214,7 +221,7 @@ fn release_template_varies_by_data() {
             input: ReleaseInput {
                 summary: "Restore mise.toml".into(),
                 continuations: vec![],
-                pull_request: Some(pr(false)),
+                pull_request: Some(internal_pr()),
                 commit: Some(commit()),
             },
             authors: &[],

@@ -5,7 +5,8 @@ min_version = "2026.11.16"
 # Every tool comes from the locks, whether a config file, a task or the command
 # line needs it. A tool with no entry fails instead of being looked up.
 locked = true
-# mise loads the git:: qctl task include only in experimental mode.
+# mise loads monorepo task discovery, git:: task includes, and [deps] providers
+# only in experimental mode.
 experimental = true
 lockfile = true
 # The platforms CI and contributors use, from the platforms answer. Without
@@ -72,18 +73,12 @@ OPENSPEC_BUDGETS = "proposal=600 design=2500 tasks=1500 note=60 spec=1200 resear
 [tasks.verify]
 description = "Every offline check this repository runs"
 depends = [
-  "check:toolchain",
-  "format",
-  "lint",
-  "check:features",
-  "test",
-  "test:doc",
-  "doc",
-  "check:docs",
-  "deny",
-  "deps",
+  "verify:static",
+  "verify:lint",
+  "verify:test",
+  "verify:doc",
+  "verify:features",
   "check:versions",
-  "check:repo",
 ]
 
 # mise-tasks/ contains this repository's task fragments and file tasks.

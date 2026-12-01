@@ -23,7 +23,7 @@ use verctl_registry::CratesIo;
 use crate::first_publish::{Row, State, select};
 use crate::publish::{self, Allow, Outcome, Scope, run_pending};
 use crate::registry_check::crates_from_env;
-use crate::trust;
+use crate::{Writes, trust};
 
 /// What `release bootstrap` runs with.
 #[derive(Debug)]
@@ -76,11 +76,16 @@ pub fn run(
         },
         ..request.scope.clone()
     };
+    let mode = if request.dry_run {
+        Writes::DryRun
+    } else {
+        Writes::Apply
+    };
     let mut run = run_pending(
         config,
         config_path,
         root,
-        request.dry_run,
+        mode,
         &scope,
         request.allow,
         request.registry_token,
@@ -102,7 +107,7 @@ pub fn run(
             token,
             repository,
             &config.release_workflow,
-            false,
+            Writes::Apply,
         )
     } else {
         Vec::new()

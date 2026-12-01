@@ -224,7 +224,7 @@ impl MergeBase {
             .cloned()
             .collect();
         candidates.extend(
-            status_paths(&repo, Vec::new(), false)
+            status_paths(&repo, Vec::new(), IgnoredFiles::Skip)
                 .context("git status")?
                 .into_iter()
                 .filter(|path| files.contains_key(path) || head_files.contains_key(path)),
@@ -1100,10 +1100,9 @@ fn workflows_differ_at(root: &Path, run_sha: Option<&str>) -> Result<Option<Stri
     let head = repo
         .head_commit()
         .context("release cannot compare workflows: HEAD has no commit")?;
-    let (run, label) = match run_sha.and_then(|sha| find_commit_by_hex(&repo, sha)) {
-        Some(commit) => (commit, "GITHUB_SHA"),
-        None => (head, "HEAD"),
-    };
+    let (run, label) = run_sha
+        .and_then(|sha| find_commit_by_hex(&repo, sha))
+        .map_or((head, "HEAD"), |commit| (commit, "GITHUB_SHA"));
     let upstream = default_upstream_commit(&repo, &candidate_names(env_base_ref().as_deref()))?
         .context("release cannot compare workflows: there is no `origin` remote")?;
     let upstream = repo.find_commit(upstream)?;
@@ -1163,7 +1162,10 @@ impl fmt::Debug for FetchDefault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Origin => f.write_str("Origin"),
-            Self::GitHub { repository, .. } => f
+            Self::GitHub {
+                repository,
+                token: _,
+            } => f
                 .debug_struct("GitHub")
                 .field("token", &"<redacted>")
                 .field("repository", repository)
@@ -1352,7 +1354,10 @@ fn fetch_one_branch(
     let spec = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
     let url = match fetch {
         FetchDefault::Origin => origin_url_of(repo)?,
-        FetchDefault::GitHub { repository, .. } => github_https_url(repository),
+        FetchDefault::GitHub {
+            repository,
+            token: _,
+        } => github_https_url(repository),
     };
     let remote = repo
         .remote_at(url.as_str())
@@ -1370,7 +1375,10 @@ fn fetch_one_branch(
             .with_context(|| format!("git fetch {spec}"))?
             .with_shallow(shallow)
             .receive(Discard, &interrupt),
-        FetchDefault::GitHub { token, .. } => connection
+        FetchDefault::GitHub {
+            token,
+            repository: _,
+        } => connection
             .with_credentials(github_credentials(token))
             .prepare_fetch(Discard, ref_map::Options::default())
             .with_context(|| format!("git fetch {spec}"))?
@@ -1737,6 +1745,16 @@ pub fn matches_stage(pattern: &str, rel: &str) -> bool {
         .is_ok_and(|compiled| compiled.matches(rel) || compiled.matches(&format!("./{rel}")))
 }
 
+/// Whether `assert_only_allowed` and status lookups inspect gitignored files.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum IgnoredFiles {
+    /// Inspect only tracked and untracked files (skip gitignored paths).
+    #[default]
+    Skip,
+    /// Include gitignored files matched by declared `prepare.stage` globs.
+    Include,
+}
+
 /// Fail if the worktree has dirty paths outside `allowed` and `globs`.
 ///
 /// Returns dirty paths that match `globs` (modified, untracked, or
@@ -1755,12 +1773,12 @@ pub fn assert_only_allowed(
     root: &Path,
     allowed: &[PathBuf],
     globs: &[String],
-    stage_ignored: bool,
+    ignored: IgnoredFiles,
 ) -> Result<Vec<PathBuf>> {
     let Ok(repo) = discover(root) else {
         return Ok(Vec::new());
     };
-    let dirty = status_paths(&repo, Vec::new(), false).context("git status")?;
+    let dirty = status_paths(&repo, Vec::new(), IgnoredFiles::Skip).context("git status")?;
     let workdir = repo.workdir().unwrap_or(root);
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let workdir = workdir
@@ -1788,12 +1806,13 @@ pub fn assert_only_allowed(
         }
         extra.push(rel.clone());
     }
-    if stage_ignored && !globs.is_empty() {
+    if matches!(ignored, IgnoredFiles::Include) && !globs.is_empty() {
         let patterns = globs
             .iter()
             .map(|pattern| pattern.as_str().into())
             .collect();
-        let ignored = status_paths(&repo, patterns, true).context("git status (ignored)")?;
+        let ignored =
+            status_paths(&repo, patterns, IgnoredFiles::Include).context("git status (ignored)")?;
         for rel in &ignored {
             let abs = workdir.join(rel);
             if !abs.starts_with(&root) || abs.is_dir() {
@@ -1817,20 +1836,21 @@ pub fn assert_only_allowed(
 
 /// The paths `git status` reports, one entry per path, sorted.
 ///
-/// With `ignored` unset: staged, modified, deleted, and untracked files, every
-/// untracked file listed on its own. With `ignored` set: only the ignored
-/// files `patterns` select, each listed on its own.
+/// With [`IgnoredFiles::Skip`]: staged, modified, deleted, and untracked files,
+/// every untracked file listed on its own. With [`IgnoredFiles::Include`]: only
+/// the ignored files `patterns` select, each listed on its own.
 fn status_paths(
     repo: &gix::Repository,
     patterns: Vec<BString>,
-    ignored: bool,
+    ignored: IgnoredFiles,
 ) -> Result<BTreeSet<String>> {
+    let include_ignored = matches!(ignored, IgnoredFiles::Include);
     let status = repo
         .status(Discard)?
         .untracked_files(UntrackedFiles::Files)
         .index_worktree_rewrites(None)
         .tree_index_track_renames(TrackRenames::Disabled);
-    let status = if ignored {
+    let status = if include_ignored {
         status.dirwalk_options(|options| options.emit_ignored(Some(EmissionMode::Matching)))
     } else {
         status
@@ -1842,10 +1862,10 @@ fn status_paths(
             &item,
             status::Item::IndexWorktree(index_worktree::Item::DirectoryContents {
                 entry,
-                ..
+                collapsed_directory_status: _
             }) if matches!(entry.status, Status::Ignored(_))
         );
-        if is_ignored == ignored {
+        if is_ignored == include_ignored {
             paths.insert(item.location().to_str_lossy().into_owned());
         }
     }
@@ -2869,10 +2889,16 @@ mod tests {
         commit_all(dir.path(), "init");
         fs::write(dir.path().join("secret.env"), "TOKEN=leak\n").unwrap();
         let allowed = [dir.path().join("Cargo.toml")];
-        let err = super::assert_only_allowed(dir.path(), &allowed, &[], false).unwrap_err();
+        let err = super::assert_only_allowed(dir.path(), &allowed, &[], super::IgnoredFiles::Skip)
+            .unwrap_err();
         assert!(format!("{err:#}").contains("secret.env"), "{err:#}");
-        let staged =
-            super::assert_only_allowed(dir.path(), &allowed, &["*.env".into()], false).unwrap();
+        let staged = super::assert_only_allowed(
+            dir.path(),
+            &allowed,
+            &["*.env".into()],
+            super::IgnoredFiles::Skip,
+        )
+        .unwrap();
         assert_eq!(staged.len(), 1);
         assert!(staged[0].ends_with("secret.env"), "{staged:?}");
     }
@@ -2896,7 +2922,7 @@ mod tests {
             dir.path(),
             &[dir.path().join("Cargo.toml")],
             &["Cargo.lock".into()],
-            false,
+            super::IgnoredFiles::Skip,
         )
         .unwrap();
         assert_eq!(staged.len(), 1);
@@ -2923,7 +2949,7 @@ mod tests {
             dir.path(),
             &[dir.path().join("Cargo.toml")],
             &["src/**".into()],
-            false,
+            super::IgnoredFiles::Skip,
         )
         .unwrap();
         assert_eq!(staged.len(), 1);
@@ -2947,8 +2973,13 @@ mod tests {
         commit_all(dir.path(), "init");
         fs::create_dir_all(dir.path().join("target/debug")).unwrap();
         fs::write(dir.path().join("target/debug/verctl"), "bin\n").unwrap();
-        super::assert_only_allowed(dir.path(), &[dir.path().join("Cargo.toml")], &[], false)
-            .unwrap();
+        super::assert_only_allowed(
+            dir.path(),
+            &[dir.path().join("Cargo.toml")],
+            &[],
+            super::IgnoredFiles::Skip,
+        )
+        .unwrap();
     }
 
     #[test]
@@ -2967,11 +2998,21 @@ mod tests {
         commit_all(dir.path(), "init");
         fs::write(dir.path().join("generated.rs"), "gen\n").unwrap();
         let allowed = [dir.path().join("Cargo.toml")];
-        let off = super::assert_only_allowed(dir.path(), &allowed, &["generated.rs".into()], false)
-            .unwrap();
+        let off = super::assert_only_allowed(
+            dir.path(),
+            &allowed,
+            &["generated.rs".into()],
+            super::IgnoredFiles::Skip,
+        )
+        .unwrap();
         assert!(off.is_empty(), "{off:?}");
-        let on = super::assert_only_allowed(dir.path(), &allowed, &["generated.rs".into()], true)
-            .unwrap();
+        let on = super::assert_only_allowed(
+            dir.path(),
+            &allowed,
+            &["generated.rs".into()],
+            super::IgnoredFiles::Include,
+        )
+        .unwrap();
         assert_eq!(on.len(), 1);
         assert!(on[0].ends_with("generated.rs"), "{on:?}");
     }
@@ -2993,8 +3034,13 @@ mod tests {
         fs::create_dir_all(dir.path().join("dist")).unwrap();
         fs::write(dir.path().join("dist/out.js"), "ok\n").unwrap();
         let allowed = [dir.path().join("Cargo.toml")];
-        let staged =
-            super::assert_only_allowed(dir.path(), &allowed, &["dist/**".into()], true).unwrap();
+        let staged = super::assert_only_allowed(
+            dir.path(),
+            &allowed,
+            &["dist/**".into()],
+            super::IgnoredFiles::Include,
+        )
+        .unwrap();
         assert_eq!(staged.len(), 1);
         assert!(staged[0].ends_with("dist/out.js"), "{staged:?}");
     }
@@ -3022,7 +3068,7 @@ mod tests {
             dir.path(),
             &[dir.path().join("Cargo.toml")],
             &["dist/**".into()],
-            true,
+            super::IgnoredFiles::Include,
         )
         .unwrap();
         assert_eq!(staged.len(), 1, "{staged:?}");
@@ -3054,7 +3100,7 @@ mod tests {
             dir.path(),
             &[dir.path().join("Cargo.toml")],
             &["Cargo.lock".into()],
-            false,
+            super::IgnoredFiles::Skip,
         )
         .unwrap();
         let oid = write_commit(dir.path(), &staged).expect("deletion should commit");

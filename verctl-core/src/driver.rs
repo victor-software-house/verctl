@@ -166,7 +166,7 @@ impl Driver {
                         self,
                         Self::Text {
                             text: Text::Version,
-                            ..
+                            after: _
                         }
                     ) =>
             {
@@ -180,9 +180,17 @@ impl Driver {
     #[must_use]
     pub fn after(&self) -> Option<&str> {
         match self {
-            Self::Text { after, .. } | Self::Path { after, .. } | Self::Command { after, .. } => {
-                after.as_deref()
+            Self::Text { after, text: _ }
+            | Self::Path {
+                after,
+                format: _,
+                keys: _,
             }
+            | Self::Command {
+                after,
+                read: _,
+                write: _,
+            } => after.as_deref(),
         }
     }
 
@@ -195,8 +203,17 @@ impl Driver {
     /// module path's `/vN` suffix conflict. Other drivers accept any version.
     pub fn accepts(&self, raw: &str, new_version: &str) -> Result<()> {
         match self {
-            Self::Text { text, .. } => text.accepts(raw, new_version),
-            Self::Path { .. } | Self::Command { .. } => Ok(()),
+            Self::Text { text, after: _ } => text.accepts(raw, new_version),
+            Self::Path {
+                format: _,
+                keys: _,
+                after: _,
+            }
+            | Self::Command {
+                read: _,
+                write: _,
+                after: _,
+            } => Ok(()),
         }
     }
 
@@ -210,12 +227,20 @@ impl Driver {
     /// out, exits unsuccessfully, or prints non-UTF-8 or oversized output.
     pub fn read(&self, raw: &str) -> Result<String> {
         match self {
-            Self::Text { text, .. } => text.read(raw),
-            Self::Path { format, keys, .. } => match format {
+            Self::Text { text, after: _ } => text.read(raw),
+            Self::Path {
+                format,
+                keys,
+                after: _,
+            } => match format {
                 Format::Toml => read_toml(raw, keys),
                 Format::Json => read_json(raw, keys),
             },
-            Self::Command { read, .. } => run_filter(read, raw, None),
+            Self::Command {
+                read,
+                write: _,
+                after: _,
+            } => run_filter(read, raw, None),
         }
     }
 
@@ -227,12 +252,20 @@ impl Driver {
     /// configured key containing a string, or a command filter that fails.
     pub fn write(&self, raw: &str, new_version: &str) -> Result<String> {
         match self {
-            Self::Text { text, .. } => text.write(raw, new_version),
-            Self::Path { format, keys, .. } => match format {
+            Self::Text { text, after: _ } => text.write(raw, new_version),
+            Self::Path {
+                format,
+                keys,
+                after: _,
+            } => match format {
                 Format::Toml => write_toml(raw, keys, new_version),
                 Format::Json => write_json(raw, keys, new_version),
             },
-            Self::Command { write, .. } => run_filter(write, raw, Some(new_version)),
+            Self::Command {
+                write,
+                read: _,
+                after: _,
+            } => run_filter(write, raw, Some(new_version)),
         }
     }
 }

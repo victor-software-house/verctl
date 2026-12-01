@@ -2,7 +2,6 @@
 //! branch rules, and workflow runs.
 
 use std::cell::OnceCell;
-use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, fmt, fs, io};
@@ -305,6 +304,18 @@ pub struct NewRelease<'a> {
     pub assets: &'a [String],
 }
 
+/// Whether a release run uploaded a package under a tag.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PackageUpload {
+    /// This run published a package under the tag, so an existing release's
+    /// tag must match `sha`.
+    #[default]
+    Shipped,
+    /// Nothing under the tag shipped in this run; an existing published
+    /// release may stay at its earlier commit.
+    Skipped,
+}
+
 /// Create `tag` at `sha` if it is missing. Returns the release HTML URL.
 ///
 /// A new Release is a [`Stage::Stable`] one, with GitHub's defaults, and is
@@ -324,8 +335,8 @@ pub struct NewRelease<'a> {
 /// - The release cannot be created, or a draft found cannot be published.
 /// - The tag does not point at `sha`.
 ///
-/// The tag is checked against an existing release only when `shipped` is
-/// true.
+/// The tag is checked against an existing release only when `upload` is
+/// [`PackageUpload::Shipped`].
 pub fn ensure_release(
     token: &str,
     repo: &Repo,
@@ -333,7 +344,7 @@ pub fn ensure_release(
     name: &str,
     body: &str,
     sha: &str,
-    shipped: bool,
+    upload: PackageUpload,
 ) -> Result<String> {
     let release = NewRelease {
         tag,
@@ -345,19 +356,19 @@ pub fn ensure_release(
     };
     block(async {
         let crab = client(token)?;
-        ensure_release_with(&crab, repo, &release, shipped).await
+        ensure_release_with(&crab, repo, &release, upload).await
     })
 }
 
-/// `shipped` shows that this run published a package under the tag. When
-/// nothing under it shipped, an existing published release belongs to the run
-/// that did, and its tag may name that earlier commit. A draft's tag is always
-/// checked.
+/// [`PackageUpload::Shipped`] means this run published a package under the
+/// tag. With [`PackageUpload::Skipped`], an existing published release belongs
+/// to the run that did, and its tag may name that earlier commit. A draft's
+/// tag is always checked.
 async fn ensure_release_with(
     crab: &Octocrab,
     repo: &Repo,
     release: &NewRelease<'_>,
-    shipped: bool,
+    upload: PackageUpload,
 ) -> Result<String> {
     let NewRelease {
         tag,
@@ -365,7 +376,7 @@ async fn ensure_release_with(
         body,
         sha,
         stage,
-        ..
+        assets: _,
     } = *release;
     let existing = if read_tag(crab, repo, tag).await?.is_some() {
         find_release(crab, repo, tag, &ReleaseList::default()).await?
@@ -374,7 +385,7 @@ async fn ensure_release_with(
     };
     match existing {
         Some(found) if !found.draft => {
-            if shipped {
+            if matches!(upload, PackageUpload::Shipped) {
                 require_tag_at(crab, repo, tag, sha).await?;
             }
             return Ok(found.html_url);
@@ -569,7 +580,7 @@ async fn open_draft_with(
         body,
         sha,
         stage,
-        ..
+        assets: _,
     } = *release;
     let repos = crab.repos(&repo.owner, &repo.name);
     let releases = repos.releases();
@@ -1058,7 +1069,7 @@ async fn download_asset(http: &reqwest::Client, token: &str, url: &str) -> Resul
 fn release_error(error: octocrab::Error, tag: &str, sha: &str) -> anyhow::Error {
     let forbidden = matches!(
         &error,
-        octocrab::Error::GitHub { source, .. } if source.status_code.as_u16() == 403
+        octocrab::Error::GitHub { source, backtrace: _ } if source.status_code.as_u16() == 403
     );
     let error = anyhow::Error::new(error).context("create GitHub release");
     if forbidden {
@@ -1119,8 +1130,11 @@ async fn read_tag(crab: &Octocrab, repo: &Repo, tag: &str) -> Result<Option<Stri
         Err(error) => return Err(lookup_failed(error, format!("read tag {tag}"))),
     };
     match git_ref.object {
-        Object::Commit { sha, .. } => Ok(Some(sha)),
-        Object::Tag { sha: tag_sha, .. } => peel_tag(crab, repo, tag, &tag_sha).await.map(Some),
+        Object::Commit { sha, url: _ } => Ok(Some(sha)),
+        Object::Tag {
+            sha: tag_sha,
+            url: _,
+        } => peel_tag(crab, repo, tag, &tag_sha).await.map(Some),
         other => bail!("tag {tag} names {other:?}, not a commit"),
     }
 }
@@ -1251,7 +1265,7 @@ async fn release_state_with(
 /// `Service` also carries a request that the client blocks before sending.
 /// It counts only when an I/O or body error caused it.
 fn lookup_failed(error: octocrab::Error, context: String) -> anyhow::Error {
-    let refused = matches!(&error, octocrab::Error::GitHub { source, .. }
+    let refused = matches!(&error, octocrab::Error::GitHub { source, backtrace: _ }
     if lookup::no_answer(
         source.status_code.as_u16(),
         source
@@ -1260,15 +1274,30 @@ fn lookup_failed(error: octocrab::Error, context: String) -> anyhow::Error {
             .and_then(|headers| headers.get("x-ratelimit-remaining"))
             .map(HeaderValue::as_bytes),
     ));
-    let body = matches!(&error, octocrab::Error::Hyper { .. });
-    let service = matches!(&error, octocrab::Error::Service { .. });
+    let body = matches!(
+        &error,
+        octocrab::Error::Hyper {
+            source: _,
+            backtrace: _
+        }
+    );
+    let service = matches!(
+        &error,
+        octocrab::Error::Service {
+            source: _,
+            backtrace: _
+        }
+    );
     let error = anyhow::Error::new(error);
     let transport = service
         && error.chain().any(|cause| {
             cause.is::<io::Error>()
                 || matches!(
                     cause.downcast_ref::<octocrab::Error>(),
-                    Some(octocrab::Error::Hyper { .. })
+                    Some(octocrab::Error::Hyper {
+                        source: _,
+                        backtrace: _
+                    })
                 )
         });
     let error = error.context(context);
@@ -1280,7 +1309,7 @@ fn lookup_failed(error: octocrab::Error, context: String) -> anyhow::Error {
 }
 
 fn is_not_found(error: &octocrab::Error) -> bool {
-    matches!(error, octocrab::Error::GitHub { source, .. } if source.status_code.as_u16() == 404)
+    matches!(error, octocrab::Error::GitHub { source, backtrace: _ } if source.status_code.as_u16() == 404)
 }
 
 /// The part of a Release verctl reads, draft or published.
@@ -1548,7 +1577,7 @@ async fn upload_release_asset_with(
     settle: &[Duration],
 ) -> Result<String> {
     let tag = match target {
-        Target::Tag(tag) | Target::Id { tag, .. } => tag,
+        Target::Tag(tag) | Target::Id { tag, id: _ } => tag,
     };
     let release = upload_target(crab, repo, target).await?;
     if release.uploaded().contains(&name) {
@@ -1603,7 +1632,7 @@ async fn upload_release_asset_with(
 ///
 /// [upload a release asset]: https://docs.github.com/en/rest/releases/assets#upload-a-release-asset
 fn is_already_exists(error: &octocrab::Error) -> bool {
-    matches!(error, octocrab::Error::GitHub { source, .. }
+    matches!(error, octocrab::Error::GitHub { source, backtrace: _ }
     if source.status_code.as_u16() == 422
         && source.errors.iter().flatten().any(|detail| {
             detail.get("code").and_then(serde_json::Value::as_str) == Some("already_exists")
@@ -1998,7 +2027,7 @@ mod tests {
 
     #[test]
     fn rejects_non_github() {
-        assert!(parse_remote("https://gitlab.com/acme/app.git").is_err());
+        parse_remote("https://gitlab.com/acme/app.git").unwrap_err();
     }
 
     const OWNER: &str = "acme";
@@ -2353,9 +2382,14 @@ mod tests {
             .mount(&server)
             .await;
         create_tag_ref().expect(0).mount(&server).await;
-        let url = super::ensure_release_with(&crab(&server.uri()), &repo(), &stable(), true)
-            .await
-            .unwrap();
+        let url = super::ensure_release_with(
+            &crab(&server.uri()),
+            &repo(),
+            &stable(),
+            super::PackageUpload::Shipped,
+        )
+        .await
+        .unwrap();
         assert!(url.contains(TAG), "{url}");
     }
 
@@ -2809,9 +2843,14 @@ mod tests {
         no_releases_listed().mount(&server).await;
         create_at_published_sha().mount(&server).await;
         lightweight_tag(PUBLISHED).mount(&server).await;
-        let url = super::ensure_release_with(&crab(&server.uri()), &repo(), &stable(), true)
-            .await
-            .unwrap();
+        let url = super::ensure_release_with(
+            &crab(&server.uri()),
+            &repo(),
+            &stable(),
+            super::PackageUpload::Shipped,
+        )
+        .await
+        .unwrap();
         assert!(url.contains(TAG), "{url}");
     }
 
@@ -2835,9 +2874,14 @@ mod tests {
             stage: super::Stage::Candidate,
             ..stable()
         };
-        let url = super::ensure_release_with(&crab(&server.uri()), &repo(), &candidate, true)
-            .await
-            .unwrap();
+        let url = super::ensure_release_with(
+            &crab(&server.uri()),
+            &repo(),
+            &candidate,
+            super::PackageUpload::Shipped,
+        )
+        .await
+        .unwrap();
         assert!(url.contains(TAG), "{url}");
     }
 
@@ -2856,9 +2900,14 @@ mod tests {
             .mount(&server)
             .await;
         lightweight_tag(PUBLISHED).mount(&server).await;
-        let url = super::ensure_release_with(&crab(&server.uri()), &repo(), &stable(), true)
-            .await
-            .unwrap();
+        let url = super::ensure_release_with(
+            &crab(&server.uri()),
+            &repo(),
+            &stable(),
+            super::PackageUpload::Shipped,
+        )
+        .await
+        .unwrap();
         assert!(url.contains(TAG), "{url}");
     }
 
@@ -2875,9 +2924,14 @@ mod tests {
             })))
             .mount(&server)
             .await;
-        let error = super::ensure_release_with(&crab(&server.uri()), &repo(), &stable(), true)
-            .await
-            .unwrap_err();
+        let error = super::ensure_release_with(
+            &crab(&server.uri()),
+            &repo(),
+            &stable(),
+            super::PackageUpload::Shipped,
+        )
+        .await
+        .unwrap_err();
         let message = format!("{error:#}");
         assert!(message.contains("workflows: write"), "{message}");
         assert!(message.contains(PUBLISHED), "{message}");
@@ -2894,9 +2948,14 @@ mod tests {
         no_releases_listed().mount(&server).await;
         create_at_published_sha().mount(&server).await;
         lightweight_tag(OTHER).mount(&server).await;
-        let error = super::ensure_release_with(&crab(&server.uri()), &repo(), &stable(), true)
-            .await
-            .unwrap_err();
+        let error = super::ensure_release_with(
+            &crab(&server.uri()),
+            &repo(),
+            &stable(),
+            super::PackageUpload::Shipped,
+        )
+        .await
+        .unwrap_err();
         let message = format!("{error:#}");
         assert!(message.contains(OTHER), "{message}");
         assert!(message.contains(PUBLISHED), "{message}");
@@ -2907,9 +2966,14 @@ mod tests {
         let server = MockServer::start().await;
         existing_release().mount(&server).await;
         lightweight_tag(PUBLISHED).mount(&server).await;
-        let url = super::ensure_release_with(&crab(&server.uri()), &repo(), &stable(), true)
-            .await
-            .unwrap();
+        let url = super::ensure_release_with(
+            &crab(&server.uri()),
+            &repo(),
+            &stable(),
+            super::PackageUpload::Shipped,
+        )
+        .await
+        .unwrap();
         assert!(url.contains(TAG), "{url}");
     }
 
@@ -2918,9 +2982,14 @@ mod tests {
         let server = MockServer::start().await;
         existing_release().mount(&server).await;
         lightweight_tag(OTHER).mount(&server).await;
-        let error = super::ensure_release_with(&crab(&server.uri()), &repo(), &stable(), true)
-            .await
-            .unwrap_err();
+        let error = super::ensure_release_with(
+            &crab(&server.uri()),
+            &repo(),
+            &stable(),
+            super::PackageUpload::Shipped,
+        )
+        .await
+        .unwrap_err();
         let message = format!("{error:#}");
         assert!(message.contains(OTHER), "{message}");
         assert!(message.contains(PUBLISHED), "{message}");
@@ -2931,9 +3000,14 @@ mod tests {
         let server = MockServer::start().await;
         existing_release().mount(&server).await;
         lightweight_tag(OTHER).mount(&server).await;
-        let url = super::ensure_release_with(&crab(&server.uri()), &repo(), &stable(), false)
-            .await
-            .unwrap();
+        let url = super::ensure_release_with(
+            &crab(&server.uri()),
+            &repo(),
+            &stable(),
+            super::PackageUpload::Skipped,
+        )
+        .await
+        .unwrap();
         assert!(url.contains(TAG), "{url}");
     }
 
@@ -2943,9 +3017,14 @@ mod tests {
         existing_release().mount(&server).await;
         annotated_tag().mount(&server).await;
         peeled_tag_object(PUBLISHED).mount(&server).await;
-        let url = super::ensure_release_with(&crab(&server.uri()), &repo(), &stable(), true)
-            .await
-            .unwrap();
+        let url = super::ensure_release_with(
+            &crab(&server.uri()),
+            &repo(),
+            &stable(),
+            super::PackageUpload::Shipped,
+        )
+        .await
+        .unwrap();
         assert!(url.contains(TAG), "{url}");
     }
 

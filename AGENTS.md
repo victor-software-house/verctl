@@ -168,28 +168,25 @@ That includes the `mise-version` default of `release.yml`, which the template do
 It fails only a pull request that changes `.copier-answers.yml` without reaching the newest tag.  
 A push to `main` or the daily run keeps a "Template update available" issue open while a newer tag would change a file.
 
-One local edit survives an update: the `plan` and matrix `verify` jobs in `ci.yml`.  
-There `mise run ver ci` plans the runners, and the `semver` job does not run on a pull request into `next`.  
-The shared Rust workflow does not express either.  
+`ci.yml` is rendered directly from the template with no local edit.
+It calls the shared `rust-ci.yml` workflow with `build-scope`, `actions/mbx-cache` R2 per-object caching, `verify:static` on the light runner, and parallel `verify_tasks` shards (`verify:lint`, `verify:test`, `verify:doc`, `verify:features`) beside `Publish checks` (`semver` + `cargo package`) and `Release freeze`.
 `missing_docs`, `missing_debug_implementations`, and the openssl and native-tls bans all apply as the template ships them.
 
-`mise.toml` pins stable 1.99.0 through mr-boxington, whose store CI restores with its action.  
-It also pins the dated nightly, for formatting and for `doc`, which builds rustdoc as docs.rs does.  
-That `doc` task is the docs.rs check, before the release; no release job waits for docs.rs.  
-`rust-toolchain.toml` and `rust-version` match.  
-`mise.toml` composes `verify` from the actions repository's `tasks/rust.toml`.
+`mise.toml` pins stable Rust through mr-boxington, whose remote object cache CI wires through `actions/mbx-cache`.
+It also pins the dated nightly, for formatting and for `doc`, which builds rustdoc as docs.rs does.
+That `doc` task is the docs.rs check, before the release; no release job waits for docs.rs.
+`rust-toolchain.toml` and `rust-version` match.
+`mise.toml` composes `verify` from the shards in `mise-tasks/verify.toml` and `.config/mise/conf.d/`.
 
-`check:repo` comes from the template and covers TOML format, Markdown, spelling, workflows, and OpenSpec.  
-It runs `check:local`, which `mise-tasks/check/local.sh` fills with workflow policy, the version guard, and pending fragments.  
-Never edit `check:repo`.  
+`check:repo` comes from the template and runs every zero-compile task tagged `check` (TOML format, Markdown, spelling, prose, workflows, workflow policy, `policy`, and OpenSpec).
+Never edit `check:repo`.
 This repo's other tasks live in `mise-tasks/`.
 
 ### CI and the release build
 
-CI adds `deny:advisories`, `semver`, and `cargo package`.  
-Its `ci.yml` keeps the `plan` job and the `verify` matrix, so a public repo stays on hosted runners.  
-`.rumdl.toml` and `.typos.toml` carry local exceptions.  
-`mise.dev.toml` contains only the hook tools and arms the git hooks on `mise install`.  
+CI adds `deny:advisories`, `semver`, `cargo package`, and `check:registry` through the template's `rust-ci.yml`.
+`.rumdl.toml` and `.typos.toml` carry local exceptions.
+`mise.dev.toml` contains only the hook tools and arms the git hooks on `mise install`.
 CI runs `MISE_ENV=ci`.
 
 `self-release.yml` builds verctl once per platform in its `build` job.  

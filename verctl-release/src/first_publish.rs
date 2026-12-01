@@ -46,7 +46,7 @@ impl State {
             Self::Added => "added",
             Self::AlreadySet => "already set",
             Self::WouldAdd => "would add",
-            Self::Failed { .. } => "failed",
+            Self::Failed { message: _ } => "failed",
         }
     }
 }

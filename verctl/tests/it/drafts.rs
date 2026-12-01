@@ -11,6 +11,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use indoc::{formatdoc, indoc};
 use tempfile::TempDir;
+use verctl::pending::Assets;
 use wiremock::matchers::{header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -77,7 +78,15 @@ fn two_versions(root: &Path) -> (String, String) {
     (first, second)
 }
 
-fn release_json(tag: &str, draft: bool, assets: &[&str]) -> serde_json::Value {
+fn draft_release_json(tag: &str, assets: &[&str]) -> serde_json::Value {
+    release_json(tag, &serde_json::json!(true), assets)
+}
+
+fn published_release_json(tag: &str, assets: &[&str]) -> serde_json::Value {
+    release_json(tag, &serde_json::json!(false), assets)
+}
+
+fn release_json(tag: &str, draft: &serde_json::Value, assets: &[&str]) -> serde_json::Value {
     serde_json::json!({
         "id": 1,
         "html_url": format!("https://github.com/acme/demo/releases/tag/{tag}"),
@@ -116,11 +125,12 @@ async fn github_with_an_old_draft(first: &str, second: &str) -> MockServer {
     tag_at(&server, "v1.0.0", first).await;
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/releases/tags/v1.1.0"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(release_json(
-            "v1.1.0",
-            false,
-            &["demo_1.1.0_linux_x64.tar.gz"],
-        )))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(published_release_json(
+                "v1.1.0",
+                &["demo_1.1.0_linux_x64.tar.gz"],
+            )),
+        )
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -134,8 +144,8 @@ async fn github_with_an_old_draft(first: &str, second: &str) -> MockServer {
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/releases"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
-            release_json("v1.1.0", false, &["demo_1.1.0_linux_x64.tar.gz"]),
-            release_json("v1.0.0", true, &[])
+            published_release_json("v1.1.0", &["demo_1.1.0_linux_x64.tar.gz"]),
+            draft_release_json("v1.0.0", &[])
         ])))
         .mount(&server)
         .await;
@@ -186,11 +196,8 @@ async fn github_with_a_draft_at_head(second: &str) -> MockServer {
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/releases"))
         .respond_with(
-            ResponseTemplate::new(200).set_body_json(serde_json::json!([release_json(
-                "v1.1.0",
-                true,
-                &[]
-            )])),
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!([draft_release_json("v1.1.0", &[])])),
         )
         .mount(&server)
         .await;
@@ -419,20 +426,20 @@ fn crate_entry(root: &Path, uri: &str, name: &str, upload: Upload) -> String {
 }
 
 /// Crates at `0.4.0` in config order, each as [`crate_entry`] writes it,
-/// sharing tag [`TAG`]. With `assets`, that tag carries the `linux-x64`
-/// tarball [`TARBALL`]. Returns HEAD, the tip of `origin/main`.
-fn crates(root: &Path, uri: &str, packages: &[(&str, Upload)], assets: bool) -> String {
+/// sharing tag [`TAG`]. With [`Assets::Include`], that tag
+/// carries the `linux-x64` tarball [`TARBALL`]. Returns HEAD, the tip of
+/// `origin/main`.
+fn crates(root: &Path, uri: &str, packages: &[(&str, Upload)], assets: Assets) -> String {
     let entries: String = packages
         .iter()
         .map(|(name, upload)| crate_entry(root, uri, name, *upload))
         .collect();
-    let targets = if assets {
-        indoc! {"
+    let targets = match assets {
+        Assets::Include => indoc! {"
             assets:
               linux-x64: {}
-        "}
-    } else {
-        ""
+        "},
+        Assets::Skip => "",
     };
     common::write_config(
         root,
@@ -454,12 +461,32 @@ fn not_found() -> ResponseTemplate {
 /// A Release as GitHub returns it, complete enough for octocrab to read:
 /// release `id` for `tag` at `target`, containing `assets`.
 /// octocrab reads a full asset, so a Release it reads contains none.
+fn draft_full_release(
+    uri: &str,
+    id: u64,
+    tag: &str,
+    target: &str,
+    assets: &[&str],
+) -> serde_json::Value {
+    full_release(uri, id, tag, target, &serde_json::json!(true), assets)
+}
+
+fn published_full_release(
+    uri: &str,
+    id: u64,
+    tag: &str,
+    target: &str,
+    assets: &[&str],
+) -> serde_json::Value {
+    full_release(uri, id, tag, target, &serde_json::json!(false), assets)
+}
+
 fn full_release(
     uri: &str,
     id: u64,
     tag: &str,
     target: &str,
-    draft: bool,
+    draft: &serde_json::Value,
     assets: &[&str],
 ) -> serde_json::Value {
     serde_json::json!({
@@ -553,20 +580,21 @@ async fn draft_to_publish(server: &MockServer, id: u64, head: &str, assets: &[&s
         .and(path(format!("/repos/acme/demo/releases/{id}")))
         .respond_with(
             ResponseTemplate::new(200)
-                .set_body_json(full_release(&uri, id, TAG, head, true, assets)),
+                .set_body_json(draft_full_release(&uri, id, TAG, head, assets)),
         )
         .mount(server)
         .await;
     Mock::given(method("PATCH"))
         .and(path(format!("/repos/acme/demo/releases/{id}")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(full_release(
-            &uri,
-            id,
-            TAG,
-            head,
-            false,
-            &[],
-        )))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(published_full_release(
+                &uri,
+                id,
+                TAG,
+                head,
+                &[],
+            )),
+        )
         .mount(server)
         .await;
 }
@@ -593,12 +621,11 @@ async fn new_release(server: &MockServer, head: &str, assets: &[&str]) {
         .await;
     Mock::given(method("POST"))
         .and(path("/repos/acme/demo/releases"))
-        .respond_with(ResponseTemplate::new(201).set_body_json(full_release(
+        .respond_with(ResponseTemplate::new(201).set_body_json(draft_full_release(
             &uri,
             1,
             TAG,
             head,
-            true,
             &[],
         )))
         .mount(server)
@@ -606,12 +633,11 @@ async fn new_release(server: &MockServer, head: &str, assets: &[&str]) {
     if !assets.is_empty() {
         Mock::given(method("GET"))
             .and(path("/repos/acme/demo/releases/1"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(full_release(
+            .respond_with(ResponseTemplate::new(200).set_body_json(draft_full_release(
                 &uri,
                 1,
                 TAG,
                 head,
-                true,
                 &[],
             )))
             .up_to_n_times(2 * u64::try_from(assets.len()).unwrap())
@@ -686,7 +712,7 @@ async fn a_release_drafts_uploads_publishes_then_tags() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::Succeeds)],
-        true,
+        Assets::Include,
     );
     new_release(&server, &head, &[TARBALL]).await;
     let dir = tarballs(&[TARBALL]);
@@ -735,7 +761,7 @@ async fn a_rate_limit_on_the_second_crate_leaves_the_draft_and_no_tag() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::RateLimited)],
-        true,
+        Assets::Include,
     );
     new_release(&server, &head, &[TARBALL]).await;
     let dir = tarballs(&[TARBALL]);
@@ -808,7 +834,7 @@ async fn a_rerun_skips_every_crate_the_registry_lists() {
             ("util", Upload::Listed),
             ("app", Upload::Succeeds),
         ],
-        false,
+        Assets::Skip,
     );
     new_release(&server, &head, &[]).await;
     let output = release(root.path(), &server, &[]);
@@ -831,7 +857,7 @@ async fn a_finished_release_writes_nothing() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Listed), ("app", Upload::Listed)],
-        false,
+        Assets::Skip,
     );
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/git/ref/tags/{TAG}")))
@@ -840,14 +866,15 @@ async fn a_finished_release_writes_nothing() {
         .await;
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/releases/tags/{TAG}")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(full_release(
-            &server.uri(),
-            1,
-            TAG,
-            &head,
-            false,
-            &[],
-        )))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(published_full_release(
+                &server.uri(),
+                1,
+                TAG,
+                &head,
+                &[],
+            )),
+        )
         .mount(&server)
         .await;
     let output = release(root.path(), &server, &[]);
@@ -874,7 +901,7 @@ async fn a_tag_on_another_commit_fails_before_any_upload() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::Succeeds)],
-        false,
+        Assets::Skip,
     );
     fs::write(root.path().join("README"), "later\n").unwrap();
     let head = common::commit_all(root.path(), "docs: later");
@@ -889,14 +916,15 @@ async fn a_tag_on_another_commit_fails_before_any_upload() {
         .await;
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/releases/tags/{TAG}")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(full_release(
-            &server.uri(),
-            1,
-            TAG,
-            &older,
-            false,
-            &[],
-        )))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(published_full_release(
+                &server.uri(),
+                1,
+                TAG,
+                &older,
+                &[],
+            )),
+        )
         .mount(&server)
         .await;
     let output = release(root.path(), &server, &[]);
@@ -925,7 +953,7 @@ async fn a_stale_draft_is_deleted_and_created_again_at_head() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Listed)],
-        false,
+        Assets::Skip,
     );
     let uri = server.uri();
     let stale = "1111111111111111111111111111111111111111";
@@ -937,7 +965,7 @@ async fn a_stale_draft_is_deleted_and_created_again_at_head() {
         .await;
     listed(
         &server,
-        serde_json::json!([full_release(&uri, 1, TAG, stale, true, &[])]),
+        serde_json::json!([draft_full_release(&uri, 1, TAG, stale, &[])]),
     )
     .await;
     Mock::given(method("DELETE"))
@@ -948,12 +976,11 @@ async fn a_stale_draft_is_deleted_and_created_again_at_head() {
         .await;
     Mock::given(method("POST"))
         .and(path("/repos/acme/demo/releases"))
-        .respond_with(ResponseTemplate::new(201).set_body_json(full_release(
+        .respond_with(ResponseTemplate::new(201).set_body_json(draft_full_release(
             &uri,
             2,
             TAG,
             &head,
-            true,
             &[],
         )))
         .expect(1)
@@ -983,7 +1010,7 @@ async fn a_missing_tarball_fails_before_any_write() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::Succeeds)],
-        true,
+        Assets::Include,
     );
     new_release(&server, &head, &[TARBALL]).await;
     let dir = tarballs(&[]);
@@ -1017,7 +1044,7 @@ async fn a_draft_at_head_that_holds_every_tarball_needs_none_in_the_directory() 
         root.path(),
         &server.uri(),
         &[("core", Upload::Listed)],
-        true,
+        Assets::Include,
     );
     let uri = server.uri();
     tag_after(&server, TAG, &head, 2).await;
@@ -1028,7 +1055,7 @@ async fn a_draft_at_head_that_holds_every_tarball_needs_none_in_the_directory() 
         .await;
     listed(
         &server,
-        serde_json::json!([full_release(&uri, 1, TAG, &head, true, &[TARBALL])]),
+        serde_json::json!([draft_full_release(&uri, 1, TAG, &head, &[TARBALL])]),
     )
     .await;
     draft_to_publish(&server, 1, &head, &[TARBALL]).await;
@@ -1055,7 +1082,7 @@ async fn a_mutable_published_release_takes_the_tarball_it_lacks() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Listed)],
-        true,
+        Assets::Include,
     );
     let uri = server.uri();
     Mock::given(method("GET"))
@@ -1065,26 +1092,28 @@ async fn a_mutable_published_release_takes_the_tarball_it_lacks() {
         .await;
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/releases/tags/{TAG}")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(full_release(
-            &uri,
-            1,
-            TAG,
-            &head,
-            false,
-            &[],
-        )))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(published_full_release(
+                &uri,
+                1,
+                TAG,
+                &head,
+                &[],
+            )),
+        )
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/releases/1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(full_release(
-            &uri,
-            1,
-            TAG,
-            &head,
-            false,
-            &[],
-        )))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(published_full_release(
+                &uri,
+                1,
+                TAG,
+                &head,
+                &[],
+            )),
+        )
         .mount(&server)
         .await;
     Mock::given(method("POST"))
@@ -1387,7 +1416,7 @@ async fn a_dry_run_fails_on_a_tag_at_another_commit() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::Succeeds)],
-        false,
+        Assets::Skip,
     );
     fs::write(root.path().join("README"), "later\n").unwrap();
     let head = common::commit_all(root.path(), "docs: later");
@@ -1402,14 +1431,15 @@ async fn a_dry_run_fails_on_a_tag_at_another_commit() {
         .await;
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/releases/tags/{TAG}")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(full_release(
-            &server.uri(),
-            1,
-            TAG,
-            &older,
-            false,
-            &[],
-        )))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(published_full_release(
+                &server.uri(),
+                1,
+                TAG,
+                &older,
+                &[],
+            )),
+        )
         .mount(&server)
         .await;
     let output = release(root.path(), &server, &["--dry-run"]);
@@ -1433,7 +1463,7 @@ async fn a_dry_run_fails_on_a_workflow_change_unless_allowed() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds)],
-        false,
+        Assets::Skip,
     );
     let workflow = root.path().join(".github/workflows/ci.yml");
     fs::create_dir_all(workflow.parent().unwrap()).unwrap();
@@ -1493,7 +1523,7 @@ async fn a_dry_run_reports_a_listed_version_as_present() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Listed), ("app", Upload::Succeeds)],
-        false,
+        Assets::Skip,
     );
     new_release(&server, &head, &[]).await;
     let report = dry_run_json(root.path(), &server);
@@ -1527,7 +1557,7 @@ async fn a_dry_run_reports_a_published_release_as_completed() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Listed)],
-        true,
+        Assets::Include,
     );
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/git/ref/tags/{TAG}")))
@@ -1536,14 +1566,15 @@ async fn a_dry_run_reports_a_published_release_as_completed() {
         .await;
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/releases/tags/{TAG}")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(full_release(
-            &server.uri(),
-            1,
-            TAG,
-            &head,
-            false,
-            &[],
-        )))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(published_full_release(
+                &server.uri(),
+                1,
+                TAG,
+                &head,
+                &[],
+            )),
+        )
         .mount(&server)
         .await;
     let report = dry_run_json(root.path(), &server);
@@ -1564,7 +1595,7 @@ async fn a_dry_run_without_a_token_fails_naming_it() {
         root.path(),
         &server.uri(),
         &[("core", Upload::Succeeds)],
-        false,
+        Assets::Skip,
     );
     let output = off_actions()
         .current_dir(root.path())
@@ -1682,7 +1713,7 @@ async fn a_draft_without_its_bundle_is_planned_with_the_signing_values() {
         .await;
     listed(
         &server,
-        serde_json::json!([full_release(&uri, 1, TAG, &head, true, &[TARBALL])]),
+        serde_json::json!([draft_full_release(&uri, 1, TAG, &head, &[TARBALL])]),
     )
     .await;
     let written = plan(root.path(), &server);
@@ -1800,7 +1831,7 @@ async fn github_with_the_linux_tarball(digest: &str) -> MockServer {
         .respond_with(not_found())
         .mount(&server)
         .await;
-    let mut draft = full_release(&uri, 1, "v1.2.0", "abc", true, &[]);
+    let mut draft = draft_full_release(&uri, 1, "v1.2.0", "abc", &[]);
     draft["assets"] = serde_json::json!([{
         "name": LINUX,
         "state": "uploaded",

@@ -131,11 +131,12 @@ fn declared_names(runners: &BTreeMap<String, Runner>) -> String {
     )
 }
 
-/// The check name. One machine needs no disambiguation; several would land as
-/// same-named checks, each hiding the others.
+/// The check name for `job` on `machine` within `machines`. One machine needs
+/// no disambiguation; several would land as same-named checks, each hiding the
+/// others.
 #[must_use]
-pub fn check_name(job: &str, machine: &str, fanned_out: bool) -> String {
-    if fanned_out {
+pub fn check_name(job: &str, machine: &str, machines: &[Machine]) -> String {
+    if machines.len() > 1 {
         format!("{job} ({machine})")
     } else {
         job.to_owned()
@@ -144,6 +145,8 @@ pub fn check_name(job: &str, machine: &str, fanned_out: bool) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use ctl_core::input::Input;
 
     use super::{Machine, check_name, declared, of, one};
@@ -347,7 +350,21 @@ mod tests {
 
     #[test]
     fn only_a_fanned_out_job_carries_its_machine_in_the_name() {
-        assert_eq!(check_name("verify", "linux", false), "verify");
-        assert_eq!(check_name("verify", "linux", true), "verify (linux)");
+        let linux = Machine {
+            name: "linux".into(),
+            labels: vec!["ubuntu-26.04".into()],
+        };
+        let macos = Machine {
+            name: "macos".into(),
+            labels: vec!["macos-27".into()],
+        };
+        assert_eq!(
+            check_name("verify", "linux", slice::from_ref(&linux)),
+            "verify"
+        );
+        assert_eq!(
+            check_name("verify", "linux", &[linux, macos]),
+            "verify (linux)"
+        );
     }
 }

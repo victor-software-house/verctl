@@ -403,17 +403,17 @@ impl<'de> Visitor<'de> for PublishVisitor {
         write!(formatter, "{PUBLISH_SHAPES}")
     }
 
-    fn visit_seq<A: SeqAccess<'de>>(self, mut parts: A) -> Result<Publish, A::Error> {
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Publish, A::Error> {
         let mut argv = Vec::new();
-        while let Some(part) = parts.next_element::<String>()? {
+        while let Some(part) = seq.next_element::<String>()? {
             argv.push(part);
         }
         Ok(Publish::Command(argv))
     }
 
-    fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Publish, A::Error> {
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Publish, A::Error> {
         let mut options = PublishOptions::new();
-        while let Some((key, value)) = entries.next_entry::<String, serde_json::Value>()? {
+        while let Some((key, value)) = map.next_entry::<String, serde_json::Value>()? {
             options.insert(key, value);
         }
         Ok(Publish::Options(options))
@@ -630,8 +630,8 @@ impl ArtifactTable {
 
 /// The TOML text of the table, one line per key.
 impl fmt::Display for ArtifactTable {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, formatter)
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
     }
 }
 
@@ -716,9 +716,9 @@ impl<'de> Visitor<'de> for PackslipVisitor {
         formatter.write_str("a mapping of `manifest`, `attest` and `pubkey`")
     }
 
-    fn visit_str<E: de::Error>(self, manifest: &str) -> Result<Packslip, E> {
+    fn visit_str<E: de::Error>(self, v: &str) -> Result<Packslip, E> {
         Err(E::custom(format!(
-            "packslip is a mapping now: write `packslip: {{ manifest: {manifest} }}`"
+            "packslip is a mapping now: write `packslip: {{ manifest: {v} }}`"
         )))
     }
 
@@ -801,12 +801,12 @@ impl Visitor<'_> for AttestVisitor {
         formatter.write_str("packslip.attest: true, link, or false")
     }
 
-    fn visit_bool<E: de::Error>(self, flag: bool) -> Result<Attest, E> {
-        Ok(if flag { Attest::True } else { Attest::False })
+    fn visit_bool<E: de::Error>(self, v: bool) -> Result<Attest, E> {
+        Ok(if v { Attest::True } else { Attest::False })
     }
 
-    fn visit_str<E: de::Error>(self, word: &str) -> Result<Attest, E> {
-        word.parse().map_err(E::custom)
+    fn visit_str<E: de::Error>(self, v: &str) -> Result<Attest, E> {
+        v.parse().map_err(E::custom)
     }
 }
 
@@ -1096,10 +1096,8 @@ fn generated_paths_are_sound(_: &[Generated], config: &Config) -> garde::Result 
         return Ok(());
     };
     let bin = assets.bin.as_deref().unwrap_or(&package.name);
-    match assets::generated_problem(assets, bin) {
-        Some(problem) => Err(garde::Error::new(problem)),
-        None => Ok(()),
-    }
+    assets::generated_problem(assets, bin)
+        .map_or_else(|| Ok(()), |problem| Err(garde::Error::new(problem)))
 }
 
 /// `dir` without `files` would pack nothing for a target that lists none of
@@ -1366,7 +1364,7 @@ fn every_pattern_bounds_the_version(
         if after.contains(PLACEHOLDER) {
             continue;
         }
-        if let Some(problem) = unbounded(before, after, pattern.whole_line) {
+        if let Some(problem) = unbounded(before, after, pattern) {
             return Err(garde::Error::new(format!("{id}: {problem}")));
         }
     }
@@ -1384,7 +1382,7 @@ fn every_pattern_bounds_the_version(
 /// The character next to `{version}` also matters. A digit there, or a `.`
 /// with a digit beyond it, lets the regex end a version early or start it
 /// late. `v{version}.5x` reads `v1.2.3.5x` as 1.2.3, so that side is open.
-fn unbounded(before: &str, after: &str, whole_line: bool) -> Option<String> {
+fn unbounded(before: &str, after: &str, pattern: &PinPattern) -> Option<String> {
     let sides = [
         (
             before,
@@ -1396,7 +1394,7 @@ fn unbounded(before: &str, after: &str, whole_line: bool) -> Option<String> {
     ];
     for (text, outward, side, edge) in sides {
         if text.is_empty() {
-            if whole_line {
+            if pattern.whole_line {
                 continue;
             }
             return Some(format!(
@@ -1464,7 +1462,7 @@ pub struct Pin {
     #[garde(
         custom(each_id_is_declared),
         custom(no_id_is_listed_twice),
-        custom(something_to_rewrite(self.tool.is_some()))
+        custom(something_to_rewrite(self.tool.as_deref()))
     )]
     pub pattern_ids: Vec<String>,
     /// The patterns those ids name, filled in by `Config::load`, the only way
@@ -1525,10 +1523,7 @@ fn owners_problem(owners: &[String]) -> Option<String> {
 
 /// The top-level `owners`, when set.
 fn owners_are_logins(owners: &[String], _: &Config) -> garde::Result {
-    match owners_problem(owners) {
-        Some(problem) => Err(garde::Error::new(problem)),
-        None => Ok(()),
-    }
+    owners_problem(owners).map_or_else(|| Ok(()), |problem| Err(garde::Error::new(problem)))
 }
 
 /// Each package's own `owners`, named as `packages[<name>].owners`, because
@@ -1601,13 +1596,18 @@ impl TryFrom<String> for ReleaseCheck {
 /// stale edit.
 fn each_release_check_once(checks: &[ReleaseCheck], _: &Config) -> garde::Result {
     let mut seen = BTreeSet::new();
-    match checks.iter().find(|check| !seen.insert(check.name())) {
-        Some(check) => Err(garde::Error::new(format!(
-            "lists {:?} twice; remove one",
-            check.name()
-        ))),
-        None => Ok(()),
-    }
+    checks
+        .iter()
+        .find(|check| !seen.insert(check.name()))
+        .map_or_else(
+            || Ok(()),
+            |check| {
+                Err(garde::Error::new(format!(
+                    "lists {:?} twice; remove one",
+                    check.name()
+                )))
+            },
+        )
 }
 
 /// `release_workflow` is the file name crates.io compares, so a path or a
@@ -1739,9 +1739,9 @@ fn no_id_is_listed_twice(ids: &[String], _: &Config) -> garde::Result {
 }
 
 /// A pin with neither a `tool` nor a pattern names a file and asks for nothing.
-fn something_to_rewrite(has_tool: bool) -> impl Fn(&[String], &Config) -> garde::Result {
+fn something_to_rewrite(tool: Option<&str>) -> impl Fn(&[String], &Config) -> garde::Result + '_ {
     move |ids, _| {
-        if has_tool || !ids.is_empty() {
+        if tool.is_some() || !ids.is_empty() {
             return Ok(());
         }
         Err(garde::Error::new("needs a tool or a pattern to rewrite"))
@@ -2016,8 +2016,8 @@ impl<'de> Visitor<'de> for OccurrencesVisitor {
         write!(formatter, "{ARITY}")
     }
 
-    fn visit_str<E: de::Error>(self, word: &str) -> Result<Occurrences, E> {
-        match word {
+    fn visit_str<E: de::Error>(self, v: &str) -> Result<Occurrences, E> {
+        match v {
             "once" => Ok(Occurrences::Once),
             "many" => Ok(Occurrences::Many),
             "never" => Ok(Occurrences::Never),
@@ -2025,16 +2025,16 @@ impl<'de> Visitor<'de> for OccurrencesVisitor {
         }
     }
 
-    fn visit_map<A: MapAccess<'de>>(self, mut bound: A) -> Result<Occurrences, A::Error> {
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Occurrences, A::Error> {
         use serde::de::Error;
         let wrong = || A::Error::custom(format!("must be {ARITY}"));
-        let key: String = bound.next_key()?.ok_or_else(wrong)?;
+        let key: String = map.next_key()?.ok_or_else(wrong)?;
         #[expect(
             clippy::map_err_ignore,
             reason = "the report names the accepted shapes; the number parse error adds nothing"
         )]
-        let count: usize = bound.next_value().map_err(|_| wrong())?;
-        if bound.next_key::<IgnoredAny>()?.is_some() {
+        let count: usize = map.next_value().map_err(|_| wrong())?;
+        if map.next_key::<IgnoredAny>()?.is_some() {
             return Err(wrong());
         }
         match key.as_str() {
@@ -2060,13 +2060,13 @@ impl Occurrences {
 }
 
 impl fmt::Display for Occurrences {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Once => formatter.write_str("exactly once"),
-            Self::Many => formatter.write_str("one or more"),
-            Self::Never => formatter.write_str("never"),
-            Self::Exactly(count) => write!(formatter, "exactly {count} times"),
-            Self::AtLeast(count) => write!(formatter, "{count} or more times"),
+            Self::Once => f.write_str("exactly once"),
+            Self::Many => f.write_str("one or more"),
+            Self::Never => f.write_str("never"),
+            Self::Exactly(count) => write!(f, "exactly {count} times"),
+            Self::AtLeast(count) => write!(f, "{count} or more times"),
         }
     }
 }
@@ -2767,7 +2767,7 @@ mod tests {
                 package: demo
                 patterns: [wrong]
         "#});
-        assert!(broken.is_err());
+        let _ = broken.expect_err("unknown occurrences");
     }
 
     /// One spelling, named once, carried by two files: what ids are for.

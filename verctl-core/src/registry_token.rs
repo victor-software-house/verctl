@@ -190,15 +190,13 @@ impl RegistryToken {
         (&self.variable, &self.value)
     }
 
-    /// [`Self::env`] for an upload that creates its crate when `creating`:
-    /// the registry token, where a trusted-publishing token would otherwise
-    /// be the one.
+    /// [`Self::env`] for an upload that creates its crate: the registry token,
+    /// where a trusted-publishing token would otherwise be used.
     #[must_use]
-    pub fn env_for(&self, creating: bool) -> (&str, &str) {
-        match (&self.creation, creating) {
-            (Some(creation), true) => (&self.variable, creation),
-            (Some(_) | None, _) => self.env(),
-        }
+    pub fn creation_env(&self) -> (&str, &str) {
+        self.creation
+            .as_ref()
+            .map_or_else(|| self.env(), |creation| (&self.variable, creation))
     }
 }
 
@@ -248,21 +246,18 @@ mod tests {
             "CARGO_REGISTRY_TOKEN",
         )
         .expect("both");
-        assert_eq!(token.env_for(true), ("CARGO_REGISTRY_TOKEN", "secr3t"));
-        assert_eq!(token.env_for(false), ("CARGO_REGISTRY_TOKEN", "trust3d"));
+        assert_eq!(token.creation_env(), ("CARGO_REGISTRY_TOKEN", "secr3t"));
         assert_eq!(token.env(), ("CARGO_REGISTRY_TOKEN", "trust3d"));
         let alone = RegistryToken::resolve_new(Some("secr3t".into()), None, "NODE_AUTH_TOKEN")
             .expect("registry token alone");
-        assert_eq!(alone.env_for(true), ("NODE_AUTH_TOKEN", "secr3t"));
-        assert_eq!(alone.env_for(false), ("NODE_AUTH_TOKEN", "secr3t"));
+        assert_eq!(alone.creation_env(), ("NODE_AUTH_TOKEN", "secr3t"));
+        assert_eq!(alone.env(), ("NODE_AUTH_TOKEN", "secr3t"));
     }
 
     /// Without `--new`, both tokens still fail.
     #[test]
     fn both_tokens_still_fail_without_new() {
-        assert!(
-            RegistryToken::resolve(Some("secr3t".into()), Some("trust3d".into()), "X").is_err()
-        );
+        RegistryToken::resolve(Some("secr3t".into()), Some("trust3d".into()), "X").unwrap_err();
     }
 
     /// `--new` without the registry token fails naming the variable and the

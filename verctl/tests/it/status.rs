@@ -790,7 +790,7 @@ fn verctl_format_selects_json_and_the_flag_wins() {
         .output()
         .expect("spawn");
     assert!(output.status.success());
-    assert!(serde_json::from_slice::<serde_json::Value>(&output.stdout).is_err());
+    serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap_err();
 }
 
 /// A composite action sets `VERCTL_CONFIG` to `""` for an input it was not
@@ -1391,9 +1391,9 @@ async fn a_target_added_after_the_release_does_not_reopen_it() {
 /// What `status` prints in a repository with no release to look up, whose
 /// default branch `main` has `rules` for GitHub's answer to the rules read.
 /// `demo` sits at `0.0.0`, which `status` leaves out before any lookup, so
-/// only the rules and the token decide the output. With `token` false, no
-/// request reaches GitHub.
-async fn status_for_rules(token: bool, rules: ResponseTemplate) -> String {
+/// only the rules and the token decide the output. With `token` set to `None`,
+/// no request reaches GitHub.
+async fn status_for_rules(token: Option<&str>, rules: ResponseTemplate) -> String {
     let root = TempDir::new().expect("tempdir");
     common::write_config(
         root.path(),
@@ -1428,8 +1428,8 @@ async fn status_for_rules(token: bool, rules: ResponseTemplate) -> String {
         .env("VERCTL_DEFAULT_BRANCH", "main")
         .env("COLUMNS", "400")
         .args(["status", "--format", "pretty", "--color", "never"]);
-    if token {
-        command.env("GITHUB_TOKEN", "test");
+    if let Some(token) = token {
+        command.env("GITHUB_TOKEN", token);
     }
     let output = command.output().expect("spawn");
     assert!(
@@ -1450,7 +1450,7 @@ fn rules(recorded: &str) -> ResponseTemplate {
 #[tokio::test]
 async fn status_names_the_merge_queue_enforcement() {
     let printed = status_for_rules(
-        true,
+        Some("test"),
         rules(include_str!("../testdata/rules/merge-queue.json")),
     )
     .await;
@@ -1468,8 +1468,11 @@ async fn status_names_the_merge_queue_enforcement() {
 /// Rules with no merge queue are `rulesets without a queue`.
 #[tokio::test]
 async fn status_names_the_rulesets_without_a_queue_enforcement() {
-    let printed =
-        status_for_rules(true, rules(include_str!("../testdata/rules/rulesets.json"))).await;
+    let printed = status_for_rules(
+        Some("test"),
+        rules(include_str!("../testdata/rules/rulesets.json")),
+    )
+    .await;
     assert_eq!(
         printed,
         indoc! {"
@@ -1485,7 +1488,11 @@ async fn status_names_the_rulesets_without_a_queue_enforcement() {
 /// not enforced.
 #[tokio::test]
 async fn status_names_the_neither_enforcement() {
-    let printed = status_for_rules(true, rules(include_str!("../testdata/rules/none.json"))).await;
+    let printed = status_for_rules(
+        Some("test"),
+        rules(include_str!("../testdata/rules/none.json")),
+    )
+    .await;
     assert_eq!(
         printed,
         indoc! {"
@@ -1504,7 +1511,7 @@ async fn status_names_the_neither_enforcement() {
 #[tokio::test]
 async fn status_names_the_neither_enforcement_without_required_checks() {
     let printed = status_for_rules(
-        true,
+        Some("test"),
         rules(include_str!("../testdata/rules/no-checks.json")),
     )
     .await;
@@ -1525,7 +1532,7 @@ async fn status_names_the_neither_enforcement_without_required_checks() {
 #[tokio::test]
 async fn status_names_the_neither_enforcement_for_a_queue_without_checks() {
     let printed = status_for_rules(
-        true,
+        Some("test"),
         rules(include_str!("../testdata/rules/queue-only.json")),
     )
     .await;
@@ -1546,7 +1553,7 @@ async fn status_names_the_neither_enforcement_for_a_queue_without_checks() {
 #[tokio::test]
 async fn status_shows_an_unknown_enforcement_without_a_token() {
     let printed = status_for_rules(
-        false,
+        None,
         rules(include_str!("../testdata/rules/merge-queue.json")),
     )
     .await;

@@ -226,7 +226,7 @@ fn a_uv_package_that_moves_is_a_change() {
 
 #[test]
 fn a_lockfile_that_does_not_parse_is_an_error() {
-    assert!(Lockfile::parse(Format::Cargo, "[[package]").is_err());
-    assert!(Lockfile::parse(Format::Bun, "").is_err());
-    assert!(Lockfile::parse(Format::Npm, "{").is_err());
+    Lockfile::parse(Format::Cargo, "[[package]").unwrap_err();
+    Lockfile::parse(Format::Bun, "").unwrap_err();
+    Lockfile::parse(Format::Npm, "{").unwrap_err();
 }

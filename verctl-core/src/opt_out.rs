@@ -128,10 +128,10 @@ fn workspace_root(
         .get("package")
         .and_then(|package| package.get("workspace"))
         .and_then(Item::as_str);
-    let dirs: Vec<PathBuf> = match named {
-        Some(path) => vec![package.join(path)],
-        None => package.ancestors().skip(1).map(Path::to_path_buf).collect(),
-    };
+    let dirs: Vec<PathBuf> = named.map_or_else(
+        || package.ancestors().skip(1).map(Path::to_path_buf).collect(),
+        |path| vec![package.join(path)],
+    );
     for dir in dirs {
         let Some(candidate) = without_links(tree, &dir.join("Cargo.toml"))? else {
             continue;

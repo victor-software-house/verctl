@@ -182,7 +182,7 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
     }
     Ok(AssetsPlan {
         bin,
-        version: version.clone(),
+        version,
         tag,
         has_assets: !include.is_empty(),
         packslip: config.packslip.as_ref().map(|packslip| PackslipPlan {
@@ -246,10 +246,10 @@ fn pack(assets: &Assets, id: &str, spec: &AssetTarget) -> Pack {
                 .unwrap_or_else(|| STOCK_BINARY.to_owned()),
         );
     };
-    let (files, list) = match &spec.files {
-        Some(files) => (files, format!("assets.{id}.files")),
-        None => (&assets.files, "assets.files".to_owned()),
-    };
+    let (files, list) = spec.files.as_ref().map_or_else(
+        || (&assets.files, "assets.files".to_owned()),
+        |files| (files, format!("assets.{id}.files")),
+    );
     Pack::Files {
         dir: dir.display().to_string(),
         files: files
@@ -307,19 +307,34 @@ pub fn write_github_output(plan: &AssetsPlan, path: &Path) -> Result<()> {
         packslip={manifest}
         packslip-attest={attest}
     ", version = plan.version};
-    write_matrix_output(path, plan.has_assets, &plan.tag, include, &extra)
+    write_matrix_output(
+        path,
+        MatrixOutput {
+            has_assets: plan.has_assets,
+            tag: &plan.tag,
+            include,
+            extra: &extra,
+        },
+    )
+}
+
+struct MatrixOutput<'a> {
+    has_assets: bool,
+    tag: &'a str,
+    include: Vec<GithubRow>,
+    extra: &'a str,
 }
 
 /// One writer for both kinds of set, so a workflow reads `has_assets`, `tag`,
 /// and `matrix` the same way from either.
-fn write_matrix_output(
-    path: &Path,
-    has_assets: bool,
-    tag: &str,
-    include: Vec<GithubRow>,
-    extra: &str,
-) -> Result<()> {
+fn write_matrix_output(path: &Path, output: MatrixOutput<'_>) -> Result<()> {
     use ctl_core::formatdoc;
+    let MatrixOutput {
+        has_assets,
+        tag,
+        include,
+        extra,
+    } = output;
     let encoded = serde_json::to_string(&GithubMatrix { include }).context("encode matrix")?;
     let body = formatdoc! {"
         has_assets={has_assets}
@@ -712,7 +727,15 @@ pub fn write_vendored_github_output(plan: &VendoredPlan, path: &Path) -> Result<
             labels: target.labels.clone(),
         })
         .collect();
-    write_matrix_output(path, !plan.targets.is_empty(), &plan.tag, include, "")
+    write_matrix_output(
+        path,
+        MatrixOutput {
+            has_assets: !plan.targets.is_empty(),
+            tag: &plan.tag,
+            include,
+            extra: "",
+        },
+    )
 }
 
 /// Runs the set's `build` for target `id`, then packs the listed files of

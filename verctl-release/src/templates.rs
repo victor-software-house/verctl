@@ -203,16 +203,19 @@ fn render(
         .iter()
         .map(|(name, version)| (name.clone(), version.clone()))
         .collect();
-    let context = if let Some(verctl_surface) = surface {
-        context! {
-            versions => versions_map,
-            verctl_surface,
-        }
-    } else {
-        context! {
-            versions => versions_map,
-        }
-    };
+    let context = surface.map_or_else(
+        || {
+            context! {
+                versions => versions_map,
+            }
+        },
+        |verctl_surface| {
+            context! {
+                versions => versions_map,
+                verctl_surface,
+            }
+        },
+    );
     let mut environment = Environment::new();
     environment.set_undefined_behavior(UndefinedBehavior::Strict);
     environment.set_keep_trailing_newline(true);
@@ -568,16 +571,14 @@ mod tests {
     #[test]
     fn a_broken_template_fails_before_writing_the_served_file() {
         let root = repo(&[(TEMPLATE_PATH, "pin {{ versions[\n"), (SERVED, BEFORE)]);
-        assert!(
-            write(
-                root.path(),
-                &Templates::default(),
-                &[],
-                &versions(&[("verctl", "0.0.2")]),
-                None,
-            )
-            .is_err()
-        );
+        write(
+            root.path(),
+            &Templates::default(),
+            &[],
+            &versions(&[("verctl", "0.0.2")]),
+            None,
+        )
+        .unwrap_err();
         assert_eq!(read(&root, SERVED), BEFORE);
     }
 

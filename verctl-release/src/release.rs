@@ -602,16 +602,17 @@ pub fn require_changelog_versions<'a>(
 pub fn prepend_changelog(path: &Path, section: &str) -> Result<()> {
     match fs::read_to_string(path) {
         Ok(existing) => {
-            let next = if let Some(rest) = existing.strip_prefix("# Changelog\n") {
-                let rest = rest.trim_start();
-                formatdoc! {"
-                    # Changelog
+            let next = existing.strip_prefix("# Changelog\n").map_or_else(
+                || formatdoc!("{section}{existing}"),
+                |rest| {
+                    let rest = rest.trim_start();
+                    formatdoc! {"
+                        # Changelog
 
-                    {section}{rest}"
-                }
-            } else {
-                formatdoc!("{section}{existing}")
-            };
+                        {section}{rest}"
+                    }
+                },
+            );
             fs::write(path, next).with_context(|| path.display().to_string())
         }
         Err(error) if error.kind() == ErrorKind::NotFound => fs::write(
@@ -863,15 +864,22 @@ fn fence_after(open: Option<Fence>, line: &str) -> Option<Fence> {
 #[cfg(test)]
 mod tests {
     use indoc::indoc;
-    use verctl_core::config::Changelog;
 
     use super::*;
 
-    fn author(login: &str, kind: &str, from_fork: bool) -> github::PullAuthor {
+    fn in_repo_author(login: &str, kind: &str) -> github::PullAuthor {
         github::PullAuthor {
             login: login.into(),
             kind: kind.into(),
-            from_fork,
+            from_fork: false,
+        }
+    }
+
+    fn fork_author(login: &str, kind: &str) -> github::PullAuthor {
+        github::PullAuthor {
+            login: login.into(),
+            kind: kind.into(),
+            from_fork: true,
         }
     }
 
@@ -885,32 +893,26 @@ mod tests {
     fn a_listed_maintainer_on_an_in_repo_branch_is_not_credited() {
         assert!(!credits(
             &maintainers(),
-            &author("any-victor", "User", false)
+            &in_repo_author("any-victor", "User")
         ));
     }
 
     #[test]
     fn a_listed_maintainer_from_a_fork_is_not_credited() {
-        assert!(!credits(
-            &maintainers(),
-            &author("any-victor", "User", true)
-        ));
-        assert!(!credits(
-            &maintainers(),
-            &author("Any-Victor", "User", true)
-        ));
+        assert!(!credits(&maintainers(), &fork_author("any-victor", "User")));
+        assert!(!credits(&maintainers(), &fork_author("Any-Victor", "User")));
     }
 
     #[test]
     fn an_outside_contributor_from_a_fork_is_credited() {
-        assert!(credits(&maintainers(), &author("octo", "User", true)));
+        assert!(credits(&maintainers(), &fork_author("octo", "User")));
     }
 
     #[test]
     fn a_bot_is_not_credited() {
         assert!(!credits(
             &maintainers(),
-            &author("renovate[bot]", "Bot", true)
+            &fork_author("renovate[bot]", "Bot")
         ));
     }
 

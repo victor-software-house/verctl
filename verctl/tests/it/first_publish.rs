@@ -200,12 +200,15 @@ impl Respond for After {
     }
 }
 
-/// `name` at `version` on crates.io, in the API and the index: from the start
-/// when `live`, and otherwise once the stand-in `cargo` publishes it.
-async fn on_crates_io(world: &World, name: &str, version: &str, live: bool) {
-    if live {
-        fs::write(world.marker(name), "").unwrap();
-    }
+/// `name` at `version` on crates.io from the start, in both the API and the
+/// index.
+async fn live_on_crates_io(world: &World, name: &str, version: &str) {
+    fs::write(world.marker(name), "").unwrap();
+    pending_on_crates_io(world, name, version).await;
+}
+
+/// `name` at `version` on crates.io once the stand-in `cargo` publishes it.
+async fn pending_on_crates_io(world: &World, name: &str, version: &str) {
     let owners = json!({
         "users": [{
             "id": 1,
@@ -482,7 +485,7 @@ async fn assert_only_reads(server: &MockServer) {
 async fn trust_adds_a_missing_entry() {
     let world = World::new().await;
     standalone(world.repo(), &[("demo", "0.1.0")]);
-    on_crates_io(&world, "demo", "0.1.0", true).await;
+    live_on_crates_io(&world, "demo", "0.1.0").await;
     entries(&world.api, "demo", Vec::new()).await;
     accepts(&world.api, "demo").await;
     let output = trust(&world, &[("VERCTL_OWNER_TOKEN", OWNER_TOKEN)], &[]);
@@ -496,7 +499,7 @@ async fn trust_adds_a_missing_entry() {
 async fn trust_leaves_a_matching_entry() {
     let world = World::new().await;
     standalone(world.repo(), &[("demo", "0.1.0")]);
-    on_crates_io(&world, "demo", "0.1.0", true).await;
+    live_on_crates_io(&world, "demo", "0.1.0").await;
     entries(
         &world.api,
         "demo",
@@ -517,7 +520,7 @@ async fn trust_leaves_a_matching_entry() {
 async fn trust_adds_beside_a_foreign_entry() {
     let world = World::new().await;
     standalone(world.repo(), &[("demo", "0.1.0")]);
-    on_crates_io(&world, "demo", "0.1.0", true).await;
+    live_on_crates_io(&world, "demo", "0.1.0").await;
     entries(
         &world.api,
         "demo",
@@ -537,7 +540,7 @@ async fn trust_adds_beside_a_foreign_entry() {
 async fn trust_dry_run_sends_no_post() {
     let world = World::new().await;
     standalone(world.repo(), &[("demo", "0.1.0")]);
-    on_crates_io(&world, "demo", "0.1.0", true).await;
+    live_on_crates_io(&world, "demo", "0.1.0").await;
     entries(&world.api, "demo", Vec::new()).await;
     let output = trust(
         &world,
@@ -557,7 +560,7 @@ async fn trust_dry_run_sends_no_post() {
 async fn trust_fails_a_crate_at_the_limit() {
     let world = World::new().await;
     standalone(world.repo(), &[("demo", "0.1.0")]);
-    on_crates_io(&world, "demo", "0.1.0", true).await;
+    live_on_crates_io(&world, "demo", "0.1.0").await;
     let foreign = (1..=5)
         .map(|id| entry("other", &format!("tool-{id}"), "release.yml", id))
         .collect();
@@ -580,7 +583,7 @@ async fn trust_fails_a_crate_at_the_limit() {
 async fn trust_needs_the_owner_token() {
     let world = World::new().await;
     standalone(world.repo(), &[("demo", "0.1.0")]);
-    on_crates_io(&world, "demo", "0.1.0", true).await;
+    live_on_crates_io(&world, "demo", "0.1.0").await;
     for extra in [&[][..], &["--dry-run"][..]] {
         let output = trust(&world, &[], extra);
         assert!(!output.status.success(), "{}", printed(&output));
@@ -618,8 +621,18 @@ fn gh_not_found() -> ResponseTemplate {
     }))
 }
 
-/// A Release as GitHub returns it, complete enough for octocrab to read.
-fn release_json(uri: &str, tag: &str, target: &str, draft: bool) -> Value {
+/// A draft Release as GitHub returns it, complete enough for octocrab to read.
+fn draft_release_json(uri: &str, tag: &str, target: &str) -> Value {
+    release_json(uri, tag, target, &json!(true))
+}
+
+/// A published Release as GitHub returns it, complete enough for octocrab to
+/// read.
+fn published_release_json(uri: &str, tag: &str, target: &str) -> Value {
+    release_json(uri, tag, target, &json!(false))
+}
+
+fn release_json(uri: &str, tag: &str, target: &str, draft: &Value) -> Value {
     json!({
         "url": format!("{uri}/repos/acme/demo/releases/1"),
         "html_url": format!("https://github.com/acme/demo/releases/tag/{tag}"),
@@ -679,18 +692,18 @@ async fn new_release(world: &World, tag: &str, head: &str) {
         .await;
     Mock::given(method("POST"))
         .and(path("/repos/acme/demo/releases"))
-        .respond_with(ResponseTemplate::new(201).set_body_json(release_json(&uri, tag, head, true)))
+        .respond_with(ResponseTemplate::new(201).set_body_json(draft_release_json(&uri, tag, head)))
         .mount(server)
         .await;
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/releases/1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(release_json(&uri, tag, head, true)))
+        .respond_with(ResponseTemplate::new(200).set_body_json(draft_release_json(&uri, tag, head)))
         .mount(server)
         .await;
     Mock::given(method("PATCH"))
         .and(path("/repos/acme/demo/releases/1"))
         .respond_with(
-            ResponseTemplate::new(200).set_body_json(release_json(&uri, tag, head, false)),
+            ResponseTemplate::new(200).set_body_json(published_release_json(&uri, tag, head)),
         )
         .mount(server)
         .await;
@@ -722,7 +735,7 @@ async fn new_run_creates_a_missing_member_with_the_registry_token() {
     workspace(world.repo(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     known_on_crates_io(&world, "demo-core", "0.7.0").await;
-    on_crates_io(&world, "demo-cli", "0.7.0", false).await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
     new_release(&world, "v0.7.0", &head).await;
     let output = release(
         &world,
@@ -761,7 +774,7 @@ async fn new_run_plans_a_new_standalone_package() {
     world.fake_cargo();
     standalone(world.repo(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
-    on_crates_io(&world, "demo", "0.0.0", false).await;
+    pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
     let output = release(
         &world,
@@ -794,7 +807,7 @@ async fn a_listed_zero_without_a_tag_is_planned() {
     world.fake_cargo();
     standalone(world.repo(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
-    on_crates_io(&world, "demo", "0.0.0", true).await;
+    live_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
     let output = release(&world, &[("GITHUB_TOKEN", "gh-token")], &[]);
     let report = report(&output);
@@ -869,7 +882,7 @@ async fn new_run_passes_the_trust_proof_for_a_crate_it_creates() {
     world.fake_cargo();
     standalone(world.repo(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
-    on_crates_io(&world, "demo", "0.0.0", false).await;
+    pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
     let output = release(
         &world,
@@ -907,7 +920,7 @@ async fn dry_run_new_plans_what_the_run_plans() {
     let world = World::new().await;
     standalone(world.repo(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
-    on_crates_io(&world, "demo", "0.0.0", false).await;
+    pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
     let output = release(
         &world,
@@ -955,7 +968,7 @@ async fn dry_run_new_needs_no_registry_token() {
     let world = World::new().await;
     standalone(world.repo(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
-    on_crates_io(&world, "demo", "0.0.0", false).await;
+    pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
     let output = release(
         &world,
@@ -988,7 +1001,7 @@ async fn bootstrap_creates_a_crate_and_trusts_it() {
     workspace(world.repo(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     known_on_crates_io(&world, "demo-core", "0.7.0").await;
-    on_crates_io(&world, "demo-cli", "0.7.0", false).await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
     entries(
         &world.api,
         "demo-core",
@@ -1038,8 +1051,8 @@ async fn bootstrap_creates_two_named_crates_in_one_run() {
     world.fake_cargo();
     workspace(world.repo(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
-    on_crates_io(&world, "demo-core", "0.7.0", false).await;
-    on_crates_io(&world, "demo-cli", "0.7.0", false).await;
+    pending_on_crates_io(&world, "demo-core", "0.7.0").await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
     for name in ["demo-core", "demo-cli"] {
         entries(&world.api, name, Vec::new()).await;
         accepts(&world.api, name).await;
@@ -1074,7 +1087,7 @@ async fn bootstrap_creates_only_the_crates_it_names() {
     workspace(world.repo(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     absent(&world, "demo-core").await;
-    on_crates_io(&world, "demo-cli", "0.7.0", false).await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
     new_release(&world, "v0.7.0", &head).await;
     let output = bootstrap(
         &world,
@@ -1137,7 +1150,7 @@ async fn bootstrap_dry_run_needs_no_crates_io_token_and_lists_both_steps() {
     world.fake_cargo();
     standalone(world.repo(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
-    on_crates_io(&world, "demo", "0.0.0", false).await;
+    pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
     let output = bootstrap(&world, &[("GITHUB_TOKEN", "gh-token")], &["--dry-run"]);
     let planned = report(&output);
@@ -1187,7 +1200,7 @@ async fn bootstrap_uses_the_options_written_before_the_verb() {
     let world = World::new().await;
     standalone(world.repo(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
-    on_crates_io(&world, "demo", "0.0.0", false).await;
+    pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
     let output = base(&world, &[("GITHUB_TOKEN", "gh-token")])
         .args(["--format", "json", "--color", "never", "release"])
@@ -1244,7 +1257,7 @@ async fn bootstrap_trusts_a_crate_the_index_already_lists() {
         })))
         .mount(&world.api)
         .await;
-    on_crates_io(&world, "demo-cli", "0.7.0", false).await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
     for name in ["demo-core", "demo-cli"] {
         entries(&world.api, name, Vec::new()).await;
         accepts(&world.api, name).await;
@@ -1279,7 +1292,7 @@ async fn bootstrap_runs_through_the_served_ver_task_with_options_before_the_verb
     let world = World::new().await;
     standalone(world.repo(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
-    on_crates_io(&world, "demo", "0.0.0", false).await;
+    pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
     let task = minijinja::Environment::new()
         .render_str(

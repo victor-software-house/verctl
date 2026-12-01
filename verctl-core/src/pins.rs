@@ -46,7 +46,16 @@ pub fn current_versions(root: &Path, config: &Config) -> Result<Vec<(String, Str
 ///
 /// Files rewritten before the failing pin stay changed.
 pub fn write(root: &Path, pins: &[Pin], versions: &[(String, String)]) -> Result<Vec<PathBuf>> {
-    apply(root, pins, versions, true)
+    let mut written = Vec::new();
+    for pin in pins {
+        let Some((_, version)) = versions.iter().find(|(name, _)| name == &pin.package) else {
+            continue;
+        };
+        let (path, _, body) = rewritten(root, pin, version)?;
+        fs::write(&path, body).with_context(|| format!("write pin {}", path.display()))?;
+        written.push(path);
+    }
+    Ok(written)
 }
 
 /// Same checks as `write`, without touching disk.
@@ -56,7 +65,15 @@ pub fn write(root: &Path, pins: &[Pin], versions: &[(String, String)]) -> Result
 /// Returns an error under the same conditions as [`write()`], except that no
 /// file is written, so a write failure cannot occur.
 pub fn plan(root: &Path, pins: &[Pin], versions: &[(String, String)]) -> Result<Vec<PathBuf>> {
-    apply(root, pins, versions, false)
+    let mut planned = Vec::new();
+    for pin in pins {
+        let Some((_, version)) = versions.iter().find(|(name, _)| name == &pin.package) else {
+            continue;
+        };
+        let (path, _, _) = rewritten(root, pin, version)?;
+        planned.push(path);
+    }
+    Ok(planned)
 }
 
 /// A `pins` entry that does not match the version its package is at.
@@ -88,26 +105,6 @@ pub fn stale(root: &Path, pins: &[Pin], versions: &[(String, String)]) -> Vec<St
             })
         })
         .collect()
-}
-
-fn apply(
-    root: &Path,
-    pins: &[Pin],
-    versions: &[(String, String)],
-    persist: bool,
-) -> Result<Vec<PathBuf>> {
-    let mut written = Vec::new();
-    for pin in pins {
-        let Some((_, version)) = versions.iter().find(|(name, _)| name == &pin.package) else {
-            continue;
-        };
-        let (path, _, body) = rewritten(root, pin, version)?;
-        if persist {
-            fs::write(&path, body).with_context(|| format!("write pin {}", path.display()))?;
-        }
-        written.push(path);
-    }
-    Ok(written)
 }
 
 /// The pin's path, its bytes now, and its bytes at `version`.

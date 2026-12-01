@@ -44,8 +44,8 @@ use crate::{release, templates};
 pub struct BaseConfigFailed;
 
 impl fmt::Display for BaseConfigFailed {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("the config at the merge-base does not load")
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the config at the merge-base does not load")
     }
 }
 
@@ -285,7 +285,7 @@ impl Replay {
         }
         Ok(Self {
             written,
-            stage: config.prepare.stage.clone(),
+            stage: config.prepare.stage,
             moved,
             problems,
         })
@@ -645,7 +645,7 @@ impl Scratch {
         match dir.canonicalize() {
             Ok(canonical) => Ok(Self(canonical)),
             Err(error) => {
-                fs::remove_dir_all(&dir).ok();
+                let _ = fs::remove_dir_all(&dir);
                 Err(error).with_context(|| dir.display().to_string())
             }
         }
@@ -658,6 +658,6 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
+        let _ = fs::remove_dir_all(&self.0);
     }
 }

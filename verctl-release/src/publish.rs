@@ -25,7 +25,7 @@ use verctl_registry::{self as registry, CratesIo};
 
 use crate::publisher::Upload;
 use crate::registry_check::{Proof, ProofRow};
-use crate::{assets, forge, pending, publisher, registry_check, release};
+use crate::{Writes, assets, forge, pending, publisher, registry_check, release};
 
 /// How long one package upload may run.
 pub const PUBLISH_TIMEOUT: Duration = Duration::from_mins(10);
@@ -139,12 +139,12 @@ pub fn plan(config: &Config, root: &Path) -> Result<Plan> {
 /// # Errors
 ///
 /// Returns an error when [`run_pending`] fails.
-pub fn run(config: &Config, config_path: &Path, root: &Path, dry_run: bool) -> Result<Summary> {
+pub fn run(config: &Config, config_path: &Path, root: &Path, mode: Writes) -> Result<Summary> {
     Ok(run_pending(
         config,
         config_path,
         root,
-        dry_run,
+        mode,
         &Scope::default(),
         Allow::default(),
         None,
@@ -355,7 +355,7 @@ pub fn run_pending(
     config: &Config,
     config_path: &Path,
     root: &Path,
-    dry_run: bool,
+    mode: Writes,
     scope: &Scope,
     allow: Allow,
     registry_token: Option<&RegistryToken>,
@@ -367,12 +367,17 @@ pub fn run_pending(
     let allowed = prove_version_commit(config, root, &planned, allow)?;
     let token = release::resolve_token()?;
     let release_list = github::ReleaseList::default();
+    let assets = if scope.skip_assets {
+        pending::Assets::Skip
+    } else {
+        pending::Assets::Include
+    };
     let pending = pending::pending(
         config,
         config_path,
         root,
         &token,
-        scope.skip_assets,
+        assets,
         &scope.declared_assets,
         registry_token,
         crates_io.index,
@@ -385,11 +390,11 @@ pub fn run_pending(
         release_list,
         pending,
     };
-    let reads = match read_release(config, root, &planned, scope, crates_io, dry_run, gate)? {
+    let reads = match read_release(config, root, &planned, scope, crates_io, mode, gate)? {
         Preparation::Stopped(run) => return Ok(*run),
         Preparation::Ready(reads) => *reads,
     };
-    if dry_run {
+    if mode.is_dry_run() {
         return Ok(dry_run_of(
             &reads.tags,
             &declared,
@@ -481,7 +486,7 @@ fn finish_releases(
             continue;
         }
         match opened {
-            ReleaseHandle::Published { url, .. } => {
+            ReleaseHandle::Published { url, id: _ } => {
                 warnings.push(format!("release {url} lacks {}", owed.join(", ")));
                 releases.push(url);
             }
@@ -542,7 +547,7 @@ fn read_release<'a>(
     planned: &'a Plan,
     scope: &Scope,
     crates_io: CratesIo<'_>,
-    dry_run: bool,
+    mode: Writes,
     gate: Gate,
 ) -> Result<Preparation<'a>> {
     let Gate {
@@ -559,7 +564,7 @@ fn read_release<'a>(
     let failures = proof.failures();
     if !failures.is_empty() {
         ensure!(
-            dry_run,
+            mode.is_dry_run(),
             "the release proof failed, and nothing was published:\n{}",
             failures.join("\n")
         );
@@ -569,8 +574,7 @@ fn read_release<'a>(
     let head = git::head_sha(root)?;
     let here = at_head(&pending, &head)?;
     let selected = selected_packages(config, planned, here);
-    let (uploads, already) =
-        gather_uploads(config, root, here, &selected, scope.releases_only, &head)?;
+    let (uploads, already) = gather_uploads(config, root, here, &selected, scope, &head)?;
     let repo = forge::repo(root)?;
     let zero_plans = zero_tags(config, &selected_zero(&selected))?;
     let tags = planned
@@ -650,14 +654,14 @@ type Gathered<'a> = (Vec<(&'a Entry, Vec<Upload>)>, Vec<Row>);
 /// The uploads of the packages at HEAD, and a line for each one the registry
 /// already lists, which runs no upload again.
 ///
-/// With `releases_only`, a package that still needs an upload fails the run
-/// before any publisher starts.
+/// With `scope.releases_only`, a package that still needs an upload fails the
+/// run before any publisher starts.
 fn gather_uploads<'a>(
     config: &Config,
     root: &Path,
     here: &pending::Commit,
     selected: &[(&PackageSpec, &'a Entry)],
-    releases_only: bool,
+    scope: &Scope,
     head: &str,
 ) -> Result<Gathered<'a>> {
     let mut uploads = Vec::new();
@@ -671,7 +675,7 @@ fn gather_uploads<'a>(
             continue;
         }
         ensure!(
-            !releases_only || entry.argv.is_empty(),
+            !scope.releases_only || entry.argv.is_empty(),
             "{name} {version} is not on its registry, and --releases-only starts no publisher; run verctl release without it at {head}",
             name = entry.name,
             version = entry.version,
@@ -750,12 +754,18 @@ fn run_uploads(
         for upload in uploads {
             let creating = creates(&upload, new_crates, crates_io.api)
                 .map_err(|error| stopped(entry, &upload, error))?;
+            let env = registry_token.map(|token| {
+                if creating {
+                    token.creation_env()
+                } else {
+                    token.env()
+                }
+            });
             let note = publish_checked(
                 &upload,
-                registry_token,
+                env,
                 crates_io.index,
                 &registry::LISTING_DELAYS,
-                creating,
                 &siblings,
             )
             .map_err(|error| stopped(entry, &upload, error))?;
@@ -787,26 +797,29 @@ fn creates(upload: &Upload, new_crates: &NewCrates, api: &str) -> Result<bool> {
         registry::Check::CratesIo { name } if new_crates.allows(name) => {
             Ok(registry::crates_io_user_owners(api, name)?.is_none())
         }
-        registry::Check::CratesIo { .. }
-        | registry::Check::Query { .. }
+        registry::Check::CratesIo { name: _ }
+        | registry::Check::Query { argv: _, dir: _ }
         | registry::Check::Unchecked => Ok(false),
     }
 }
 
 /// The stop of a failed `upload` of `entry`, and the error that failed it.
 fn stopped(entry: &Entry, upload: &Upload, error: anyhow::Error) -> UploadFailure {
-    let stop = if let Some(limited) = error.downcast_ref::<RateLimited>() {
-        stop::Stop::new(
-            &upload.name,
-            &upload.version,
-            RATE_LIMIT,
-            limited.limit.retry_after.clone(),
-        )
-    } else {
-        let message = format!("{error:#}");
-        let cause = message.lines().next().unwrap_or_default();
-        stop::Stop::new(&upload.name, &upload.version, cause, None)
-    };
+    let stop = error.downcast_ref::<RateLimited>().map_or_else(
+        || {
+            let message = format!("{error:#}");
+            let cause = message.lines().next().unwrap_or_default();
+            stop::Stop::new(&upload.name, &upload.version, cause, None)
+        },
+        |limited| {
+            stop::Stop::new(
+                &upload.name,
+                &upload.version,
+                RATE_LIMIT,
+                limited.limit.retry_after.clone(),
+            )
+        },
+    );
     UploadFailure {
         package: entry.name.clone(),
         stop: Box::new(stop),
@@ -1026,7 +1039,7 @@ impl ReleaseHandle {
     /// The id of the Release the run uploads the tarballs to.
     const fn id(&self) -> u64 {
         match self {
-            Self::Published { id, .. } | Self::Draft(id) => *id,
+            Self::Published { id, url: _ } | Self::Draft(id) => *id,
         }
     }
 }
@@ -1118,7 +1131,7 @@ impl TagRelease {
         opened: ReleaseHandle,
     ) -> Result<String> {
         match opened {
-            ReleaseHandle::Published { url, .. } => Ok(url),
+            ReleaseHandle::Published { url, id: _ } => Ok(url),
             ReleaseHandle::Draft(id) => {
                 github::publish_draft(token, repo, &self.release(head, declared), id)
             }
@@ -1264,16 +1277,14 @@ fn at_head<'a>(pending: &'a pending::Plan, head: &str) -> Result<&'a pending::Co
 /// runs once more without it (see [`past_cooldown`]), and that run decides.
 fn publish_checked(
     upload: &Upload,
-    registry_token: Option<&RegistryToken>,
+    env: Option<(&str, &str)>,
     index: &str,
     delays: &[Duration],
-    creating: bool,
     siblings: &[String],
 ) -> Result<Option<String>> {
     let already = || Some("already".to_owned());
     let check = &upload.check;
     let coord = format!("{}@{}", upload.name, upload.version);
-    let env = registry_token.map(|token| token.env_for(creating));
     let env = env.as_slice();
     if !matches!(check, registry::Check::Unchecked)
         && check
@@ -1477,10 +1488,10 @@ impl From<&Entry> for Row {
 ///
 /// Returns an error when [`git::ensure_full_history`] fails.
 pub fn full_history(root: &Path) -> Result<()> {
-    match git::configured_default_branch() {
-        Some(branch) => git::ensure_full_history(root, &branch, &git::FetchDefault::from_env()),
-        None => Ok(()),
-    }
+    git::configured_default_branch().map_or_else(
+        || Ok(()),
+        |branch| git::ensure_full_history(root, &branch, &git::FetchDefault::from_env()),
+    )
 }
 
 /// The changelog, ancestry, and workflow proofs, which need no token. Each
@@ -1931,7 +1942,6 @@ mod tests {
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                false,
                 &[],
             )
             .unwrap();
@@ -1948,7 +1958,6 @@ mod tests {
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                false,
                 &[],
             )
             .unwrap_err();
@@ -1965,7 +1974,6 @@ mod tests {
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                false,
                 &[],
             )
             .unwrap();
@@ -1982,7 +1990,6 @@ mod tests {
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                false,
                 &[],
             )
             .unwrap_err();
@@ -1993,8 +2000,7 @@ mod tests {
         fn without_a_check_a_zero_exit_publishes() {
             let dir = TempDir::new().unwrap();
             let upload = upload(dir.path(), 0, "", registry::Check::Unchecked);
-            let note =
-                publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT, false, &[]).unwrap();
+            let note = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT, &[]).unwrap();
             assert_eq!(note, None);
             assert!(ran(dir.path()));
         }
@@ -2039,10 +2045,9 @@ mod tests {
                     .unwrap();
             let note = publish_checked(
                 &upload,
-                token.as_ref(),
+                token.as_ref().map(RegistryToken::env),
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                false,
                 &[],
             )
             .unwrap();
@@ -2056,8 +2061,7 @@ mod tests {
             let dir = TempDir::new().unwrap();
             let check = query(dir.path(), 99);
             let upload = upload(dir.path(), 101, RATE_LIMITED, check);
-            let error =
-                publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT, false, &[]).unwrap_err();
+            let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT, &[]).unwrap_err();
             let message = format!("{error:#}");
             assert!(message.contains("demo@0.4.6"), "{message}");
             assert!(
@@ -2088,11 +2092,18 @@ mod tests {
         "};
 
         /// An upload of `ctl-layout` whose publisher appends the cooldown
-        /// setting it runs under to `runs`, or `unset`.
-        /// It exits zero only under `allow` and when `passes_past_cooldown`
-        /// is set. Any other run prints `stderr` and exits 101.
-        /// Its argv ends in `--locked`, as the stock cargo publisher's does.
-        fn cooldown_upload(dir: &Path, stderr: &str, passes_past_cooldown: bool) -> Upload {
+        /// setting it runs under to `runs`, or `unset`, and exits zero under
+        /// `allow`.
+        fn cooldown_passes(dir: &Path, stderr: &str) -> Upload {
+            cooldown_script(dir, stderr, "true")
+        }
+
+        /// Like [`cooldown_passes`], except it exits 101 even under `allow`.
+        fn cooldown_fails(dir: &Path, stderr: &str) -> Upload {
+            cooldown_script(dir, stderr, "false")
+        }
+
+        fn cooldown_script(dir: &Path, stderr: &str, passes_past_cooldown: &str) -> Upload {
             let said = dir.join("stderr");
             fs::write(&said, stderr).unwrap();
             let mut argv = script(
@@ -2132,14 +2143,13 @@ mod tests {
         #[test]
         fn a_publisher_without_locked_gets_no_second_run() {
             let dir = TempDir::new().unwrap();
-            let mut upload = cooldown_upload(dir.path(), SIBLING_TOO_NEW, true);
+            let mut upload = cooldown_passes(dir.path(), SIBLING_TOO_NEW);
             upload.argv.retain(|arg| arg != "--locked");
             let error = publish_checked(
                 &upload,
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                false,
                 &members(&["ctl-text", "ctl-layout"]),
             )
             .unwrap_err();
@@ -2153,7 +2163,7 @@ mod tests {
         #[test]
         fn a_publisher_under_frozen_gets_the_second_run() {
             let dir = TempDir::new().unwrap();
-            let mut upload = cooldown_upload(dir.path(), SIBLING_TOO_NEW, true);
+            let mut upload = cooldown_passes(dir.path(), SIBLING_TOO_NEW);
             for arg in &mut upload.argv {
                 if arg == "--locked" {
                     "--frozen".clone_into(arg);
@@ -2164,7 +2174,6 @@ mod tests {
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                false,
                 &members(&["ctl-text", "ctl-layout"]),
             )
             .unwrap();
@@ -2175,13 +2184,12 @@ mod tests {
         #[test]
         fn a_sibling_published_seconds_earlier_passes_the_cooldown_on_a_second_run() {
             let dir = TempDir::new().unwrap();
-            let upload = cooldown_upload(dir.path(), SIBLING_TOO_NEW, true);
+            let upload = cooldown_passes(dir.path(), SIBLING_TOO_NEW);
             let note = publish_checked(
                 &upload,
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                false,
                 &members(&["ctl-text", "ctl-layout"]),
             )
             .unwrap();
@@ -2201,7 +2209,7 @@ mod tests {
                 argv: script(dir.path(), "text", "#!/bin/sh\nexit 0\n"),
                 check: registry::Check::Unchecked,
             };
-            let layout = cooldown_upload(dir.path(), SIBLING_TOO_NEW, true);
+            let layout = cooldown_passes(dir.path(), SIBLING_TOO_NEW);
             let entry = Entry {
                 name: "ctl-core".into(),
                 version: "0.8.0-rc.2".into(),
@@ -2226,13 +2234,12 @@ mod tests {
         #[test]
         fn the_second_run_decides_and_a_third_never_starts() {
             let dir = TempDir::new().unwrap();
-            let upload = cooldown_upload(dir.path(), SIBLING_TOO_NEW, false);
+            let upload = cooldown_fails(dir.path(), SIBLING_TOO_NEW);
             let error = publish_checked(
                 &upload,
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                false,
                 &members(&["ctl-text", "ctl-layout"]),
             )
             .unwrap_err();
@@ -2246,13 +2253,12 @@ mod tests {
         #[test]
         fn a_third_party_crate_too_new_fails_without_a_second_run_and_is_named() {
             let dir = TempDir::new().unwrap();
-            let upload = cooldown_upload(dir.path(), SERDE_TOO_NEW, true);
+            let upload = cooldown_passes(dir.path(), SERDE_TOO_NEW);
             let error = publish_checked(
                 &upload,
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                false,
                 &members(&["ctl-text", "ctl-layout"]),
             )
             .unwrap_err();
@@ -2269,13 +2275,12 @@ mod tests {
         fn a_sibling_and_a_third_party_crate_together_name_only_the_third_party() {
             let dir = TempDir::new().unwrap();
             let both = format!("{SIBLING_TOO_NEW}{SERDE_TOO_NEW}");
-            let upload = cooldown_upload(dir.path(), &both, true);
+            let upload = cooldown_passes(dir.path(), &both);
             let error = publish_checked(
                 &upload,
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                false,
                 &members(&["ctl-text", "ctl-layout"]),
             )
             .unwrap_err();

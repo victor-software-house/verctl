@@ -18,9 +18,9 @@ use verctl::content::Inputs;
 use verctl::fragment::{self, Bump};
 use verctl::registry_token::{NewCrates, RegistryToken};
 use verctl::{
-    assets, bootstrap, ci, first_publish, forge, gate, git, github, lookup, packslip, pending,
-    pins, prepare, publish, registry, registry_check, registry_token, release, semver_check,
-    templates, trust, trust_check, versions,
+    Writes, assets, bootstrap, ci, first_publish, forge, gate, git, github, lookup, packslip,
+    pending, pins, prepare, publish, registry, registry_check, registry_token, release,
+    semver_check, templates, trust, trust_check, versions,
 };
 
 mod presentation;
@@ -56,10 +56,10 @@ fn execute(cli: Cli) -> Result<Report> {
         Command::Check(args) => check_report(&args).map(Report::Check),
         Command::Version(args) => version_report(&args).map(Report::Version),
         Command::Release(args) => match &args.step {
-            Some(ReleaseStep::Asset(asset)) => match &asset.vendored {
-                Some(name) => vendored_report(asset, &args, name).map(Report::Vendored),
-                None => asset_report(asset, &args).map(Report::Assets),
-            },
+            Some(ReleaseStep::Asset(asset)) => asset.vendored.as_ref().map_or_else(
+                || asset_report(asset, &args).map(Report::Assets),
+                |name| vendored_report(asset, &args, name).map(Report::Vendored),
+            ),
             Some(ReleaseStep::Packslip(step)) => packslip_report(step, &args).map(Report::Packslip),
             Some(ReleaseStep::Bootstrap(step)) => {
                 bootstrap_report(step, &args).map(Report::Release)
@@ -242,10 +242,10 @@ fn empty_version_report(
     args: &VersionArgs,
     config: &config::Config,
     root: &Path,
-    dry_run: bool,
+    mode: Writes,
 ) -> Result<VersionReport> {
     let closed_pr = if args.open_pr()
-        && !dry_run
+        && !mode.is_dry_run()
         && let Some(token) = release::env_token()
         && forge::repo(root).is_ok()
         && let Ok(version_pr) = release::VersionPr::new(&config.proposal, root)
@@ -262,18 +262,23 @@ fn empty_version_report(
         pr: (args.open_pr() && closed_pr.is_none()).then(|| "no-op".to_owned()),
         closed_pr,
         after: Vec::new(),
-        dry_run,
+        dry_run: mode.is_dry_run(),
     })
 }
 
 fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let dry_run = args.dry_run();
+    let mode = if dry_run {
+        Writes::DryRun
+    } else {
+        Writes::Apply
+    };
     let config = forge::load_config(&args.config)?;
     let fragments = fragment::load_dir(&args.dir)?;
     let root = &config::root_of(&args.config);
     let plan = prepare::plan(&config, &fragments, root)?;
     if plan.is_empty() && release::contributing_fragments(&plan, &fragments).is_empty() {
-        return empty_version_report(args, &config, root, dry_run);
+        return empty_version_report(args, &config, root, mode);
     }
     let recovered = release::recovered_fragments(root, &args.dir, &plan, &fragments)?;
     let target = version_pr_target(args, &config, root)?;
@@ -344,12 +349,12 @@ fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     paths.extend(changelogs);
     paths.extend(consumed.iter().map(|fragment| fragment.path.clone()));
     paths.extend(steps.iter().filter_map(|step| step.lockfile.clone()));
-    let staged = git::assert_only_allowed(
-        root,
-        &paths,
-        &config.prepare.stage,
-        config.prepare.stage_ignored,
-    )?;
+    let ignored = if config.prepare.stage_ignored {
+        git::IgnoredFiles::Include
+    } else {
+        git::IgnoredFiles::Skip
+    };
+    let staged = git::assert_only_allowed(root, &paths, &config.prepare.stage, ignored)?;
     paths.extend(staged);
     release::consume_fragments(consumed)?;
     let mut pr = None;
@@ -484,19 +489,26 @@ fn preview_pr(root: &Path) -> String {
 
 /// The registry token of a run that may create crates, and the notice a dry
 /// run gives when `VERCTL_REGISTRY_TOKEN` is unset. A dry run uploads nothing,
-/// so it needs no registry token. A real run fails without it, unless `defer`
-/// leaves the failure to the caller, which names every token it lacks.
-fn new_token(
-    options: &ReleaseOptions,
-    defer: bool,
-) -> Result<(Option<RegistryToken>, Option<String>)> {
+/// so it needs no registry token.
+fn require_new_token(options: &ReleaseOptions) -> Result<(Option<RegistryToken>, Option<String>)> {
     match RegistryToken::from_env_new(&options.registry_token_env) {
         Ok(token) => Ok((Some(token), None)),
         Err(error) if options.dry_run() => {
             Ok((None, Some(format!("a real run would fail: {error:#}"))))
         }
-        Err(_) if defer => Ok((None, None)),
         Err(error) => Err(error),
+    }
+}
+
+/// Like [`require_new_token`], but leaves a missing token on a real run to the
+/// caller, which names every token it lacks.
+fn optional_new_token(options: &ReleaseOptions) -> (Option<RegistryToken>, Option<String>) {
+    match RegistryToken::from_env_new(&options.registry_token_env) {
+        Ok(token) => (Some(token), None),
+        Err(error) if options.dry_run() => {
+            (None, Some(format!("a real run would fail: {error:#}")))
+        }
+        Err(_) => (None, None),
     }
 }
 
@@ -533,7 +545,7 @@ fn crates_io_of<'a>(
 
 fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
     let (registry_token, token_notice) = if args.new_crates {
-        new_token(args, false)?
+        require_new_token(args)?
     } else {
         (RegistryToken::from_env(&args.registry_token_env)?, None)
     };
@@ -544,30 +556,30 @@ fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
     } else {
         NewCrates::Off
     };
+    let mode = if args.dry_run() {
+        Writes::DryRun
+    } else {
+        Writes::Apply
+    };
     let owner_token = registry_token::owner_token();
     let run = publish::run_pending(
         &config,
         &args.config,
         root,
-        args.dry_run(),
+        mode,
         &scope_of(args, new_crates),
         allow_of(args),
         registry_token.as_ref(),
         crates_io_of(args, owner_token.as_deref()),
     )?;
-    Ok(release_report_of(
-        run,
-        args.dry_run(),
-        token_notice,
-        Vec::new(),
-    ))
+    Ok(release_report_of(run, mode, token_notice, Vec::new()))
 }
 
 /// The report of a release that `run` made, with the notice a dry run gave
 /// for a missing token, and the trusted publisher rows that followed it.
 fn release_report_of(
     run: publish::Run,
-    dry_run: bool,
+    mode: Writes,
     token_notice: Option<String>,
     trust: Vec<first_publish::Row>,
 ) -> ReleaseReport {
@@ -581,7 +593,7 @@ fn release_report_of(
         packages: run.published.packages,
         releases: run.published.releases,
         allowed: run.allowed,
-        dry_run,
+        dry_run: mode.is_dry_run(),
         notices,
         proof: run.proof,
         trust,
@@ -595,7 +607,7 @@ fn release_report_of(
 fn bootstrap_report(step: &BootstrapArgs, before: &ReleaseArgs) -> Result<ReleaseReport> {
     let after = SubcommandOverrides::read(&env::args_os().collect::<Vec<_>>())?;
     let options = step.options.clone().under(&before.options, &after);
-    let (registry_token, token_notice) = new_token(&options, true)?;
+    let (registry_token, token_notice) = optional_new_token(&options);
     let config = forge::load_config(&options.config)?;
     let root = &config::root_of(&options.config);
     let owner_token = registry_token::owner_token();
@@ -607,13 +619,13 @@ fn bootstrap_report(step: &BootstrapArgs, before: &ReleaseArgs) -> Result<Releas
         registry_token: registry_token.as_ref(),
         crates_io: crates_io_of(&options, owner_token.as_deref()),
     };
+    let mode = if options.dry_run() {
+        Writes::DryRun
+    } else {
+        Writes::Apply
+    };
     let (run, trust) = bootstrap::run(&config, &options.config, root, &request)?;
-    Ok(release_report_of(
-        run,
-        options.dry_run(),
-        token_notice,
-        trust,
-    ))
+    Ok(release_report_of(run, mode, token_notice, trust))
 }
 
 /// `release trust`: add this repository's trusted publisher entry to each
@@ -629,7 +641,12 @@ fn trust_report(args: &TrustArgs, release: &ReleaseArgs) -> Result<CratesReport>
         api: &args.crates_io_api,
         owner_token: owner_token.as_deref(),
     };
-    let request = trust::Request::new(&args.crates, args.dry_run_under(release), crates_io);
+    let mode = if args.dry_run_under(release) {
+        Writes::DryRun
+    } else {
+        Writes::Apply
+    };
+    let request = trust::Request::new(&args.crates, mode, crates_io);
     Ok(CratesReport {
         crates: trust::run(&config, root, &request)?,
     })
@@ -908,6 +925,11 @@ fn unreleased_state(args: &StatusArgs, config: &Config, root: &Path) -> Result<U
     } else {
         NewCrates::Off
     };
+    let assets = if args.skip_assets {
+        pending::Assets::Skip
+    } else {
+        pending::Assets::Include
+    };
     Ok(match token {
         Some(token) => {
             match pending::pending(
@@ -915,7 +937,7 @@ fn unreleased_state(args: &StatusArgs, config: &Config, root: &Path) -> Result<U
                 &args.config,
                 root,
                 &token,
-                args.skip_assets,
+                assets,
                 &[],
                 None,
                 &args.crates_io_index,
@@ -1006,6 +1028,6 @@ mod tests {
         }
         let stable = Version::parse("0.8.6").unwrap();
         assert!(super::require_version("0.8.6-rc.14", Some(&stable)).is_err());
-        assert!(super::require_version("0.0.1", None).is_ok());
+        super::require_version("0.0.1", None).unwrap();
     }
 }
