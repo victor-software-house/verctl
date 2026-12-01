@@ -248,8 +248,9 @@ fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         let closed_pr = if args.open_pr()
             && !dry_run
             && let Some(token) = release::env_token()
+            && forge::repo(root).is_ok()
+            && let Ok(version_pr) = release::VersionPr::new(&config.proposal, root)
         {
-            let version_pr = release::VersionPr::new(&config.proposal, root)?;
             release::close_stale_pr(root, &token, &version_pr)?.map(|closed| closed.url)
         } else {
             None

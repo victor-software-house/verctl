@@ -390,7 +390,11 @@ fn repair_disallowed_paths(root: &Path, config: &Config) -> Result<Vec<String>> 
 /// Filters `changed` to the paths a [`REPAIR_LABEL`] pull request is not
 /// allowed to modify: fragments, package manifests, changelogs, lockfiles,
 /// and anything outside release/CI plumbing.
-fn disallowed_repair_paths(changed: &[String], config: &Config, root: &Path) -> Vec<String> {
+fn disallowed_repair_paths<'a>(
+    changed: impl IntoIterator<Item = &'a String>,
+    config: &Config,
+    root: &Path,
+) -> Vec<String> {
     let package_paths: BTreeSet<String> = config
         .packages
         .iter()
@@ -405,7 +409,7 @@ fn disallowed_repair_paths(changed: &[String], config: &Config, root: &Path) -> 
         })
         .collect();
     changed
-        .iter()
+        .into_iter()
         .filter(|path| {
             let clean = path.trim_start_matches("./");
             package_paths.contains(clean)

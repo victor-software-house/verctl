@@ -922,3 +922,62 @@ async fn version_pr_noops_when_no_stale_pr_is_open() {
     assert_eq!(value["pr"], "no-op");
     assert!(value.get("closed_pr").is_none(), "{value}");
 }
+
+#[tokio::test]
+async fn version_pr_does_not_close_pr_based_on_newer_commit() {
+    let root = TempDir::new().unwrap();
+    common::write_demo_package(root.path());
+    common::on_default_branch(root.path());
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/pulls"))
+        .and(query_param("state", "open"))
+        .and(query_param("head", "acme:verctl/release/main"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+            "id": 1,
+            "number": 42,
+            "url": "https://api.github.com/repos/acme/demo/pulls/42",
+            "html_url": "https://github.com/acme/demo/pull/42",
+            "locked": false,
+            "head": {
+                "ref": "verctl/release/main",
+                "sha": "0000000000000000000000000000000000000001",
+                "repo": {
+                    "id": 2,
+                    "name": "demo",
+                    "full_name": "acme/demo",
+                    "url": "https://api.github.com/repos/acme/demo"
+                }
+            },
+            "base": {
+                "ref": "main",
+                "sha": "ffffffffffffffffffffffffffffffffffffffff"
+            }
+        }])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let uri = server.uri();
+    let dir = root.path().to_path_buf();
+    let output = task::spawn_blocking(move || {
+        common::verctl()
+            .current_dir(&dir)
+            .env("GITHUB_TOKEN", "test-token")
+            .env("GITHUB_API_URL", &uri)
+            .env("VERCTL_DEFAULT_BRANCH", "main")
+            .args(["version", "--pr", "--format", "json"])
+            .output()
+            .expect("spawn")
+    })
+    .await
+    .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert_eq!(value["pr"], "no-op");
+    assert!(value.get("closed_pr").is_none(), "{value}");
+}
