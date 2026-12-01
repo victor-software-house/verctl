@@ -22,6 +22,7 @@ queue:
     blocked_by: []
     acceptance:
       - verctl is a multi-crate Cargo workspace with domain-scoped types, clean JSON reports, renamed release gate, and zero hold/held/holds identifiers.
+    plan: openspec/changes/workspace-overhaul/proposal.md
 
   - id: VER-011
     title: Finish the Changesets-shaped release loop

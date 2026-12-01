@@ -30,26 +30,20 @@ stage.
 - **WHEN** `GITHUB_EVENT_PATH` names a payload whose pull request carries no labels
 - **THEN** `verctl status` and `verctl check` report the same result as with the label present
 
-### Requirement: The release commit comes from first-parent history
+### Requirement: HEAD is the release commit
 
-verctl SHALL take the release commit of `p@v` to be the newest commit on the
-first-parent history of the branch named by `branch`.
-That commit is the one where package `p`'s resolved version became `v`.
+A release run SHALL release the versions HEAD's manifests contain, from HEAD (see `idempotent-publish`).
+An existing tag that points to an ancestor commit at the same version still satisfies completeness, so a finished release is never reopened.
 
-It SHALL resolve it at each commit from `p`'s manifest and, when the version is
-inherited, the workspace root manifest.
-It SHALL NOT take HEAD as the release commit.
+#### Scenario: HEAD moved past an unreleased version commit
 
-#### Scenario: HEAD has moved past the release
+- **WHEN** commit `A` on `main` set `demo` to `0.4.0`, commit `B` followed without touching `Cargo.toml`, crates.io lacks `0.4.0`, and `verctl release` runs at `B`
+- **THEN** it publishes, tags, and releases `demo@0.4.0` from `B`
 
-- **WHEN** commit `A` on `main` set `demo` to `0.4.0` and commit `B` followed it without touching `Cargo.toml`
-- **THEN** `verctl status --format json` reports `release_commit` as `A` for `demo@0.4.0`
+#### Scenario: Existing tag at an earlier commit at the same version
 
-#### Scenario: Publishing from the wrong commit
-
-- **WHEN** `verctl release` runs with HEAD at `B` and `demo@0.4.0` is unpublished
-- **THEN** it exits non-zero before any side effect
-- **AND** its error names commit `A` as the one to check out
+- **WHEN** commit `A` set `demo` to `0.4.0`, tag `v0.4.0` points to `A` with `demo@0.4.0` on crates.io and its Release complete, and `verctl status --format json` runs at `B`
+- **THEN** `verctl status --format json` reports no pending release for `demo@0.4.0`
 
 ### Requirement: Each transition is guarded and repeatable
 
