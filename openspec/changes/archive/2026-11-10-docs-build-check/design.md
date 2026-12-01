@@ -65,6 +65,6 @@ A failed build cannot be retried for the same version.
 A rerun reports `nothing to release`, and the fix is the next patch release.
 The failed `docs` job is the visible record.
 
-[rrw]: ../../reusable-release-workflow/design.md
+[rrw]: ../2026-12-01-reusable-release-workflow/design.md
 [rpc]: ../2026-11-10-registry-publish-check/design.md
 [ravc]: ../2026-11-10-release-at-version-commit/design.md

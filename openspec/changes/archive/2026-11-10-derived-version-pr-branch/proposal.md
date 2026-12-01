@@ -42,7 +42,7 @@ moves into `prepare --pr`.
    until [VER-043][ver-043].
 
 [rsm]: ../../release-state-machine/proposal.md
-[rrw]: ../../reusable-release-workflow/proposal.md
+[rrw]: ../2026-12-01-reusable-release-workflow/proposal.md
 [ver-043]: ../../../../tasks.yaml
 [ver-066]: ../../../../tasks.yaml
-[vpi]: ../../version-pr-identity/proposal.md
+[vpi]: ../2026-12-01-version-pr-identity/proposal.md

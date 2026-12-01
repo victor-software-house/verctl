@@ -32,5 +32,5 @@ None.
 1. Code: a new `src/docs.rs` and `src/cli.rs`.
 2. Workflow: the `docs` job in `.github/workflows/release.yml`.
 
-[rrw]: ../../reusable-release-workflow/proposal.md
+[rrw]: ../2026-12-01-reusable-release-workflow/proposal.md
 [ver-066]: ../../../../tasks.yaml

@@ -3,7 +3,6 @@
 ## Purpose
 
 How a pin pattern marks where a version starts and ends, so a version step never rewrites part of a longer version.
-It also covers how a prerelease stops a release.
 
 ## Requirements
 
@@ -70,25 +69,35 @@ With `whole_line: true`, the line start or end SHALL bound a side, unless the li
 - **WHEN** `.ctl/ver.yaml` declares `patterns.skill.match: "version: {version}"` with `whole_line: true`, and `verctl check` runs
 - **THEN** the pattern loads
 
-### Requirement: A prerelease in a pinned file stops the release
+### Requirement: A pin reads and writes a prerelease version
 
-`verctl version` SHALL fail, and SHALL leave the file unchanged, when a bounded pattern's file contains a prerelease where the version goes.
+A bounded pattern's `{version}` SHALL match a version verctl writes: a stable version, or a candidate `<tag>.<count>`.
+`verctl version` SHALL rewrite that whole version to the new one.
 
-#### Scenario: A prerelease frontmatter key
+#### Scenario: From a candidate to the next
 
-- **WHEN** `skills/demo/SKILL.md` contains `version: 0.1.1-rc1`, its pattern is `version: {version}` with `whole_line: true`, and a fragment bumps `demo`
-- **THEN** `verctl version` exits non-zero, naming the file and the pattern
-- **AND** `skills/demo/SKILL.md` still contains `version: 0.1.1-rc1`
+- **WHEN** `skills/demo/SKILL.md` contains `version: 0.8.0-rc.1`, its pattern is `version: {version}` with `whole_line: true`, and `verctl version` moves `demo` to `0.8.0-rc.2`
+- **THEN** `skills/demo/SKILL.md` contains `version: 0.8.0-rc.2`
 
-### Requirement: A tool pin refuses a prerelease include
+#### Scenario: From a candidate to stable
 
-A `tool` pin moves each include of the tool's own repository.
-Such an include may have a `?ref=v` value that starts with a digit and is not a whole version.
-The pin SHALL then fail and SHALL leave its file unchanged.
-A `?ref=v` value that does not start with a digit SHALL stay unchanged and SHALL NOT fail the pin.
+- **WHEN** `README.md` contains `verctl@0.8.0-rc.2 in CI`, its pattern is `verctl@{version} in CI`, and `verctl version` moves `verctl` to `0.8.0`
+- **THEN** `README.md` contains `verctl@0.8.0 in CI`
 
-#### Scenario: A prerelease ref
+### Requirement: A tool pin moves a prerelease include
 
-- **WHEN** `mise.toml` pins `github:victor-software-house/verctl` and includes `verctl.git//tasks/ver?ref=v1.2.3-rc1`, and `verctl version` bumps `verctl`
-- **THEN** it exits non-zero, naming `mise.toml` and `v1.2.3-rc1`
+A `tool` pin SHALL move each include of the tool's own repository whose `?ref=v` value is a version verctl writes, a candidate included.
+A `?ref=v` value that starts with a digit and is not a whole version SHALL fail the pin and leave its file unchanged.
+
+When a `?ref=v` value does not start with a digit, it SHALL stay unchanged and SHALL NOT fail the pin.
+
+#### Scenario: A candidate ref
+
+- **WHEN** `mise.toml` pins `github:victor-software-house/verctl` and includes `verctl.git//tasks/ver?ref=v0.8.0-rc.1`, and `verctl version` moves `verctl` to `0.8.0`
+- **THEN** `mise.toml` includes `verctl.git//tasks/ver?ref=v0.8.0`
+
+#### Scenario: A ref that is not a version
+
+- **WHEN** `mise.toml` includes `verctl.git//tasks/ver?ref=v1.2.3_local`, and `verctl version` bumps `verctl`
+- **THEN** it exits non-zero, naming `mise.toml` and `v1.2.3_local`
 - **AND** `mise.toml` is unchanged

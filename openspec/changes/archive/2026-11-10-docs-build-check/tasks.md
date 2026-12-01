@@ -2,7 +2,7 @@
 
 Compile, format, lint, and test tasks run on a build runner with
 `mise run verify`. The operator reviewed this part with
-[reusable-release-workflow](../../reusable-release-workflow/tasks.md), task 0.1,
+[reusable-release-workflow](../2026-12-01-reusable-release-workflow/tasks.md), task 0.1,
 before it was split out.
 
 ## 1. Idempotent publish

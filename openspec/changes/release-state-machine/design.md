@@ -353,9 +353,9 @@ their previous config from git.
    prepared against the `next` build before 0.8.0 releases.
    A removed key fails with its replacement.
 
-[drs]: ../derived-release-state/design.md
-[rc]: ../release-completion/design.md
-[vpi]: ../version-pr-identity/design.md
+[drs]: ../archive/2026-12-01-derived-release-state/design.md
+[rc]: ../archive/2026-12-01-release-completion/design.md
+[vpi]: ../archive/2026-12-01-version-pr-identity/design.md
 [vpc]: ../archive/2026-11-10-version-pr-content/design.md
 [bb]: ../building-blocks/design.md
 [bie]: ../built-in-ecosystems/design.md

@@ -55,4 +55,4 @@ None.
 [rsm]: ../../release-state-machine/proposal.md
 [ver-095]: ../../../../tasks.yaml
 [ver-105]: ../../../../tasks.yaml
-[vpi]: ../../version-pr-identity/proposal.md
+[vpi]: ../2026-12-01-version-pr-identity/proposal.md

@@ -42,5 +42,5 @@ None.
    2026-10-17.
 
 [rsm]: ../../release-state-machine/proposal.md
-[rrw]: ../../reusable-release-workflow/proposal.md
+[rrw]: ../2026-12-01-reusable-release-workflow/proposal.md
 [ver-066]: ../../../../tasks.yaml

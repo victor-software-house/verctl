@@ -69,5 +69,5 @@ and `verctl publish --plan` report `nothing to release` and exit zero. The
 JSON report carries `"outcome": "nothing-to-release"`, or `"released"` when
 the run changed anything.
 
-[rrw]: ../../reusable-release-workflow/design.md
+[rrw]: ../2026-12-01-reusable-release-workflow/design.md
 [rpc]: ../2026-11-10-registry-publish-check/design.md

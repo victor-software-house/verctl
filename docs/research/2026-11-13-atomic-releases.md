@@ -286,10 +286,10 @@ One-command setup of a ctl CLI is ctl-core `CTC-058`, and the checks run from a 
 - mise `depends`: [task configuration][mise-depends]
 
 [shrub-070]: https://github.com/victor-software-house/shrub/actions/runs/40251818311
-[ch-head]: ../../openspec/changes/release-from-head/proposal.md
-[ch-order]: ../../openspec/changes/release-order/proposal.md
-[ch-checks]: ../../openspec/changes/release-checks/proposal.md
-[ch-first]: ../../openspec/changes/first-publish/proposal.md
+[ch-head]: ../../openspec/changes/archive/2026-12-01-release-from-head/proposal.md
+[ch-order]: ../../openspec/changes/archive/2026-12-01-release-order/proposal.md
+[ch-checks]: ../../openspec/changes/archive/2026-12-01-release-checks/proposal.md
+[ch-first]: ../../openspec/changes/archive/2026-12-01-first-publish/proposal.md
 [cargo-13397]: https://github.com/rust-lang/cargo/issues/13397
 [cargo-15636]: https://github.com/rust-lang/cargo/pull/15636
 [rfc-3660]: https://rust-lang.github.io/rfcs/3660-crates-io-crate-deletions.html

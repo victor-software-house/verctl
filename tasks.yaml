@@ -5,9 +5,24 @@ prefix: VER
 style:
   timezone: "-03:00"
   section_order: [queue, horizon, archive]
-active: VER-011
+active: VER-108
 
 queue:
+  - id: VER-108
+    title: Split verctl into crates and modules by concept
+    scope: refactor
+    outcome: >-
+      Each verctl concept has one home: a workspace crate where it carries its own heavy dependency or a consumer wants it alone, a module otherwise, released at one version as ctl-core is.
+    notes:
+      - git.rs held 3481 lines and 30 public functions, config.rs 2524, github.rs 1638, at main 2665f11.
+      - Split git.rs into branches, history, remote, and worktree; move the release proofs beside release; split config.rs per .ctl/ver.yaml section; move each in-file test module into its own file; move command handlers out of main.rs.
+      - Each split is a pure move in its own pull request, proved by the existing tests (operator, 2026-11-10).
+      - 'Candidates for crates: git on gix, the GitHub client, config and drivers with lockfiles, registries and publishers; the verctl crate stays the facade and the binary (operator, 2026-11-10).'
+      - 2026-12-01, operator promoted VER-108 onto the 0.8.x-rc train to execute the full workspace split, module/type overhaul, release-gate rename, typed registry origin field, and complete removal of hold/held/holds.
+    blocked_by: []
+    acceptance:
+      - verctl is a multi-crate Cargo workspace with domain-scoped types, clean JSON reports, renamed release gate, and zero hold/held/holds identifiers.
+
   - id: VER-011
     title: Finish the Changesets-shaped release loop
     scope: verctl
@@ -39,91 +54,6 @@ queue:
       - 2026-11-09, breaking-change audit against main at cb1be28 recorded in the change as audit.md, with each breaking item, its state, what it breaks, and the decision it waits on. The target minor moves from 0.4.0 to 0.8.0; decision 8 (0.4.0 from next) is contradicted by what shipped. A first publish beside crates.io trusted publishing is task 6.5, not a new row, because the open stack already holds VER-085 to VER-089.
       - '2026-11-13: the drafted and finalize slice is built as VER-127, the OpenSpec change draft-release-assets, from PR 228 on the 0.8 verbs. The plan job now needs contents: write, so it lists drafts. assets.files and --file uploads stay out.'
     plan: openspec/changes/release-state-machine/proposal.md
-
-  - id: VER-127
-    title: Keep a Release with assets a draft until its assets are uploaded
-    scope: release, github, pending, release workflow
-    outcome: >-
-      A Release with declared asset targets is published only after every asset is
-      uploaded, so a repository can turn on immutable Releases and still ship every
-      tarball.
-    blocked_by: []
-    acceptance:
-      - A Release with a declared asset target is created as a draft after its tag, and release run again publishes it once every declared asset is uploaded.
-      - A draft is incomplete, a mutable published Release plans only its missing targets, and an immutable one counts complete with a warning.
-      - 'The plan job lists drafts with contents: write, and a finalize job publishes each draft after the assets.'
-    plan: openspec/changes/draft-release-assets/proposal.md
-    notes:
-      - '2026-11-13, split from release-state-machine (VER-011): the drafted and finalize slice, built from the closed PR 228 on the 0.8 verbs. Its assets.files key and --file uploads stay out, because VER-081 gives assets.files another meaning.'
-
-  - id: VER-117
-    title: Release candidates that never move latest
-    scope: bump, version, release, github, pins, and the release workflow
-    outcome: >-
-      A package ships prerelease versions to its registries and GitHub that only a
-      consumer pinning one exactly receives, so a change reaches real callers before its
-      stable release.
-    blocked_by: []
-    acceptance:
-      - A repository can enter and leave a prerelease mode, and the Version PR in that mode writes versions such as 0.8.0-rc.1, then 0.8.0-rc.2, from the pending fragments.
-      - '`release` publishes a prerelease to crates.io and creates its GitHub Release marked prerelease, with `make_latest` false.'
-      - Leaving the mode writes the stable version from the same fragments, and its CHANGELOG section covers every candidate.
-      - A `pins` entry and a `tool` pin can name a prerelease version, so a consumer can pin `=0.8.0-rc.1` through verctl.
-    notes:
-      - '2026-11-10, operator: a must, so ctl crates can ship incrementally without marking each change an official release.'
-      - '2026-11-10, verctl main 2665f11 has no prerelease mode: bump.rs line 69 clears the prerelease part of every version, and pins refuse a version or ref with a prerelease part.'
-      - Cargo never resolves a requirement such as =0.7.0 or ^0.7 to a prerelease, cargo install takes one only with --version, and the GitHub API /releases/latest skips a prerelease release. Changesets calls the same idea pre mode (changeset pre enter).
-      - Shipping 0.8.0 itself as a candidate first would exercise its publish path, which no run has used yet.
-    plan: openspec/changes/release-candidates/proposal.md
-
-  - id: VER-121
-    title: Ship an API break as a patch from its fragment
-    scope: fragment, semver, changelog
-    outcome: >-
-      A fragment marks one package patch!, and that one release ships an API break as
-      a patch with the semver check skipped and the break listed in its changelog,
-      with nothing left to remove afterwards.
-    blocked_by: []
-    acceptance:
-      - 'A fragment that sets `demo: patch!` bumps demo by a patch, and `verctl semver` reports demo as skipped by that fragment.'
-      - The CHANGELOG section of that release lists the entry under a `### Breaking` heading.
-      - '`minor!`, `major!`, and `none!` fail the parse with a message that says what the mark means.'
-      - The next release, with the fragment consumed, checks demo again with no file to delete.
-    plan: openspec/changes/breaking-patch/proposal.md
-    notes:
-      - '2026-11-10, operator: a semver exception belongs in the changeset, as the upstream drift exception does in another repository, instead of a Cargo.toml table that needs a second pull request to remove.'
-
-  - id: VER-122
-    title: Check a release against the asset targets its commit declared
-    scope: pending, assets, git
-    outcome: >-
-      Adding an asset target never reopens an earlier release, so a caller that adds
-      a target keeps releasing.
-    blocked_by: []
-    acceptance:
-      - A release made before a target existed counts as complete when it holds every target its version commit declared.
-      - A release that lacks a target its own commit declared is still pending, and only that target is planned.
-      - A complete release never needs its old config to parse.
-    plan: openspec/changes/release-asset-targets/proposal.md
-    notes:
-      - '2026-11-11: a caller that moved to verctl 0.8.0 and added darwin-arm64 in one commit could not release; its 0.0.1 release was reopened for the new target and the publish job at that commit ran the pinned verctl 0.7.4.'
-      - '2026-11-13: the rule now depends on immutability. A published Release that lacks a target its commit declared stays pending with only that target planned when GitHub holds it mutable. When GitHub holds it immutable it counts complete with no asset job, because it can take no asset, and status and release warn that a later version must ship it.'
-
-  - id: VER-123
-    title: Release jobs run the verctl that HEAD pins
-    scope: release workflow
-    outcome: >-
-      The publish, asset, and docs jobs at an old version commit run the verctl the
-      plan job checked at HEAD, so a commit that pins an older verctl still releases.
-    blocked_by: []
-    acceptance:
-      - The plan job outputs the verctl version it ran.
-      - The publish, asset, and docs jobs run verctl at that version, whatever the checked-out commit pins.
-      - A run with verctl-artifact keeps running that build.
-    plan: openspec/changes/release-jobs-run-head-verctl/proposal.md
-    notes:
-      - '2026-11-11: a caller whose pending version commit pinned verctl 0.7.4 failed in publish with unrecognized subcommand release; the plan job had checked only HEAD.'
-      - "2026-11-13: the first install ran mise exec with MISE_LOCKED=false and MISE_LOCKFILE=false, which fails a consumer that sets locked = true in settings and tool_config (locked mode requires lockfile to be enabled). Each job now installs the plan's verctl with mise install --locked from a checkout of HEAD's mise files, and no lock is switched off."
 
   - id: VER-097
     title: Ship cargo and bun as built-ins, with bun-release in Rust
@@ -166,48 +96,6 @@ queue:
       - The version-content check accepts a dependent requirement the version step rewrites; until then it refuses a requirement change no pin explains.
     notes:
       - '2026-11-10, moved out of version-pr-content (VER-095): it widens what the version step writes, so it can ship after 0.8.0 without a break, and pins cover the exact internal requirements in the repositories that use them today.'
-
-  - id: VER-094
-    title: Identify the Version PR by facts that cannot change
-    scope: verctl propose, check
-    outcome: >-
-      Only a pull request from this repository on verctl/release/<base> into <base>
-      is a Version PR, whatever its title or labels.
-    blocked_by: []
-    acceptance:
-      - A Version PR is identified by its head repository, its head branch `verctl/release/<base>`, and its base, and no label is read.
-    plan: openspec/changes/version-pr-identity/proposal.md
-    notes:
-      - 2026-11-10, split from release-state-machine (VER-011) along the boundaries of its work, because each change stays within the templates specs:budget word budgets.
-
-  - id: VER-093
-    title: State how each kind of release completes
-    scope: verctl release, assets
-    outcome: >-
-      A release with assets, a release that publishes nothing, and a first
-      publication each end in a defined state.
-    blocked_by: []
-    acceptance:
-      - A Release with assets stays a draft until every asset is uploaded.
-      - A release that does not publish and declares no assets is complete at merged, with no tag and no Release.
-      - A first publication the registry needs stops at bootstrap instead of guessing.
-    plan: openspec/changes/release-completion/proposal.md
-    notes:
-      - 2026-11-10, split from release-state-machine (VER-011) along the boundaries of its work, because each change stays within the templates specs:budget word budgets.
-
-  - id: VER-092
-    title: Derive release state from facts and guard every transition
-    scope: verctl release, status, publish, workflows
-    outcome: >-
-      A rerun of the release after a partial failure finishes it, and each transition
-      whose postcondition holds reports already.
-    blocked_by: []
-    acceptance:
-      - Release state is derived from facts on every run, and a rerun of `verctl release` after a partial failure finishes the release and reports each completed transition as `already`.
-      - Publish precedes the tag for a package with an unchecked upload, a registry-checked package is tagged before its uploads (VER-073), and tags land on the release commit in one atomic push.
-    plan: openspec/changes/derived-release-state/proposal.md
-    notes:
-      - 2026-11-10, split from release-state-machine (VER-011) along the boundaries of its work, because each change stays within the templates specs:budget word budgets.
 
   - id: VER-021
     title: Every config file we own has a JSON Schema, at a URL an IDE can fetch
@@ -305,23 +193,6 @@ queue:
       - 'Related: VER-029, the Version PR label race.'
       - '2026-10-12 (UTC): the decision also covers whether verctl should verify the ruleset that limits pushes on the proposal branch `verctl/release/<base>` to the release identity, in `check` or a separate command. The release-state-machine design documents that ruleset but does not verify it.'
 
-  - id: VER-074
-    title: release.yml input for mise config paths the release jobs ignore
-    scope: >-
-      .github/workflows/release.yml, operator docs,
-      openspec/changes/reusable-release-workflow
-    outcome: >-
-      A caller of the reusable release workflow names mise config files that the
-      plan, publish, assets, and docs jobs skip, so they install only the release tools.
-    blocked_by: []
-    acceptance:
-      - With mise-ignored-config-paths set, plan, publish, assets, and docs set MISE_IGNORED_CONFIG_PATHS to each path resolved against the repository root before mise installs any tool, and propose does not.
-      - With the input empty, no job sets MISE_IGNORED_CONFIG_PATHS.
-      - session-lake's first release on it installs no root mise.toml tool outside propose.
-    notes:
-      - Design section 1.4 and task 3.4 of OpenSpec change reusable-release-workflow.
-    plan: openspec/changes/reusable-release-workflow/proposal.md
-
   - id: VER-089
     title: No duplicate crate versions
     scope: verctl
@@ -338,53 +209,6 @@ queue:
       - '2026-11-09, the 9 left are forced upstream: base64 (octocrab and gix-transport 0.22, reqwest 0.23), getrandom (octocrab and ring 0.2, gix and tempfile 0.4), hashbrown (dashmap, clru, indexmap), itertools, nom, unicode-width, and winnow (usage-lib under ctl-core, and toml_edit itself), syn (2 and 3 across proc macros), windows-sys (ring 0.17 holds 0.52). Cargo.lock also lists bitflags, cpufeatures, and defmt twice, but cargo tree --target all finds no path to defmt, bitflags 1, or cpufeatures 0.3: they sit behind features no build enables (defmt 0.3 is a shim over defmt 1, which holds bitflags 1), so cargo-deny reports none of them and the skip list needs none.'
       - 2026-11-09, usage-lib 7.3.0 is out while ctl-core pins 6.1.1; moving ctl-core may clear itertools, nom, unicode-width, or winnow, and is the ctl-core owner's call.
 
-  - id: VER-090
-    title: The config file names the Version PR, and the label is gone
-    scope: verctl
-    outcome: >-
-      A repository sets its Version PR title and commit message in .ctl/ver.yaml, and
-      no unused label is applied.
-    blocked_by: []
-    acceptance:
-      - '`proposal.title` and `proposal.commit_message` in `.ctl/ver.yaml` set the Version PR title and commit message, with the defaults verctl writes today.'
-      - verctl reads neither `VERCTL_PR_TITLE` nor `VERCTL_COMMIT_MESSAGE`, and `release.yml` and `actions/version-pr` declare no `title` or `commit-message` input.
-      - The Version PR gets no label, and a config that sets `prepare.version_label` fails to load with a message that says to delete it.
-      - Each `release.yml` job that runs verctl fails first when the installed verctl is older than the minimum the workflow names.
-    plan: openspec/changes/version-pr-proposal/proposal.md
-    notes:
-      - 2026-11-09, the operator placed this in the 0.8.0 minor.
-
-  - id: VER-091
-    title: Rename prepare, pin, publish, and assets
-    scope: verctl
-    outcome: >-
-      Callers name the version step, the pin rewrite, the release step, and the asset build by the names the release plan uses.
-    blocked_by: []
-    acceptance:
-      - '`verctl version` and `verctl render` do what `prepare` and `pin` did, and the report field `next` is `after`.'
-      - '`verctl prepare` and `verctl pin` exit 2 and name the new verb, each proved by a test.'
-      - No file outside `CHANGELOG.md` and archived changes calls `ver prepare`, `verctl prepare`, `ver pin`, or `verctl pin`.
-      - '`verctl release` and `verctl release asset <target>` replace `publish` and `assets`, and hidden `publish`, `assets`, and `release --plan` exit 2 naming the replacement.'
-      - '`verctl status` lists unreleased version commits and the asset plan, and `status --github-output` writes the outputs `assets --github-output` and `publish --plan` wrote.'
-    plan: openspec/changes/command-renames/proposal.md
-    notes:
-      - 2026-11-09, the operator placed this in the 0.8.0 minor; the pin rename changes only the name.
-      - 2026-11-10, the operator added the publish and assets renames to 0.8.0 and moved the release plan into status.
-
-  - id: VER-104
-    title: release.yml takes the registry token only as the registry-token secret
-    scope: release.yml publish job
-    outcome: 'A caller passes its registry token by name, from a repository or an environment, and never passes secrets: inherit.'
-    blocked_by: []
-    acceptance:
-      - The publish job reads only `secrets.registry-token`, and jactionlint finds no overprovisioned-secrets or obfuscation finding in `release.yml`.
-      - A caller that maps `registry-token` by the stored name of an environment secret publishes with the environment value.
-      - 'The instructions, `README.md`, and the example caller show the mapping and never tell a caller to pass `secrets: inherit`.'
-    plan: openspec/changes/registry-token-secret/proposal.md
-    notes:
-      - 2026-11-10, the operator placed this break in the 0.8.0 minor (operator, 2026-11-10).
-      - 2026-11-10, registry-token-env stays as the variable the publisher reads, because that name differs by registry.
-
   - id: VER-106
     title: verctl places a fragment's PR link after a trailing colon
     scope: src/changelog.rs, templates/changelog.jinja
@@ -397,166 +221,6 @@ queue:
       - A test renders such a fragment and asserts where the link lands.
     notes:
       - 2026-11-10, three 0.8.0 fragments were reworded to end their first paragraph in a full stop, as a stopgap until this ships as a patch.
-
-  - id: VER-118
-    title: Release jobs reuse compiled work
-    scope: release.yml
-    outcome: >-
-      A release compiles verctl once per platform for the tool, and the asset and
-      publish jobs stop compiling it cold.
-    blocked_by: []
-    acceptance:
-      - The publish job of a verctl release runs no verify build.
-      - Each asset job's mbx step restores the store of the previous release on its runner and reports hits.
-      - The self-release.yml header describes which jobs reuse the build.
-    notes:
-      - '2026-11-10, run 42917622310 compiled verctl 7 times: 3 tool builds, 3 asset builds with no mbx step, and the publish verify build (1m17s).'
-      - The asset jobs build the version commit, which can be older than the run commit, so they cannot always reuse the tool build.
-
-  - id: VER-120
-    title: Publish options belong to the package's publisher
-    scope: verctl config, publisher, release
-    outcome: >-
-      A package sets typed options for the publisher it resolves to, and a manifest
-      that opts out of publishing needs no publisher key.
-    blocked_by: []
-    acceptance:
-      - A `publish` mapping keeps the publisher, its registry check, and its workspace handling; a list still replaces the command.
-      - '`verify: false` adds `--no-verify` to the built-in cargo upload for one crate and for each workspace member.'
-      - An option the publisher does not have fails the load and names the package, the publisher, and its options.
-      - 'A Cargo.toml with `publish = false` and a package.json with `"private": true` release on GitHub only with no `publisher` written.'
-      - The verctl release after this ships runs no verify build and still reads the crates.io index.
-    plan: openspec/changes/publish-options/proposal.md
-    notes:
-      - 2026-11-10, replaces the `publish` argv override that was removed from the release build pull request because it turned off the crates.io lookup.
-
-  - id: VER-124
-    title: Rebuild or retire an old release commit's missing assets
-    scope: pending, publish, release asset, the release workflow
-    outcome: >-
-      A release whose asset recipe broke at its version commit can be completed with
-      the default branch's recipe, or its missing asset retired, so later pushes stop
-      rerunning the same failing job.
-    blocked_by: []
-    acceptance:
-      - A caller can build a named version commit's missing assets with the recipe from the default branch, and the asset uploads to that version's Release.
-      - A caller can retire one missing asset of one version commit, and state_of then treats that release as complete for that asset only.
-      - Neither path hides a missing asset of any other release.
-      - A tagged release that still misses a declared asset stays in the plan after a newer version commit lands, so it is never dropped without a rebuild or a retirement.
-    notes:
-      - "2026-11-11, hakkiri lead: hakkiri v0.0.3 has no linux-x64 tarball because its version commit's prepare.sh runs apt-get, which failed on GitHub's runners from 14:21 UTC; hakkiri PR 85 fixed the recipe on main, but the asset job builds from the old commit's tree, so every push to main replans v0.0.3 and reruns the broken job (state_of, src/pending.rs:400-422)."
-      - "2026-11-11, hakkiri lead: run 43053358185 on 3535fb8 (v0.0.4) planned only hakkiri 0.0.4, so v0.0.3's missing linux-x64 dropped out; pending() checks only the current version's completeness, and earlier versions enter only through git::unreleased_below, which lists untagged ones."
-
-  - id: VER-125
-    title: Place an asset target's problems on its own line
-    scope: 'config: assets'
-    outcome: >-
-      A problem in a target under assets names the path the file holds and lands on
-      that line.
-    blocked_by: []
-    acceptance:
-      - A bad files list under assets.linux-x64 fails the load at the line of that list, and the message names assets.linux-x64.files with no targets segment.
-      - Every other problem in .ctl/ver.yaml prints and lands exactly as before.
-    plan: openspec/changes/flattened-asset-errors/proposal.md
-    notes:
-      - 2026-11-11, ctl-core 0.7.3 ships Input::flattened (ctl-core PR 284), and verctl main pins ctl-core 0.7.0, so a target's problem names assets.targets.<id> and lands on the assets line.
-
-  - id: VER-126
-    title: Cap the Version PR body at GitHub's limit
-    scope: 'release: Version PR'
-    outcome: >-
-      A Version PR opens at any changelog size, so a repository with many pending
-      fragments still releases.
-    blocked_by: []
-    acceptance:
-      - A changelog of at most 65,536 characters gives the same Version PR body as before.
-      - A longer changelog gives a body of at most 65,536 characters that keeps every whole line that fits, never cuts inside a fenced code block, never ends on a heading, and ends with a note that points at the changelog files in the diff.
-    plan: openspec/changes/version-pr-body-cap/proposal.md
-    notes:
-      - '2026-11-12: nishiki Release run 43146966330 failed to open the Version PR with body is too long (maximum is 65536 characters), with 275 pending fragments.'
-
-  - id: VER-128
-    title: Build verctl once per platform in its own release
-    scope: release asset, release workflow, defaults
-    outcome: >-
-      verctl's own release packs each platform's tarball from the binary its build
-      job compiled, and every default GitHub-hosted Ubuntu label verctl owns is
-      ubuntu-26.04 or ubuntu-26.04-arm.
-    blocked_by: []
-    acceptance:
-      - release asset --prebuilt packs a binary built earlier without running prepare or build, and refuses a target that packs files and a path that is not a file.
-      - The assets job reuses the run's verctl build when the version commit is the run's commit, and compiles an older version commit from its own tree.
-      - The release workflow, the built-in linux-x64 target, the ci default, and this repository's runners name ubuntu-26.04 or ubuntu-26.04-arm.
-    plan: openspec/changes/release-build-once/proposal.md
-    notes:
-      - '2026-11-13, stacked on draft-release-assets: the self-release build job compiled verctl once and each assets job compiled it again from the same commit.'
-
-  - id: VER-129
-    title: 'Release from HEAD: drop the old-commit plan and refuse_skipped_versions'
-    scope: release, status, release.yml
-    outcome: >-
-      A run releases the versions HEAD holds, from HEAD, and no job checks out an older commit.
-    blocked_by: []
-    acceptance:
-      - status and release read HEAD only, and src/ holds no refuse_skipped_versions.
-      - release.yml checks out github.sha in every job and has no matrix of version commits.
-      - release no longer refuses a commit that is not a version commit.
-    plan: openspec/changes/release-from-head/proposal.md
-    notes:
-      - On 2026-11-13, every shrub Release run since 2026-11-11 failed at `mise install --locked` on version commit `1ecc0b5`. Its lock has no checksum for taplo 0.10.0.
-      - mise 2026.11.6 refuses a locked download without a checksum, through the `locked_require_checksum` setting.
-      - The operator decided the design on 2026-11-13; docs/research/2026-11-13-atomic-releases.md holds it.
-
-  - id: VER-134
-    title: "Release order: assets in a draft, then the registries, then the tag"
-    scope: release, status
-    outcome: >-
-      A release creates its tag only by publishing the draft Release after every
-      upload, and status reports a partial release that a rerun resumes.
-    blocked_by:
-      - VER-129
-    acceptance:
-      - A release publishes the tag last, with the draft Release that already holds every asset.
-      - status reports a partial release with its count and cause, and a rerun skips every crate the index lists.
-    plan: openspec/changes/release-order/proposal.md
-    notes:
-      - The operator decided the design on 2026-11-13; docs/research/2026-11-13-atomic-releases.md holds it.
-
-  - id: VER-135
-    title: "Release checks: named checks, release --dry-run, and the freeze"
-    scope: check, release, status, .ctl/ver.yaml
-    outcome: >-
-      Every upload is proven before the first, and the default branch takes no other
-      change until a landed release completes.
-    blocked_by:
-      - VER-134
-    acceptance:
-      - verctl check runs the checks it names, bare check runs fragments and served, and check --versions no longer parses.
-      - The registry check proves existence and owners without a token, and the trust check proves the trusted publisher with an owner token.
-      - 'The registry check fails every other pull request while the default branch holds an incomplete release, unless the pull request is labelled verctl: unfreeze.'
-      - release runs the checks release_checks names, registry and trust by default, before its first upload, and release --dry-run prints the plan and runs the same checks; no step repeats a gate CI or the Version PR already passed.
-    plan: openspec/changes/release-checks/proposal.md
-    notes:
-      - The operator decided the design on 2026-11-13; docs/research/2026-11-13-atomic-releases.md holds it.
-
-  - id: VER-136
-    title: "First publish: release --new, release trust and release bootstrap for a crate the registry lacks"
-    scope: release, release.yml
-    outcome: >-
-      A crate crates.io lacks is created with the registry token at the version the
-      default branch holds, and its trusted publisher is registered once.
-    blocked_by:
-      - VER-135
-    acceptance:
-      - verctl release --new lets a release create each crate the registry lacks with the registry token.
-      - verctl release trust adds the trusted publisher entry only when it is missing, and release trust --dry-run sends no POST.
-      - verctl release bootstrap is release --new then release trust for each crate that run created.
-      - The publish-new input lets CI run release --new with the registry-token secret, and defaults to false.
-      - shrub-process is published through release bootstrap.
-    plan: openspec/changes/first-publish/proposal.md
-    notes:
-      - The operator decided the design on 2026-11-13; docs/research/2026-11-13-atomic-releases.md holds it.
-      - The operator decided on 2026-11-14 that release bootstrap is the shorthand for release --new then release trust.
 
   - id: VER-137
     title: Give every hand-typed verctl flag a short form
@@ -589,62 +253,6 @@ queue:
       - Blocked on ctl-core CTC-036, live regions and progress, which owns streams and the live region.
       - 'Decided 2026-11-13 (operator): the mode follows the run, and a flag only overrides it.'
 
-  - id: VER-139
-    title: Run semver checks past the cooldown for trusted crates
-    scope: semver
-    outcome: >-
-      A semver check that the publish-age cooldown blocks only on crates a
-      CARGO_TRUSTED_OWNERS login owns passes or fails on the API comparison.
-    blocked_by: []
-    acceptance:
-      - verctl semver reruns cargo semver-checks with CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow when every crate the cooldown rejected has a trusted user owner.
-      - verctl semver fails as before, naming each rejected crate and the reason, when any rejected crate is untrusted or CARGO_TRUSTED_OWNERS is unset.
-    plan: openspec/changes/semver-trusted-cooldown/proposal.md
-    notes:
-      - 2026-11-13, ctl-core and qctl template update PRs failed Publish checks on their own releases published under 3 days before.
-
-  - id: VER-145
-    title: Publish a workspace member past the cooldown for its own siblings
-    scope: src/publisher.rs, src/semver_check.rs
-    outcome: >-
-      A workspace release publishes every member in one run, even when a member
-      requires a sibling published seconds earlier under the publish-age cooldown.
-    blocked_by: []
-    acceptance:
-      - A member upload that the cooldown refuses only for workspace members runs once more with the cooldown off and publishes.
-      - A cooldown refusal that names a crate outside the workspace still fails, naming that crate.
-    plan: openspec/changes/publish-sibling-cooldown/proposal.md
-    notes:
-      - 2026-11-27, the ctl-core 0.8.0-rc.2 release stopped at ctl-layout because cargo refused ctl-text, published four seconds earlier in the same run, as too new for the three-day cooldown.
-
-  - id: VER-140
-    title: Drop the docs.rs wait from releases
-    scope: release, workflow
-    outcome: A release spends no runner time waiting for docs.rs.
-    blocked_by: []
-    acceptance:
-      - release.yml has no docs job and no docs input.
-      - verctl docs exits 2 as an unknown command.
-    plan: openspec/changes/drop-docs-wait/proposal.md
-    notes:
-      - 2026-11-13, the operator chose removal; no other release tool waits for docs.rs.
-
-  - id: VER-142
-    title: Publish workspace members past the cooldown
-    scope: release
-    outcome: >-
-      verctl release publishes every member of a multi-crate workspace in one run,
-      although each member depends on one it published seconds earlier.
-    blocked_by: []
-    acceptance:
-      - cargo publish in verctl release runs with CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow when every crate the cooldown rejects is a member of the release being published, or is owned by a CARGO_TRUSTED_OWNERS login as VER-139 does for semver.
-      - A test publishes a two-crate workspace whose second crate requires the first at the exact new version, under a 3-day CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE, and both publish.
-      - Any other cooldown rejection still fails the release and names the crate.
-    links:
-      - https://github.com/victor-software-house/ctl-core/actions/runs/44977007643
-    notes:
-      - '2026-11-22, ctl-core 0.8.0-rc.1: release published ctl-text, then cargo refused ctl-layout because ctl-text was 4 seconds old under the template v0.0.102 cooldown. ctl-layout, ctl-term and ctl-core were published by hand from the version commit, and a rerun of the release workflow made the tag and Release.'
-
   - id: VER-143
     title: Close the Version PR when nothing is pending
     scope: release
@@ -657,21 +265,7 @@ queue:
       - version --pr closes the open verctl/release/<base> pull request, with a comment naming the commit that released its versions, when status finds no pending fragment.
       - A test covers a Version PR opened before the release commit landed, then closed by the next run.
     notes:
-      - '2026-11-22, firescale: the run for PR 966 opened Version PR 968 from main just before Version PR 949 merged in the same queue group. The run for 949 released v0.1.0-rc.1 and left 968 open with a tree identical to main; it was closed by hand (operator, 2026-11-22).'
-
-  - id: VER-144
-    title: Publish a crate added to a workspace after its version was tagged
-    scope: release bootstrap, check registry
-    outcome: >-
-      A workspace crate added to a group whose current version is already tagged
-      reaches crates.io through verctl, and its pull request passes check registry.
-    blocked_by: []
-    acceptance:
-      - release bootstrap publishes a new workspace member at the version the default branch holds when the tag for that version names an earlier commit.
-      - check registry does not count a workspace member that only the checked commit adds against a release that was complete before it.
-      - A pull request that adds a workspace member at an already released version passes check registry with no label.
-    notes:
-      - '2026-11-26, found in ctl-core: adding the ctl-input member at 0.8.0-rc.1 made every pull request fail check registry. The freeze named ctl-core@0.8.0-rc.1 incomplete, the verctl unfreeze label cleared only the freeze, and release bootstrap refused because tag v0.8.0-rc.1 names a commit before the member existed. The crate was published with cargo publish and its trusted publisher added with release trust.'
+      - '2026-11-22, a consumer repository saw a run open a Version PR from main just before an earlier Version PR merged in the same queue group. The earlier run released the candidate and left the second Version PR open with a tree identical to main; it was closed by hand (operator, 2026-11-22).'
 
   - id: VER-146
     title: Let a release repair pass the release freeze
@@ -685,135 +279,6 @@ queue:
       - The freeze still refuses every other pull request while a release is incomplete.
     notes:
       - '2026-11-27, ctl-core 0.8.0-rc.2 stopped on the publish-age cooldown; the pin bump to verctl 0.8.6-rc.9 that repairs it failed the freeze, and passed only with the verctl: unfreeze label.'
-
-  - id: VER-149
-    title: Publish a signed packslip with each Release that has assets
-    scope: verctl release, reusable release workflow
-    outcome: >-
-      A repository that names a packslip manifest in .ctl/ver.yaml gets a
-      signed packslip.sigstore.json on each Release with assets, built by the
-      reusable workflow, so mise installs, locks and completes the CLI through
-      its packslip backend.
-    blocked_by: []
-    plan: openspec/changes/packslip-release/proposal.md
-    acceptance:
-      - The packslip-release OpenSpec change's tasks pass, with the evidence under each.
-      - A new platform, such as a musl build beside a glibc one, needs only declarations in .ctl/ver.yaml and no verctl code.
-    notes:
-      - '2026-11-27, the operator asked that every ctl release publish a packslip through the shared release path, that platform combinations need no verctl code, that musl builds ship only where a repository declares them, and that each release declare its skill.'
-      - '2026-11-28, the operator asked that the release of a private repository be signed and stay private, so the reusable workflow takes an optional packslip-key secret and signs with that key and no transparency-log entry.'
-
-  - id: VER-150
-    title: Print the completion registration for bash, zsh and fish
-    scope: >-
-      Cargo.toml, src/cli.rs, src/main.rs, src/presentation.rs, tests/completion.rs,
-      skills/verctl, src/instructions.md
-    outcome: >-
-      verctl prints its completion registration for bash, zsh and fish from
-      ctl-core's verb
-    blocked_by: []
-    acceptance:
-      - tests/completion.rs runs the binary with completion bash, zsh and fish and each script registers verctl through COMPLETE, and COMPLETE=bash verctl -- verctl st offers status.
-    notes:
-      - 2026-11-29 (UTC), the ctl release path installs through mise packslip, which completes each CLI through its completion verb; verctl had none, so completion zsh exited 2.
-
-  - id: VER-151
-    title: Complete verctl in PowerShell and elvish through ctl-core 0.8.0-rc.3
-    scope: "verctl: completion"
-    outcome: >-
-      verctl prints its completion registration for PowerShell and elvish as well as
-      bash, zsh and fish, and mise completes verctl in PowerShell through its packslip.
-    blocked_by: []
-    acceptance:
-      - verctl completion powershell, pwsh and elvish print a registration.
-      - The packslip manifest lists bash, zsh, fish, powershell and elvish.
-    notes:
-      - 2026-11-29 (UTC), ctl-core 0.8.0-rc.3 adds PowerShell and elvish to the completion verb and pwsh as an alias.
-
-  - id: VER-152
-    title: Serve packslip pins for verctl
-    scope: "verctl: release"
-    outcome: >-
-      The served ver task, the example mise config and the instructions install
-      verctl through mise's packslip backend.
-    blocked_by: []
-    acceptance:
-      - No served file, example or instruction names github:victor-software-house/verctl.
-      - tasks/ver/ver installs verctl through packslip:victor-software-house/verctl.
-    notes:
-      - 2026-11-29 (UTC), the ctl release path pins every ctl CLI through mise's packslip backend, which reads the signed manifest and links the skill and completions.
-
-  - id: VER-153
-    title: Give the release workflow verctl flags for one-command steps
-    scope: >-
-      build.rs, src/cli.rs, src/main.rs, src/assets.rs, .github/workflows/release.yml,
-      skills/verctl, src/instructions.md
-    outcome: >-
-      verctl checks its own minimum version, writes verctl-version from status,
-      and packs its own build for its compiled triple, so release.yml needs no
-      shell check for them.
-    plan: openspec/changes/release-workflow-flags/proposal.md
-    blocked_by: []
-    acceptance:
-      - verctl status --min-version above the running version fails before status runs, and a candidate orders below its stable release.
-      - status --github-output writes verctl-version.
-      - release asset --prebuilt-self packs the running verctl only for a target of the triple build.rs exports, refuses another version, and --prebuilt and --prebuilt-triple are unknown arguments.
-    notes:
-      - 2026-11-29 (UTC), the actions repository's workflow_scripts policy allows one command per job step; OpenSpec change release-workflow-flags. The workflow step that passes --min-version changes after a release carries it.
-      - '2026-11-29 (UTC), the operator dropped status --mise-ignored-config-paths: release.yml loses the mise-ignored-config-paths input in another change, and callers scope tools with MISE_ENV profiles.'
-      - 2026-11-29 (UTC), the operator removed --prebuilt, --prebuilt-triple, VERCTL_PREBUILT and VERCTL_PREBUILT_TRIPLE as a patch, and accepted clap's unknown-argument error for callers on a verctl that predates --min-version.
-
-  - id: VER-154
-    title: Run release.yml steps one command each without a new verctl
-    scope: >-
-      .github/workflows/release.yml, mise.release.toml, src/instructions.md,
-      README.md
-    outcome: >-
-      release.yml drops the mise-ignored-config-paths input and the shell blocks
-      that need no new verctl, so more steps run one command each.
-    blocked_by: []
-    plan: openspec/changes/release-workflow-steps/proposal.md
-    acceptance:
-      - release.yml declares no mise-ignored-config-paths input and sets no MISE_IGNORED_CONFIG_PATHS.
-      - Each build step runs only chmod +x, and mise.release.toml puts RUNNER_TEMP/verctl-build first on PATH.
-      - assets and publish run mise exec with VERCTL_TOOL, and no step exports VERCTL_BIN.
-      - No step checks the registry-token secret or release sign, and the trusted-publishing mint skips under publish-new without the secret.
-    notes:
-      - '2026-11-29 (UTC), the operator moved the PATH entry into mise.release.toml and removed mise-ignored-config-paths, so callers scope tools with MISE_ENV profiles. Its only external caller pins the workflow at v0.7.2 and moves its Python stack into a profile when it moves the ref.'
-
-  - id: VER-155
-    title: Check the minimum verctl in release.yml through --min-version
-    scope: >-
-      .github/workflows/release.yml, src/instructions.md,
-      .ctl/operator/instructions.md.jinja
-    outcome: >-
-      The plan job checks the pinned verctl with status --min-version and installs
-      the planned verctl from the lock in one command, so the minimum step and its sort
-      -V script are gone.
-    blocked_by: []
-    acceptance:
-      - Plan runs mise run ver status --min-version with MINIMUM 0.8.6-rc.14, and no step compares versions with sort -V.
-      - Without verctl-artifact, one step after Plan runs mise install --locked for the planned packslip verctl.
-      - The plan job output verctl-version reads steps.plan.outputs.verctl-version.
-    plan: openspec/changes/release-workflow-steps/proposal.md
-    notes:
-      - 2026-11-29 (UTC), verctl 0.8.6-rc.14 ships --min-version. The operator accepted clap's unexpected-argument error for a caller on a verctl that predates the option.
-
-  - id: VER-156
-    title: Configure each part of the packslip per repository
-    scope: verctl release, reusable release workflow, actions/packslip
-    outcome: >-
-      A repository sets its packslip manifest, provenance mode, per-target
-      settings and generated files in .ctl/ver.yaml, and one verb signs the
-      packslip keyless or with a key, from the reusable workflow or its own.
-    blocked_by: []
-    plan: openspec/changes/packslip-options/proposal.md
-    acceptance:
-      - The packslip-options OpenSpec change's tasks pass, with the evidence under each.
-      - A new packslip key, top-level or per artifact, needs no verctl code.
-    notes:
-      - '2026-11-30, the operator asked that every part of the packslip be configurable per repository, that the man page and usage spec ship inside each tarball, that per-target settings go in a table per asset target, and that the signing verb be named for the packslip it signs. The release-sign verb and the uploaded output go with no compatibility path (operator, 2026-11-30).'
-      - '2026-11-30, the operator chose a committed packslip.pubkey for the key-mode check (operator, 2026-11-30).'
 
   - id: VER-157
     title: Read the declarations file in every format ctl-core reads
@@ -834,7 +299,7 @@ queue:
     outcome: >-
       verctl's tarballs contain a man page the binary prints, and its packslip
       declares it, so mise and Homebrew install it.
-    blocked_by: [VER-156]
+    blocked_by: []
     acceptance:
       - An assets.generated entry writes share/man/man1/verctl.1, and the packslip lists it as a man resource.
     notes:
@@ -1238,24 +703,11 @@ horizon:
     notes:
       - 2026-11-10, split from package-discovery (VER-085) at one boundary of its work, because each change stays within the templates specs:budget word budgets.
 
-  - id: VER-108
-    title: Split verctl into crates and modules by concept
-    scope: refactor
-    outcome: >-
-      Each verctl concept has one home: a workspace crate where it carries its own heavy dependency or a consumer wants it alone, a module otherwise, released at one version as ctl-core is.
-    kind: deferred
-    open: verctl 0.8.0 is released.
-    notes:
-      - git.rs held 3481 lines and 30 public functions, config.rs 2524, github.rs 1638, at main 2665f11.
-      - Split git.rs into branches, history, remote, and worktree; move the release proofs beside release; split config.rs per .ctl/ver.yaml section; move each in-file test module into its own file; move command handlers out of main.rs.
-      - Each split is a pure move in its own pull request, proved by the existing tests (operator, 2026-11-10).
-      - 'Candidates for crates: git on gix, the GitHub client, config and drivers with lockfiles, registries and publishers; the verctl crate stays the facade and the binary (operator, 2026-11-10).'
-
   - id: VER-109
     title: Decide whether children inherit the mise mirror token
     scope: release
     outcome: >-
-      A publisher and an asset build see the mise release-mirror session token only
+      A publisher and an asset build see the mise download-mirror session token only
       if the operator decides they may.
     kind: evaluation
     open: >-
@@ -1405,6 +857,522 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-152
+    title: Serve packslip pins for verctl
+    scope: "verctl: release"
+    outcome: >-
+      The served ver task, the example mise config and the instructions install
+      verctl through mise's packslip backend.
+    notes:
+      - 2026-11-29 (UTC), the ctl release path pins every ctl CLI through mise's packslip backend, which reads the signed manifest and links the skill and completions.
+    completed: 2026-12-01T12:45:02
+    evidence:
+      - 'Shipped in #442 (v0.8.6-rc.14).'
+    disposition: completed
+
+  - id: VER-151
+    title: Complete verctl in PowerShell and elvish through ctl-core 0.8.0-rc.3
+    scope: "verctl: completion"
+    outcome: >-
+      verctl prints its completion registration for PowerShell and elvish as well as
+      bash, zsh and fish, and mise completes verctl in PowerShell through its packslip.
+    notes:
+      - 2026-11-29 (UTC), ctl-core 0.8.0-rc.3 adds PowerShell and elvish to the completion verb and pwsh as an alias.
+    completed: 2026-12-01T12:45:02
+    evidence:
+      - 'Shipped in #440 (v0.8.6-rc.13).'
+    disposition: completed
+
+  - id: VER-150
+    title: Print the completion registration for bash, zsh and fish
+    scope: >-
+      Cargo.toml, src/cli.rs, src/main.rs, src/presentation.rs, tests/completion.rs,
+      skills/verctl, src/instructions.md
+    outcome: >-
+      verctl prints its completion registration for bash, zsh and fish from
+      ctl-core's verb
+    notes:
+      - 2026-11-29 (UTC), the ctl release path installs through mise packslip, which completes each CLI through its completion verb; verctl had none, so completion zsh exited 2.
+    completed: 2026-12-01T12:45:02
+    evidence:
+      - 'Shipped in #437 (v0.8.6-rc.12).'
+    disposition: completed
+
+  - id: VER-144
+    title: Publish a crate added to a workspace after its version was tagged
+    scope: release bootstrap, check registry
+    outcome: >-
+      A workspace crate added to a group whose current version is already tagged
+      reaches crates.io through verctl, and its pull request passes check registry.
+    notes:
+      - '2026-11-26, found in ctl-core: adding the ctl-input member at 0.8.0-rc.1 made every pull request fail check registry. The freeze named ctl-core@0.8.0-rc.1 incomplete, the verctl unfreeze label cleared only the freeze, and release bootstrap refused because tag v0.8.0-rc.1 names a commit before the member existed. The crate was published with cargo publish and its trusted publisher added with release trust.'
+      - '2026-12-01, operator chose Design A: ignore post-tag workspace members at the already-tagged release commit and downgrade them to new notices on a clear freeze so the next Version PR and release bootstrap ship them without ghost publishes.'
+    completed: 2026-12-01T12:45:02
+    evidence:
+      - 'Design A shipped in #460 and released in v0.8.6-rc.17 (#461).'
+    disposition: completed
+
+  - id: VER-142
+    title: Publish workspace members past the cooldown
+    scope: release
+    outcome: >-
+      verctl release publishes every member of a multi-crate workspace in one run,
+      although each member depends on one it published seconds earlier.
+    links:
+      - https://github.com/victor-software-house/ctl-core/actions/runs/44977007643
+    notes:
+      - '2026-11-22, ctl-core 0.8.0-rc.1: release published ctl-text, then cargo refused ctl-layout because ctl-text was 4 seconds old under the template v0.0.102 cooldown. ctl-layout, ctl-term and ctl-core were published by hand from the version commit, and a rerun of the release workflow made the tag and Release.'
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - Superseded by VER-145 (#429, v0.8.6-rc.9).
+    disposition: dropped
+
+  - id: VER-124
+    title: Rebuild or retire an old release commit's missing assets
+    scope: pending, publish, release asset, the release workflow
+    outcome: >-
+      A release whose asset recipe broke at its version commit can be completed with
+      the default branch's recipe, or its missing asset retired, so later pushes stop
+      rerunning the same failing job.
+    notes:
+      - "2026-11-11, hakkiri lead: hakkiri v0.0.3 has no linux-x64 tarball because its version commit's prepare.sh runs apt-get, which failed on GitHub's runners from 14:21 UTC; hakkiri PR 85 fixed the recipe on main, but the asset job builds from the old commit's tree, so every push to main replans v0.0.3 and reruns the broken job (state_of, src/pending.rs:400-422)."
+      - "2026-11-11, hakkiri lead: run 43053358185 on 3535fb8 (v0.0.4) planned only hakkiri 0.0.4, so v0.0.3's missing linux-x64 dropped out; pending() checks only the current version's completeness, and earlier versions enter only through git::unreleased_below, which lists untagged ones."
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - Superseded by VER-129 (#370, release from HEAD) and VER-127 (#359, immutable Release shortfalls).
+    disposition: dropped
+
+  - id: VER-118
+    title: Release jobs reuse compiled work
+    scope: release.yml
+    outcome: >-
+      A release compiles verctl once per platform for the tool, and the asset and
+      publish jobs stop compiling it cold.
+    notes:
+      - '2026-11-10, run 42917622310 compiled verctl 7 times: 3 tool builds, 3 asset builds with no mbx step, and the publish verify build (1m17s).'
+      - The asset jobs build the version commit, which can be older than the run commit, so they cannot always reuse the tool build.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - 'Shipped: mbx asset cache in 0.8.1 (#320), prebuilt binary reuse in 0.8.4 (#361), and --prebuilt-self in 0.8.6-rc.14 (#444).'
+    disposition: completed
+
+  - id: VER-156
+    title: Configure each part of the packslip per repository
+    scope: verctl release, reusable release workflow, actions/packslip
+    outcome: >-
+      A repository sets its packslip manifest, provenance mode, per-target
+      settings and generated files in .ctl/ver.yaml, and one verb signs the
+      packslip keyless or with a key, from the reusable workflow or its own.
+    plan: openspec/changes/archive/2026-12-01-packslip-options/proposal.md
+    notes:
+      - '2026-11-30, the operator asked that every part of the packslip be configurable per repository, that the man page and usage spec ship inside each tarball, that per-target settings go in a table per asset target, and that the signing verb be named for the packslip it signs. The release-sign verb and the uploaded output go with no compatibility path (operator, 2026-11-30).'
+      - '2026-11-30, the operator chose a committed packslip.pubkey for the key-mode check (operator, 2026-11-30).'
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-packslip-options/
+    disposition: completed
+
+  - id: VER-155
+    title: Check the minimum verctl in release.yml through --min-version
+    scope: >-
+      .github/workflows/release.yml, src/instructions.md,
+      .ctl/operator/instructions.md.jinja
+    outcome: >-
+      The plan job checks the pinned verctl with status --min-version and installs
+      the planned verctl from the lock in one command, so the minimum step and its sort
+      -V script are gone.
+    plan: openspec/changes/archive/2026-12-01-release-workflow-steps/proposal.md
+    notes:
+      - 2026-11-29 (UTC), verctl 0.8.6-rc.14 ships --min-version. The operator accepted clap's unexpected-argument error for a caller on a verctl that predates the option.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-release-workflow-steps/
+    disposition: completed
+
+  - id: VER-154
+    title: Run release.yml steps one command each without a new verctl
+    scope: >-
+      .github/workflows/release.yml, mise.release.toml, src/instructions.md,
+      README.md
+    outcome: >-
+      release.yml drops the mise-ignored-config-paths input and the shell blocks
+      that need no new verctl, so more steps run one command each.
+    plan: openspec/changes/archive/2026-12-01-release-workflow-steps/proposal.md
+    notes:
+      - '2026-11-29 (UTC), the operator moved the PATH entry into mise.release.toml and removed mise-ignored-config-paths, so callers scope tools with MISE_ENV profiles. Its only external caller pins the workflow at v0.7.2 and moves its Python stack into a profile when it moves the ref.'
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-release-workflow-steps/
+    disposition: completed
+
+  - id: VER-153
+    title: Give the release workflow verctl flags for one-command steps
+    scope: >-
+      build.rs, src/cli.rs, src/main.rs, src/assets.rs, .github/workflows/release.yml,
+      skills/verctl, src/instructions.md
+    outcome: >-
+      verctl checks its own minimum version, writes verctl-version from status,
+      and packs its own build for its compiled triple, so release.yml needs no
+      shell check for them.
+    plan: openspec/changes/archive/2026-12-01-release-workflow-flags/proposal.md
+    notes:
+      - 2026-11-29 (UTC), the actions repository's workflow_scripts policy allows one command per job step; OpenSpec change release-workflow-flags. The workflow step that passes --min-version changes after a release carries it.
+      - '2026-11-29 (UTC), the operator dropped status --mise-ignored-config-paths: release.yml loses the mise-ignored-config-paths input in another change, and callers scope tools with MISE_ENV profiles.'
+      - 2026-11-29 (UTC), the operator removed --prebuilt, --prebuilt-triple, VERCTL_PREBUILT and VERCTL_PREBUILT_TRIPLE as a patch, and accepted clap's unknown-argument error for callers on a verctl that predates --min-version.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-release-workflow-flags/
+    disposition: completed
+
+  - id: VER-149
+    title: Publish a signed packslip with each Release that has assets
+    scope: verctl release, reusable release workflow
+    outcome: >-
+      A repository that names a packslip manifest in .ctl/ver.yaml gets a
+      signed packslip.sigstore.json on each Release with assets, built by the
+      reusable workflow, so mise installs, locks and completes the CLI through
+      its packslip backend.
+    plan: openspec/changes/archive/2026-12-01-packslip-release/proposal.md
+    notes:
+      - '2026-11-27, the operator asked that every ctl release publish a packslip through the shared release path, that platform combinations need no verctl code, that musl builds ship only where a repository declares them, and that each release declare its skill.'
+      - '2026-11-28, the operator asked that the release of a private repository be signed and stay private, so the reusable workflow takes an optional packslip-key secret and signs with that key and no transparency-log entry.'
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-packslip-release/
+    disposition: completed
+
+  - id: VER-140
+    title: Drop the docs.rs wait from releases
+    scope: release, workflow
+    outcome: A release spends no runner time waiting for docs.rs.
+    plan: openspec/changes/archive/2026-12-01-drop-docs-wait/proposal.md
+    notes:
+      - 2026-11-13, the operator chose removal; no other release tool waits for docs.rs.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-drop-docs-wait/
+    disposition: completed
+
+  - id: VER-145
+    title: Publish a workspace member past the cooldown for its own siblings
+    scope: src/publisher.rs, src/semver_check.rs
+    outcome: >-
+      A workspace release publishes every member in one run, even when a member
+      requires a sibling published seconds earlier under the publish-age cooldown.
+    plan: openspec/changes/archive/2026-12-01-publish-sibling-cooldown/proposal.md
+    notes:
+      - 2026-11-27, the ctl-core 0.8.0-rc.2 release stopped at ctl-layout because cargo refused ctl-text, published four seconds earlier in the same run, as too new for the three-day cooldown.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-publish-sibling-cooldown/
+    disposition: completed
+
+  - id: VER-139
+    title: Run semver checks past the cooldown for trusted crates
+    scope: semver
+    outcome: >-
+      A semver check that the publish-age cooldown blocks only on crates a
+      CARGO_TRUSTED_OWNERS login owns passes or fails on the API comparison.
+    plan: openspec/changes/archive/2026-12-01-semver-trusted-cooldown/proposal.md
+    notes:
+      - 2026-11-13, ctl-core and qctl template update PRs failed Publish checks on their own releases published under 3 days before.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-semver-trusted-cooldown/
+    disposition: completed
+
+  - id: VER-136
+    title: "First publish: release --new, release trust and release bootstrap for a crate the registry lacks"
+    scope: release, release.yml
+    outcome: >-
+      A crate crates.io lacks is created with the registry token at the version the
+      default branch holds, and its trusted publisher is registered once.
+    plan: openspec/changes/archive/2026-12-01-first-publish/proposal.md
+    notes:
+      - The operator decided the design on 2026-11-13; docs/research/2026-11-13-atomic-releases.md holds it.
+      - The operator decided on 2026-11-14 that release bootstrap is the shorthand for release --new then release trust.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-first-publish/
+    disposition: completed
+
+  - id: VER-135
+    title: "Release checks: named checks, release --dry-run, and the freeze"
+    scope: check, release, status, .ctl/ver.yaml
+    outcome: >-
+      Every upload is proven before the first, and the default branch takes no other
+      change until a landed release completes.
+    plan: openspec/changes/archive/2026-12-01-release-checks/proposal.md
+    notes:
+      - The operator decided the design on 2026-11-13; docs/research/2026-11-13-atomic-releases.md holds it.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-release-checks/
+    disposition: completed
+
+  - id: VER-134
+    title: "Release order: assets in a draft, then the registries, then the tag"
+    scope: release, status
+    outcome: >-
+      A release creates its tag only by publishing the draft Release after every
+      upload, and status reports a partial release that a rerun resumes.
+    plan: openspec/changes/archive/2026-12-01-release-order/proposal.md
+    notes:
+      - The operator decided the design on 2026-11-13; docs/research/2026-11-13-atomic-releases.md holds it.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-release-order/
+    disposition: completed
+
+  - id: VER-129
+    title: 'Release from HEAD: drop the old-commit plan and refuse_skipped_versions'
+    scope: release, status, release.yml
+    outcome: >-
+      A run releases the versions HEAD holds, from HEAD, and no job checks out an older commit.
+    plan: openspec/changes/archive/2026-12-01-release-from-head/proposal.md
+    notes:
+      - On 2026-11-13, every shrub Release run since 2026-11-11 failed at `mise install --locked` on version commit `1ecc0b5`. Its lock has no checksum for taplo 0.10.0.
+      - mise 2026.11.6 refuses a locked download without a checksum, through the `locked_require_checksum` setting.
+      - The operator decided the design on 2026-11-13; docs/research/2026-11-13-atomic-releases.md holds it.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-release-from-head/
+    disposition: completed
+
+  - id: VER-128
+    title: Build verctl once per platform in its own release
+    scope: release asset, release workflow, defaults
+    outcome: >-
+      verctl's own release packs each platform's tarball from the binary its build
+      job compiled, and every default GitHub-hosted Ubuntu label verctl owns is
+      ubuntu-26.04 or ubuntu-26.04-arm.
+    plan: openspec/changes/archive/2026-12-01-release-build-once/proposal.md
+    notes:
+      - '2026-11-13, stacked on draft-release-assets: the self-release build job compiled verctl once and each assets job compiled it again from the same commit.'
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-release-build-once/
+    disposition: completed
+
+  - id: VER-126
+    title: Cap the Version PR body at GitHub's limit
+    scope: 'release: Version PR'
+    outcome: >-
+      A Version PR opens at any changelog size, so a repository with many pending
+      fragments still releases.
+    plan: openspec/changes/archive/2026-12-01-version-pr-body-cap/proposal.md
+    notes:
+      - '2026-11-12: nishiki Release run 43146966330 failed to open the Version PR with body is too long (maximum is 65536 characters), with 275 pending fragments.'
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-version-pr-body-cap/
+    disposition: completed
+
+  - id: VER-125
+    title: Place an asset target's problems on its own line
+    scope: 'config: assets'
+    outcome: >-
+      A problem in a target under assets names the path the file holds and lands on
+      that line.
+    plan: openspec/changes/archive/2026-12-01-flattened-asset-errors/proposal.md
+    notes:
+      - 2026-11-11, ctl-core 0.7.3 ships Input::flattened (ctl-core PR 284), and verctl main pins ctl-core 0.7.0, so a target's problem names assets.targets.<id> and lands on the assets line.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-flattened-asset-errors/
+    disposition: completed
+
+  - id: VER-120
+    title: Publish options belong to the package's publisher
+    scope: verctl config, publisher, release
+    outcome: >-
+      A package sets typed options for the publisher it resolves to, and a manifest
+      that opts out of publishing needs no publisher key.
+    plan: openspec/changes/archive/2026-12-01-publish-options/proposal.md
+    notes:
+      - 2026-11-10, replaces the `publish` argv override that was removed from the release build pull request because it turned off the crates.io lookup.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-publish-options/
+    disposition: completed
+
+  - id: VER-104
+    title: release.yml takes the registry token only as the registry-token secret
+    scope: release.yml publish job
+    outcome: 'A caller passes its registry token by name, from a repository or an environment, and never passes secrets: inherit.'
+    plan: openspec/changes/archive/2026-12-01-registry-token-secret/proposal.md
+    notes:
+      - 2026-11-10, the operator placed this break in the 0.8.0 minor (operator, 2026-11-10).
+      - 2026-11-10, registry-token-env stays as the variable the publisher reads, because that name differs by registry.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-registry-token-secret/
+    disposition: completed
+
+  - id: VER-091
+    title: Rename prepare, pin, publish, and assets
+    scope: verctl
+    outcome: >-
+      Callers name the version step, the pin rewrite, the release step, and the asset build by the names the release plan uses.
+    plan: openspec/changes/archive/2026-12-01-command-renames/proposal.md
+    notes:
+      - 2026-11-09, the operator placed this in the 0.8.0 minor; the pin rename changes only the name.
+      - 2026-11-10, the operator added the publish and assets renames to 0.8.0 and moved the release plan into status.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-command-renames/
+    disposition: completed
+
+  - id: VER-090
+    title: The config file names the Version PR, and the label is gone
+    scope: verctl
+    outcome: >-
+      A repository sets its Version PR title and commit message in .ctl/ver.yaml, and
+      no unused label is applied.
+    plan: openspec/changes/archive/2026-12-01-version-pr-proposal/proposal.md
+    notes:
+      - 2026-11-09, the operator placed this in the 0.8.0 minor.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-version-pr-proposal/
+    disposition: completed
+
+  - id: VER-092
+    title: Derive release state from facts and guard every transition
+    scope: verctl release, status, publish, workflows
+    outcome: >-
+      A rerun of the release after a partial failure finishes it, and each transition
+      whose postcondition holds reports already.
+    plan: openspec/changes/archive/2026-12-01-derived-release-state/proposal.md
+    notes:
+      - 2026-11-10, split from release-state-machine (VER-011) along the boundaries of its work, because each change stays within the templates specs:budget word budgets.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-derived-release-state/
+    disposition: completed
+
+  - id: VER-093
+    title: State how each kind of release completes
+    scope: verctl release, assets
+    outcome: >-
+      A release with assets, a release that publishes nothing, and a first
+      publication each end in a defined state.
+    plan: openspec/changes/archive/2026-12-01-release-completion/proposal.md
+    notes:
+      - 2026-11-10, split from release-state-machine (VER-011) along the boundaries of its work, because each change stays within the templates specs:budget word budgets.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-release-completion/
+    disposition: completed
+
+  - id: VER-094
+    title: Identify the Version PR by facts that cannot change
+    scope: verctl propose, check
+    outcome: >-
+      Only a pull request from this repository on verctl/release/<base> into <base>
+      is a Version PR, whatever its title or labels.
+    plan: openspec/changes/archive/2026-12-01-version-pr-identity/proposal.md
+    notes:
+      - 2026-11-10, split from release-state-machine (VER-011) along the boundaries of its work, because each change stays within the templates specs:budget word budgets.
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-version-pr-identity/
+    disposition: completed
+
+  - id: VER-123
+    title: Release jobs run the verctl that HEAD pins
+    scope: release workflow
+    outcome: >-
+      The publish, asset, and docs jobs at an old version commit run the verctl the
+      plan job checked at HEAD, so a commit that pins an older verctl still releases.
+    plan: openspec/changes/archive/2026-12-01-release-jobs-run-head-verctl/proposal.md
+    notes:
+      - '2026-11-11: a caller whose pending version commit pinned verctl 0.7.4 failed in publish with unrecognized subcommand release; the plan job had checked only HEAD.'
+      - "2026-11-13: the first install ran mise exec with MISE_LOCKED=false and MISE_LOCKFILE=false, which fails a consumer that sets locked = true in settings and tool_config (locked mode requires lockfile to be enabled). Each job now installs the plan's verctl with mise install --locked from a checkout of HEAD's mise files, and no lock is switched off."
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-release-jobs-run-head-verctl/
+    disposition: completed
+
+  - id: VER-122
+    title: Check a release against the asset targets its commit declared
+    scope: pending, assets, git
+    outcome: >-
+      Adding an asset target never reopens an earlier release, so a caller that adds
+      a target keeps releasing.
+    plan: openspec/changes/archive/2026-12-01-release-asset-targets/proposal.md
+    notes:
+      - '2026-11-11: a caller that moved to verctl 0.8.0 and added darwin-arm64 in one commit could not release; its 0.0.1 release was reopened for the new target and the publish job at that commit ran the pinned verctl 0.7.4.'
+      - '2026-11-13: the rule now depends on immutability. A published Release that lacks a target its commit declared stays pending with only that target planned when GitHub holds it mutable. When GitHub holds it immutable it counts complete with no asset job, because it can take no asset, and status and release warn that a later version must ship it.'
+    completed: 2026-12-01T12:45:01
+    evidence:
+      - openspec/changes/archive/2026-12-01-release-asset-targets/
+    disposition: completed
+
+  - id: VER-121
+    title: Ship an API break as a patch from its fragment
+    scope: fragment, semver, changelog
+    outcome: >-
+      A fragment marks one package patch!, and that one release ships an API break as
+      a patch with the semver check skipped and the break listed in its changelog,
+      with nothing left to remove afterwards.
+    plan: openspec/changes/archive/2026-12-01-breaking-patch/proposal.md
+    notes:
+      - '2026-11-10, operator: a semver exception belongs in the changeset, as the upstream drift exception does in another repository, instead of a Cargo.toml table that needs a second pull request to remove.'
+    completed: 2026-12-01T12:45:00
+    evidence:
+      - openspec/changes/archive/2026-12-01-breaking-patch/
+    disposition: completed
+
+  - id: VER-117
+    title: Release candidates that never move latest
+    scope: bump, version, release, github, pins, and the release workflow
+    outcome: >-
+      A package ships prerelease versions to its registries and GitHub that only a
+      consumer pinning one exactly receives, so a change reaches real callers before its
+      stable release.
+    notes:
+      - '2026-11-10, operator: a must, so ctl crates can ship incrementally without marking each change an official release.'
+      - '2026-11-10, verctl main 2665f11 has no prerelease mode: bump.rs line 69 clears the prerelease part of every version, and pins refuse a version or ref with a prerelease part.'
+      - Cargo never resolves a requirement such as =0.7.0 or ^0.7 to a prerelease, cargo install takes one only with --version, and the GitHub API /releases/latest skips a prerelease release. Changesets calls the same idea pre mode (changeset pre enter).
+      - Shipping 0.8.0 itself as a candidate first would exercise its publish path, which no run has used yet.
+    plan: openspec/changes/archive/2026-12-01-release-candidates/proposal.md
+    completed: 2026-12-01T12:45:00
+    evidence:
+      - openspec/changes/archive/2026-12-01-release-candidates/
+    disposition: completed
+
+  - id: VER-127
+    title: Keep a Release with assets a draft until its assets are uploaded
+    scope: release, github, pending, release workflow
+    outcome: >-
+      A Release with declared asset targets is published only after every asset is
+      uploaded, so a repository can turn on immutable Releases and still ship every
+      tarball.
+    plan: openspec/changes/archive/2026-12-01-draft-release-assets/proposal.md
+    notes:
+      - '2026-11-13, split from release-state-machine (VER-011): the drafted and finalize slice, built from the closed PR 228 on the 0.8 verbs. Its assets.files key and --file uploads stay out, because VER-081 gives assets.files another meaning.'
+    completed: 2026-12-01T12:45:00
+    evidence:
+      - openspec/changes/archive/2026-12-01-draft-release-assets/
+    disposition: completed
+
+  - id: VER-074
+    title: release.yml input for mise config paths the release jobs ignore
+    scope: >-
+      .github/workflows/release.yml, operator docs,
+      openspec/changes/reusable-release-workflow
+    outcome: >-
+      A caller of the reusable release workflow names mise config files that the
+      plan, publish, assets, and docs jobs skip, so they install only the release tools.
+    notes:
+      - Design section 1.4 and task 3.4 of OpenSpec change reusable-release-workflow.
+    plan: openspec/changes/archive/2026-12-01-reusable-release-workflow/proposal.md
+    completed: 2026-12-01T12:45:00
+    evidence:
+      - 'Reversed by VER-153 and VER-154 (#445, v0.8.6-rc.14): release.yml dropped mise-ignored-config-paths in favour of mise profiles.'
+    disposition: dropped
+
   - id: VER-148
     title: Key each release asset cache by its target
     scope: ci
@@ -1898,7 +1866,7 @@ archive:
       - '#171 makes verctl docs keep polling while docs.rs answers doc_status false for a running build; the 0.4.6 docs leg failed on that answer.'
       - OpenSpec tasks 4.2 (template renders the caller) stays open in the templates repository.
     disposition: completed
-    plan: openspec/changes/reusable-release-workflow/proposal.md
+    plan: openspec/changes/archive/2026-12-01-reusable-release-workflow/proposal.md
 
   - id: VER-064
     title: Derive Version PR defaults instead of hardcoding them
