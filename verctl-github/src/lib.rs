@@ -165,6 +165,53 @@ pub fn create_pr(
     })
 }
 
+/// Posts `comment` on pull request `number`, closes it, and returns its URL.
+///
+/// # Errors
+///
+/// Returns an error when the GitHub client cannot be built, the comment or
+/// close request fails, or the closed pull request response carries no URL.
+pub fn close_pr(token: &str, repo: &Repo, number: u64, comment: &str) -> Result<String> {
+    block(async {
+        let crab = client(token)?;
+        close_pr_with(&crab, repo, number, comment).await
+    })
+}
+
+async fn close_pr_with(crab: &Octocrab, repo: &Repo, number: u64, comment: &str) -> Result<String> {
+    #[derive(serde::Serialize)]
+    struct CommentBody<'a> {
+        body: &'a str,
+    }
+    #[derive(serde::Serialize)]
+    struct CloseState {
+        state: &'static str,
+    }
+    #[derive(serde::Deserialize)]
+    struct ClosedPull {
+        html_url: Option<String>,
+    }
+    let comment_route = format!(
+        "/repos/{owner}/{name}/issues/{number}/comments",
+        owner = repo.owner,
+        name = repo.name,
+    );
+    let _: serde_json::Value = crab
+        .post(comment_route, Some(&CommentBody { body: comment }))
+        .await
+        .with_context(|| format!("comment on pull request #{number}"))?;
+    let pull_route = format!(
+        "/repos/{owner}/{name}/pulls/{number}",
+        owner = repo.owner,
+        name = repo.name,
+    );
+    let closed: ClosedPull = crab
+        .patch(pull_route, Some(&CloseState { state: "closed" }))
+        .await
+        .with_context(|| format!("close pull request #{number}"))?;
+    closed.html_url.context("closed PR has no html_url")
+}
+
 /// Whether the pull request of this `pull_request` event is a Version PR by
 /// the identity of the `version-pr-identity` design §1.
 /// Its head repository is this repository, and its head branch is
@@ -3326,5 +3373,44 @@ mod tests {
             "{error:#}"
         );
         assert!(!dir.path().join("app.tar.gz").exists());
+    }
+
+    #[tokio::test]
+    async fn close_pr_comments_and_closes_pull_request() {
+        let server = MockServer::start().await;
+        let expected_url = format!("https://github.com/{OWNER}/{NAME}/pull/42");
+        Mock::given(method("POST"))
+            .and(path(format!("/repos/{OWNER}/{NAME}/issues/42/comments")))
+            .and(body_partial_json(serde_json::json!({
+                "body": "Closing this Version PR: no pending fragments remain on `main` at abc123."
+            })))
+            .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({
+                "id": 99
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("PATCH"))
+            .and(path(format!("/repos/{OWNER}/{NAME}/pulls/42")))
+            .and(body_partial_json(serde_json::json!({
+                "state": "closed"
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "number": 42,
+                "state": "closed",
+                "html_url": expected_url,
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let url = super::close_pr_with(
+            &crab(&server.uri()),
+            &repo(),
+            42,
+            "Closing this Version PR: no pending fragments remain on `main` at abc123.",
+        )
+        .await
+        .unwrap();
+        assert_eq!(url, expected_url);
     }
 }

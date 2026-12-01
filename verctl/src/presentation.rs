@@ -639,6 +639,8 @@ pub(super) struct VersionReport {
     pub(super) consume: Vec<String>,
     pub(super) pins: Vec<String>,
     pub(super) pr: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) closed_pr: Option<String>,
     pub(super) after: Vec<String>,
     pub(super) dry_run: bool,
 }
@@ -658,6 +660,7 @@ impl Present for VersionReport {
             && self.consume.is_empty()
             && self.pins.is_empty()
             && self.after.is_empty()
+            && self.closed_pr.is_none()
             && self.pr.as_deref().is_none_or(|pr| pr == "no-op");
         if no_version_change {
             let mut fields = Fields::new().row("no-op", "no version-changing fragments");
@@ -693,6 +696,9 @@ impl Present for VersionReport {
         }
         if let Some(pr) = &self.pr {
             fields = fields.row("pr", pr.clone());
+        }
+        if let Some(closed) = &self.closed_pr {
+            fields = fields.row("closed", closed.clone());
         }
         for command in &self.after {
             fields = fields.row("after", command.clone());
@@ -1316,6 +1322,7 @@ mod tests {
             consume: Vec::new(),
             pins: Vec::new(),
             pr: None,
+            closed_pr: None,
             after: Vec::new(),
             dry_run: true,
         });
@@ -1325,6 +1332,28 @@ mod tests {
             .expect("version report");
         assert!(pretty.text().contains("no version-changing fragments"));
         assert!(pretty.text().contains("nothing written"));
+    }
+
+    #[test]
+    fn closed_stale_version_pr_renders_closed_row() {
+        let url = "https://github.com/acme/demo/pull/42";
+        let report = Report::Version(VersionReport {
+            bumps: Vec::new(),
+            changelog: String::new(),
+            consume: Vec::new(),
+            pins: Vec::new(),
+            pr: None,
+            closed_pr: Some(url.to_owned()),
+            after: Vec::new(),
+            dry_run: false,
+        });
+        let pretty = View::new(&format::PRETTY, ColorMode::Never)
+            .width(80)
+            .capture(&report)
+            .expect("version report");
+        assert!(pretty.text().contains("closed"), "{}", pretty.text());
+        assert!(pretty.text().contains(url), "{}", pretty.text());
+        assert!(!pretty.text().contains("no-op"), "{}", pretty.text());
     }
 
     /// A release URL is copied out of CI logs, so the fallback width must not

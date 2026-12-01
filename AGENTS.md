@@ -133,7 +133,7 @@ Human writes `.changeset/*.md` only.
 **Write the fragment on the same PR that ships the behavior.**  
 Do not save them up for a release dump.  
 Never hand-edit versions or CHANGELOG.  
-`version --pr` is the Version PR.
+`version --pr` is the Version PR, and closes an open `verctl/release/<base>` pull request with a comment naming `HEAD` when no fragments remain pending.
 
 `verctl check versions` compares each manifest to the merge-base of HEAD and the default branch.  
 It exempts the Version PR in two places:
