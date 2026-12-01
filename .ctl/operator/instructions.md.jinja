@@ -448,7 +448,7 @@ With none of them, `--pr` fails rather than guess `main`.
 Unset or empty, the title is `chore(release): version packages` and the message is the title.  
 The Version PR gets no label.
 
-When no pending fragments remain and a token is set, `version --pr` closes any open `verctl/release/<base>` pull request with a comment naming the base branch and `HEAD` commit.
+When no pending fragments remain and a token is set, `version --pr` closes any open `verctl/release/<base>` pull request whose base commit is in `HEAD`'s history (`fetch-depth: 0` in CI) with a comment naming the base branch and `HEAD` commit.
 
 Auth is `GITHUB_TOKEN` / `GH_TOKEN` only.  
 Push uses that token over HTTPS instead of the machine's git or ssh account.  

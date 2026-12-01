@@ -118,7 +118,7 @@ It fails before writing anything when none is set; it never guesses `main`.
 Unset or empty, the title is `chore(release): version packages` and the message is the title.  
 The Version PR gets no label.
 
-When no pending fragments remain and a token is set, `version --pr` closes any open `verctl/release/<base>` pull request with a comment naming the base branch and `HEAD` commit.
+When no pending fragments remain and a token is set, `version --pr` closes any open `verctl/release/<base>` pull request whose base commit is in `HEAD`'s history (`fetch-depth: 0` in CI) with a comment naming the base branch and `HEAD` commit.
 
 ### Checks on pull requests
 

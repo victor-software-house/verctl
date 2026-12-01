@@ -865,6 +865,7 @@ async fn version_pr_closes_stale_open_pr_with_release_commit_comment() {
     let output = task::spawn_blocking(move || {
         common::verctl()
             .current_dir(&dir)
+            .env("GITHUB_REPOSITORY", "acme/demo")
             .env("GITHUB_TOKEN", "test-token")
             .env("GITHUB_API_URL", &uri)
             .env("VERCTL_DEFAULT_BRANCH", "main")
@@ -904,6 +905,7 @@ async fn version_pr_noops_when_no_stale_pr_is_open() {
     let output = task::spawn_blocking(move || {
         common::verctl()
             .current_dir(&dir)
+            .env("GITHUB_REPOSITORY", "acme/demo")
             .env("GITHUB_TOKEN", "test-token")
             .env("GITHUB_API_URL", &uri)
             .env("VERCTL_DEFAULT_BRANCH", "main")
@@ -963,6 +965,7 @@ async fn version_pr_does_not_close_pr_based_on_newer_commit() {
     let output = task::spawn_blocking(move || {
         common::verctl()
             .current_dir(&dir)
+            .env("GITHUB_REPOSITORY", "acme/demo")
             .env("GITHUB_TOKEN", "test-token")
             .env("GITHUB_API_URL", &uri)
             .env("VERCTL_DEFAULT_BRANCH", "main")
@@ -972,6 +975,28 @@ async fn version_pr_does_not_close_pr_based_on_newer_commit() {
     })
     .await
     .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert_eq!(value["pr"], "no-op");
+    assert!(value.get("closed_pr").is_none(), "{value}");
+}
+
+#[test]
+fn version_pr_noops_with_token_when_no_github_remote() {
+    let root = TempDir::new().unwrap();
+    common::write_demo_package(root.path());
+    let output = common::verctl()
+        .current_dir(root.path())
+        .env("GITHUB_TOKEN", "test-token")
+        .env_remove("GITHUB_REPOSITORY")
+        .env_remove("GITHUB_REF_NAME")
+        .args(["version", "--pr", "--format", "json"])
+        .output()
+        .expect("spawn");
     assert!(
         output.status.success(),
         "{}",
