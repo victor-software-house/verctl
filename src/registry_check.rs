@@ -204,9 +204,11 @@ pub fn registry(config: &Config, root: &Path, api: &str) -> Result<Report> {
 ///
 /// When `gate` is [`Gate::Open`], `pending` returns the exact set of
 /// workspace crate names absent from their package's already-tagged release
-/// commit. Those crates cannot run `verctl release bootstrap` until the next
-/// Version PR bumps the version, so their rows get [`Origin::PostTagMember`]
-/// and downgrade from [`State::Missing`] to [`State::New`].
+/// commit. Rows with [`Origin::DefaultBranch`] in that set cannot run
+/// `verctl release bootstrap` until the next Version PR bumps the version, so
+/// they reclassify to [`Origin::PostTagMember`] and downgrade from
+/// [`State::Missing`] to [`State::New`]. Rows already marked
+/// [`Origin::PullRequest`] keep that origin.
 ///
 /// Every other missing crate (standalone packages, `0.0.0` workspace members,
 /// and crates present at the tagged commit) stays [`Origin::DefaultBranch`]

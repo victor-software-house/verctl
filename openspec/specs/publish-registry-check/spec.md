@@ -8,7 +8,7 @@ How the registry decides whether a version is published, how verctl asks it, and
 
 ### Requirement: The registry decides whether a version is published
 
-For a package with a registry check, `verctl publish` SHALL query the registry
+For a package with a registry check, `verctl release` SHALL query the registry
 before the publisher runs.
 It SHALL report `already` without running the publisher when the registry has
 the version.
@@ -21,17 +21,17 @@ that shows the version already exists.
 #### Scenario: A rerun after the tag push failed
 
 - **WHEN** crates.io lists `demo` `0.4.6` and tag `v0.4.6` is missing
-- **THEN** `verctl publish` at the version commit does not run `cargo publish`, creates `v0.4.6`, and reports `demo` as `already`
+- **THEN** `verctl release` at the version commit does not run `cargo publish`, creates `v0.4.6`, and reports `demo` as `already`
 
 #### Scenario: A publisher that exits zero without publishing
 
 - **WHEN** the publisher exits zero and `query` still does not print `0.4.6` when the backoff ends
-- **THEN** `verctl publish` exits non-zero, names `demo@0.4.6`, and creates no tag
+- **THEN** `verctl release` exits non-zero, names `demo@0.4.6`, and creates no tag
 
 #### Scenario: Registry metadata lags the publish
 
 - **WHEN** the publisher exits zero, the first `query` after it does not print `0.4.6`, and a retry within the bound does
-- **THEN** `verctl publish` reports `demo@0.4.6` as published and goes on to the tag
+- **THEN** `verctl release` reports `demo@0.4.6` as published and goes on to the tag
 
 ### Requirement: How verctl asks the registry
 
@@ -50,7 +50,7 @@ package's directory.
 #### Scenario: A workspace member is not the registry
 
 - **WHEN** crate `demo` is a member of the workspace at `0.4.6` and the crates.io index file for `demo` has no `0.4.6` line
-- **THEN** `verctl publish` runs `cargo publish`
+- **THEN** `verctl release` runs `cargo publish`
 
 #### Scenario: A crate name with capitals
 

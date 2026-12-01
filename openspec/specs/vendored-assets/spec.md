@@ -16,7 +16,7 @@ Each set SHALL declare `version`, `dir`, `files`, and `targets`, and MAY declare
 #### Scenario: Defaults name the tag and the archives
 
 - **WHEN** `.ctl/ver.yaml` declares `vendored.libexample` with `version: 1.4.0` and targets `linux-x64` and `macos-arm64`
-- **THEN** `verctl assets --vendored libexample --format json` reports tag `libexample-1.4.0` and assets `libexample-1.4.0-linux-x64.tar.gz` and `libexample-1.4.0-macos-arm64.tar.gz`
+- **THEN** `verctl status --vendored libexample --format json` reports tag `libexample-1.4.0` and assets `libexample-1.4.0-linux-x64.tar.gz` and `libexample-1.4.0-macos-arm64.tar.gz`
 
 ### Requirement: A vendored set is validated at load
 
@@ -45,17 +45,17 @@ The load SHALL fail when `packages` and `vendored` are both empty, and SHALL suc
 #### Scenario: Only vendored
 
 - **WHEN** `.ctl/ver.yaml` declares `runners` and `vendored` and no `packages`
-- **THEN** `verctl assets --vendored libexample` plans the set
+- **THEN** `verctl status --vendored libexample` plans the set
 
 ### Requirement: Building a vendored target packs the listed files
 
-`verctl assets --vendored <name> --build <id>` SHALL run the set's `build` argv with `{name}`, `{version}`, and `{id}` replaced, then write `tar czf <archive> -C <dir> <files…>` at the repository root.
+`verctl release asset <id> --vendored <name>` SHALL run the set's `build` argv with `{name}`, `{version}`, and `{id}` replaced, then write `tar czf <archive> -C <dir> <files…>` at the repository root.
 It SHALL fail naming the path when a listed file is missing after the build.
 
 #### Scenario: Library, headers, and license
 
 - **WHEN** a set declares `dir: out/{id}` and `files: [lib/libexample.a, include, LICENSE]`, and those paths exist under `out/linux-x64`
-- **THEN** `verctl assets --vendored libexample --build linux-x64` writes `libexample-1.4.0-linux-x64.tar.gz` whose entries start with `lib/libexample.a`, `include/`, and `LICENSE`
+- **THEN** `verctl release asset linux-x64 --vendored libexample --dry-run` writes `libexample-1.4.0-linux-x64.tar.gz` whose entries start with `lib/libexample.a`, `include/`, and `LICENSE`
 
 ### Requirement: Uploading creates a missing Release
 
@@ -65,7 +65,7 @@ It SHALL use an existing Release unchanged, including one another job created af
 
 #### Scenario: First target
 
-- **WHEN** no Release exists for `libexample-1.4.0` and a job runs `verctl assets --vendored libexample --build linux-x64 --upload`
+- **WHEN** no Release exists for `libexample-1.4.0` and a job runs `verctl release asset linux-x64 --vendored libexample`
 - **THEN** verctl creates the Release with `make_latest: false` and attaches the archive
 
 #### Scenario: Two jobs race to create
@@ -94,9 +94,9 @@ The upload SHALL NOT fail.
 
 ### Requirement: Package assets are unchanged
 
-`verctl assets` without `--vendored` SHALL plan, name, pack, report, and upload exactly as before this change, and SHALL refuse `--vendored` together with `--tag`.
+`verctl release asset <id>` without `--vendored` SHALL pack the declared package target exactly as before.
 
 #### Scenario: Stock binary archive
 
 - **WHEN** a config declares `assets.linux-x64` for package `demo` at `1.2.3`
-- **THEN** `verctl assets --build linux-x64` writes `demo_1.2.3_linux_x64.tar.gz` containing only `demo`
+- **THEN** `verctl release asset linux-x64` writes `demo_1.2.3_linux_x64.tar.gz` containing only `demo`

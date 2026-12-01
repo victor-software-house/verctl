@@ -9,18 +9,18 @@ The list is shared by every target or set per target, and the config load checks
 
 ### Requirement: A package asset tarball packs the listed files
 
-When `assets` declares `dir` and `files`, `verctl assets --build <id>` SHALL run `prepare` and `build`, then write `tar czf <asset> -C <dir> <files…>` at the repository root, with `{bin}`, `{version}`, `{id}`, `{os}`, `{arch}`, and `{triple}` replaced in `dir` and each file.
+When `assets` declares `dir` and `files`, `verctl release asset <id>` SHALL run `prepare` and `build`, then write `tar czf <asset> -C <dir> <files…>` at the repository root, with `{bin}`, `{version}`, `{id}`, `{os}`, `{arch}`, and `{triple}` replaced in `dir` and each file.
 It SHALL fail naming the path when a listed file is missing after the build.
 
 #### Scenario: Four files from the triple's directory
 
 - **WHEN** `assets` declares `dir: out/{triple}`, `files: [demo, demod, "demod@.service", LICENSE]`, and target `linux-x64`, and the four files exist under `out/x86_64-unknown-linux-gnu`
-- **THEN** `verctl assets --build linux-x64` writes `demo_1.2.3_linux_x64.tar.gz` whose entries are `demo`, `demod`, `demod@.service`, and `LICENSE`
+- **THEN** `verctl release asset linux-x64` writes `demo_1.2.3_linux_x64.tar.gz` whose entries are `demo`, `demod`, `demod@.service`, and `LICENSE`
 
 #### Scenario: A listed file is missing
 
 - **WHEN** `demod@.service` is absent after the build
-- **THEN** `verctl assets --build linux-x64` fails with a message that names `demod@.service` as missing after the build
+- **THEN** `verctl release asset linux-x64` fails with a message that names `demod@.service` as missing after the build
 
 ### Requirement: The listed files are validated at load
 
@@ -38,7 +38,7 @@ The load SHALL fail in any of these cases:
 
 ### Requirement: Without listed files a tarball contains the one binary
 
-When `assets` declares neither `dir` nor `files`, `verctl assets --build <id>` SHALL pack only `bin` from the directory containing `binary`, as before.
+When `assets` declares neither `dir` nor `files`, `verctl release asset <id>` SHALL pack only `bin` from the directory containing `binary`, as before.
 
 #### Scenario: Stock recipe
 

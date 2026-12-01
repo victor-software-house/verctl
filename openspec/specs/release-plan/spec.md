@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Which packages `verctl publish --plan` and `verctl publish` plan as releases.
+Which packages `verctl status --github-output` and `verctl release` plan as releases.
 
 ## Requirements
 
@@ -43,14 +43,14 @@ Any other tagged commit SHALL fail the plan, naming the tag, the commit, and the
 - **AND** a rewrite of the branch made commit `S` at `0.0.1` that changes `.github/workflows/publish.yml`
 - **AND** merge commit `M` has first parent `S` and second parent `T`, and HEAD is `M`
 - **AND** `demo@0.0.1` is on crates.io with its Release
-- **THEN** `verctl publish --plan` treats `T` as the release commit and reports `nothing to release`
+- **THEN** `verctl status --github-output` treats `T` as the release commit and reports `nothing to release`
 
 #### Scenario: Another version on the merged commit
 
 - **WHEN** HEAD is merge commit `M` with `demo` at `0.0.1`, and tag `v0.0.1` names its second parent `T`, where `demo` is `0.0.2`
-- **THEN** `verctl publish --plan` exits non-zero and names the tag, `T`, and the version commit
+- **THEN** `verctl status --github-output` exits non-zero and names the tag, `T`, and the version commit
 
 #### Scenario: HEAD does not contain the tagged commit
 
 - **WHEN** tag `v0.0.1` names commit `T` at `0.0.1` on a branch that was rewritten and never merged back, and HEAD is the rewritten commit
-- **THEN** `verctl publish --plan` exits non-zero and names the tag, `T`, and the version commit
+- **THEN** `verctl status --github-output` exits non-zero and names the tag, `T`, and the version commit

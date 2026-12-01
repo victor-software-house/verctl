@@ -45,45 +45,45 @@ upload and name the cycle.
 #### Scenario: A dependent listed first
 
 - **WHEN** the members are listed as `app`, `core`, and `app` has a normal dependency on `core`
-- **THEN** `verctl publish --dry-run` lists `core` before `app`
+- **THEN** `verctl release --dry-run` lists `core` before `app`
 
 #### Scenario: A test-only path dependency
 
 - **WHEN** `core` has a path-only development dependency on `app`, and `app` has a normal dependency on `core`
-- **THEN** `verctl publish --dry-run` lists `core` before `app`
+- **THEN** `verctl release --dry-run` lists `core` before `app`
 
 #### Scenario: Two crates that test with each other
 
 - **WHEN** `a` and `b` each have a development dependency on the other that declares `version = "0.1"`
-- **THEN** `verctl publish` exits non-zero before any upload and names `a -> b -> a`
+- **THEN** `verctl release` exits non-zero before any upload and names `a -> b -> a`
 
 ### Requirement: The index decides which members are published
 
-For a member bound for crates.io, `verctl publish` SHALL read the member's
+For a member bound for crates.io, `verctl release` SHALL read the member's
 crates.io index file before its upload. It SHALL skip the upload and report
 the member `already` when the index lists the member's version. The package
 SHALL count as published only when every published member is listed.
 
 #### Scenario: A rerun after a partial release
 
-- **WHEN** crates.io lists `core` `0.0.2` but not `app` `0.0.2`, and `verctl publish` runs at the version commit
+- **WHEN** crates.io lists `core` `0.0.2` but not `app` `0.0.2`, and `verctl release` runs at the version commit
 - **THEN** it reports `core` as `already`, runs `cargo publish` only for `app`, and creates the tag after `app` is listed
 
 #### Scenario: Nothing left
 
 - **WHEN** crates.io lists every published member at `0.0.2`, and the tag `v0.0.2` and its Release exist
-- **THEN** `verctl publish --plan` reports `nothing to release`
+- **THEN** `verctl status --github-output` reports `nothing to release`
 
 ### Requirement: A rate limit stops the release without a tag
 
-When a member's upload fails with status 429, `verctl publish` SHALL exit
+When a member's upload fails with status 429, `verctl release` SHALL exit
 non-zero and name the member. It SHALL also repeat the time crates.io gives
 after "try again after". It SHALL create no tag and no Release in that run.
 
 #### Scenario: The sixth new crate
 
 - **WHEN** `cargo publish` for `app` fails with `the remote server responded with an error (status 429 Too Many Requests): You have published too many new crates in a short period of time. Please try again after Sat, 19 Oct 2026 01:23:45 GMT or email help@crates.io to have your limit increased.`
-- **THEN** `verctl publish` exits non-zero with a message that names `app@0.0.2` and `Sat, 19 Oct 2026 01:23:45 GMT`, and no tag `v0.0.2` exists
+- **THEN** `verctl release` exits non-zero with a message that names `app@0.0.2` and `Sat, 19 Oct 2026 01:23:45 GMT`, and no tag `v0.0.2` exists
 
 ### Requirement: Each published member gets its own cargo publish
 
