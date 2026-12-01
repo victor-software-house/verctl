@@ -18,7 +18,7 @@ use verctl::content::Inputs;
 use verctl::fragment::{self, Bump};
 use verctl::registry_token::{NewCrates, RegistryToken};
 use verctl::{
-    assets, bootstrap, ci, first_publish, freeze, git, github, lookup, packslip, pending, pins,
+    assets, bootstrap, ci, first_publish, gate, git, github, lookup, packslip, pending, pins,
     prepare, publish, registry, registry_check, registry_token, release, semver_check, templates,
     trust, versions,
 };
@@ -124,18 +124,18 @@ fn check_report(args: &CheckArgs) -> Result<CheckReport> {
     Ok(CheckReport { checks })
 }
 
-/// The `registry` proofs and, after them, the release freeze. The freeze
-/// follows the proofs because they fetch the default branch it reads.
+/// The `registry` proofs and, after them, the release gate. The gate follows
+/// the proofs because they fetch the default branch it reads.
 fn check_registry(
     args: &CheckArgs,
     config: &Config,
     root: &Path,
 ) -> Result<registry_check::RegistryReport> {
-    let settings = freeze::Settings::new(
+    let settings = gate::Settings::new(
         &args.crates_io_index,
         Duration::from_secs(args.release_wait),
     );
-    registry_check::registry_with_freeze(config, &args.config, root, &args.crates_io_api, &settings)
+    registry_check::registry_with_gate(config, &args.config, root, &args.crates_io_api, &settings)
 }
 
 /// Fragments that parse and that `version` would accept. Every package they
@@ -735,9 +735,9 @@ fn ci_report(args: &CiArgs) -> Result<CiReport> {
 /// ([`lookup::Unavailable`]), it lists the incomplete releases as not checked,
 /// with the reason. It never lists them as none.
 ///
-/// `status` also names the enforcement tier of the default branch's rules
-/// ([`freeze::Tier`]). Reading it never fails `status`: a missing token or a
-/// refused read shows the tier as unknown, with the reason.
+/// `status` also names the enforcement level of the default branch's rules
+/// ([`gate::Enforcement`]). Reading it never fails `status`: a missing token
+/// or a refused read shows the level as unknown, with the reason.
 ///
 /// Any other error, such as a release tag on the wrong commit, fails
 /// `status` in both modes. Under `--github-output`, a lookup that cannot run
@@ -778,12 +778,12 @@ fn status_report(args: &StatusArgs) -> Result<StatusReport> {
     {
         write_verctl_version(path)?;
     }
-    let tier = if args.vendored.is_some() {
-        freeze::Tier::Unknown {
+    let enforcement = if args.vendored.is_some() {
+        gate::Enforcement::Unknown {
             reason: "a vendored plan reads no rules".to_owned(),
         }
     } else {
-        freeze::Tier::read(root)
+        gate::Enforcement::read(root)
     };
     let overall = fragments
         .iter()
@@ -817,7 +817,7 @@ fn status_report(args: &StatusArgs) -> Result<StatusReport> {
         unreleased,
         unreleased_unchecked,
         partial,
-        tier,
+        enforcement,
         notices,
     })
 }

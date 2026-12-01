@@ -2,7 +2,7 @@ use ctl_core::prelude::{Document, Fields, Notice, NoticeLevel, Outcome, Present,
 use ctl_core::shell::Script;
 use serde::Serialize;
 use verctl::{
-    assets, ci, first_publish, freeze, packslip, publish, registry_check, semver_check, stop,
+    assets, ci, first_publish, gate, packslip, publish, registry_check, semver_check, stop,
     versions,
 };
 
@@ -197,17 +197,14 @@ fn crate_summary(total: usize, failed: usize) -> String {
 }
 
 /// The one-line result of `registry`: its crates, and the pending releases
-/// the freeze fails.
+/// the gate blocks.
 fn registry_summary(report: &registry_check::RegistryReport) -> String {
     let crates = crate_summary(report.crates.len(), report.crate_failures().len());
-    let frozen = report
-        .freeze
-        .as_ref()
-        .map_or(0, |freeze| freeze.failures().len());
-    match (frozen, report.crate_failures().is_empty()) {
+    let blocked = report.gate.as_ref().map_or(0, |gate| gate.failures().len());
+    match (blocked, report.crate_failures().is_empty()) {
         (0, _) => crates,
-        (_, true) => format!("failed, frozen by {frozen} incomplete release(s)"),
-        (_, false) => format!("{crates}, frozen by {frozen} incomplete release(s)"),
+        (_, true) => format!("failed, blocked by {blocked} incomplete release(s)"),
+        (_, false) => format!("{crates}, blocked by {blocked} incomplete release(s)"),
     }
 }
 
@@ -410,8 +407,8 @@ pub(super) struct StatusReport {
     /// Every release whose registries list some, but not all, of its
     /// uploads. `null` when `unreleased` was not checked.
     pub(super) partial: Option<Vec<PartialRow>>,
-    /// How far the default branch's rules enforce the release freeze.
-    pub(super) tier: freeze::Tier,
+    /// How far the default branch's rules enforce the release gate.
+    pub(super) enforcement: gate::Enforcement,
     /// One warning per published, immutable Release that lacks declared
     /// assets.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -635,9 +632,9 @@ impl Present for StatusReport {
         for partial in self.partial.iter().flatten() {
             fields = partial.rows(fields);
         }
-        fields = fields.row("tier", self.tier.label());
-        if let Some(gap) = self.tier.gap() {
-            fields = fields.row("freeze", gap);
+        fields = fields.row("enforcement", self.enforcement.label());
+        if let Some(gap) = self.enforcement.gap() {
+            fields = fields.row("gate", gap);
         }
         with_warnings(document.fields(fields), &self.notices)
     }
@@ -1052,7 +1049,7 @@ mod tests {
     use ctl_core::format;
     use ctl_core::prelude::{ColorMode, Destination, Outcome, Present, View};
     use indoc::{formatdoc, indoc};
-    use verctl::{freeze, publish, registry_check, stop, versions};
+    use verctl::{gate, publish, registry_check, stop, versions};
 
     use super::{
         CheckReport, CheckResult, PartialRow, ReleaseReport, ReleaseRow, Report, StatusFragment,
@@ -1221,7 +1218,7 @@ mod tests {
                 crates: vec![
                     registry_check::RegistryRow {
                         name: "demo".into(),
-                        held: true,
+                        origin: registry_check::Origin::DefaultBranch,
                         state: registry_check::RegistryState::Present {
                             owners: vec!["alice".into()],
                             expected: Some(vec!["any-victor".into()]),
@@ -1231,7 +1228,7 @@ mod tests {
                     },
                     registry_check::RegistryRow {
                         name: "demo-core".into(),
-                        held: true,
+                        origin: registry_check::Origin::DefaultBranch,
                         state: registry_check::RegistryState::Present {
                             owners: vec!["any-victor".into()],
                             expected: Some(vec!["any-victor".into()]),
@@ -1242,7 +1239,7 @@ mod tests {
                         },
                     },
                 ],
-                freeze: None,
+                gate: None,
             })],
         });
         assert_eq!(report.outcome(), Outcome::Error);
@@ -1280,7 +1277,7 @@ mod tests {
                       "crates": [
                         {
                           "name": "demo",
-                          "held": true,
+                          "origin": "default-branch",
                           "state": "present",
                           "owners": [
                             "alice"
@@ -1297,7 +1294,7 @@ mod tests {
                         },
                         {
                           "name": "demo-core",
-                          "held": true,
+                          "origin": "default-branch",
                           "state": "present",
                           "owners": [
                             "any-victor"
@@ -1409,7 +1406,7 @@ mod tests {
             }]),
             unreleased_unchecked: None,
             partial: None,
-            tier: freeze::Tier::MergeQueue,
+            enforcement: gate::Enforcement::MergeQueue,
             notices: Vec::new(),
         });
         let pretty = View::new(&format::PRETTY, ColorMode::Never)
@@ -1431,11 +1428,11 @@ mod tests {
                 │ demo ┆ 0.3.1   ┆ aaa    │
                 └──────┴─────────┴────────┘
 
-                   pending  1
-                       max  minor
-                    assets  none
-                unreleased  1
-                      tier  merge queue
+                    pending  1
+                        max  minor
+                     assets  none
+                 unreleased  1
+                enforcement  merge queue
             "},
         );
         let json = View::new(&format::JSON, ColorMode::Never)
@@ -1455,7 +1452,7 @@ mod tests {
                 "unreleased": [{ "name": "demo", "version": "0.3.1", "commit": "aaa" }],
                 "unreleased_unchecked": null,
                 "partial": null,
-                "tier": { "state": "merge-queue" },
+                "enforcement": { "state": "merge-queue" },
             })
         );
     }
@@ -1488,7 +1485,7 @@ mod tests {
                     Some("Fri, 13 Nov 2026 19:00:00 GMT".into()),
                 )),
             }]),
-            tier: freeze::Tier::MergeQueue,
+            enforcement: gate::Enforcement::MergeQueue,
             notices: Vec::new(),
         });
         let pretty = View::new(&format::PRETTY, ColorMode::Never)
@@ -1506,12 +1503,12 @@ mod tests {
                 │ app  ┆ 0.4.0   ┆ aaa    │
                 └──────┴─────────┴────────┘
 
-                   pending  0
-                    assets  none
-                unreleased  3
-                   partial  v0.4.0: partially published: 1 of 3 crates live
-                   stopped  util 0.4.0: 429 Too Many Requests, resume after Fri, 13 Nov 2026 19:00:00 GMT (as the last run reported)
-                      tier  merge queue
+                    pending  0
+                     assets  none
+                 unreleased  3
+                    partial  v0.4.0: partially published: 1 of 3 crates live
+                    stopped  util 0.4.0: 429 Too Many Requests, resume after Fri, 13 Nov 2026 19:00:00 GMT (as the last run reported)
+                enforcement  merge queue
             "},
         );
         let json = View::new(&format::JSON, ColorMode::Never)
@@ -1553,7 +1550,7 @@ mod tests {
                 noun: "packages".into(),
                 stop: stop::Record::Unreadable,
             }]),
-            tier: freeze::Tier::MergeQueue,
+            enforcement: gate::Enforcement::MergeQueue,
             notices: Vec::new(),
         });
         let pretty = View::new(&format::PRETTY, ColorMode::Never)
@@ -1563,12 +1560,12 @@ mod tests {
         assert_eq!(
             pretty.text(),
             formatdoc! {"
-                   pending  0
-                    assets  none
-                unreleased  0
-                   partial  v0.4.0: partially published: 2 of 3 packages live
-                   stopped  stop record unreadable
-                      tier  merge queue
+                    pending  0
+                     assets  none
+                 unreleased  0
+                    partial  v0.4.0: partially published: 2 of 3 packages live
+                    stopped  stop record unreadable
+                enforcement  merge queue
             "},
         );
     }
@@ -1585,7 +1582,7 @@ mod tests {
             unreleased: None,
             unreleased_unchecked: Some(Unchecked::missing_token()),
             partial: None,
-            tier: freeze::Tier::MergeQueue,
+            enforcement: gate::Enforcement::MergeQueue,
             notices: Vec::new(),
         });
         let pretty = View::new(&format::PRETTY, ColorMode::Never)
@@ -1595,10 +1592,10 @@ mod tests {
         assert_eq!(
             pretty.text(),
             formatdoc! {"
-                   pending  0
-                    assets  none
-                unreleased  not checked (no GITHUB_TOKEN or GH_TOKEN)
-                      tier  merge queue
+                    pending  0
+                     assets  none
+                 unreleased  not checked (no GITHUB_TOKEN or GH_TOKEN)
+                enforcement  merge queue
             "},
         );
         let json = View::new(&format::JSON, ColorMode::Never)
@@ -1623,7 +1620,7 @@ mod tests {
             unreleased: None,
             unreleased_unchecked: Some(Unchecked::failed(&error)),
             partial: None,
-            tier: freeze::Tier::MergeQueue,
+            enforcement: gate::Enforcement::MergeQueue,
             notices: Vec::new(),
         });
         let pretty = View::new(&format::PRETTY, ColorMode::Never)
@@ -1633,10 +1630,10 @@ mod tests {
         assert_eq!(
             pretty.text(),
             formatdoc! {"
-                   pending  0
-                    assets  none
-                unreleased  not checked (cannot find the version commit)
-                      tier  merge queue
+                    pending  0
+                     assets  none
+                 unreleased  not checked (cannot find the version commit)
+                enforcement  merge queue
             "},
         );
         let json = View::new(&format::JSON, ColorMode::Never)

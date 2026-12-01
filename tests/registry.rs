@@ -19,7 +19,7 @@ use tokio::task;
 use verctl::config::{self, Config};
 use verctl::github::{self, Repo};
 use verctl::registry_check::{
-    self, Crate, Evidence, RegistryReport, RegistryState, TrustReport, TrustState,
+    self, Crate, Evidence, Origin, RegistryReport, RegistryState, TrustReport, TrustState,
 };
 use verctl::registry_token::{NewCrates, OWNER};
 use verctl::versions;
@@ -47,18 +47,18 @@ fn write_crate(root: &Path, dir: &str, name: &str, version: &str) {
     .unwrap();
 }
 
-/// [`repository_at`] with each held package at `0.1.0`.
-fn repository(top: &str, held: &[&str], added: &[&str]) -> TempDir {
-    repository_at(top, held, added, "0.1.0")
+/// [`repository_at`] with each default-branch package at `0.1.0`.
+fn repository(top: &str, existing: &[&str], added: &[&str]) -> TempDir {
+    repository_at(top, existing, added, "0.1.0")
 }
 
-/// A repository whose default branch has a package for each of `held`,
-/// at `<name>/Cargo.toml` and `held_version`, and whose working tree adds one
-/// at `0.0.0` for each of `added`, as a pull request would. `.ctl/ver.yaml`
+/// A repository whose default branch has a package for each of `existing`,
+/// at `<name>/Cargo.toml` and `existing_version`, and whose working tree adds
+/// one at `0.0.0` for each of `added`, as a pull request would. `.ctl/ver.yaml`
 /// declares them all, after the top-level `top`.
-fn repository_at(top: &str, held: &[&str], added: &[&str], held_version: &str) -> TempDir {
+fn repository_at(top: &str, existing: &[&str], added: &[&str], existing_version: &str) -> TempDir {
     let dir = TempDir::new().unwrap();
-    let packages: String = held
+    let packages: String = existing
         .iter()
         .chain(added)
         .map(|name| {
@@ -75,8 +75,8 @@ fn repository_at(top: &str, held: &[&str], added: &[&str], held_version: &str) -
             packages:
             {packages}"},
     );
-    for name in held {
-        write_crate(dir.path(), name, name, held_version);
+    for name in existing {
+        write_crate(dir.path(), name, name, existing_version);
     }
     common::on_default_branch(dir.path());
     for name in added {
@@ -374,11 +374,17 @@ fn workspace_adding_a_member() -> TempDir {
 async fn a_new_crate_on_a_pull_request() {
     let repo = workspace_adding_a_member();
     let crates = crates_of(repo.path());
-    let placed: Vec<(&str, bool)> = crates
+    let placed: Vec<(&str, Origin)> = crates
         .iter()
-        .map(|listed| (listed.name.as_str(), listed.held))
+        .map(|listed| (listed.name.as_str(), listed.origin))
         .collect();
-    assert_eq!(placed, [("demo", true), ("demo-extra", false)]);
+    assert_eq!(
+        placed,
+        [
+            ("demo", Origin::DefaultBranch),
+            ("demo-extra", Origin::PullRequest)
+        ]
+    );
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["any-victor"]).await;
     newest(&server, "demo", Value::Null).await;
@@ -406,20 +412,20 @@ async fn a_new_crate_with_owners_set() {
     let report = registry(&server, crates_of(repo.path())).await;
     assert_eq!(report.failures(), Vec::<String>::new());
     assert_eq!(report.crates[1].state, RegistryState::New);
-    assert!(!report.crates[1].held);
+    assert_eq!(report.crates[1].origin, Origin::PullRequest);
     assert_eq!(report.notices().len(), 1);
 }
 
 /// A new crate whose name crates.io has: the owner proof applies as to any
 /// other crate, so `alice`'s crate fails.
 #[tokio::test]
-async fn a_new_crate_whose_name_crates_io_holds() {
+async fn a_new_crate_whose_name_crates_io_has() {
     let repo = repository("owners: [any-victor]", &[], &["demo-extra"]);
     let server = MockServer::start().await;
     owned_by(&server, "demo-extra", &["alice"]).await;
     newest(&server, "demo-extra", Value::Null).await;
     let report = registry(&server, crates_of(repo.path())).await;
-    assert!(!report.crates[0].held);
+    assert_eq!(report.crates[0].origin, Origin::PullRequest);
     let failures = report.failures();
     assert_eq!(failures.len(), 1, "{failures:?}");
     assert!(
@@ -433,7 +439,7 @@ async fn a_new_crate_whose_name_crates_io_holds() {
 /// named as missing from crates.io, with `verctl release bootstrap <name>` as
 /// the fix.
 #[tokio::test]
-async fn a_crate_the_default_branch_holds_and_the_registry_lacks() {
+async fn a_crate_the_default_branch_has_and_the_registry_lacks() {
     let repo = repository_at("owners: [any-victor]", &["demo-extra"], &[], "0.0.0");
     let server = MockServer::start().await;
     absent(&server, "demo-extra").await;
@@ -442,7 +448,7 @@ async fn a_crate_the_default_branch_holds_and_the_registry_lacks() {
     assert_eq!(
         report.failures(),
         [
-            "demo-extra: missing from crates.io, though the default branch holds it; run `verctl release bootstrap demo-extra` at the default branch's tip"
+            "demo-extra: missing from crates.io, though the default branch has it; run `verctl release bootstrap demo-extra` at the default branch's tip"
         ]
     );
 }
@@ -467,7 +473,7 @@ async fn registry_fails_a_new_standalone_crate_off_zero() {
     newest(&server, "demo", Value::Null).await;
     absent(&server, "demo-extra").await;
     let report = registry(&server, crates_of(repo.path())).await;
-    assert!(!report.crates[1].held);
+    assert_eq!(report.crates[1].origin, Origin::PullRequest);
     assert_eq!(
         report.crates[1].state,
         RegistryState::NotAtZero {
@@ -522,7 +528,7 @@ async fn registry_exempts_a_workspace_member() {
     assert_eq!(
         report.failures(),
         [
-            "demo-core: missing from crates.io, though the default branch holds it; run `verctl release bootstrap demo-core` at the default branch's tip"
+            "demo-core: missing from crates.io, though the default branch has it; run `verctl release bootstrap demo-core` at the default branch's tip"
         ]
     );
 }

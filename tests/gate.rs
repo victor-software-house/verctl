@@ -1,8 +1,8 @@
-//! The release freeze of `check registry`, through the binary, against a
+//! The release gate of `check registry`, through the binary, against a
 //! recorded GitHub and crates.io.
 //! A pull request or merge group fails while the default branch has an
 //! unreleased version, and any other event only reports it.
-//! The `verctl: unfreeze` label passes the freeze alone.
+//! The `verctl: bypass-gate` label bypasses the release gate alone.
 
 mod common;
 
@@ -16,7 +16,7 @@ use tempfile::TempDir;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-/// The workflow file the freeze waits for: `release_workflow`'s default.
+/// The workflow file the gate waits for: `release_workflow`'s default.
 const RUNS: &str = "/repos/acme/demo/actions/workflows/release.yml/runs";
 
 fn manifest(version: &str) -> String {
@@ -290,12 +290,12 @@ async fn paths(server: &MockServer) -> Vec<String> {
         .collect()
 }
 
-const LABEL: &str = "verctl: unfreeze";
+const LABEL: &str = "verctl: bypass-gate";
 
 /// `main` has `demo` `0.4.0`, crates.io does not list it, and no release
 /// run is active: another pull request fails naming `demo@0.4.0`.
 #[tokio::test]
-async fn a_pull_request_freezes_on_a_partial_release() {
+async fn a_pull_request_blocks_on_a_partial_release() {
     let (repo, tip) = repository("", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
@@ -311,6 +311,26 @@ async fn a_pull_request_freezes_on_a_partial_release() {
         said.contains(&format!("label this pull request `{LABEL}`")),
         "{said}"
     );
+
+    let json_output = check(
+        repo.path(),
+        &github,
+        &registry,
+        &pull_request(&[]),
+        &["--format", "json"],
+    );
+    assert!(!json_output.status.success(), "{json_output:?}");
+    let raw = String::from_utf8_lossy(&json_output.stderr);
+    let parsed: Value = serde_json::from_str(&raw).expect("JSON error report");
+    assert_eq!(
+        parsed["checks"][0]["gate"],
+        json!({
+            "state": "blocked",
+            "pending": [{ "name": "demo", "version": "0.4.0" }],
+        })
+    );
+    assert_eq!(parsed["checks"][0]["crates"][0]["origin"], "default-branch");
+    assert!(parsed["checks"][0]["crates"][0].get("held").is_none());
 }
 
 /// A release run at the tip of `main` is in progress on the first read and
@@ -418,10 +438,10 @@ async fn the_wait_runs_out() {
     );
 }
 
-/// The label passes the freeze with a notice that names it and the pending
-/// release, and a missing owner still fails the check.
+/// The label bypasses the release gate with a notice that names it and the
+/// pending release, and a missing owner still fails the check.
 #[tokio::test]
-async fn the_unfreeze_label_passes_only_the_freeze() {
+async fn the_bypass_label_passes_only_the_gate() {
     let (repo, tip) = repository("", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
@@ -437,7 +457,7 @@ async fn the_unfreeze_label_passes_only_the_freeze() {
     let said = printed(&output);
     assert!(
         said.contains(&format!(
-            "`demo@0.4.0` is not fully released on the default branch; the label `{LABEL}` passes the freeze"
+            "`demo@0.4.0` is not fully released on the default branch; the label `{LABEL}` bypasses the release gate"
         )),
         "{said}"
     );
@@ -485,7 +505,7 @@ async fn a_merge_group_reads_the_label_of_its_pull_request() {
     assert!(output.status.success(), "{output:?}");
     let said = printed(&output);
     assert!(
-        said.contains(&format!("the label `{LABEL}` passes the freeze")),
+        said.contains(&format!("the label `{LABEL}` bypasses the release gate")),
         "{said}"
     );
     let seen = paths(&github).await;
@@ -497,9 +517,9 @@ async fn a_merge_group_reads_the_label_of_its_pull_request() {
 
 /// The Version PR has `demo` `0.4.0` while `main` has `0.3.0`, and
 /// crates.io lacks `0.4.0`: the pending release is not one the default branch
-/// holds, so the pull request does not freeze on it.
+/// has, so the pull request does not block on it.
 #[tokio::test]
-async fn the_version_pr_does_not_freeze_on_its_own_versions() {
+async fn the_version_pr_does_not_block_on_its_own_versions() {
     let (repo, tip) = repository("", "0.3.0");
     fs::write(repo.path().join("Cargo.toml"), manifest("0.4.0")).unwrap();
     common::commit_all(repo.path(), "chore: version");
@@ -512,8 +532,8 @@ async fn the_version_pr_does_not_freeze_on_its_own_versions() {
     assert!(!said.contains("not fully released"), "{said}");
 }
 
-/// On a push the same pending release is a notice: the check exits zero, and
-/// it waits for no run.
+/// On a push the same pending release is an advisory notice: the check exits
+/// zero, reports `"state": "advisory"` in JSON, and waits for no run.
 #[tokio::test]
 async fn a_push_only_reports_the_pending_release() {
     let (repo, tip) = repository("", "0.4.0");
@@ -534,4 +554,22 @@ async fn a_push_only_reports_the_pending_release() {
     assert!(said.contains("this run only reports it"), "{said}");
     let seen = paths(&github).await;
     assert!(!seen.iter().any(|seen| seen == RUNS), "{seen:?}");
+
+    let json_output = check(
+        repo.path(),
+        &github,
+        &registry,
+        &push,
+        &["--format", "json"],
+    );
+    assert!(json_output.status.success(), "{json_output:?}");
+    let raw = String::from_utf8_lossy(&json_output.stdout);
+    let parsed: Value = serde_json::from_str(&raw).expect("JSON report");
+    assert_eq!(
+        parsed["checks"][0]["gate"],
+        json!({
+            "state": "advisory",
+            "pending": [{ "name": "demo", "version": "0.4.0" }],
+        })
+    );
 }

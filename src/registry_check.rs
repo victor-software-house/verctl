@@ -1,4 +1,4 @@
-//! The `registry` and `trust` checks: what crates.io must hold before a
+//! The `registry` and `trust` checks: what crates.io must have before a
 //! release uploads anything.
 //!
 //! `registry` needs no token for its crate proofs. For each crate the
@@ -6,9 +6,9 @@
 //! lists every login `owners` expects. As evidence and not as proof, it
 //! reports how the newest version reached crates.io.
 //!
-//! The command adds the release freeze of [`crate::freeze`] to the report
-//! ([`RegistryReport::freeze`]); [`prove`], which `release` runs, leaves it
-//! out, because that run is the release the freeze waits for.
+//! The command adds the release gate of [`crate::gate`] to the report
+//! ([`RegistryReport::gate`]); [`prove`], which `release` runs, leaves it
+//! out, because that run is the release the gate waits for.
 //!
 //! `trust` needs an owner's token in `VERCTL_OWNER_TOKEN`, because crates.io
 //! serves trusted publisher entries to owners alone. It proves that an entry
@@ -18,10 +18,11 @@
 //! because registry state is all that can change between the merge and the
 //! release.
 //!
-//! Both apply the existence proof to the crates the default branch's tip
-//! holds. A crate that only the checked commit adds cannot be on crates.io
-//! before it lands, so it passes with a notice to run `verctl release
-//! bootstrap` once it does.
+//! Both apply the existence proof to crates whose [`Origin`] is
+//! [`Origin::DefaultBranch`]. A crate added only in the checked commit
+//! ([`Origin::PullRequest`]) or added to a workspace after the current tag
+//! ([`Origin::PostTagMember`]) passes with a notice to run `verctl release
+//! bootstrap` once it lands or at the next version bump.
 //!
 //! `registry` also limits a standalone package that crates.io lacks to the
 //! version where it starts, `0.0.0`, which `verctl release --new`
@@ -36,12 +37,32 @@ use serde::Serialize;
 use toml_edit::{DocumentMut, Item};
 
 use crate::config::{Config, ReleaseCheck};
-use crate::freeze::{self, Freeze};
+use crate::gate::{self, Gate};
 use crate::github::{self, Repo};
 use crate::publisher::Upload;
 use crate::registry::{self, GithubConfig, RegistryCheck, TrustedPublishers, TrustedUpload};
 use crate::registry_token::{NewCrates, OWNER};
 use crate::{bump, git, publish, publisher};
+
+/// Where a crate originates relative to the default branch and its last
+/// tagged release.
+///
+/// Closed set: every checked crate either existed on the default branch before
+/// or at the current tag, joined a Cargo workspace on the default branch after
+/// that tag, or exists only on the checked branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Origin {
+    /// Present on the default branch at or before the current tagged release,
+    /// or standalone on the default branch: expected on crates.io.
+    DefaultBranch,
+    /// Present on the default branch, but added to a Cargo workspace after the
+    /// current version tag: ships at the next version bump.
+    PostTagMember,
+    /// Introduced only in the checked commit or pull request: needs bootstrap
+    /// after landing.
+    PullRequest,
+}
 
 /// A crate the repository uploads to crates.io.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,9 +70,8 @@ use crate::{bump, git, publish, publisher};
 pub struct Crate {
     /// The crate name, as its manifest spells it.
     pub name: String,
-    /// Whether the default branch's tip has a manifest at the same path
-    /// that names this crate.
-    pub held: bool,
+    /// Where this crate originates relative to the default branch.
+    pub origin: Origin,
     /// The logins its package expects among the owners, or `None` when the
     /// package has no owner proof ([`Config::owners_of`]).
     pub owners: Option<Vec<String>>,
@@ -104,8 +124,13 @@ pub fn crates(config: &Config, root: &Path, candidates: &[String]) -> Result<Vec
     found
         .into_iter()
         .map(|(name, upload, standalone, owners)| {
+            let origin = if on_default_branch(root, &tip, &upload.manifest, &name)? {
+                Origin::DefaultBranch
+            } else {
+                Origin::PullRequest
+            };
             Ok(Crate {
-                held: held_at(root, &tip, &upload.manifest, &name)?,
+                origin,
                 name,
                 owners: owners.map(<[String]>::to_vec),
                 version: upload.version,
@@ -116,9 +141,9 @@ pub fn crates(config: &Config, root: &Path, candidates: &[String]) -> Result<Vec
 }
 
 /// Whether commit `tip` has `manifest`, a path in the working tree, and its
-/// `package.name` there is `name`. A crate the pull request renames is not
-/// held under its new name.
-fn held_at(root: &Path, tip: &str, manifest: &Path, name: &str) -> Result<bool> {
+/// `package.name` there is `name`. A crate the pull request renames is not on
+/// the default branch under its new name.
+fn on_default_branch(root: &Path, tip: &str, manifest: &Path, name: &str) -> Result<bool> {
     let manifest = manifest
         .canonicalize()
         .with_context(|| format!("resolve {}", manifest.display()))?;
@@ -157,8 +182,8 @@ pub(crate) fn crates_from_env(config: &Config, root: &Path) -> Result<(Vec<Crate
 /// `check registry`: each crate of `config` against the crates.io API at
 /// `api`, which needs no token. It fetches and resolves the default branch as
 /// `check versions` does, and reads the repository from
-/// [`github::repo`]. The report contains no freeze: the command adds it with
-/// [`crate::freeze::check`].
+/// [`github::repo`]. The report contains no gate: the command adds it with
+/// [`crate::gate::check`].
 ///
 /// # Errors
 ///
@@ -170,48 +195,48 @@ pub fn registry(config: &Config, root: &Path, api: &str) -> Result<RegistryRepor
         (crates, Some(repository)) => prove_registry(&crates, api, &repository, &NewCrates::Off),
         (_, None) => Ok(RegistryReport {
             crates: Vec::new(),
-            freeze: None,
+            gate: None,
         }),
     }
 }
 
-/// `check registry` with its [`Freeze`] attached.
+/// `check registry` with its [`Gate`] attached.
 ///
-/// When `freeze` is [`Freeze::Clear`], `pending` returns the exact set of
+/// When `gate` is [`Gate::Open`], `pending` returns the exact set of
 /// workspace crate names absent from their package's already-tagged release
 /// commit. Those crates cannot run `verctl release bootstrap` until the next
-/// Version PR bumps the version, so their rows downgrade from
-/// [`RegistryState::Missing`] to [`RegistryState::New`].
+/// Version PR bumps the version, so their rows get [`Origin::PostTagMember`]
+/// and downgrade from [`RegistryState::Missing`] to [`RegistryState::New`].
 ///
 /// Every other missing crate (standalone packages, `0.0.0` workspace members,
-/// and crates present at the tagged commit) stays [`RegistryState::Missing`].
+/// and crates present at the tagged commit) stays [`Origin::DefaultBranch`]
+/// and [`RegistryState::Missing`].
 ///
 /// # Errors
 ///
 /// Returns an error under the conditions of [`registry()`] and
-/// [`crate::freeze::check`].
-pub fn registry_with_freeze(
+/// [`crate::gate::check`].
+pub fn registry_with_gate(
     config: &Config,
     config_path: &Path,
     root: &Path,
     api: &str,
-    settings: &freeze::Settings<'_>,
+    settings: &gate::Settings<'_>,
 ) -> Result<RegistryReport> {
     let (crates, repository) = crates_from_env(config, root)?;
     let mut report = match repository {
         Some(ref repo) => prove_registry(&crates, api, repo, &NewCrates::Off)?,
         None => RegistryReport {
             crates: Vec::new(),
-            freeze: None,
+            gate: None,
         },
     };
-    let (freeze, post_tag_members) =
-        freeze::check_for_registry(config, config_path, root, settings)?;
-    if matches!(freeze, Freeze::Clear) && !post_tag_members.is_empty() {
+    let (gate, post_tag_members) = gate::check_for_registry(config, config_path, root, settings)?;
+    if matches!(gate, Gate::Open) && !post_tag_members.is_empty() {
         downgrade_unbootstrappable_workspace_members(&mut report, &post_tag_members);
     }
     Ok(RegistryReport {
-        freeze: Some(freeze),
+        gate: Some(gate),
         ..report
     })
 }
@@ -221,8 +246,11 @@ fn downgrade_unbootstrappable_workspace_members(
     post_tag_members: &BTreeSet<String>,
 ) {
     for row in &mut report.crates {
-        if row.state == RegistryState::Missing && post_tag_members.contains(&row.name) {
-            row.state = RegistryState::New;
+        if post_tag_members.contains(&row.name) {
+            row.origin = Origin::PostTagMember;
+            if row.state == RegistryState::Missing {
+                row.state = RegistryState::New;
+            }
         }
     }
 }
@@ -254,7 +282,7 @@ pub fn prove_registry(
                 }
             }
             None if new_crates.allows(&listed.name) => RegistryState::Creates,
-            None if listed.held => RegistryState::Missing,
+            None if listed.origin == Origin::DefaultBranch => RegistryState::Missing,
             None => RegistryState::New,
             Some(found) => {
                 let lacking = listed.owners.as_ref().map_or_else(Vec::new, |expected| {
@@ -279,13 +307,13 @@ pub fn prove_registry(
         };
         rows.push(RegistryRow {
             name: listed.name.clone(),
-            held: listed.held,
+            origin: listed.origin,
             state,
         });
     }
     Ok(RegistryReport {
         crates: rows,
-        freeze: None,
+        gate: None,
     })
 }
 
@@ -358,7 +386,7 @@ pub fn prove(
         (Some(repository), true) => Some(prove_registry(&crates, api, repository, new_crates)?),
         (None, true) => Some(RegistryReport {
             crates: Vec::new(),
-            freeze: None,
+            gate: None,
         }),
         (_, false) => None,
     };
@@ -542,7 +570,7 @@ pub fn prove_trust(
     for listed in crates {
         let state = match registry::crates_io_user_owners(api, &listed.name)? {
             None if new_crates.allows(&listed.name) => TrustState::Creates,
-            None if listed.held => TrustState::Missing,
+            None if listed.origin == Origin::DefaultBranch => TrustState::Missing,
             None => TrustState::New,
             Some(_) => match registry::crates_io_github_configs(api, &listed.name, token)? {
                 TrustedPublishers::Listed(entries)
@@ -558,7 +586,7 @@ pub fn prove_trust(
         };
         rows.push(TrustRow {
             name: listed.name.clone(),
-            held: listed.held,
+            origin: listed.origin,
             state,
         });
     }
@@ -587,7 +615,7 @@ pub(crate) fn slug(repository: &Repo) -> String {
 /// The fix for a crate crates.io lacks while the default branch has it.
 fn bootstrap_fix(name: &str) -> String {
     format!(
-        "{name}: missing from crates.io, though the default branch holds it; run `verctl release bootstrap {name}` at the default branch's tip"
+        "{name}: missing from crates.io, though the default branch has it; run `verctl release bootstrap {name}` at the default branch's tip"
     )
 }
 
@@ -612,10 +640,10 @@ fn bootstrap_notice(name: &str) -> String {
 pub struct RegistryReport {
     /// One row per crate.
     pub crates: Vec<RegistryRow>,
-    /// The release freeze, or `None` when the run is the release itself or
-    /// its dry run, which skips it.
+    /// The release gate, or `None` when the run is the release itself or its
+    /// dry run, which skips it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub freeze: Option<Freeze>,
+    pub gate: Option<Gate>,
 }
 
 impl RegistryReport {
@@ -630,21 +658,21 @@ impl RegistryReport {
     }
 
     /// [`Self::crate_failures`], then one message per pending release the
-    /// freeze fails.
+    /// gate blocks.
     #[must_use]
     pub fn failures(&self) -> Vec<String> {
         let mut failures = self.crate_failures();
-        failures.extend(self.freeze.iter().flat_map(Freeze::failures));
+        failures.extend(self.gate.iter().flat_map(Gate::failures));
         failures
     }
 
     /// One message per proof that passed without running: a crate that
     /// needs its bootstrap, or a crate with no owner proof; then each notice
-    /// of the freeze.
+    /// of the gate.
     #[must_use]
     pub fn notices(&self) -> Vec<String> {
         let mut notices: Vec<String> = self.crates.iter().filter_map(RegistryRow::notice).collect();
-        notices.extend(self.freeze.iter().flat_map(Freeze::notices));
+        notices.extend(self.gate.iter().flat_map(Gate::notices));
         notices
     }
 }
@@ -656,9 +684,9 @@ impl RegistryReport {
 pub struct RegistryRow {
     /// The crate name.
     pub name: String,
-    /// Whether the default branch's tip has the crate.
-    pub held: bool,
-    /// What crates.io holds, and what the check made of it.
+    /// Where this crate originates relative to the default branch.
+    pub origin: Origin,
+    /// What crates.io has, and what the check made of it.
     #[serde(flatten)]
     pub state: RegistryState,
 }
@@ -706,7 +734,7 @@ impl RegistryRow {
     }
 }
 
-/// What crates.io holds for a crate.
+/// What crates.io has for a crate.
 ///
 /// Not `#[non_exhaustive]`: the binary labels every state, so a new one fails
 /// its build until it has a label.
@@ -715,14 +743,15 @@ impl RegistryRow {
 pub enum RegistryState {
     /// crates.io lacks a crate the default branch has: the check fails.
     Missing,
-    /// crates.io lacks a crate only the checked commit adds: the check
-    /// passes, and the crate needs its bootstrap once it lands.
+    /// crates.io lacks a crate only the checked commit adds, or a post-tag
+    /// workspace member: the check passes, and the crate needs its bootstrap
+    /// once it lands or at the next version bump.
     New,
     /// crates.io lacks a standalone package whose version is not `0.0.0`,
     /// where a never-published package starts: the check fails, whether the
     /// default branch has the crate or not.
     NotAtZero {
-        /// The version the package holds.
+        /// The version the package has.
         version: String,
     },
     /// crates.io lacks the crate and the run, started with `--new`,
@@ -883,8 +912,8 @@ impl TrustReport {
 pub struct TrustRow {
     /// The crate name.
     pub name: String,
-    /// Whether the default branch's tip has the crate.
-    pub held: bool,
+    /// Where this crate originates relative to the default branch.
+    pub origin: Origin,
     /// What the check found.
     #[serde(flatten)]
     pub state: TrustState,
@@ -900,7 +929,7 @@ pub enum TrustState {
     Trusted,
     /// No entry names both: the check fails.
     Untrusted {
-        /// The entries crates.io holds for the crate.
+        /// The entries crates.io has for the crate.
         entries: Vec<GithubConfig>,
     },
     /// crates.io lacks a crate the default branch has: the check fails.
@@ -925,31 +954,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clear_freeze_downgrades_only_post_tag_members_from_missing_to_new() {
+    fn open_gate_downgrades_only_post_tag_members_from_missing_to_new() {
         let post_tag_members = BTreeSet::from(["demo-core".to_owned()]);
         let mut report = RegistryReport {
             crates: vec![
                 RegistryRow {
                     name: "demo-core".to_owned(),
-                    held: true,
+                    origin: Origin::DefaultBranch,
                     state: RegistryState::Missing,
                 },
                 RegistryRow {
                     name: "tagged-member".to_owned(),
-                    held: true,
+                    origin: Origin::DefaultBranch,
                     state: RegistryState::Missing,
                 },
                 RegistryRow {
                     name: "standalone".to_owned(),
-                    held: true,
+                    origin: Origin::DefaultBranch,
                     state: RegistryState::Missing,
                 },
             ],
-            freeze: None,
+            gate: None,
         };
         downgrade_unbootstrappable_workspace_members(&mut report, &post_tag_members);
+        assert_eq!(report.crates[0].origin, Origin::PostTagMember);
         assert_eq!(report.crates[0].state, RegistryState::New);
+        assert_eq!(report.crates[1].origin, Origin::DefaultBranch);
         assert_eq!(report.crates[1].state, RegistryState::Missing);
+        assert_eq!(report.crates[2].origin, Origin::DefaultBranch);
         assert_eq!(report.crates[2].state, RegistryState::Missing);
     }
 }

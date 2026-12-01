@@ -227,8 +227,8 @@ name = "fragment"
 path = "tests/fragment.rs"
 
 [[test]]
-name = "freeze"
-path = "tests/freeze.rs"
+name = "gate"
+path = "tests/gate.rs"
 
 [[test]]
 name = "lockfile"
