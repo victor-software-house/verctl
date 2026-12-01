@@ -138,5 +138,5 @@ It lost because `verctl` has no external Rust library consumers and the house ru
 3. Moving files across crates touches imports in every test and doc example.
    Mitigation: execute in small, reviewable stacked PRs verified by CI on every step.
 
-[ledger]: ../../../tasks.yaml
+[ledger]: ../../../../tasks.yaml
 [pr-460]: https://github.com/victor-software-house/verctl/pull/460

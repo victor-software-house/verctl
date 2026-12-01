@@ -5,6 +5,8 @@ min_version = "2026.11.16"
 # Every tool comes from the locks, whether a config file, a task or the command
 # line needs it. A tool with no entry fails instead of being looked up.
 locked = true
+# mise loads the git:: qctl task include only in experimental mode.
+experimental = true
 lockfile = true
 # The platforms CI and contributors use, from the platforms answer. Without
 # it, mise install fills every tool up to the platforms any tool already
