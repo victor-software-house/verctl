@@ -17,7 +17,7 @@
   "unreleased": null,
   "unreleased_unchecked": "no GITHUB_TOKEN or GH_TOKEN",
   "partial": null,
-  "tier": {
+  "enforcement": {
     "state": "unknown",
     "reason": "no GITHUB_TOKEN or GH_TOKEN"
   }

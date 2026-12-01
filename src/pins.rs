@@ -59,7 +59,7 @@ pub fn plan(root: &Path, pins: &[Pin], versions: &[(String, String)]) -> Result<
     apply(root, pins, versions, false)
 }
 
-/// A `pins` entry that does not hold the version its package is at.
+/// A `pins` entry that does not match the version its package is at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Stale {
@@ -169,19 +169,19 @@ fn rewrite_tool(body: &str, tool: &str, version: &str, path: &Path) -> Result<St
         .with_context(|| format!("pin {}", path.display()))
 }
 
-/// Replace the version a `[tools]` entry holds, and nothing else of it.
+/// Replace the version a `[tools]` entry specifies, and nothing else of it.
 fn set_tool_version(entry: &mut Item, version: &str) -> Result<()> {
     match entry {
         Item::Value(Value::InlineTable(table)) => {
             set_string(table.get_mut("version").context(NO_VERSION)?, version)
         }
         Item::Table(table) => {
-            let Some(Item::Value(held)) = table.get_mut("version") else {
+            let Some(Item::Value(existing)) = table.get_mut("version") else {
                 bail!(NO_VERSION);
             };
-            set_string(held, version)
+            set_string(existing, version)
         }
-        Item::Value(held) => set_string(held, version),
+        Item::Value(existing) => set_string(existing, version),
         Item::None | Item::ArrayOfTables(_) => bail!("is not a version or a table"),
     }
 }
@@ -189,10 +189,10 @@ fn set_tool_version(entry: &mut Item, version: &str) -> Result<()> {
 /// What an entry that contains no version string reports.
 const NO_VERSION: &str = "has no version string to rewrite";
 
-/// Swap the string in `held` for `version`, keeping the whitespace and the
+/// Swap the string in `existing` for `version`, keeping the whitespace and the
 /// comment around it.
-fn set_string(held: &mut Value, version: &str) -> Result<()> {
-    let Value::String(old) = held else {
+fn set_string(existing: &mut Value, version: &str) -> Result<()> {
+    let Value::String(old) = existing else {
         bail!(NO_VERSION);
     };
     let mut new = Formatted::new(version.to_owned());
@@ -209,7 +209,7 @@ fn set_string(held: &mut Value, version: &str) -> Result<()> {
 /// starts and ends. So the pattern matches the whole token, a candidate's
 /// prerelease included, and never a numeric head with its tail kept.
 ///
-/// The file must hold the version exactly as often as declared. The count is
+/// The file must contain the version exactly as often as declared. The count is
 /// never inferred. A count off in either direction stops the release. Too few
 /// means the pin tracks nothing, and too many means a version spelling nobody
 /// accounted for. See `Occurrences` for the vocabulary.

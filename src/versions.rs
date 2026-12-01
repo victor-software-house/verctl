@@ -67,7 +67,7 @@ impl Skip {
 /// A package's version in the working tree beside its version at the
 /// merge-base.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct VersionRow {
+pub struct Row {
     /// Package name from the config.
     pub name: String,
     /// Manifest path, relative to the directory containing `.ctl/`.
@@ -82,7 +82,7 @@ pub struct VersionRow {
     pub released: Option<String>,
 }
 
-impl VersionRow {
+impl Row {
     /// Whether the working tree version differs from a merge-base that has
     /// one, and is not the version the default branch carries. Merging the
     /// default branch into another branch brings its released versions along,
@@ -98,22 +98,22 @@ impl VersionRow {
 
 /// The version rows of a run, or the reason the run was skipped.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct VersionReport {
+pub struct Report {
     /// The skip label, or `None` when versions were compared.
     pub skip: Option<String>,
     /// One row per package. A missing `VERSION` file in an existing directory
     /// reads as `0.0.0`; any other file a package cannot read fails the
     /// report, as it fails `version`.
-    pub rows: Vec<VersionRow>,
+    pub rows: Vec<Row>,
     /// Each rule skipped because the config at the merge-base does not load,
     /// naming the rule and the load error. Empty when no rule was skipped.
     pub notices: Vec<String>,
 }
 
-impl VersionReport {
+impl Report {
     /// Rows whose local version differs from the merge-base.
     #[must_use]
-    pub fn drifted(&self) -> Vec<&VersionRow> {
+    pub fn drifted(&self) -> Vec<&Row> {
         self.rows.iter().filter(|row| row.drifted()).collect()
     }
 
@@ -175,7 +175,7 @@ fn on_version_branch(root: &Path) -> bool {
 /// - [`Skip::from_env`] cannot read the pull request,
 /// - the Version PR fails [`content::check`], or
 /// - another pull request has a problem.
-pub fn report(root: &Path, config: &Config, inputs: &content::Inputs) -> Result<VersionReport> {
+pub fn report(root: &Path, config: &Config, inputs: &content::Inputs) -> Result<Report> {
     let fetch = git::FetchDefault::from_env();
     for branch in git::comparison_branches() {
         git::ensure_comparable(root, &branch, &fetch)?;
@@ -184,7 +184,7 @@ pub fn report(root: &Path, config: &Config, inputs: &content::Inputs) -> Result<
     if on_version_branch(root) {
         let notices = content::check(root, config, inputs, &candidates)?;
         let report = report_with(root, config, Skip::VersionBranch, &[], &[])?;
-        return Ok(VersionReport { notices, ..report });
+        return Ok(Report { notices, ..report });
     }
     let release_candidates = git::release_branch_candidates();
     let report = report_with(root, config, Skip::None, &candidates, &release_candidates)?;
@@ -198,7 +198,7 @@ pub fn report(root: &Path, config: &Config, inputs: &content::Inputs) -> Result<
         && report.drifted().is_empty()
         && !content::removes_fragment(&base, inputs)?
     {
-        return Ok(VersionReport { notices, ..report });
+        return Ok(Report { notices, ..report });
     }
     let skip = Skip::from_env(root)?;
     match skip {
@@ -211,12 +211,12 @@ pub fn report(root: &Path, config: &Config, inputs: &content::Inputs) -> Result<
         Skip::None | Skip::Ci | Skip::MergeQueue => {}
     }
     Ok(match skip.label() {
-        Some(label) => VersionReport {
+        Some(label) => Report {
             skip: Some(label.into()),
             rows: Vec::new(),
             notices,
         },
-        None => VersionReport { notices, ..report },
+        None => Report { notices, ..report },
     })
 }
 
@@ -241,9 +241,9 @@ pub fn report_with(
     skip: Skip,
     candidates: &[String],
     release_candidates: &[String],
-) -> Result<VersionReport> {
+) -> Result<Report> {
     if let Some(label) = skip.label() {
-        return Ok(VersionReport {
+        return Ok(Report {
             skip: Some(label.into()),
             rows: Vec::new(),
             notices: Vec::new(),
@@ -276,7 +276,7 @@ pub fn report_with(
             .map(read)
             .transpose()
             .with_context(|| format!("{} at the last release", context()))?;
-        rows.push(VersionRow {
+        rows.push(Row {
             name: spec.name.clone(),
             path: spec.path.display().to_string(),
             local: current.version,
@@ -284,7 +284,7 @@ pub fn report_with(
             released,
         });
     }
-    Ok(VersionReport {
+    Ok(Report {
         skip: None,
         rows,
         notices: Vec::new(),
@@ -296,8 +296,8 @@ pub fn report_with(
 /// # Errors
 ///
 /// Returns an error under the conditions of [`report`], or when any version
-/// drifted, as described for [`VersionReport::require_clean`].
-pub fn require(root: &Path, config: &Config, inputs: &content::Inputs) -> Result<VersionReport> {
+/// drifted, as described for [`Report::require_clean`].
+pub fn require(root: &Path, config: &Config, inputs: &content::Inputs) -> Result<Report> {
     let report = report(root, config, inputs)?;
     report.require_clean()?;
     Ok(report)
@@ -308,14 +308,14 @@ pub fn require(root: &Path, config: &Config, inputs: &content::Inputs) -> Result
 /// # Errors
 ///
 /// Returns an error under the conditions of [`report_with`], or when any
-/// version drifted, as described for [`VersionReport::require_clean`].
+/// version drifted, as described for [`Report::require_clean`].
 pub fn require_with(
     root: &Path,
     config: &Config,
     skip: Skip,
     candidates: &[String],
     release_candidates: &[String],
-) -> Result<VersionReport> {
+) -> Result<Report> {
     let report = report_with(root, config, skip, candidates, release_candidates)?;
     report.require_clean()?;
     Ok(report)

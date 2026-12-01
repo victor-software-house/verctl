@@ -147,7 +147,7 @@ pub struct ReleaseOptions {
     /// The directory containing the tarballs `release asset` built. `release`
     /// uploads each declared one its draft, or its mutable published Release,
     /// lacks before any registry upload, and fails before it writes anything
-    /// when one is missing. Without it, the Release must already hold every
+    /// when one is missing. Without it, the Release must already contain every
     /// declared asset.
     #[arg(long, value_name = "DIR", value_hint = clap::ValueHint::DirPath)]
     pub assets_dir: Option<PathBuf>,
@@ -182,7 +182,7 @@ pub struct ReleaseOptions {
 /// A valued option of `release` that has a default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Valued {
+pub enum DefaultedOption {
     /// `--config`.
     Config,
     /// `--registry-token-env`.
@@ -193,7 +193,7 @@ pub enum Valued {
     CratesIoIndex,
 }
 
-impl Valued {
+impl DefaultedOption {
     /// Each valued option with its argument id.
     const ALL: [(Self, &'static str); 4] = [
         (Self::Config, "config"),
@@ -210,9 +210,9 @@ impl Valued {
 /// cannot say whether `release --crates-io-api <staging> bootstrap` named
 /// the staging API. Its [`ValueSource`] can.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct AfterVerb(Vec<Valued>);
+pub struct SubcommandOverrides(Vec<DefaultedOption>);
 
-impl AfterVerb {
+impl SubcommandOverrides {
     /// Which options `raw`, the command line, sets after `release bootstrap`.
     /// None are when the command line is not a `release bootstrap`.
     ///
@@ -236,7 +236,7 @@ impl AfterVerb {
             return Ok(Self::default());
         };
         Ok(Self(
-            Valued::ALL
+            DefaultedOption::ALL
                 .into_iter()
                 .filter(|(_, id)| {
                     matches!(
@@ -251,7 +251,7 @@ impl AfterVerb {
 
     /// Whether the option was set after the verb.
     #[must_use]
-    pub fn has(&self, valued: Valued) -> bool {
+    pub fn has(&self, valued: DefaultedOption) -> bool {
         self.0.contains(&valued)
     }
 }
@@ -263,18 +263,18 @@ impl ReleaseOptions {
     /// keeps the value after the verb only when `after` shows it was set
     /// there, and takes the value before the verb otherwise.
     #[must_use]
-    pub fn under(mut self, before: &Self, after: &AfterVerb) -> Self {
-        if !after.has(Valued::Config) {
+    pub fn under(mut self, before: &Self, after: &SubcommandOverrides) -> Self {
+        if !after.has(DefaultedOption::Config) {
             self.config.clone_from(&before.config);
         }
-        if !after.has(Valued::RegistryTokenEnv) {
+        if !after.has(DefaultedOption::RegistryTokenEnv) {
             self.registry_token_env
                 .clone_from(&before.registry_token_env);
         }
-        if !after.has(Valued::CratesIoApi) {
+        if !after.has(DefaultedOption::CratesIoApi) {
             self.crates_io_api.clone_from(&before.crates_io_api);
         }
-        if !after.has(Valued::CratesIoIndex) {
+        if !after.has(DefaultedOption::CratesIoIndex) {
             self.crates_io_index.clone_from(&before.crates_io_index);
         }
         self.dry.dry_run |= before.dry.dry_run;
@@ -690,7 +690,7 @@ mod tests {
     use ctl_core::format::FormatName;
     use semver::Version;
 
-    use super::{AfterVerb, Check, Cli, Command, Valued};
+    use super::{Check, Cli, Command, DefaultedOption, SubcommandOverrides};
     use crate::config::Attest;
     use crate::registry::CRATES_IO_API;
 
@@ -1126,7 +1126,7 @@ mod tests {
         assert_eq!(bootstrap.crates, ["demo-core", "demo-cli"]);
         assert!(!bootstrap.options.dry_run());
         let raw: Vec<OsString> = words.iter().map(OsString::from).collect();
-        let after = AfterVerb::read(&raw).expect("sources");
+        let after = SubcommandOverrides::read(&raw).expect("sources");
         let options = bootstrap.options.clone().under(&release.options, &after);
         assert!(options.dry_run());
         assert!(options.skip_assets);
@@ -1252,7 +1252,7 @@ mod tests {
                 panic!("expected release bootstrap");
             };
             let raw: Vec<OsString> = words.iter().map(OsString::from).collect();
-            let after = AfterVerb::read(&raw).expect("sources");
+            let after = SubcommandOverrides::read(&raw).expect("sources");
             bootstrap.options.clone().under(&release.options, &after)
         };
         let before = merged(&[
@@ -1292,8 +1292,9 @@ mod tests {
         assert_eq!(neither.config, Path::new(".ctl/ver.yaml"));
     }
 
-    /// `App` parses a repeated flag, as the last one wins, and `AfterVerb`
-    /// parses the same command line the same way instead of failing on it.
+    /// `App` parses a repeated flag, as the last one wins, and
+    /// `SubcommandOverrides` parses the same command line the same way instead
+    /// of failing on it.
     #[test]
     fn after_verb_parses_what_the_app_parses() {
         let raw: Vec<OsString> = [
@@ -1308,9 +1309,9 @@ mod tests {
         .iter()
         .map(OsString::from)
         .collect();
-        let after = AfterVerb::read(&raw).expect("sources");
-        assert!(after.has(Valued::CratesIoApi));
-        assert!(!after.has(Valued::Config));
+        let after = SubcommandOverrides::read(&raw).expect("sources");
+        assert!(after.has(DefaultedOption::CratesIoApi));
+        assert!(!after.has(DefaultedOption::Config));
         let cli =
             parse(&["verctl", "release", "bootstrap", "--crates-io-api", "a"]).expect("parse");
         assert!(matches!(cli.command, Command::Release(_)));
@@ -1318,7 +1319,7 @@ mod tests {
 
     /// No command takes a version to publish: `--version` on `release
     /// bootstrap` is a usage error, so nothing publishes a name at a version
-    /// the manifest does not hold.
+    /// the manifest does not contain.
     #[test]
     fn release_bootstrap_takes_no_version() {
         let error = parse(&["verctl", "release", "bootstrap", "--version", "0.0.0"])

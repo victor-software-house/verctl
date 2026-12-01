@@ -3,7 +3,7 @@ use ctl_core::shell::Script;
 use serde::Serialize;
 use verctl::{
     assets, ci, first_publish, gate, packslip, publish, registry_check, semver_check, stop,
-    versions,
+    trust_check, versions,
 };
 
 #[derive(Serialize)]
@@ -64,7 +64,7 @@ impl Present for Report {
 
 #[derive(Serialize)]
 pub(super) struct SemverReport {
-    pub(super) crates: Vec<semver_check::SemverLine>,
+    pub(super) crates: Vec<semver_check::Row>,
 }
 
 impl Present for SemverReport {
@@ -137,9 +137,9 @@ pub(super) enum CheckResult {
     Versions(VersionCheckReport),
     /// Each crates.io crate's existence and owners, and how its newest
     /// version was published.
-    Registry(registry_check::RegistryReport),
+    Registry(registry_check::Report),
     /// Each crates.io crate's trusted publisher entry.
-    Trust(registry_check::TrustReport),
+    Trust(trust_check::Report),
 }
 
 impl Present for CheckReport {
@@ -198,7 +198,7 @@ fn crate_summary(total: usize, failed: usize) -> String {
 
 /// The one-line result of `registry`: its crates, and the pending releases
 /// the gate blocks.
-fn registry_summary(report: &registry_check::RegistryReport) -> String {
+fn registry_summary(report: &registry_check::Report) -> String {
     let crates = crate_summary(report.crates.len(), report.crate_failures().len());
     let blocked = report.gate.as_ref().map_or(0, |gate| gate.failures().len());
     match (blocked, report.crate_failures().is_empty()) {
@@ -209,12 +209,12 @@ fn registry_summary(report: &registry_check::RegistryReport) -> String {
 }
 
 /// The one-line result of `trust`, which fails without a token.
-fn trust_summary(report: &registry_check::TrustReport) -> String {
+fn trust_summary(report: &trust_check::Report) -> String {
     match report {
-        registry_check::TrustReport::Unset { variable } => {
+        trust_check::Report::Unset { variable } => {
             format!("not checked, {variable} is unset")
         }
-        registry_check::TrustReport::Set { crates, .. } => {
+        trust_check::Report::Set { crates, .. } => {
             crate_summary(crates.len(), report.failures().len())
         }
     }
@@ -230,7 +230,7 @@ fn with_findings(document: Document, notices: &[String], failures: &[String]) ->
 }
 
 /// `document` with the `registry` table, its notices, and its failures.
-fn registry_details(report: &registry_check::RegistryReport, document: Document) -> Document {
+fn registry_details(report: &registry_check::Report, document: Document) -> Document {
     if report.crates.is_empty() {
         return with_findings(document, &report.notices(), &report.failures());
     }
@@ -238,17 +238,15 @@ fn registry_details(report: &registry_check::RegistryReport, document: Document)
         Table::new(["crate", "state", "owners", "trusted"]).id_column(0),
         |table, row| {
             let (state, owners, trusted) = match &row.state {
-                registry_check::RegistryState::Missing => {
-                    ("missing", "-".to_owned(), "-".to_owned())
-                }
-                registry_check::RegistryState::New => ("new", "-".to_owned(), "-".to_owned()),
-                registry_check::RegistryState::Creates => {
+                registry_check::State::Missing => ("missing", "-".to_owned(), "-".to_owned()),
+                registry_check::State::New => ("new", "-".to_owned(), "-".to_owned()),
+                registry_check::State::Creates => {
                     ("created by this run", "-".to_owned(), "-".to_owned())
                 }
-                registry_check::RegistryState::NotAtZero { .. } => {
+                registry_check::State::NotAtZero { .. } => {
                     ("not at 0.0.0", "-".to_owned(), "-".to_owned())
                 }
-                registry_check::RegistryState::Present {
+                registry_check::State::Present {
                     owners,
                     lacking,
                     trusted,
@@ -274,15 +272,15 @@ fn registry_details(report: &registry_check::RegistryReport, document: Document)
 }
 
 /// `document` with the `trust` table, its notices, and its failures.
-fn trust_details(report: &registry_check::TrustReport, document: Document) -> Document {
+fn trust_details(report: &trust_check::Report, document: Document) -> Document {
     let document = match report {
-        registry_check::TrustReport::Set { crates, .. } if !crates.is_empty() => {
+        trust_check::Report::Set { crates, .. } if !crates.is_empty() => {
             document.table(crates.iter().fold(
                 Table::new(["crate", "state", "entries"]).id_column(0),
                 |table, row| {
                     let (state, entries) = match &row.state {
-                        registry_check::TrustState::Trusted => ("trusted", "-".to_owned()),
-                        registry_check::TrustState::Untrusted { entries } => (
+                        trust_check::State::Trusted => ("trusted", "-".to_owned()),
+                        trust_check::State::Untrusted { entries } => (
                             "no entry",
                             if entries.is_empty() {
                                 "-".to_owned()
@@ -301,22 +299,16 @@ fn trust_details(report: &registry_check::TrustReport, document: Document) -> Do
                                     .join(", ")
                             },
                         ),
-                        registry_check::TrustState::Missing => ("missing", "-".to_owned()),
-                        registry_check::TrustState::New => ("new", "-".to_owned()),
-                        registry_check::TrustState::Creates => {
-                            ("created by this run", "-".to_owned())
-                        }
-                        registry_check::TrustState::Refused { detail } => {
-                            ("refused", detail.clone())
-                        }
+                        trust_check::State::Missing => ("missing", "-".to_owned()),
+                        trust_check::State::New => ("new", "-".to_owned()),
+                        trust_check::State::Creates => ("created by this run", "-".to_owned()),
+                        trust_check::State::Refused { detail } => ("refused", detail.clone()),
                     };
                     table.row([row.name.clone(), state.to_owned(), entries])
                 },
             ))
         }
-        registry_check::TrustReport::Set { .. } | registry_check::TrustReport::Unset { .. } => {
-            document
-        }
+        trust_check::Report::Set { .. } | trust_check::Report::Unset { .. } => document,
     };
     with_findings(document, &report.notices(), &report.failures())
 }
@@ -324,19 +316,19 @@ fn trust_details(report: &registry_check::TrustReport, document: Document) -> Do
 #[derive(Serialize)]
 pub(super) struct VersionCheckReport {
     pub(super) skip: Option<String>,
-    pub(super) rows: Vec<versions::VersionRow>,
+    pub(super) rows: Vec<versions::Row>,
     /// The rules skipped because the config at the merge-base does not load.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) notices: Vec<String>,
 }
 
 impl VersionCheckReport {
-    fn drifted(&self) -> Vec<&versions::VersionRow> {
+    fn drifted(&self) -> Vec<&versions::Row> {
         self.rows.iter().filter(|row| row.drifted()).collect()
     }
 
     fn failure(&self) -> Option<String> {
-        let report = versions::VersionReport {
+        let report = versions::Report {
             skip: self.skip.clone(),
             rows: self.rows.clone(),
             notices: Vec::new(),
@@ -719,10 +711,10 @@ impl Present for VersionReport {
 #[derive(Serialize)]
 pub(super) struct ReleaseReport {
     pub(super) outcome: publish::Outcome,
-    pub(super) packages: Vec<publish::PublishLine>,
+    pub(super) packages: Vec<publish::Row>,
     pub(super) releases: Vec<String>,
     /// The proofs the operator allowed this run to go past.
-    pub(super) allowed: Vec<publish::Allowed>,
+    pub(super) allowed: Vec<publish::Exemption>,
     pub(super) dry_run: bool,
     /// One warning per published, immutable Release that lacks declared
     /// assets.
@@ -1077,7 +1069,7 @@ mod tests {
             outcome: publish::Outcome::NothingToRelease,
             packages: Vec::new(),
             releases: Vec::new(),
-            allowed: vec![publish::Allowed {
+            allowed: vec![publish::Exemption {
                 check: publish::Check::WorkflowChange,
                 reason: ".github/workflows/ at HEAD aaa differs from the default branch at bbb"
                     .into(),
@@ -1185,7 +1177,7 @@ mod tests {
                 CheckResult::Served,
                 CheckResult::Versions(VersionCheckReport {
                     skip: None,
-                    rows: vec![versions::VersionRow {
+                    rows: vec![versions::Row {
                         name: "demo".into(),
                         path: "Cargo.toml".into(),
                         local: "1.0.1".into(),
@@ -1214,22 +1206,22 @@ mod tests {
     #[test]
     fn a_registry_report_shows_every_crate_and_fails_on_one() {
         let report = Report::Check(CheckReport {
-            checks: vec![CheckResult::Registry(registry_check::RegistryReport {
+            checks: vec![CheckResult::Registry(registry_check::Report {
                 crates: vec![
-                    registry_check::RegistryRow {
+                    registry_check::Row {
                         name: "demo".into(),
                         origin: registry_check::Origin::DefaultBranch,
-                        state: registry_check::RegistryState::Present {
+                        state: registry_check::State::Present {
                             owners: vec!["alice".into()],
                             expected: Some(vec!["any-victor".into()]),
                             lacking: vec!["any-victor".into()],
                             trusted: registry_check::Evidence::Untrusted,
                         },
                     },
-                    registry_check::RegistryRow {
+                    registry_check::Row {
                         name: "demo-core".into(),
                         origin: registry_check::Origin::DefaultBranch,
-                        state: registry_check::RegistryState::Present {
+                        state: registry_check::State::Present {
                             owners: vec!["any-victor".into()],
                             expected: Some(vec!["any-victor".into()]),
                             lacking: Vec::new(),

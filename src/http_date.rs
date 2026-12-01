@@ -2,10 +2,10 @@
 //!
 //! crates.io names the time of its next new-crate slot as an IMF-fixdate.
 //! It appears in cargo's "try again after" message and in a `Retry-After`
-//! header, which may also hold a count of seconds ([RFC 9110 section 10.2.3]).
-//! [`wait`] reads both. The parser handles only the fixed form [RFC 9110
-//! section 5.6.7] defines, such as `Fri, 13 Nov 2026 15:10:00 GMT`, so no date
-//! crate is needed.
+//! header, which may also contain a count of seconds ([RFC 9110 section
+//! 10.2.3]). [`wait`] reads both. The parser handles only the fixed form [RFC
+//! 9110 section 5.6.7] defines, such as `Fri, 13 Nov 2026 15:10:00 GMT`, so no
+//! date crate is needed.
 //!
 //! [RFC 9110 section 10.2.3]: https://www.rfc-editor.org/rfc/rfc9110#section-10.2.3
 //! [RFC 9110 section 5.6.7]: https://www.rfc-editor.org/rfc/rfc9110#section-5.6.7

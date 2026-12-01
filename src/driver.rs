@@ -73,7 +73,7 @@ fn read_version_file(raw: &str) -> Result<String> {
     if semver::Version::parse(line).is_ok() {
         return Ok(line.to_owned());
     }
-    bail!("holds {raw:?}, not one version and a newline")
+    bail!("contains {raw:?}, not one version and a newline")
 }
 
 /// How a package's version is read and written.
@@ -265,7 +265,7 @@ fn write_toml(raw: &str, keys: &[String], new_version: &str) -> Result<String> {
     Err(missing_toml_keys(&doc, keys))
 }
 
-/// Why no key held a version.
+/// Why no key contained a version.
 ///
 /// A `pyproject.toml` that lists `version` in `project.dynamic` has no
 /// static `project.version`: the build backend computes it, and the

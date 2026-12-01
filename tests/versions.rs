@@ -101,7 +101,7 @@ fn load(root: &Path) -> Config {
 }
 
 /// The check of a pull request into `main`: its base is the default branch.
-fn check(root: &Path, skip: Skip) -> anyhow::Result<versions::VersionReport> {
+fn check(root: &Path, skip: Skip) -> anyhow::Result<versions::Report> {
     let stock = versions::stock_candidates();
     versions::require_with(root, &load(root), skip, &stock, &stock)
 }
@@ -317,7 +317,7 @@ fn cli_hand_edit_fails_with_one_stderr_report() {
 
 /// Asserting against the real environment would prove nothing on a host with
 /// no `GITHUB_*` set. Plant one instead, including a key that is not valid
-/// UTF-8, so both halves of the rule hold everywhere. That `check_cmd` applies
+/// UTF-8, so both halves of the rule apply everywhere. That `check_cmd` applies
 /// the rule is what the CLI tests above already prove: remove its `env_clear`
 /// and four of them fail wherever host keys exist.
 #[cfg(unix)]
@@ -636,7 +636,7 @@ async fn a_version_branch_from_a_fork_is_not_an_exemption() {
 }
 
 /// A base changed after opening does not match the head branch, whatever the
-/// event payload held.
+/// event payload contained.
 #[tokio::test]
 async fn a_retargeted_version_pr_is_not_an_exemption() {
     let server = pull_api("owner/demo", "verctl/release/main", "next").await;
@@ -712,7 +712,7 @@ fn repo_with_next() -> TempDir {
 }
 
 /// The check of a pull request into `next`.
-fn check_next(root: &Path) -> anyhow::Result<versions::VersionReport> {
+fn check_next(root: &Path) -> anyhow::Result<versions::Report> {
     versions::require_with(
         root,
         &load(root),

@@ -7,7 +7,7 @@
 //! reports how the newest version reached crates.io.
 //!
 //! The command adds the release gate of [`crate::gate`] to the report
-//! ([`RegistryReport::gate`]); [`prove`], which `release` runs, leaves it
+//! ([`Report::gate`]); [`prove`], which `release` runs, leaves it
 //! out, because that run is the release the gate waits for.
 //!
 //! `trust` needs an owner's token in `VERCTL_OWNER_TOKEN`, because crates.io
@@ -40,9 +40,9 @@ use crate::config::{Config, ReleaseCheck};
 use crate::gate::{self, Gate};
 use crate::github::{self, Repo};
 use crate::publisher::Upload;
-use crate::registry::{self, GithubConfig, RegistryCheck, TrustedPublishers, TrustedUpload};
+use crate::registry::{self, Check, GithubConfig, TrustedUpload};
 use crate::registry_token::{NewCrates, OWNER};
-use crate::{bump, git, publish, publisher};
+use crate::{bump, git, publish, publisher, trust_check};
 
 /// Where a crate originates relative to the default branch and its last
 /// tagged release.
@@ -105,8 +105,8 @@ pub fn crates(config: &Config, root: &Path, candidates: &[String]) -> Result<Vec
         let on_crates_io: Vec<(String, Upload)> = publisher::uploads(config, spec, root, entry)?
             .into_iter()
             .filter_map(|upload| match &upload.check {
-                RegistryCheck::CratesIo { name } => Some((name.clone(), upload)),
-                RegistryCheck::Query { .. } | RegistryCheck::Unchecked => None,
+                Check::CratesIo { name } => Some((name.clone(), upload)),
+                Check::Query { .. } | Check::Unchecked => None,
             })
             .collect();
         if on_crates_io.is_empty() {
@@ -190,10 +190,10 @@ pub(crate) fn crates_from_env(config: &Config, root: &Path) -> Result<(Vec<Crate
 /// Returns an error under the conditions of [`crates`] and [`prove_registry`],
 /// when the default branch cannot be fetched, or when the repository does not
 /// resolve.
-pub fn registry(config: &Config, root: &Path, api: &str) -> Result<RegistryReport> {
+pub fn registry(config: &Config, root: &Path, api: &str) -> Result<Report> {
     match crates_from_env(config, root)? {
         (crates, Some(repository)) => prove_registry(&crates, api, &repository, &NewCrates::Off),
-        (_, None) => Ok(RegistryReport {
+        (_, None) => Ok(Report {
             crates: Vec::new(),
             gate: None,
         }),
@@ -204,13 +204,15 @@ pub fn registry(config: &Config, root: &Path, api: &str) -> Result<RegistryRepor
 ///
 /// When `gate` is [`Gate::Open`], `pending` returns the exact set of
 /// workspace crate names absent from their package's already-tagged release
-/// commit. Those crates cannot run `verctl release bootstrap` until the next
-/// Version PR bumps the version, so their rows get [`Origin::PostTagMember`]
-/// and downgrade from [`RegistryState::Missing`] to [`RegistryState::New`].
+/// commit. Rows with [`Origin::DefaultBranch`] in that set cannot run
+/// `verctl release bootstrap` until the next Version PR bumps the version, so
+/// they reclassify to [`Origin::PostTagMember`] and downgrade from
+/// [`State::Missing`] to [`State::New`]. Rows already marked
+/// [`Origin::PullRequest`] keep that origin.
 ///
 /// Every other missing crate (standalone packages, `0.0.0` workspace members,
 /// and crates present at the tagged commit) stays [`Origin::DefaultBranch`]
-/// and [`RegistryState::Missing`].
+/// and [`State::Missing`].
 ///
 /// # Errors
 ///
@@ -222,11 +224,11 @@ pub fn registry_with_gate(
     root: &Path,
     api: &str,
     settings: &gate::Settings<'_>,
-) -> Result<RegistryReport> {
+) -> Result<Report> {
     let (crates, repository) = crates_from_env(config, root)?;
     let mut report = match repository {
         Some(ref repo) => prove_registry(&crates, api, repo, &NewCrates::Off)?,
-        None => RegistryReport {
+        None => Report {
             crates: Vec::new(),
             gate: None,
         },
@@ -235,21 +237,21 @@ pub fn registry_with_gate(
     if matches!(gate, Gate::Open) && !post_tag_members.is_empty() {
         downgrade_unbootstrappable_workspace_members(&mut report, &post_tag_members);
     }
-    Ok(RegistryReport {
+    Ok(Report {
         gate: Some(gate),
         ..report
     })
 }
 
 fn downgrade_unbootstrappable_workspace_members(
-    report: &mut RegistryReport,
+    report: &mut Report,
     post_tag_members: &BTreeSet<String>,
 ) {
     for row in &mut report.crates {
-        if post_tag_members.contains(&row.name) {
+        if row.origin == Origin::DefaultBranch && post_tag_members.contains(&row.name) {
             row.origin = Origin::PostTagMember;
-            if row.state == RegistryState::Missing {
-                row.state = RegistryState::New;
+            if row.state == State::Missing {
+                row.state = State::New;
             }
         }
     }
@@ -271,19 +273,17 @@ pub fn prove_registry(
     api: &str,
     repository: &Repo,
     new_crates: &NewCrates,
-) -> Result<RegistryReport> {
+) -> Result<Report> {
     let slug = slug(repository);
     let mut rows = Vec::with_capacity(crates.len());
     for listed in crates {
         let state = match registry::crates_io_user_owners(api, &listed.name)? {
-            None if listed.standalone && !bump::unreleased(&listed.version) => {
-                RegistryState::NotAtZero {
-                    version: listed.version.clone(),
-                }
-            }
-            None if new_crates.allows(&listed.name) => RegistryState::Creates,
-            None if listed.origin == Origin::DefaultBranch => RegistryState::Missing,
-            None => RegistryState::New,
+            None if listed.standalone && !bump::unreleased(&listed.version) => State::NotAtZero {
+                version: listed.version.clone(),
+            },
+            None if new_crates.allows(&listed.name) => State::Creates,
+            None if listed.origin == Origin::DefaultBranch => State::Missing,
+            None => State::New,
             Some(found) => {
                 let lacking = listed.owners.as_ref().map_or_else(Vec::new, |expected| {
                     expected
@@ -294,7 +294,7 @@ pub fn prove_registry(
                         .cloned()
                         .collect()
                 });
-                RegistryState::Present {
+                State::Present {
                     expected: listed.owners.clone(),
                     owners: found,
                     lacking,
@@ -305,47 +305,16 @@ pub fn prove_registry(
                 }
             }
         };
-        rows.push(RegistryRow {
+        rows.push(Row {
             name: listed.name.clone(),
             origin: listed.origin,
             state,
         });
     }
-    Ok(RegistryReport {
+    Ok(Report {
         crates: rows,
         gate: None,
     })
-}
-
-/// `check trust`: each crate of `config` against the trusted publisher
-/// entries the crates.io API at `api` serves to `token`, an owner's token.
-/// Without a token it sends no request and reads no branch, and the report
-/// fails naming `VERCTL_OWNER_TOKEN`.
-///
-/// # Errors
-///
-/// Returns an error under the conditions of [`registry()`] and
-/// [`prove_trust`].
-pub fn trust(config: &Config, root: &Path, api: &str, token: Option<&str>) -> Result<TrustReport> {
-    let Some(token) = token else {
-        return Ok(TrustReport::Unset { variable: OWNER });
-    };
-    let (crates, repository) = crates_from_env(config, root)?;
-    let Some(repository) = repository else {
-        return Ok(TrustReport::Set {
-            repository: None,
-            workflow: config.release_workflow.clone(),
-            crates: Vec::new(),
-        });
-    };
-    prove_trust(
-        &crates,
-        api,
-        token,
-        &repository,
-        &config.release_workflow,
-        &NewCrates::Off,
-    )
 }
 
 /// The release proof: each of `checks` against the crates.io API at `api`,
@@ -362,7 +331,8 @@ pub fn trust(config: &Config, root: &Path, api: &str, token: Option<&str>) -> Re
 ///
 /// # Errors
 ///
-/// Returns an error under the conditions of [`registry()`] and [`trust`].
+/// Returns an error under the conditions of [`registry()`] and
+/// [`trust_check::check`].
 pub fn prove(
     config: &Config,
     root: &Path,
@@ -384,14 +354,14 @@ pub fn prove(
     let (crates, repository) = crates_from_env(config, root)?;
     let registry = match (&repository, listed(ReleaseCheck::Registry)) {
         (Some(repository), true) => Some(prove_registry(&crates, api, repository, new_crates)?),
-        (None, true) => Some(RegistryReport {
+        (None, true) => Some(Report {
             crates: Vec::new(),
             gate: None,
         }),
         (_, false) => None,
     };
     let trust = match (&repository, token) {
-        (Some(repository), Some(token)) => Some(prove_trust(
+        (Some(repository), Some(token)) => Some(trust_check::prove(
             &crates,
             api,
             token,
@@ -399,7 +369,7 @@ pub fn prove(
             &config.release_workflow,
             new_crates,
         )?),
-        (None, Some(_)) => Some(TrustReport::Set {
+        (None, Some(_)) => Some(trust_check::Report::Set {
             repository: None,
             workflow: config.release_workflow.clone(),
             crates: Vec::new(),
@@ -418,9 +388,9 @@ pub fn prove(
 #[non_exhaustive]
 pub struct Proof {
     /// The `registry` report, or `None` when `release_checks` leaves it out.
-    pub registry: Option<RegistryReport>,
+    pub registry: Option<Report>,
     /// The `trust` report, or `None` when it did not run.
-    pub trust: Option<TrustReport>,
+    pub trust: Option<trust_check::Report>,
     /// Whether `release_checks` names `trust` and no owner's token was set,
     /// so it did not run.
     pub trust_skipped: bool,
@@ -434,7 +404,7 @@ impl Proof {
             report
                 .crates
                 .iter()
-                .filter(|row| row.state == RegistryState::Creates)
+                .filter(|row| row.state == State::Creates)
                 .map(|row| row.name.clone())
                 .collect()
         })
@@ -466,7 +436,7 @@ impl Proof {
         if let Some(report) = &mut resolved.registry {
             report.crates.retain(|row| !created.contains(&row.name));
         }
-        if let Some(TrustReport::Set { crates, .. }) = &mut resolved.trust {
+        if let Some(trust_check::Report::Set { crates, .. }) = &mut resolved.trust {
             crates.retain(|row| !trusted.contains(&row.name));
         }
         resolved.rows()
@@ -545,58 +515,6 @@ pub enum ProofRow {
     },
 }
 
-/// The `trust` proof of each of `crates`: an entry must name `repository`
-/// and `workflow`. A crate crates.io lacks is judged as `registry` judges
-/// it, and its entries are not read. A crate whose entries crates.io refuses
-/// to the token fails alone, and the other crates are still checked.
-///
-/// A crate crates.io lacks that `new_crates` allows passes with a notice to
-/// add its entry once the run creates it.
-///
-/// # Errors
-///
-/// Returns an error when an owners request fails, as described for
-/// [`registry::crates_io_user_owners`], or an entries request fails, as
-/// described for [`registry::crates_io_github_configs`].
-pub fn prove_trust(
-    crates: &[Crate],
-    api: &str,
-    token: &str,
-    repository: &Repo,
-    workflow: &str,
-    new_crates: &NewCrates,
-) -> Result<TrustReport> {
-    let mut rows = Vec::with_capacity(crates.len());
-    for listed in crates {
-        let state = match registry::crates_io_user_owners(api, &listed.name)? {
-            None if new_crates.allows(&listed.name) => TrustState::Creates,
-            None if listed.origin == Origin::DefaultBranch => TrustState::Missing,
-            None => TrustState::New,
-            Some(_) => match registry::crates_io_github_configs(api, &listed.name, token)? {
-                TrustedPublishers::Listed(entries)
-                    if entries
-                        .iter()
-                        .any(|entry| names(entry, repository, workflow)) =>
-                {
-                    TrustState::Trusted
-                }
-                TrustedPublishers::Listed(entries) => TrustState::Untrusted { entries },
-                TrustedPublishers::Refused { detail } => TrustState::Refused { detail },
-            },
-        };
-        rows.push(TrustRow {
-            name: listed.name.clone(),
-            origin: listed.origin,
-            state,
-        });
-    }
-    Ok(TrustReport::Set {
-        repository: Some(slug(repository)),
-        workflow: workflow.to_owned(),
-        crates: rows,
-    })
-}
-
 /// Whether `entry` names `repository`, compared as GitHub compares names,
 /// without case, and exactly `workflow`.
 pub(crate) fn names(entry: &GithubConfig, repository: &Repo, workflow: &str) -> bool {
@@ -613,7 +531,7 @@ pub(crate) fn slug(repository: &Repo) -> String {
 }
 
 /// The fix for a crate crates.io lacks while the default branch has it.
-fn bootstrap_fix(name: &str) -> String {
+pub(crate) fn bootstrap_fix(name: &str) -> String {
     format!(
         "{name}: missing from crates.io, though the default branch has it; run `verctl release bootstrap {name}` at the default branch's tip"
     )
@@ -627,7 +545,7 @@ fn zero_fix(name: &str, version: &str) -> String {
 }
 
 /// The notice for a crate only the checked commit adds.
-fn bootstrap_notice(name: &str) -> String {
+pub(crate) fn bootstrap_notice(name: &str) -> String {
     format!(
         "{name}: not on crates.io yet; it needs `verctl release bootstrap {name}` once it lands on the default branch"
     )
@@ -637,24 +555,21 @@ fn bootstrap_notice(name: &str) -> String {
 ///
 /// Not `#[non_exhaustive]`: the binary builds one in its presentation tests.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct RegistryReport {
+pub struct Report {
     /// One row per crate.
-    pub crates: Vec<RegistryRow>,
+    pub crates: Vec<Row>,
     /// The release gate, or `None` when the run is the release itself or its
     /// dry run, which skips it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gate: Option<Gate>,
 }
 
-impl RegistryReport {
+impl Report {
     /// One message per failed proof of a crate, naming it and what to
     /// change.
     #[must_use]
     pub fn crate_failures(&self) -> Vec<String> {
-        self.crates
-            .iter()
-            .filter_map(RegistryRow::failure)
-            .collect()
+        self.crates.iter().filter_map(Row::failure).collect()
     }
 
     /// [`Self::crate_failures`], then one message per pending release the
@@ -671,7 +586,7 @@ impl RegistryReport {
     /// of the gate.
     #[must_use]
     pub fn notices(&self) -> Vec<String> {
-        let mut notices: Vec<String> = self.crates.iter().filter_map(RegistryRow::notice).collect();
+        let mut notices: Vec<String> = self.crates.iter().filter_map(Row::notice).collect();
         notices.extend(self.gate.iter().flat_map(Gate::notices));
         notices
     }
@@ -681,24 +596,24 @@ impl RegistryReport {
 ///
 /// Not `#[non_exhaustive]`: the binary builds one in its presentation tests.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct RegistryRow {
+pub struct Row {
     /// The crate name.
     pub name: String,
     /// Where this crate originates relative to the default branch.
     pub origin: Origin,
     /// What crates.io has, and what the check made of it.
     #[serde(flatten)]
-    pub state: RegistryState,
+    pub state: State,
 }
 
-impl RegistryRow {
+impl Row {
     /// Why this crate failed, or `None` when it passed.
     #[must_use]
     pub fn failure(&self) -> Option<String> {
         match &self.state {
-            RegistryState::Missing => Some(bootstrap_fix(&self.name)),
-            RegistryState::NotAtZero { version } => Some(zero_fix(&self.name, version)),
-            RegistryState::Present {
+            State::Missing => Some(bootstrap_fix(&self.name)),
+            State::NotAtZero { version } => Some(zero_fix(&self.name, version)),
+            State::Present {
                 owners, lacking, ..
             } if !lacking.is_empty() => Some(format!(
                 "{name}: lacks owner {lacking} on crates.io, which lists {found}; add it with `cargo owner --add`, or change owners in .ctl/ver.yaml",
@@ -710,7 +625,7 @@ impl RegistryRow {
                     owners.join(", ")
                 },
             )),
-            RegistryState::New | RegistryState::Creates | RegistryState::Present { .. } => None,
+            State::New | State::Creates | State::Present { .. } => None,
         }
     }
 
@@ -718,18 +633,16 @@ impl RegistryRow {
     #[must_use]
     pub fn notice(&self) -> Option<String> {
         match &self.state {
-            RegistryState::New => Some(bootstrap_notice(&self.name)),
-            RegistryState::Creates => Some(format!(
+            State::New => Some(bootstrap_notice(&self.name)),
+            State::Creates => Some(format!(
                 "{name}: crates.io lacks it; this run creates it with the registry token",
                 name = self.name
             )),
-            RegistryState::Present { expected: None, .. } => Some(format!(
+            State::Present { expected: None, .. } => Some(format!(
                 "{name}: owner proof skipped; set owners in .ctl/ver.yaml to prove them",
                 name = self.name
             )),
-            RegistryState::Missing
-            | RegistryState::NotAtZero { .. }
-            | RegistryState::Present { .. } => None,
+            State::Missing | State::NotAtZero { .. } | State::Present { .. } => None,
         }
     }
 }
@@ -740,7 +653,7 @@ impl RegistryRow {
 /// its build until it has a label.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
-pub enum RegistryState {
+pub enum State {
     /// crates.io lacks a crate the default branch has: the check fails.
     Missing,
     /// crates.io lacks a crate only the checked commit adds, or a post-tag
@@ -775,7 +688,7 @@ pub enum RegistryState {
 /// How a crate's newest version reached crates.io, against the repository
 /// the check runs in. It never fails the check.
 ///
-/// Not `#[non_exhaustive]`, for the reason [`RegistryState`] gives.
+/// Not `#[non_exhaustive]`, for the reason [`State`] gives.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "via", rename_all = "kebab-case")]
 pub enum Evidence {
@@ -827,161 +740,46 @@ impl Evidence {
     }
 }
 
-/// What `check trust` found.
-///
-/// Not `#[non_exhaustive]`, for the reason [`RegistryState`] gives.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "token", rename_all = "kebab-case")]
-pub enum TrustReport {
-    /// No owner's token: no entry was read, and the check fails.
-    Unset {
-        /// The variable to set.
-        variable: &'static str,
-    },
-    /// The entries read with the token.
-    Set {
-        /// The `owner/name` an entry must name, or `None` when no crate
-        /// publishes to crates.io.
-        repository: Option<String>,
-        /// The workflow file an entry must name: `release_workflow`.
-        workflow: String,
-        /// One row per crate, in upload order.
-        crates: Vec<TrustRow>,
-    },
-}
-
-impl TrustReport {
-    /// One message per failed proof, naming its crate and what to change.
-    #[must_use]
-    pub fn failures(&self) -> Vec<String> {
-        match self {
-            Self::Unset { variable } => vec![format!(
-                "{variable} is unset: set it to an owner's crates.io token with the trusted-publishing scope to prove the trusted publishers"
-            )],
-            Self::Set {
-                repository,
-                workflow,
-                crates,
-            } => crates
-                .iter()
-                .filter_map(|row| match &row.state {
-                    TrustState::Missing => Some(bootstrap_fix(&row.name)),
-                    TrustState::Untrusted { .. } => Some(format!(
-                        "{name}: lacks a trusted publisher for {workflow} in {repository}; add one on crates.io that names this repository and workflow file",
-                        name = row.name,
-                        repository = repository.as_deref().unwrap_or("this repository"),
-                    )),
-                    TrustState::Refused { detail } => Some(format!(
-                        "{name}: crates.io refused to list its trusted publishers ({detail}); the token's user must be an owner of the crate",
-                        name = row.name,
-                    )),
-                    TrustState::New | TrustState::Creates | TrustState::Trusted => None,
-                })
-                .collect(),
-        }
-    }
-
-    /// One notice per crate that needs its bootstrap, and one per crate the
-    /// run creates, which then needs its entry.
-    #[must_use]
-    pub fn notices(&self) -> Vec<String> {
-        match self {
-            Self::Unset { .. } => Vec::new(),
-            Self::Set { crates, .. } => crates
-                .iter()
-                .filter_map(|row| match row.state {
-                    TrustState::New => Some(bootstrap_notice(&row.name)),
-                    TrustState::Creates => Some(format!(
-                        "{name}: crates.io lacks it; add its entry with `verctl release trust {name}` after this run creates it",
-                        name = row.name
-                    )),
-                    TrustState::Trusted
-                    | TrustState::Untrusted { .. }
-                    | TrustState::Missing
-                    | TrustState::Refused { .. } => None,
-                })
-                .collect(),
-        }
-    }
-}
-
-/// One crate's row in the `trust` report.
-///
-/// Not `#[non_exhaustive]`: the binary builds one in its presentation tests.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct TrustRow {
-    /// The crate name.
-    pub name: String,
-    /// Where this crate originates relative to the default branch.
-    pub origin: Origin,
-    /// What the check found.
-    #[serde(flatten)]
-    pub state: TrustState,
-}
-
-/// What `check trust` found for one crate.
-///
-/// Not `#[non_exhaustive]`, for the reason [`RegistryState`] gives.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "state", rename_all = "kebab-case")]
-pub enum TrustState {
-    /// An entry names the repository and the workflow file.
-    Trusted,
-    /// No entry names both: the check fails.
-    Untrusted {
-        /// The entries crates.io has for the crate.
-        entries: Vec<GithubConfig>,
-    },
-    /// crates.io lacks a crate the default branch has: the check fails.
-    Missing,
-    /// crates.io lacks a crate only the checked commit adds: the check
-    /// passes, and the crate needs its bootstrap once it lands.
-    New,
-    /// crates.io lacks a crate the run, started with `--new`, creates:
-    /// the check passes, and the crate needs its entry once the run creates
-    /// it.
-    Creates,
-    /// crates.io refused to list the entries to the token, because its user
-    /// does not own the crate: the check fails for this crate alone.
-    Refused {
-        /// crates.io's reason.
-        detail: String,
-    },
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn open_gate_downgrades_only_post_tag_members_from_missing_to_new() {
-        let post_tag_members = BTreeSet::from(["demo-core".to_owned()]);
-        let mut report = RegistryReport {
+        let mut report = Report {
             crates: vec![
-                RegistryRow {
+                Row {
                     name: "demo-core".to_owned(),
                     origin: Origin::DefaultBranch,
-                    state: RegistryState::Missing,
+                    state: State::Missing,
                 },
-                RegistryRow {
+                Row {
                     name: "tagged-member".to_owned(),
                     origin: Origin::DefaultBranch,
-                    state: RegistryState::Missing,
+                    state: State::Missing,
                 },
-                RegistryRow {
+                Row {
                     name: "standalone".to_owned(),
                     origin: Origin::DefaultBranch,
-                    state: RegistryState::Missing,
+                    state: State::Missing,
+                },
+                Row {
+                    name: "pr-only".to_owned(),
+                    origin: Origin::PullRequest,
+                    state: State::New,
                 },
             ],
             gate: None,
         };
+        let post_tag_members = BTreeSet::from(["demo-core".to_owned(), "pr-only".to_owned()]);
         downgrade_unbootstrappable_workspace_members(&mut report, &post_tag_members);
         assert_eq!(report.crates[0].origin, Origin::PostTagMember);
-        assert_eq!(report.crates[0].state, RegistryState::New);
+        assert_eq!(report.crates[0].state, State::New);
         assert_eq!(report.crates[1].origin, Origin::DefaultBranch);
-        assert_eq!(report.crates[1].state, RegistryState::Missing);
+        assert_eq!(report.crates[1].state, State::Missing);
         assert_eq!(report.crates[2].origin, Origin::DefaultBranch);
-        assert_eq!(report.crates[2].state, RegistryState::Missing);
+        assert_eq!(report.crates[2].state, State::Missing);
+        assert_eq!(report.crates[3].origin, Origin::PullRequest);
+        assert_eq!(report.crates[3].state, State::New);
     }
 }

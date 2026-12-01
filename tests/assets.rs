@@ -735,7 +735,7 @@ fn a_generated_file_is_packed_beside_the_binary() {
 }
 
 /// A prebuilt run packs the files the staged verctl prints, so a compiled and
-/// a prebuilt tarball hold the same files.
+/// a prebuilt tarball contain the same files.
 #[test]
 fn a_prebuilt_run_packs_the_spec_of_the_staged_binary() {
     let root = TempDir::new().expect("tmp");

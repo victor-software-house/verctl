@@ -13,7 +13,7 @@
 //! [`OWNER`], from every command it starts, and only the publisher and its
 //! query get the registry token back under the named variable.
 //!
-//! `release --new` may hold both tokens. A crate crates.io lacks is
+//! `release --new` may carry both tokens. A crate crates.io lacks is
 //! created with [`SECRET`], and every other upload takes [`TRUSTED`] when it
 //! is set. [`RegistryToken::env_for`] makes that choice.
 
@@ -118,7 +118,7 @@ impl RegistryToken {
     ///
     /// # Errors
     ///
-    /// Returns an error when both `secret` and `trusted` hold a token.
+    /// Returns an error when both `secret` and `trusted` contain a token.
     pub(crate) fn resolve(
         secret: Option<String>,
         trusted: Option<String>,

@@ -331,7 +331,7 @@ assets:
 `run` uses no shell, and `{binary}` is the binary the target built, or the one `--prebuilt-self` staged, so both kinds of run pack the same files.  
 `path` is relative to the directory the tarball is cut from, and takes `{bin}`, `{id}`, `{os}`, `{arch}`, and `{triple}`.  
 verctl checks each path for each target when it loads the config.  
-A path may not be empty or absolute, end in `/`, or hold a `..` component.  
+A path may not be empty or absolute, end in `/`, or contain a `..` component.  
 Each component uses only ASCII letters, digits, `.`, `_`, and `-`, so no spelling names one file two ways.  
 A path may not equal, contain, or sit under another path or a file the tarball packs, such as the binary, compared without `.` components and with case folded.  
 verctl writes each file as a new regular file, and refuses a path whose directory is a link.  
@@ -572,7 +572,7 @@ To migrate from `version-pr.yml` and `publish.yml`, do it in one pull request:
 The first push after the merge opens the Version PR from `verctl/release/<base>`.
 
 Every job checks out the commit that started the run, so a release pending before the adoption releases from the first run after it.  
-A version HEAD's manifests do not hold stays unreleased.
+A version HEAD's manifests do not contain stays unreleased.
 
 GitHub refuses a Release at a commit whose `.github/workflows` differs from the default branch unless the token has `workflows: write`, which `GITHUB_TOKEN` cannot.  
 `release` refuses a HEAD whose `.github/workflows` differs from the default branch tip, so its draft is created where that refusal cannot happen.
@@ -632,7 +632,7 @@ With a merge queue, require the job that runs `check registry` on the merge-grou
 With rulesets and no queue, require it on every pull request, up to date with the default branch.  
 With neither, run `check versions registry` on the Version PR, updated to the default branch's tip, before merging it.
 
-`verctl release --new` (`VERCTL_NEW`) lets a release create each crate crates.io lacks with `VERCTL_REGISTRY_TOKEN`, which it requires, at the version the default branch holds.  
+`verctl release --new` (`VERCTL_NEW`) lets a release create each crate crates.io lacks with `VERCTL_REGISTRY_TOKEN`, which it requires, at the version the default branch has.  
 It is the release, with its proofs, its draft Release and its tag, and `release --dry-run --new` plans the same and needs `GITHUB_TOKEN` and no registry token, with a notice naming `VERCTL_REGISTRY_TOKEN` when it is unset.  
 `verctl release bootstrap [CRATE]...` is `release --new` then `release trust` for each crate that run created.  
 It takes every option `release` takes, needs `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN` before any write, and with crate names creates only those crates.  

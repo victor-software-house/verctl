@@ -53,7 +53,7 @@ impl Stop {
     }
 }
 
-/// The stop record a Release body holds.
+/// The stop record a Release body contains.
 ///
 /// Not `#[non_exhaustive]`: the binary prints each state, and an exhaustive
 /// match makes a new variant fail the build until it is printed.

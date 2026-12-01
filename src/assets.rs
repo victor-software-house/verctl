@@ -132,7 +132,7 @@ enum Pack {
 /// A platform built into verctl. A repo that wants the usual values writes
 /// only its name. Every field is a default the repo may override.
 #[derive(Clone, Copy, Debug)]
-struct Known {
+struct DeclaredTargets {
     id: &'static str,
     labels: &'static [&'static str],
     os: &'static str,
@@ -140,15 +140,15 @@ struct Known {
     triple: &'static str,
 }
 
-const KNOWN: &[Known] = &[
-    Known {
+const KNOWN: &[DeclaredTargets] = &[
+    DeclaredTargets {
         id: "darwin-arm64",
         labels: &["xcode-27"],
         os: "darwin",
         arch: "arm64",
         triple: "aarch64-apple-darwin",
     },
-    Known {
+    DeclaredTargets {
         id: "linux-x64",
         labels: &["ubuntu-26.04"],
         os: "linux",
@@ -477,7 +477,7 @@ fn tar(tarball: &Path, dir: &Path, files: Vec<String>) -> Result<()> {
 }
 
 /// Runs the target's `prepare` and `build`, then returns the directory its
-/// tarball is cut from, the entries it holds, and the binary the build made.
+/// tarball is cut from, the entries it contains, and the binary the build made.
 /// A target that packs `files` under `dir` has the binary at `dir/{bin}`.
 fn compile(
     plan: &AssetsPlan,

@@ -185,14 +185,14 @@ struct Replay {
     /// `prepare.stage` at the merge-base.
     stage: Vec<String>,
     /// Every workspace version the plan moves.
-    moved: Vec<Moved>,
+    moved: Vec<FileDelta>,
     /// What the replay could not apply, such as a missing CHANGELOG section.
     problems: Vec<String>,
 }
 
 /// A workspace version the plan moves, directly or through workspace
 /// inheritance.
-struct Moved {
+struct FileDelta {
     /// The member, with its manifest relative to the working tree: the manifest
     /// that declares the version, or the planned manifest whose workspace
     /// version it inherits.
@@ -251,7 +251,7 @@ impl Replay {
             let manifest = relative(&entry.path, scratch)?;
             let mut names = BTreeSet::from([entry.name.clone()]);
             names.extend(lockfile::declared_name(&entry.path));
-            moved.push(Moved {
+            moved.push(FileDelta {
                 member: Member::new(manifest, names),
                 from: entry.from.clone(),
                 to: entry.to.clone(),
@@ -263,7 +263,7 @@ impl Replay {
                 if let Some(from) = before.get(name)
                     && from != to
                 {
-                    moved.push(Moved {
+                    moved.push(FileDelta {
                         member: Member::new(manifest.clone(), BTreeSet::from([name.clone()])),
                         from: from.clone(),
                         to: to.clone(),
@@ -336,7 +336,11 @@ fn served(
 }
 
 /// Every lockfile change no planned workspace version explains.
-fn lock_changes(base: &MergeBase, moved: &[Moved], locks: &[(&str, Kind)]) -> Result<Vec<String>> {
+fn lock_changes(
+    base: &MergeBase,
+    moved: &[FileDelta],
+    locks: &[(&str, Kind)],
+) -> Result<Vec<String>> {
     let mut problems = Vec::new();
     for &(path, kind) in locks {
         let format = match kind {
@@ -378,7 +382,7 @@ fn lock_changes(base: &MergeBase, moved: &[Moved], locks: &[(&str, Kind)]) -> Re
     Ok(problems)
 }
 
-fn explained(change: &Change, format: Format, lock_dir: &Path, moved: &[Moved]) -> bool {
+fn explained(change: &Change, format: Format, lock_dir: &Path, moved: &[FileDelta]) -> bool {
     let Change::Member {
         label,
         name,
@@ -397,7 +401,7 @@ fn explained(change: &Change, format: Format, lock_dir: &Path, moved: &[Moved]) 
 
 /// Each lockfile that records a moved workspace version at another version:
 /// its owner did not run after the bump.
-fn stale_locks(base: &MergeBase, moved: &[Moved]) -> Result<Vec<String>> {
+fn stale_locks(base: &MergeBase, moved: &[FileDelta]) -> Result<Vec<String>> {
     let workdir = base.workdir();
     let mut problems = Vec::new();
     let mut parsed: BTreeMap<String, Option<(Format, Lockfile)>> = BTreeMap::new();

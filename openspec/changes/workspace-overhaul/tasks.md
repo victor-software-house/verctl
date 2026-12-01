@@ -8,7 +8,7 @@ CI on the pull request runs every compile, format, lint, deny, semver, and test 
   Verify: PR CI `verify` passes including `freeze`/`gate`, `registry`, and `status` tests.
 - [ ] 1.2 Split `registry_check` into `registry` and `trust` check modules, fold `first_publish` into `trust`, and replace `held: bool` with typed `Origin::{DefaultBranch, PostTagMember, PullRequest}` on structs and JSON.
   Verify: PR CI `verify` passes with JSON snapshots asserting `"origin"` and absence of `"held"`.
-- [ ] 1.3 Rename all 16 participle/invented-noun types and strip redundant module prefixes across the codebase; eliminate every `hold`/`held`/`holds` identifier, string, comment, and doc line.
+- [ ] 1.3 Rename all 17 participle/invented-noun types and strip redundant module prefixes across the codebase; eliminate every `hold`/`held`/`holds` identifier, string, comment, and doc line.
   Verify: `rg -i '\b(hold|holds|held)\b' src tests .ctl/templates .ctl/operator AGENTS.md README.md docs/served-files.md .github/workflows/release.yml` returns zero matches, and PR CI `verify` passes.
 
 ## 2. Six-crate virtual Cargo workspace

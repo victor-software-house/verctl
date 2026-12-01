@@ -30,7 +30,7 @@ use toml_edit::DocumentMut;
 use crate::config::Config;
 use crate::cooldown::{COOLDOWN_OFF, cooldown_rejections};
 use crate::fragment::{Bump, Fragment};
-use crate::registry::{self, RegistryCheck};
+use crate::registry::{self, Check};
 use crate::{process, publish, publisher, release};
 
 /// How long one crate's check may run. It builds the rustdoc of the current
@@ -65,7 +65,7 @@ pub enum Decision {
 /// One crate's row in the `semver` report.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
-pub struct SemverLine {
+pub struct Row {
     /// The crate name on crates.io.
     pub name: String,
     /// The verctl package that releases it.
@@ -79,9 +79,9 @@ pub struct SemverLine {
 }
 
 /// One crate before its check runs.
-struct Planned {
+struct Target {
     /// Its row, whose decision is final when `check` is false.
-    line: SemverLine,
+    line: Row,
     manifest: PathBuf,
     /// Whether to run the check.
     check: bool,
@@ -105,12 +105,12 @@ struct Planned {
 /// - A crate is at 1.0 or later.
 /// - Any check fails or cannot run, in which case the error lists each failed
 ///   crate.
-pub fn run(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<SemverLine>> {
+pub fn run(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<Row>> {
     let planned = plan(config, root, fragments)?;
     let logins = trusted_logins();
     let mut lines = Vec::with_capacity(planned.len());
     let mut failed = Vec::new();
-    for Planned {
+    for Target {
         mut line,
         manifest,
         check,
@@ -261,7 +261,7 @@ fn retry_decision(
     )))
 }
 
-fn plan(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<Planned>> {
+fn plan(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<Target>> {
     let planned = publish::plan(config, root)?;
     let mut crates = Vec::new();
     for (spec, entry) in config.packages.iter().zip(&planned.packages) {
@@ -272,7 +272,7 @@ fn plan(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<Plan
         let pending_mark = marked_breaking(fragments, &entry.name);
         let changelog = read_changelog(&spec.changelog_path(root))?;
         for upload in publisher::uploads(config, spec, root, entry)? {
-            let RegistryCheck::CratesIo { name } = &upload.check else {
+            let Check::CratesIo { name } = &upload.check else {
                 continue;
             };
             if !checkable(&upload.manifest)? {
@@ -284,8 +284,8 @@ fn plan(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<Plan
             let breaking =
                 pending_mark || released_mark(&changelog, &entry.name, &version, baseline.as_ref());
             let skip = skip_reason(name, bump, breaking, &version, baseline.as_ref())?;
-            crates.push(Planned {
-                line: SemverLine {
+            crates.push(Target {
+                line: Row {
                     name: name.clone(),
                     package: entry.name.clone(),
                     version: upload.version.clone(),
@@ -552,7 +552,7 @@ mod tests {
 
     /// The baseline is the last stable release, so the Breaking sections of
     /// the pre-release train above it are in the compared delta: the mark
-    /// holds for the train's last release, and ends at the baseline.
+    /// applies to the train's last release, and ends at the baseline.
     #[test]
     fn the_mark_of_an_earlier_release_in_the_train_counts() {
         let changelog = indoc! {"

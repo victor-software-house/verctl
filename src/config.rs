@@ -605,7 +605,7 @@ pub struct AssetTarget {
 /// TOML the release.toml carries. It is empty when the target sets none.
 ///
 /// The load converts the YAML once, so the writer never converts it again
-/// and no value TOML cannot hold reaches it.
+/// and no value TOML cannot express reaches it.
 #[derive(Debug, Clone, Default)]
 pub struct ArtifactTable(toml_edit::Table);
 
@@ -1030,7 +1030,7 @@ pub(crate) fn read_packslip_manifest(path: &Path, named: &Path) -> Result<toml_e
 
 /// The table of a target's `packslip` reaches the release.toml unread. This
 /// refuses only the `path` verctl writes. The table's own parse refuses a value
-/// TOML cannot hold.
+/// TOML cannot express.
 fn a_packslip_table(table: &ArtifactTable, _: &Config) -> garde::Result {
     if table.contains_key("path") {
         return Err(garde::Error::new(
@@ -1065,7 +1065,7 @@ fn toml_value(value: &serde_json::Value) -> Result<toml_edit::Value, String> {
         serde_json::Value::Number(number) => match (number.as_i64(), number.as_f64()) {
             (Some(integer), _) => Ok(integer.into()),
             (None, Some(float)) if number.is_f64() => Ok(float.into()),
-            _ => Err(format!("{number} is beyond the integers TOML holds")),
+            _ => Err(format!("{number} is beyond the integers TOML supports")),
         },
         serde_json::Value::String(text) => Ok(text.as_str().into()),
         serde_json::Value::Array(items) => {
@@ -1172,12 +1172,12 @@ fn binary_is_not_beside_files(binary: &Option<String>, config: &Config) -> garde
         .find_map(|(id, target)| target.files.is_some().then_some(id))
     {
         return Err(garde::Error::new(format!(
-            "must be omitted when assets.{id}.files says what the tarball holds; list the binary in files",
+            "must be omitted when assets.{id}.files lists what the tarball contains; list the binary in files",
         )));
     }
     if assets.dir.is_some() || !assets.files.is_empty() {
         return Err(garde::Error::new(
-            "must be omitted when dir and files say what the tarball holds; list the binary in files",
+            "must be omitted when dir and files list what the tarball contains; list the binary in files",
         ));
     }
     Ok(())
@@ -1348,8 +1348,8 @@ fn every_pattern_says_where_the_version_goes(
 /// Where the version starts and ends, as the pattern declares it.
 /// `{version}` is a version verctl writes: digits and dots, then an optional
 /// candidate prerelease `-<tag>.<count>`. Without literal text on each side
-/// that a version cannot hold, the pattern could end a version early or start
-/// it late.
+/// that a version cannot contain, the pattern could end a version early or
+/// start it late.
 ///
 /// For example, `v{version}.5x` reads `v1.2.3.5x` as 1.2.3 and keeps `.5x`
 /// after the new version. The file cannot settle it, because
@@ -1376,7 +1376,7 @@ fn every_pattern_bounds_the_version(
 /// What leaves one side of the placeholder open, if anything does.
 ///
 /// A side's literal is the text between `{version}` and the pattern's edge on
-/// that side. A version and its prerelease or build hold only digits, `.`,
+/// that side. A version and its prerelease or build contain only digits, `.`,
 /// `-`, and `+`. So the side is bounded when its literal contains some other
 /// character. Under `whole_line` the line start or end bounds a side whose
 /// literal is empty.
@@ -1408,7 +1408,7 @@ fn unbounded(before: &str, after: &str, whole_line: bool) -> Option<String> {
             .all(|next| matches!(next, '0'..='9' | '.' | '-' | '+'))
         {
             return Some(format!(
-                "{text:?} {side} {PLACEHOLDER} holds only digits, '.', '-', and '+', which a version can continue into: add more of the text {side} it to match"
+                "{text:?} {side} {PLACEHOLDER} contains only digits, '.', '-', and '+', which a version can continue into: add more of the text {side} it to match"
             ));
         }
         let mut nearest = outward.chars();
@@ -2238,7 +2238,7 @@ impl Config {
     ///
     /// `assets.targets` is the one flattened map whose entries garde dives
     /// into, so it is declared here, and a target's problem names the path
-    /// the file holds.
+    /// the file contains.
     fn from_input(input: Input) -> Result<Self> {
         let input = input.flattened(FieldPath::root().key("assets").key("targets"));
         let mut config: Self = input.parse()?;
@@ -2783,11 +2783,11 @@ mod tests {
         );
     }
 
-    /// Each side of `{version}` needs text a version cannot hold, or the line
-    /// under `whole_line`. Every refusal names the pattern and the side.
+    /// Each side of `{version}` needs text a version cannot contain, or the
+    /// line under `whole_line`. Every refusal names the pattern and the side.
     #[test]
     fn a_pattern_marks_where_the_version_starts_and_ends() {
-        let only = "holds only digits, '.', '-', and '+'";
+        let only = "contains only digits, '.', '-', and '+'";
         let cases = [
             ("name-{version}.tar.gz", false, None),
             ("download/v{version}-linux", false, None),
@@ -2852,7 +2852,7 @@ mod tests {
     }
 
     /// A digit, or a `.` and a digit, next to `{version}` lets a longer version
-    /// match in part, whatever the rest of the literal holds.
+    /// match in part, whatever the rest of the literal contains.
     #[test]
     fn a_digit_next_to_the_version_leaves_the_side_open() {
         let near = "puts a digit, or a '.' and a digit, next to the version";
@@ -3384,7 +3384,7 @@ mod tests {
                       linux-x64:
                         files: [demo]
                 "},
-                "assets.binary: must be omitted when assets.linux-x64.files says what the tarball holds",
+                "assets.binary: must be omitted when assets.linux-x64.files lists what the tarball contains",
             ),
             (
                 "a target file outside the repo",

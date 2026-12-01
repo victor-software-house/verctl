@@ -383,7 +383,7 @@ pub struct NewRelease<'a> {
     pub sha: &'a str,
     /// Whether the Release is the stable one or a candidate.
     pub stage: Stage,
-    /// The asset names the draft must hold before it is published, because
+    /// The asset names the draft must contain before it is published, because
     /// an immutable Release takes no asset once published ([immutable
     /// releases]). Empty, the draft is published with none.
     ///
@@ -502,16 +502,16 @@ pub const TAG_PROOF_DELAYS: [Duration; 4] = [
 /// What a run finds on GitHub for one release tag, before it writes
 /// anything.
 #[derive(Debug)]
-pub(crate) enum Found {
+pub(crate) enum ExistingRelease {
     /// A Release published at HEAD. The run opens no draft for it and proves
     /// its tag. A mutable one takes the declared tarballs it lacks, so an
     /// older release missing a target can still be finished.
-    Published(ForgeRelease),
+    Published(ReleaseRecord),
     /// No published Release: the run opens a draft for the tag.
-    Unpublished(Unpublished),
+    DraftState(DraftState),
 }
 
-impl Found {
+impl ExistingRelease {
     /// The asset names already on the Release the run uploads to, or `None`
     /// for a published immutable Release, which takes no asset ([immutable
     /// releases]). Its shortfall is reported, and nothing is uploaded.
@@ -521,24 +521,24 @@ impl Found {
         match self {
             Self::Published(release) if release.immutable => None,
             Self::Published(release) => Some(release.uploaded()),
-            Self::Unpublished(draft) => Some(draft.uploaded()),
+            Self::DraftState(draft) => Some(draft.uploaded()),
         }
     }
 }
 
 /// A tag with no published Release, and the draft a run finds for it.
 #[derive(Debug)]
-pub(crate) enum Unpublished {
+pub(crate) enum DraftState {
     /// No Release exists for the tag.
     Missing,
     /// A draft at HEAD, which the run uploads to and publishes.
-    AtHead(ForgeRelease),
+    AtHead(ReleaseRecord),
     /// A draft at another commit or at a branch name. Its tarballs were built
     /// from other code, so the run deletes it and creates a draft at HEAD.
-    Stale(ForgeRelease),
+    Stale(ReleaseRecord),
 }
 
-impl Unpublished {
+impl DraftState {
     /// The asset names uploaded on the draft the run keeps. A stale draft is
     /// deleted, so nothing on it counts.
     pub(crate) fn uploaded(&self) -> Vec<&str> {
@@ -573,7 +573,7 @@ pub(crate) fn read_release(
     tag: &str,
     head: &str,
     list: &ReleaseList,
-) -> Result<Found> {
+) -> Result<ExistingRelease> {
     block(async {
         let crab = client(token)?;
         read_release_with(&crab, repo, tag, head, list).await
@@ -586,7 +586,7 @@ async fn read_release_with(
     tag: &str,
     head: &str,
     list: &ReleaseList,
-) -> Result<Found> {
+) -> Result<ExistingRelease> {
     let named = read_tag(crab, repo, tag).await?;
     if let Some(named) = &named {
         ensure!(
@@ -595,14 +595,14 @@ async fn read_release_with(
         );
     }
     let Some(release) = find_release(crab, repo, tag, list).await? else {
-        return Ok(Found::Unpublished(Unpublished::Missing));
+        return Ok(ExistingRelease::DraftState(DraftState::Missing));
     };
     let at_head = named.is_some() || release.target_commitish.eq_ignore_ascii_case(head);
     if release.draft {
-        return Ok(Found::Unpublished(if at_head {
-            Unpublished::AtHead(release)
+        return Ok(ExistingRelease::DraftState(if at_head {
+            DraftState::AtHead(release)
         } else {
-            Unpublished::Stale(release)
+            DraftState::Stale(release)
         }));
     }
     ensure!(
@@ -610,7 +610,7 @@ async fn read_release_with(
         "release {tag} is published at {target}, not HEAD {head}, and GitHub serves no tag {tag}",
         target = release.target_commitish
     );
-    Ok(Found::Published(release))
+    Ok(ExistingRelease::Published(release))
 }
 
 /// The id of the draft for `release`: the one `found` names at HEAD, or a new
@@ -633,7 +633,7 @@ pub(crate) fn open_draft(
     token: &str,
     repo: &Repo,
     release: &NewRelease<'_>,
-    found: &Unpublished,
+    found: &DraftState,
 ) -> Result<u64> {
     block(async {
         let crab = client(token)?;
@@ -645,7 +645,7 @@ async fn open_draft_with(
     crab: &Octocrab,
     repo: &Repo,
     release: &NewRelease<'_>,
-    found: &Unpublished,
+    found: &DraftState,
 ) -> Result<u64> {
     let NewRelease {
         tag,
@@ -658,14 +658,14 @@ async fn open_draft_with(
     let repos = crab.repos(&repo.owner, &repo.name);
     let releases = repos.releases();
     match found {
-        Unpublished::AtHead(draft) => return Ok(draft.id),
-        Unpublished::Stale(draft) => releases.delete(draft.id).await.with_context(|| {
+        DraftState::AtHead(draft) => return Ok(draft.id),
+        DraftState::Stale(draft) => releases.delete(draft.id).await.with_context(|| {
             format!(
                 "delete the draft release {tag} at {target}",
                 target = draft.target_commitish
             )
         })?,
-        Unpublished::Missing => {}
+        DraftState::Missing => {}
     }
     let create = releases
         .create(tag)
@@ -694,7 +694,7 @@ async fn open_draft_with(
 pub(crate) fn release_url(token: &str, repo: &Repo, id: u64) -> Result<String> {
     block(async {
         let crab = client(token)?;
-        let release: ForgeRelease = crab
+        let release: ReleaseRecord = crab
             .get(
                 format!(
                     "/repos/{owner}/{name}/releases/{id}",
@@ -737,7 +737,7 @@ async fn publish_draft_with(
     release: &NewRelease<'_>,
     id: u64,
 ) -> Result<String> {
-    let draft: ForgeRelease = crab
+    let draft: ReleaseRecord = crab
         .get(
             format!(
                 "/repos/{owner}/{name}/releases/{id}",
@@ -794,7 +794,7 @@ async fn finalize(
     crab: &Octocrab,
     repo: &Repo,
     release: &NewRelease<'_>,
-    draft: &ForgeRelease,
+    draft: &ReleaseRecord,
 ) -> Result<String> {
     let uploaded = draft.uploaded();
     let missing: Vec<&str> = release
@@ -951,7 +951,7 @@ async fn ensure_vendored_release_with(
     }
 }
 
-/// The hex SHA-256 that GitHub holds for asset `name` in the `tag` Release.
+/// The hex SHA-256 that GitHub stores for asset `name` in the `tag` Release.
 /// It comes from the `digest` of the asset (`sha256:<hex>`, see
 /// [release assets]).
 /// Reading the digest from GitHub, instead of hashing a local file, keeps the
@@ -1006,7 +1006,7 @@ pub fn uploaded_assets(token: &str, repo: &Repo, tag: &str) -> Result<Vec<String
 /// A Release asset [`download_release_assets`] saved.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct Downloaded {
+pub struct AssetFile {
     /// The asset's name, which is the file name it was saved under.
     pub name: String,
     /// Where it was saved.
@@ -1039,7 +1039,7 @@ pub fn download_release_assets(
     tag: &str,
     names: &[&str],
     dir: &Path,
-) -> Result<Vec<Downloaded>> {
+) -> Result<Vec<AssetFile>> {
     block(async {
         let crab = client(token)?;
         download_release_assets_with(&crab, token, repo, tag, names, dir).await
@@ -1053,7 +1053,7 @@ async fn download_release_assets_with(
     tag: &str,
     names: &[&str],
     dir: &Path,
-) -> Result<Vec<Downloaded>> {
+) -> Result<Vec<AssetFile>> {
     let release = upload_target(crab, repo, Target::Tag(tag)).await?;
     let http = reqwest::Client::builder()
         .redirect(Policy::none())
@@ -1085,7 +1085,7 @@ async fn download_release_assets_with(
             .with_context(|| format!("download {name} from release {tag}"))?;
         let path = dir.join(name);
         fs::write(&path, &body).with_context(|| path.display().to_string())?;
-        saved.push(Downloaded {
+        saved.push(AssetFile {
             name: (*name).to_owned(),
             path,
             sha256,
@@ -1143,7 +1143,7 @@ async fn download_asset(http: &reqwest::Client, token: &str, url: &str) -> Resul
 /// differs from the default branch.
 /// The `X-Accepted-GitHub-Permissions` header of the refusal lists both sets.
 ///
-/// An Actions `GITHUB_TOKEN` can never hold `workflows`, so releasing an
+/// An Actions `GITHUB_TOKEN` can never carry `workflows`, so releasing an
 /// older version commit fails once a later commit changes a workflow.
 fn release_error(error: octocrab::Error, tag: &str, sha: &str) -> anyhow::Error {
     let forbidden = matches!(
@@ -1174,7 +1174,7 @@ impl fmt::Display for ReleaseRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "GitHub refused to create {tag} at {sha}. When that commit's .github/workflows differ from the default branch, the Releases API also needs workflows: write, which GITHUB_TOKEN cannot hold; rerun verctl release at that commit with a token that has it",
+            "GitHub refused to create {tag} at {sha}. When that commit's .github/workflows differ from the default branch, the Releases API also needs workflows: write, which GITHUB_TOKEN lacks; rerun verctl release at that commit with a token that has it",
             tag = self.tag,
             sha = self.sha
         )
@@ -1216,7 +1216,7 @@ async fn read_tag(crab: &Octocrab, repo: &Repo, tag: &str) -> Result<Option<Stri
 }
 
 #[derive(serde::Deserialize)]
-struct PeeledTag {
+struct TagTarget {
     object: PeeledTarget,
 }
 
@@ -1226,7 +1226,7 @@ struct PeeledTarget {
 }
 
 async fn peel_tag(crab: &Octocrab, repo: &Repo, tag: &str, tag_sha: &str) -> Result<String> {
-    let peeled: PeeledTag = crab
+    let peeled: TagTarget = crab
         .get(
             format!(
                 "/repos/{owner}/{name}/git/tags/{tag_sha}",
@@ -1329,7 +1329,7 @@ async fn release_state_with(
 /// Any other answer, such as a 401 or a plain 403, stays an error.
 ///
 /// octocrab 0.54.5 turns every non-2xx answer into `GitHub` with its status
-/// and headers, whatever the body holds.
+/// and headers, whatever the body contains.
 /// Its `map_github_error` falls back to the body text when the body is not
 /// GitHub JSON.
 /// An HTML 502 from a proxy therefore keeps its status.
@@ -1367,7 +1367,7 @@ fn is_not_found(error: &octocrab::Error) -> bool {
 
 /// The part of a Release verctl reads, draft or published.
 #[derive(Debug, Clone, serde::Deserialize)]
-pub(crate) struct ForgeRelease {
+pub(crate) struct ReleaseRecord {
     id: u64,
     html_url: String,
     tag_name: String,
@@ -1387,7 +1387,7 @@ pub(crate) struct ForgeRelease {
     assets: Vec<ForgeAsset>,
 }
 
-impl ForgeRelease {
+impl ReleaseRecord {
     /// The Release's id.
     pub(crate) const fn id(&self) -> u64 {
         self.id
@@ -1442,13 +1442,13 @@ const MAX_RELEASE_PAGES: u32 = 10;
 /// is not in it.
 #[derive(Debug, Default)]
 pub struct ReleaseList {
-    listed: OnceCell<Vec<ForgeRelease>>,
+    listed: OnceCell<Vec<ReleaseRecord>>,
 }
 
 impl ReleaseList {
-    /// The newest Release the list holds for `tag`, reading the list first
+    /// The newest Release the list contains for `tag`, reading the list first
     /// when no lookup has yet.
-    async fn find(&self, crab: &Octocrab, repo: &Repo, tag: &str) -> Result<Option<ForgeRelease>> {
+    async fn find(&self, crab: &Octocrab, repo: &Repo, tag: &str) -> Result<Option<ReleaseRecord>> {
         let listed = if let Some(listed) = self.listed.get() {
             listed
         } else {
@@ -1469,10 +1469,10 @@ impl ReleaseList {
 /// a draft older than the newest 1000 Releases is not found.
 ///
 /// [list releases]: https://docs.github.com/en/rest/releases/releases#list-releases
-async fn list_releases(crab: &Octocrab, repo: &Repo) -> Result<Vec<ForgeRelease>> {
+async fn list_releases(crab: &Octocrab, repo: &Repo) -> Result<Vec<ReleaseRecord>> {
     let mut listed = Vec::new();
     for page in 1..=MAX_RELEASE_PAGES {
-        let releases: Vec<ForgeRelease> = crab
+        let releases: Vec<ReleaseRecord> = crab
             .get(
                 format!(
                     "/repos/{owner}/{name}/releases?per_page={RELEASES_PER_PAGE}&page={page}",
@@ -1506,8 +1506,8 @@ async fn find_release(
     repo: &Repo,
     tag: &str,
     list: &ReleaseList,
-) -> Result<Option<ForgeRelease>> {
-    let published: Result<ForgeRelease, _> = crab
+) -> Result<Option<ReleaseRecord>> {
+    let published: Result<ReleaseRecord, _> = crab
         .get(
             format!(
                 "/repos/{owner}/{name}/releases/tags/{tag}",
@@ -1589,7 +1589,7 @@ const UPLOAD_SETTLE_DELAYS: [Duration; 12] = [Duration::from_secs(5); 12];
 enum Target<'a> {
     /// The Release found by its tag, draft or published.
     Tag(&'a str),
-    /// The Release `id` of `tag`, which the run holds.
+    /// The Release `id` of `tag`, which the run uses.
     Id {
         /// The Release id.
         id: u64,
@@ -1599,7 +1599,7 @@ enum Target<'a> {
 }
 
 /// The Release `target` names.
-async fn upload_target(crab: &Octocrab, repo: &Repo, target: Target<'_>) -> Result<ForgeRelease> {
+async fn upload_target(crab: &Octocrab, repo: &Repo, target: Target<'_>) -> Result<ReleaseRecord> {
     match target {
         Target::Tag(tag) => find_release(crab, repo, tag, &ReleaseList::default())
             .await?
@@ -2061,7 +2061,7 @@ mod tests {
         Mock::given(method("GET"))
             .and(path(format!("/repos/{OWNER}/{NAME}/releases/tags/{TAG}")))
             .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
-                "message": "Not Found",
+                "message": "Not ExistingRelease",
                 "documentation_url": "https://docs.github.com"
             })))
     }
@@ -2254,7 +2254,7 @@ mod tests {
         Mock::given(method("GET"))
             .and(path(format!("/repos/{OWNER}/{NAME}/git/ref/tags/{TAG}")))
             .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
-                "message": "Not Found",
+                "message": "Not ExistingRelease",
                 "documentation_url": "https://docs.github.com"
             })))
     }
@@ -2358,7 +2358,7 @@ mod tests {
             &crab(&server.uri()),
             &repo(),
             &with_assets(&declared),
-            &super::Unpublished::Missing,
+            &super::DraftState::Missing,
         )
         .await
         .unwrap();
@@ -2485,7 +2485,7 @@ mod tests {
         );
     }
 
-    async fn found(server: &MockServer) -> anyhow::Result<super::Found> {
+    async fn found(server: &MockServer) -> anyhow::Result<super::ExistingRelease> {
         super::read_release_with(
             &crab(&server.uri()),
             &repo(),
@@ -2519,7 +2519,7 @@ mod tests {
         listed_releases(serde_json::json!([draft_json(&[("app.pkg", "uploaded")])]))
             .mount(&server)
             .await;
-        let super::Found::Unpublished(draft @ super::Unpublished::AtHead(_)) =
+        let super::ExistingRelease::DraftState(draft @ super::DraftState::AtHead(_)) =
             found(&server).await.unwrap()
         else {
             panic!("a draft at HEAD");
@@ -2539,7 +2539,7 @@ mod tests {
         listed_releases(serde_json::json!([stale]))
             .mount(&server)
             .await;
-        let super::Found::Unpublished(draft @ super::Unpublished::Stale(_)) =
+        let super::ExistingRelease::DraftState(draft @ super::DraftState::Stale(_)) =
             found(&server).await.unwrap()
         else {
             panic!("a stale draft");
@@ -2559,7 +2559,10 @@ mod tests {
             .mount(&server)
             .await;
         assert!(
-            matches!(found(&server).await.unwrap(), super::Found::Published(_)),
+            matches!(
+                found(&server).await.unwrap(),
+                super::ExistingRelease::Published(_)
+            ),
             "published at HEAD"
         );
     }
@@ -2597,7 +2600,7 @@ mod tests {
             &crab(&server.uri()),
             &repo(),
             &stable(),
-            &super::Unpublished::Stale(stale),
+            &super::DraftState::Stale(stale),
         )
         .await
         .unwrap();
@@ -2629,7 +2632,7 @@ mod tests {
             &crab(&server.uri()),
             &repo(),
             &stable(),
-            &super::Unpublished::Missing,
+            &super::DraftState::Missing,
         )
         .await
         .unwrap_err();
@@ -2649,7 +2652,7 @@ mod tests {
             &crab(&server.uri()),
             &repo(),
             &stable(),
-            &super::Unpublished::AtHead(draft),
+            &super::DraftState::AtHead(draft),
         )
         .await
         .unwrap();
@@ -2989,7 +2992,7 @@ mod tests {
                 "^/repos/{OWNER}/{NAME}/git/ref/tags/.+$"
             )))
             .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
-                "message": "Not Found",
+                "message": "Not ExistingRelease",
                 "documentation_url": "https://docs.github.com"
             })))
             .mount(&server)
@@ -2999,7 +3002,7 @@ mod tests {
                 "^/repos/{OWNER}/{NAME}/releases/tags/.+$"
             )))
             .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
-                "message": "Not Found",
+                "message": "Not ExistingRelease",
                 "documentation_url": "https://docs.github.com"
             })))
             .expect(2)
@@ -3016,7 +3019,7 @@ mod tests {
         }
     }
 
-    /// An upload goes to the Release id the run holds, and never looks the
+    /// An upload goes to the Release id the run has, and never looks the
     /// tag up again, so a second draft with the same tag name is left alone.
     #[tokio::test]
     async fn an_upload_goes_to_the_drafts_id_when_two_drafts_share_the_tag() {
@@ -3030,14 +3033,14 @@ mod tests {
             .expect(0)
             .mount(&server)
             .await;
-        let mut held = release_json(PUBLISHED);
-        held["id"] = 2.into();
-        held["draft"] = true.into();
-        held["upload_url"] =
+        let mut draft = release_json(PUBLISHED);
+        draft["id"] = 2.into();
+        draft["draft"] = true.into();
+        draft["upload_url"] =
             format!("{uri}/upload/repos/{OWNER}/{NAME}/releases/2/assets{{?name,label}}").into();
         Mock::given(method("GET"))
             .and(path(format!("/repos/{OWNER}/{NAME}/releases/2")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(held))
+            .respond_with(ResponseTemplate::new(200).set_body_json(draft))
             .mount(&server)
             .await;
         Mock::given(method("POST"))

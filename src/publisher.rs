@@ -18,9 +18,8 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 
 use crate::config::{Config, PackageSpec, Prerelease, PublishOptions};
-use crate::publish::PublishEntry;
-use crate::registry::{self, CargoEnv, CargoTarget, RegistryCheck};
-use crate::{members, opt_out};
+use crate::registry::{self, CargoEnv, CargoTarget, Check};
+use crate::{members, opt_out, publish};
 
 /// A publisher recipe: the command to upload a package and where its registry
 /// config lives.
@@ -123,7 +122,7 @@ impl PublisherSpec {
             .argv
             .as_ref()
             .with_context(|| format!("publisher {name:?} needs argv"))?;
-        let out = self.assemble(argv, manifest, registry, &[], Appended::Upload)?;
+        let out = self.assemble(argv, manifest, registry, &[], ExtraArgs::Upload)?;
         let noun = self.noun.clone().unwrap_or_else(|| "package".into());
         Ok((noun, out))
     }
@@ -136,7 +135,7 @@ impl PublisherSpec {
         manifest: &Path,
         registry: Option<&str>,
         extra: &[(&'static str, String)],
-        appended: Appended,
+        appended: ExtraArgs,
     ) -> Result<Vec<String>> {
         let dir = package_dir(manifest);
         let config = self
@@ -157,9 +156,9 @@ impl PublisherSpec {
         }
         let mut out = expand(argv, &ctx)?;
         let (recipe, default) = match appended {
-            Appended::Upload => (true, true),
-            Appended::StockQuery => (true, false),
-            Appended::Nothing => (false, false),
+            ExtraArgs::Upload => (true, true),
+            ExtraArgs::StockQuery => (true, false),
+            ExtraArgs::Nothing => (false, false),
         };
         if recipe
             && config.is_some()
@@ -183,7 +182,7 @@ impl PublisherSpec {
 
 /// What [`PublisherSpec::assemble`] appends after the expanded argv.
 #[derive(Debug, Clone, Copy)]
-enum Appended {
+enum ExtraArgs {
     /// The recipe's config or registry arguments, else `default_argv`
     /// (`--access public`): the full upload command.
     Upload,
@@ -215,7 +214,8 @@ fn resolve_registry(aliases: &BTreeMap<String, String>, registry: Option<&str>) 
     }
 }
 
-/// Replace each `{placeholder}` in `parts` with the value `ctx` holds for it.
+/// Replace each `{placeholder}` in `parts` with the value `ctx` provides for
+/// it.
 ///
 /// A placeholder left after expansion fails the run instead of dropping its
 /// argument. A dropped argument would shorten the command line, and a typo
@@ -493,7 +493,7 @@ impl Publisher {
     /// It answers as [`Publisher::of`] does, apart from one case. A manifest
     /// that opts out while the package still sets `registry` or `publish`
     /// gives [`Publisher::ReleaseOnly`] here. The conflict fails the plan, and
-    /// `check` reads a merge-base config that may hold it, such as on the
+    /// `check` reads a merge-base config that may contain it, such as on the
     /// pull request that removes the `registry`.
     pub(crate) fn of_in(
         config: &Config,
@@ -719,10 +719,10 @@ pub fn registry_check(
     spec: &PackageSpec,
     root: &Path,
     version: &str,
-) -> Result<RegistryCheck> {
+) -> Result<Check> {
     let publisher = Publisher::of(config, spec, root)?;
     let (name, recipe) = match &publisher {
-        Publisher::ReleaseOnly => return Ok(RegistryCheck::Unchecked),
+        Publisher::ReleaseOnly => return Ok(Check::Unchecked),
         Publisher::Cargo { recipe, .. } => ("cargo", recipe),
         Publisher::Bun { recipe } => ("bun", recipe),
         Publisher::Command { name, recipe } => (name.as_str(), recipe),
@@ -735,10 +735,10 @@ pub fn registry_check(
             .and_then(|over| over.query.as_ref())
     });
     if let Some(argv) = declared {
-        return query_check(recipe, argv, spec, &manifest, version, Appended::Nothing);
+        return query_check(recipe, argv, spec, &manifest, version, ExtraArgs::Nothing);
     }
     match &publisher {
-        Publisher::ReleaseOnly | Publisher::Command { .. } => Ok(RegistryCheck::Unchecked),
+        Publisher::ReleaseOnly | Publisher::Command { .. } => Ok(Check::Unchecked),
         Publisher::Cargo { .. } => {
             let target = registry::cargo_target(
                 spec.registry.as_deref(),
@@ -747,15 +747,22 @@ pub fn registry_check(
                 &CargoEnv::from_env(),
             )?;
             Ok(match target {
-                CargoTarget::CratesIo => RegistryCheck::CratesIo {
+                CargoTarget::CratesIo => Check::CratesIo {
                     name: manifest_name(&manifest)?,
                 },
-                CargoTarget::Other | CargoTarget::Unknown => RegistryCheck::Unchecked,
+                CargoTarget::Other | CargoTarget::Unknown => Check::Unchecked,
             })
         }
         Publisher::Bun { recipe } => match &recipe.query {
-            Some(argv) => query_check(recipe, argv, spec, &manifest, version, Appended::StockQuery),
-            None => Ok(RegistryCheck::Unchecked),
+            Some(argv) => query_check(
+                recipe,
+                argv,
+                spec,
+                &manifest,
+                version,
+                ExtraArgs::StockQuery,
+            ),
+            None => Ok(Check::Unchecked),
         },
     }
 }
@@ -773,7 +780,7 @@ pub struct Upload {
     /// The upload command.
     pub argv: Vec<String>,
     /// How `release` checks whether the version is already published.
-    pub check: RegistryCheck,
+    pub check: Check,
 }
 
 /// The uploads that publish `entry`, in the order they run.
@@ -791,7 +798,7 @@ pub fn uploads(
     config: &Config,
     spec: &PackageSpec,
     root: &Path,
-    entry: &PublishEntry,
+    entry: &publish::Entry,
 ) -> Result<Vec<Upload>> {
     let manifest = root.join(&spec.path);
     let Some((recipe, options, members)) =
@@ -820,10 +827,10 @@ pub fn uploads(
                 &env,
             );
             let check = match target {
-                CargoTarget::CratesIo => RegistryCheck::CratesIo {
+                CargoTarget::CratesIo => Check::CratesIo {
                     name: member.name.clone(),
                 },
-                CargoTarget::Other | CargoTarget::Unknown => RegistryCheck::Unchecked,
+                CargoTarget::Other | CargoTarget::Unknown => Check::Unchecked,
             };
             Upload {
                 name: member.name,
@@ -916,10 +923,10 @@ fn query_check(
     spec: &PackageSpec,
     manifest: &Path,
     version: &str,
-    appended: Appended,
-) -> Result<RegistryCheck> {
+    appended: ExtraArgs,
+) -> Result<Check> {
     if argv.is_empty() {
-        return Ok(RegistryCheck::Unchecked);
+        return Ok(Check::Unchecked);
     }
     let readable = matches!(
         manifest.file_name().and_then(|name| name.to_str()),
@@ -931,7 +938,7 @@ fn query_check(
         spec.name.clone()
     };
     let extra = [("name", name), ("version", version.to_owned())];
-    Ok(RegistryCheck::Query {
+    Ok(Check::Query {
         argv: publisher.assemble(argv, manifest, spec.registry.as_deref(), &extra, appended)?,
         dir: package_dir(manifest).to_path_buf(),
     })
@@ -979,8 +986,8 @@ mod tests {
 
     use super::{PublisherSpec, expand, registry_check, resolve, resolve_for_version};
     use crate::config::{Config, PublishOptions};
-    use crate::publish::PublishEntry;
-    use crate::registry::RegistryCheck;
+    use crate::publish;
+    use crate::registry::Check;
 
     fn words(parts: &[&str]) -> Vec<String> {
         parts.iter().map(|part| (*part).to_owned()).collect()
@@ -1220,7 +1227,7 @@ mod tests {
         assert_eq!(argv, ["goreleaser", "release"]);
         assert_eq!(
             registry_check(&config, &config.packages[0], Path::new("."), "0.1.0").unwrap(),
-            RegistryCheck::Unchecked
+            Check::Unchecked
         );
         let error = Config::parse(indoc! {"
             packages:
@@ -1235,7 +1242,7 @@ mod tests {
         );
     }
 
-    fn checks(yaml: &str) -> Vec<RegistryCheck> {
+    fn checks(yaml: &str) -> Vec<Check> {
         let root = tempfile::TempDir::new().unwrap();
         fs::write(
             root.path().join("Cargo.toml"),
@@ -1264,7 +1271,7 @@ mod tests {
         "});
         assert_eq!(
             found,
-            [RegistryCheck::CratesIo {
+            [Check::CratesIo {
                 name: "demo".into()
             }]
         );
@@ -1286,7 +1293,7 @@ mod tests {
                 path: Cargo.toml
                 publisher: none
         "});
-        assert_eq!(found, vec![RegistryCheck::Unchecked; 3]);
+        assert_eq!(found, vec![Check::Unchecked; 3]);
     }
 
     /// A bun package's own upload command may name another registry, so the
@@ -1303,7 +1310,7 @@ mod tests {
                   - --registry
                   - https://registry.example.com
         "});
-        assert_eq!(found, vec![RegistryCheck::Unchecked]);
+        assert_eq!(found, vec![Check::Unchecked]);
     }
 
     #[test]
@@ -1319,11 +1326,11 @@ mod tests {
                 path: Cargo.toml
                 query: []
         "});
-        let RegistryCheck::Query { argv, .. } = &found[0] else {
+        let Check::Query { argv, .. } = &found[0] else {
             panic!("expected a query, got {:?}", found[0]);
         };
         assert_eq!(argv, &["registry-cli", "demo@0.4.6"]);
-        assert_eq!(found[1], RegistryCheck::Unchecked);
+        assert_eq!(found[1], Check::Unchecked);
     }
 
     #[test]
@@ -1334,7 +1341,7 @@ mod tests {
                 path: package.json
                 publisher: bun
         "});
-        let RegistryCheck::Query { argv, .. } = &found[0] else {
+        let Check::Query { argv, .. } = &found[0] else {
             panic!("expected a query, got {:?}", found[0]);
         };
         assert_eq!(argv, &["bun", "pm", "view", "@acme/web@0.4.6", "version"]);
@@ -1349,7 +1356,7 @@ mod tests {
                 publisher: bun
                 registry: github
         "});
-        let RegistryCheck::Query { argv, .. } = &found[0] else {
+        let Check::Query { argv, .. } = &found[0] else {
             panic!("expected a query, got {:?}", found[0]);
         };
         assert_eq!(
@@ -1381,7 +1388,7 @@ mod tests {
                   - --from
                   - '{registry}'
         "});
-        let RegistryCheck::Query { argv, .. } = &found[0] else {
+        let Check::Query { argv, .. } = &found[0] else {
             panic!("expected a query, got {:?}", found[0]);
         };
         assert_eq!(
@@ -1405,7 +1412,7 @@ mod tests {
         "});
         assert_eq!(
             found,
-            [RegistryCheck::CratesIo {
+            [Check::CratesIo {
                 name: "demo".into()
             }]
         );
@@ -1459,7 +1466,7 @@ mod tests {
         let config = Config::parse(yaml).unwrap();
         let spec = &config.packages[0];
         let (label, noun, argv) = resolve(&config, spec, root).unwrap();
-        let entry = PublishEntry {
+        let entry = publish::Entry {
             name: spec.name.clone(),
             version: "0.0.2".into(),
             noun,
@@ -1485,7 +1492,7 @@ mod tests {
         assert_eq!(found[0].version, "0.0.2");
         assert_eq!(
             found[0].check,
-            RegistryCheck::CratesIo {
+            Check::CratesIo {
                 name: "demo-core".into()
             }
         );
@@ -1513,7 +1520,7 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].name, "demo");
         assert_eq!(found[0].argv, ["cargo", "publish", "--workspace"]);
-        assert_eq!(found[0].check, RegistryCheck::Unchecked);
+        assert_eq!(found[0].check, Check::Unchecked);
     }
 
     #[test]
@@ -1751,7 +1758,7 @@ mod tests {
         "});
         assert_eq!(
             found,
-            [RegistryCheck::CratesIo {
+            [Check::CratesIo {
                 name: "demo".into()
             }]
         );
@@ -1773,7 +1780,7 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(
             found[0].check,
-            RegistryCheck::CratesIo {
+            Check::CratesIo {
                 name: "demo-core".into()
             }
         );

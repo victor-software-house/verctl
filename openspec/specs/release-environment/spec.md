@@ -29,7 +29,7 @@ When `environment` is set, the `publish` job SHALL receive the environment's val
 #### Scenario: Token kept in the environment
 
 - **WHEN** a caller passes `environment: release` and maps `registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}`, and only the `release` environment has `CARGO_REGISTRY_TOKEN`
-- **THEN** `verctl publish` runs with `CARGO_REGISTRY_TOKEN` set to the environment's value
+- **THEN** `verctl release` runs with `CARGO_REGISTRY_TOKEN` set to the environment's value
 
 #### Scenario: No environment, repository secret present
 

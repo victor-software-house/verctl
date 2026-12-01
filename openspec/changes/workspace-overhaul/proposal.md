@@ -7,7 +7,7 @@ Every build compiles `gix`, `octocrab`, `tokio`, `reqwest`, `minijinja`, and `cl
 
 Four naming and schema defects compound that sprawl:
 
-1. Sixteen types use past participles or invented nouns (`Held`, `Stance`, `Found`, `Unpublished`, `Asked`, `Added`, `Allowed`, `Valued`, `Moved`, `Planned`, `Known`, `Recovered`, `Appended`, `Reads`, `Read`, `Stopped`, `Finished`).
+1. Seventeen types use past participles or invented nouns (`Held`, `Stance`, `Found`, `Unpublished`, `Asked`, `Added`, `Allowed`, `Valued`, `Moved`, `Planned`, `Known`, `Recovered`, `Appended`, `Reads`, `Read`, `Stopped`, `Finished`).
 2. Most types repeat their module name (`PublishPlan`, `PendingCommit`, `RegistryReport`, `VersionRow`, `SemverLine`).
 3. `RegistryRow.held` and `TrustRow.held` are unread booleans that contradict Design A ([PR 460][pr-460]): a post-tag workspace member exists on `main` yet reports `state: "new"`.
 4. `Freeze::Held { stance: Stance::Unfrozen | Stance::Reported, pending }` wraps unfrozen and advisory outcomes inside `Held`, and over 200 active lines still use `hold`, `held`, or `holds`.
@@ -19,7 +19,7 @@ Because `verctl` is still on `0.8.x-rc` with no external Rust library consumers,
 1. **BREAKING** Split `verctl` into a 6-crate virtual Cargo workspace (`verctl-core`, `verctl-git`, `verctl-github`, `verctl-registry`, `verctl-release`, and `verctl`) with Copier `layout: workspace`, `cargo-deny` `wrappers`, and one consolidated `verctl/tests/it/main.rs` integration binary.
 2. **BREAKING** Replace `freeze` with `gate`: flatten `Freeze` and drop `Stance` into a 5-variant `gate::Gate` (`Open`, `Blocked`, `Advisory`, `Bypassed`, `Unavailable`), rename JSON `"freeze"` to `"gate"`, rename `Tier` to `gate::Enforcement` (`"enforcement"`), and rename label `"verctl: unfreeze"` to `"verctl: bypass-gate"`.
 3. **BREAKING** Replace `RegistryRow.held` and `TrustRow.held` with a typed `origin` enum (`default-branch`, `post-tag-member`, `pull-request`), split `registry_check` into `registry` and `trust` modules, and fold `first_publish` into `trust`.
-4. **BREAKING** Rename all 16 participle/invented-noun types, drop redundant module prefixes, and remove every `hold`, `held`, and `holds` word from active code, tests, docs, and operator surfaces.
+4. **BREAKING** Rename all 17 participle/invented-noun types, drop redundant module prefixes, and remove every `hold`, `held`, and `holds` word from active code, tests, docs, and operator surfaces.
 
 ## Capabilities
 

@@ -30,9 +30,9 @@ The repository SHALL be a virtual Cargo workspace (`resolver = "3"`) with six me
 
 ### Requirement: No `hold`, `held`, or `holds` in active code or operator surfaces
 
-Active Rust source files, tests, operator templates, `AGENTS.md`, `README.md`, and `.github/workflows/release.yml` SHALL NOT use `hold`, `held`, or `holds` in identifiers, JSON keys, enum variants, or status messages.
+Active Rust source files, tests, operator templates, `AGENTS.md`, `README.md`, `docs/served-files.md`, and `.github/workflows/release.yml` SHALL NOT use `hold`, `held`, or `holds` in identifiers, JSON keys, enum variants, status messages, or prose.
 
 #### Scenario: Vocabulary check
 
-- **WHEN** `rg -i '\b(hold|holds|held)\b' verctl-*/src verctl/src verctl/tests .ctl/templates .ctl/operator AGENTS.md README.md` runs
+- **WHEN** `rg -i '\b(hold|holds|held)\b' verctl-*/ verctl/src verctl/tests .ctl/templates .ctl/operator AGENTS.md README.md docs/served-files.md .github/workflows/release.yml` runs
 - **THEN** it returns zero matches

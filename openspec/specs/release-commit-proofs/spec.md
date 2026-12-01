@@ -9,7 +9,7 @@ The commit is on the default branch, its workflows match that branch, and no ear
 
 ### Requirement: The release commit is on the default branch
 
-`verctl publish` SHALL refuse, before any publish, tag, or Release call, when
+`verctl release` SHALL refuse, before any publish, tag, or Release call, when
 the release commit is not an ancestor of the default branch. It SHALL also
 refuse when the check cannot run because there is no repository, no HEAD,
 or no default-branch ref, and SHALL name which. `--allow-off-default-branch`
@@ -17,17 +17,17 @@ SHALL let the run continue.
 
 #### Scenario: No default-branch ref
 
-- **WHEN** the clone has no `origin/main`, `VERCTL_DEFAULT_BRANCH` is unset, and `verctl publish` runs
+- **WHEN** the clone has no `origin/main`, `VERCTL_DEFAULT_BRANCH` is unset, and `verctl release` runs
 - **THEN** it exits non-zero, names the missing default-branch ref, and publishes nothing
 
 #### Scenario: A commit off the default branch, allowed
 
-- **WHEN** HEAD is not an ancestor of `origin/main` and `verctl publish --allow-off-default-branch` runs
+- **WHEN** HEAD is not an ancestor of `origin/main` and `verctl release --allow-off-default-branch` runs
 - **THEN** it publishes, and the report lists `off-default-branch` under `allowed` with the two commits
 
 ### Requirement: The workflows of the run commit match the default branch
 
-`verctl publish` SHALL refuse when the `.github/workflows/` tree of the run
+`verctl release` SHALL refuse when the `.github/workflows/` tree of the run
 commit differs from the tree at the default branch's tip. The run commit is
 the one `GITHUB_SHA` names when that is a commit in the repository, and HEAD
 otherwise, because Actions runs the workflows of `GITHUB_SHA`. It SHALL
@@ -36,7 +36,7 @@ SHALL let the run continue.
 
 #### Scenario: A retry after a workflow change
 
-- **WHEN** a version commit is retried after `.github/workflows/release.yml` changed on `main`, and `verctl publish` runs at that commit
+- **WHEN** a version commit is retried after `.github/workflows/release.yml` changed on `main`, and `verctl release` runs at that commit
 - **THEN** it exits non-zero, names `.github/workflows/`, and publishes nothing
 
 #### Scenario: A workflow change merged after the Version PR
