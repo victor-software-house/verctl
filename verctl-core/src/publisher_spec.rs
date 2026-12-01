@@ -49,7 +49,9 @@ pub struct PublisherSpec {
 }
 
 impl PublisherSpec {
-    fn stock(name: &str) -> Option<Self> {
+    /// Look up one of the stock publishers (`cargo` or `bun`) by name.
+    #[must_use]
+    pub fn stock(name: &str) -> Option<Self> {
         match name {
             "cargo" => Some(Self {
                 noun: Some("crate".into()),
@@ -341,7 +343,11 @@ impl CargoPublish {
 
     /// The options `package` wrote, over the defaults. The error names what
     /// to change, in the words of `.ctl/ver.yaml`.
-    fn read(package: &str, written: Option<&PublishOptions>) -> Result<Self, String> {
+    ///
+    /// # Errors
+    ///
+    /// Returns what to change when an option is unknown or has the wrong type.
+    pub fn read(package: &str, written: Option<&PublishOptions>) -> Result<Self, String> {
         let mut options = Self::default();
         for (key, value) in written.into_iter().flatten() {
             match key.as_str() {

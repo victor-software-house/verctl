@@ -40,9 +40,6 @@ pub const BUNDLE: &str = "packslip.sigstore.json";
 /// running verctl only for a target of this triple.
 pub const BUILD_TARGET: &str = env!("BUILD_TARGET");
 
-/// The tarball name of a target that sets no `tarball`.
-const DEFAULT_TARBALL: &str = "{bin}_{version}_{os}_{arch}.tar.gz";
-
 /// One row of a GitHub Actions `strategy.matrix`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MatrixTarget {

@@ -515,7 +515,13 @@ mod tests {
         ];
         for (label, pairs, outcome) in cases {
             let root = repo(&[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)]);
-            let result = write(root.path(), &Templates::default(), &[], &versions(pairs));
+            let result = write(
+                root.path(),
+                &Templates::default(),
+                &[],
+                &versions(pairs),
+                None,
+            );
             match outcome {
                 Outcome::Serves(after) => {
                     assert_eq!(result.unwrap(), [root.path().join(SERVED)], "{label}");
@@ -551,7 +557,8 @@ mod tests {
                 root.path(),
                 &Templates::default(),
                 &[],
-                &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")])
+                &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
+                None,
             )
             .unwrap(),
             [root.path().join(SERVED)]
@@ -567,7 +574,8 @@ mod tests {
                 root.path(),
                 &Templates::default(),
                 &[],
-                &versions(&[("verctl", "0.0.2")])
+                &versions(&[("verctl", "0.0.2")]),
+                None,
             )
             .is_err()
         );
@@ -584,12 +592,7 @@ mod tests {
             drift(root.path(), &Templates::default(), &[], &current, None).unwrap(),
             Vec::<Drift>::new()
         );
-        fs::write(
-            root.path().join(SERVED),
-            BEFORE.replace("0.0.1", "0.0.9"),
-            None,
-        )
-        .unwrap();
+        fs::write(root.path().join(SERVED), BEFORE.replace("0.0.1", "0.0.9")).unwrap();
         let expected = [Drift {
             target: PathBuf::from(SERVED),
             template: PathBuf::from(TEMPLATE_PATH),
@@ -633,6 +636,7 @@ mod tests {
                 &Templates::default(),
                 &parsed.pins,
                 &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
+                None,
             )
             .unwrap_err();
             let message = format!("{error:#}");
@@ -698,17 +702,13 @@ mod tests {
             fs::create_dir_all(full.parent().unwrap()).unwrap();
             fs::write(&full, TEMPLATE).unwrap();
         }
-        fs::write(
-            root.path().join(".ctl/templates/notes.md"),
-            "not one\n",
-            None,
-        )
-        .unwrap();
+        fs::write(root.path().join(".ctl/templates/notes.md"), "not one\n").unwrap();
         let error = write(
             root.path(),
             &Templates::default(),
             &[],
             &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
+            None,
         )
         .unwrap_err();
         let text = format!("{error:#}");
@@ -794,6 +794,7 @@ mod tests {
                 &Templates::default(),
                 &[],
                 &versions(&[("verctl", "0.0.2")]),
+                None,
             );
             match expected {
                 Ok(target) => {
@@ -826,6 +827,7 @@ mod tests {
             &Templates::default(),
             &[],
             &versions(&[("verctl", "0.0.2")]),
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -852,6 +854,7 @@ mod tests {
             &Templates::default(),
             &[],
             &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
+            None,
         )
         .unwrap();
         rendered.sort();
@@ -894,6 +897,7 @@ mod tests {
             &Templates::default(),
             &[],
             &versions(&[("verctl", "0.0.2")]),
+            None,
         )
         .unwrap();
         let mode = |path: &str| {
@@ -924,6 +928,7 @@ mod tests {
             &Templates::default(),
             &[],
             &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -947,6 +952,7 @@ mod tests {
             &config,
             &[],
             &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
+            None,
         )
         .unwrap();
         assert_eq!(rendered, [root.path().join(SERVED)]);
@@ -977,7 +983,8 @@ mod tests {
                 &project,
                 &Templates::default(),
                 &[],
-                &versions(&[("verctl", "0.0.2"), ("ctl-core", "0.1.0")])
+                &versions(&[("verctl", "0.0.2"), ("ctl-core", "0.1.0")]),
+                None,
             )
             .unwrap(),
             [project.join(SERVED)],
@@ -1015,7 +1022,8 @@ mod tests {
                 root.path(),
                 &Templates::default(),
                 &[],
-                &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")])
+                &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
+                None,
             )
             .unwrap(),
             Vec::<PathBuf>::new()
@@ -1040,7 +1048,8 @@ mod tests {
                 root.path(),
                 &Templates::default(),
                 &[],
-                &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")])
+                &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
+                None,
             )
             .unwrap(),
             Vec::<PathBuf>::new()
@@ -1063,7 +1072,8 @@ mod tests {
                 root.path(),
                 &Templates::default(),
                 &[],
-                &versions(&[("verctl", "0.0.2")])
+                &versions(&[("verctl", "0.0.2")]),
+                None,
             )
             .unwrap(),
             Vec::<PathBuf>::new()
