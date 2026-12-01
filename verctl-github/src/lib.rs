@@ -77,6 +77,8 @@ pub struct ExistingPr {
     pub url: String,
     /// The pull request number.
     pub number: u64,
+    /// Full hex SHA of the pull request's base branch tip as GitHub reports it.
+    pub base_sha: String,
 }
 
 /// The open pull request from `head` in this repository, if one exists.
@@ -102,6 +104,7 @@ pub fn existing_pr(token: &str, repo: &Repo, head: &str) -> Result<Option<Existi
             Some(ExistingPr {
                 url,
                 number: pr.number,
+                base_sha: pr.base.sha,
             })
         }))
     })
@@ -161,6 +164,7 @@ pub fn create_pr(
         Ok(ExistingPr {
             url,
             number: pr.number,
+            base_sha: pr.base.sha,
         })
     })
 }

@@ -136,7 +136,7 @@ It fails before writing anything when none is set; it never guesses `main`.
 Unset or empty, the title is `chore(release): version packages` and the message is the title.  
 The Version PR gets no label.
 
-When no pending fragments remain and a token is set, `version --pr` closes any open `verctl/release/<base>` pull request with a comment naming the base branch and `HEAD` commit.
+When no pending fragments remain and a token is set, `version --pr` closes any open `verctl/release/<base>` pull request whose base commit is in `HEAD`'s history (`fetch-depth: 0` in CI) with a comment naming the base branch and `HEAD` commit.
 
 ### Checks on pull requests
 
@@ -157,6 +157,7 @@ It proves that a trusted publisher entry names the repository and `release_workf
 
 `check registry` also runs the release gate: on a `pull_request`, `pull_request_target`, or `merge_group` event it fails, naming each `<name>@<version>`, while a version the default branch has is not fully released, and it then needs `GITHUB_TOKEN`.  
 It first waits for a `release_workflow` run at the default branch's tip, up to `--release-wait <SECONDS>` (`VERCTL_RELEASE_WAIT`, 1800).  
+A pull request labelled `verctl: repair-release` passes the gate when it changes only release/CI plumbing (no fragments, manifests, lockfiles, changelogs, or source files).  
 A pull request labelled `verctl: bypass-gate` bypasses the gate and no other proof; a merge group reads the label of its pull request through the API.  
 Anywhere else the pending release is a notice, and `release` runs `registry` without the gate.  
 `status` names the enforcement level of the default branch's rules: `merge queue`, `rulesets without a queue`, or `neither`, which has no `required_status_checks` rule and where the gate is reported and not enforced; without a token it shows the level as unknown.

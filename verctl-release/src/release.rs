@@ -724,6 +724,9 @@ pub fn close_stale_pr(root: &Path, token: &str, pr: &VersionPr) -> Result<Option
     let Some(existing) = github::existing_pr(token, &repo, &branch)? else {
         return Ok(None);
     };
+    if !git::head_contains_commit(root, &existing.base_sha)? {
+        return Ok(None);
+    }
     let head = git::head_sha(root)?;
     let comment = format!(
         "Closing this Version PR: no pending fragments remain on `{base}` at {head}.",

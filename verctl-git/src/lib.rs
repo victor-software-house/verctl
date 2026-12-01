@@ -64,6 +64,36 @@ pub fn head_sha(root: &Path) -> Result<String> {
     Ok(commit.id().to_string())
 }
 
+/// Whether `HEAD` contains commit `sha` (either equal to `HEAD` or an ancestor
+/// of `HEAD`).
+///
+/// Returns `Ok(false)` when `sha` is absent from the local object store or is
+/// not an ancestor of `HEAD`.
+///
+/// # Errors
+///
+/// Returns an error when `root` is not inside a git repository, `HEAD` cannot
+/// be read, `sha` is not a valid commit hex id, or the ancestry walk fails.
+pub fn head_contains_commit(root: &Path, sha: &str) -> Result<bool> {
+    let repo = discover(root).context("checking commit ancestry needs a git repository")?;
+    let head = repo
+        .head_commit()
+        .context("checking commit ancestry needs HEAD")?
+        .id();
+    let target =
+        gix::ObjectId::from_hex(sha.as_bytes()).with_context(|| format!("commit {sha}"))?;
+    if head == target {
+        return Ok(true);
+    }
+    if repo.find_commit(target).is_err() {
+        return Ok(false);
+    }
+    let base = repo.merge_base(head, target).with_context(|| {
+        format!("cannot tell whether HEAD contains commit {sha}; fetch the full history")
+    })?;
+    Ok(base.is_some_and(|base| base == target))
+}
+
 /// What a missing or unreachable merge-base means for a version comparison.
 const NEED_FULL_FETCH: &str =
     "cannot compare versions against the default branch (need a full fetch, not a shallow clone)";

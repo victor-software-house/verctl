@@ -248,6 +248,7 @@ The pending releases are the incomplete ones at HEAD whose version equals the on
 So a Version PR does not block itself on its own new versions.  
 Before it decides, the check waits for a run of the `release_workflow` file at the default branch's tip, up to `--release-wait` seconds (`VERCTL_RELEASE_WAIT`, 1800 when omitted).
 
+A pull request labelled `verctl: repair-release` passes the gate when every changed file is release/CI plumbing (no fragments, manifests, lockfiles, changelogs, or source files).  
 A pull request labelled `verctl: bypass-gate` bypasses the gate, and no other `registry` proof.  
 A pull request reads the label from the event payload, and a merge group reads it through the API from the pull request its head ref names.
 
