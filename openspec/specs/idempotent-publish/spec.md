@@ -13,51 +13,51 @@ With assets on, the declared assets count toward completeness; with
 `--skip-assets` (`VERCTL_SKIP_ASSETS=true`) they do not.
 A package's release is complete when its registry entry, tag, Release, and
 counted assets exist for its version at HEAD.
-When every package's release is complete, `verctl publish` and
-`verctl publish --plan` SHALL report `nothing to release`, run no publisher,
-create nothing, and exit zero.
+When every package's release is complete, `verctl release` and
+`verctl status --github-output` SHALL report `nothing to release`, run no
+publisher, create nothing, and exit zero.
 The JSON report SHALL carry `"outcome": "nothing-to-release"`.
 
 #### Scenario: A push after a finished release
 
-- **WHEN** `demo@0.4.6` is on crates.io, tag `v0.4.6` and its Release exist with both declared assets, and `verctl publish --format json` runs
+- **WHEN** `demo@0.4.6` is on crates.io, tag `v0.4.6` and its Release exist with both declared assets, and `verctl release --format json` runs
 - **THEN** it exits zero with `"outcome": "nothing-to-release"`
 
 #### Scenario: Assets turned off
 
 - **WHEN** `.ctl/ver.yaml` declares assets for `demo`, none was ever uploaded, `demo@0.4.6` is on crates.io with its tag and Release, and `VERCTL_SKIP_ASSETS=true`
-- **THEN** `verctl publish --plan` reports `nothing to release`
+- **THEN** `verctl status --github-output` writes `pending=false`
 
 #### Scenario: The tag sits on a later commit at the same version
 
-- **WHEN** commit `A` set `demo` to `0.4.6`, a publish rerun at the later commit `B` (no version change) created tag `v0.4.6` there, and `demo@0.4.6` is on crates.io with its Release
-- **THEN** `verctl publish --plan` treats `B` as the release commit and reports `nothing to release`
+- **WHEN** commit `A` set `demo` to `0.4.6`, a release rerun at the later commit `B` (no version change) created tag `v0.4.6` there, and `demo@0.4.6` is on crates.io with its Release
+- **THEN** `verctl status --github-output` treats `B` as the release commit and writes `pending=false`
 
 #### Scenario: The tag sits on a commit at another version
 
 - **WHEN** tag `v0.4.6` names a commit where `demo` is `0.4.5`
-- **THEN** `verctl publish --plan` exits non-zero and names the tag, that commit, and the version commit
+- **THEN** `verctl status --github-output` exits non-zero and names the tag, that commit, and the version commit
 
 #### Scenario: Only an asset is missing
 
 - **WHEN** the release of `demo@0.4.6` lacks only its `darwin-arm64` asset
-- **THEN** `verctl publish --plan` reports the version commit as pending, `verctl assets` plans only `darwin-arm64`, and `verctl publish` at that commit reports the publish, tag, and Release as `already`
+- **THEN** `verctl status --github-output` plans only `darwin-arm64` in its asset matrix, and `verctl release` reports the publish as `already`
 
 ### Requirement: A release is checked for the assets declared at the version commit
 
 verctl SHALL check a release for an asset target only when `.ctl/ver.yaml` declares it both at HEAD and at the release's version commit.
 verctl SHALL check a release whose version commit has no `.ctl/ver.yaml` for no asset.
-`verctl publish --plan` and `verctl status` SHALL read the config at a version commit only when the release lacks a target that HEAD declares.
+`verctl status --github-output` and `verctl status` SHALL read the config at a version commit only when the release lacks a target that HEAD declares.
 
 #### Scenario: A target added after a release
 
-- **WHEN** commit `A` set `demo` to `0.0.1` with `assets.targets` containing `linux-x64`, the Release `v0.0.1` contains the `linux-x64` tarball, and a later commit adds `darwin-arm64`
-- **THEN** `verctl publish --plan` reports `nothing to release` for `demo@0.0.1`
+- **WHEN** commit `A` set `demo` to `0.0.1` with `assets` containing `linux-x64`, the Release `v0.0.1` contains the `linux-x64` tarball, and a later commit adds `darwin-arm64`
+- **THEN** `verctl status --github-output` writes `pending=false` for `demo@0.0.1`
 
 #### Scenario: A target the release commit declared
 
 - **WHEN** commit `A` set `demo` to `0.0.1` with `linux-x64` and `darwin-arm64`, and the Release `v0.0.1` contains only the `linux-x64` tarball
-- **THEN** `verctl publish --plan` reports commit `A` as pending, and `verctl assets` plans only `darwin-arm64`
+- **THEN** `verctl status --github-output` reports HEAD as pending, and `verctl release asset` plans only `darwin-arm64`
 
 ### Requirement: A release acts on every incomplete version HEAD has
 
