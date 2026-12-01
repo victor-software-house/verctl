@@ -24,6 +24,7 @@ use anyhow::{Context, Result};
 use ctl_core::input::Input;
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
+use toml_edit::{DocumentMut, Item};
 
 use crate::assets::{self, MatrixTarget};
 use crate::config::{Assets, Config, PackageSpec};
@@ -313,7 +314,9 @@ pub fn pending(
             index: crates_io_index,
             env,
         };
-        let listed = registry_lists(config, root, spec, entry, release, asked, count)?;
+        let tagged_at =
+            (!release_commit.eq_ignore_ascii_case(&head)).then_some(release_commit.as_str());
+        let listed = registry_lists(config, root, spec, entry, release, tagged_at, asked, count)?;
         let head_targets: &[MatrixTarget] = if index == 0 { &targets } else { &[] };
         let declared = checked_targets(head_targets, &release.assets, || {
             declared_at(root, config_path, &release_commit)
@@ -664,12 +667,19 @@ fn tag_of(planned: &publish::PublishPlan, entry: &PublishEntry) -> Result<String
 ///
 /// Each check reads where `asked` points, as [`RegistryCheck::lists`]
 /// describes.
+///
+/// When `tagged_at` names an earlier commit whose tag already exists, a Cargo
+/// workspace member added after that commit did not exist at the tagged
+/// release and is not owed by it. That matches [`checked_targets`] and
+/// [`checked_bundle`] so adding a workspace crate never reopens an already
+/// tagged release or blocks the next Version PR.
 fn registry_lists(
     config: &Config,
     root: &Path,
     spec: &PackageSpec,
     entry: &PublishEntry,
     release: &ReleaseState,
+    tagged_at: Option<&str>,
     asked: Asked<'_>,
     count: Option<&mut Count>,
 ) -> Result<bool> {
@@ -677,7 +687,53 @@ fn registry_lists(
         return Ok(true);
     }
     let uploads = publisher::uploads(config, spec, root, entry)?;
-    uploads_listed(&uploads, &entry.noun, release, asked, count)
+    let spec_manifest = root.join(&spec.path);
+    uploads_listed_with(&uploads, &entry.noun, release, asked, count, |upload| {
+        let Some(sha) = tagged_at else {
+            return Ok(true);
+        };
+        let RegistryCheck::CratesIo { name } = &upload.check else {
+            return Ok(true);
+        };
+        crate_existed_at(root, sha, &upload.manifest, &spec_manifest, name)
+    })
+}
+
+/// Whether the crate `name` existed at commit `sha`, either at `manifest` or
+/// (for a single-crate repository that later converted into a workspace) at
+/// `spec_manifest`.
+fn crate_existed_at(
+    root: &Path,
+    sha: &str,
+    manifest: &Path,
+    spec_manifest: &Path,
+    name: &str,
+) -> Result<bool> {
+    if manifest_names_package_at(root, sha, manifest, name)? {
+        return Ok(true);
+    }
+    if manifest != spec_manifest && manifest_names_package_at(root, sha, spec_manifest, name)? {
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// Whether commit `sha` has `manifest` with `[package].name == name`.
+fn manifest_names_package_at(root: &Path, sha: &str, manifest: &Path, name: &str) -> Result<bool> {
+    let manifest = manifest
+        .canonicalize()
+        .with_context(|| format!("resolve {}", manifest.display()))?;
+    let Some(raw) = git::file_at(root, sha, &manifest)? else {
+        return Ok(false);
+    };
+    let document = raw
+        .parse::<DocumentMut>()
+        .with_context(|| format!("{} at commit {sha}", manifest.display()))?;
+    Ok(document
+        .get("package")
+        .and_then(|package| package.get("name"))
+        .and_then(Item::as_str)
+        == Some(name))
 }
 
 /// Where a registry check reads: the crates.io sparse index for a crate, and
@@ -690,12 +746,26 @@ struct Asked<'a> {
 
 /// Whether every one of `uploads` is listed, as [`registry_lists`] answers
 /// it.
+#[cfg(test)]
 fn uploads_listed(
     uploads: &[Upload],
     noun: &str,
     release: &ReleaseState,
     asked: Asked<'_>,
+    count: Option<&mut Count>,
+) -> Result<bool> {
+    uploads_listed_with(uploads, noun, release, asked, count, |_| Ok(true))
+}
+
+/// [`uploads_listed`], filtering out unlisted uploads that `existed` reports
+/// were added after an already-tagged release commit.
+fn uploads_listed_with(
+    uploads: &[Upload],
+    noun: &str,
+    release: &ReleaseState,
+    asked: Asked<'_>,
     mut count: Option<&mut Count>,
+    mut existed: impl FnMut(&Upload) -> Result<bool>,
 ) -> Result<bool> {
     let mut listed = true;
     for upload in uploads {
@@ -711,6 +781,9 @@ fn uploads_listed(
                 Some(count),
             ) => count.ask(check, &upload.version, asked, noun)?,
         };
+        if !live && !existed(upload)? {
+            continue;
+        }
         listed &= live;
         if !listed && count.is_none() {
             return Ok(false);
@@ -899,8 +972,8 @@ pub fn write_github_output(pending: &Pending, path: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::path::Path;
+    use std::{fs, process};
 
     use ctl_core::input::Input;
     use indoc::{formatdoc, indoc};
@@ -1694,6 +1767,145 @@ mod tests {
         assert!(
             written.contains("declared=demo-darwin-arm64.tar.gz,demo-linux-x64.tar.gz"),
             "{written}"
+        );
+    }
+
+    /// A workspace member added after an already-tagged release does not
+    /// reopen that release, while a crate that existed at the tagged commit
+    /// stays owed when missing from the registry.
+    #[test]
+    fn a_workspace_member_added_after_a_release_does_not_reopen_it() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let uploads = [
+            upload(dir.path(), "demo", Answer::Listed),
+            upload(dir.path(), "demo-core", Answer::Unlisted),
+        ];
+        let listed = uploads_listed_with(&uploads, "crate", &finished(&[]), PUBLIC, None, |item| {
+            assert_ne!(item.name, "demo", "listed crate should skip git lookup");
+            Ok(false)
+        })
+        .unwrap();
+        assert!(listed);
+
+        let owed = uploads_listed_with(&uploads, "crate", &finished(&[]), PUBLIC, None, |_| {
+            Ok(true)
+        })
+        .unwrap();
+        assert!(!owed);
+    }
+
+    /// Converting a single-crate package into a virtual workspace recognizes
+    /// the original crate at the root manifest while treating newly extracted
+    /// members as absent at the earlier tagged commit.
+    #[test]
+    fn crate_existed_at_handles_single_crate_to_workspace_refactor() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path();
+        let git = |args: &[&str]| {
+            let status = process::Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .env("GIT_AUTHOR_NAME", "test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.com")
+                .env("GIT_COMMITTER_NAME", "test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.com")
+                .status()
+                .expect("run git");
+            assert!(status.success(), "git {args:?} failed");
+        };
+        git(&["init"]);
+        let root_manifest = root.join("Cargo.toml");
+        fs::write(
+            &root_manifest,
+            indoc! {r#"
+                [package]
+                name = "demo"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-m", "v0.1.0"]);
+        let single_sha = git::head_sha(root).unwrap();
+
+        let demo_manifest = root.join("crates/demo/Cargo.toml");
+        let core_manifest = root.join("crates/demo-core/Cargo.toml");
+        fs::create_dir_all(demo_manifest.parent().unwrap()).unwrap();
+        fs::create_dir_all(core_manifest.parent().unwrap()).unwrap();
+        fs::write(
+            &root_manifest,
+            indoc! {r#"
+                [workspace]
+                members = ["crates/demo", "crates/demo-core"]
+            "#},
+        )
+        .unwrap();
+        fs::write(
+            &demo_manifest,
+            indoc! {r#"
+                [package]
+                name = "demo"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        fs::write(
+            &core_manifest,
+            indoc! {r#"
+                [package]
+                name = "demo-core"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-m", "extract demo-core"]);
+        let workspace_sha = git::head_sha(root).unwrap();
+
+        assert!(
+            crate_existed_at(root, &single_sha, &demo_manifest, &root_manifest, "demo").unwrap()
+        );
+        assert!(
+            !crate_existed_at(
+                root,
+                &single_sha,
+                &core_manifest,
+                &root_manifest,
+                "demo-core"
+            )
+            .unwrap()
+        );
+
+        let extra_manifest = root.join("crates/demo-extra/Cargo.toml");
+        fs::create_dir_all(extra_manifest.parent().unwrap()).unwrap();
+        fs::write(
+            &extra_manifest,
+            indoc! {r#"
+                [package]
+                name = "demo-extra"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        assert!(
+            crate_existed_at(
+                root,
+                &workspace_sha,
+                &core_manifest,
+                &root_manifest,
+                "demo-core",
+            )
+            .unwrap()
+        );
+        assert!(
+            !crate_existed_at(
+                root,
+                &workspace_sha,
+                &extra_manifest,
+                &root_manifest,
+                "demo-extra",
+            )
+            .unwrap()
         );
     }
 }
