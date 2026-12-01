@@ -2,7 +2,6 @@
 //! branch rules, and workflow runs.
 
 use std::cell::OnceCell;
-use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, fmt, fs, io};
