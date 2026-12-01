@@ -188,7 +188,7 @@ pub fn registry(config: &Config, root: &Path, api: &str) -> Result<RegistryRepor
 ///
 /// # Errors
 ///
-/// Returns an error under the conditions of [`registry`] and
+/// Returns an error under the conditions of [`registry()`] and
 /// [`crate::freeze::check`].
 pub fn registry_with_freeze(
     config: &Config,
