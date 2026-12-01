@@ -36,6 +36,6 @@ None.
 3. Callers: none must change.
 4. Release: a patch.
 
-[config]: ../../../../src/config.rs
+[config]: ../../../../verctl-core/src/config.rs
 [ctl-core#284]: https://github.com/victor-software-house/ctl-core/pull/284
 [ver-125]: ../../../../tasks.yaml

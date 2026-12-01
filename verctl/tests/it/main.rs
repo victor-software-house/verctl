@@ -1,0 +1,30 @@
+//! Consolidated integration test suite for `verctl`.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "integration test helpers fail fast on broken fixtures"
+)]
+
+mod common;
+
+mod action_publish;
+mod assets;
+mod bump;
+mod changelog;
+mod completion;
+mod content;
+mod drafts;
+mod examples;
+mod first_publish;
+mod fragment;
+mod gate;
+mod lockfile;
+mod prepare_stage;
+mod publish;
+mod registry;
+mod release;
+mod served;
+mod status;
+mod usage;
+mod versions;

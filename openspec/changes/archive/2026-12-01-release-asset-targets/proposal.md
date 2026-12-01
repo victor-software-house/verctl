@@ -41,5 +41,5 @@ None.
 3. Callers: none must change. A caller blocked by this bug releases again once it runs the fixed verctl.
 4. Release: a patch.
 
-[pending]: ../../../../src/pending.rs
+[pending]: ../../../../verctl-release/src/pending.rs
 [ver-122]: ../../../../tasks.yaml

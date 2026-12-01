@@ -1,0 +1,32 @@
+[package]
+name = "verctl-registry"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Package registry queries and crates.io API client for verctl"
+license.workspace = true
+repository.workspace = true
+keywords = ["crates-io", "registry", "release"]
+categories = ["development-tools"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cap-lints", "warn"]
+
+[dependencies]
+anyhow.workspace = true
+reqwest.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+toml_edit.workspace = true
+verctl-core.workspace = true
+
+[dev-dependencies]
+indoc.workspace = true
+tempfile.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

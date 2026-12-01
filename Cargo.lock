@@ -3583,20 +3583,103 @@ version = "0.8.6-rc.17"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
- "bytes",
  "clap",
+ "ctl-core",
+ "indoc",
+ "minijinja",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "verctl-core",
+ "verctl-git",
+ "verctl-github",
+ "verctl-registry",
+ "verctl-release",
+ "wiremock",
+]
+
+[[package]]
+name = "verctl-core"
+version = "0.8.6-rc.17"
+dependencies = [
+ "anyhow",
  "ctl-core",
  "duct",
  "garde",
- "gix",
- "glob",
  "indoc",
  "jsonc-parser",
  "minijinja",
- "octocrab",
  "os_pipe",
  "regex",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml_edit",
+]
+
+[[package]]
+name = "verctl-git"
+version = "0.8.6-rc.17"
+dependencies = [
+ "anyhow",
+ "gix",
+ "glob",
+ "indoc",
+ "semver",
+ "tempfile",
+ "tokio",
+ "verctl-core",
+ "wiremock",
+]
+
+[[package]]
+name = "verctl-github"
+version = "0.8.6-rc.17"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "indoc",
+ "octocrab",
  "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "verctl-core",
+ "wiremock",
+]
+
+[[package]]
+name = "verctl-registry"
+version = "0.8.6-rc.17"
+dependencies = [
+ "anyhow",
+ "indoc",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml_edit",
+ "verctl-core",
+ "wiremock",
+]
+
+[[package]]
+name = "verctl-release"
+version = "0.8.6-rc.17"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "ctl-core",
+ "garde",
+ "glob",
+ "indoc",
+ "minijinja",
  "semver",
  "serde",
  "serde_json",
@@ -3604,6 +3687,10 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml_edit",
+ "verctl-core",
+ "verctl-git",
+ "verctl-github",
+ "verctl-registry",
  "wiremock",
 ]
 

@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier; edit with `copier update --data`.
-_commit: v0.0.154
+_commit: v0.0.159
 _src_path: https://github.com/victor-software-house/templates.git
 build_os: linux
 cargo_min_publish_age: 3 days
@@ -9,7 +9,27 @@ ci_runner: github-hosted
 clippy_disallowed_methods: []
 clippy_disallowed_types: []
 default_branch: main
-deny_bans: []
+deny_bans:
+-   crate: gix
+    reason: git access stays isolated in verctl-git
+    wrappers:
+    - verctl-git
+-   crate: octocrab
+    reason: GitHub API access stays isolated in verctl-github
+    wrappers:
+    - verctl-github
+-   crate: clap
+    reason: CLI parsing stays isolated in verctl
+    wrappers:
+    - verctl
+    - ctl-core
+    - clap_complete
+-   crate: reqwest
+    reason: HTTP requests stay isolated in verctl-github and verctl-registry
+    wrappers:
+    - verctl-github
+    - verctl-registry
+    - gix-transport
 deny_ignore:
 -   id: RUSTSEC-2026-0543
     reason: chrono is unmaintained and reaches verctl only through octocrab, which
@@ -29,8 +49,7 @@ feature_sets: []
 generated_paths: []
 github_owner: victor-software-house
 layer: whole
-layout: crate
-library: true
+layout: workspace
 linux_image: ubuntu-26.04
 max_width: 100
 merge_queue: true
@@ -68,6 +87,7 @@ rust_nightly: nightly-2026-11-01
 rust_version: 1.100.0
 test_profiles: []
 tokio: true
+verify_tasks: []
 verify_timeout: 8
 workflow_policy:
 - drafts

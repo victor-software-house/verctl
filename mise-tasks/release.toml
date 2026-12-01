@@ -1,5 +1,8 @@
 # verctl checks its own release with the verctl this checkout builds.
-# check:versions in mise.toml and the shared semver run `mise run ver`, which
-# is this checkout.
-"fragments" = { description = "Fail on a pending fragment version would refuse", run = "cargo run -- check" }
-"ver" = { description = "Run verctl from this checkout", run = "cargo run --" }
+# check:versions and semver run `mise run ver`, which builds this checkout.
+"fragments" = { description = "Fail on a pending fragment version would refuse", tags = [
+  "check",
+], run = "cargo run -p verctl -- check" }
+"ver" = { description = "Run verctl from this checkout", run = "cargo run -p verctl --" }
+"check:versions" = { description = "Manifest versions match the default branch outside a Version PR", run = "mise run ver check versions" }
+"semver" = { description = "Public API changes against the last release (network)", run = "mise run ver semver" }

@@ -251,12 +251,12 @@ A per-pin switch waits until a pin needs one.
 
 Rollback: remove the key. A published candidate stays on crates.io and GitHub, and consumers never resolve it unless they pin it.
 
-[bump]: ../../../../src/bump.rs
-[release]: ../../../../src/release.rs
-[github]: ../../../../src/github.rs
-[pins]: ../../../../src/pins.rs
-[registry]: ../../../../src/registry.rs
-[pending]: ../../../../src/pending.rs
+[bump]: ../../../../verctl-core/src/bump.rs
+[release]: ../../../../verctl-release/src/release.rs
+[github]: ../../../../verctl-github/src/lib.rs
+[pins]: ../../../../verctl-core/src/pins.rs
+[registry]: ../../../../verctl-registry/src/lib.rs
+[pending]: ../../../../verctl-release/src/pending.rs
 [drs]: ../2026-12-01-derived-release-state/proposal.md
 [groups]: ../../release-groups/proposal.md
 [cs-pre]: https://github.com/changesets/changesets/blob/2f6995d5bbd3b1572d7a6cd897d2229bfc1ce8c1/docs/prereleases.md

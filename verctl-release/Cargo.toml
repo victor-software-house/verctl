@@ -1,0 +1,40 @@
+[package]
+name = "verctl-release"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Release planning, publishing, gating, assets, packslip, and verification for verctl"
+license.workspace = true
+repository.workspace = true
+keywords = ["release", "version", "packslip", "semver"]
+categories = ["development-tools"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cap-lints", "warn"]
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+ctl-core = { workspace = true, features = ["input", "surface"] }
+garde.workspace = true
+glob.workspace = true
+minijinja.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+toml_edit.workspace = true
+verctl-core.workspace = true
+verctl-git.workspace = true
+verctl-github.workspace = true
+verctl-registry.workspace = true
+
+[dev-dependencies]
+indoc.workspace = true
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

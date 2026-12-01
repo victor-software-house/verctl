@@ -1,20 +1,91 @@
-[package]
-name = "verctl"
+[workspace]
+members = [
+  "verctl-core",
+  "verctl-git",
+  "verctl-github",
+  "verctl-registry",
+  "verctl-release",
+  "verctl",
+]
+default-members = ["verctl"]
+resolver = "3"
+
+[workspace.package]
 version = "0.8.6-rc.17"
 edition = "2024"
 rust-version = "1.100.0"
-description = "Stack-agnostic version PRs from Changesets-format fragments"
 license = "MIT"
 repository = "https://github.com/victor-software-house/verctl"
-keywords = ["version", "changelog", "mise", "changeset", "release"]
-categories = ["command-line-utilities", "development-tools"]
-autotests = false
 
-[package.metadata.docs.rs]
-all-features = true
-rustdoc-args = ["--cap-lints", "warn"]
+[workspace.dependencies]
+verctl-core = { path = "verctl-core", version = "=0.8.6-rc.17" }
+verctl-git = { path = "verctl-git", version = "=0.8.6-rc.17" }
+verctl-github = { path = "verctl-github", version = "=0.8.6-rc.17" }
+verctl-registry = { path = "verctl-registry", version = "=0.8.6-rc.17" }
+verctl-release = { path = "verctl-release", version = "=0.8.6-rc.17" }
 
-[lints.rust]
+anyhow = "1.0.100"
+# The payload of the OIDC token `release packslip` reads the signing workflow
+# from. reqwest already builds this version, so declaring it adds no crate.
+base64 = "0.23.1"
+bytes = "1.11.1"
+clap = { version = "4.6.5", default-features = false, features = [
+  # clap does not build without it.
+  "std",
+  # The `#[derive(Parser)]` grammar in `verctl/src/cli.rs`.
+  "derive",
+  # `env_prefix` binds each long option to a `VERCTL_*` variable.
+  "env",
+  # A parse error names the argument and its valid values.
+  "error-context",
+  # A parse error suggests the nearest flag or verb.
+  "suggestions",
+] }
+ctl-core = { version = "=0.8.0-rc.3", default-features = false }
+duct = "1.1.1"
+garde = { version = "0.23.0", features = ["derive"] }
+glob = "0.3.3"
+gix = { version = "0.90.0", default-features = false, features = [
+  "blocking-http-transport-reqwest-rust-tls",
+  "excludes",
+  "revision",
+  "sha1",
+  "status",
+] }
+indoc = "2.0.7"
+jsonc-parser = { version = "0.33.1", features = ["cst"] }
+minijinja = { version = "2.24.0", features = ["deserialization", "serde"] }
+# verctl authenticates with a personal token only, so octocrab's JWT backends stay off.
+octocrab = { version = "0.54.5", default-features = false, features = [
+  "default-client",
+  "follow-redirect",
+  "retry",
+  "rustls",
+  "rustls-ring",
+  "timeout",
+  "tracing",
+] }
+os_pipe = "1.2.3"
+regex = "1.13.1"
+# The crates.io sparse index reads. gix's HTTP transport
+# already builds this version with rustls, so declaring it adds no crate.
+reqwest = { version = "0.13.5", default-features = false, features = [
+  "rustls",
+] }
+semver = "1.0.27"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.145"
+# The digests `release packslip` links each tarball's provenance by. octocrab
+# already builds this version, so declaring it adds no crate.
+sha2 = "0.10.9"
+# The private directory that contains the packslip key for `release packslip`. gix
+# already builds this version, so declaring it adds no crate.
+tempfile = "3.23.0"
+tokio = { version = "1.50.0", features = ["rt", "macros", "time", "net"] }
+toml_edit = "0.25.19"
+wiremock = "0.6"
+
+[workspace.lints.rust]
 # deny instead of forbid, because forbid refuses the item-level
 # #[expect(unsafe_code, reason = "...")] that a justified exception carries.
 unsafe_code = "deny"
@@ -25,7 +96,7 @@ missing_debug_implementations = "deny"
 unreachable_pub = "deny"
 rust_2018_idioms = { level = "deny", priority = -1 }
 
-[lints.rustdoc]
+[workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
 private_intra_doc_links = "deny"
 invalid_html_tags = "deny"
@@ -37,7 +108,7 @@ unescaped_backticks = "deny"
 # cells.
 invalid_markdown_table = "deny"
 
-[lints.cargo]
+[workspace.lints.cargo]
 # Cargo's own lints are new in Rust 1.100, and Clippy's -D warnings does not
 # reach them. Each group is denied here. Correctness is deny already.
 # unused_dependencies (style) checks [dependencies] and [build-dependencies]
@@ -51,7 +122,7 @@ pedantic = { level = "deny", priority = -1 }
 # with a README.md on its own tarball.
 manual_readme = "allow"
 
-[lints.clippy]
+[workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 cargo = { level = "deny", priority = -1 }
@@ -98,6 +169,10 @@ print_stderr = "deny"
 # control; cargo-deny fails on them (`bans.multiple-versions`).
 multiple_crate_versions = "allow"
 
+# Line tables keep backtraces readable at a fraction of full debug info.
+[profile.dev]
+debug = "line-tables-only"
+
 # The smallest binary that keeps its speed. Against opt-level 3 with thin
 # link-time optimization (LTO), a ctl CLI came out 35% smaller and 4% slower.
 #
@@ -110,158 +185,3 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
-
-[dependencies]
-anyhow = "1.0.100"
-# The payload of the OIDC token `release packslip` reads the signing workflow
-# from. reqwest already builds this version, so declaring it adds no crate.
-base64 = "0.23.1"
-bytes = "1.11.1"
-clap = { version = "4.6.5", default-features = false, features = [
-  # clap does not build without it.
-  "std",
-  # The `#[derive(Parser)]` grammar in `src/cli.rs`.
-  "derive",
-  # `env_prefix` binds each long option to a `VERCTL_*` variable.
-  "env",
-  # A parse error names the argument and its valid values.
-  "error-context",
-  # A parse error suggests the nearest flag or verb.
-  "suggestions",
-] }
-ctl-core = { version = "=0.8.0-rc.3", features = [
-  "completion",
-  "input",
-  "input-document",
-  "input-json",
-  "surface",
-  "usage",
-] }
-duct = "1.1.1"
-glob = "0.3.3"
-gix = { version = "0.90.0", default-features = false, features = [
-  "blocking-http-transport-reqwest-rust-tls",
-  "excludes",
-  "revision",
-  "sha1",
-  "status",
-] }
-jsonc-parser = { version = "0.33.1", features = ["cst"] }
-serde_json = "1.0.145"
-minijinja = { version = "2.24.0", features = ["deserialization", "serde"] }
-# verctl authenticates with a personal token only, so octocrab's JWT backends stay off.
-octocrab = { version = "0.54.5", default-features = false, features = [
-  "default-client",
-  "follow-redirect",
-  "retry",
-  "rustls",
-  "rustls-ring",
-  "timeout",
-  "tracing",
-] }
-os_pipe = "1.2.3"
-regex = "1.13.1"
-# The crates.io sparse index reads. gix's HTTP transport
-# already builds this version with rustls, so declaring it adds no crate.
-reqwest = { version = "0.13.5", default-features = false, features = [
-  "rustls",
-] }
-semver = "1.0.27"
-tokio = { version = "1.50.0", features = ["rt", "macros", "time", "net"] }
-serde = { version = "1.0.228", features = ["derive"] }
-# The digests `release packslip` links each tarball's provenance by. octocrab
-# already builds this version, so declaring it adds no crate.
-sha2 = "0.10.9"
-# The private directory that contains the packslip key for `release packslip`. gix
-# already builds this version, so declaring it adds no crate.
-tempfile = "3.23.0"
-toml_edit = "0.25.19"
-garde = { version = "0.23.0", features = ["derive"] }
-
-[dev-dependencies]
-indoc = "2.0.7"
-wiremock = "0.6"
-
-# Line tables keep backtraces readable at a fraction of full debug info.
-[profile.dev]
-debug = "line-tables-only"
-
-[[test]]
-name = "action_publish"
-path = "tests/action_publish.rs"
-
-[[test]]
-name = "assets"
-path = "tests/assets.rs"
-
-[[test]]
-name = "bump"
-path = "tests/bump.rs"
-
-[[test]]
-name = "changelog"
-path = "tests/changelog.rs"
-
-[[test]]
-name = "completion"
-path = "tests/completion.rs"
-
-[[test]]
-name = "content"
-path = "tests/content.rs"
-
-[[test]]
-name = "drafts"
-path = "tests/drafts.rs"
-
-[[test]]
-name = "examples"
-path = "tests/examples.rs"
-
-[[test]]
-name = "first_publish"
-path = "tests/first_publish.rs"
-
-[[test]]
-name = "fragment"
-path = "tests/fragment.rs"
-
-[[test]]
-name = "gate"
-path = "tests/gate.rs"
-
-[[test]]
-name = "lockfile"
-path = "tests/lockfile.rs"
-
-[[test]]
-name = "prepare_stage"
-path = "tests/prepare_stage.rs"
-
-[[test]]
-name = "publish"
-path = "tests/publish.rs"
-
-[[test]]
-name = "release"
-path = "tests/release.rs"
-
-[[test]]
-name = "registry"
-path = "tests/registry.rs"
-
-[[test]]
-name = "served"
-path = "tests/served.rs"
-
-[[test]]
-name = "status"
-path = "tests/status.rs"
-
-[[test]]
-name = "usage"
-path = "tests/usage.rs"
-
-[[test]]
-name = "versions"
-path = "tests/versions.rs"

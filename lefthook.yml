@@ -66,6 +66,14 @@ pre-push:
       glob: [".github/*", ".github/**/*"]
       env: *hookenv
       run: "mise run lint:workflows ::: lint:workflow-policy"
+    deny:
+      glob: ["Cargo.toml", "*/Cargo.toml", "Cargo.lock", "*/Cargo.lock", "deny.toml"]
+      env: *hookenv
+      run: mise run deny
+    deps:
+      glob: ["*.rs", "Cargo.toml", "*/Cargo.toml"]
+      env: *hookenv
+      run: mise run deps
   # The checks that read git's pre-push lines run from one script,
   # .lefthook/pre-push/refs.sh. Each check then covers every pushed ref,
   # including refs other than HEAD.

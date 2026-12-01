@@ -92,7 +92,7 @@ jobs:
         with:
           mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
           mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
-          version: 2026.11.15
+          version: 2026.11.16
           cache: true
       - run: mise install --locked
       - name: Cache builds with mbx
@@ -131,7 +131,7 @@ jobs:
         with:
           mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
           mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
-          version: 2026.11.15
+          version: 2026.11.16
           cache: true
       - run: mise install --locked
       - name: Cache builds with mbx
@@ -160,6 +160,6 @@ jobs:
           && !(github.head_ref == 'next'
           && github.event.pull_request.head.repo.full_name == github.repository)
         run: mise run semver
-      # Builds the package crates.io would receive.
+      # Builds the workspace packages crates.io would receive.
       - name: Package
-        run: mise x -- cargo package --locked --all-features
+        run: mise x -- cargo package --locked --all-features --workspace
