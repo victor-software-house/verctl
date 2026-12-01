@@ -2,7 +2,7 @@
 //! real config instead of a commented one, so the schema validates it.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use indoc::indoc;
 use tempfile::TempDir;

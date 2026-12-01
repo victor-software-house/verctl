@@ -1,7 +1,6 @@
 //! The hidden `--usage-spec` flag and the mount line of a served task.
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
 use std::process::{Command, Output};
 use std::{env, fs, iter};
 

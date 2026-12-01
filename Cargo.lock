@@ -3582,6 +3582,7 @@ name = "verctl"
 version = "0.8.6-rc.17"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "clap",
  "ctl-core",
  "indoc",

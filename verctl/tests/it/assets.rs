@@ -155,7 +155,7 @@ fn prebuilt_self_packs_this_verctl_only_for_its_own_triple() {
                 arch: x64
                 triple: other-unknown-none
                 tarball: "{{bin}}_{{version}}_other.tar.gz"
-        "#, triple = env!("BUILD_TARGET")},
+        "#, triple = verctl::assets::BUILD_TARGET},
     );
     fs::write(
         root.path().join("Cargo.toml"),
@@ -758,7 +758,7 @@ fn a_prebuilt_run_packs_the_spec_of_the_staged_binary() {
                 arch: x64
                 triple: {triple}
                 tarball: "{{bin}}_{{version}}_own.tar.gz"
-        "#, triple = env!("BUILD_TARGET")},
+        "#, triple = verctl::assets::BUILD_TARGET},
     );
     let version = env!("CARGO_PKG_VERSION");
     fs::write(
