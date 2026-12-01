@@ -836,6 +836,11 @@ pub fn tagged_commit(
 }
 
 /// Like [`tagged_commit`], starting from commit `start` instead of HEAD.
+///
+/// # Errors
+///
+/// Returns an error when `root` is not a git repository, when `start` does not
+/// resolve to a commit, or when the ancestry walk fails.
 pub fn tagged_commit_from(
     root: &Path,
     start: &str,
@@ -976,6 +981,7 @@ fn named(commit: &gix::Commit<'_>) -> Result<AddedBy> {
 }
 
 /// The pull request a squash-merge subject names: a trailing `(#N)`.
+#[must_use]
 pub fn pull_request_number(subject: &str) -> Option<u64> {
     let (_, digits) = subject.trim_end().strip_suffix(')')?.rsplit_once("(#")?;
     if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -1684,6 +1690,9 @@ fn default_upstream_commit(
     Ok(None)
 }
 
+/// Whether `rel` matches a `prepare.stage` glob `pattern` (either directly or
+/// with a leading `./`).
+#[must_use]
 pub fn matches_stage(pattern: &str, rel: &str) -> bool {
     glob::Pattern::new(pattern)
         .is_ok_and(|compiled| compiled.matches(rel) || compiled.matches(&format!("./{rel}")))

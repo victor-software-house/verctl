@@ -284,13 +284,11 @@ impl Lockfile {
     }
 
     /// Every entry, in key order.
-    #[must_use]
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {
         self.entries.values()
     }
 
     /// The workspace members.
-    #[must_use]
     pub fn members(&self) -> impl Iterator<Item = &Entry> {
         self.entries().filter(|entry| entry.member)
     }

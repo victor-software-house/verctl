@@ -611,7 +611,6 @@ pub struct ArtifactTable(toml_edit::Table);
 
 impl ArtifactTable {
     /// Each key with its value, in key order.
-    #[must_use]
     pub fn entries(&self) -> impl Iterator<Item = (&str, &toml_edit::Item)> {
         self.0.iter()
     }
