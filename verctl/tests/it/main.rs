@@ -1,5 +1,11 @@
 //! Consolidated integration test suite for `verctl`.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "integration test helpers fail fast on broken fixtures"
+)]
+
 mod common;
 
 mod action_publish;
