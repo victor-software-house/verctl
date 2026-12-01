@@ -26,7 +26,7 @@ use glob::{MatchOptions, Pattern};
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use toml_edit::{Array, DocumentMut, Item};
-use verctl_core::config::{Assets, Config, PackageSpec};
+use verctl_core::config::{self, Config, PackageSpec};
 use verctl_core::driver::Driver;
 use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_core::{bump, stop};
@@ -567,8 +567,8 @@ struct DeclaredTargets {
 
 /// The `assets` mapping of an old config, reduced to its target ids, in file
 /// order. A target sits directly under `assets`, beside the settings
-/// ([`Assets::SETTINGS`]), so every key that is not a setting is a target.
-/// The fields of a target are not read.
+/// ([`config::Assets::SETTINGS`]), so every key that is not a setting is a
+/// target. The fields of a target are not read.
 struct TargetIds(Vec<String>);
 
 impl<'de> Deserialize<'de> for TargetIds {
@@ -576,7 +576,7 @@ impl<'de> Deserialize<'de> for TargetIds {
         let keys = mapping_keys(deserializer)?;
         Ok(Self(
             keys.into_iter()
-                .filter(|key| !Assets::SETTINGS.contains(&key.as_str()))
+                .filter(|key| !config::Assets::SETTINGS.contains(&key.as_str()))
                 .collect(),
         ))
     }
