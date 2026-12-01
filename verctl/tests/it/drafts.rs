@@ -77,7 +77,14 @@ fn two_versions(root: &Path) -> (String, String) {
     (first, second)
 }
 
-fn release_json(tag: &str, draft: bool, assets: &[&str]) -> serde_json::Value {
+#[derive(Clone, Copy)]
+enum ReleaseKind {
+    Draft,
+    Published,
+}
+
+fn release_json(tag: &str, kind: ReleaseKind, assets: &[&str]) -> serde_json::Value {
+    let draft = matches!(kind, ReleaseKind::Draft);
     serde_json::json!({
         "id": 1,
         "html_url": format!("https://github.com/acme/demo/releases/tag/{tag}"),
@@ -118,7 +125,7 @@ async fn github_with_an_old_draft(first: &str, second: &str) -> MockServer {
         .and(path("/repos/acme/demo/releases/tags/v1.1.0"))
         .respond_with(ResponseTemplate::new(200).set_body_json(release_json(
             "v1.1.0",
-            false,
+            ReleaseKind::Published,
             &["demo_1.1.0_linux_x64.tar.gz"],
         )))
         .mount(&server)
@@ -134,8 +141,12 @@ async fn github_with_an_old_draft(first: &str, second: &str) -> MockServer {
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/releases"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
-            release_json("v1.1.0", false, &["demo_1.1.0_linux_x64.tar.gz"]),
-            release_json("v1.0.0", true, &[])
+            release_json(
+                "v1.1.0",
+                ReleaseKind::Published,
+                &["demo_1.1.0_linux_x64.tar.gz"]
+            ),
+            release_json("v1.0.0", ReleaseKind::Draft, &[])
         ])))
         .mount(&server)
         .await;
@@ -188,7 +199,7 @@ async fn github_with_a_draft_at_head(second: &str) -> MockServer {
         .respond_with(
             ResponseTemplate::new(200).set_body_json(serde_json::json!([release_json(
                 "v1.1.0",
-                true,
+                ReleaseKind::Draft,
                 &[]
             )])),
         )
@@ -459,9 +470,10 @@ fn full_release(
     id: u64,
     tag: &str,
     target: &str,
-    draft: bool,
+    kind: ReleaseKind,
     assets: &[&str],
 ) -> serde_json::Value {
+    let draft = matches!(kind, ReleaseKind::Draft);
     serde_json::json!({
         "url": format!("{uri}/repos/acme/demo/releases/{id}"),
         "html_url": format!("https://github.com/acme/demo/releases/tag/{tag}"),
@@ -551,10 +563,14 @@ async fn draft_to_publish(server: &MockServer, id: u64, head: &str, assets: &[&s
     let uri = server.uri();
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/releases/{id}")))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(full_release(&uri, id, TAG, head, true, assets)),
-        )
+        .respond_with(ResponseTemplate::new(200).set_body_json(full_release(
+            &uri,
+            id,
+            TAG,
+            head,
+            ReleaseKind::Draft,
+            assets,
+        )))
         .mount(server)
         .await;
     Mock::given(method("PATCH"))
@@ -564,7 +580,7 @@ async fn draft_to_publish(server: &MockServer, id: u64, head: &str, assets: &[&s
             id,
             TAG,
             head,
-            false,
+            ReleaseKind::Published,
             &[],
         )))
         .mount(server)
@@ -598,7 +614,7 @@ async fn new_release(server: &MockServer, head: &str, assets: &[&str]) {
             1,
             TAG,
             head,
-            true,
+            ReleaseKind::Draft,
             &[],
         )))
         .mount(server)
@@ -611,7 +627,7 @@ async fn new_release(server: &MockServer, head: &str, assets: &[&str]) {
                 1,
                 TAG,
                 head,
-                true,
+                ReleaseKind::Draft,
                 &[],
             )))
             .up_to_n_times(2 * u64::try_from(assets.len()).unwrap())
@@ -845,7 +861,7 @@ async fn a_finished_release_writes_nothing() {
             1,
             TAG,
             &head,
-            false,
+            ReleaseKind::Published,
             &[],
         )))
         .mount(&server)
@@ -894,7 +910,7 @@ async fn a_tag_on_another_commit_fails_before_any_upload() {
             1,
             TAG,
             &older,
-            false,
+            ReleaseKind::Published,
             &[],
         )))
         .mount(&server)
@@ -937,7 +953,7 @@ async fn a_stale_draft_is_deleted_and_created_again_at_head() {
         .await;
     listed(
         &server,
-        serde_json::json!([full_release(&uri, 1, TAG, stale, true, &[])]),
+        serde_json::json!([full_release(&uri, 1, TAG, stale, ReleaseKind::Draft, &[])]),
     )
     .await;
     Mock::given(method("DELETE"))
@@ -953,7 +969,7 @@ async fn a_stale_draft_is_deleted_and_created_again_at_head() {
             2,
             TAG,
             &head,
-            true,
+            ReleaseKind::Draft,
             &[],
         )))
         .expect(1)
@@ -1028,7 +1044,14 @@ async fn a_draft_at_head_that_holds_every_tarball_needs_none_in_the_directory() 
         .await;
     listed(
         &server,
-        serde_json::json!([full_release(&uri, 1, TAG, &head, true, &[TARBALL])]),
+        serde_json::json!([full_release(
+            &uri,
+            1,
+            TAG,
+            &head,
+            ReleaseKind::Draft,
+            &[TARBALL]
+        )]),
     )
     .await;
     draft_to_publish(&server, 1, &head, &[TARBALL]).await;
@@ -1070,7 +1093,7 @@ async fn a_mutable_published_release_takes_the_tarball_it_lacks() {
             1,
             TAG,
             &head,
-            false,
+            ReleaseKind::Published,
             &[],
         )))
         .mount(&server)
@@ -1082,7 +1105,7 @@ async fn a_mutable_published_release_takes_the_tarball_it_lacks() {
             1,
             TAG,
             &head,
-            false,
+            ReleaseKind::Published,
             &[],
         )))
         .mount(&server)
@@ -1407,7 +1430,7 @@ async fn a_dry_run_fails_on_a_tag_at_another_commit() {
             1,
             TAG,
             &older,
-            false,
+            ReleaseKind::Published,
             &[],
         )))
         .mount(&server)
@@ -1541,7 +1564,7 @@ async fn a_dry_run_reports_a_published_release_as_completed() {
             1,
             TAG,
             &head,
-            false,
+            ReleaseKind::Published,
             &[],
         )))
         .mount(&server)
@@ -1682,7 +1705,14 @@ async fn a_draft_without_its_bundle_is_planned_with_the_signing_values() {
         .await;
     listed(
         &server,
-        serde_json::json!([full_release(&uri, 1, TAG, &head, true, &[TARBALL])]),
+        serde_json::json!([full_release(
+            &uri,
+            1,
+            TAG,
+            &head,
+            ReleaseKind::Draft,
+            &[TARBALL]
+        )]),
     )
     .await;
     let written = plan(root.path(), &server);
@@ -1800,7 +1830,7 @@ async fn github_with_the_linux_tarball(digest: &str) -> MockServer {
         .respond_with(not_found())
         .mount(&server)
         .await;
-    let mut draft = full_release(&uri, 1, "v1.2.0", "abc", true, &[]);
+    let mut draft = full_release(&uri, 1, "v1.2.0", "abc", ReleaseKind::Draft, &[]);
     draft["assets"] = serde_json::json!([{
         "name": LINUX,
         "state": "uploaded",

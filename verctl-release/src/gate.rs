@@ -548,7 +548,7 @@ fn pending_default_releases(
         config_path,
         root,
         token,
-        false,
+        pending::AssetMode::Include,
         &[],
         None,
         index,

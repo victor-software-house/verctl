@@ -40,5 +40,23 @@ pub mod trust_check;
 /// Manifest version comparison against the default branch.
 pub mod versions;
 
+/// Whether a release command applies writes or only previews them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RunMode {
+    /// Perform every read and write.
+    #[default]
+    Apply,
+    /// Perform every read and write nothing.
+    DryRun,
+}
+
+impl RunMode {
+    /// Whether this run only previews writes.
+    #[must_use]
+    pub const fn is_dry_run(self) -> bool {
+        matches!(self, Self::DryRun)
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod test_git;

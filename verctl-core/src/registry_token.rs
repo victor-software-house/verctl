@@ -190,21 +190,32 @@ impl RegistryToken {
         (&self.variable, &self.value)
     }
 
-    /// [`Self::env`] for an upload that creates its crate when `creating`:
-    /// the registry token, where a trusted-publishing token would otherwise
-    /// be the one.
+    /// [`Self::env`] for an upload: uses the registry creation token when
+    /// `kind` is [`PublishKind::Initial`] and a trusted-publishing token would
+    /// otherwise be used.
     #[must_use]
-    pub fn env_for(&self, creating: bool) -> (&str, &str) {
-        match (&self.creation, creating) {
-            (Some(creation), true) => (&self.variable, creation),
-            (Some(_) | None, _) => self.env(),
+    pub fn env_for(&self, kind: PublishKind) -> (&str, &str) {
+        match (&self.creation, kind) {
+            (Some(creation), PublishKind::Initial) => (&self.variable, creation),
+            (Some(_), PublishKind::Existing)
+            | (None, PublishKind::Existing | PublishKind::Initial) => self.env(),
         }
     }
 }
 
+/// Whether a registry upload updates an existing package or creates a new one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PublishKind {
+    /// Publishing a new version of an already registered package.
+    #[default]
+    Existing,
+    /// First upload creating a new crate on the registry.
+    Initial,
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{RegistryToken, SECRET, TRUSTED};
+    use super::{PublishKind, RegistryToken, SECRET, TRUSTED};
 
     #[test]
     fn both_tokens_fail_and_name_both_variables() {
@@ -248,13 +259,25 @@ mod tests {
             "CARGO_REGISTRY_TOKEN",
         )
         .expect("both");
-        assert_eq!(token.env_for(true), ("CARGO_REGISTRY_TOKEN", "secr3t"));
-        assert_eq!(token.env_for(false), ("CARGO_REGISTRY_TOKEN", "trust3d"));
+        assert_eq!(
+            token.env_for(PublishKind::Initial),
+            ("CARGO_REGISTRY_TOKEN", "secr3t")
+        );
+        assert_eq!(
+            token.env_for(PublishKind::Existing),
+            ("CARGO_REGISTRY_TOKEN", "trust3d")
+        );
         assert_eq!(token.env(), ("CARGO_REGISTRY_TOKEN", "trust3d"));
         let alone = RegistryToken::resolve_new(Some("secr3t".into()), None, "NODE_AUTH_TOKEN")
             .expect("registry token alone");
-        assert_eq!(alone.env_for(true), ("NODE_AUTH_TOKEN", "secr3t"));
-        assert_eq!(alone.env_for(false), ("NODE_AUTH_TOKEN", "secr3t"));
+        assert_eq!(
+            alone.env_for(PublishKind::Initial),
+            ("NODE_AUTH_TOKEN", "secr3t")
+        );
+        assert_eq!(
+            alone.env_for(PublishKind::Existing),
+            ("NODE_AUTH_TOKEN", "secr3t")
+        );
     }
 
     /// Without `--new`, both tokens still fail.

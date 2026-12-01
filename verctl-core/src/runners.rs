@@ -131,14 +131,23 @@ fn declared_names(runners: &BTreeMap<String, Runner>) -> String {
     )
 }
 
+/// Whether a CI job runs on one machine or fans out across several.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MatrixMode {
+    /// A single machine runs the job; the check name needs no machine suffix.
+    #[default]
+    Single,
+    /// Several machines run the job; each check name includes its machine.
+    FannedOut,
+}
+
 /// The check name. One machine needs no disambiguation; several would land as
 /// same-named checks, each hiding the others.
 #[must_use]
-pub fn check_name(job: &str, machine: &str, fanned_out: bool) -> String {
-    if fanned_out {
-        format!("{job} ({machine})")
-    } else {
-        job.to_owned()
+pub fn check_name(job: &str, machine: &str, mode: MatrixMode) -> String {
+    match mode {
+        MatrixMode::FannedOut => format!("{job} ({machine})"),
+        MatrixMode::Single => job.to_owned(),
     }
 }
 
@@ -146,7 +155,7 @@ pub fn check_name(job: &str, machine: &str, fanned_out: bool) -> String {
 mod tests {
     use ctl_core::input::Input;
 
-    use super::{Machine, check_name, declared, of, one};
+    use super::{Machine, MatrixMode, check_name, declared, of, one};
     use crate::config::Config;
 
     fn load(yaml: &str) -> Config {
@@ -347,7 +356,10 @@ mod tests {
 
     #[test]
     fn only_a_fanned_out_job_carries_its_machine_in_the_name() {
-        assert_eq!(check_name("verify", "linux", false), "verify");
-        assert_eq!(check_name("verify", "linux", true), "verify (linux)");
+        assert_eq!(check_name("verify", "linux", MatrixMode::Single), "verify");
+        assert_eq!(
+            check_name("verify", "linux", MatrixMode::FannedOut),
+            "verify (linux)"
+        );
     }
 }

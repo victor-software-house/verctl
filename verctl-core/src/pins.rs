@@ -46,7 +46,7 @@ pub fn current_versions(root: &Path, config: &Config) -> Result<Vec<(String, Str
 ///
 /// Files rewritten before the failing pin stay changed.
 pub fn write(root: &Path, pins: &[Pin], versions: &[(String, String)]) -> Result<Vec<PathBuf>> {
-    apply(root, pins, versions, true)
+    apply(root, pins, versions, WriteMode::Apply)
 }
 
 /// Same checks as `write`, without touching disk.
@@ -56,7 +56,7 @@ pub fn write(root: &Path, pins: &[Pin], versions: &[(String, String)]) -> Result
 /// Returns an error under the same conditions as [`write()`], except that no
 /// file is written, so a write failure cannot occur.
 pub fn plan(root: &Path, pins: &[Pin], versions: &[(String, String)]) -> Result<Vec<PathBuf>> {
-    apply(root, pins, versions, false)
+    apply(root, pins, versions, WriteMode::Plan)
 }
 
 /// A `pins` entry that does not match the version its package is at.
@@ -90,11 +90,17 @@ pub fn stale(root: &Path, pins: &[Pin], versions: &[(String, String)]) -> Vec<St
         .collect()
 }
 
+#[derive(Clone, Copy)]
+enum WriteMode {
+    Apply,
+    Plan,
+}
+
 fn apply(
     root: &Path,
     pins: &[Pin],
     versions: &[(String, String)],
-    persist: bool,
+    mode: WriteMode,
 ) -> Result<Vec<PathBuf>> {
     let mut written = Vec::new();
     for pin in pins {
@@ -102,7 +108,7 @@ fn apply(
             continue;
         };
         let (path, _, body) = rewritten(root, pin, version)?;
-        if persist {
+        if matches!(mode, WriteMode::Apply) {
             fs::write(&path, body).with_context(|| format!("write pin {}", path.display()))?;
         }
         written.push(path);

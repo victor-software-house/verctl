@@ -307,19 +307,31 @@ pub fn write_github_output(plan: &AssetsPlan, path: &Path) -> Result<()> {
         packslip={manifest}
         packslip-attest={attest}
     ", version = plan.version};
-    write_matrix_output(path, plan.has_assets, &plan.tag, include, &extra)
+    let presence = if plan.has_assets {
+        AssetPresence::Present
+    } else {
+        AssetPresence::Empty
+    };
+    write_matrix_output(path, presence, &plan.tag, include, &extra)
+}
+
+#[derive(Clone, Copy)]
+enum AssetPresence {
+    Present,
+    Empty,
 }
 
 /// One writer for both kinds of set, so a workflow reads `has_assets`, `tag`,
 /// and `matrix` the same way from either.
 fn write_matrix_output(
     path: &Path,
-    has_assets: bool,
+    presence: AssetPresence,
     tag: &str,
     include: Vec<GithubRow>,
     extra: &str,
 ) -> Result<()> {
     use ctl_core::formatdoc;
+    let has_assets = matches!(presence, AssetPresence::Present);
     let encoded = serde_json::to_string(&GithubMatrix { include }).context("encode matrix")?;
     let body = formatdoc! {"
         has_assets={has_assets}
@@ -712,7 +724,12 @@ pub fn write_vendored_github_output(plan: &VendoredPlan, path: &Path) -> Result<
             labels: target.labels.clone(),
         })
         .collect();
-    write_matrix_output(path, !plan.targets.is_empty(), &plan.tag, include, "")
+    let presence = if plan.targets.is_empty() {
+        AssetPresence::Empty
+    } else {
+        AssetPresence::Present
+    };
+    write_matrix_output(path, presence, &plan.tag, include, "")
 }
 
 /// Runs the set's `build` for target `id`, then packs the listed files of

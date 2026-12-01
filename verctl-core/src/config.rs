@@ -1366,7 +1366,12 @@ fn every_pattern_bounds_the_version(
         if after.contains(PLACEHOLDER) {
             continue;
         }
-        if let Some(problem) = unbounded(before, after, pattern.whole_line) {
+        let scope = if pattern.whole_line {
+            MatchScope::WholeLine
+        } else {
+            MatchScope::Inline
+        };
+        if let Some(problem) = unbounded(before, after, scope) {
             return Err(garde::Error::new(format!("{id}: {problem}")));
         }
     }
@@ -1384,7 +1389,13 @@ fn every_pattern_bounds_the_version(
 /// The character next to `{version}` also matters. A digit there, or a `.`
 /// with a digit beyond it, lets the regex end a version early or start it
 /// late. `v{version}.5x` reads `v1.2.3.5x` as 1.2.3, so that side is open.
-fn unbounded(before: &str, after: &str, whole_line: bool) -> Option<String> {
+#[derive(Clone, Copy)]
+enum MatchScope {
+    Inline,
+    WholeLine,
+}
+
+fn unbounded(before: &str, after: &str, scope: MatchScope) -> Option<String> {
     let sides = [
         (
             before,
@@ -1396,7 +1407,7 @@ fn unbounded(before: &str, after: &str, whole_line: bool) -> Option<String> {
     ];
     for (text, outward, side, edge) in sides {
         if text.is_empty() {
-            if whole_line {
+            if matches!(scope, MatchScope::WholeLine) {
                 continue;
             }
             return Some(format!(
@@ -1464,7 +1475,7 @@ pub struct Pin {
     #[garde(
         custom(each_id_is_declared),
         custom(no_id_is_listed_twice),
-        custom(something_to_rewrite(self.tool.is_some()))
+        custom(something_to_rewrite(self.tool.as_deref()))
     )]
     pub pattern_ids: Vec<String>,
     /// The patterns those ids name, filled in by `Config::load`, the only way
@@ -1739,9 +1750,9 @@ fn no_id_is_listed_twice(ids: &[String], _: &Config) -> garde::Result {
 }
 
 /// A pin with neither a `tool` nor a pattern names a file and asks for nothing.
-fn something_to_rewrite(has_tool: bool) -> impl Fn(&[String], &Config) -> garde::Result {
+fn something_to_rewrite(tool: Option<&str>) -> impl Fn(&[String], &Config) -> garde::Result + '_ {
     move |ids, _| {
-        if has_tool || !ids.is_empty() {
+        if tool.is_some() || !ids.is_empty() {
             return Ok(());
         }
         Err(garde::Error::new("needs a tool or a pattern to rewrite"))
@@ -2767,7 +2778,7 @@ mod tests {
                 package: demo
                 patterns: [wrong]
         "#});
-        assert!(broken.is_err());
+        let _ = broken.expect_err("unknown occurrences");
     }
 
     /// One spelling, named once, carried by two files: what ids are for.

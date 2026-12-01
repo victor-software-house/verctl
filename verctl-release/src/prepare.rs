@@ -78,13 +78,13 @@ pub fn plan(config: &Config, fragments: &[Fragment], root: &Path) -> Result<Vec<
         {
             continue;
         }
-        let to = bump::apply_with(
-            &current.version,
-            bump,
-            spec.first_minor,
-            spec.prerelease.as_ref(),
-        )
-        .with_context(|| format!("package {name}"))?;
+        let first = if spec.first_minor {
+            bump::FirstRelease::Minor
+        } else {
+            bump::FirstRelease::Patch
+        };
+        let to = bump::apply_with(&current.version, bump, first, spec.prerelease.as_ref())
+            .with_context(|| format!("package {name}"))?;
         if to == current.version {
             continue;
         }

@@ -25,7 +25,7 @@
 //!     Read every flag from the environment.
 //! "};
 //! let fragment = fragment::parse_str(raw, ".changeset/env-flags.md")?;
-//! let next = bump::apply("1.4.2", fragment.max_bump(), false)?;
+//! let next = bump::apply("1.4.2", fragment.max_bump(), bump::FirstRelease::Patch)?;
 //! assert_eq!(next, "1.5.0");
 //! assert_eq!(fragment.summary, "Read every flag from the environment.");
 //! # Ok::<(), anyhow::Error>(())
@@ -65,9 +65,9 @@ pub use verctl_core::{
 pub use verctl_git as git;
 pub use verctl_registry as registry;
 pub use verctl_release::{
-    assets, bootstrap, content, first_publish, forge, gate, packslip, pending, prepare, publish,
-    publisher, pull_request, registry_check, release, semver_check, templates, trust, trust_check,
-    versions,
+    RunMode, assets, bootstrap, content, first_publish, forge, gate, packslip, pending, prepare,
+    publish, publisher, pull_request, registry_check, release, semver_check, templates, trust,
+    trust_check, versions,
 };
 
 /// GitHub outputs, repositories, and pull requests.

@@ -863,15 +863,20 @@ fn fence_after(open: Option<Fence>, line: &str) -> Option<Fence> {
 #[cfg(test)]
 mod tests {
     use indoc::indoc;
-    use verctl_core::config::Changelog;
 
     use super::*;
 
-    fn author(login: &str, kind: &str, from_fork: bool) -> github::PullAuthor {
+    #[derive(Clone, Copy)]
+    enum AuthorOrigin {
+        InRepo,
+        Fork,
+    }
+
+    fn author(login: &str, kind: &str, origin: AuthorOrigin) -> github::PullAuthor {
         github::PullAuthor {
             login: login.into(),
             kind: kind.into(),
-            from_fork,
+            from_fork: matches!(origin, AuthorOrigin::Fork),
         }
     }
 
@@ -885,7 +890,7 @@ mod tests {
     fn a_listed_maintainer_on_an_in_repo_branch_is_not_credited() {
         assert!(!credits(
             &maintainers(),
-            &author("any-victor", "User", false)
+            &author("any-victor", "User", AuthorOrigin::InRepo)
         ));
     }
 
@@ -893,24 +898,27 @@ mod tests {
     fn a_listed_maintainer_from_a_fork_is_not_credited() {
         assert!(!credits(
             &maintainers(),
-            &author("any-victor", "User", true)
+            &author("any-victor", "User", AuthorOrigin::Fork)
         ));
         assert!(!credits(
             &maintainers(),
-            &author("Any-Victor", "User", true)
+            &author("Any-Victor", "User", AuthorOrigin::Fork)
         ));
     }
 
     #[test]
     fn an_outside_contributor_from_a_fork_is_credited() {
-        assert!(credits(&maintainers(), &author("octo", "User", true)));
+        assert!(credits(
+            &maintainers(),
+            &author("octo", "User", AuthorOrigin::Fork)
+        ));
     }
 
     #[test]
     fn a_bot_is_not_credited() {
         assert!(!credits(
             &maintainers(),
-            &author("renovate[bot]", "Bot", true)
+            &author("renovate[bot]", "Bot", AuthorOrigin::Fork)
         ));
     }
 

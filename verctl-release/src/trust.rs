@@ -15,6 +15,7 @@ use verctl_core::registry_token::OWNER;
 use verctl_github::Repo;
 use verctl_registry::{self as registry, CratesIo, CreateOutcome, TrustedPublishers};
 
+use crate::RunMode;
 use crate::first_publish::{Row, State, select};
 use crate::registry_check::{crates_from_env, names, slug};
 
@@ -29,7 +30,7 @@ pub struct Request<'a> {
     /// to crates.io.
     pub names: &'a [String],
     /// Whether to list the entries it would add and send no `POST`.
-    pub dry_run: bool,
+    pub mode: RunMode,
     /// The crates.io API and the owner's token. The index is unused.
     pub crates_io: CratesIo<'a>,
 }
@@ -37,10 +38,10 @@ pub struct Request<'a> {
 impl<'a> Request<'a> {
     /// A request for `names`, or for every crate when it is empty.
     #[must_use]
-    pub const fn new(names: &'a [String], dry_run: bool, crates_io: CratesIo<'a>) -> Self {
+    pub const fn new(names: &'a [String], mode: RunMode, crates_io: CratesIo<'a>) -> Self {
         Self {
             names,
-            dry_run,
+            mode,
             crates_io,
         }
     }
@@ -76,7 +77,7 @@ pub fn run(config: &Config, root: &Path, request: &Request<'_>) -> Result<Vec<Ro
         token,
         &repository,
         &config.release_workflow,
-        request.dry_run,
+        request.mode,
     ))
 }
 
@@ -88,13 +89,13 @@ pub(crate) fn add(
     token: &str,
     repository: &Repo,
     workflow: &str,
-    dry_run: bool,
+    mode: RunMode,
 ) -> Vec<Row> {
     names
         .iter()
         .map(|name| {
             let state =
-                entry(name, api, token, repository, workflow, dry_run).unwrap_or_else(|error| {
+                entry(name, api, token, repository, workflow, mode).unwrap_or_else(|error| {
                     State::Failed {
                         message: format!("{name}: {error:#}"),
                     }
@@ -111,7 +112,7 @@ fn entry(
     token: &str,
     repository: &Repo,
     workflow: &str,
-    dry_run: bool,
+    mode: RunMode,
 ) -> Result<State> {
     if registry::crates_io_user_owners(api, name)?.is_none() {
         return Ok(State::Failed {
@@ -145,7 +146,7 @@ fn entry(
             ),
         });
     }
-    if dry_run {
+    if mode.is_dry_run() {
         return Ok(State::WouldAdd);
     }
     Ok(

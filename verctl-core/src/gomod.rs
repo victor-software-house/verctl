@@ -190,20 +190,16 @@ fn module_line(raw: &str) -> Result<ModuleLine<'_>> {
             && rest.starts_with([' ', '\t', '"', '`', '('])
         {
             let rest_start = start + indent + "module".len();
-            let deprecated = deprecated_above(&raw[..start]);
-            return parse_module(raw, rest_start, line_end, deprecated);
+            let mut module = parse_module(raw, rest_start, line_end)?;
+            module.deprecated = deprecated_above(&raw[..start]);
+            return Ok(module);
         }
         start += line.len();
     }
     bail!("go.mod has no module line")
 }
 
-fn parse_module(
-    raw: &str,
-    rest_start: usize,
-    line_end: usize,
-    deprecated: bool,
-) -> Result<ModuleLine<'_>> {
+fn parse_module(raw: &str, rest_start: usize, line_end: usize) -> Result<ModuleLine<'_>> {
     let rest = &raw[rest_start..line_end];
     let lead = rest.len() - rest.trim_start().len();
     let token = &rest[lead..];
@@ -236,7 +232,7 @@ fn parse_module(
         path_end,
         line_end,
         comment,
-        deprecated,
+        deprecated: false,
     })
 }
 
