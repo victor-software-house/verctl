@@ -25,9 +25,10 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
+use crate::registry::RegistryCheck;
 use crate::registry_token::NewCrates;
-use crate::versions::{self, Skip};
-use crate::{git, github, lookup, pending, release};
+use crate::versions::{self, Skip, VersionRow};
+use crate::{bump, git, github, lookup, pending, publish, publisher, release};
 
 /// The label of a pull request that passes the freeze. It follows the
 /// `tool: state` form of release-please's `autorelease: pending`.
@@ -431,6 +432,7 @@ fn held_releases(
     token: &str,
     index: &str,
 ) -> Result<(Vec<PendingRelease>, BTreeSet<String>)> {
+    let list = github::ReleaseList::default();
     let planned = pending::pending(
         config,
         config_path,
@@ -441,11 +443,14 @@ fn held_releases(
         None,
         index,
         &NewCrates::Off,
-        &github::ReleaseList::default(),
+        &list,
     )?;
-    let post_tag_members = planned.post_tag_members;
+    let mut post_tag_members = planned.post_tag_members;
     let candidates = git::release_branch_candidates();
     let held = versions::report_with(root, config, Skip::None, &candidates, &candidates)?;
+    post_tag_members.extend(post_tag_members_on_default(
+        config, root, token, &held.rows, &list,
+    )?);
     let pending = planned
         .commits
         .into_iter()
@@ -462,6 +467,78 @@ fn held_releases(
         })
         .collect();
     Ok((pending, post_tag_members))
+}
+
+/// Workspace crates added on the default branch after its current version tag,
+/// for packages whose working-tree version moved ahead (such as a Version PR).
+fn post_tag_members_on_default(
+    config: &Config,
+    root: &Path,
+    token: &str,
+    rows: &[VersionRow],
+    list: &github::ReleaseList,
+) -> Result<BTreeSet<String>> {
+    let moved: Vec<(&VersionRow, &str)> = rows
+        .iter()
+        .filter_map(|row| {
+            let prev = row.released.as_deref()?;
+            (prev != row.local && !bump::unreleased(prev)).then_some((row, prev))
+        })
+        .collect();
+    if moved.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let repo = github::repo(root)?;
+    let tip = git::default_tip(root, &git::release_branch_candidates())?;
+    let planned = publish::plan(config, root)?;
+    let mut added = BTreeSet::new();
+    for (row, prev) in moved {
+        let Some((spec, entry)) = config
+            .packages
+            .iter()
+            .zip(&planned.packages)
+            .find(|(spec, _)| spec.name == row.name)
+        else {
+            continue;
+        };
+        if entry.argv.is_empty() || publisher::workspace_members(config, spec, root)?.is_none() {
+            continue;
+        }
+        let spec_manifest = root.join(&spec.path);
+        let driver = spec.resolve(config, root)?;
+        let Some(tip_raw) = git::file_at(root, &tip, &spec_manifest)? else {
+            continue;
+        };
+        if pending::version_in(&driver, &tip_raw).as_deref() != Some(prev) {
+            continue;
+        }
+        let tag = config
+            .tags
+            .render(prev, config.tags.uses_name().then_some(spec.name.as_str()))?;
+        let release = github::release_state(token, &repo, &tag, list)?;
+        let Some(named) = &release.tag else {
+            continue;
+        };
+        if named.eq_ignore_ascii_case(&tip) {
+            continue;
+        }
+        let Some(found) =
+            git::tagged_commit_from(root, &tip, &spec_manifest, named, &|raw: &str| {
+                pending::version_in(&driver, raw)
+            })?
+        else {
+            continue;
+        };
+        let existed = pending::cargo_packages_at(root, &found.sha, &spec_manifest)?;
+        for upload in publisher::uploads(config, spec, root, entry)? {
+            if let RegistryCheck::CratesIo { name } = upload.check
+                && !existed.contains(&name)
+            {
+                added.insert(name);
+            }
+        }
+    }
+    Ok(added)
 }
 
 /// How far the default branch's rules enforce the freeze.

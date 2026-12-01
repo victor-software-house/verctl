@@ -824,17 +824,46 @@ pub fn tagged_commit(
     read: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Option<VersionCommit>> {
     let repo = discover(root).context("reading a tagged commit needs a git repository")?;
+    let commit = repo
+        .head_commit()
+        .context("reading a tagged commit needs HEAD")?;
+    tagged_commit_from_commit(&repo, commit, "HEAD", root, path, sha, read)
+}
+
+/// Like [`tagged_commit`], starting from commit `start` instead of HEAD.
+pub(crate) fn tagged_commit_from(
+    root: &Path,
+    start: &str,
+    path: &Path,
+    sha: &str,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<VersionCommit>> {
+    let repo = discover(root).context("reading a tagged commit needs a git repository")?;
+    let id =
+        gix::ObjectId::from_hex(start.as_bytes()).with_context(|| format!("commit {start}"))?;
+    let commit = repo
+        .find_commit(id)
+        .with_context(|| format!("commit {start} is not in the repository"))?;
+    tagged_commit_from_commit(&repo, commit, start, root, path, sha, read)
+}
+
+fn tagged_commit_from_commit(
+    repo: &gix::Repository,
+    mut commit: gix::Commit<'_>,
+    start_label: &str,
+    root: &Path,
+    path: &Path,
+    sha: &str,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<VersionCommit>> {
     let rel = git_path(root, path, repo.workdir())
         .with_context(|| format!("{} is not in the repository", path.display()))?;
     let version_at =
         |commit: &gix::Commit<'_>| -> Result<PackageFile> { package_file_at(commit, &rel, read) };
-    let mut commit = repo
-        .head_commit()
-        .context("reading a tagged commit needs HEAD")?;
     let wanted = match version_at(&commit)? {
         PackageFile::Present(Some(version)) => version,
         PackageFile::Missing | PackageFile::Present(None) => {
-            bail!("HEAD has no version in {}", rel.display())
+            bail!("{start_label} has no version in {}", rel.display())
         }
     };
     let boundary: Vec<gix::ObjectId> = repo
@@ -862,7 +891,7 @@ pub fn tagged_commit(
         };
         commit = repo.find_commit(parent.detach())?;
     }
-    merged_release(&repo, &line, sha, &wanted, &version_at)
+    merged_release(repo, &line, sha, &wanted, &version_at)
 }
 
 /// `sha` as a release that HEAD has only through a merge: a commit off the

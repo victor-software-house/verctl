@@ -292,22 +292,8 @@ pub fn pending(
                 slot.insert(state)
             }
         };
-        let release_commit = match &release.tag {
-            Some(named) if !named.eq_ignore_ascii_case(&head) => {
-                git::tagged_commit(root, &root.join(&spec.path), named, &|raw: &str| {
-                    version_in(&driver, raw)
-                })?
-                .with_context(|| {
-                    format!(
-                        "tag {tag} names {named}: not HEAD {head} and not a first-parent commit \
-                         at {}@{}",
-                        entry.name, entry.version
-                    )
-                })?
-                .sha
-            }
-            Some(_) | None => head.clone(),
-        };
+        let release_commit =
+            resolve_release_commit(root, spec, entry, &driver, &tag, &head, release)?;
         let commit = VersionCommit {
             sha: head.clone(),
             depth: 0,
@@ -605,9 +591,40 @@ fn mapping_keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String
     deserializer.deserialize_map(Keys)
 }
 
+/// The commit that owns `release`'s tag, or `head` when untagged or at `head`.
+fn resolve_release_commit(
+    root: &Path,
+    spec: &PackageSpec,
+    entry: &PublishEntry,
+    driver: &Driver,
+    tag: &str,
+    head: &str,
+    release: &ReleaseState,
+) -> Result<String> {
+    let Some(named) = &release.tag else {
+        return Ok(head.to_owned());
+    };
+    if named.eq_ignore_ascii_case(head) {
+        return Ok(head.to_owned());
+    }
+    Ok(
+        git::tagged_commit(root, &root.join(&spec.path), named, &|raw: &str| {
+            version_in(driver, raw)
+        })?
+        .with_context(|| {
+            format!(
+                "tag {tag} names {named}: not HEAD {head} and not a first-parent commit \
+                 at {}@{}",
+                entry.name, entry.version
+            )
+        })?
+        .sha,
+    )
+}
+
 /// The version `driver` reads from one revision of a manifest, or `None` when
 /// that revision contains none.
-fn version_in(driver: &Driver, raw: &str) -> Option<String> {
+pub(crate) fn version_in(driver: &Driver, raw: &str) -> Option<String> {
     driver
         .read(raw)
         .ok()
@@ -744,7 +761,11 @@ fn registry_lists(
 /// workspace refactors and crates moved to another directory since `sha`. A
 /// crate whose `[package].name` changed after `sha` is treated as a separate
 /// package on crates.io and therefore counts as absent at `sha`.
-fn cargo_packages_at(root: &Path, sha: &str, spec_manifest: &Path) -> Result<BTreeSet<String>> {
+pub(crate) fn cargo_packages_at(
+    root: &Path,
+    sha: &str,
+    spec_manifest: &Path,
+) -> Result<BTreeSet<String>> {
     let mut names = BTreeSet::new();
     let root_canon = root
         .canonicalize()
