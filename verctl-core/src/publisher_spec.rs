@@ -197,6 +197,7 @@ pub enum ExtraArgs {
 }
 
 /// The directory a manifest sits in; `.` for a bare file name.
+#[must_use]
 pub fn package_dir(manifest: &Path) -> &Path {
     manifest
         .parent()
@@ -361,12 +362,14 @@ impl CargoPublish {
     }
 
     /// The arguments these options add to the upload command.
+    #[must_use]
     pub fn args(self) -> &'static [&'static str] {
         if self.verify { &[] } else { &["--no-verify"] }
     }
 
     /// What the plan shows beside the publisher's name: nothing while every
     /// option is at its default.
+    #[must_use]
     pub fn note(self) -> Option<&'static str> {
         (!self.verify).then_some("no verify")
     }
@@ -502,6 +505,11 @@ impl Publisher {
     /// gives [`Publisher::ReleaseOnly`] here. The conflict fails the plan, and
     /// `check` reads a merge-base config that may contain it, such as on the
     /// pull request that removes the `registry`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the declared publisher is invalid or when the
+    /// manifest cannot be read or parsed.
     pub fn of_in(config: &Config, spec: &PackageSpec, root: &Path, tree: &Path) -> Result<Self> {
         Ok(Self::settle(config, spec, root, tree)?.0)
     }
@@ -565,6 +573,7 @@ pub fn check_options(config: &Config, spec: &PackageSpec) -> Result<(), String> 
 /// or `1.0.0-v1.1`, has one.
 ///
 /// [`Prerelease::is_valid`]: crate::config::Prerelease::is_valid
+#[must_use]
 pub fn prerelease_tag(version: &str) -> Option<String> {
     let version = semver::Version::parse(version).ok()?;
     let first = version
@@ -671,6 +680,7 @@ fn resolve_tagged(
 /// 3. A `publishers` entry or `publish` command under the package's own name.
 /// 4. `none` for a version source no registry reads, such as `go.mod`,
 ///    `VERSION`, or a marker line, whose release is its tag.
+#[must_use]
 pub fn publisher_name<'a>(config: &Config, spec: &'a PackageSpec) -> &'a str {
     if let Some(name) = spec.publisher.as_deref() {
         return name;

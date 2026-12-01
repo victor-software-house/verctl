@@ -25,6 +25,7 @@ const EPOCH_WEEKDAY: i64 = 3;
 
 /// How long to wait for `value`: a count of seconds, or an IMF-fixdate. A
 /// date already past is no wait. `None` when `value` is neither.
+#[must_use]
 pub fn wait(value: &str) -> Option<Duration> {
     let value = value.trim();
     if let Ok(seconds) = value.parse::<u64>() {
@@ -37,6 +38,7 @@ pub fn wait(value: &str) -> Option<Duration> {
 /// The instant an IMF-fixdate names, or `None` when `text` is not one: the
 /// weekday must name the date, the month must be a month, and the zone must
 /// be `GMT`.
+#[must_use]
 pub fn parse(text: &str) -> Option<SystemTime> {
     let mut parts = text.split(' ');
     let weekday = parts.next()?.strip_suffix(',')?;

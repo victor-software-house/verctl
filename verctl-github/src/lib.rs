@@ -379,6 +379,7 @@ impl ExistingRelease {
     /// releases]). Its shortfall is reported, and nothing is uploaded.
     ///
     /// [immutable releases]: https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases
+    #[must_use]
     pub fn uploaded(&self) -> Option<Vec<&str>> {
         match self {
             Self::Published(release) if release.immutable => None,
@@ -403,6 +404,7 @@ pub enum DraftState {
 impl DraftState {
     /// The asset names uploaded on the draft the run keeps. A stale draft is
     /// deleted, so nothing on it counts.
+    #[must_use]
     pub fn uploaded(&self) -> Vec<&str> {
         match self {
             Self::AtHead(draft) => draft.uploaded(),
@@ -1252,16 +1254,19 @@ pub struct ReleaseRecord {
 
 impl ReleaseRecord {
     /// The Release's id.
+    #[must_use]
     pub const fn id(&self) -> u64 {
         self.id
     }
 
     /// The Release's HTML URL.
+    #[must_use]
     pub fn url(&self) -> &str {
         &self.html_url
     }
 
     /// The names of the assets whose upload completed.
+    #[must_use]
     pub fn uploaded(&self) -> Vec<&str> {
         self.assets
             .iter()
@@ -1828,11 +1833,11 @@ mod tests {
 
     use indoc::indoc;
     use octocrab::service::middleware::retry::RetryConfig;
+    use verctl_core::stop::{Record, Stop};
     use wiremock::matchers::{body_partial_json, header, method, path, path_regex, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::{Octocrab, ReleaseList, parse_remote, parse_slug};
-    use crate::stop::{Record, Stop};
 
     #[test]
     fn slug_and_remotes() {

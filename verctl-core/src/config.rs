@@ -611,6 +611,7 @@ pub struct ArtifactTable(toml_edit::Table);
 
 impl ArtifactTable {
     /// Each key with its value, in key order.
+    #[must_use]
     pub fn entries(&self) -> impl Iterator<Item = (&str, &toml_edit::Item)> {
         self.0.iter()
     }
@@ -2331,6 +2332,13 @@ fn stock_name_for_file(file_name: &str) -> Option<&'static str> {
     }
 }
 
+/// Build a stock [`Driver`] by its built-in name (`cargo`, `npm`, `pyproject`,
+/// `go`, or `version`).
+///
+/// # Errors
+///
+/// Returns an error when `name` is not a built-in driver or its specification
+/// cannot be compiled.
 pub fn stock_driver(name: &str) -> Result<Driver> {
     DriverSpec::stock(name)
         .with_context(|| format!("unknown stock driver {name:?}"))?

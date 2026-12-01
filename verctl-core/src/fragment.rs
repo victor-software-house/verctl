@@ -243,6 +243,9 @@ pub fn load_dir(dir: &Path) -> Result<Vec<Fragment>> {
     Ok(fragments)
 }
 
+/// Whether `path` names a Changesets fragment Markdown file (a `.md` file
+/// other than `README.md` or `config.md`).
+#[must_use]
 pub fn is_fragment_path(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return false;

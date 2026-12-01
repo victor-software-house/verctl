@@ -16,6 +16,7 @@ pub const COOLDOWN_OFF: (&str, &str) = ("CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE
 /// requirement` naming the crate, and a `version ... is too new (published
 /// ...)` line follows within three lines. Another resolution error, which has
 /// no such line, names no crate.
+#[must_use]
 pub fn cooldown_rejections(output: &str) -> Vec<String> {
     const REQUIREMENT: &str = "failed to select a version for the requirement `";
     const TOO_NEW: &str = " is too new (published ";
