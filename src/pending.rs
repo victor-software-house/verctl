@@ -18,13 +18,14 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use ctl_core::input::Input;
+use glob::Pattern;
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
-use toml_edit::{DocumentMut, Item};
+use toml_edit::{Array, DocumentMut, Item};
 
 use crate::assets::{self, MatrixTarget};
 use crate::config::{Assets, Config, PackageSpec};
@@ -688,14 +689,13 @@ fn registry_lists(
     }
     let uploads = publisher::uploads(config, spec, root, entry)?;
     let spec_manifest = root.join(&spec.path);
-    let spec_dir = spec_manifest.parent().unwrap_or(root);
     let existed_crates = match tagged_at {
         Some(sha)
             if uploads
                 .iter()
                 .any(|upload| matches!(upload.check, RegistryCheck::CratesIo { .. })) =>
         {
-            Some(cargo_packages_at(root, sha, spec_dir)?)
+            Some(cargo_packages_at(root, sha, &spec_manifest)?)
         }
         Some(_) | None => None,
     };
@@ -710,24 +710,112 @@ fn registry_lists(
     })
 }
 
-/// Every Cargo `[package].name` present anywhere under `dir` at commit `sha`.
-/// Matching by package name rather than current path handles single-crate to
-/// workspace conversions and crates moved to another directory since `sha`.
-fn cargo_packages_at(root: &Path, sha: &str, dir: &Path) -> Result<BTreeSet<String>> {
+/// Every publishable Cargo `[package].name` that belonged to `spec_manifest`
+/// at commit `sha`: the root `[package].name` when present, plus every member
+/// matching `[workspace].members` minus `[workspace].exclude` (skipping
+/// `publish = false` / `publish = []`).
+///
+/// Matching by crate name rather than current path handles single-crate to
+/// workspace refactors and crates moved to another directory since `sha`. A
+/// crate whose `[package].name` changed after `sha` is treated as a separate
+/// package on crates.io and therefore counts as absent at `sha`.
+fn cargo_packages_at(root: &Path, sha: &str, spec_manifest: &Path) -> Result<BTreeSet<String>> {
     let mut names = BTreeSet::new();
-    for (_rel, raw) in git::files_named_at(root, sha, dir, "Cargo.toml")? {
+    let canonical = spec_manifest
+        .canonicalize()
+        .with_context(|| format!("resolve {}", spec_manifest.display()))?;
+    let Some(root_raw) = git::file_at(root, sha, &canonical)? else {
+        return Ok(names);
+    };
+    let root_doc = root_raw
+        .parse::<DocumentMut>()
+        .with_context(|| format!("{} at commit {sha}", canonical.display()))?;
+    if let Some(name) = publishable_package_name(&root_doc) {
+        names.insert(name);
+    }
+    let Some(workspace) = root_doc.get("workspace").and_then(Item::as_table_like) else {
+        return Ok(names);
+    };
+    let members = workspace_globs(workspace.get("members"))?;
+    if members.is_empty() {
+        return Ok(names);
+    }
+    let exclude = workspace_globs(workspace.get("exclude"))?;
+    let spec_dir = canonical.parent().unwrap_or(root);
+    let prefix = relative_prefix(root, spec_dir)?;
+    for (rel, raw) in git::files_named_at(root, sha, spec_dir, "Cargo.toml")? {
+        let rel_path = Path::new(&rel);
+        let under_spec = if prefix.as_os_str().is_empty() {
+            rel_path
+        } else if let Ok(stripped) = rel_path.strip_prefix(&prefix) {
+            stripped
+        } else {
+            continue;
+        };
+        let Some(member_dir) = under_spec.parent() else {
+            continue;
+        };
+        if member_dir.as_os_str().is_empty() {
+            continue;
+        }
+        let member_str = member_dir.to_string_lossy();
+        if !members.iter().any(|pat| pat.matches(&member_str))
+            || exclude.iter().any(|pat| pat.matches(&member_str))
+        {
+            continue;
+        }
         let Ok(document) = raw.parse::<DocumentMut>() else {
             continue;
         };
-        if let Some(name) = document
-            .get("package")
-            .and_then(|package| package.get("name"))
-            .and_then(Item::as_str)
-        {
-            names.insert(name.to_owned());
+        if let Some(name) = publishable_package_name(&document) {
+            names.insert(name);
         }
     }
     Ok(names)
+}
+
+fn publishable_package_name(document: &DocumentMut) -> Option<String> {
+    let package = document.get("package")?.as_table_like()?;
+    if let Some(publish) = package.get("publish") {
+        if publish.as_bool() == Some(false) {
+            return None;
+        }
+        if publish.as_array().is_some_and(Array::is_empty) {
+            return None;
+        }
+    }
+    package
+        .get("name")
+        .and_then(Item::as_str)
+        .map(str::to_owned)
+}
+
+fn workspace_globs(item: Option<&Item>) -> Result<Vec<Pattern>> {
+    let Some(array) = item.and_then(Item::as_array) else {
+        return Ok(Vec::new());
+    };
+    let mut patterns = Vec::with_capacity(array.len());
+    for value in array {
+        if let Some(raw) = value.as_str() {
+            let trimmed = raw.trim_start_matches("./").trim_end_matches('/');
+            patterns
+                .push(Pattern::new(trimmed).with_context(|| format!("workspace glob `{raw}`"))?);
+        }
+    }
+    Ok(patterns)
+}
+
+fn relative_prefix(root: &Path, dir: &Path) -> Result<PathBuf> {
+    let root = root
+        .canonicalize()
+        .with_context(|| format!("resolve {}", root.display()))?;
+    let dir = dir
+        .canonicalize()
+        .with_context(|| format!("resolve {}", dir.display()))?;
+    Ok(dir
+        .strip_prefix(&root)
+        .unwrap_or(Path::new(""))
+        .to_path_buf())
 }
 
 /// Where a registry check reads: the crates.io sparse index for a crate, and
@@ -1831,13 +1919,24 @@ mod tests {
 
         let demo_manifest = root.join("crates/demo/Cargo.toml");
         let core_manifest = root.join("crates/demo-core/Cargo.toml");
-        fs::create_dir_all(demo_manifest.parent().unwrap()).unwrap();
-        fs::create_dir_all(core_manifest.parent().unwrap()).unwrap();
+        let fixture_manifest = root.join("tests/fixtures/demo-extra/Cargo.toml");
+        let excluded_manifest = root.join("crates/demo-excluded/Cargo.toml");
+        let private_manifest = root.join("crates/demo-private/Cargo.toml");
+        for path in [
+            &demo_manifest,
+            &core_manifest,
+            &fixture_manifest,
+            &excluded_manifest,
+            &private_manifest,
+        ] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+        }
         fs::write(
             &root_manifest,
             indoc! {r#"
                 [workspace]
-                members = ["crates/demo", "crates/demo-core"]
+                members = ["crates/*"]
+                exclude = ["crates/demo-excluded"]
             "#},
         )
         .unwrap();
@@ -1859,19 +1958,63 @@ mod tests {
             "#},
         )
         .unwrap();
+        fs::write(
+            &fixture_manifest,
+            indoc! {r#"
+                [package]
+                name = "demo-extra"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        fs::write(
+            &excluded_manifest,
+            indoc! {r#"
+                [package]
+                name = "demo-excluded"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        fs::write(
+            &private_manifest,
+            indoc! {r#"
+                [package]
+                name = "demo-private"
+                version = "0.1.0"
+                publish = false
+            "#},
+        )
+        .unwrap();
         git(&["add", "."]);
         git(&["commit", "-m", "extract demo-core"]);
         let workspace_sha = git::head_sha(root).unwrap();
 
-        let single_names = cargo_packages_at(root, &single_sha, root).unwrap();
+        let single_names = cargo_packages_at(root, &single_sha, &root_manifest).unwrap();
         assert!(single_names.contains("demo"));
         assert!(!single_names.contains("demo-core"));
 
-        // Even if `demo-core` later moves from `crates/demo-core` to
-        // `packages/demo-core`, `workspace_sha` still records it by name.
-        let workspace_names = cargo_packages_at(root, &workspace_sha, root).unwrap();
+        // Non-members (fixtures), excluded directories, and `publish = false`
+        // members are excluded. A publishable member that later moves to
+        // another directory still matches by crate name.
+        let workspace_names = cargo_packages_at(root, &workspace_sha, &root_manifest).unwrap();
         assert!(workspace_names.contains("demo"));
         assert!(workspace_names.contains("demo-core"));
         assert!(!workspace_names.contains("demo-extra"));
+        assert!(!workspace_names.contains("demo-excluded"));
+        assert!(!workspace_names.contains("demo-private"));
+
+        // A crate that existed at `workspace_sha` and is still missing from the
+        // registry causes `uploads_listed_with` to report the release
+        // incomplete.
+        let uploads = [
+            upload(root, "demo", Answer::Listed),
+            upload(root, "demo-core", Answer::Unlisted),
+        ];
+        let listed = uploads_listed_with(&uploads, "crate", &finished(&[]), PUBLIC, None, |item| {
+            Ok(workspace_names.contains(&item.name))
+        })
+        .unwrap();
+        assert!(!listed);
     }
 }
