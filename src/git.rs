@@ -847,9 +847,9 @@ pub(crate) fn tagged_commit_from(
     tagged_commit_from_commit(&repo, commit, start, root, path, sha, read)
 }
 
-fn tagged_commit_from_commit(
-    repo: &gix::Repository,
-    mut commit: gix::Commit<'_>,
+fn tagged_commit_from_commit<'a>(
+    repo: &'a gix::Repository,
+    mut commit: gix::Commit<'a>,
     start_label: &str,
     root: &Path,
     path: &Path,
