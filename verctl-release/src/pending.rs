@@ -36,7 +36,7 @@ use verctl_registry::{self as registry, Check};
 
 use crate::assets::{self, MatrixTarget};
 use crate::publisher::Upload;
-use crate::{publish, publisher};
+use crate::{forge, publish, publisher};
 
 /// The incomplete releases of the versions HEAD has, and the assets missing
 /// from them.
@@ -261,7 +261,7 @@ pub fn pending(
         return Ok(Plan::default());
     }
     let planned = publish::plan(config, root)?;
-    let repo = crate::forge::repo(root)?;
+    let repo = forge::repo(root)?;
     let head = git::head_sha(root)?;
     let HeadAssets {
         targets,

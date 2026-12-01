@@ -32,7 +32,7 @@ use verctl_github as github;
 use verctl_registry::Check;
 
 use crate::versions::{self, Skip};
-use crate::{pending, publish, publisher, release};
+use crate::{forge, pending, publish, publisher, release};
 
 /// The label of a pull request that bypasses the release gate. It follows the
 /// `tool: state` form of release-please's `autorelease: pending`.
@@ -328,7 +328,7 @@ pub(crate) fn check_for_registry(
     let Some(event) = event else {
         return advisory(config, config_path, root, &token, settings);
     };
-    let repo = crate::forge::repo(root)?;
+    let repo = forge::repo(root)?;
     let tip = git::default_tip(root, &git::release_branch_candidates())?;
     wait_for_release(&token, &repo, &config.release_workflow, &tip, settings.wait)?;
     let (pending, post_tag_members) =
@@ -468,7 +468,7 @@ fn post_tag_members_on_default(
     if moved.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let repo = crate::forge::repo(root)?;
+    let repo = forge::repo(root)?;
     let tip = git::default_tip(root, &git::release_branch_candidates())?;
     let planned = publish::plan(config, root)?;
     let mut added = BTreeSet::new();
@@ -573,7 +573,7 @@ impl Enforcement {
             .context(
                 "cannot tell the default branch: set VERCTL_DEFAULT_BRANCH, or run `git remote set-head origin --auto`",
             )?;
-        let repo = crate::forge::repo(root)?;
+        let repo = forge::repo(root)?;
         Ok(Self::of_rules(&github::branch_rule_types(
             token, &repo, &branch,
         )?))

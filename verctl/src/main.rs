@@ -9,18 +9,18 @@ use ctl_core::prelude::*;
 use ctl_core::shell;
 use semver::Version;
 use verctl::cli::{
-    AssetArgs, BootstrapArgs, Check, CheckArgs, CiArgs, Cli, Command, PackslipArgs, ReleaseArgs,
-    ReleaseOptions, ReleaseStep, RenderArgs, SemverArgs, StatusArgs, SubcommandOverrides,
-    TrustArgs, VersionArgs,
+    self, AssetArgs, BootstrapArgs, Check, CheckArgs, CiArgs, Cli, Command, PackslipArgs,
+    ReleaseArgs, ReleaseOptions, ReleaseStep, RenderArgs, SemverArgs, StatusArgs,
+    SubcommandOverrides, TrustArgs, VersionArgs,
 };
 use verctl::config::{self, Config};
 use verctl::content::Inputs;
 use verctl::fragment::{self, Bump};
 use verctl::registry_token::{NewCrates, RegistryToken};
 use verctl::{
-    assets, bootstrap, ci, first_publish, gate, git, github, lookup, packslip, pending, pins,
-    prepare, publish, registry, registry_check, registry_token, release, semver_check, templates,
-    trust, trust_check, versions,
+    assets, bootstrap, ci, first_publish, forge, gate, git, github, lookup, packslip, pending,
+    pins, prepare, publish, registry, registry_check, registry_token, release, semver_check,
+    templates, trust, trust_check, versions,
 };
 
 mod presentation;
@@ -91,7 +91,7 @@ fn require_version(own: &str, minimum: Option<&Version>) -> Result<()> {
 }
 
 fn semver_report(args: &SemverArgs) -> Result<SemverReport> {
-    let config = verctl::forge::load_config(&args.config)?;
+    let config = forge::load_config(&args.config)?;
     let fragments = fragment::load_dir(&args.dir)?;
     Ok(SemverReport {
         crates: semver_check::run(&config, &config::root_of(&args.config), &fragments)?,
@@ -102,7 +102,7 @@ fn semver_report(args: &SemverArgs) -> Result<SemverReport> {
 /// finish fails the run with its own error, and the checks after it do not
 /// run.
 fn check_report(args: &CheckArgs) -> Result<CheckReport> {
-    let config = verctl::forge::load_config(&args.config)?;
+    let config = forge::load_config(&args.config)?;
     let root = &config::root_of(&args.config);
     let checks = args
         .selected()
@@ -172,7 +172,7 @@ fn check_served(root: &Path, config: &Config) -> Result<()> {
                 &config.templates,
                 &config.pins,
                 &versions,
-                Some(&verctl::cli::operator_surface()),
+                Some(&cli::operator_surface()),
             )?
             .into_iter()
             .map(|drift| {
@@ -197,7 +197,7 @@ fn check_served(root: &Path, config: &Config) -> Result<()> {
 /// Each declared manifest version against the merge-base of HEAD and the
 /// default branch.
 fn check_versions(args: &CheckArgs, config: &Config, root: &Path) -> Result<VersionCheckReport> {
-    let inputs = Inputs::new(&args.config, &args.dir).with_surface(verctl::cli::operator_surface());
+    let inputs = Inputs::new(&args.config, &args.dir).with_surface(cli::operator_surface());
     let report = versions::report(root, config, &inputs)?;
     Ok(VersionCheckReport {
         skip: report.skip,
@@ -240,7 +240,7 @@ fn version_pr_target(
 
 fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let dry_run = args.dry_run();
-    let config = verctl::forge::load_config(&args.config)?;
+    let config = forge::load_config(&args.config)?;
     let fragments = fragment::load_dir(&args.dir)?;
     let root = &config::root_of(&args.config);
     let plan = prepare::plan(&config, &fragments, root)?;
@@ -281,7 +281,7 @@ fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         &config.templates,
         &config.pins,
         &served,
-        Some(&verctl::cli::operator_surface()),
+        Some(&cli::operator_surface()),
     )?);
     let cwd = env::current_dir()
         .and_then(|dir| dir.canonicalize())
@@ -313,7 +313,7 @@ fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         &config.templates,
         &config.pins,
         &served,
-        Some(&verctl::cli::operator_surface()),
+        Some(&cli::operator_surface()),
     )?);
     let consumed = release::contributing_fragments(&plan, &fragments);
     let changelogs = release::write_changelogs_with(&config, root, &plan, &shown, &origins)?;
@@ -515,7 +515,7 @@ fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
     } else {
         (RegistryToken::from_env(&args.registry_token_env)?, None)
     };
-    let config = verctl::forge::load_config(&args.config)?;
+    let config = forge::load_config(&args.config)?;
     let root = &config::root_of(&args.config);
     let new_crates = if args.new_crates {
         NewCrates::Every
@@ -574,7 +574,7 @@ fn bootstrap_report(step: &BootstrapArgs, before: &ReleaseArgs) -> Result<Releas
     let after = SubcommandOverrides::read(&env::args_os().collect::<Vec<_>>())?;
     let options = step.options.clone().under(&before.options, &after);
     let (registry_token, token_notice) = new_token(&options, true)?;
-    let config = verctl::forge::load_config(&options.config)?;
+    let config = forge::load_config(&options.config)?;
     let root = &config::root_of(&options.config);
     let owner_token = registry_token::owner_token();
     let request = bootstrap::Request {
@@ -599,7 +599,7 @@ fn bootstrap_report(step: &BootstrapArgs, before: &ReleaseArgs) -> Result<Releas
 /// because the list of entries needs it.
 fn trust_report(args: &TrustArgs, release: &ReleaseArgs) -> Result<CratesReport> {
     let path = args.config_under(release);
-    let config = verctl::forge::load_config(path)?;
+    let config = forge::load_config(path)?;
     let root = &config::root_of(path);
     let owner_token = registry_token::owner_token();
     let crates_io = registry::CratesIo {
@@ -618,7 +618,7 @@ fn trust_report(args: &TrustArgs, release: &ReleaseArgs) -> Result<CratesReport>
 /// written. A pin that does not match, a template that fails, or a file both
 /// claim therefore leaves every file unchanged.
 fn render_report(args: &RenderArgs) -> Result<RenderReport> {
-    let config = verctl::forge::load_config(&args.config)?;
+    let config = forge::load_config(&args.config)?;
     let root = &config::root_of(&args.config);
     let versions = pins::current_versions(root, &config)?;
     let served = versions_for_templates(root, &config, &[])?;
@@ -628,7 +628,7 @@ fn render_report(args: &RenderArgs) -> Result<RenderReport> {
         &config.templates,
         &config.pins,
         &served,
-        Some(&verctl::cli::operator_surface()),
+        Some(&cli::operator_surface()),
     )?);
     if !args.dry_run() {
         pins::write(root, &config.pins, &versions)?;
@@ -637,7 +637,7 @@ fn render_report(args: &RenderArgs) -> Result<RenderReport> {
             &config.templates,
             &config.pins,
             &served,
-            Some(&verctl::cli::operator_surface()),
+            Some(&cli::operator_surface()),
         )?;
     }
     Ok(RenderReport {
@@ -651,7 +651,7 @@ fn render_report(args: &RenderArgs) -> Result<RenderReport> {
 /// `--config` counts before or after `asset`.
 fn asset_report(args: &AssetArgs, release: &ReleaseArgs) -> Result<AssetsReport> {
     let path = args.config_under(release);
-    let config = verctl::forge::load_config(path)?;
+    let config = forge::load_config(path)?;
     let root = &config::root_of(path);
     let planned = assets::plan(&config, root)?;
     let own = if args.prebuilt_self {
@@ -678,7 +678,7 @@ fn packslip_report(args: &PackslipArgs, release: &ReleaseArgs) -> Result<Packsli
     if release.dry_run() {
         bail!("release packslip signs for real and takes no --dry-run");
     }
-    let config = verctl::forge::load_config(&release.config)?;
+    let config = forge::load_config(&release.config)?;
     let root = &config::root_of(&release.config);
     let declared = config
         .packslip
@@ -707,7 +707,7 @@ fn packslip_report(args: &PackslipArgs, release: &ReleaseArgs) -> Result<Packsli
 /// the target, then upload it with its checksum unless `--dry-run`.
 fn vendored_report(args: &AssetArgs, release: &ReleaseArgs, name: &str) -> Result<VendoredReport> {
     let path = args.config_under(release);
-    let config = verctl::forge::load_config(path)?;
+    let config = forge::load_config(path)?;
     let root = &config::root_of(path);
     let planned = assets::plan_vendored(&config, name)?;
     let archive = assets::build_vendored(&planned, &args.target, root)?;
@@ -724,7 +724,7 @@ fn vendored_report(args: &AssetArgs, release: &ReleaseArgs, name: &str) -> Resul
 }
 
 fn ci_report(args: &CiArgs) -> Result<CiReport> {
-    let config = verctl::forge::load_config(&args.config)?;
+    let config = forge::load_config(&args.config)?;
     let planned = ci::plan(&config)?;
     if let Some(path) = &args.github_output {
         ci::write_github_output(&planned, path)?;
@@ -759,7 +759,7 @@ fn ci_report(args: &CiArgs) -> Result<CiReport> {
 /// fails it too, since the workflow must not plan from a guess.
 fn status_report(args: &StatusArgs) -> Result<StatusReport> {
     let fragments = fragment::load_dir(&args.dir)?;
-    let config = verctl::forge::load_config(&args.config)?;
+    let config = forge::load_config(&args.config)?;
     let root = &config::root_of(&args.config);
     let assets = if let Some(name) = &args.vendored {
         let planned = assets::plan_vendored(&config, name)?;

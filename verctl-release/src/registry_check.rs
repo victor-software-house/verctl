@@ -44,7 +44,7 @@ use verctl_registry::{self as registry, Check, GithubConfig, TrustedUpload};
 
 use crate::gate::{self, Gate};
 use crate::publisher::Upload;
-use crate::{publish, publisher, trust_check};
+use crate::{forge, publish, publisher, trust_check};
 
 /// Where a crate originates relative to the default branch and its last
 /// tagged release.
@@ -178,7 +178,7 @@ pub(crate) fn crates_from_env(config: &Config, root: &Path) -> Result<(Vec<Crate
     if crates.is_empty() {
         return Ok((crates, None));
     }
-    Ok((crates, Some(crate::forge::repo(root)?)))
+    Ok((crates, Some(forge::repo(root)?)))
 }
 
 /// `check registry`: each crate of `config` against the crates.io API at

@@ -25,7 +25,7 @@ use verctl_registry::{self as registry, CratesIo};
 
 use crate::publisher::Upload;
 use crate::registry_check::{Proof, ProofRow};
-use crate::{assets, pending, publisher, registry_check, release};
+use crate::{assets, forge, pending, publisher, registry_check, release};
 
 /// How long one package upload may run.
 pub const PUBLISH_TIMEOUT: Duration = Duration::from_mins(10);
@@ -571,7 +571,7 @@ fn read_release<'a>(
     let selected = selected_packages(config, planned, here);
     let (uploads, already) =
         gather_uploads(config, root, here, &selected, scope.releases_only, &head)?;
-    let repo = crate::forge::repo(root)?;
+    let repo = forge::repo(root)?;
     let zero_plans = zero_tags(config, &selected_zero(&selected))?;
     let tags = planned
         .tags

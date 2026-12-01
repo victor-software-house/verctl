@@ -56,17 +56,18 @@ use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table};
 use verctl_core::config::{self, ArtifactTable, Attest, Config};
+use verctl_core::env::PACKSLIP_KEY;
 use verctl_core::process;
 use verctl_github::{self as github, Repo};
 
 use crate::assets::{self, AssetsPlan};
-use crate::release;
+use crate::{forge, release};
 
 /// The variable `release packslip` reads the secret key text from: the text
 /// of the key file `packslip keygen` writes. No flag takes it, so it never
 /// reaches an argv, and no command verctl starts inherits it. Unset or empty,
 /// the packslip is signed keyless.
-pub const KEY: &str = verctl_core::env::PACKSLIP_KEY;
+pub const KEY: &str = PACKSLIP_KEY;
 
 /// The OIDC issuer of GitHub Actions, which a keyless bundle's certificate
 /// names.
@@ -249,7 +250,7 @@ impl Context {
             pubkey,
             packslip,
             temp,
-            repo: crate::forge::repo(root)?,
+            repo: forge::repo(root)?,
             server: env_or("GITHUB_SERVER_URL", "https://github.com"),
             api: env_or("GITHUB_API_URL", "https://api.github.com"),
             token: release::env_token(),

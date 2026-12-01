@@ -8,7 +8,7 @@ use ctl_core::completion::CompletionCommand;
 use ctl_core::format::Formats;
 use ctl_core::{ColorLong, DryRunArgs, EnvPrefix, FormatArgs, Surface, flags, parser};
 use semver::Version;
-use verctl_core::config::Attest;
+use verctl_core::config::{self, Attest};
 
 /// Stack-agnostic version PRs from Changesets-format fragments.
 ///
@@ -86,7 +86,7 @@ pub struct SemverArgs {
     #[arg(short = 'd', long, default_value = ".changeset", value_hint = clap::ValueHint::DirPath)]
     pub dir: PathBuf,
     /// Package map. Defaults to .ctl/ver.yaml in the current directory.
-    #[arg(short = 'c', long, default_value = verctl_core::config::FILE, value_hint = clap::ValueHint::FilePath)]
+    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
     pub config: PathBuf,
 }
 
@@ -95,7 +95,7 @@ pub struct SemverArgs {
 #[non_exhaustive]
 pub struct CiArgs {
     /// Package map. Defaults to .ctl/ver.yaml in the current directory.
-    #[arg(short = 'c', long, default_value = verctl_core::config::FILE, value_hint = clap::ValueHint::FilePath)]
+    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
     pub config: PathBuf,
     /// Write `matrix` for `$GITHUB_OUTPUT`.
     #[arg(long, value_hint = clap::ValueHint::FilePath)]
@@ -131,7 +131,7 @@ impl Deref for ReleaseArgs {
 #[non_exhaustive]
 pub struct ReleaseOptions {
     /// Package map. Defaults to .ctl/ver.yaml in the current directory.
-    #[arg(short = 'c', long, default_value = verctl_core::config::FILE, value_hint = clap::ValueHint::FilePath)]
+    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
     pub config: PathBuf,
     /// The shared `--dry-run` flag.
     #[command(flatten)]
@@ -516,7 +516,7 @@ impl AssetArgs {
 #[non_exhaustive]
 pub struct RenderArgs {
     /// Package map. Defaults to .ctl/ver.yaml in the current directory.
-    #[arg(short = 'c', long, default_value = verctl_core::config::FILE, value_hint = clap::ValueHint::FilePath)]
+    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
     pub config: PathBuf,
     /// The shared `--dry-run` flag.
     #[command(flatten)]
@@ -539,7 +539,7 @@ pub struct StatusArgs {
     #[arg(short = 'd', long, default_value = ".changeset", value_hint = clap::ValueHint::DirPath)]
     pub dir: PathBuf,
     /// Package map. Defaults to .ctl/ver.yaml in the current directory.
-    #[arg(short = 'c', long, default_value = verctl_core::config::FILE, value_hint = clap::ValueHint::FilePath)]
+    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
     pub config: PathBuf,
     /// Plan this set under `vendored` instead of the packages' `assets`.
     #[arg(long)]
@@ -573,7 +573,7 @@ pub struct CheckArgs {
     #[arg(short = 'd', long, default_value = ".changeset", value_hint = clap::ValueHint::DirPath)]
     pub dir: PathBuf,
     /// Package map. The fragments are planned against it as `version` would.
-    #[arg(short = 'c', long, default_value = verctl_core::config::FILE, value_hint = clap::ValueHint::FilePath)]
+    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
     pub config: PathBuf,
     /// The checks to run. With none, `check` runs `fragments` and `served`,
     /// which need only the checkout.
@@ -658,7 +658,7 @@ pub struct VersionArgs {
     #[arg(short = 'd', long, default_value = ".changeset", value_hint = clap::ValueHint::DirPath)]
     pub dir: PathBuf,
     /// Package map. Defaults to .ctl/ver.yaml in the current directory.
-    #[arg(short = 'c', long, default_value = verctl_core::config::FILE, value_hint = clap::ValueHint::FilePath)]
+    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
     pub config: PathBuf,
     /// The shared `--dry-run` flag.
     #[command(flatten)]

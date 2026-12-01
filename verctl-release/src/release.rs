@@ -17,6 +17,7 @@ use verctl_git as git;
 use verctl_git::pull_request_number;
 use verctl_github as github;
 
+use crate::forge;
 use crate::prepare::PlanEntry;
 
 /// Every package's version in the released tree.
@@ -652,7 +653,7 @@ impl VersionPr {
         Ok(Self {
             title: proposal.title().to_owned(),
             message: proposal.commit_message().to_owned(),
-            base: crate::forge::base_branch(root)?,
+            base: forge::base_branch(root)?,
         })
     }
 }
@@ -687,7 +688,7 @@ pub fn open_or_update_pr(
     paths: &[PathBuf],
     changelog: &str,
 ) -> Result<Option<PrAction>> {
-    let repo = crate::forge::repo(root)?;
+    let repo = forge::repo(root)?;
     let branch = version_branch(&pr.base);
     match git::commit_branch_and_push(root, &branch, &pr.message, token, &repo, paths)? {
         git::PushOutcome::Empty => return Ok(None),

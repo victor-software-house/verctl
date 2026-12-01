@@ -26,7 +26,7 @@ use verctl_core::{process, runners};
 use verctl_git as git;
 use verctl_github as github;
 
-use crate::release;
+use crate::{forge, release};
 
 /// Time limit for each build step of one target.
 pub const BUILD_TIMEOUT: Duration = Duration::from_mins(15);
@@ -780,7 +780,7 @@ pub fn build_vendored(plan: &VendoredPlan, id: &str, root: &Path) -> Result<Path
 /// - the checksum file cannot be written.
 pub fn upload_vendored(plan: &VendoredPlan, root: &Path, archive: &Path) -> Result<VendoredUpload> {
     let token = release::resolve_token()?;
-    let repo = crate::forge::repo(root)?;
+    let repo = forge::repo(root)?;
     let notes = match &plan.notes {
         Some(path) => fs::read_to_string(root.join(path))
             .with_context(|| format!("vendored.{}.notes {}", plan.name, path.display()))?,
