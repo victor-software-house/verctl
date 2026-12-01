@@ -26,9 +26,9 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
-use crate::registry::RegistryCheck;
+use crate::registry::Check;
 use crate::registry_token::NewCrates;
-use crate::versions::{self, Skip, VersionRow};
+use crate::versions::{self, Skip};
 use crate::{bump, git, github, lookup, pending, publish, publisher, release};
 
 /// The label of a pull request that bypasses the release gate. It follows the
@@ -452,10 +452,10 @@ fn post_tag_members_on_default(
     config: &Config,
     root: &Path,
     token: &str,
-    rows: &[VersionRow],
+    rows: &[versions::Row],
     list: &github::ReleaseList,
 ) -> Result<BTreeSet<String>> {
-    let moved: Vec<(&VersionRow, &str)> = rows
+    let moved: Vec<(&versions::Row, &str)> = rows
         .iter()
         .filter_map(|row| {
             let prev = row.released.as_deref()?;
@@ -508,7 +508,7 @@ fn post_tag_members_on_default(
         };
         let existed = pending::cargo_packages_at(root, &found.sha, &spec_manifest)?;
         for upload in publisher::uploads(config, spec, root, entry)? {
-            if let RegistryCheck::CratesIo { name } = upload.check
+            if let Check::CratesIo { name } = upload.check
                 && !existed.contains(&name)
             {
                 added.insert(name);

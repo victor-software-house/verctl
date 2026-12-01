@@ -151,7 +151,7 @@ where
 /// The links point to the repository the fragments were committed to, and a
 /// checkout without that remote renders the same bare entries everywhere.
 #[derive(Debug, Clone, Default)]
-pub struct Origins {
+pub struct FragmentOrigin {
     by_path: BTreeMap<PathBuf, Origin>,
 }
 
@@ -179,13 +179,13 @@ pub fn origins(
     token: Option<&str>,
     changelog: &Changelog,
     fragments: &[Fragment],
-) -> Result<Origins> {
+) -> Result<FragmentOrigin> {
     origins_with(root, token, changelog, fragments, &[])
 }
 
 /// [`origins`] for the pending `fragments` and for the `recovered` ones an
 /// earlier candidate consumed. A recovered fragment is gone from HEAD, so its
-/// origin is found from the commit that last held it ([`git::added_by_from`]).
+/// origin is found from the commit that last had it ([`git::added_by_from`]).
 ///
 /// # Errors
 ///
@@ -196,10 +196,10 @@ pub fn origins_with(
     token: Option<&str>,
     changelog: &Changelog,
     fragments: &[Fragment],
-    recovered: &[Recovered],
-) -> Result<Origins> {
+    recovered: &[RecoveredFragment],
+) -> Result<FragmentOrigin> {
     let Ok(repo) = git::origin_url(root).and_then(|url| github::parse_remote(&url)) else {
-        return Ok(Origins::default());
+        return Ok(FragmentOrigin::default());
     };
     let base = format!("https://github.com/{}/{}", repo.owner, repo.name);
     let mut authors: BTreeMap<u64, Option<String>> = BTreeMap::new();
@@ -211,8 +211,8 @@ pub fn origins_with(
             Some((recovered.file.as_path(), recovered.parent.as_str())),
         )
     });
-    for (fragment, held) in pending.chain(earlier) {
-        let added = match held {
+    for (fragment, source) in pending.chain(earlier) {
+        let added = match source {
             None => git::added_by(root, &fragment.path)?,
             Some((file, start)) => git::added_by_from(root, file, start)?,
         };
@@ -246,23 +246,23 @@ pub fn origins_with(
         };
         by_path.insert(fragment.path.clone(), origin);
     }
-    Ok(Origins { by_path })
+    Ok(FragmentOrigin { by_path })
 }
 
 /// A fragment an earlier candidate's Version PR consumed, read back from
 /// history for one package's section.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct Recovered {
+pub struct RecoveredFragment {
     /// The fragment, reduced to the one package whose section it feeds, so it
     /// adds nothing to another package's section.
     ///
-    /// Its `path` is the file followed by `@` and the commit that held it,
+    /// Its `path` is the file followed by `@` and the commit that had it,
     /// such as `.changeset/fix.md@1a2b3c4d5e6f`. A pending fragment may reuse
     /// the file name, and the origins of the two are looked up by path, so the
     /// commit keeps them apart.
     pub fragment: Fragment,
-    /// The file, where the working tree held it.
+    /// The file, where the working tree had it.
     pub file: PathBuf,
     /// Full hex SHA of a commit that still contains the file.
     pub parent: String,
@@ -292,7 +292,7 @@ pub fn recovered_fragments(
     dir: &Path,
     plan: &[PlanEntry],
     pending: &[Fragment],
-) -> Result<Vec<Recovered>> {
+) -> Result<Vec<RecoveredFragment>> {
     let mut recovered = Vec::new();
     for entry in plan {
         let named = pending.iter().any(|fragment| {
@@ -328,7 +328,7 @@ pub fn recovered_fragments(
             }
             let short = file.parent.get(..12).unwrap_or(&file.parent);
             fragment.path = PathBuf::from(format!("{}@{short}", file.path.display()));
-            recovered.push(Recovered {
+            recovered.push(RecoveredFragment {
                 fragment,
                 file: file.path,
                 parent: file.parent,
@@ -358,7 +358,7 @@ pub fn credits(changelog: &Changelog, author: &github::PullAuthor) -> bool {
 ///
 /// Returns an error under the conditions of [`changelog_sections_with`].
 pub fn changelog_sections(plan: &[PlanEntry], fragments: &[Fragment]) -> Result<String> {
-    changelog_sections_with(plan, fragments, &Origins::default())
+    changelog_sections_with(plan, fragments, &FragmentOrigin::default())
 }
 
 /// One `## name version` section per plan entry, each fragment a bullet that
@@ -381,7 +381,7 @@ pub fn changelog_sections(plan: &[PlanEntry], fragments: &[Fragment]) -> Result<
 pub fn changelog_sections_with(
     plan: &[PlanEntry],
     fragments: &[Fragment],
-    origins: &Origins,
+    origins: &FragmentOrigin,
 ) -> Result<String> {
     let mut sections = String::new();
     for entry in plan {
@@ -507,7 +507,7 @@ pub fn write_changelogs(
     plan: &[PlanEntry],
     fragments: &[Fragment],
 ) -> Result<Vec<PathBuf>> {
-    write_changelogs_with(config, root, plan, fragments, &Origins::default())
+    write_changelogs_with(config, root, plan, fragments, &FragmentOrigin::default())
 }
 
 /// Prepend each plan entry's section to its package CHANGELOG.md.
@@ -528,7 +528,7 @@ pub fn write_changelogs_with(
     root: &Path,
     plan: &[PlanEntry],
     fragments: &[Fragment],
-    origins: &Origins,
+    origins: &FragmentOrigin,
 ) -> Result<Vec<PathBuf>> {
     let mut written = Vec::new();
     for entry in plan {
@@ -705,7 +705,7 @@ impl VersionPr {
 /// The Version PR `open_or_update_pr` opened or updated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct OpenedPr {
+pub struct PrAction {
     /// The PR number.
     pub number: u64,
     /// The PR's web URL.
@@ -731,7 +731,7 @@ pub fn open_or_update_pr(
     pr: &VersionPr,
     paths: &[PathBuf],
     changelog: &str,
-) -> Result<Option<OpenedPr>> {
+) -> Result<Option<PrAction>> {
     let repo = github::repo(root)?;
     let branch = version_branch(&pr.base);
     match git::commit_branch_and_push(root, &branch, &pr.message, token, &repo, paths)? {
@@ -741,13 +741,13 @@ pub fn open_or_update_pr(
     let body = pr_body(changelog);
     if let Some(existing) = github::existing_pr(token, &repo, &branch)? {
         let url = github::update_pr(token, &repo, existing.number, &pr.title, &body)?;
-        return Ok(Some(OpenedPr {
+        return Ok(Some(PrAction {
             number: existing.number,
             url,
         }));
     }
     let created = github::create_pr(token, &repo, &pr.title, &branch, &pr.base, &body)?;
-    Ok(Some(OpenedPr {
+    Ok(Some(PrAction {
         number: created.number,
         url: created.url,
     }))

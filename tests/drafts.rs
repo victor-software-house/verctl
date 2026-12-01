@@ -212,7 +212,7 @@ fn plan(root: &Path, server: &MockServer) -> String {
     fs::read_to_string(&out).unwrap()
 }
 
-/// A draft at a version HEAD does not hold stays unreleased.
+/// A draft at a version HEAD does not contain stays unreleased.
 /// HEAD's own Release is complete, so the plan is empty and names nothing of
 /// the older commit.
 #[tokio::test]

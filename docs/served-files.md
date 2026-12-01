@@ -76,7 +76,7 @@ A served file whose template omits `executable` is served 0644, and a stale 0755
 Declarations are checked once, at the boundary, before anything is written.  
 serde parses the exports into one schema, and [garde] validates it.  
 Each of `path = 5`, `path = "../.."`, and `name = "tasks/q"` fails the release and names the field.  
-The same validators hold `.ctl/ver.yaml` to the same standard.  
+The same validators enforce the same standard on `.ctl/ver.yaml`.  
 A pin that reaches out of the repository fails exactly as such a template would.
 
 Any other export belongs to the template, such as a `tool` name it uses to build a line, and declares nothing.  
@@ -144,7 +144,7 @@ A `pins` entry is a standing admission that a file is hand-authored.
 A pattern is a named spelling.  
 It is declared once and **listed by every file that contains it**.  
 A spelling two files share is written once.  
-Which files hold it is written down, rather than implied by where an entry sits:
+Which files contain it is written down, rather than implied by where an entry sits:
 
 ```yaml
 patterns:
@@ -173,7 +173,7 @@ pins:
   `version: {version}` would rewrite `version: 0.1.1-rc1` to `0.1.2-rc1`.
   - A side's literal is the text between `{version}` and the pattern's edge, on that side.
   - A side is bounded when its literal contains at least one character that is not a digit, `.`, `-`, or `+`.  
-    A version and its prerelease or build hold only those four.
+    A version and its prerelease or build contain only those four.
   - The character next to `{version}` must not be a digit, or a `.` with a digit beyond it.  
     This applies even when the rest of the literal bounds the side.  
     `v{version}.5x` against `v1.2.3.5x` would pin 1.2.3 and keep `.5x`.
@@ -208,7 +208,7 @@ pins:
   - The same words inside a sentence are not the line.
   - A line ending in `0.1.1-rc1` does not end where the version does, so it fails to match, and the declared arity stops the release.
 
-- `occurrences` is **how often the file must hold the spelling**.  
+- `occurrences` is **how often the file must contain the spelling**.  
   A bare count is not always the useful shape, so the vocabulary is explicit:
 
   | `occurrences` | Means | For |

@@ -1,5 +1,5 @@
 //! Lookups that ask something outside the commit for its state: GitHub, a
-//! registry, or history a shallow clone does not hold.
+//! registry, or history a shallow clone lacks.
 
 use std::error::Error;
 use std::fmt;

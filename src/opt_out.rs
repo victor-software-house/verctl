@@ -66,8 +66,8 @@ fn cargo_opts_out(manifest: &Path, text: &str, tree: &Path) -> Result<Option<&'s
     };
     if publish.get("workspace").and_then(Item::as_bool) != Some(true) {
         return Ok(denies(publish).map(|denial| match denial {
-            Denial::False => "Cargo.toml sets publish = false",
-            Denial::NoRegistry => "Cargo.toml sets publish = []",
+            Reason::False => "Cargo.toml sets publish = false",
+            Reason::NoRegistry => "Cargo.toml sets publish = []",
         }));
     }
     let Some(workspace) = workspace_root(manifest, &document, tree)? else {
@@ -79,8 +79,8 @@ fn cargo_opts_out(manifest: &Path, text: &str, tree: &Path) -> Result<Option<&'s
         .and_then(|package| package.get("publish"))
         .and_then(denies)
         .map(|denial| match denial {
-            Denial::False => "Cargo.toml inherits publish = false from its workspace",
-            Denial::NoRegistry => "Cargo.toml inherits publish = [] from its workspace",
+            Reason::False => "Cargo.toml inherits publish = false from its workspace",
+            Reason::NoRegistry => "Cargo.toml inherits publish = [] from its workspace",
         }))
 }
 
@@ -88,7 +88,7 @@ fn cargo_opts_out(manifest: &Path, text: &str, tree: &Path) -> Result<Option<&'s
 /// [manifest reference] lists them.
 ///
 /// [manifest reference]: https://doc.rust-lang.org/cargo/reference/manifest.html#the-publish-field
-enum Denial {
+enum Reason {
     /// `publish = false`.
     False,
     /// `publish = []`: no registry may receive the package.
@@ -96,11 +96,11 @@ enum Denial {
 }
 
 /// Which value of `publish` turns publishing off, if any.
-fn denies(publish: &Item) -> Option<Denial> {
+fn denies(publish: &Item) -> Option<Reason> {
     if publish.as_bool() == Some(false) {
-        Some(Denial::False)
+        Some(Reason::False)
     } else if publish.as_array().is_some_and(toml_edit::Array::is_empty) {
-        Some(Denial::NoRegistry)
+        Some(Reason::NoRegistry)
     } else {
         None
     }

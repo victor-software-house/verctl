@@ -21,9 +21,9 @@ stage.
 
 #### Scenario: A rerun on a later commit
 
-- **WHEN** `demo@0.4.0` was published by an earlier run whose tag push failed, and two more commits have landed on `main` since
-- **THEN** `verctl status --format json` reports `demo` at stage `published` with release commit equal to the commit where `Cargo.toml` became `0.4.0`
-- **AND** `verctl release` run on that release commit creates tag `v0.4.0` there and reports the publish as `already`
+- **WHEN** `demo@0.4.0` was published by an earlier run whose tag push failed, and two more commits have landed on `main` since without changing `Cargo.toml`
+- **THEN** `verctl status --format json` reports `demo@0.4.0` as unreleased at HEAD
+- **AND** `verctl release` run at HEAD publishes the draft, creates tag `v0.4.0` at HEAD, and reports the publish as `already`
 
 #### Scenario: No label is read
 
@@ -63,25 +63,17 @@ anything that depends on it.
 - **WHEN** `unixd` depends on `unixd-cache`, both move in one release, and `cargo publish -p unixd-cache` fails
 - **THEN** `verctl release` exits non-zero and never runs `cargo publish -p unixd`
 
-### Requirement: Publish precedes tag, and tags land on the release commit
+### Requirement: Publish precedes tag, and tags land on HEAD
 
-verctl SHALL create a tag that names a package with an unchecked upload only
-after every publishing package the tag names is published. It SHALL create a
-tag whose packages all have a registry check before their uploads, as the
-tag-at-merge change specifies.
+verctl SHALL create a tag only after every publishing package the tag names is published (publishing the draft Release creates the tag at HEAD).
+It SHALL treat an existing tag that peels to a commit at a different version, or outside HEAD's first-parent history, as a conflict that stops the release.
 
-It SHALL create each tag at the release commit
-and SHALL push all ready tags of a run in one atomic push. It SHALL treat an
-existing tag that peels to another commit as a conflict that stops every
-transition for that package.
+#### Scenario: A tag on a commit at another version
 
-#### Scenario: A tag on another commit
-
-- **WHEN** remote tag `v0.4.0` peels to a commit other than the release commit of `demo@0.4.0`
-- **THEN** `verctl release` exits non-zero before any side effect
-- **AND** `verctl status --format json` reports `demo` at stage `conflict` naming both commits
+- **WHEN** remote tag `v0.4.0` peels to a commit where `demo` is at `0.3.9` instead of `0.4.0`
+- **THEN** `verctl release` exits non-zero before any side effect naming the tag and both commits
 
 #### Scenario: Two crates, two tags
 
 - **WHEN** `tags` is `{name}-v{version}` and `unixd-cache@0.2.0` and `unixd@0.3.0` are published in one run
-- **THEN** `verctl release` pushes `unixd-cache-v0.2.0` and `unixd-v0.3.0` with one `git push --atomic`
+- **THEN** `verctl release` publishes drafts for `unixd-cache-v0.2.0` and `unixd-v0.3.0` at HEAD after both crates publish

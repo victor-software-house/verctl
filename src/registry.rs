@@ -103,7 +103,7 @@ pub const LISTING_DELAYS: [Duration; 6] = [
 /// How `release` decides whether a package version is already published.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum RegistryCheck {
+pub enum Check {
     /// Read the crate's file in the crates.io sparse index.
     CratesIo {
         /// The crate name as the manifest spells it.
@@ -123,7 +123,7 @@ pub enum RegistryCheck {
     Unchecked,
 }
 
-impl RegistryCheck {
+impl Check {
     /// Whether the registry lists `version` right now.
     ///
     /// # Errors
@@ -200,7 +200,7 @@ impl CargoEnv {
 
 /// Where the stock cargo publisher would publish the package in `manifest`.
 ///
-/// It is crates.io only when all of these hold:
+/// It is crates.io only when all of these apply:
 ///
 /// - the package's `registry` in `.ctl/ver.yaml` is unset, empty, or
 ///   `crates-io`;
@@ -246,7 +246,7 @@ pub fn cargo_target(
 /// names no registry, which allows any.
 ///
 /// It follows [`cargo_target`]. The result is crates.io only when all of
-/// these hold:
+/// these apply:
 ///
 /// - the package's `registry` is unset, empty, or `crates-io`;
 /// - the list is absent or names only `crates-io`;
@@ -284,7 +284,7 @@ fn with_default(manifest: CargoTarget, cwd: &Path, env: &CargoEnv) -> CargoTarge
     }
 }
 
-/// What the manifest's `package.publish` holds.
+/// What the manifest's `package.publish` specifies.
 fn manifest_publish(document: &DocumentMut) -> CargoTarget {
     let Some(publish) = document
         .get("package")
@@ -393,7 +393,7 @@ fn index_file(base: &str, name: &str) -> Result<Option<String>> {
 
 /// What the crates.io index shows of one version of a crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Listing {
+pub enum IndexStatus {
     /// The index has no file for the crate, so no version of it was published.
     NoCrate,
     /// The index has the crate and not this version.
@@ -417,10 +417,10 @@ pub enum Listing {
 /// - the request fails;
 /// - the index answers with a status other than 200 or 404;
 /// - a line in the crate's file is not a JSON version record.
-pub fn crates_io_listing(base: &str, name: &str, version: &str) -> Result<Listing> {
+pub fn crates_io_listing(base: &str, name: &str, version: &str) -> Result<IndexStatus> {
     let wanted = Version::parse(version).with_context(|| format!("semver {version:?}"))?;
     let Some(body) = index_file(base, name)? else {
-        return Ok(Listing::NoCrate);
+        return Ok(IndexStatus::NoCrate);
     };
     for line in body.lines().filter(|line| !line.trim().is_empty()) {
         let record: IndexRecord = serde_json::from_str(line)
@@ -428,10 +428,10 @@ pub fn crates_io_listing(base: &str, name: &str, version: &str) -> Result<Listin
         if Version::parse(&record.vers)
             .is_ok_and(|vers| vers.cmp_precedence(&wanted) == Ordering::Equal)
         {
-            return Ok(Listing::Listed);
+            return Ok(IndexStatus::Listed);
         }
     }
-    Ok(Listing::Unlisted)
+    Ok(IndexStatus::Unlisted)
 }
 
 /// Whether the crates.io index under `base` lists `version` of `name`, as
@@ -441,7 +441,7 @@ pub fn crates_io_listing(base: &str, name: &str, version: &str) -> Result<Listin
 ///
 /// Returns an error under the conditions of [`crates_io_listing`].
 pub fn crates_io_lists(base: &str, name: &str, version: &str) -> Result<bool> {
-    Ok(crates_io_listing(base, name, version)? == Listing::Listed)
+    Ok(crates_io_listing(base, name, version)? == IndexStatus::Listed)
 }
 
 /// The release cargo-semver-checks compares `current` of `name` against.
@@ -451,7 +451,7 @@ pub fn crates_io_lists(base: &str, name: &str, version: &str) -> Result<bool> {
 /// version.
 ///
 /// This is cargo-semver-checks 0.51.0's own choice (`choose_baseline_version`
-/// in `src/rustdoc_gen.rs`), so a decision made from it holds for the
+/// in `src/rustdoc_gen.rs`), so a decision made from it applies to the
 /// baseline the check reads.
 ///
 /// # Errors
@@ -493,7 +493,7 @@ pub fn crates_io_baseline(base: &str, name: &str, current: &Version) -> Result<O
 /// - the body is not the owners JSON.
 ///
 /// Only an API that gave no answer is a [`lookup::Unavailable`], under the
-/// conditions of [`RegistryCheck::lists`].
+/// conditions of [`Check::lists`].
 pub fn crates_io_user_owners(base: &str, name: &str) -> Result<Option<Vec<String>>> {
     ensure!(
         !name.is_empty() && name.is_ascii(),
@@ -641,7 +641,7 @@ const MAX_TRUSTED_PUBLISHER_PAGES: usize = 100;
 /// no such crate there.
 ///
 /// Only an API that gave no answer is a [`lookup::Unavailable`], under the
-/// conditions of [`RegistryCheck::lists`].
+/// conditions of [`Check::lists`].
 pub fn crates_io_github_configs(base: &str, name: &str, token: &str) -> Result<TrustedPublishers> {
     ensure!(
         !name.is_empty() && name.is_ascii(),
@@ -656,14 +656,14 @@ pub fn crates_io_github_configs(base: &str, name: &str, token: &str) -> Result<T
     let mut entries = Vec::new();
     loop {
         let body = match github::block(answer(&url, Some(token)))? {
-            Answer::Body(body) => body,
-            Answer::NotFound => bail!("GET {url}: {}", StatusCode::NOT_FOUND),
-            Answer::BadRequest(body) if read.len() == 1 => {
+            QueryReply::Body(body) => body,
+            QueryReply::NotFound => bail!("GET {url}: {}", StatusCode::NOT_FOUND),
+            QueryReply::BadRequest(body) if read.len() == 1 => {
                 return Ok(TrustedPublishers::Refused {
                     detail: refusal(&body),
                 });
             }
-            Answer::BadRequest(body) => {
+            QueryReply::BadRequest(body) => {
                 bail!("GET {url}: {}: {}", StatusCode::BAD_REQUEST, refusal(&body))
             }
         };
@@ -695,7 +695,7 @@ pub fn crates_io_github_configs(base: &str, name: &str, token: &str) -> Result<T
 /// What crates.io answered to a request to add a trusted publisher entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Added {
+pub enum CreateOutcome {
     /// 200: the entry exists now.
     Created,
     /// 409: the crate contains the most entries crates.io allows, which is 5.
@@ -716,9 +716,9 @@ pub enum Added {
 const MAX_RETRIES: usize = 10;
 
 /// What one request to add an entry came back with.
-enum Posted {
+enum HttpOutcome {
     /// An answer that ends the request.
-    Answered(Added),
+    Answered(CreateOutcome),
     /// 429, with the `Retry-After` header's text.
     Limited(String),
 }
@@ -750,14 +750,14 @@ enum Posted {
 ///   the last `Retry-After`.
 ///
 /// Only an API that gave no answer is a [`lookup::Unavailable`], under the
-/// conditions of [`RegistryCheck::lists`].
+/// conditions of [`Check::lists`].
 pub fn crates_io_add_github_config(
     base: &str,
     name: &str,
     token: &str,
     repository: &Repo,
     workflow: &str,
-) -> Result<Added> {
+) -> Result<CreateOutcome> {
     ensure!(
         !name.is_empty() && name.is_ascii(),
         "{name:?} is not a crates.io crate name"
@@ -779,8 +779,8 @@ pub fn crates_io_add_github_config(
     let mut last = String::new();
     for retry in 0..=MAX_RETRIES {
         match github::block(post(&url, token, &body))? {
-            Posted::Answered(added) => return Ok(added),
-            Posted::Limited(retry_after) => {
+            HttpOutcome::Answered(added) => return Ok(added),
+            HttpOutcome::Limited(retry_after) => {
                 let wait = http_date::wait(&retry_after).with_context(|| {
                     format!(
                         "POST {url}: {}: Retry-After {retry_after:?} is neither seconds nor an HTTP date",
@@ -802,7 +802,7 @@ pub fn crates_io_add_github_config(
 }
 
 /// One request to add an entry, with `body` as its JSON.
-async fn post(url: &str, token: &str, body: &str) -> Result<Posted> {
+async fn post(url: &str, token: &str, body: &str) -> Result<HttpOutcome> {
     let response = client()?
         .post(url)
         .header(AUTHORIZATION, sensitive(token)?)
@@ -818,13 +818,13 @@ async fn post(url: &str, token: &str, body: &str) -> Result<Posted> {
             .get(RETRY_AFTER)
             .and_then(|value| value.to_str().ok())
             .with_context(|| format!("POST {url}: {status} with no Retry-After header"))?;
-        return Ok(Posted::Limited(header.to_owned()));
+        return Ok(HttpOutcome::Limited(header.to_owned()));
     }
     if lookup::no_answer(status, Some(response.headers())) {
         return Err(lookup::unavailable(anyhow::anyhow!("POST {url}: {status}")));
     }
     let outcome = match status {
-        StatusCode::OK => return Ok(Posted::Answered(Added::Created)),
+        StatusCode::OK => return Ok(HttpOutcome::Answered(CreateOutcome::Created)),
         StatusCode::CONFLICT | StatusCode::BAD_REQUEST => status,
         other => bail!("POST {url}: {other}"),
     };
@@ -835,10 +835,10 @@ async fn post(url: &str, token: &str, body: &str) -> Result<Posted> {
     let detail = Some(reason(&text))
         .filter(|found| !found.is_empty())
         .unwrap_or_else(|| outcome.to_string());
-    Ok(Posted::Answered(if outcome == StatusCode::CONFLICT {
-        Added::AtLimit { detail }
+    Ok(HttpOutcome::Answered(if outcome == StatusCode::CONFLICT {
+        CreateOutcome::AtLimit { detail }
     } else {
-        Added::Refused { detail }
+        CreateOutcome::Refused { detail }
     }))
 }
 
@@ -945,7 +945,7 @@ struct IndexRecord {
 }
 
 /// What the server at a URL answered.
-enum Answer {
+enum QueryReply {
     /// 200, with its body.
     Body(String),
     /// 404, which the index and the API both answer for a crate they do not
@@ -961,9 +961,9 @@ enum Answer {
 /// trusted publishers request reads it as a refusal.
 async fn fetch(url: &str, token: Option<&str>) -> Result<Option<String>> {
     match answer(url, token).await? {
-        Answer::Body(body) => Ok(Some(body)),
-        Answer::NotFound => Ok(None),
-        Answer::BadRequest(_) => bail!("GET {url}: {}", StatusCode::BAD_REQUEST),
+        QueryReply::Body(body) => Ok(Some(body)),
+        QueryReply::NotFound => Ok(None),
+        QueryReply::BadRequest(_) => bail!("GET {url}: {}", StatusCode::BAD_REQUEST),
     }
 }
 
@@ -971,7 +971,7 @@ async fn fetch(url: &str, token: Option<&str>) -> Result<Option<String>> {
 /// its `Authorization` header, the raw token as cargo sends it, marked
 /// sensitive so no debug output shows it. Any status but 200, 400, and 404 is
 /// an error, a [`lookup::Unavailable`] when the server gave no answer.
-async fn answer(url: &str, token: Option<&str>) -> Result<Answer> {
+async fn answer(url: &str, token: Option<&str>) -> Result<QueryReply> {
     let mut request = client()?.get(url);
     if let Some(token) = token {
         request = request.header(AUTHORIZATION, sensitive(token)?);
@@ -981,14 +981,14 @@ async fn answer(url: &str, token: Option<&str>) -> Result<Answer> {
         .await
         .map_err(|error| unanswered(error, url))?;
     match response.status() {
-        StatusCode::OK => Ok(Answer::Body(
+        StatusCode::OK => Ok(QueryReply::Body(
             response
                 .text()
                 .await
                 .map_err(|error| unanswered(error, url))?,
         )),
-        StatusCode::NOT_FOUND => Ok(Answer::NotFound),
-        StatusCode::BAD_REQUEST => Ok(Answer::BadRequest(
+        StatusCode::NOT_FOUND => Ok(QueryReply::NotFound),
+        StatusCode::BAD_REQUEST => Ok(QueryReply::BadRequest(
             response
                 .text()
                 .await
@@ -1014,7 +1014,7 @@ fn client() -> Result<reqwest::Client> {
 /// marked sensitive so no debug output shows it.
 fn sensitive(token: &str) -> Result<HeaderValue> {
     let mut value = HeaderValue::from_str(token)
-        .context("the crates.io token holds a character an HTTP header cannot carry")?;
+        .context("the crates.io token contains a character an HTTP header cannot carry")?;
     value.set_sensitive(true);
     Ok(value)
 }
@@ -1068,7 +1068,7 @@ fn is_exit_failure(error: &anyhow::Error) -> bool {
 /// Ask `check` until it lists `version`. Pause between asks, using each entry
 /// of `delays` in turn.
 /// A crate is read from `index`, and a `query` runs with `env` set, as
-/// [`RegistryCheck::lists`] describes.
+/// [`Check::lists`] describes.
 ///
 /// The publish already happened. A failed check (an index timeout, a 5xx)
 /// therefore counts as "not listed yet" for that round and does not fail the
@@ -1079,7 +1079,7 @@ fn is_exit_failure(error: &anyhow::Error) -> bool {
 /// Returns an error when the registry still does not list `version` after the
 /// last pause, carrying the last round's check error when it had one.
 pub fn wait_listed(
-    check: &RegistryCheck,
+    check: &Check,
     index: &str,
     coord: &str,
     version: &str,
@@ -1120,10 +1120,10 @@ mod tests {
     use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
     use super::{
-        Added, CRATES_IO_INDEX, CargoEnv, CargoTarget, MAX_RETRIES, MAX_TRUSTED_PUBLISHER_PAGES,
-        RegistryCheck, TrustedPublishers, TrustedUpload, cargo_target, crates_io_add_github_config,
-        crates_io_baseline, crates_io_github_configs, crates_io_lists, crates_io_newest_trust,
-        crates_io_user_owners, index_path, refusal, wait_listed,
+        CRATES_IO_INDEX, CargoEnv, CargoTarget, Check, CreateOutcome, MAX_RETRIES,
+        MAX_TRUSTED_PUBLISHER_PAGES, TrustedPublishers, TrustedUpload, cargo_target,
+        crates_io_add_github_config, crates_io_baseline, crates_io_github_configs, crates_io_lists,
+        crates_io_newest_trust, crates_io_user_owners, index_path, refusal, wait_listed,
     };
     use crate::{github, lookup};
 
@@ -1407,7 +1407,7 @@ mod tests {
     }
 
     /// A page with no entries ends the paging, whatever its `next_page` shows,
-    /// so a server that keeps offering a next page cannot hold the check.
+    /// so a server that keeps offering a next page cannot stall the check.
     #[tokio::test]
     async fn a_page_with_no_entries_stops_the_paging() {
         let server = MockServer::start().await;
@@ -1557,7 +1557,7 @@ mod tests {
 
     /// Add the entry to `demo` through the API at `server`, off the async
     /// runtime as the command runs it.
-    async fn add_entry(server: &MockServer) -> anyhow::Result<Added> {
+    async fn add_entry(server: &MockServer) -> anyhow::Result<CreateOutcome> {
         let base = server.uri();
         task::spawn_blocking(move || {
             crates_io_add_github_config(
@@ -1612,7 +1612,7 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(add_entry(&server).await.unwrap(), Added::Created);
+        assert_eq!(add_entry(&server).await.unwrap(), CreateOutcome::Created);
         let requests = server.received_requests().await.unwrap();
         assert_eq!(requests.len(), 1);
         assert_eq!(
@@ -1639,7 +1639,7 @@ mod tests {
         .await;
         assert_eq!(
             add_entry(&server).await.unwrap(),
-            Added::AtLimit {
+            CreateOutcome::AtLimit {
                 detail: "This crate already has the maximum of 5 trusted publishers".into()
             }
         );
@@ -1660,7 +1660,7 @@ mod tests {
         .await;
         assert_eq!(
             add_entry(&server).await.unwrap(),
-            Added::Refused {
+            CreateOutcome::Refused {
                 detail: "You are not an owner of this crate".into()
             }
         );
@@ -1668,7 +1668,7 @@ mod tests {
         accepting(&server, ResponseTemplate::new(409), None).await;
         assert_eq!(
             add_entry(&server).await.unwrap(),
-            Added::AtLimit {
+            CreateOutcome::AtLimit {
                 detail: "409 Conflict".into()
             }
         );
@@ -1681,7 +1681,7 @@ mod tests {
         let server = MockServer::start().await;
         accepting(&server, limited("0"), Some(1)).await;
         accepting(&server, ResponseTemplate::new(200), None).await;
-        assert_eq!(add_entry(&server).await.unwrap(), Added::Created);
+        assert_eq!(add_entry(&server).await.unwrap(), CreateOutcome::Created);
         assert_eq!(server.received_requests().await.unwrap().len(), 2);
     }
 
@@ -1691,7 +1691,7 @@ mod tests {
         let server = MockServer::start().await;
         accepting(&server, limited("Fri, 13 Nov 2026 15:10:00 GMT"), Some(1)).await;
         accepting(&server, ResponseTemplate::new(200), None).await;
-        assert_eq!(add_entry(&server).await.unwrap(), Added::Created);
+        assert_eq!(add_entry(&server).await.unwrap(), CreateOutcome::Created);
         assert_eq!(server.received_requests().await.unwrap().len(), 2);
     }
 
@@ -1954,7 +1954,7 @@ mod tests {
     #[test]
     fn a_check_that_keeps_failing_is_reported_after_the_last_round() {
         let dir = TempDir::new().unwrap();
-        let check = RegistryCheck::Query {
+        let check = Check::Query {
             argv: vec!["verctl-test-no-such-query".to_owned()],
             dir: dir.path().to_path_buf(),
         };
@@ -1976,7 +1976,7 @@ mod tests {
     #[test]
     fn a_version_still_unlisted_after_the_last_round_fails() {
         let dir = TempDir::new().unwrap();
-        let check = RegistryCheck::Query {
+        let check = Check::Query {
             argv: vec!["false".to_owned()],
             dir: dir.path().to_path_buf(),
         };

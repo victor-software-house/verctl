@@ -26,7 +26,7 @@ Load shell completion at shell start with `source <(verctl completion zsh)`, `so
 ## Output
 
 One typed report feeds ctl-core pretty, colorless, and JSON output.  
-JSON is never coloured, whatever `CLICOLOR_FORCE` or `FORCE_COLOR` hold.  
+JSON is never coloured, whatever `CLICOLOR_FORCE` or `FORCE_COLOR` set.  
 A parse error under `--format json` is a JSON error even when the bad argument comes first.
 
 Piped output is `tsv`, tab-separated lines, unless a flag or variable names a format.  
@@ -126,7 +126,7 @@ A workspace member releases with its group and is unaffected.
 To open at `0.1.0` on purpose, the operator sets `first_minor: true` on that package in `.ctl/ver.yaml`.
 The key does nothing once the package has released.
 
-A crate crates.io lacks first publishes through `verctl release --new` ([First publish](#first-publish)), at the version the default branch holds.  
+A crate crates.io lacks first publishes through `verctl release --new` ([First publish](#first-publish)), at the version the default branch has.  
 For a standalone package that version is `0.0.0`, so `check registry` fails a standalone package that crates.io lacks at any other version.  
 A member of a shared-version group, such as a workspace member with `version.workspace = true`, first publishes at the group's version, and the rule leaves it out.
 
@@ -169,7 +169,7 @@ An unknown name exits 2 and lists the known ones.
 `check fragments` plans the pending fragments against `.ctl/ver.yaml` the way `version` does.  
 A repo that runs it in its verify task therefore fails the pull request that adds such a fragment.
 
-`check served` renders every template and rewrites every `pins` entry in memory, at the versions the manifests hold.  
+`check served` renders every template and rewrites every `pins` entry in memory, at the versions the manifests contain.  
 This happens with or without fragments.  
 It fails on each served file whose bytes differ, naming the file and its template.  
 A pin fails too when it names another version or its pattern matches nothing.
@@ -277,7 +277,7 @@ A checkout without a GitHub `origin` writes bare entries.
 
 Release notes credit no maintainer.  
 List maintainers and the Apps that open pull requests in `changelog.internal_authors` in `.ctl/ver.yaml`.  
-With a token, an entry credits its pull request author only when all three hold:
+With a token, an entry credits its pull request author only when all three apply:
 
 - the login is not listed;
 - the author is a person (`type` `User`);
@@ -384,7 +384,7 @@ Each release runs at the commit that started the run, so a release pending befor
 ### Workflow changes and the 403
 
 GitHub refuses to create a Release with 403 "Resource not accessible by integration" when the release commit's `.github/workflows` differs from the default branch.  
-The Releases API then needs `workflows: write`, which `GITHUB_TOKEN` cannot hold.
+The Releases API then needs `workflows: write`, which `GITHUB_TOKEN` lacks.
 
 `release` runs at HEAD, and its workflow proof refuses a HEAD whose `.github/workflows` differs from the default branch tip.  
 So the draft is created where the 403 cannot happen.  
@@ -514,8 +514,8 @@ The error lists every difference.
 A pull request that is not the Version PR fails when it adds a CHANGELOG section for a version.  
 A heading names its version last, as in `## demo 1.2.0` or `## 1.2.0`.
 
-A version is not added when the CHANGELOG already held it at the merge-base.  
-It is also not added when the release branch held it at that branch's merge-base with HEAD.  
+A version is not added when the CHANGELOG already had it at the merge-base.  
+It is also not added when the release branch had it at that branch's merge-base with HEAD.  
 So fixing a heading's name and merging the release branch both pass.
 
 Such a pull request also fails when it changes whether a package publishes and adds no fragment that bumps it above `none`.  
@@ -534,8 +534,8 @@ A merge queue run skips both rules.
 
 ### HEAD is the release reference
 
-`release` ships the versions HEAD's manifests hold, from HEAD, then a GitHub Release, whichever commit set each version.  
-A version HEAD's manifests do not hold stays unreleased: no run releases it.
+`release` ships the versions HEAD's manifests contain, from HEAD, then a GitHub Release, whichever commit set each version.  
+A version HEAD's manifests do not contain stays unreleased: no run releases it.
 
 Its release tag may instead sit on a commit that HEAD has only through a merge.  
 An example is a forkctl append publish on a merge's second parent.  
@@ -584,7 +584,7 @@ GitHub can serve a new tag late, so a 404 on the release's own tag is read again
 An immutable Release takes no asset once published, so the tarballs go on the draft first.
 
 A failure before the last step leaves no tag, and a rerun resumes.  
-A draft the rerun finds at HEAD keeps the tarballs it holds.  
+A draft the rerun finds at HEAD keeps the tarballs it contains.  
 A draft at another commit has tarballs built from other code, so `release` deletes it and creates a new one.  
 A published Release whose tag names a commit other than HEAD fails the run before any upload.  
 A draft is incomplete even when it has every asset.
@@ -615,7 +615,7 @@ An immutable Release can take no asset, so it counts complete and plans no asset
 
 `status` lists HEAD's incomplete releases under `unreleased`.  
 With `--github-output <file>` it fetches the full history and needs `GITHUB_TOKEN` or `GH_TOKEN`.  
-It then writes `commits` (a JSON list containing HEAD when anything is pending), `pending`, `assets` (a job matrix of commit, target, and labels), and `declared` (the comma-separated asset names HEAD's Release is expected to hold).  
+It then writes `commits` (a JSON list containing HEAD when anything is pending), `pending`, `assets` (a job matrix of commit, target, and labels), and `declared` (the comma-separated asset names HEAD's Release is expected to contain).  
 It writes them beside the asset plan's `has_assets`, `tag`, and `matrix`.  
 It also writes `verctl-version`, the version of the verctl that ran.
 
@@ -634,11 +634,11 @@ Any other error, such as a release tag on the wrong commit or a 401 from a bad t
 
 ### Refusals
 
-`release` releases every incomplete version HEAD holds.  
+`release` releases every incomplete version HEAD has.  
 When every release is complete, `release` reports `nothing to release` and exits zero.  
 Its JSON report's `outcome` is `nothing-to-release` or `released`.
 
-`release` refuses unless all three hold:
+`release` refuses unless all three apply:
 
 - each package version has a matching CHANGELOG heading, which the Version PR writes;
 - HEAD is an ancestor of the default branch (`origin/HEAD`, then `GITHUB_BASE_REF`, then `main`/`master`);
@@ -661,7 +661,7 @@ The reusable `release.yml` takes the `allow-workflow-change` and `allow-off-defa
 crates.io's trusted publishing cannot create a crate, and an entry can only be added to a crate that exists.  
 Two operations cover that, and `release bootstrap` is their shorthand.
 
-`verctl release --new` (`VERCTL_NEW`) lets a release create each crate crates.io lacks, with the registry token, at the version the default branch holds.  
+`verctl release --new` (`VERCTL_NEW`) lets a release create each crate crates.io lacks, with the registry token, at the version the default branch has.  
 It runs locally and in CI, and everything else is the release: its proofs, its draft Release, and the tag the draft's publish creates, so a workspace member gets no tag of its own.  
 It needs `VERCTL_REGISTRY_TOKEN`, checked before any write, and fails naming it and the `registry-token` secret otherwise.  
 Both tokens may be set: an upload of a crate crates.io lacks uses the registry token, and every other upload uses `VERCTL_TRUSTED_PUBLISHING_TOKEN` when it is set.  
@@ -753,7 +753,7 @@ A `publishers.none` entry fails the load, and every other publisher must render 
 
 A manifest that opts out of publishing needs no `publisher: none`.  
 That is a `Cargo.toml` with `publish = false` or `publish = []`, set on the package or inherited from its workspace, or a `package.json` with `"private": true`.  
-A named `publisher`, a `publish` list, or a `publishers` entry with its own `argv` is used as written, whatever the manifest holds.
+A named `publisher`, a `publish` list, or a `publishers` entry with its own `argv` is used as written, whatever the manifest contains.
 
 A `registry` or `publish` beside `publisher: none` fails the load, and beside a manifest that opts out it fails the plan.
 
@@ -973,7 +973,7 @@ It takes no driver, and with no publisher it releases on GitHub only.
 
 ### Files verctl cannot read
 
-Some files hold a version in a form verctl cannot read, such as a Swift constant or an XcodeGen `project.yml`.  
+Some files store a version in a form verctl cannot read, such as a Swift constant or an XcodeGen `project.yml`.  
 Keep that package's version in a `VERSION` file, and move the other file in one of two ways:
 
 - Generate it from a served template that reads `versions["<package>"]`.

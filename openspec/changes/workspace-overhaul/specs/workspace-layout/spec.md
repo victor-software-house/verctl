@@ -34,5 +34,5 @@ Active Rust source files, tests, operator templates, `AGENTS.md`, `README.md`, a
 
 #### Scenario: Vocabulary check
 
-- **WHEN** `rg -i '\b(hold|holds|held)\b' verctl-*/src verctl/src verctl/tests .ctl/templates .ctl/operator AGENTS.md README.md` runs
+- **WHEN** `rg -i '\b(hold|holds|held)\b' verctl-*/src verctl/src verctl/tests .ctl/templates .ctl/operator AGENTS.md README.md docs/served-files.md .github/workflows/release.yml` runs
 - **THEN** it returns zero matches

@@ -19,7 +19,7 @@ use anyhow::{Result, ensure};
 
 use crate::config::Config;
 use crate::first_publish::{Row, State, select};
-use crate::publish::{Allow, Outcome, PublishRun, Scope, run_pending};
+use crate::publish::{self, Allow, Outcome, Scope, run_pending};
 use crate::registry::CratesIo;
 use crate::registry_check::crates_from_env;
 use crate::registry_token::{self, NewCrates, RegistryToken};
@@ -62,7 +62,7 @@ pub fn run(
     config_path: &Path,
     root: &Path,
     request: &Request<'_>,
-) -> Result<(PublishRun, Vec<Row>)> {
+) -> Result<(publish::Run, Vec<Row>)> {
     if !request.dry_run {
         require_tokens(request)?;
     }

@@ -9,9 +9,9 @@ use ctl_core::prelude::*;
 use ctl_core::shell;
 use semver::Version;
 use verctl::cli::{
-    AfterVerb, AssetArgs, BootstrapArgs, Check, CheckArgs, CiArgs, Cli, Command, PackslipArgs,
-    ReleaseArgs, ReleaseOptions, ReleaseStep, RenderArgs, SemverArgs, StatusArgs, TrustArgs,
-    VersionArgs,
+    AssetArgs, BootstrapArgs, Check, CheckArgs, CiArgs, Cli, Command, PackslipArgs, ReleaseArgs,
+    ReleaseOptions, ReleaseStep, RenderArgs, SemverArgs, StatusArgs, SubcommandOverrides,
+    TrustArgs, VersionArgs,
 };
 use verctl::config::{self, Config};
 use verctl::content::Inputs;
@@ -20,7 +20,7 @@ use verctl::registry_token::{NewCrates, RegistryToken};
 use verctl::{
     assets, bootstrap, ci, first_publish, gate, git, github, lookup, packslip, pending, pins,
     prepare, publish, registry, registry_check, registry_token, release, semver_check, templates,
-    trust, versions,
+    trust, trust_check, versions,
 };
 
 mod presentation;
@@ -112,7 +112,7 @@ fn check_report(args: &CheckArgs) -> Result<CheckReport> {
             Check::Served => check_served(root, &config).map(|()| CheckResult::Served),
             Check::Versions => check_versions(args, &config, root).map(CheckResult::Versions),
             Check::Registry => check_registry(args, &config, root).map(CheckResult::Registry),
-            Check::Trust => registry_check::trust(
+            Check::Trust => trust_check::check(
                 &config,
                 root,
                 &args.crates_io_api,
@@ -130,7 +130,7 @@ fn check_registry(
     args: &CheckArgs,
     config: &Config,
     root: &Path,
-) -> Result<registry_check::RegistryReport> {
+) -> Result<registry_check::Report> {
     let settings = gate::Settings::new(
         &args.crates_io_index,
         Duration::from_secs(args.release_wait),
@@ -151,9 +151,9 @@ fn check_fragments(args: &CheckArgs, config: &Config, root: &Path) -> Result<Che
 }
 
 /// Every template target and `pins` file that differs from what verctl would
-/// write at the versions the manifests hold. One error lists them all, so one
-/// run names every file to fix. It runs whether or not a fragment is pending,
-/// so a hand edit fails here before the next release overwrites it.
+/// write at the versions the manifests contain. One error lists them all, so
+/// one run names every file to fix. It runs whether or not a fragment is
+/// pending, so a hand edit fails here before the next release overwrites it.
 fn check_served(root: &Path, config: &Config) -> Result<()> {
     let mut problems = Vec::new();
     if !config.pins.is_empty() {
@@ -343,7 +343,7 @@ fn version_report(args: &VersionArgs) -> Result<VersionReport> {
 /// What a section renders from: the fragments earlier candidates consumed,
 /// oldest first, then the pending ones. Only the pending ones are consumed.
 fn shown_fragments(
-    recovered: &[release::Recovered],
+    recovered: &[release::RecoveredFragment],
     pending: &[fragment::Fragment],
 ) -> Vec<fragment::Fragment> {
     recovered
@@ -387,7 +387,7 @@ fn preview_report(
     root: &Path,
     plan: &[prepare::PlanEntry],
     fragments: &[fragment::Fragment],
-    recovered: &[release::Recovered],
+    recovered: &[release::RecoveredFragment],
     preview: Preview,
 ) -> Result<VersionReport> {
     let Preview {
@@ -536,7 +536,7 @@ fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
 /// The report of a release that `run` made, with the notice a dry run gave
 /// for a missing token, and the trusted publisher rows that followed it.
 fn release_report_of(
-    run: publish::PublishRun,
+    run: publish::Run,
     dry_run: bool,
     token_notice: Option<String>,
     trust: Vec<first_publish::Row>,
@@ -563,7 +563,7 @@ fn release_report_of(
 /// A real run needs `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN`, checked
 /// before any write. `--dry-run` needs neither.
 fn bootstrap_report(step: &BootstrapArgs, before: &ReleaseArgs) -> Result<ReleaseReport> {
-    let after = AfterVerb::read(&env::args_os().collect::<Vec<_>>())?;
+    let after = SubcommandOverrides::read(&env::args_os().collect::<Vec<_>>())?;
     let options = step.options.clone().under(&before.options, &after);
     let (registry_token, token_notice) = new_token(&options, true)?;
     let config = Config::load(&options.config)?;
@@ -606,7 +606,7 @@ fn trust_report(args: &TrustArgs, release: &ReleaseArgs) -> Result<CratesReport>
 }
 
 /// Every `pins` entry, then every template, at the versions the manifests
-/// hold: the files `check` compares. Both are planned before either is
+/// contain: the files `check` compares. Both are planned before either is
 /// written. A pin that does not match, a template that fails, or a file both
 /// claim therefore leaves every file unchanged.
 fn render_report(args: &RenderArgs) -> Result<RenderReport> {
@@ -907,7 +907,7 @@ fn unreleased_state(args: &StatusArgs, config: &Config, root: &Path) -> Result<U
 }
 
 /// Every release some, but not all, of whose uploads are live.
-fn partial_rows(planned: &pending::Pending) -> Vec<PartialRow> {
+fn partial_rows(planned: &pending::Plan) -> Vec<PartialRow> {
     planned
         .partials
         .iter()
@@ -922,7 +922,7 @@ fn partial_rows(planned: &pending::Pending) -> Vec<PartialRow> {
 }
 
 /// Every package whose release at HEAD is incomplete.
-fn unreleased_rows(planned: &pending::Pending) -> Vec<ReleaseRow> {
+fn unreleased_rows(planned: &pending::Plan) -> Vec<ReleaseRow> {
     planned
         .commits
         .iter()

@@ -63,16 +63,16 @@ fn marker(raw: &str) -> Result<Marker<'_>> {
     if found.len() > 1 {
         let lines: Vec<String> = found.iter().map(|(number, _)| number.to_string()).collect();
         bail!(
-            "holds a marker line on lines {}; keep exactly one",
+            "contains a marker line on lines {}; keep exactly one",
             lines.join(" and ")
         );
     }
     let Some((number, marker)) = found.pop() else {
-        bail!("holds no marker line such as `# version: 0.1.0`");
+        bail!("contains no marker line such as `# version: 0.1.0`");
     };
     if Version::parse(marker.version).is_err() {
         bail!(
-            "line {number} holds `version: {}`, which is not a version",
+            "line {number} has `version: {}`, which is not a version",
             marker.version
         );
     }

@@ -181,7 +181,7 @@ pub fn drift(
     Ok(drifted)
 }
 
-/// One template's output, held in memory until every template has rendered
+/// One template's output, buffered in memory until every template has rendered
 /// and no target is claimed twice.
 struct Served {
     template: PathBuf,
@@ -942,7 +942,7 @@ mod tests {
         );
     }
 
-    /// One repository may hold several projects. The index lists paths from
+    /// One repository may contain several projects. The index lists paths from
     /// the working tree. A project in a subdirectory has to be found by the
     /// path it uses itself, and a sibling project's templates are not its.
     #[test]

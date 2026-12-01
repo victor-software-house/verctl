@@ -293,7 +293,7 @@ fn env_or(name: &str, default: &str) -> String {
 pub enum Source {
     /// Built by this run, in `--assets-dir`.
     Built,
-    /// Downloaded from the draft Release, which an earlier run uploaded it to.
+    /// AssetFile from the draft Release, which an earlier run uploaded it to.
     Draft,
 }
 
@@ -439,17 +439,17 @@ fn gather(request: &Request<'_>, context: &Context) -> Result<Vec<Artifact>> {
 fn fetch(request: &Request<'_>, context: &Context, lacking: &[&str]) -> Result<()> {
     let token = context.token.as_deref().with_context(|| {
         format!(
-            "{} are not in {}, so the draft {} may hold them, and reading it needs GITHUB_TOKEN or GH_TOKEN",
+            "{} are not in {}, so the draft {} may contain them, and reading it needs GITHUB_TOKEN or GH_TOKEN",
             lacking.join(", "),
             request.assets_dir.display(),
             request.tag
         )
     })?;
-    let held = github::uploaded_assets(token, &context.repo, request.tag)?;
+    let uploaded = github::uploaded_assets(token, &context.repo, request.tag)?;
     let absent: Vec<&str> = lacking
         .iter()
         .copied()
-        .filter(|name| !held.iter().any(|held| held == name))
+        .filter(|name| !uploaded.iter().any(|existing| existing == name))
         .collect();
     ensure!(
         absent.is_empty(),

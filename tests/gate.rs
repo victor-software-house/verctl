@@ -330,7 +330,15 @@ async fn a_pull_request_blocks_on_a_partial_release() {
         })
     );
     assert_eq!(parsed["checks"][0]["crates"][0]["origin"], "default-branch");
-    assert!(parsed["checks"][0]["crates"][0].get("held").is_none());
+    assert_eq!(
+        parsed["checks"][0]["crates"][0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .filter(|k| k.as_str() == "origin")
+            .count(),
+        1
+    );
 }
 
 /// A release run at the tip of `main` is in progress on the first read and

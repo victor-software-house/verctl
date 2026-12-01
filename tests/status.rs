@@ -316,7 +316,7 @@ fn tag_ref(kind: &str, sha: &str) -> ResponseTemplate {
     }))
 }
 
-/// A release tag that GitHub reports on a commit HEAD does not hold at that
+/// A release tag that GitHub reports on a commit HEAD does not contain at that
 /// version is a wrong answer. It is not a lookup that could not run, so
 /// `status` fails on it even without `--github-output`.
 #[tokio::test]
@@ -415,7 +415,7 @@ fn json_errors_use_stderr_and_one_envelope() {
 
 /// Agent shells force colour through `CLICOLOR_FORCE`, `FORCE_COLOR`, and
 /// `COLORTERM`. JSON output, a JSON error, and a parse error under
-/// `--format json` stay plain whatever those variables hold, so `jq` never
+/// `--format json` stay plain whatever those variables set, so `jq` never
 /// sees an escape byte.
 #[test]
 fn json_output_holds_no_escape_byte_under_forced_colour() {
@@ -1189,7 +1189,7 @@ async fn packages_bumped_at_different_commits_are_planned_at_head() {
     );
 }
 
-/// A version HEAD does not hold stays unreleased.
+/// A version HEAD does not contain stays unreleased.
 /// The commit `A` set `core` to 0.3.1, and the commit `C` set it to 0.4.0.
 /// The plan has 0.4.0 only, and GitHub is never asked about 0.3.1.
 #[tokio::test]

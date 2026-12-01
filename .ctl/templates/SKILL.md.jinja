@@ -30,7 +30,7 @@ A workflow or action sets them in `env:` and runs the bare verb; never rebuild a
 ## Output
 
 Every command returns one typed report.  
-Use `--format json` for the same data without ANSI, whatever `CLICOLOR_FORCE` or `FORCE_COLOR` hold.  
+Use `--format json` for the same data without ANSI, whatever `CLICOLOR_FORCE` or `FORCE_COLOR` set.  
 Piped output is `tsv` unless a flag or variable names a format: `--format pretty` or `VERCTL_FORMAT=pretty` gives the table a terminal shows.  
 A failed run writes its error to stderr and nothing to stdout, as one JSON object under `--format json`.  
 `--quiet` suppresses only successful human output.
@@ -158,7 +158,7 @@ No command takes a version to publish.
 
 ### HEAD is the release reference
 
-`release` releases, from HEAD, every version HEAD's manifests hold whose release is incomplete, whichever commit set it.  
+`release` releases, from HEAD, every version HEAD's manifests contain whose release is incomplete, whichever commit set it.  
 `status` lists those (registry, tag, published Release, assets unless `--skip-assets`) under `unreleased`.  
 It needs `GITHUB_TOKEN` or `GH_TOKEN`.  
 Without one, or when a lookup cannot run, it reports `unreleased` as not checked.
@@ -166,7 +166,7 @@ Without one, or when a lookup cannot run, it reports `unreleased` as not checked
 `status --github-output <file>` fetches the history and writes the `commits`, `pending`, `assets`, `declared`, `commit`, `has_assets`, `tag`, `matrix`, `version`, `packslip`, `packslip-attest`, and `verctl-version` outputs.
 
 `release` reports `nothing to release` when every release is complete.  
-A version HEAD's manifests do not hold stays unreleased.  
+A version HEAD's manifests do not contain stays unreleased.  
 A Release with declared assets is a draft until every asset is uploaded, and `release` run again publishes it.  
 A hand-written workflow that runs `actions/publish` and then `actions/asset` runs `verctl release` again after its uploads.  
 `--skip-assets` also publishes an existing draft without its assets.  
@@ -293,7 +293,7 @@ With no publisher it releases on GitHub only.
 
 `marker: true` versions any one file, such as a reusable workflow, on its one `# version: X.Y.Z` line, and also releases on GitHub only.
 
-Some files hold a version in a form verctl cannot read, such as a Swift constant or an XcodeGen `project.yml`.  
+Some files store a version in a form verctl cannot read, such as a Swift constant or an XcodeGen `project.yml`.  
 Keep that package's version in a `VERSION` file, and move the other file in one of two ways:
 
 - Generate it from a served template that reads `versions["<package>"]`.

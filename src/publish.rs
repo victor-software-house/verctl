@@ -19,7 +19,7 @@ use serde::Serialize;
 use crate::config::{Config, NAME_PLACEHOLDER, PackageSpec};
 use crate::cooldown::{COOLDOWN_OFF, cooldown_rejections};
 use crate::publisher::Upload;
-use crate::registry::{self, CratesIo, RegistryCheck};
+use crate::registry::{self, CratesIo};
 use crate::registry_check::{Proof, ProofRow};
 use crate::registry_token::{NewCrates, RegistryToken};
 use crate::{
@@ -31,9 +31,9 @@ pub const PUBLISH_TIMEOUT: Duration = Duration::from_mins(10);
 
 /// What `publish` will do: the packages to upload and the tags to release.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PublishPlan {
+pub struct Plan {
     /// Packages in config order.
-    pub packages: Vec<PublishEntry>,
+    pub packages: Vec<Entry>,
     /// Tags in the order they are created.
     pub tags: Vec<TagPlan>,
 }
@@ -46,12 +46,12 @@ pub struct TagPlan {
     /// Release title.
     pub title: String,
     /// Packages whose notes fill this tag's Release.
-    pub packages: Vec<PublishEntry>,
+    pub packages: Vec<Entry>,
 }
 
 /// A package and its version on HEAD, plus the command that uploads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PublishEntry {
+pub struct Entry {
     /// Package name.
     pub name: String,
     /// Version read from the manifest.
@@ -68,9 +68,9 @@ pub struct PublishEntry {
 
 /// What a publish run did.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PublishOutcome {
+pub struct Summary {
     /// One line per package.
-    pub packages: Vec<PublishLine>,
+    pub packages: Vec<Row>,
     /// The Release URL for each tag, or in a dry run `would create <tag>`,
     /// `would create draft <tag>`, or `would complete <tag>`.
     pub releases: Vec<String>,
@@ -78,7 +78,7 @@ pub struct PublishOutcome {
 
 /// A package's row in the publish report.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct PublishLine {
+pub struct Row {
     /// Package name.
     pub name: String,
     /// Version published.
@@ -100,13 +100,13 @@ pub struct PublishLine {
 /// manifest cannot be read, or the driver finds no version in it. It also
 /// fails when no publisher resolves for a package (see
 /// [`publisher::resolve`]) or when [`tags_for`] rejects the packages.
-pub fn plan(config: &Config, root: &Path) -> Result<PublishPlan> {
+pub fn plan(config: &Config, root: &Path) -> Result<Plan> {
     let mut packages = Vec::new();
     for spec in &config.packages {
         let current = spec.current(config, root)?;
         let version = current.version;
         let (label, noun, argv) = publisher::resolve_for_version(config, spec, root, &version)?;
-        packages.push(PublishEntry {
+        packages.push(Entry {
             name: spec.name.clone(),
             version,
             noun,
@@ -114,7 +114,7 @@ pub fn plan(config: &Config, root: &Path) -> Result<PublishPlan> {
             argv,
         });
     }
-    let released: Vec<PublishEntry> = packages
+    let released: Vec<Entry> = packages
         .iter()
         .filter(|entry| !bump::unreleased(&entry.version))
         .cloned()
@@ -124,7 +124,7 @@ pub fn plan(config: &Config, root: &Path) -> Result<PublishPlan> {
     } else {
         tags_for(config, &released)?
     };
-    Ok(PublishPlan { packages, tags })
+    Ok(Plan { packages, tags })
 }
 
 /// Open a draft Release per tag, publish each package, then publish the
@@ -138,12 +138,7 @@ pub fn plan(config: &Config, root: &Path) -> Result<PublishPlan> {
 /// # Errors
 ///
 /// Returns an error when [`run_pending`] fails.
-pub fn run(
-    config: &Config,
-    config_path: &Path,
-    root: &Path,
-    dry_run: bool,
-) -> Result<PublishOutcome> {
+pub fn run(config: &Config, config_path: &Path, root: &Path, dry_run: bool) -> Result<Summary> {
     Ok(run_pending(
         config,
         config_path,
@@ -168,7 +163,7 @@ pub struct Allow {
 }
 
 /// What a `release` run leaves out, declares, or starts, beyond the packages
-/// HEAD holds.
+/// HEAD contains.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Scope {
     /// Leave declared assets out of the completeness check and out of the
@@ -196,7 +191,7 @@ pub struct Scope {
 
 /// A proof that would have refused the run, which the operator allowed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Allowed {
+pub struct Exemption {
     /// The proof the run went past.
     pub check: Check,
     /// What the proof found.
@@ -246,20 +241,20 @@ pub enum Outcome {
     /// Every package's registry entry, tag, Release, and counted assets
     /// already exist, so the run did nothing.
     NothingToRelease,
-    /// The run released the incomplete packages HEAD holds.
+    /// The run released the incomplete packages HEAD has.
     Released,
 }
 
 /// What a publish run did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct PublishRun {
+pub struct Run {
     /// Whether there was anything to release.
     pub outcome: Outcome,
     /// The packages and Releases this run handled.
-    pub published: PublishOutcome,
+    pub published: Summary,
     /// The proofs the operator allowed this run to go past.
-    pub allowed: Vec<Allowed>,
+    pub allowed: Vec<Exemption>,
     /// Published, immutable Releases that lack declared assets and can take
     /// none.
     pub shortfalls: Vec<pending::Shortfall>,
@@ -283,7 +278,7 @@ pub struct PublishRun {
 /// Release, from HEAD, every package version HEAD has whose release is
 /// incomplete, whichever commit set it, and report nothing to release when
 /// every release is complete.
-/// A version HEAD's manifests do not hold is never released.
+/// A version HEAD's manifests do not contain is never released.
 ///
 /// Every reversible step comes first, so a failed upload leaves no tag:
 ///
@@ -315,7 +310,7 @@ pub struct PublishRun {
 /// It needs a GitHub token for those reads and no registry or owner token.
 /// It fails where the run would, with the same message.
 /// The one difference is a failed release proof: the dry run lists it in
-/// [`PublishRun::proof`] beside the packages still to release, and runs no
+/// [`Run::proof`] beside the packages still to release, and runs no
 /// later read.
 /// It does not look for the declared tarballs, which only an upload needs.
 ///
@@ -326,7 +321,7 @@ pub struct PublishRun {
 /// - Its `.github/workflows/` matches the tip of the default branch.
 ///
 /// `allow` lets the run go past either.
-/// [`PublishRun::allowed`] lists each one the run goes past.
+/// [`Run::allowed`] lists each one the run goes past.
 ///
 /// Once the plan finds something left to release, and before the first
 /// write, the run proves what can change on the registry after the merge:
@@ -364,7 +359,7 @@ pub fn run_pending(
     allow: Allow,
     registry_token: Option<&RegistryToken>,
     crates_io: CratesIo<'_>,
-) -> Result<PublishRun> {
+) -> Result<Run> {
     let planned = plan(config, root)?;
     let declared = declared_assets(config, root, scope)?;
     full_history(root)?;
@@ -390,8 +385,8 @@ pub fn run_pending(
         pending,
     };
     let reads = match read_release(config, root, &planned, scope, crates_io, dry_run, gate)? {
-        Read::Stopped(run) => return Ok(*run),
-        Read::Ready(reads) => *reads,
+        Preparation::Stopped(run) => return Ok(*run),
+        Preparation::Ready(reads) => *reads,
     };
     if dry_run {
         return Ok(dry_run_of(
@@ -404,7 +399,7 @@ pub fn run_pending(
             &reads.proof,
         ));
     }
-    let Reads {
+    let ReleaseContext {
         token,
         repo,
         head,
@@ -439,11 +434,11 @@ pub fn run_pending(
         Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
     };
     let packages = already.into_iter().chain(lines).collect();
-    let Finished { releases, warnings } =
+    let Completion { releases, warnings } =
         finish_releases(&token, &repo, &head, &tags, &declared, drafts, &owed)?;
-    Ok(PublishRun {
+    Ok(Run {
         outcome: Outcome::Released,
-        published: PublishOutcome { packages, releases },
+        published: Summary { packages, releases },
         allowed,
         shortfalls,
         warnings,
@@ -454,7 +449,7 @@ pub fn run_pending(
 }
 
 /// What a run's last step did to each Release.
-struct Finished {
+struct Completion {
     /// The URL of each Release published, or already published.
     releases: Vec<String>,
     /// One warning per Release that lacks a declared asset.
@@ -473,9 +468,9 @@ fn finish_releases(
     head: &str,
     tags: &[TagRelease],
     declared: &DeclaredAssets,
-    drafts: Vec<Held>,
+    drafts: Vec<ReleaseHandle>,
     owed: &[Vec<String>],
-) -> Result<Finished> {
+) -> Result<Completion> {
     let mut releases = Vec::with_capacity(tags.len());
     let mut warnings = Vec::new();
     let mut drafts_left = Vec::new();
@@ -485,11 +480,11 @@ fn finish_releases(
             continue;
         }
         match opened {
-            Held::Published { url, .. } => {
+            ReleaseHandle::Published { url, .. } => {
                 warnings.push(format!("release {url} lacks {}", owed.join(", ")));
                 releases.push(url);
             }
-            Held::Draft(id) => {
+            ReleaseHandle::Draft(id) => {
                 let url = github::release_url(token, repo, id)?;
                 warnings.push(format!("draft {url} lacks {}", owed.join(", ")));
                 drafts_left.push(tag.plan.tag.as_str());
@@ -502,38 +497,38 @@ fn finish_releases(
     {
         github::prove_tag(token, repo, &tag.plan.tag, head, &github::TAG_PROOF_DELAYS)?;
     }
-    Ok(Finished { releases, warnings })
+    Ok(Completion { releases, warnings })
 }
 
 /// What a run has found before its proofs and reads: the allowed proofs, the
 /// GitHub token, the Releases list its lookups share, and the pending plan.
 struct Gate {
-    allowed: Vec<Allowed>,
+    allowed: Vec<Exemption>,
     token: String,
     release_list: github::ReleaseList,
-    pending: pending::Pending,
+    pending: pending::Plan,
 }
 
 /// Everything a run reads before its first write, once every proof passed.
-struct Reads<'a> {
+struct ReleaseContext<'a> {
     token: String,
     repo: github::Repo,
     head: String,
-    uploads: Vec<(&'a PublishEntry, Vec<Upload>)>,
-    already: Vec<PublishLine>,
+    uploads: Vec<(&'a Entry, Vec<Upload>)>,
+    already: Vec<Row>,
     tags: Vec<TagRelease>,
-    allowed: Vec<Allowed>,
+    allowed: Vec<Exemption>,
     shortfalls: Vec<pending::Shortfall>,
     proof: Proof,
 }
 
 /// The end of a run's reads.
-enum Read<'a> {
+enum Preparation<'a> {
     /// A run that ends here: nothing to release, or a dry run whose release
     /// proof failed.
-    Stopped(Box<PublishRun>),
+    Stopped(Box<Run>),
     /// A run that goes on to its writes.
-    Ready(Box<Reads<'a>>),
+    Ready(Box<ReleaseContext<'a>>),
 }
 
 /// The reads a run makes after its pending plan and before its first write:
@@ -543,12 +538,12 @@ enum Read<'a> {
 fn read_release<'a>(
     config: &'a Config,
     root: &Path,
-    planned: &'a PublishPlan,
+    planned: &'a Plan,
     scope: &Scope,
     crates_io: CratesIo<'_>,
     dry_run: bool,
     gate: Gate,
-) -> Result<Read<'a>> {
+) -> Result<Preparation<'a>> {
     let Gate {
         allowed,
         token,
@@ -557,7 +552,7 @@ fn read_release<'a>(
     } = gate;
     if pending.is_empty() {
         let run = nothing_to_release(allowed, pending.shortfalls);
-        return Ok(Read::Stopped(Box::new(run)));
+        return Ok(Preparation::Stopped(Box::new(run)));
     }
     let proof = release_proof(config, root, crates_io, &scope.new_crates)?;
     let failures = proof.failures();
@@ -568,7 +563,7 @@ fn read_release<'a>(
             failures.join("\n")
         );
         let run = proof_failed(planned, pending, allowed, &proof);
-        return Ok(Read::Stopped(Box::new(run)));
+        return Ok(Preparation::Stopped(Box::new(run)));
     }
     let head = git::head_sha(root)?;
     let here = at_head(&pending, &head)?;
@@ -590,7 +585,7 @@ fn read_release<'a>(
         })
         .map(|tag| TagRelease::read(config, root, &token, &repo, tag, &head, &release_list))
         .collect::<Result<Vec<_>>>()?;
-    Ok(Read::Ready(Box::new(Reads {
+    Ok(Preparation::Ready(Box::new(ReleaseContext {
         token,
         repo,
         head,
@@ -606,9 +601,9 @@ fn read_release<'a>(
 /// The packages of `config` that `here` has, with their plan entries.
 fn selected_packages<'a>(
     config: &'a Config,
-    planned: &'a PublishPlan,
-    here: &pending::PendingCommit,
-) -> Vec<(&'a PackageSpec, &'a PublishEntry)> {
+    planned: &'a Plan,
+    here: &pending::Commit,
+) -> Vec<(&'a PackageSpec, &'a Entry)> {
     config
         .packages
         .iter()
@@ -622,7 +617,7 @@ fn selected_packages<'a>(
 }
 
 /// The entries among `selected` at `0.0.0`, whose tags [`zero_tags`] renders.
-fn selected_zero<'a>(selected: &[(&PackageSpec, &'a PublishEntry)]) -> Vec<&'a PublishEntry> {
+fn selected_zero<'a>(selected: &[(&PackageSpec, &'a Entry)]) -> Vec<&'a Entry> {
     selected
         .iter()
         .map(|(_, entry)| *entry)
@@ -649,7 +644,7 @@ fn release_proof(
 }
 
 /// The uploads of each package at HEAD, and the lines of those already listed.
-type Gathered<'a> = (Vec<(&'a PublishEntry, Vec<Upload>)>, Vec<PublishLine>);
+type Gathered<'a> = (Vec<(&'a Entry, Vec<Upload>)>, Vec<Row>);
 
 /// The uploads of the packages at HEAD, and a line for each one the registry
 /// already lists, which runs no upload again.
@@ -659,8 +654,8 @@ type Gathered<'a> = (Vec<(&'a PublishEntry, Vec<Upload>)>, Vec<PublishLine>);
 fn gather_uploads<'a>(
     config: &Config,
     root: &Path,
-    here: &pending::PendingCommit,
-    selected: &[(&PackageSpec, &'a PublishEntry)],
+    here: &pending::Commit,
+    selected: &[(&PackageSpec, &'a Entry)],
     releases_only: bool,
     head: &str,
 ) -> Result<Gathered<'a>> {
@@ -668,9 +663,9 @@ fn gather_uploads<'a>(
     let mut already = Vec::new();
     for (spec, entry) in selected {
         if !entry.argv.is_empty() && listed(here, &entry.name) {
-            already.push(PublishLine {
+            already.push(Row {
                 note: Some("already".to_owned()),
-                ..PublishLine::from(*entry)
+                ..Row::from(*entry)
             });
             continue;
         }
@@ -691,10 +686,10 @@ fn gather_uploads<'a>(
 }
 
 /// A run that found nothing to release.
-fn nothing_to_release(allowed: Vec<Allowed>, shortfalls: Vec<pending::Shortfall>) -> PublishRun {
-    PublishRun {
+fn nothing_to_release(allowed: Vec<Exemption>, shortfalls: Vec<pending::Shortfall>) -> Run {
+    Run {
         outcome: Outcome::NothingToRelease,
-        published: PublishOutcome {
+        published: Summary {
             packages: Vec::new(),
             releases: Vec::new(),
         },
@@ -710,7 +705,7 @@ fn nothing_to_release(allowed: Vec<Allowed>, shortfalls: Vec<pending::Shortfall>
 /// Whether `pending` found the version of `name` already uploaded, so a run
 /// that only has the Release or its assets left, such as a draft to publish,
 /// runs no upload for it.
-fn listed(here: &pending::PendingCommit, name: &str) -> bool {
+fn listed(here: &pending::Commit, name: &str) -> bool {
     here.packages
         .iter()
         .any(|package| package.name == name && package.listed)
@@ -718,7 +713,7 @@ fn listed(here: &pending::PendingCommit, name: &str) -> bool {
 
 /// An upload that failed: the package it belongs to, the stop its draft
 /// records, and the error the run returns.
-struct Stopped {
+struct UploadFailure {
     /// The package under whose tag the draft is.
     package: String,
     stop: Box<stop::Stop>,
@@ -738,16 +733,16 @@ struct Stopped {
 /// an index that already lists a crate whose owners crates.io still lacks
 /// leaves it created, and in need of its entry.
 fn run_uploads(
-    uploads: Vec<(&PublishEntry, Vec<Upload>)>,
+    uploads: Vec<(&Entry, Vec<Upload>)>,
     registry_token: Option<&RegistryToken>,
     crates_io: CratesIo<'_>,
     new_crates: &NewCrates,
-) -> Result<(Vec<PublishLine>, Vec<String>), Stopped> {
+) -> Result<(Vec<Row>, Vec<String>), UploadFailure> {
     let mut packages = Vec::new();
     let mut created = Vec::new();
     for (entry, uploads) in uploads {
         if entry.argv.is_empty() {
-            packages.push(PublishLine::from(entry));
+            packages.push(Row::from(entry));
             continue;
         }
         let siblings: Vec<String> = uploads.iter().map(|upload| upload.name.clone()).collect();
@@ -763,14 +758,14 @@ fn run_uploads(
                 &siblings,
             )
             .map_err(|error| stopped(entry, &upload, error))?;
-            if let (true, RegistryCheck::CratesIo { name }) = (creating, &upload.check) {
+            if let (true, registry::Check::CratesIo { name }) = (creating, &upload.check) {
                 created.push(name.clone());
             }
             let note = match note {
                 None if creating => Some(CREATED.to_owned()),
                 note => note,
             };
-            packages.push(PublishLine {
+            packages.push(Row {
                 name: upload.name,
                 version: upload.version,
                 via: entry.label.clone(),
@@ -788,17 +783,17 @@ const CREATED: &str = "created with the registry token";
 /// to crates.io, and crates.io has none of that name.
 fn creates(upload: &Upload, new_crates: &NewCrates, api: &str) -> Result<bool> {
     match &upload.check {
-        RegistryCheck::CratesIo { name } if new_crates.allows(name) => {
+        registry::Check::CratesIo { name } if new_crates.allows(name) => {
             Ok(registry::crates_io_user_owners(api, name)?.is_none())
         }
-        RegistryCheck::CratesIo { .. } | RegistryCheck::Query { .. } | RegistryCheck::Unchecked => {
-            Ok(false)
-        }
+        registry::Check::CratesIo { .. }
+        | registry::Check::Query { .. }
+        | registry::Check::Unchecked => Ok(false),
     }
 }
 
 /// The stop of a failed `upload` of `entry`, and the error that failed it.
-fn stopped(entry: &PublishEntry, upload: &Upload, error: anyhow::Error) -> Stopped {
+fn stopped(entry: &Entry, upload: &Upload, error: anyhow::Error) -> UploadFailure {
     let stop = if let Some(limited) = error.downcast_ref::<RateLimited>() {
         stop::Stop::new(
             &upload.name,
@@ -811,7 +806,7 @@ fn stopped(entry: &PublishEntry, upload: &Upload, error: anyhow::Error) -> Stopp
         let cause = message.lines().next().unwrap_or_default();
         stop::Stop::new(&upload.name, &upload.version, cause, None)
     };
-    Stopped {
+    UploadFailure {
         package: entry.name.clone(),
         stop: Box::new(stop),
         error,
@@ -827,10 +822,10 @@ fn record_stop(
     token: &str,
     repo: &github::Repo,
     tags: &[TagRelease],
-    drafts: &[Held],
-    stopped: Stopped,
+    drafts: &[ReleaseHandle],
+    stopped: UploadFailure,
 ) -> anyhow::Error {
-    let Some((tag, Held::Draft(id))) = tags.iter().zip(drafts).find(|(tag, _)| {
+    let Some((tag, ReleaseHandle::Draft(id))) = tags.iter().zip(drafts).find(|(tag, _)| {
         tag.plan
             .packages
             .iter()
@@ -899,7 +894,7 @@ fn plain_names(names: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// The asset names the Release for `tag` must hold before it is published.
+/// The asset names the Release for `tag` must contain before it is published.
 fn assets_of<'a>(declared: &'a DeclaredAssets, tag: &str) -> &'a [String] {
     match declared {
         Some((carrier, names)) if carrier == tag => names,
@@ -986,7 +981,7 @@ fn lacking(names: &[String], uploaded: &[&str], dir: Option<&Path>) -> Result<Ve
     }
     let Some(dir) = dir else {
         bail!(
-            "the release declares {wanted}, which its Release does not hold; pass --assets-dir with the tarballs release asset built, or --skip-assets to release without them",
+            "the release declares {wanted}, which its Release lacks; pass --assets-dir with the tarballs release asset built, or --skip-assets to release without them",
             wanted = wanted.join(", ")
         );
     };
@@ -1005,16 +1000,16 @@ fn lacking(names: &[String], uploaded: &[&str], dir: Option<&Path>) -> Result<Ve
 }
 
 /// One tag of a run: its plan, the notes and stage its Release carries, and
-/// what GitHub held for it before the run wrote anything.
+/// what GitHub had for it before the run wrote anything.
 struct TagRelease {
     plan: TagPlan,
     notes: String,
     stage: github::Stage,
-    found: github::Found,
+    found: github::ExistingRelease,
 }
 
 /// A tag's Release once the run opened its draft.
-enum Held {
+enum ReleaseHandle {
     /// Published at HEAD before the run.
     Published {
         /// Its URL.
@@ -1026,7 +1021,7 @@ enum Held {
     Draft(u64),
 }
 
-impl Held {
+impl ReleaseHandle {
     /// The id of the Release the run uploads the tarballs to.
     const fn id(&self) -> u64 {
         match self {
@@ -1099,15 +1094,15 @@ impl TagRelease {
         repo: &github::Repo,
         head: &str,
         declared: &DeclaredAssets,
-    ) -> Result<Held> {
+    ) -> Result<ReleaseHandle> {
         match &self.found {
-            github::Found::Published(release) => Ok(Held::Published {
+            github::ExistingRelease::Published(release) => Ok(ReleaseHandle::Published {
                 url: release.url().to_owned(),
                 id: release.id(),
             }),
-            github::Found::Unpublished(draft) => {
+            github::ExistingRelease::DraftState(draft) => {
                 github::open_draft(token, repo, &self.release(head, declared), draft)
-                    .map(Held::Draft)
+                    .map(ReleaseHandle::Draft)
             }
         }
     }
@@ -1119,11 +1114,11 @@ impl TagRelease {
         repo: &github::Repo,
         head: &str,
         declared: &DeclaredAssets,
-        opened: Held,
+        opened: ReleaseHandle,
     ) -> Result<String> {
         match opened {
-            Held::Published { url, .. } => Ok(url),
-            Held::Draft(id) => {
+            ReleaseHandle::Published { url, .. } => Ok(url),
+            ReleaseHandle::Draft(id) => {
                 github::publish_draft(token, repo, &self.release(head, declared), id)
             }
         }
@@ -1134,11 +1129,11 @@ impl TagRelease {
 /// to release and the proof's rows, with no later read, since the release
 /// stops at the proof too.
 fn proof_failed(
-    planned: &PublishPlan,
-    pending: pending::Pending,
-    allowed: Vec<Allowed>,
+    planned: &Plan,
+    pending: pending::Plan,
+    allowed: Vec<Exemption>,
     proof: &Proof,
-) -> PublishRun {
+) -> Run {
     let packages = planned
         .packages
         .iter()
@@ -1150,11 +1145,11 @@ fn proof_failed(
                     .any(|package| package.name == entry.name)
             })
         })
-        .map(PublishLine::from)
+        .map(Row::from)
         .collect();
-    PublishRun {
+    Run {
         outcome: Outcome::Released,
-        published: PublishOutcome {
+        published: Summary {
             packages,
             releases: Vec::new(),
         },
@@ -1174,19 +1169,19 @@ fn proof_failed(
 fn dry_run_of(
     tags: &[TagRelease],
     declared: &DeclaredAssets,
-    already: Vec<PublishLine>,
-    uploads: &[(&PublishEntry, Vec<Upload>)],
-    allowed: Vec<Allowed>,
+    already: Vec<Row>,
+    uploads: &[(&Entry, Vec<Upload>)],
+    allowed: Vec<Exemption>,
     shortfalls: Vec<pending::Shortfall>,
     proof: &Proof,
-) -> PublishRun {
+) -> Run {
     let mut lines = Vec::new();
     for (entry, runs) in uploads {
         if entry.argv.is_empty() {
-            lines.push(PublishLine::from(*entry));
+            lines.push(Row::from(*entry));
             continue;
         }
-        lines.extend(runs.iter().map(|upload| PublishLine {
+        lines.extend(runs.iter().map(|upload| Row {
             name: upload.name.clone(),
             version: upload.version.clone(),
             via: entry.label.clone(),
@@ -1197,21 +1192,21 @@ fn dry_run_of(
         .iter()
         .map(
             |tag| match (&tag.found, assets_of(declared, &tag.plan.tag)) {
-                (github::Found::Published(_), _) => {
+                (github::ExistingRelease::Published(_), _) => {
                     formatdoc!("would complete {tag}", tag = tag.plan.tag)
                 }
-                (github::Found::Unpublished(_), []) => {
+                (github::ExistingRelease::DraftState(_), []) => {
                     formatdoc!("would create {tag}", tag = tag.plan.tag)
                 }
-                (github::Found::Unpublished(_), _) => {
+                (github::ExistingRelease::DraftState(_), _) => {
                     formatdoc!("would create draft {tag}", tag = tag.plan.tag)
                 }
             },
         )
         .collect();
-    PublishRun {
+    Run {
         outcome: Outcome::Released,
-        published: PublishOutcome {
+        published: Summary {
             packages: already.into_iter().chain(lines).collect(),
             releases,
         },
@@ -1228,7 +1223,7 @@ fn dry_run_of(
 ///
 /// The plan has HEAD only, so a plan that names another commit is a bug in
 /// the plan, and fails before anything is published.
-fn at_head<'a>(pending: &'a pending::Pending, head: &str) -> Result<&'a pending::PendingCommit> {
+fn at_head<'a>(pending: &'a pending::Plan, head: &str) -> Result<&'a pending::Commit> {
     let Some(here) = pending.at(head) else {
         let named: Vec<&str> = pending
             .commits
@@ -1279,7 +1274,7 @@ fn publish_checked(
     let coord = format!("{}@{}", upload.name, upload.version);
     let env = registry_token.map(|token| token.env_for(creating));
     let env = env.as_slice();
-    if !matches!(check, RegistryCheck::Unchecked)
+    if !matches!(check, registry::Check::Unchecked)
         && check
             .lists(index, &upload.version, env)
             .with_context(|| coord.clone())?
@@ -1289,14 +1284,14 @@ fn publish_checked(
     let published = process::run_inherit_env(&upload.argv, env, PUBLISH_TIMEOUT)
         .or_else(|error| past_cooldown(upload, env, siblings, error));
     let Err(error) = published else {
-        if !matches!(check, RegistryCheck::Unchecked) {
+        if !matches!(check, registry::Check::Unchecked) {
             registry::wait_listed(check, index, &coord, &upload.version, env, delays)?;
         }
         return Ok(None);
     };
     let message = format!("{error:#}");
     if already_published(&message) {
-        if !matches!(check, RegistryCheck::Unchecked) {
+        if !matches!(check, registry::Check::Unchecked) {
             registry::wait_listed(check, index, &coord, &upload.version, env, delays)
                 .with_context(|| message.clone())?;
         }
@@ -1322,7 +1317,7 @@ fn publish_checked(
 ///
 /// Cargo stops at the first requirement it cannot meet, so an error that names
 /// only siblings can hide a third-party crate the cooldown would also refuse.
-/// `--locked` keeps every other dependency at the version the lock holds, and
+/// `--locked` keeps every other dependency at the version the lock records, and
 /// `--frozen` implies it.
 /// So the second run happens only when the publisher passes one of them, and
 /// a `publish` list that drops both gets none.
@@ -1379,7 +1374,7 @@ fn past_cooldown(
 /// # Errors
 ///
 /// Returns an error when [`tags_for`] rejects a package.
-pub(crate) fn zero_tags(config: &Config, entries: &[&PublishEntry]) -> Result<Vec<TagPlan>> {
+pub(crate) fn zero_tags(config: &Config, entries: &[&Entry]) -> Result<Vec<TagPlan>> {
     let mut plans: Vec<TagPlan> = Vec::new();
     for entry in entries {
         for plan in tags_for(config, slice::from_ref(*entry))? {
@@ -1462,8 +1457,8 @@ fn rate_limited(message: &str) -> Option<RateLimit> {
     })
 }
 
-impl From<&PublishEntry> for PublishLine {
-    fn from(entry: &PublishEntry) -> Self {
+impl From<&Entry> for Row {
+    fn from(entry: &Entry) -> Self {
         Self {
             name: entry.name.clone(),
             version: entry.version.clone(),
@@ -1492,9 +1487,9 @@ pub fn full_history(root: &Path) -> Result<()> {
 fn prove_version_commit(
     config: &Config,
     root: &Path,
-    planned: &PublishPlan,
+    planned: &Plan,
     allow: Allow,
-) -> Result<Vec<Allowed>> {
+) -> Result<Vec<Exemption>> {
     release::require_changelog_versions(
         config,
         root,
@@ -1526,7 +1521,7 @@ fn prove_version_commit(
             "release refuses this commit: {reason}; pass {flag} to release anyway",
             flag = check.flag(),
         );
-        allowed.push(Allowed { check, reason });
+        allowed.push(Exemption { check, reason });
     }
     Ok(allowed)
 }
@@ -1555,7 +1550,7 @@ fn already_published(message: &str) -> bool {
 /// - A template without `{name}` meets more than one version.
 /// - A template with `{name}` renders the same tag for two packages.
 /// - The template cannot be rendered.
-pub fn tags_for(config: &Config, packages: &[PublishEntry]) -> Result<Vec<TagPlan>> {
+pub fn tags_for(config: &Config, packages: &[Entry]) -> Result<Vec<TagPlan>> {
     ensure!(
         !packages.is_empty(),
         "the config declares no packages to publish"
@@ -1566,9 +1561,9 @@ pub fn tags_for(config: &Config, packages: &[PublishEntry]) -> Result<Vec<TagPla
     one_shared_tag(config, packages)
 }
 
-fn one_shared_tag(config: &Config, packages: &[PublishEntry]) -> Result<Vec<TagPlan>> {
+fn one_shared_tag(config: &Config, packages: &[Entry]) -> Result<Vec<TagPlan>> {
     let template = &config.tags.template;
-    let mut by_version: BTreeMap<&str, Vec<&PublishEntry>> = BTreeMap::new();
+    let mut by_version: BTreeMap<&str, Vec<&Entry>> = BTreeMap::new();
     for entry in packages {
         by_version
             .entry(entry.version.as_str())
@@ -1598,7 +1593,7 @@ fn one_shared_tag(config: &Config, packages: &[PublishEntry]) -> Result<Vec<TagP
     }])
 }
 
-fn per_package_tags(config: &Config, packages: &[PublishEntry]) -> Result<Vec<TagPlan>> {
+fn per_package_tags(config: &Config, packages: &[Entry]) -> Result<Vec<TagPlan>> {
     let template = &config.tags.template;
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     let mut tags = Vec::with_capacity(packages.len());
@@ -1623,17 +1618,17 @@ fn per_package_tags(config: &Config, packages: &[PublishEntry]) -> Result<Vec<Ta
 mod tests {
     use indoc::indoc;
 
-    use super::{PublishEntry, already_published, tags_for};
+    use super::{Entry, already_published, tags_for};
     use crate::config::Config;
 
     mod head {
         use super::super::at_head;
-        use crate::pending::{Pending, PendingCommit, PendingPackage};
+        use crate::pending;
 
-        fn commit(sha: &str, name: &str, version: &str) -> PendingCommit {
-            PendingCommit {
+        fn commit(sha: &str, name: &str, version: &str) -> pending::Commit {
+            pending::Commit {
                 sha: sha.into(),
-                packages: vec![PendingPackage {
+                packages: vec![pending::Package {
                     name: name.into(),
                     version: version.into(),
                     listed: false,
@@ -1646,9 +1641,9 @@ mod tests {
         /// set the versions in it.
         #[test]
         fn the_plan_at_head_is_released() {
-            let pending = Pending {
+            let pending = pending::Plan {
                 commits: vec![commit("ccc", "app", "0.2.1")],
-                ..Pending::default()
+                ..pending::Plan::default()
             };
             let here = at_head(&pending, "ccc").unwrap();
             assert_eq!(here.packages[0].name, "app");
@@ -1658,9 +1653,9 @@ mod tests {
         /// names both.
         #[test]
         fn a_plan_that_names_another_commit_fails_loudly() {
-            let pending = Pending {
+            let pending = pending::Plan {
                 commits: vec![commit("aaa", "core", "0.3.1")],
-                ..Pending::default()
+                ..pending::Plan::default()
             };
             let error = at_head(&pending, "bbb").unwrap_err();
             let message = format!("{error:#}");
@@ -1846,9 +1841,9 @@ mod tests {
         use indoc::{formatdoc, indoc};
         use tempfile::TempDir;
 
-        use super::super::{PublishEntry, publish_checked, rate_limited, run_uploads};
+        use super::super::{Entry, publish_checked, rate_limited, run_uploads};
         use crate::publisher::Upload;
-        use crate::registry::{CRATES_IO_INDEX, CratesIo, RegistryCheck};
+        use crate::registry::{self, CRATES_IO_INDEX, CratesIo};
         use crate::registry_token::{NewCrates, RegistryToken};
 
         const NO_WAIT: [Duration; 2] = [Duration::ZERO, Duration::ZERO];
@@ -1875,7 +1870,7 @@ mod tests {
 
         /// An upload under `check` whose publisher records that it ran,
         /// prints `stderr`, then exits with `code`.
-        fn upload(dir: &Path, code: u8, stderr: &str, check: RegistryCheck) -> Upload {
+        fn upload(dir: &Path, code: u8, stderr: &str, check: registry::Check) -> Upload {
             let ran = dir.join("published");
             let said = dir.join("stderr");
             fs::write(&said, stderr).unwrap();
@@ -1900,7 +1895,7 @@ mod tests {
 
         /// A query that prints the version from its `listed_after`-th call on.
         /// It counts calls in a file and exits non-zero before that.
-        fn query(dir: &Path, listed_after: u32) -> RegistryCheck {
+        fn query(dir: &Path, listed_after: u32) -> registry::Check {
             let calls = dir.join("calls");
             let argv = script(
                 dir,
@@ -1916,7 +1911,7 @@ mod tests {
                     exit 1
                 "#, calls = calls.display()},
             );
-            RegistryCheck::Query {
+            registry::Check::Query {
                 argv,
                 dir: dir.to_path_buf(),
             }
@@ -1996,7 +1991,7 @@ mod tests {
         #[test]
         fn without_a_check_a_zero_exit_publishes() {
             let dir = TempDir::new().unwrap();
-            let upload = upload(dir.path(), 0, "", RegistryCheck::Unchecked);
+            let upload = upload(dir.path(), 0, "", registry::Check::Unchecked);
             let note =
                 publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT, false, &[]).unwrap();
             assert_eq!(note, None);
@@ -2018,7 +2013,7 @@ mod tests {
                     printf '%s' "$CARGO_REGISTRIES_DEMO_TOKEN" > "{seen}"
                 "#, seen = seen.display()},
             );
-            let check = RegistryCheck::Query {
+            let check = registry::Check::Query {
                 argv: script(
                     dir.path(),
                     "query",
@@ -2120,7 +2115,7 @@ mod tests {
                 version: "0.8.0-rc.2".into(),
                 manifest: dir.join("Cargo.toml"),
                 argv,
-                check: RegistryCheck::Unchecked,
+                check: registry::Check::Unchecked,
             }
         }
 
@@ -2203,10 +2198,10 @@ mod tests {
                 version: "0.8.0-rc.2".into(),
                 manifest: dir.path().join("Cargo.toml"),
                 argv: script(dir.path(), "text", "#!/bin/sh\nexit 0\n"),
-                check: RegistryCheck::Unchecked,
+                check: registry::Check::Unchecked,
             };
             let layout = cooldown_upload(dir.path(), SIBLING_TOO_NEW, true);
-            let entry = PublishEntry {
+            let entry = Entry {
                 name: "ctl-core".into(),
                 version: "0.8.0-rc.2".into(),
                 noun: "crate".into(),
@@ -2303,8 +2298,8 @@ mod tests {
         }
     }
 
-    fn entry(name: &str, version: &str) -> PublishEntry {
-        PublishEntry {
+    fn entry(name: &str, version: &str) -> Entry {
+        Entry {
             name: name.into(),
             version: version.into(),
             noun: "crate".into(),

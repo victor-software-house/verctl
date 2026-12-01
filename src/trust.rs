@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 use crate::config::Config;
 use crate::first_publish::{Row, State, select};
 use crate::github::Repo;
-use crate::registry::{self, Added, CratesIo, TrustedPublishers};
+use crate::registry::{self, CratesIo, CreateOutcome, TrustedPublishers};
 use crate::registry_check::{crates_from_env, names, slug};
 use crate::registry_token::OWNER;
 
@@ -139,8 +139,8 @@ fn entry(
     if entries.len() >= LIMIT {
         return Ok(State::Failed {
             message: format!(
-                "{name}: holds {held} trusted publisher entries, the crates.io limit of {LIMIT}, and none names {repository} and {workflow}; remove one on crates.io",
-                held = entries.len(),
+                "{name}: has {count} trusted publisher entries, the crates.io limit of {LIMIT}, and none names {repository} and {workflow}; remove one on crates.io",
+                count = entries.len(),
                 repository = slug(repository),
             ),
         });
@@ -150,13 +150,13 @@ fn entry(
     }
     Ok(
         match registry::crates_io_add_github_config(api, name, token, repository, workflow)? {
-            Added::Created => State::Added,
-            Added::AtLimit { detail } => State::Failed {
+            CreateOutcome::Created => State::Added,
+            CreateOutcome::AtLimit { detail } => State::Failed {
                 message: format!(
                     "{name}: at the crates.io limit of {LIMIT} trusted publisher entries ({detail})"
                 ),
             },
-            Added::Refused { detail } => State::Failed {
+            CreateOutcome::Refused { detail } => State::Failed {
                 message: format!("{name}: crates.io refused the entry ({detail})"),
             },
         },

@@ -113,6 +113,7 @@ pub mod semver_check;
 pub mod stop;
 pub mod templates;
 pub mod trust;
+pub mod trust_check;
 pub mod versions;
 
 #[cfg(test)]

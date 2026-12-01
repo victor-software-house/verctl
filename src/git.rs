@@ -592,7 +592,7 @@ fn added_from(
     }
 }
 
-/// A file a commit deleted, as its first parent held it.
+/// A file a commit deleted, as its first parent had it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Deleted {
@@ -668,9 +668,9 @@ pub fn candidate_deletions(
             if version.as_deref().is_some_and(stable) {
                 break;
             }
-            let held = files_under(&parent, &dir_rel)?;
+            let files = files_under(&parent, &dir_rel)?;
             let kept = files_under(&commit, &dir_rel)?;
-            for (name, text) in held {
+            for (name, text) in files {
                 if !kept.contains_key(&name) {
                     deleted.push(Deleted {
                         path: dir.join(&name),
@@ -1331,7 +1331,7 @@ fn fetch_one_branch(
     Ok(())
 }
 
-/// Answers every credential request with `x-access-token` and `token`, held in
+/// Answers every credential request with `x-access-token` and `token`, kept in
 /// memory: the token never reaches a URL, a config file, or a helper program.
 fn github_credentials(token: &str) -> impl FnMut(Action) -> gix::Result<Option<Outcome>> + '_ {
     move |action| match action {
@@ -1394,8 +1394,8 @@ pub fn workdir_covering(dir: &Path) -> Option<PathBuf> {
 /// publishes.
 ///
 /// The index contains paths from the working tree. `root` is a project inside
-/// it (one repository may hold several), so anything outside `root` is not this
-/// project's. What is left is rebased onto `root`.
+/// it (one repository may contain several), so anything outside `root` is not
+/// this project's. What is left is rebased onto `root`.
 ///
 /// A tree with no repository tracks nothing (it cannot serve a file by tag). A
 /// repository whose index cannot be read is an error, never an empty answer.
@@ -1876,7 +1876,7 @@ const PUSH_TIMEOUT: Duration = Duration::from_mins(5);
 /// generated, and libgit2, which pushed it before, never ran hooks either.
 ///
 /// `--git-dir` names the repository outright, so a `GIT_DIR` a hook exported
-/// cannot redirect the push. The error, which carries git's stderr, can hold
+/// cannot redirect the push. The error, which carries git's stderr, can contain
 /// the URL but not the token, since git only ever saw the variable's name.
 fn push(git_dir: &Path, url: &str, branch: &str, token: &str) -> Result<()> {
     let git_dir = git_dir
@@ -2104,7 +2104,7 @@ mod tests {
     use crate::github::Repo;
     use crate::test_git::{commit_all, git, init};
 
-    /// The version a `VERSION` fixture holds, or `None` for an empty file.
+    /// The version a `VERSION` fixture contains, or `None` for an empty file.
     fn version_file(raw: &str) -> Option<String> {
         let version = raw.trim();
         (!version.is_empty()).then(|| version.to_owned())
@@ -2311,7 +2311,7 @@ mod tests {
         );
     }
 
-    /// An app's `project.yml`, whose `MARKETING_VERSION` line held its
+    /// An app's `project.yml`, whose `MARKETING_VERSION` line carried its
     /// version before the version moved to a `VERSION` file.
     fn write_project(dir: &Path, version: &str) {
         fs::write(
@@ -3131,7 +3131,7 @@ mod tests {
     }
 
     /// A file under a `text` attribute is stored with line feed (LF) endings,
-    /// as `git add` stores it, whatever the working tree holds.
+    /// as `git add` stores it, whatever the working tree contains.
     #[test]
     fn the_commit_applies_clean_filters() {
         let dir = tempfile::TempDir::new().unwrap();

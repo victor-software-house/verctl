@@ -61,7 +61,7 @@ Ignored is disowned, a symlink is not followed, and outside the source tree was 
 
 A served mise task execs its tool from `PATH`: `mise where` reads the surrounding config, so it ignores the task's own `#MISE tools` pin.
 
-`check` renders every template and rewrites every pin in memory at the versions the manifests hold, and fails on each file that differs.  
+`check` renders every template and rewrites every pin in memory at the versions the manifests contain, and fails on each file that differs.  
 `render` writes the same bytes, so it is the one fix.  
 A file that a template and a `pins` entry both claim is refused wherever templates render, before any write.
 
@@ -211,7 +211,7 @@ A failed upload leaves the draft and no tag.
 `status` then reports the release as partial, with the cause the run wrote into the draft, and a rerun skips every version a registry lists.  
 `release` is exact-SHA plus a matching per-package CHANGELOG heading.
 
-HEAD is the release reference: `release` releases every incomplete version HEAD's manifests hold, from HEAD, and a version HEAD's manifests do not hold stays unreleased.
+HEAD is the release reference: `release` releases every incomplete version HEAD's manifests contain, from HEAD, and a version HEAD's manifests do not contain stays unreleased.
 
 Before any upload, `release` proves two facts about the commit:
 

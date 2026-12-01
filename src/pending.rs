@@ -32,21 +32,20 @@ use crate::config::{Assets, Config, PackageSpec};
 use crate::driver::Driver;
 use crate::git::{self, VersionCommit};
 use crate::github::{self, ReleaseList, ReleaseState};
-use crate::publish::{self, PublishEntry};
 use crate::publisher::Upload;
-use crate::registry::{self, RegistryCheck};
+use crate::registry::{self, Check};
 use crate::registry_token::{NewCrates, RegistryToken};
-use crate::{bump, publisher, stop};
+use crate::{bump, publish, publisher, stop};
 
-/// The incomplete releases of the versions HEAD holds, and the assets missing
+/// The incomplete releases of the versions HEAD has, and the assets missing
 /// from them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct Pending {
-    /// The commits that hold incomplete releases: HEAD, or none.
-    pub commits: Vec<PendingCommit>,
+pub struct Plan {
+    /// The commits with incomplete releases: HEAD, or none.
+    pub commits: Vec<Commit>,
     /// Asset jobs to run: one per missing target.
-    pub assets: Vec<PendingAsset>,
+    pub assets: Vec<Asset>,
     /// Published Releases that are immutable and lack declared assets. They
     /// count complete, and no asset job is planned for them.
     pub shortfalls: Vec<Shortfall>,
@@ -106,7 +105,7 @@ impl fmt::Display for Shortfall {
     }
 }
 
-impl Pending {
+impl Plan {
     /// Whether nothing is left to release.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -115,7 +114,7 @@ impl Pending {
 
     /// The pending commit at `sha`, if any.
     #[must_use]
-    pub fn at(&self, sha: &str) -> Option<&PendingCommit> {
+    pub fn at(&self, sha: &str) -> Option<&Commit> {
         self.commits
             .iter()
             .find(|commit| commit.sha.eq_ignore_ascii_case(sha))
@@ -125,13 +124,13 @@ impl Pending {
 /// A commit and the packages it still has to release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct PendingCommit {
+pub struct Commit {
     /// Full hex SHA of the commit.
     pub sha: String,
     /// The incomplete packages released at this commit.
-    pub packages: Vec<PendingPackage>,
+    pub packages: Vec<Package>,
     /// The file names of the assets this commit's Release is expected to
-    /// hold, drafts and missing ones alike. The workflow hands them to each
+    /// contain, drafts and missing ones alike. The workflow hands them to each
     /// leg, which declares exactly these.
     pub declared: Vec<String>,
 }
@@ -139,10 +138,10 @@ pub struct PendingCommit {
 /// A package whose release is incomplete.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
-pub struct PendingPackage {
+pub struct Package {
     /// Package name.
     pub name: String,
-    /// The version HEAD's manifest holds.
+    /// The version HEAD's manifest has.
     pub version: String,
     /// Whether the registry already lists the version or, for an upload with
     /// no registry check, its tag or its published Release exists. Only the
@@ -155,7 +154,7 @@ pub struct PendingPackage {
 /// One asset job: a target whose tarball the Release lacks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
-pub struct PendingAsset {
+pub struct Asset {
     /// The commit the job checks out.
     pub commit: String,
     /// The target id, such as `darwin-arm64`.
@@ -172,7 +171,7 @@ pub struct PendingAsset {
 /// One package's state, before grouping.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PackageState {
-    package: PendingPackage,
+    package: Package,
     commit: VersionCommit,
     complete: bool,
     missing_assets: Vec<MatrixTarget>,
@@ -185,7 +184,7 @@ struct PackageState {
     declared: Vec<String>,
 }
 
-/// Find every incomplete release of a version HEAD's manifests hold.
+/// Find every incomplete release of a version HEAD's manifests contain.
 ///
 /// The plan commit is HEAD for every package. A release tag only has to sit at
 /// HEAD or at a first-parent commit at the same version, so a finished
@@ -206,7 +205,7 @@ struct PackageState {
 /// A workspace member releases with its group and is unaffected.
 ///
 /// Every package is planned at HEAD, whichever commit set its version.
-/// A version HEAD's manifests do not hold is never looked up.
+/// A version HEAD's manifests do not contain is never looked up.
 ///
 /// With `skip_assets`, declared assets do not count toward completeness, so a
 /// repository that turns assets off still reaches nothing to release.
@@ -256,9 +255,9 @@ pub fn pending(
     crates_io_index: &str,
     new_crates: &NewCrates,
     list: &ReleaseList,
-) -> Result<Pending> {
+) -> Result<Plan> {
     if config.packages.is_empty() {
-        return Ok(Pending::default());
+        return Ok(Plan::default());
     }
     let planned = publish::plan(config, root)?;
     let repo = github::repo(root)?;
@@ -301,7 +300,7 @@ pub fn pending(
         let count = release
             .draft
             .then(|| counts.entry(tag.clone()).or_default());
-        let asked = Asked {
+        let asked = QueryContext {
             index: crates_io_index,
             env,
         };
@@ -343,7 +342,7 @@ pub fn pending(
             count.partial(tag, stop)
         })
         .collect();
-    Ok(Pending {
+    Ok(Plan {
         partials,
         post_tag_members,
         ..group(states)
@@ -422,9 +421,9 @@ impl Count {
     /// asked, so a package that shares the tag and is live reads as listed.
     fn ask(
         &mut self,
-        check: &RegistryCheck,
+        check: &Check,
         version: &str,
-        asked: Asked<'_>,
+        asked: QueryContext<'_>,
         noun: &str,
     ) -> Result<bool> {
         self.total += 1;
@@ -503,7 +502,7 @@ fn checked_bundle<'a>(
     let Some(name) = bundle else {
         return Ok(None);
     };
-    if assets.iter().any(|held| held == name) || declared()? {
+    if assets.iter().any(|existing| existing == name) || declared()? {
         return Ok(Some(name));
     }
     Ok(None)
@@ -538,7 +537,7 @@ fn declared_config_at(root: &Path, path: &Path, sha: &str) -> Result<Option<Decl
     Ok(Some(declared))
 }
 
-/// The asset target ids an old revision of the config holds, and nothing
+/// The asset target ids an old revision of the config contains, and nothing
 /// else. It is read without the current schema: a key that a later verctl
 /// renamed or removed must not stop an old release from being judged. Unknown
 /// keys are ignored here and only here.
@@ -595,7 +594,7 @@ fn mapping_keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String
 fn resolve_release_commit(
     root: &Path,
     spec: &PackageSpec,
-    entry: &PublishEntry,
+    entry: &publish::Entry,
     driver: &Driver,
     tag: &str,
     head: &str,
@@ -638,7 +637,7 @@ pub(crate) fn zero_planned(
     config: &Config,
     root: &Path,
     spec: &PackageSpec,
-    entry: &PublishEntry,
+    entry: &publish::Entry,
     index: &str,
     new_crates: &NewCrates,
 ) -> Result<bool> {
@@ -648,7 +647,7 @@ pub(crate) fn zero_planned(
     let uploads = publisher::uploads(config, spec, root, entry)?;
     let [
         Upload {
-            check: RegistryCheck::CratesIo { name },
+            check: Check::CratesIo { name },
             ..
         },
     ] = uploads.as_slice()
@@ -657,16 +656,16 @@ pub(crate) fn zero_planned(
     };
     Ok(
         match registry::crates_io_listing(index, name, &entry.version)? {
-            registry::Listing::Listed => true,
-            registry::Listing::NoCrate => new_crates.allows(name),
-            registry::Listing::Unlisted => false,
+            registry::IndexStatus::Listed => true,
+            registry::IndexStatus::NoCrate => new_crates.allows(name),
+            registry::IndexStatus::Unlisted => false,
         },
     )
 }
 
 /// The tag `release` creates for `entry`, a package at `0.0.0` that the plan
 /// has ([`publish::zero_tags`]).
-fn zero_tag(config: &Config, entry: &PublishEntry) -> Result<String> {
+fn zero_tag(config: &Config, entry: &publish::Entry) -> Result<String> {
     publish::zero_tags(config, &[entry])?
         .into_iter()
         .next()
@@ -675,7 +674,7 @@ fn zero_tag(config: &Config, entry: &PublishEntry) -> Result<String> {
 }
 
 /// The tag `release` would create for `entry`.
-fn tag_of(planned: &publish::PublishPlan, entry: &PublishEntry) -> Result<String> {
+fn tag_of(planned: &publish::Plan, entry: &publish::Entry) -> Result<String> {
     planned
         .tags
         .iter()
@@ -698,7 +697,7 @@ fn tag_of(planned: &publish::PublishPlan, entry: &PublishEntry) -> Result<String
 /// either is the record. GitHub can serve the tag a moment after the Release,
 /// so a published Release whose tag is not served yet counts too.
 ///
-/// Each check reads where `asked` points, as [`RegistryCheck::lists`]
+/// Each check reads where `asked` points, as [`Check::lists`]
 /// describes.
 ///
 /// When `tagged_at` names an earlier commit whose tag already exists, a Cargo
@@ -714,10 +713,10 @@ fn registry_lists(
     config: &Config,
     root: &Path,
     spec: &PackageSpec,
-    entry: &PublishEntry,
+    entry: &publish::Entry,
     release: &ReleaseState,
     tagged_at: Option<&str>,
-    asked: Asked<'_>,
+    asked: QueryContext<'_>,
     count: Option<&mut Count>,
     post_tag_members: &mut BTreeSet<String>,
 ) -> Result<bool> {
@@ -730,7 +729,7 @@ fn registry_lists(
         Some(sha)
             if uploads
                 .iter()
-                .any(|upload| matches!(upload.check, RegistryCheck::CratesIo { .. })) =>
+                .any(|upload| matches!(upload.check, Check::CratesIo { .. })) =>
         {
             Some(cargo_packages_at(root, sha, &spec_manifest)?)
         }
@@ -740,7 +739,7 @@ fn registry_lists(
         let Some(known) = &existed_crates else {
             return Ok(true);
         };
-        let RegistryCheck::CratesIo { name } = &upload.check else {
+        let Check::CratesIo { name } = &upload.check else {
             return Ok(true);
         };
         if known.contains(name) {
@@ -856,7 +855,7 @@ fn workspace_globs(item: Option<&Item>) -> Result<Vec<Pattern>> {
 /// Where a registry check reads: the crates.io sparse index for a crate, and
 /// the variables a `query` runs with.
 #[derive(Clone, Copy)]
-struct Asked<'a> {
+struct QueryContext<'a> {
     index: &'a str,
     env: &'a [(&'a str, &'a str)],
 }
@@ -868,7 +867,7 @@ fn uploads_listed(
     uploads: &[Upload],
     noun: &str,
     release: &ReleaseState,
-    asked: Asked<'_>,
+    asked: QueryContext<'_>,
     count: Option<&mut Count>,
 ) -> Result<bool> {
     uploads_listed_with(uploads, noun, release, asked, count, |_| Ok(true))
@@ -881,7 +880,7 @@ fn uploads_listed_with(
     uploads: &[Upload],
     noun: &str,
     release: &ReleaseState,
-    asked: Asked<'_>,
+    asked: QueryContext<'_>,
     mut count: Option<&mut Count>,
     mut existed: impl FnMut(&Upload) -> Result<bool>,
 ) -> Result<bool> {
@@ -891,16 +890,13 @@ fn uploads_listed_with(
             continue;
         }
         let live = match (&upload.check, count.as_deref_mut()) {
-            (RegistryCheck::Unchecked, _) => {
-                release.tag.is_some() || (release.release && !release.draft)
-            }
-            (check @ (RegistryCheck::CratesIo { .. } | RegistryCheck::Query { .. }), None) => {
+            (Check::Unchecked, _) => release.tag.is_some() || (release.release && !release.draft),
+            (check @ (Check::CratesIo { .. } | Check::Query { .. }), None) => {
                 check.lists(asked.index, &upload.version, asked.env)?
             }
-            (
-                check @ (RegistryCheck::CratesIo { .. } | RegistryCheck::Query { .. }),
-                Some(count),
-            ) => count.ask(check, &upload.version, asked, noun)?,
+            (check @ (Check::CratesIo { .. } | Check::Query { .. }), Some(count)) => {
+                count.ask(check, &upload.version, asked, noun)?
+            }
         };
         listed &= live;
         if !listed && count.is_none() {
@@ -928,7 +924,7 @@ fn uploads_listed_with(
 /// version commit declared one. It counts as a declared asset, but no asset
 /// job builds it: the publish job signs it from the tarballs.
 fn state_of(
-    entry: &PublishEntry,
+    entry: &publish::Entry,
     commit: VersionCommit,
     listed: bool,
     release: &ReleaseState,
@@ -941,7 +937,8 @@ fn state_of(
         .filter(|target| !release.assets.contains(&target.asset))
         .cloned()
         .collect();
-    let missing_bundle = bundle.filter(|name| !release.assets.iter().any(|held| held == name));
+    let missing_bundle =
+        bundle.filter(|name| !release.assets.iter().any(|existing| existing == name));
     let published = release.release && !release.draft;
     let lacks = !missing.is_empty() || missing_bundle.is_some();
     let (missing_assets, missing_bundle, shortfall) = if published && release.immutable && lacks {
@@ -958,7 +955,7 @@ fn state_of(
         (missing, missing_bundle, None)
     };
     PackageState {
-        package: PendingPackage {
+        package: Package {
             name: entry.name.clone(),
             version: entry.version.clone(),
             listed,
@@ -981,8 +978,8 @@ fn state_of(
 }
 
 /// The incomplete packages at one commit, while grouping.
-struct AtCommit {
-    packages: Vec<PendingPackage>,
+struct CommitBucket {
+    packages: Vec<Package>,
     missing: Vec<(MatrixTarget, String)>,
     declared: Vec<String>,
 }
@@ -990,8 +987,8 @@ struct AtCommit {
 /// Group incomplete packages by the commit that releases them. Assets belong
 /// to the first package, so each asset job uploads to the tag of that
 /// package's version.
-fn group(states: Vec<PackageState>) -> Pending {
-    let mut by_commit: BTreeMap<String, AtCommit> = BTreeMap::new();
+fn group(states: Vec<PackageState>) -> Plan {
+    let mut by_commit: BTreeMap<String, CommitBucket> = BTreeMap::new();
     let mut shortfalls = Vec::new();
     for mut state in states {
         shortfalls.extend(state.shortfall.take());
@@ -1000,7 +997,7 @@ fn group(states: Vec<PackageState>) -> Pending {
         }
         let slot = by_commit
             .entry(state.commit.sha)
-            .or_insert_with(|| AtCommit {
+            .or_insert_with(|| CommitBucket {
                 packages: Vec::new(),
                 missing: Vec::new(),
                 declared: Vec::new(),
@@ -1015,21 +1012,21 @@ fn group(states: Vec<PackageState>) -> Pending {
                 .map(|target| (target, tag.clone())),
         );
     }
-    let mut pending = Pending {
+    let mut pending = Plan {
         shortfalls,
-        ..Pending::default()
+        ..Plan::default()
     };
     for (sha, at) in by_commit {
         pending
             .assets
-            .extend(at.missing.into_iter().map(|(target, tag)| PendingAsset {
+            .extend(at.missing.into_iter().map(|(target, tag)| Asset {
                 commit: sha.clone(),
                 id: target.id,
                 labels: target.labels,
                 tag,
                 asset: target.asset,
             }));
-        pending.commits.push(PendingCommit {
+        pending.commits.push(Commit {
             sha,
             packages: at.packages,
             declared: at.declared,
@@ -1040,22 +1037,22 @@ fn group(states: Vec<PackageState>) -> Pending {
 
 #[derive(Serialize)]
 struct AssetMatrix<'a> {
-    include: &'a [PendingAsset],
+    include: &'a [Asset],
 }
 
 /// Append `commits` (a JSON list of HEAD, or empty), `pending`, `assets` (a
 /// job matrix of commit, target id, and labels), `declared`, and `commit` to
 /// the step output file `path`.
 /// `declared` is the comma-separated file names of the assets HEAD's Release
-/// is expected to hold, the packslip bundle included, empty when there are none
-/// or nothing is pending, so a leg declares the same set the plan scheduled.
-/// `commit` is the commit those releases are made at, empty when nothing is
-/// pending.
+/// is expected to contain, the packslip bundle included, empty when there are
+/// none or nothing is pending, so a leg declares the same set the plan
+/// scheduled. `commit` is the commit those releases are made at, empty when
+/// nothing is pending.
 ///
 /// # Errors
 ///
 /// Returns an error when the output cannot be encoded or written.
-pub fn write_github_output(pending: &Pending, path: &Path) -> Result<()> {
+pub fn write_github_output(pending: &Plan, path: &Path) -> Result<()> {
     let commits: Vec<&str> = pending
         .commits
         .iter()
@@ -1097,28 +1094,28 @@ mod tests {
     use indoc::{formatdoc, indoc};
 
     use super::{
-        Asked, Count, DeclaredTargets, PackageState, Pending, PendingAsset, PendingPackage,
-        Shortfall, cargo_packages_at, checked_bundle, checked_targets, group, state_of,
-        uploads_listed, uploads_listed_with, write_github_output,
+        Asset, Count, DeclaredTargets, Package, PackageState, Plan, QueryContext, Shortfall,
+        cargo_packages_at, checked_bundle, checked_targets, group, state_of, uploads_listed,
+        uploads_listed_with, write_github_output,
     };
     use crate::assets::{BUNDLE, MatrixTarget};
     use crate::config::{Assets, Config};
     use crate::git::{self, VersionCommit};
     use crate::github::ReleaseState;
-    use crate::publish::PublishEntry;
+    use crate::publish;
     use crate::publisher::Upload;
-    use crate::registry::{CRATES_IO_INDEX, RegistryCheck};
+    use crate::registry::{CRATES_IO_INDEX, Check};
     use crate::stop::Record;
 
     /// The public index, and no variable for a `query`. Every check in these
     /// tests is a `query`, so none reads the index.
-    const PUBLIC: Asked<'static> = Asked {
+    const PUBLIC: QueryContext<'static> = QueryContext {
         index: CRATES_IO_INDEX,
         env: &[],
     };
 
-    fn entry(name: &str, version: &str) -> PublishEntry {
-        PublishEntry {
+    fn entry(name: &str, version: &str) -> publish::Entry {
+        publish::Entry {
             name: name.into(),
             version: version.into(),
             noun: "crate".into(),
@@ -1219,7 +1216,7 @@ mod tests {
             version: "0.4.0".into(),
             manifest: dir.join("Cargo.toml"),
             argv: vec!["true".into()],
-            check: RegistryCheck::Query {
+            check: Check::Query {
                 argv,
                 dir: dir.to_path_buf(),
             },
@@ -1391,12 +1388,12 @@ mod tests {
         assert_eq!(
             packages,
             &[
-                PendingPackage {
+                Package {
                     name: "core".into(),
                     version: "0.3.1".into(),
                     listed: false,
                 },
-                PendingPackage {
+                Package {
                     name: "app".into(),
                     version: "0.2.1".into(),
                     listed: false,
@@ -1450,7 +1447,7 @@ mod tests {
         assert_eq!(pending.commits.len(), 1);
         assert_eq!(
             pending.assets,
-            [PendingAsset {
+            [Asset {
                 commit: "aaa".into(),
                 id: "darwin-arm64".into(),
                 labels: vec!["darwin-arm64-runner".into()],
@@ -1575,9 +1572,9 @@ mod tests {
     #[test]
     fn a_target_added_after_a_release_does_not_reopen_it() {
         let targets = [target("linux-x64"), target("darwin-arm64")];
-        let held = ["demo-linux-x64.tar.gz".to_owned()];
+        let uploaded = ["demo-linux-x64.tar.gz".to_owned()];
         let checked =
-            checked_targets(&targets, &held, || Ok(Some(vec!["linux-x64".into()]))).unwrap();
+            checked_targets(&targets, &uploaded, || Ok(Some(vec!["linux-x64".into()]))).unwrap();
         assert_eq!(ids(&checked), ["linux-x64"]);
         let release = finished(&["demo-linux-x64.tar.gz"]);
         let state = state_of(
@@ -1595,19 +1592,19 @@ mod tests {
     #[test]
     fn a_target_the_release_commit_declared_is_still_owed() {
         let targets = [target("linux-x64"), target("darwin-arm64")];
-        let held = ["demo-linux-x64.tar.gz".to_owned()];
+        let uploaded = ["demo-linux-x64.tar.gz".to_owned()];
         let declared = || Ok(Some(vec!["linux-x64".into(), "darwin-arm64".into()]));
         assert_eq!(
-            ids(&checked_targets(&targets, &held, declared).unwrap()),
+            ids(&checked_targets(&targets, &uploaded, declared).unwrap()),
             ["linux-x64", "darwin-arm64"]
         );
     }
 
-    /// An old revision may hold keys the current schema refuses. Only its
+    /// An old revision may contain keys the current schema refuses. Only its
     /// target ids are read, so those keys do not matter. A target sits
     /// directly under `assets`, beside the settings, as verctl's own
     /// `.ctl/ver.yaml` writes it; 0.8.1 read an `assets.targets` key no config
-    /// holds, and so released with no assets.
+    /// defines, and so released with no assets.
     #[test]
     fn an_old_config_names_its_targets_whatever_else_it_holds() {
         let declared: DeclaredTargets = Input::new(
@@ -1696,8 +1693,8 @@ mod tests {
     #[test]
     fn a_complete_release_never_reads_its_old_config() {
         let targets = [target("linux-x64")];
-        let held = ["demo-linux-x64.tar.gz".to_owned()];
-        let checked = checked_targets(&targets, &held, || {
+        let uploaded = ["demo-linux-x64.tar.gz".to_owned()];
+        let checked = checked_targets(&targets, &uploaded, || {
             panic!("the old config was read for a complete release")
         })
         .unwrap();
@@ -1735,7 +1732,7 @@ mod tests {
             "#}
         );
         let nothing = dir.path().join("nothing");
-        write_github_output(&Pending::default(), &nothing).unwrap();
+        write_github_output(&Plan::default(), &nothing).unwrap();
         assert_eq!(
             fs::read_to_string(&nothing).unwrap(),
             indoc! {r#"
@@ -1850,21 +1847,22 @@ mod tests {
     }
 
     /// A packslip added after a release leaves that release complete: its
-    /// version commit declared none, and the Release does not hold a bundle.
+    /// version commit declared none, and the Release lacks a bundle.
     #[test]
     fn a_packslip_added_after_a_release_does_not_reopen_it() {
         let bundle = Some(BUNDLE);
         let none: [String; 0] = [];
         assert_eq!(checked_bundle(bundle, &none, || Ok(false)).unwrap(), None);
         assert_eq!(checked_bundle(bundle, &none, || Ok(true)).unwrap(), bundle);
-        let held = ["packslip.sigstore.json".to_owned()];
-        let unread = || -> anyhow::Result<bool> { panic!("a held bundle reads no config") };
-        assert_eq!(checked_bundle(bundle, &held, unread).unwrap(), bundle);
+        let uploaded = ["packslip.sigstore.json".to_owned()];
+        let unread = || -> anyhow::Result<bool> { panic!("an uploaded bundle reads no config") };
+        assert_eq!(checked_bundle(bundle, &uploaded, unread).unwrap(), bundle);
         assert_eq!(checked_bundle(None, &none, unread).unwrap(), None);
     }
 
-    /// The plan hands the legs the assets HEAD's Release is expected to hold,
-    /// as comma-separated file names, even when HEAD's own config names more.
+    /// The plan hands the legs the assets HEAD's Release is expected to
+    /// contain, as comma-separated file names, even when HEAD's own config
+    /// names more.
     #[test]
     fn the_plan_hands_the_legs_the_expected_assets() {
         let dir = tempfile::TempDir::new().unwrap();

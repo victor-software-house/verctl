@@ -452,7 +452,7 @@ async fn count(server: &MockServer, method: &str) -> usize {
         .count()
 }
 
-/// The notices of `check` that a report's release proof holds for crate
+/// The notices of `check` that a report's release proof contains for crate
 /// `name`.
 fn proof_notices<'a>(report: &'a Value, check: &str, name: &str) -> Vec<&'a Value> {
     let prefix = format!("{name}: ");
@@ -567,7 +567,7 @@ async fn trust_fails_a_crate_at_the_limit() {
     assert!(!output.status.success(), "{}", printed(&output));
     let text = printed(&output);
     assert!(
-        text.contains("demo: holds 5 trusted publisher entries"),
+        text.contains("demo: has 5 trusted publisher entries"),
         "{text}"
     );
     assert!(text.contains("the crates.io limit of 5"), "{text}");
@@ -1179,7 +1179,7 @@ async fn the_bootstrap_flag_and_input_are_gone() {
 
 /// Options written before the verb reach `release bootstrap`: the crates.io
 /// API and index named after `release` are the ones the run reads, and not
-/// the production defaults the verb's own options hold.
+/// the production defaults the verb's own options use.
 #[tokio::test]
 async fn bootstrap_uses_the_options_written_before_the_verb() {
     let world = World::new().await;

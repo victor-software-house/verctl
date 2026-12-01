@@ -70,7 +70,7 @@ name: Release
 #
 # A failure before the draft is published leaves no tag, and a rerun, by
 # dispatch or by "Re-run failed jobs", resumes: the registries skip every
-# version they list, and the draft keeps the tarballs it holds. Every job is
+# version they list, and the draft keeps the tarballs it contains. Every job is
 # safe to rerun, and every step sets its settings in env. plan and propose
 # run `mise run ver <verb>`, where the served task execs the verctl the
 # caller pins; the other jobs install and run that same version. verctl's own
@@ -243,7 +243,7 @@ jobs:
     permissions:
       # Reads history, tags, and Releases. GitHub lists a draft Release only to
       # a token with push access, and without it the plan would not see a
-      # draft and would rebuild every asset the draft already holds.
+      # draft and would rebuild every asset the draft already has.
       contents: write
       id-token: write # downloads tools through the release mirror
     outputs:
@@ -444,10 +444,10 @@ jobs:
       contents: write # creates the draft Release, and publishing it creates the tag
       id-token: write # crates.io trusted publishing, the release mirror, and the packslip's signature
       attestations: write # the build provenance of each tarball the packslip lists
-    # One run releases the versions its commit holds. A running publish is
+    # One run releases the versions its commit has. A running publish is
     # never cancelled half way. GitHub keeps one pending job per group, so a
     # publish still waiting when a newer run's arrives is cancelled. Nothing is
-    # lost: the newer run plans every version its own commit holds, and reports
+    # lost: the newer run plans every version its own commit has, and reports
     # one the running publish finished as already done. The older run's
     # propose is skipped; the newer run proposes.
     concurrency:

@@ -18,11 +18,9 @@ use tempfile::TempDir;
 use tokio::task;
 use verctl::config::{self, Config};
 use verctl::github::{self, Repo};
-use verctl::registry_check::{
-    self, Crate, Evidence, Origin, RegistryReport, RegistryState, TrustReport, TrustState,
-};
+use verctl::registry_check::{self, Crate, Evidence, Origin, Report, State};
 use verctl::registry_token::{NewCrates, OWNER};
-use verctl::versions;
+use verctl::{trust_check, versions};
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -220,7 +218,7 @@ async fn refused(server: &MockServer, name: &str) {
 
 /// `registry` over `crates` against `server`, off the async runtime as the
 /// command runs it.
-async fn registry(server: &MockServer, crates: Vec<Crate>) -> RegistryReport {
+async fn registry(server: &MockServer, crates: Vec<Crate>) -> Report {
     let api = server.uri();
     task::spawn_blocking(move || {
         registry_check::prove_registry(&crates, &api, &acme_demo(), &NewCrates::Off)
@@ -232,11 +230,11 @@ async fn registry(server: &MockServer, crates: Vec<Crate>) -> RegistryReport {
 
 /// `trust` with the token `t0ken` over `crates` against `server`, naming
 /// `workflow`.
-async fn trust(server: &MockServer, crates: Vec<Crate>, workflow: &str) -> TrustReport {
+async fn trust(server: &MockServer, crates: Vec<Crate>, workflow: &str) -> trust_check::Report {
     let api = server.uri();
     let workflow = workflow.to_owned();
     task::spawn_blocking(move || {
-        registry_check::prove_trust(
+        trust_check::prove(
             &crates,
             &api,
             "t0ken",
@@ -272,11 +270,8 @@ async fn every_crate_is_ready() {
         .crates
         .iter()
         .map(|row| match &row.state {
-            RegistryState::Present { trusted, .. } => trusted,
-            RegistryState::Missing
-            | RegistryState::New
-            | RegistryState::Creates
-            | RegistryState::NotAtZero { .. } => {
+            State::Present { trusted, .. } => trusted,
+            State::Missing | State::New | State::Creates | State::NotAtZero { .. } => {
                 panic!("{row:?}")
             }
         })
@@ -411,7 +406,7 @@ async fn a_new_crate_with_owners_set() {
     absent(&server, "demo-extra").await;
     let report = registry(&server, crates_of(repo.path())).await;
     assert_eq!(report.failures(), Vec::<String>::new());
-    assert_eq!(report.crates[1].state, RegistryState::New);
+    assert_eq!(report.crates[1].state, State::New);
     assert_eq!(report.crates[1].origin, Origin::PullRequest);
     assert_eq!(report.notices().len(), 1);
 }
@@ -444,7 +439,7 @@ async fn a_crate_the_default_branch_has_and_the_registry_lacks() {
     let server = MockServer::start().await;
     absent(&server, "demo-extra").await;
     let report = registry(&server, crates_of(repo.path())).await;
-    assert_eq!(report.crates[0].state, RegistryState::Missing);
+    assert_eq!(report.crates[0].state, State::Missing);
     assert_eq!(
         report.failures(),
         [
@@ -476,7 +471,7 @@ async fn registry_fails_a_new_standalone_crate_off_zero() {
     assert_eq!(report.crates[1].origin, Origin::PullRequest);
     assert_eq!(
         report.crates[1].state,
-        RegistryState::NotAtZero {
+        State::NotAtZero {
             version: "0.2.0".into()
         }
     );
@@ -490,7 +485,7 @@ async fn registry_fails_a_new_standalone_crate_off_zero() {
 
 /// A workspace member first publishes at the group's version, so the `0.0.0`
 /// rule leaves it out: one the default branch has fails as missing, one it
-/// does not hold passes with the bootstrap notice, both at `0.7.0`.
+/// lacks passes with the bootstrap notice, both at `0.7.0`.
 #[tokio::test]
 async fn registry_exempts_a_workspace_member() {
     let dir = TempDir::new().unwrap();
@@ -523,8 +518,8 @@ async fn registry_exempts_a_workspace_member() {
             .unwrap()
             .state
     };
-    assert_eq!(state("demo-core"), &RegistryState::Missing);
-    assert_eq!(state("demo-cli"), &RegistryState::New);
+    assert_eq!(state("demo-core"), &State::Missing);
+    assert_eq!(state("demo-cli"), &State::New);
     assert_eq!(
         report.failures(),
         [
@@ -568,14 +563,14 @@ async fn trust_with_a_missing_entry() {
     entries(&server, "demo", &["self-release.yml"]).await;
     entries(&server, "demo-core", &["release.yml"]).await;
     let report = trust(&server, crates_of(repo.path()), &config.release_workflow).await;
-    let TrustReport::Set { crates, .. } = &report else {
+    let trust_check::Report::Set { crates, .. } = &report else {
         panic!("{report:?}");
     };
     assert!(
-        matches!(&crates[0].state, TrustState::Untrusted { entries } if entries.len() == 1),
+        matches!(&crates[0].state, trust_check::State::Untrusted { entries } if entries.len() == 1),
         "{crates:?}"
     );
-    assert_eq!(crates[1].state, TrustState::Trusted);
+    assert_eq!(crates[1].state, trust_check::State::Trusted);
     assert_eq!(
         report.failures(),
         [
@@ -597,16 +592,16 @@ async fn trust_with_a_refused_crate_still_checks_the_next() {
     refused(&server, "demo").await;
     entries(&server, "demo-core", &["release.yml"]).await;
     let report = trust(&server, crates_of(repo.path()), &config.release_workflow).await;
-    let TrustReport::Set { crates, .. } = &report else {
+    let trust_check::Report::Set { crates, .. } = &report else {
         panic!("{report:?}");
     };
     assert_eq!(
         crates[0].state,
-        TrustState::Refused {
+        trust_check::State::Refused {
             detail: "You are not an owner of this crate".into()
         }
     );
-    assert_eq!(crates[1].state, TrustState::Trusted);
+    assert_eq!(crates[1].state, trust_check::State::Trusted);
     assert_eq!(
         report.failures(),
         [
@@ -638,11 +633,11 @@ async fn trust_with_no_token_sends_no_request() {
     entries(&server, "demo", &["release.yml"]).await;
     let api = server.uri();
     let root = repo.path().to_path_buf();
-    let report = task::spawn_blocking(move || registry_check::trust(&config, &root, &api, None))
+    let report = task::spawn_blocking(move || trust_check::check(&config, &root, &api, None))
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(report, TrustReport::Unset { variable: OWNER });
+    assert_eq!(report, trust_check::Report::Unset { variable: OWNER });
     let failures = report.failures();
     assert_eq!(failures.len(), 1);
     assert!(
