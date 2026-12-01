@@ -37,7 +37,6 @@ use minijinja::{Environment, State, UndefinedBehavior, context};
 use serde::Deserialize;
 use verctl_core::config::{Pin, Templates};
 use verctl_git as git;
-use verctl_git;
 
 /// What a template declares about the file it serves. The declarations are
 /// top-level `{%- set … -%}` exports in Jinja's own syntax, read as one schema

@@ -43,7 +43,7 @@ async fn empty_github() -> MockServer {
         Mock::given(method("GET"))
             .and(path_regex(lookup))
             .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
-                "message": "Not ExistingRelease",
+                "message": "Not Found",
                 "documentation_url": "https://docs.github.com"
             })))
             .mount(&server)

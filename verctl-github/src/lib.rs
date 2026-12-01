@@ -1977,7 +1977,7 @@ mod tests {
         Mock::given(method("GET"))
             .and(path(format!("/repos/{OWNER}/{NAME}/releases/tags/{TAG}")))
             .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
-                "message": "Not ExistingRelease",
+                "message": "Not Found",
                 "documentation_url": "https://docs.github.com"
             })))
     }
@@ -2170,7 +2170,7 @@ mod tests {
         Mock::given(method("GET"))
             .and(path(format!("/repos/{OWNER}/{NAME}/git/ref/tags/{TAG}")))
             .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
-                "message": "Not ExistingRelease",
+                "message": "Not Found",
                 "documentation_url": "https://docs.github.com"
             })))
     }
@@ -2908,7 +2908,7 @@ mod tests {
                 "^/repos/{OWNER}/{NAME}/git/ref/tags/.+$"
             )))
             .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
-                "message": "Not ExistingRelease",
+                "message": "Not Found",
                 "documentation_url": "https://docs.github.com"
             })))
             .mount(&server)
@@ -2918,7 +2918,7 @@ mod tests {
                 "^/repos/{OWNER}/{NAME}/releases/tags/.+$"
             )))
             .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
-                "message": "Not ExistingRelease",
+                "message": "Not Found",
                 "documentation_url": "https://docs.github.com"
             })))
             .expect(2)
