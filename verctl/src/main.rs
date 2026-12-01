@@ -628,6 +628,7 @@ fn render_report(args: &RenderArgs) -> Result<RenderReport> {
         &config.templates,
         &config.pins,
         &served,
+        Some(&verctl::cli::operator_surface()),
     )?);
     if !args.dry_run() {
         pins::write(root, &config.pins, &versions)?;

@@ -2182,6 +2182,12 @@ fn no_version_label(prepare: &Prepare, _: &Config) -> garde::Result {
 impl Config {
     /// Read and validate the file at `path`.
     ///
+    /// This parses the schema and checks that any `packslip.manifest` parses
+    /// as TOML. Callers inside a git checkout should use
+    /// `verctl_release::forge::load_config` (or call
+    /// [`Config::verify_packslip_tracked`]) to also verify that
+    /// `packslip.manifest` is tracked by git.
+    ///
     /// # Errors
     ///
     /// Returns an error when the file cannot be read, when its YAML does not

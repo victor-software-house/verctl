@@ -17,6 +17,7 @@ rustdoc-args = ["--cap-lints", "warn"]
 anyhow.workspace = true
 base64.workspace = true
 ctl-core = { workspace = true, features = ["input", "surface"] }
+garde.workspace = true
 glob.workspace = true
 minijinja.workspace = true
 semver.workspace = true

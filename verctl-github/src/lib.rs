@@ -1764,6 +1764,52 @@ fn client(token: &str) -> Result<Octocrab> {
 
 /// Run one future to completion on a fresh current-thread runtime, so the
 /// blocking command handlers can call async clients.
+/// Request a GitHub Actions OIDC JWT from `request_url` for `audience`, using
+/// bearer `request_token`, without exposing the token or URL query string in
+/// any error message.
+///
+/// # Errors
+///
+/// Returns an error when the HTTP client cannot be built, the request fails,
+/// or the JSON body contains no `value` token field.
+pub fn fetch_oidc_token(
+    request_url: &str,
+    request_token: &str,
+    audience: &str,
+    url_env_name: &str,
+    timeout: Duration,
+) -> Result<String> {
+    #[derive(serde::Deserialize)]
+    struct Issued {
+        value: String,
+    }
+    block(async {
+        let http = reqwest::Client::builder()
+            .user_agent(format!("verctl/{}", env!("CARGO_PKG_VERSION")))
+            .timeout(timeout)
+            .build()
+            .context("HTTP client")?;
+        let separator = if request_url.contains('?') { '&' } else { '?' };
+        let response = http
+            .get(format!("{request_url}{separator}audience={audience}"))
+            .bearer_auth(request_token)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(reqwest::Error::without_url)
+            .with_context(|| format!("request the OIDC token from {url_env_name}"))?;
+        let body = response
+            .bytes()
+            .await
+            .map_err(reqwest::Error::without_url)
+            .with_context(|| format!("read the OIDC token from {url_env_name}"))?;
+        let issued: Issued = serde_json::from_slice(&body)
+            .ok()
+            .with_context(|| format!("the answer of {url_env_name} has no OIDC token"))?;
+        Ok(issued.value)
+    })
+}
+
 fn block<F, T>(fut: F) -> Result<T>
 where
     F: Future<Output = Result<T>>,

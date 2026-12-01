@@ -16,6 +16,8 @@ rustdoc-args = ["--cap-lints", "warn"]
 [dependencies]
 anyhow.workspace = true
 gix.workspace = true
+glob.workspace = true
+semver.workspace = true
 verctl-core.workspace = true
 
 [dev-dependencies]

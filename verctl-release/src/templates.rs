@@ -466,7 +466,7 @@ mod tests {
         for (path, body) in files {
             let full = root.path().join(path);
             fs::create_dir_all(full.parent().unwrap()).unwrap();
-            fs::write(&full, body, None).unwrap();
+            fs::write(&full, body).unwrap();
             test_git::git(root.path(), &["add", "-f", "--", path]);
         }
         root
@@ -651,7 +651,7 @@ mod tests {
         let stray_template = repo(&[(SERVED, BEFORE)]);
         let path = stray_template.path().join(TEMPLATE_PATH);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, TEMPLATE, None).unwrap();
+        fs::write(&path, TEMPLATE).unwrap();
         let error = write(
             stray_template.path(),
             &Templates::default(),
@@ -692,7 +692,7 @@ mod tests {
         ] {
             let full = root.path().join(path);
             fs::create_dir_all(full.parent().unwrap()).unwrap();
-            fs::write(&full, TEMPLATE, None).unwrap();
+            fs::write(&full, TEMPLATE).unwrap();
         }
         fs::write(
             root.path().join(".ctl/templates/notes.md"),
@@ -1006,7 +1006,7 @@ mod tests {
         let root = repo(&[(SERVED, BEFORE), (".gitignore", "*.local.jinja\n")]);
         let scratch = root.path().join(".ctl/templates/draft.local.jinja");
         fs::create_dir_all(scratch.parent().unwrap()).unwrap();
-        fs::write(&scratch, TEMPLATE, None).unwrap();
+        fs::write(&scratch, TEMPLATE).unwrap();
         assert_eq!(
             write(
                 root.path(),
@@ -1026,7 +1026,7 @@ mod tests {
     #[test]
     fn a_symlink_out_of_the_repository_serves_nothing_of_its_own() {
         let elsewhere = TempDir::new().unwrap();
-        fs::write(elsewhere.path().join("foreign.jinja"), TEMPLATE, None).unwrap();
+        fs::write(elsewhere.path().join("foreign.jinja"), TEMPLATE).unwrap();
 
         let root = repo(&[(SERVED, BEFORE)]);
         let templates = root.path().join(".ctl/templates");
@@ -1054,7 +1054,7 @@ mod tests {
         let root = TempDir::new().unwrap();
         let path = root.path().join(TEMPLATE_PATH);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, TEMPLATE, None).unwrap();
+        fs::write(&path, TEMPLATE).unwrap();
         assert_eq!(
             write(
                 root.path(),

@@ -534,44 +534,24 @@ fn verify_argv(context: &Context, bundle: &Path, identity: Option<&str>) -> Resu
 /// caller's workflow otherwise. Since the runner issued the token, the claim
 /// is read without checking the signature. No error or log shows the token.
 fn signer_identity(oidc: &OidcRequest, server: &str) -> Result<String> {
-    let workflow_ref = github::block(workflow_ref(oidc))?;
+    let workflow_ref = workflow_ref(oidc)?;
     Ok(format!("{server}/{workflow_ref}"))
 }
 
 /// The `job_workflow_ref` claim of the token `oidc` issues.
-async fn workflow_ref(oidc: &OidcRequest) -> Result<String> {
-    #[derive(Deserialize)]
-    struct Issued {
-        value: String,
-    }
+fn workflow_ref(oidc: &OidcRequest) -> Result<String> {
     #[derive(Deserialize)]
     struct Claims {
         job_workflow_ref: String,
     }
-    let http = reqwest::Client::builder()
-        .user_agent(format!("verctl/{}", env!("CARGO_PKG_VERSION")))
-        .timeout(OIDC_TIMEOUT)
-        .build()
-        .context("HTTP client")?;
-    let separator = if oidc.url.contains('?') { '&' } else { '?' };
-    let response = http
-        .get(format!("{}{separator}audience={OIDC_AUDIENCE}", oidc.url))
-        .bearer_auth(&oidc.token)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(reqwest::Error::without_url)
-        .with_context(|| format!("request the OIDC token from {OIDC_URL}"))?;
-    let body = response
-        .bytes()
-        .await
-        .map_err(reqwest::Error::without_url)
-        .with_context(|| format!("read the OIDC token from {OIDC_URL}"))?;
-    let issued: Issued = serde_json::from_slice(&body)
-        .ok()
-        .with_context(|| format!("the answer of {OIDC_URL} has no OIDC token"))?;
-    let payload = issued
-        .value
+    let token = github::fetch_oidc_token(
+        &oidc.url,
+        &oidc.token,
+        OIDC_AUDIENCE,
+        OIDC_URL,
+        OIDC_TIMEOUT,
+    )?;
+    let payload = token
         .split('.')
         .nth(1)
         .ok_or_else(|| anyhow!("the OIDC token of {OIDC_URL} is not a JWT"))?;
