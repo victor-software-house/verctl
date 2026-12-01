@@ -1366,22 +1366,11 @@ fn every_pattern_bounds_the_version(
         if after.contains(PLACEHOLDER) {
             continue;
         }
-        let scope = if pattern.whole_line {
-            MatchScope::WholeLine
-        } else {
-            MatchScope::Inline
-        };
-        if let Some(problem) = unbounded(before, after, scope) {
+        if let Some(problem) = unbounded(before, after, pattern) {
             return Err(garde::Error::new(format!("{id}: {problem}")));
         }
     }
     Ok(())
-}
-
-#[derive(Clone, Copy)]
-enum MatchScope {
-    Inline,
-    WholeLine,
 }
 
 /// What leaves one side of the placeholder open, if anything does.
@@ -1395,7 +1384,7 @@ enum MatchScope {
 /// The character next to `{version}` also matters. A digit there, or a `.`
 /// with a digit beyond it, lets the regex end a version early or start it
 /// late. `v{version}.5x` reads `v1.2.3.5x` as 1.2.3, so that side is open.
-fn unbounded(before: &str, after: &str, scope: MatchScope) -> Option<String> {
+fn unbounded(before: &str, after: &str, pattern: &PinPattern) -> Option<String> {
     let sides = [
         (
             before,
@@ -1407,7 +1396,7 @@ fn unbounded(before: &str, after: &str, scope: MatchScope) -> Option<String> {
     ];
     for (text, outward, side, edge) in sides {
         if text.is_empty() {
-            if matches!(scope, MatchScope::WholeLine) {
+            if pattern.whole_line {
                 continue;
             }
             return Some(format!(

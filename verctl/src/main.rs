@@ -18,7 +18,7 @@ use verctl::content::Inputs;
 use verctl::fragment::{self, Bump};
 use verctl::registry_token::{NewCrates, RegistryToken};
 use verctl::{
-    RunMode, assets, bootstrap, ci, first_publish, forge, gate, git, github, lookup, packslip,
+    Writes, assets, bootstrap, ci, first_publish, forge, gate, git, github, lookup, packslip,
     pending, pins, prepare, publish, registry, registry_check, registry_token, release,
     semver_check, templates, trust, trust_check, versions,
 };
@@ -242,7 +242,7 @@ fn empty_version_report(
     args: &VersionArgs,
     config: &config::Config,
     root: &Path,
-    mode: RunMode,
+    mode: Writes,
 ) -> Result<VersionReport> {
     let closed_pr = if args.open_pr()
         && !mode.is_dry_run()
@@ -269,9 +269,9 @@ fn empty_version_report(
 fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let dry_run = args.dry_run();
     let mode = if dry_run {
-        RunMode::DryRun
+        Writes::DryRun
     } else {
-        RunMode::Apply
+        Writes::Apply
     };
     let config = forge::load_config(&args.config)?;
     let fragments = fragment::load_dir(&args.dir)?;
@@ -487,28 +487,28 @@ fn preview_pr(root: &Path) -> String {
     }
 }
 
-#[derive(Clone, Copy)]
-enum MissingToken {
-    FailNow,
-    DeferToCaller,
-}
-
 /// The registry token of a run that may create crates, and the notice a dry
 /// run gives when `VERCTL_REGISTRY_TOKEN` is unset. A dry run uploads nothing,
-/// so it needs no registry token. A real run fails without it, unless
-/// [`MissingToken::DeferToCaller`] leaves the failure to the caller, which
-/// names every token it lacks.
-fn new_token(
-    options: &ReleaseOptions,
-    missing: MissingToken,
-) -> Result<(Option<RegistryToken>, Option<String>)> {
+/// so it needs no registry token.
+fn require_new_token(options: &ReleaseOptions) -> Result<(Option<RegistryToken>, Option<String>)> {
     match RegistryToken::from_env_new(&options.registry_token_env) {
         Ok(token) => Ok((Some(token), None)),
         Err(error) if options.dry_run() => {
             Ok((None, Some(format!("a real run would fail: {error:#}"))))
         }
-        Err(_) if matches!(missing, MissingToken::DeferToCaller) => Ok((None, None)),
         Err(error) => Err(error),
+    }
+}
+
+/// Like [`require_new_token`], but leaves a missing token on a real run to the
+/// caller, which names every token it lacks.
+fn optional_new_token(options: &ReleaseOptions) -> (Option<RegistryToken>, Option<String>) {
+    match RegistryToken::from_env_new(&options.registry_token_env) {
+        Ok(token) => (Some(token), None),
+        Err(error) if options.dry_run() => {
+            (None, Some(format!("a real run would fail: {error:#}")))
+        }
+        Err(_) => (None, None),
     }
 }
 
@@ -545,7 +545,7 @@ fn crates_io_of<'a>(
 
 fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
     let (registry_token, token_notice) = if args.new_crates {
-        new_token(args, MissingToken::FailNow)?
+        require_new_token(args)?
     } else {
         (RegistryToken::from_env(&args.registry_token_env)?, None)
     };
@@ -557,9 +557,9 @@ fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
         NewCrates::Off
     };
     let mode = if args.dry_run() {
-        RunMode::DryRun
+        Writes::DryRun
     } else {
-        RunMode::Apply
+        Writes::Apply
     };
     let owner_token = registry_token::owner_token();
     let run = publish::run_pending(
@@ -579,7 +579,7 @@ fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
 /// for a missing token, and the trusted publisher rows that followed it.
 fn release_report_of(
     run: publish::Run,
-    mode: RunMode,
+    mode: Writes,
     token_notice: Option<String>,
     trust: Vec<first_publish::Row>,
 ) -> ReleaseReport {
@@ -607,7 +607,7 @@ fn release_report_of(
 fn bootstrap_report(step: &BootstrapArgs, before: &ReleaseArgs) -> Result<ReleaseReport> {
     let after = SubcommandOverrides::read(&env::args_os().collect::<Vec<_>>())?;
     let options = step.options.clone().under(&before.options, &after);
-    let (registry_token, token_notice) = new_token(&options, MissingToken::DeferToCaller)?;
+    let (registry_token, token_notice) = optional_new_token(&options);
     let config = forge::load_config(&options.config)?;
     let root = &config::root_of(&options.config);
     let owner_token = registry_token::owner_token();
@@ -620,9 +620,9 @@ fn bootstrap_report(step: &BootstrapArgs, before: &ReleaseArgs) -> Result<Releas
         crates_io: crates_io_of(&options, owner_token.as_deref()),
     };
     let mode = if options.dry_run() {
-        RunMode::DryRun
+        Writes::DryRun
     } else {
-        RunMode::Apply
+        Writes::Apply
     };
     let (run, trust) = bootstrap::run(&config, &options.config, root, &request)?;
     Ok(release_report_of(run, mode, token_notice, trust))
@@ -642,9 +642,9 @@ fn trust_report(args: &TrustArgs, release: &ReleaseArgs) -> Result<CratesReport>
         owner_token: owner_token.as_deref(),
     };
     let mode = if args.dry_run_under(release) {
-        RunMode::DryRun
+        Writes::DryRun
     } else {
-        RunMode::Apply
+        Writes::Apply
     };
     let request = trust::Request::new(&args.crates, mode, crates_io);
     Ok(CratesReport {
@@ -926,9 +926,9 @@ fn unreleased_state(args: &StatusArgs, config: &Config, root: &Path) -> Result<U
         NewCrates::Off
     };
     let assets = if args.skip_assets {
-        pending::AssetMode::Skip
+        pending::Assets::Skip
     } else {
-        pending::AssetMode::Include
+        pending::Assets::Include
     };
     Ok(match token {
         Some(token) => {

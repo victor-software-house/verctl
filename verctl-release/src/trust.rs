@@ -15,7 +15,7 @@ use verctl_core::registry_token::OWNER;
 use verctl_github::Repo;
 use verctl_registry::{self as registry, CratesIo, CreateOutcome, TrustedPublishers};
 
-use crate::RunMode;
+use crate::Writes;
 use crate::first_publish::{Row, State, select};
 use crate::registry_check::{crates_from_env, names, slug};
 
@@ -30,7 +30,7 @@ pub struct Request<'a> {
     /// to crates.io.
     pub names: &'a [String],
     /// Whether to list the entries it would add and send no `POST`.
-    pub mode: RunMode,
+    pub mode: Writes,
     /// The crates.io API and the owner's token. The index is unused.
     pub crates_io: CratesIo<'a>,
 }
@@ -38,7 +38,7 @@ pub struct Request<'a> {
 impl<'a> Request<'a> {
     /// A request for `names`, or for every crate when it is empty.
     #[must_use]
-    pub const fn new(names: &'a [String], mode: RunMode, crates_io: CratesIo<'a>) -> Self {
+    pub const fn new(names: &'a [String], mode: Writes, crates_io: CratesIo<'a>) -> Self {
         Self {
             names,
             mode,
@@ -89,7 +89,7 @@ pub(crate) fn add(
     token: &str,
     repository: &Repo,
     workflow: &str,
-    mode: RunMode,
+    mode: Writes,
 ) -> Vec<Row> {
     names
         .iter()
@@ -112,7 +112,7 @@ fn entry(
     token: &str,
     repository: &Repo,
     workflow: &str,
-    mode: RunMode,
+    mode: Writes,
 ) -> Result<State> {
     if registry::crates_io_user_owners(api, name)?.is_none() {
         return Ok(State::Failed {

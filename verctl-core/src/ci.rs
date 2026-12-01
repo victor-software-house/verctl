@@ -82,17 +82,12 @@ fn machines(
 }
 
 fn push(include: &mut Vec<CiJob>, id: &str, resolved: Vec<runners::Machine>) {
-    let mode = if resolved.len() > 1 {
-        runners::MatrixMode::FannedOut
-    } else {
-        runners::MatrixMode::Single
-    };
-    for machine in resolved {
+    for machine in &resolved {
         include.push(CiJob {
             id: id.to_owned(),
-            name: runners::check_name(id, &machine.name, mode),
-            machine: machine.name,
-            labels: machine.labels,
+            name: runners::check_name(id, &machine.name, &resolved),
+            machine: machine.name.clone(),
+            labels: machine.labels.clone(),
         });
     }
 }

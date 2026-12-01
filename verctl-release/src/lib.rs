@@ -42,7 +42,7 @@ pub mod versions;
 
 /// Whether a release command applies writes or only previews them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum RunMode {
+pub enum Writes {
     /// Perform every read and write.
     #[default]
     Apply,
@@ -50,7 +50,7 @@ pub enum RunMode {
     DryRun,
 }
 
-impl RunMode {
+impl Writes {
     /// Whether this run only previews writes.
     #[must_use]
     pub const fn is_dry_run(self) -> bool {

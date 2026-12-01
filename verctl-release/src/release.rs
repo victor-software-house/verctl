@@ -866,17 +866,19 @@ mod tests {
 
     use super::*;
 
-    #[derive(Clone, Copy)]
-    enum AuthorOrigin {
-        InRepo,
-        Fork,
-    }
-
-    fn author(login: &str, kind: &str, origin: AuthorOrigin) -> github::PullAuthor {
+    fn in_repo_author(login: &str, kind: &str) -> github::PullAuthor {
         github::PullAuthor {
             login: login.into(),
             kind: kind.into(),
-            from_fork: matches!(origin, AuthorOrigin::Fork),
+            from_fork: false,
+        }
+    }
+
+    fn fork_author(login: &str, kind: &str) -> github::PullAuthor {
+        github::PullAuthor {
+            login: login.into(),
+            kind: kind.into(),
+            from_fork: true,
         }
     }
 
@@ -890,35 +892,26 @@ mod tests {
     fn a_listed_maintainer_on_an_in_repo_branch_is_not_credited() {
         assert!(!credits(
             &maintainers(),
-            &author("any-victor", "User", AuthorOrigin::InRepo)
+            &in_repo_author("any-victor", "User")
         ));
     }
 
     #[test]
     fn a_listed_maintainer_from_a_fork_is_not_credited() {
-        assert!(!credits(
-            &maintainers(),
-            &author("any-victor", "User", AuthorOrigin::Fork)
-        ));
-        assert!(!credits(
-            &maintainers(),
-            &author("Any-Victor", "User", AuthorOrigin::Fork)
-        ));
+        assert!(!credits(&maintainers(), &fork_author("any-victor", "User")));
+        assert!(!credits(&maintainers(), &fork_author("Any-Victor", "User")));
     }
 
     #[test]
     fn an_outside_contributor_from_a_fork_is_credited() {
-        assert!(credits(
-            &maintainers(),
-            &author("octo", "User", AuthorOrigin::Fork)
-        ));
+        assert!(credits(&maintainers(), &fork_author("octo", "User")));
     }
 
     #[test]
     fn a_bot_is_not_credited() {
         assert!(!credits(
             &maintainers(),
-            &author("renovate[bot]", "Bot", AuthorOrigin::Fork)
+            &fork_author("renovate[bot]", "Bot")
         ));
     }
 

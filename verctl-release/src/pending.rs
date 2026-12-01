@@ -187,7 +187,7 @@ struct PackageState {
 
 /// Whether declared release assets count toward completeness.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum AssetMode {
+pub enum Assets {
     /// Declared assets must be present on the Release.
     #[default]
     Include,
@@ -218,7 +218,7 @@ pub enum AssetMode {
 /// Every package is planned at HEAD, whichever commit set its version.
 /// A version HEAD's manifests do not contain is never looked up.
 ///
-/// With `assets` set to [`AssetMode::Skip`], declared assets do not count
+/// With `assets` set to [`Assets::Skip`], declared assets do not count
 /// toward completeness, so a repository that turns assets off still reaches
 /// nothing to release.
 /// A non-empty `declared_assets` keeps only the targets whose tarball it names,
@@ -261,7 +261,7 @@ pub fn pending(
     config_path: &Path,
     root: &Path,
     token: &str,
-    assets: AssetMode,
+    assets: Assets,
     declared_assets: &[String],
     registry_token: Option<&RegistryToken>,
     crates_io_index: &str,
@@ -335,9 +335,9 @@ pub fn pending(
             packslip_declared_at(root, config_path, &release_commit)
         })?;
         let presence = if listed {
-            RegistryPresence::Listed
+            Registry::Listed
         } else {
-            RegistryPresence::Missing
+            Registry::Missing
         };
         states.push(state_of(
             entry,
@@ -373,16 +373,16 @@ struct HeadAssets {
     tag: String,
 }
 
-/// The assets HEAD declares, with none when `assets` is [`AssetMode::Skip`] or
+/// The assets HEAD declares, with none when `assets` is [`Assets::Skip`] or
 /// the config has no `assets`. A non-empty `declared_assets` keeps only the
 /// files it names.
 fn head_assets(
     config: &Config,
     root: &Path,
-    assets: AssetMode,
+    assets: Assets,
     declared_assets: &[String],
 ) -> Result<HeadAssets> {
-    if matches!(assets, AssetMode::Skip) || config.assets.is_none() {
+    if matches!(assets, Assets::Skip) || config.assets.is_none() {
         return Ok(HeadAssets {
             targets: Vec::new(),
             bundle: None,
@@ -921,7 +921,7 @@ fn uploads_listed_with(
 }
 
 #[derive(Clone, Copy)]
-enum RegistryPresence {
+enum Registry {
     Listed,
     Missing,
 }
@@ -946,13 +946,13 @@ enum RegistryPresence {
 fn state_of(
     entry: &publish::Entry,
     commit: VersionCommit,
-    presence: RegistryPresence,
+    presence: Registry,
     release: &ReleaseState,
     declared: &[MatrixTarget],
     assets_tag: &str,
     bundle: Option<&str>,
 ) -> PackageState {
-    let listed = matches!(presence, RegistryPresence::Listed);
+    let listed = matches!(presence, Registry::Listed);
     let missing: Vec<MatrixTarget> = declared
         .iter()
         .filter(|target| !release.assets.contains(&target.asset))
@@ -1120,9 +1120,9 @@ mod tests {
     use verctl_registry::{CRATES_IO_INDEX, Check};
 
     use super::{
-        AssetJob, Count, DeclaredTargets, Package, PackageState, Plan, QueryContext,
-        RegistryPresence, Shortfall, cargo_packages_at, checked_bundle, checked_targets, group,
-        state_of, uploads_listed, uploads_listed_with, write_github_output,
+        AssetJob, Count, DeclaredTargets, Package, PackageState, Plan, QueryContext, Registry,
+        Shortfall, cargo_packages_at, checked_bundle, checked_targets, group, state_of,
+        uploads_listed, uploads_listed_with, write_github_output,
     };
     use crate::assets::{BUNDLE, MatrixTarget};
     use crate::publish;
@@ -1190,7 +1190,7 @@ mod tests {
         state_of(
             &entry(name, version),
             commit,
-            RegistryPresence::Missing,
+            Registry::Missing,
             &ReleaseState::default(),
             &[],
             "v0.4.6",
@@ -1426,7 +1426,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.4.6"),
             at("aaa", 0),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &finished(&["demo-darwin-arm64.tar.gz", "demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
@@ -1440,7 +1440,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.4.6"),
             at("aaa", 0),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &finished(&[]),
             &[],
             "v0.4.6",
@@ -1455,7 +1455,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.4.6"),
             at("aaa", 1),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &finished(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
@@ -1482,7 +1482,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.4.6"),
             at("aaa", 0),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &draft(&["demo-darwin-arm64.tar.gz", "demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
@@ -1500,7 +1500,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.4.6"),
             at("aaa", 0),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &draft(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
@@ -1520,7 +1520,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.4.6"),
             at("aaa", 0),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &immutable(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
@@ -1551,7 +1551,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.4.6"),
             at("aaa", 0),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &finished(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
@@ -1572,7 +1572,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.4.6"),
             at("aaa", 0),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &immutable(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
@@ -1598,7 +1598,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.0.1"),
             at("aaa", 1),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &release,
             &checked,
             "v0.0.1",
@@ -1724,7 +1724,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.4.6"),
             at("aaa", 0),
-            RegistryPresence::Missing,
+            Registry::Missing,
             &finished(&[]),
             &[],
             "v0.4.6",
@@ -1773,7 +1773,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.4.6"),
             at("bbb", 0),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &draft(&["demo-darwin-arm64.tar.gz", "demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
@@ -1802,7 +1802,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.4.6"),
             at("bbb", 0),
-            RegistryPresence::Missing,
+            Registry::Missing,
             &ReleaseState::default(),
             &declared,
             "v0.4.6",
@@ -1824,7 +1824,7 @@ mod tests {
         let without = state_of(
             &entry("demo", "0.4.6"),
             at("bbb", 0),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &finished(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
@@ -1834,7 +1834,7 @@ mod tests {
         let with = state_of(
             &entry("demo", "0.4.6"),
             at("bbb", 0),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &finished(&["demo-linux-x64.tar.gz", "packslip.sigstore.json"]),
             &declared,
             "v0.4.6",
@@ -1851,7 +1851,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.4.6"),
             at("bbb", 0),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &immutable(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",
@@ -1889,7 +1889,7 @@ mod tests {
         let state = state_of(
             &entry("demo", "0.4.6"),
             at("bbb", 0),
-            RegistryPresence::Listed,
+            Registry::Listed,
             &draft(&["demo-linux-x64.tar.gz"]),
             &declared,
             "v0.4.6",

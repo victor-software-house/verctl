@@ -46,7 +46,12 @@ pub fn current_versions(root: &Path, config: &Config) -> Result<Vec<(String, Str
 ///
 /// Files rewritten before the failing pin stay changed.
 pub fn write(root: &Path, pins: &[Pin], versions: &[(String, String)]) -> Result<Vec<PathBuf>> {
-    apply(root, pins, versions, WriteMode::Apply)
+    let mut written = Vec::new();
+    for (path, body) in planned_rewrites(root, pins, versions)? {
+        fs::write(&path, body).with_context(|| format!("write pin {}", path.display()))?;
+        written.push(path);
+    }
+    Ok(written)
 }
 
 /// Same checks as `write`, without touching disk.
@@ -56,7 +61,10 @@ pub fn write(root: &Path, pins: &[Pin], versions: &[(String, String)]) -> Result
 /// Returns an error under the same conditions as [`write()`], except that no
 /// file is written, so a write failure cannot occur.
 pub fn plan(root: &Path, pins: &[Pin], versions: &[(String, String)]) -> Result<Vec<PathBuf>> {
-    apply(root, pins, versions, WriteMode::Plan)
+    Ok(planned_rewrites(root, pins, versions)?
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect())
 }
 
 /// A `pins` entry that does not match the version its package is at.
@@ -90,30 +98,20 @@ pub fn stale(root: &Path, pins: &[Pin], versions: &[(String, String)]) -> Vec<St
         .collect()
 }
 
-#[derive(Clone, Copy)]
-enum WriteMode {
-    Apply,
-    Plan,
-}
-
-fn apply(
+fn planned_rewrites(
     root: &Path,
     pins: &[Pin],
     versions: &[(String, String)],
-    mode: WriteMode,
-) -> Result<Vec<PathBuf>> {
-    let mut written = Vec::new();
+) -> Result<Vec<(PathBuf, String)>> {
+    let mut planned = Vec::new();
     for pin in pins {
         let Some((_, version)) = versions.iter().find(|(name, _)| name == &pin.package) else {
             continue;
         };
         let (path, _, body) = rewritten(root, pin, version)?;
-        if matches!(mode, WriteMode::Apply) {
-            fs::write(&path, body).with_context(|| format!("write pin {}", path.display()))?;
-        }
-        written.push(path);
+        planned.push((path, body));
     }
-    Ok(written)
+    Ok(planned)
 }
 
 /// The pin's path, its bytes now, and its bytes at `version`.
