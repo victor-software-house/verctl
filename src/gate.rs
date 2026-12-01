@@ -1,20 +1,21 @@
-//! The release freeze and the enforcement tier.
+//! The release gate and its branch enforcement level.
 //!
 //! While the default branch has a version whose release is incomplete,
 //! `check registry` fails every other pull request and merge group, so HEAD
 //! never moves past an unreleased version ([`check`]).
 //! It first waits for a release workflow run at the default branch's tip, so
 //! a pull request checked during a normal release passes.
-//! A pull request labelled [`UNFREEZE_LABEL`] passes the freeze alone, for a
-//! release that can never complete.
+//! A pull request labelled [`BYPASS_LABEL`] bypasses the release gate alone,
+//! for a release that can never complete.
 //!
-//! Only a pull request, `pull_request_target` or `merge_group` event freezes
+//! Only a pull request, `pull_request_target` or `merge_group` event blocks
 //! ([`Event`]).
-//! Anywhere else the freeze reports the pending release and never fails.
+//! Anywhere else the gate reports the pending release and never fails.
 //! `release` runs the `registry` proof without it: that run is the pending
 //! release, or changes nothing.
 //!
-//! [`Tier`] names how far the branch's rules enforce the freeze, for `status`.
+//! [`Enforcement`] names how far the branch's rules enforce the gate, for
+//! `status`.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -30,21 +31,21 @@ use crate::registry_token::NewCrates;
 use crate::versions::{self, Skip, VersionRow};
 use crate::{bump, git, github, lookup, pending, publish, publisher, release};
 
-/// The label of a pull request that passes the freeze. It follows the
+/// The label of a pull request that bypasses the release gate. It follows the
 /// `tool: state` form of release-please's `autorelease: pending`.
-pub const UNFREEZE_LABEL: &str = "verctl: unfreeze";
+pub const BYPASS_LABEL: &str = "verctl: bypass-gate";
 
 /// How long the wait for a running release sleeps between two reads of its
 /// workflow runs.
 const POLL: Duration = Duration::from_secs(30);
 
-/// The Actions event of a run that the freeze fails: a pull request, or a
+/// The Actions event of a run that the gate blocks: a pull request, or a
 /// merge group, with what its payload contains about the label.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Event {
     /// A `pull_request` or `pull_request_target` event, and the labels its
-    /// payload holds.
+    /// payload contains.
     PullRequest {
         /// The names of the labels on the pull request.
         labels: Vec<String>,
@@ -58,7 +59,7 @@ pub enum Event {
     },
 }
 
-/// The part of an event payload the freeze reads.
+/// The part of an event payload the gate reads.
 #[derive(Deserialize)]
 struct Payload {
     pull_request: Option<PullRequestPayload>,
@@ -83,12 +84,12 @@ struct MergeGroupPayload {
 
 impl Event {
     /// The event of this Actions run, or `None` for any other event, or
-    /// outside Actions. It reads `GITHUB_EVENT_NAME` and, for a freezing
+    /// outside Actions. It reads `GITHUB_EVENT_NAME` and, for a blocking
     /// event, the payload at `GITHUB_EVENT_PATH`.
     ///
     /// # Errors
     ///
-    /// Returns an error when the event is a freezing one and its payload is
+    /// Returns an error when the event is a blocking one and its payload is
     /// unset, unreadable, not JSON, or lacks the object the event names.
     pub fn from_env() -> Result<Option<Self>> {
         let Ok(name) = env::var("GITHUB_EVENT_NAME") else {
@@ -109,34 +110,34 @@ impl Event {
         if name == "merge_group" {
             let group = payload
                 .merge_group
-                .context("the merge_group event holds no merge_group")?;
+                .context("the merge_group event has no merge_group")?;
             return Ok(Some(Self::MergeGroup {
                 pull_request: queued_pull_request(&group.head_ref),
             }));
         }
         let pull = payload
             .pull_request
-            .with_context(|| format!("the {name} event holds no pull_request"))?;
+            .with_context(|| format!("the {name} event has no pull_request"))?;
         Ok(Some(Self::PullRequest {
             labels: pull.labels.into_iter().map(|label| label.name).collect(),
         }))
     }
 
-    /// Whether the pull request carries [`UNFREEZE_LABEL`]. A merge group
-    /// reads the labels of its pull request through the API.
+    /// Whether the pull request carries [`BYPASS_LABEL`]. A merge group reads
+    /// the labels of its pull request through the API.
     ///
     /// # Errors
     ///
     /// Returns an error when the API cannot give a merge group's labels, as
     /// described for [`github::pull_labels`].
-    fn unfreezes(&self, token: &str, repo: &github::Repo) -> Result<bool> {
+    fn bypasses(&self, token: &str, repo: &github::Repo) -> Result<bool> {
         match self {
-            Self::PullRequest { labels } => Ok(labels.iter().any(|label| label == UNFREEZE_LABEL)),
+            Self::PullRequest { labels } => Ok(labels.iter().any(|label| label == BYPASS_LABEL)),
             Self::MergeGroup {
                 pull_request: Some(number),
             } => Ok(github::pull_labels(token, repo, *number)?
                 .iter()
-                .any(|label| label == UNFREEZE_LABEL)),
+                .any(|label| label == BYPASS_LABEL)),
             Self::MergeGroup { pull_request: None } => Ok(false),
         }
     }
@@ -161,79 +162,67 @@ pub struct PendingRelease {
     pub version: String,
 }
 
-/// What the freeze does with the pending releases it found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Stance {
-    /// The event is a pull request or merge group: each pending release fails
-    /// the check.
-    Enforced,
-    /// Any other event: each pending release is a notice.
-    Reported,
-    /// The pull request carries [`UNFREEZE_LABEL`]: each pending release is a
-    /// notice naming it.
-    Unfrozen,
-}
-
-/// What the freeze found.
+/// What the release gate found.
 ///
 /// Not `#[non_exhaustive]`: the binary builds one in its presentation tests.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
-pub enum Freeze {
+pub enum Gate {
     /// No release of a version the default branch has is incomplete.
-    Clear,
-    /// Some are.
-    Held {
-        /// What the check does with them.
-        stance: Stance,
-        /// Each one, in package order.
+    Open,
+    /// Blocking event (pull request or merge group): each pending release
+    /// fails the check.
+    Blocked {
+        /// Each pending release, in package order.
+        pending: Vec<PendingRelease>,
+    },
+    /// Non-blocking event: each pending release is reported as a notice.
+    Advisory {
+        /// Each pending release, in package order.
+        pending: Vec<PendingRelease>,
+    },
+    /// The pull request carries [`BYPASS_LABEL`]: each pending release is a
+    /// notice naming the label.
+    Bypassed {
+        /// Each pending release, in package order.
         pending: Vec<PendingRelease>,
     },
     /// The releases could not be searched: no token, or no answer from
-    /// GitHub or a registry, on an event that never fails the freeze.
-    NotChecked {
-        /// Why.
+    /// GitHub or a registry, on an event that never fails the gate.
+    Unavailable {
+        /// Why the gate could not run.
         reason: String,
     },
 }
 
-impl Freeze {
-    /// One message per pending release, when the freeze fails the check.
+impl Gate {
+    /// One message per pending release, when the gate blocks the check.
     #[must_use]
     pub fn failures(&self) -> Vec<String> {
         match self {
-            Self::Held {
-                stance: Stance::Enforced,
-                pending,
-            } => pending
+            Self::Blocked { pending } => pending
                 .iter()
                 .map(|release| {
                     format!(
-                        "`{name}@{version}` is not fully released on the default branch; finish or repair that release first, or label this pull request `{UNFREEZE_LABEL}` for a release that can never complete",
+                        "`{name}@{version}` is not fully released on the default branch; finish or repair that release first, or label this pull request `{BYPASS_LABEL}` for a release that can never complete",
                         name = release.name,
                         version = release.version,
                     )
                 })
                 .collect(),
-            Self::Clear
-            | Self::NotChecked { .. }
-            | Self::Held {
-                stance: Stance::Reported | Stance::Unfrozen,
-                ..
-            } => Vec::new(),
+            Self::Open
+            | Self::Advisory { .. }
+            | Self::Bypassed { .. }
+            | Self::Unavailable { .. } => Vec::new(),
         }
     }
 
-    /// One notice per pending release the freeze only reports or the label
-    /// passed, or the reason it did not run.
+    /// One notice per pending release the gate only reports or bypassed, or
+    /// the reason it did not run.
     #[must_use]
     pub fn notices(&self) -> Vec<String> {
         match self {
-            Self::Held {
-                stance: Stance::Reported,
-                pending,
-            } => pending
+            Self::Advisory { pending } => pending
                 .iter()
                 .map(|release| {
                     format!(
@@ -243,32 +232,25 @@ impl Freeze {
                     )
                 })
                 .collect(),
-            Self::Held {
-                stance: Stance::Unfrozen,
-                pending,
-            } => pending
+            Self::Bypassed { pending } => pending
                 .iter()
                 .map(|release| {
                     format!(
-                        "`{name}@{version}` is not fully released on the default branch; the label `{UNFREEZE_LABEL}` passes the freeze",
+                        "`{name}@{version}` is not fully released on the default branch; the label `{BYPASS_LABEL}` bypasses the release gate",
                         name = release.name,
                         version = release.version,
                     )
                 })
                 .collect(),
-            Self::NotChecked { reason } => {
-                vec![format!("release freeze not checked: {reason}")]
+            Self::Unavailable { reason } => {
+                vec![format!("release gate not checked: {reason}")]
             }
-            Self::Clear
-            | Self::Held {
-                stance: Stance::Enforced,
-                ..
-            } => Vec::new(),
+            Self::Open | Self::Blocked { .. } => Vec::new(),
         }
     }
 }
 
-/// What the freeze reads besides the checkout.
+/// What the gate reads besides the checkout.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct Settings<'a> {
@@ -286,101 +268,92 @@ impl<'a> Settings<'a> {
     }
 }
 
-/// The freeze of `config` at HEAD.
+/// The release gate of `config` at HEAD.
 ///
-/// On a freezing [`Event`] it waits for a running release workflow run at the
+/// On a blocking [`Event`] it waits for a running release workflow run at the
 /// default branch's tip, then searches for the pending releases and fails them
-/// unless the pull request carries [`UNFREEZE_LABEL`]. Elsewhere it searches
+/// unless the pull request carries [`BYPASS_LABEL`]. Elsewhere it searches
 /// without waiting, and reports.
 ///
 /// The pending releases are the incomplete ones at HEAD
 /// ([`pending::pending`]) whose version equals the one the merge-base with the
-/// default branch holds. A Version PR, or a merge group whose earlier entry is
-/// the Version PR, therefore does not freeze itself on its own new versions.
+/// default branch has. A Version PR, or a merge group whose earlier entry is
+/// the Version PR, therefore does not block itself on its own new versions.
 ///
-/// A config with no packages has nothing to release and is clear.
+/// A config with no packages has nothing to release and is open.
 ///
 /// # Errors
 ///
-/// Returns an error when `GITHUB_TOKEN` is unset on a freezing event, when the
+/// Returns an error when `GITHUB_TOKEN` is unset on a blocking event, when the
 /// event payload cannot be read, when the wait runs out (`wait_for_release`),
 /// or when the search or the label read fails. On any other event a lookup
-/// GitHub or a registry gave no answer to is a [`Freeze::NotChecked`]
-/// instead.
+/// GitHub or a registry gave no answer to is a [`Gate::Unavailable`] instead.
 pub fn check(
     config: &Config,
     config_path: &Path,
     root: &Path,
     settings: &Settings<'_>,
-) -> Result<Freeze> {
-    check_for_registry(config, config_path, root, settings).map(|(freeze, _)| freeze)
+) -> Result<Gate> {
+    check_for_registry(config, config_path, root, settings).map(|(gate, _)| gate)
 }
 
 /// [`check`], alongside the names of workspace crates that `pending` proved
 /// were absent at their package's already-tagged release commit (empty unless
-/// the freeze is [`Freeze::Clear`]).
+/// the gate is [`Gate::Open`]).
 pub(crate) fn check_for_registry(
     config: &Config,
     config_path: &Path,
     root: &Path,
     settings: &Settings<'_>,
-) -> Result<(Freeze, BTreeSet<String>)> {
+) -> Result<(Gate, BTreeSet<String>)> {
     if config.packages.is_empty() {
-        return Ok((Freeze::Clear, BTreeSet::new()));
+        return Ok((Gate::Open, BTreeSet::new()));
     }
     let event = Event::from_env()?;
     let Some(token) = release::env_token() else {
         ensure!(
             event.is_none(),
-            "the release freeze reads the default branch's releases and workflow runs, and needs GITHUB_TOKEN"
+            "the release gate reads the default branch's releases and workflow runs, and needs GITHUB_TOKEN"
         );
         return Ok((
-            Freeze::NotChecked {
+            Gate::Unavailable {
                 reason: "no GITHUB_TOKEN or GH_TOKEN".to_owned(),
             },
             BTreeSet::new(),
         ));
     };
     let Some(event) = event else {
-        return reported(config, config_path, root, &token, settings);
+        return advisory(config, config_path, root, &token, settings);
     };
     let repo = github::repo(root)?;
     let tip = git::default_tip(root, &git::release_branch_candidates())?;
     wait_for_release(&token, &repo, &config.release_workflow, &tip, settings.wait)?;
     let (pending, post_tag_members) =
-        held_releases(config, config_path, root, &token, settings.index)?;
+        pending_default_releases(config, config_path, root, &token, settings.index)?;
     if pending.is_empty() {
-        return Ok((Freeze::Clear, post_tag_members));
+        return Ok((Gate::Open, post_tag_members));
     }
-    let stance = if event.unfreezes(&token, &repo)? {
-        Stance::Unfrozen
+    let gate = if event.bypasses(&token, &repo)? {
+        Gate::Bypassed { pending }
     } else {
-        Stance::Enforced
+        Gate::Blocked { pending }
     };
-    Ok((Freeze::Held { stance, pending }, BTreeSet::new()))
+    Ok((gate, BTreeSet::new()))
 }
 
-/// The freeze on an event that never fails it.
-fn reported(
+/// The gate on an event that never fails it.
+fn advisory(
     config: &Config,
     config_path: &Path,
     root: &Path,
     token: &str,
     settings: &Settings<'_>,
-) -> Result<(Freeze, BTreeSet<String>)> {
-    match held_releases(config, config_path, root, token, settings.index) {
-        Ok((pending, post_tag_members)) if pending.is_empty() => {
-            Ok((Freeze::Clear, post_tag_members))
-        }
-        Ok((pending, _)) => Ok((
-            Freeze::Held {
-                stance: Stance::Reported,
-                pending,
-            },
-            BTreeSet::new(),
-        )),
+) -> Result<(Gate, BTreeSet<String>)> {
+    match pending_default_releases(config, config_path, root, token, settings.index) {
+        Ok((pending, post_tag_members)) if pending.is_empty() => Ok((Gate::Open, post_tag_members)),
+        Ok((pending, _)) => Ok((Gate::Advisory { pending }, BTreeSet::new())),
         Err(error) if lookup::is_unavailable(&error) => Ok((
-            Freeze::NotChecked {
+            Gate::Unavailable {
                 reason: format!("{error:#}"),
             },
             BTreeSet::new(),
@@ -425,7 +398,7 @@ fn wait_for_release(
 /// The incomplete releases at HEAD, kept when the version equals the one the
 /// merge-base with the default branch has, the comparison `check versions`
 /// makes.
-fn held_releases(
+fn pending_default_releases(
     config: &Config,
     config_path: &Path,
     root: &Path,
@@ -447,16 +420,20 @@ fn held_releases(
     )?;
     let mut post_tag_members = planned.post_tag_members;
     let candidates = git::release_branch_candidates();
-    let held = versions::report_with(root, config, Skip::None, &candidates, &candidates)?;
+    let baseline = versions::report_with(root, config, Skip::None, &candidates, &candidates)?;
     post_tag_members.extend(post_tag_members_on_default(
-        config, root, token, &held.rows, &list,
+        config,
+        root,
+        token,
+        &baseline.rows,
+        &list,
     )?);
     let pending = planned
         .commits
         .into_iter()
         .flat_map(|commit| commit.packages)
         .filter(|package| {
-            held.rows.iter().any(|row| {
+            baseline.rows.iter().any(|row| {
                 row.name == package.name
                     && row.released.as_deref() == Some(package.version.as_str())
             })
@@ -541,13 +518,13 @@ fn post_tag_members_on_default(
     Ok(added)
 }
 
-/// How far the default branch's rules enforce the freeze.
+/// How far the default branch's rules enforce the release gate.
 ///
-/// Not `#[non_exhaustive]`: the binary labels every tier, so a new one fails
-/// its build until it has a label.
+/// Not `#[non_exhaustive]`: the binary labels every enforcement level, so a
+/// new one fails its build until it has a label.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
-pub enum Tier {
+pub enum Enforcement {
     /// A `required_status_checks` rule and a merge queue apply: the job that
     /// runs `check registry` is required on the merge-group commit.
     MergeQueue,
@@ -557,7 +534,7 @@ pub enum Tier {
     RulesetsWithoutQueue,
     /// No `required_status_checks` rule applies, so nothing makes `check
     /// registry` required: the operator runs `check versions registry` on the
-    /// Version PR before merging, and the freeze is reported, not enforced.
+    /// Version PR before merging, and the gate is reported, not enforced.
     Neither,
     /// The rules could not be read.
     Unknown {
@@ -566,14 +543,14 @@ pub enum Tier {
     },
 }
 
-impl Tier {
-    /// The tier of the default branch's rules, from `GET
+impl Enforcement {
+    /// The enforcement level of the default branch's rules, from `GET
     /// /repos/{owner}/{repo}/rules/branches/{default}`.
     ///
     /// It never fails. Without a token, without a default branch name, or
     /// when GitHub refuses the read, as it does with a 403 or a 404 to a
-    /// token that cannot read the rules, the tier is [`Tier::Unknown`] with
-    /// the reason.
+    /// token that cannot read the rules, the level is
+    /// [`Enforcement::Unknown`] with the reason.
     #[must_use]
     pub fn read(root: &Path) -> Self {
         let Some(token) = release::env_token() else {
@@ -599,12 +576,12 @@ impl Tier {
         )?))
     }
 
-    /// The tier of a branch whose rules have these `types`.
+    /// The enforcement level of a branch whose rules have these `types`.
     ///
     /// Only a `required_status_checks` rule can make the job that runs
     /// `check registry` required, so a branch without one is
-    /// [`Tier::Neither`], whatever other rules it holds. With that rule, a
-    /// `merge_queue` rule makes the tier [`Tier::MergeQueue`].
+    /// [`Enforcement::Neither`], whatever other rules it has. With that rule,
+    /// a `merge_queue` rule makes the level [`Enforcement::MergeQueue`].
     fn of_rules(types: &[String]) -> Self {
         let has = |wanted: &str| types.iter().any(|kind| kind == wanted);
         match (has("required_status_checks"), has("merge_queue")) {
@@ -614,7 +591,7 @@ impl Tier {
         }
     }
 
-    /// The tier in a few words.
+    /// The enforcement level in a few words.
     #[must_use]
     pub fn label(&self) -> String {
         match self {
@@ -625,8 +602,8 @@ impl Tier {
         }
     }
 
-    /// What the tier leaves unenforced, or `None` when the freeze is
-    /// enforced or the tier is not known.
+    /// What the enforcement level leaves unenforced, or `None` when the gate
+    /// is enforced or the level is not known.
     #[must_use]
     pub const fn gap(&self) -> Option<&'static str> {
         match self {

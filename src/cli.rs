@@ -580,14 +580,14 @@ pub struct CheckArgs {
     /// `https://staging.crates.io/api/v1`, to prove a staging release.
     #[arg(long, value_name = "URL", default_value = crate::registry::CRATES_IO_API)]
     pub crates_io_api: String,
-    /// The crates.io sparse index root that the release freeze of `registry`
+    /// The crates.io sparse index root that the release gate of `registry`
     /// reads to learn whether a crate version is already published. Point it
     /// at crates.io's staging index, `https://index.staging.crates.io`, for a
     /// staging release.
     #[arg(long, value_name = "URL", default_value = crate::registry::CRATES_IO_INDEX)]
     pub crates_io_index: String,
     /// How many seconds `registry` waits for a running release workflow run
-    /// at the default branch's tip to end, before it decides the freeze. Past
+    /// at the default branch's tip to end, before it decides the gate. Past
     /// it the check fails, naming the run and this limit. It counts only on a
     /// `pull_request`, `pull_request_target` or `merge_group` event.
     #[arg(long, value_name = "SECONDS", default_value_t = 1800)]

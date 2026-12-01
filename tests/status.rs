@@ -1443,96 +1443,96 @@ fn rules(recorded: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_raw(recorded.to_owned(), "application/json")
 }
 
-/// A merge queue among the rules of the default branch is the tier `merge
-/// queue`.
+/// A merge queue among the rules of the default branch is the enforcement
+/// level `merge queue`.
 #[tokio::test]
-async fn status_names_the_merge_queue_tier() {
+async fn status_names_the_merge_queue_enforcement() {
     let printed =
         status_for_rules(true, rules(include_str!("testdata/rules/merge-queue.json"))).await;
     assert_eq!(
         printed,
         indoc! {"
-               pending  0
-                assets  none
-            unreleased  0
-                  tier  merge queue
+                pending  0
+                 assets  none
+             unreleased  0
+            enforcement  merge queue
         "}
     );
 }
 
-/// Rules with no merge queue are the tier `rulesets without a queue`.
+/// Rules with no merge queue are `rulesets without a queue`.
 #[tokio::test]
-async fn status_names_the_rulesets_without_a_queue_tier() {
+async fn status_names_the_rulesets_without_a_queue_enforcement() {
     let printed = status_for_rules(true, rules(include_str!("testdata/rules/rulesets.json"))).await;
     assert_eq!(
         printed,
         indoc! {"
-               pending  0
-                assets  none
-            unreleased  0
-                  tier  rulesets without a queue
+                pending  0
+                 assets  none
+             unreleased  0
+            enforcement  rulesets without a queue
         "}
     );
 }
 
-/// No rule at all is the tier `neither`, and `status` shows the freeze is
-/// reported and not enforced.
+/// No rule at all is `neither`, and `status` shows the gate is reported and
+/// not enforced.
 #[tokio::test]
-async fn status_names_the_neither_tier() {
+async fn status_names_the_neither_enforcement() {
     let printed = status_for_rules(true, rules(include_str!("testdata/rules/none.json"))).await;
     assert_eq!(
         printed,
         indoc! {"
-               pending  0
-                assets  none
-            unreleased  0
-                  tier  neither
-                freeze  reported, not enforced
+                pending  0
+                 assets  none
+             unreleased  0
+            enforcement  neither
+                   gate  reported, not enforced
         "}
     );
 }
 
-/// Rules that hold no `required_status_checks` rule, only `deletion` and
-/// `pull_request`, make nothing require `check registry`: the tier is
-/// `neither`, and `status` shows the freeze is reported and not enforced.
+/// Rules that lack `required_status_checks`, with only `deletion` and
+/// `pull_request`, make nothing require `check registry`: enforcement is
+/// `neither`, and `status` shows the gate is reported and not enforced.
 #[tokio::test]
-async fn status_names_the_neither_tier_without_required_checks() {
+async fn status_names_the_neither_enforcement_without_required_checks() {
     let printed =
         status_for_rules(true, rules(include_str!("testdata/rules/no-checks.json"))).await;
     assert_eq!(
         printed,
         indoc! {"
-               pending  0
-                assets  none
-            unreleased  0
-                  tier  neither
-                freeze  reported, not enforced
+                pending  0
+                 assets  none
+             unreleased  0
+            enforcement  neither
+                   gate  reported, not enforced
         "}
     );
 }
 
 /// A merge queue with no `required_status_checks` rule makes nothing require
-/// `check registry`: the tier is `neither`, whatever the queue holds.
+/// `check registry`: enforcement is `neither`, whatever the queue has.
 #[tokio::test]
-async fn status_names_the_neither_tier_for_a_queue_without_checks() {
+async fn status_names_the_neither_enforcement_for_a_queue_without_checks() {
     let printed =
         status_for_rules(true, rules(include_str!("testdata/rules/queue-only.json"))).await;
     assert_eq!(
         printed,
         indoc! {"
-               pending  0
-                assets  none
-            unreleased  0
-                  tier  neither
-                freeze  reported, not enforced
+                pending  0
+                 assets  none
+             unreleased  0
+            enforcement  neither
+                   gate  reported, not enforced
         "}
     );
 }
 
-/// Without a token no request reads the rules: the tier is unknown, with the
-/// reason, and `status` still succeeds.
+/// Without a token no request reads the rules: enforcement is unknown, with
+/// the reason, and `status` still succeeds.
 #[tokio::test]
-async fn status_shows_an_unknown_tier_without_a_token() {
+async fn status_shows_an_unknown_enforcement_without_a_token() {
     let printed = status_for_rules(
         false,
         rules(include_str!("testdata/rules/merge-queue.json")),
@@ -1541,10 +1541,10 @@ async fn status_shows_an_unknown_tier_without_a_token() {
     assert_eq!(
         printed,
         indoc! {"
-               pending  0
-                assets  none
-            unreleased  not checked (no GITHUB_TOKEN or GH_TOKEN)
-                  tier  unknown (no GITHUB_TOKEN or GH_TOKEN)
+                pending  0
+                 assets  none
+             unreleased  not checked (no GITHUB_TOKEN or GH_TOKEN)
+            enforcement  unknown (no GITHUB_TOKEN or GH_TOKEN)
         "}
     );
 }

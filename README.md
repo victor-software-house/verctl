@@ -619,14 +619,14 @@ Bare `check` runs `fragments` and `served`, which need only the checkout, and `-
 `check registry` proves, with no token, that each crates.io crate the default branch has exists and lists every login the top-level or per-package `owners` names.  
 `check trust` reads an owner's token from `VERCTL_OWNER_TOKEN` and proves that a trusted publisher entry names this repository and `release_workflow`, which is `release.yml` when omitted.
 
-`check registry` also freezes the default branch while it has a version whose release is incomplete.  
+`check registry` also runs the release gate while the default branch has a version whose release is incomplete.  
 On a `pull_request`, `pull_request_target`, or `merge_group` event it fails, naming each pending `<name>@<version>`, and needs `GITHUB_TOKEN`.  
 Elsewhere the pending release is a notice.  
 Before it decides, it waits for a running `release_workflow` run at the default branch's tip, up to `--release-wait` seconds (`VERCTL_RELEASE_WAIT`, 1800 when omitted).  
-A pull request labelled `verctl: unfreeze` passes the freeze and no other proof, for a release that can never complete.  
-`release` and `release --dry-run` run `registry` without the freeze.
+A pull request labelled `verctl: bypass-gate` bypasses the gate and no other proof, for a release that can never complete.  
+`release` and `release --dry-run` run `registry` without the gate.
 
-`status` names the enforcement tier from the default branch's rules: `merge queue`, `rulesets without a queue`, or `neither`, where the freeze is reported and not enforced.  
+`status` names the enforcement level from the default branch's rules: `merge queue`, `rulesets without a queue`, or `neither`, where the gate is reported and not enforced.  
 A branch with no `required_status_checks` rule is `neither`, whatever other rules apply, because nothing makes `check registry` required.  
 With a merge queue, require the job that runs `check registry` on the merge-group commit.  
 With rulesets and no queue, require it on every pull request, up to date with the default branch.  
