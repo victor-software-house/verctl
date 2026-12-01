@@ -7,42 +7,6 @@ A complete release publishes nothing, so a rerun is safe.
 
 ## Requirements
 
-### Requirement: verctl publishes only at a version commit
-
-`verctl publish` SHALL run only when HEAD is the version commit of at least one
-package whose release is incomplete.
-
-The version commit is the newest commit on the default branch's first-parent
-history where that package's version became its version at HEAD.
-On any other commit with an incomplete release it SHALL exit non-zero before
-any side effect and name the version commit.
-
-#### Scenario: HEAD has moved past the release
-
-- **WHEN** commit `A` set `demo` to `0.4.6`, commit `B` followed without touching `Cargo.toml`, crates.io lacks `0.4.6`, and `verctl publish` runs at `B`
-- **THEN** it exits non-zero before any publish and names commit `A`
-
-### Requirement: A publish acts only on the packages released at HEAD
-
-`verctl publish` SHALL publish, tag, and release only the packages whose
-version commit is HEAD. It SHALL leave every other incomplete package
-untouched and name it in the report.
-
-#### Scenario: Another package is pending at an older commit
-
-- **WHEN** commit `A` set `core` to `0.3.1`, later commit `C` set `app` to `0.2.1`, neither is published, and `verctl publish` runs at `C`
-- **THEN** it publishes, tags, and releases only `app@0.2.1`, creates no tag for `core`, and its report names `core@0.3.1` and commit `A`
-
-#### Scenario: The plan finds the commit
-
-- **WHEN** the same history, and `verctl publish --plan` runs at `B`
-- **THEN** it writes `commits=["<A>"]` and `pending=true` to `$GITHUB_OUTPUT`
-
-#### Scenario: Every incomplete commit, oldest first
-
-- **WHEN** commit `A` set `core` to `0.3.1` and later commit `C` set `app` to `0.2.1`, and neither release is complete
-- **THEN** `verctl publish --plan` writes `commits=["<A>","<C>"]`
-
 ### Requirement: A complete release is nothing to release
 
 With assets on, the declared assets count toward completeness; with
@@ -78,3 +42,60 @@ The JSON report SHALL carry `"outcome": "nothing-to-release"`.
 
 - **WHEN** the release of `demo@0.4.6` lacks only its `darwin-arm64` asset
 - **THEN** `verctl publish --plan` reports the version commit as pending, `verctl assets` plans only `darwin-arm64`, and `verctl publish` at that commit reports the publish, tag, and Release as `already`
+
+### Requirement: A release is checked for the assets declared at the version commit
+
+verctl SHALL check a release for an asset target only when `.ctl/ver.yaml` declares it both at HEAD and at the release's version commit.
+verctl SHALL check a release whose version commit has no `.ctl/ver.yaml` for no asset.
+`verctl publish --plan` and `verctl status` SHALL read the config at a version commit only when the release lacks a target that HEAD declares.
+
+#### Scenario: A target added after a release
+
+- **WHEN** commit `A` set `demo` to `0.0.1` with `assets.targets` containing `linux-x64`, the Release `v0.0.1` contains the `linux-x64` tarball, and a later commit adds `darwin-arm64`
+- **THEN** `verctl publish --plan` reports `nothing to release` for `demo@0.0.1`
+
+#### Scenario: A target the release commit declared
+
+- **WHEN** commit `A` set `demo` to `0.0.1` with `linux-x64` and `darwin-arm64`, and the Release `v0.0.1` contains only the `linux-x64` tarball
+- **THEN** `verctl publish --plan` reports commit `A` as pending, and `verctl assets` plans only `darwin-arm64`
+
+### Requirement: A release acts on every incomplete version HEAD has
+
+`verctl release` SHALL publish, tag, and release, from HEAD, every package version HEAD's manifests hold whose release is incomplete.
+It SHALL leave out a version that HEAD's manifests no longer hold, and name no older commit in its plan.
+
+#### Scenario: Two packages bumped at different commits
+
+- **WHEN** commit `A` set `core` to `0.3.1`, later commit `C` set `app` to `0.2.1`, neither is published, and `verctl release` runs at `C`
+- **THEN** it publishes, tags, and releases `core@0.3.1` and `app@0.2.1` from `C`
+
+#### Scenario: The plan names HEAD only
+
+- **WHEN** the same history, and `verctl status --github-output "$GITHUB_OUTPUT"` runs at `C`
+- **THEN** it writes `commits=["<C>"]` and `pending=true` to `$GITHUB_OUTPUT`
+
+#### Scenario: A version HEAD no longer has
+
+- **WHEN** commit `A` set `core` to `0.3.1`, later commit `C` set it to `0.4.0`, neither is published, and `verctl release` runs at `C`
+- **THEN** it publishes `core@0.4.0` only, and `core@0.3.1` stays unpublished
+
+#### Scenario: HEAD moved past the version commit
+
+- **WHEN** commit `A` set `demo` to `0.4.6`, commit `B` followed without touching `Cargo.toml`, crates.io lacks `0.4.6`, and `verctl release` runs at `B`
+- **THEN** it publishes `demo@0.4.6` from `B`
+
+### Requirement: A run releases HEAD's versions only, from HEAD
+
+A release run SHALL release the versions HEAD's manifests hold, from HEAD.
+`verctl status` SHALL list HEAD's incomplete releases only.
+The reusable `release.yml` SHALL check out no commit other than the one that triggered it.
+
+#### Scenario: Status lists HEAD's versions
+
+- **WHEN** commit `A` set `core` to `0.3.1` and was never released, a later commit `C` set `core` to `0.4.0`, HEAD is `C`, and `verctl status` runs
+- **THEN** it lists `core@0.4.0` and does not list `core@0.3.1`
+
+#### Scenario: The workflow checks out one commit
+
+- **WHEN** `release.yml` runs on a push to `main`
+- **THEN** every `actions/checkout` step in it checks out `github.sha` and no job checks out another ref

@@ -127,7 +127,7 @@ Alternative: verctl's own clients for every registry, as
 authenticated registry protocol is a project, while the crates.io index read
 is one unauthenticated request.
 
-[rrw]: ../../reusable-release-workflow/design.md
+[rrw]: ../2026-12-01-reusable-release-workflow/design.md
 [ravc]: ../2026-11-10-release-at-version-commit/design.md
 [docs]: ../2026-11-10-docs-build-check/design.md
 [bie]: ../../built-in-ecosystems/design.md

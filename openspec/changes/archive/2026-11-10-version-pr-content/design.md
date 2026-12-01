@@ -130,4 +130,4 @@ without the check means skipping `check --versions` on that pull request.
 [rsm]: ../../release-state-machine/design.md
 [ver-044]: ../../../../tasks.yaml
 [ver-105]: ../../../../tasks.yaml
-[vpi]: ../../version-pr-identity/design.md
+[vpi]: ../2026-12-01-version-pr-identity/design.md

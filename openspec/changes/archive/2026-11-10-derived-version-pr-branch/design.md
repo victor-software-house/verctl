@@ -45,5 +45,5 @@ Lost: a called workflow cannot run a script from verctl's repository without a
 second checkout of verctl at the pinned commit.
 The action and the workflow would also carry two copies of the same rule.
 
-[rrw]: ../../reusable-release-workflow/design.md
-[vpi]: ../../version-pr-identity/design.md
+[rrw]: ../2026-12-01-reusable-release-workflow/design.md
+[vpi]: ../2026-12-01-version-pr-identity/design.md

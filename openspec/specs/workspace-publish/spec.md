@@ -12,24 +12,22 @@ The index decides which members are published, and a rate limit stops the releas
 A package on the stock cargo publisher SHALL be published member by member
 when both of these hold:
 
-- neither it nor `publishers.cargo` has a `publish` or `query` override;
+- neither it nor `publishers.cargo` replaces the upload command or declares a
+  `query`;
 - its `path` is a manifest with a `[workspace]` table and no `[package]`
   table.
 
-Its upload SHALL run
-`cargo publish --locked --manifest-path <path> --package <member>` once for
-each workspace member whose `publish` is not `false`, each under its own
-timeout. A member with `publish = false` SHALL never be published.
+A `publish` mapping of options SHALL NOT count as a replaced command.
 
 #### Scenario: Two crates and a tool crate
 
 - **WHEN** `.ctl/ver.yaml` declares `demo` at `Cargo.toml`, a virtual manifest whose members are `core`, `app`, and `xtask`, and `xtask` sets `publish = false`
-- **THEN** `verctl publish --dry-run` lists `core` and `app` and not `xtask`
+- **THEN** `verctl release --dry-run` lists `core` and `app` and not `xtask`
 
 #### Scenario: An overridden upload keeps one command
 
 - **WHEN** the same package declares `publish: [cargo, publish, --locked, --workspace]`
-- **THEN** `verctl publish` runs that one command, as before this change
+- **THEN** `verctl release` runs that one command
 
 ### Requirement: Members publish in dependency order
 
@@ -87,13 +85,37 @@ after "try again after". It SHALL create no tag and no Release in that run.
 - **WHEN** `cargo publish` for `app` fails with `the remote server responded with an error (status 429 Too Many Requests): You have published too many new crates in a short period of time. Please try again after Sat, 19 Oct 2026 01:23:45 GMT or email help@crates.io to have your limit increased.`
 - **THEN** `verctl publish` exits non-zero with a message that names `app@0.0.2` and `Sat, 19 Oct 2026 01:23:45 GMT`, and no tag `v0.0.2` exists
 
-### Requirement: `verctl docs` waits for every library member
+### Requirement: Each published member gets its own cargo publish
 
-`verctl docs` SHALL wait for each published member bound for crates.io that
-has a library target, at the member's version. It SHALL do so when the
-package's tag names HEAD.
+The upload of a package published member by member SHALL run
+`cargo publish --locked --manifest-path <path> --package <member>` once for
+each workspace member whose `publish` is not `false`, each under its own
+timeout. With `publish: {verify: false}` on the package, each of those
+commands SHALL also carry `--no-verify`. A member with `publish = false`
+SHALL never be published.
 
-#### Scenario: A binary member
+#### Scenario: Options reach every member
 
-- **WHEN** members `core` (a library) and `app` (a binary only) are released at the tag on HEAD
-- **THEN** `verctl docs` waits for `core` and not for `app`
+- **WHEN** package `demo` at a virtual manifest whose members are `core` and `app` declares `publish: {verify: false}` and crates.io lists neither member
+- **THEN** `verctl release` runs `cargo publish` once for `core` and once for `app`, each with `--package <member>` and `--no-verify`, and checks each against the crates.io index
+
+### Requirement: A member upload passes the cooldown for its own siblings
+
+When a workspace member's `cargo publish` fails and cargo names as too new only crates that are members of the same workspace, verctl SHALL run that upload once more with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, and that run SHALL decide.
+When cargo names any other crate, the upload SHALL fail with an error that names each refused crate that is not a member.
+The second run SHALL happen only when the upload's command passes `--locked` or `--frozen`.
+
+#### Scenario: A sibling published seconds earlier
+
+- **WHEN** `release` publishes `ctl-text` and then `ctl-layout`, which requires `ctl-text = "=0.8.0-rc.2"`, under a three-day cooldown
+- **THEN** the first `ctl-layout` upload fails on the cooldown, the second runs with the cooldown off, and `ctl-layout` is published
+
+#### Scenario: A publisher without --locked
+
+- **WHEN** a `publish` list replaces the command with one that passes neither `--locked` nor `--frozen`, and the cooldown refuses a sibling
+- **THEN** the upload fails without a second run, and the error shows the missing `--locked`
+
+#### Scenario: A third-party crate too new
+
+- **WHEN** the cooldown refuses `serde` for a member's upload
+- **THEN** the upload fails without a second run, and the error names `serde` as not a member of the workspace

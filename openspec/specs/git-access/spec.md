@@ -22,7 +22,7 @@ verctl SHALL NOT write the index.
 
 #### Scenario: Prepare inside a pre-commit hook
 
-- **WHEN** `verctl prepare --dry-run` runs with `GIT_INDEX_FILE=.git/hook-index` naming an empty index, `GIT_DIR=.git`, and `GIT_WORK_TREE=.`
+- **WHEN** `verctl version --dry-run` runs with `GIT_INDEX_FILE=.git/hook-index` naming an empty index, `GIT_DIR=.git`, and `GIT_WORK_TREE=.`
 - **THEN** it reports the same plan as without those variables, `.git/index` keeps its bytes, and `git status --porcelain` prints nothing
 
 ### Requirement: The push token stays out of argv, URLs, and errors

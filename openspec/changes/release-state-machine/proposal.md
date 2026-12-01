@@ -74,9 +74,9 @@ what shipped code settled.
 3. Docs: README, the instructions, the operator skill, AGENTS.md, and
    `docs/served-files.md` are rewritten for 0.8.0.
 
-[drs]: ../derived-release-state/proposal.md
-[rc]: ../release-completion/proposal.md
-[vpi]: ../version-pr-identity/proposal.md
+[drs]: ../archive/2026-12-01-derived-release-state/proposal.md
+[rc]: ../archive/2026-12-01-release-completion/proposal.md
+[vpi]: ../archive/2026-12-01-version-pr-identity/proposal.md
 [vpc]: ../archive/2026-11-10-version-pr-content/proposal.md
 [bb]: ../building-blocks/proposal.md
 [bie]: ../built-in-ecosystems/proposal.md

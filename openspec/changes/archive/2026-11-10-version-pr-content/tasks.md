@@ -11,7 +11,7 @@ State notes are from the code on `main` at [cb1be28][main], read on 2026-11-09 (
 
 - [x] 1.4 `version` replaces `prepare`, and the report field `next` becomes `after`. Proof: the version-content version-step scenarios pass
   - 2026-11-09, not started: the verb is `prepare` (`src/cli.rs:40`).
-  - 2026-11-09, in 0.8.0 through [command-renames](../../command-renames/proposal.md) (queue row [VER-091][ver-091]), with `pin` renamed `render` and no change to what the version step does.
+  - 2026-11-09, in 0.8.0 through [command-renames](../2026-12-01-command-renames/proposal.md) (queue row [VER-091][ver-091]), with `pin` renamed `render` and no change to what the version step does.
   - 2026-11-10, the verb and the field ship on `main` at [98efe62][head]. Open: the version-step scenarios, which 2.1 adds.
   Evidence, 2026-11-10: [#275][verctl#275] renamed the verb, and the report field is `after`.
 

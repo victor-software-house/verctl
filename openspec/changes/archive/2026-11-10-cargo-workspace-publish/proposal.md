@@ -31,7 +31,7 @@ It takes decisions 9 and 10 of
 [release-state-machine](../../release-state-machine/design.md) and the
 building-blocks requirement "Cargo is a built-in" for this one case. It does
 so ahead of the breaking minor, as
-[reusable-release-workflow](../../reusable-release-workflow/proposal.md) took
+[reusable-release-workflow](../2026-12-01-reusable-release-workflow/proposal.md) took
 slice B.
 
 The orchestrator decided this approach on 2026-10-18. Two alternatives lost:
