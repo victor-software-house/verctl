@@ -119,7 +119,7 @@ pub fn uploads(
 ) -> Result<Vec<Upload>> {
     let manifest = root.join(&spec.path);
     let Some((recipe, options, members)) =
-        workspace(&Publisher::of(config, spec, root)?, config, spec, root)?
+        Publisher::of(config, spec, root)?.workspace(config, spec, root)?
     else {
         return Ok(vec![Upload {
             name: entry.name.clone(),
@@ -183,51 +183,6 @@ pub fn workspace_members(
     root: &Path,
 ) -> Result<Option<Vec<members::Member>>> {
     Publisher::of(config, spec, root)?.members(config, spec, root)
-}
-
-impl Publisher {
-    /// The members this publisher uploads one by one, in publish order, or
-    /// `None` when it uploads the package as one; see [`workspace_members`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the manifest cannot be read or parsed, or when
-    /// [`members::members`] fails.
-    pub fn members(
-        &self,
-        config: &Config,
-        spec: &PackageSpec,
-        root: &Path,
-    ) -> Result<Option<Vec<members::Member>>> {
-        Ok(workspace(self, config, spec, root)?.map(|(_, _, members)| members))
-    }
-}
-
-/// A workspace package's cargo recipe, its options, and its members; see
-/// [`workspace_members`].
-fn workspace(
-    publisher: &Publisher,
-    config: &Config,
-    spec: &PackageSpec,
-    root: &Path,
-) -> Result<Option<(PublisherSpec, CargoPublish, Vec<members::Member>)>> {
-    let Publisher::Cargo { recipe, options } = publisher else {
-        return Ok(None);
-    };
-    let declares_query = spec.query.is_some()
-        || config
-            .publishers
-            .get("cargo")
-            .is_some_and(|over| over.query.is_some());
-    let manifest = root.join(&spec.path);
-    if declares_query || !members::is_virtual(&manifest)? {
-        return Ok(None);
-    }
-    Ok(Some((
-        recipe.clone(),
-        *options,
-        members::members(&manifest)?,
-    )))
 }
 
 /// A query check whose `{name}` is the name the manifest declares, read only
@@ -834,11 +789,9 @@ mod tests {
 
     #[test]
     fn custom_argv_is_the_whole_recipe() {
-        let spec = PublisherSpec {
-            noun: Some("wheel".into()),
-            argv: Some(vec!["uv".into(), "publish".into()]),
-            ..PublisherSpec::default()
-        };
+        let mut spec = PublisherSpec::default();
+        spec.noun = Some("wheel".into());
+        spec.argv = Some(vec!["uv".into(), "publish".into()]);
         let (noun, argv) = spec
             .render("uv", Path::new("pyproject.toml"), None)
             .unwrap();

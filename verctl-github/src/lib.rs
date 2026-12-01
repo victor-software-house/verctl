@@ -232,8 +232,9 @@ pub enum Stage {
 
 /// The Release a run creates for a tag: a draft for `release`, or a Release
 /// published at once for [`ensure_release`].
+///
+/// Not `#[non_exhaustive]`: `verctl-release` constructs it directly.
 #[derive(Debug, Clone, Copy)]
-#[non_exhaustive]
 pub struct NewRelease<'a> {
     /// The tag the Release is for.
     pub tag: &'a str,
@@ -1099,8 +1100,9 @@ async fn peel_tag(crab: &Octocrab, repo: &Repo, tag: &str, tag_sha: &str) -> Res
 }
 
 /// What GitHub has for one release tag.
+///
+/// Not `#[non_exhaustive]`: `verctl-release` constructs fixtures directly.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct ReleaseState {
     /// The commit the tag names, peeled through an annotated tag. `None` when
     /// the tag does not exist.

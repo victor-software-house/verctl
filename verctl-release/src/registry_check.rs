@@ -39,7 +39,7 @@ use verctl_core::bump;
 use verctl_core::config::{Config, ReleaseCheck};
 use verctl_core::registry_token::{NewCrates, OWNER};
 use verctl_git as git;
-use verctl_github::{self as github, Repo};
+use verctl_github::Repo;
 use verctl_registry::{self as registry, Check, GithubConfig, TrustedUpload};
 
 use crate::gate::{self, Gate};

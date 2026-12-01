@@ -294,10 +294,7 @@ pub fn pending(
         };
         let release_commit =
             resolve_release_commit(root, spec, entry, &driver, &tag, &head, release)?;
-        let commit = VersionCommit {
-            sha: head.clone(),
-            depth: 0,
-        };
+        let commit = VersionCommit::new(head.clone(), 0);
         let count = release
             .draft
             .then(|| counts.entry(tag.clone()).or_default());
@@ -1126,10 +1123,7 @@ mod tests {
     }
 
     fn at(sha: &str, depth: usize) -> VersionCommit {
-        VersionCommit {
-            sha: sha.into(),
-            depth,
-        }
+        VersionCommit::new(sha.into(), depth)
     }
 
     fn target(id: &str) -> MatrixTarget {

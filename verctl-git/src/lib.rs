@@ -730,6 +730,15 @@ pub struct VersionCommit {
     pub depth: usize,
 }
 
+impl VersionCommit {
+    /// Build a version commit at `sha` and `depth` first-parent steps below
+    /// HEAD.
+    #[must_use]
+    pub const fn new(sha: String, depth: usize) -> Self {
+        Self { sha, depth }
+    }
+}
+
 /// What a commit contains at a package's path.
 #[derive(Debug)]
 enum PackageFile {
@@ -1814,8 +1823,10 @@ fn status_paths(
 }
 
 /// What [`commit_branch_and_push`] did: `Empty` when the tree was unchanged.
+///
+/// Not `#[non_exhaustive]`: `verctl-release` matches both outcomes
+/// exhaustively.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
-#[non_exhaustive]
 pub enum PushOutcome {
     /// No version files changed.
     Empty,

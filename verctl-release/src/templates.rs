@@ -420,8 +420,9 @@ fn ensure_inside(root: &Path, target: &Path) -> Result<()> {
 mod tests {
     use std::os::unix::fs::symlink;
 
-    use indoc::indoc;
+    use indoc::{formatdoc, indoc};
     use tempfile::TempDir;
+    use verctl_core::config::Config;
 
     use super::*;
     use crate::test_git;
@@ -617,17 +618,20 @@ mod tests {
             (SERVED, dotted.as_str()),
         ] {
             let root = repo(&[(TEMPLATE_PATH, template), (SERVED, BEFORE)]);
-            let pin = Pin {
-                file: PathBuf::from(pin_file),
-                tool: None,
-                pattern_ids: Vec::new(),
-                patterns: Vec::new(),
-                package: "verctl".to_owned(),
-            };
+            let parsed = Config::parse(&formatdoc! {"
+                packages:
+                  - name: verctl
+                    path: Cargo.toml
+                pins:
+                  - file: {pin_file}
+                    tool: verctl
+                    package: verctl
+            "})
+            .unwrap();
             let error = write(
                 root.path(),
                 &Templates::default(),
-                &[pin],
+                &parsed.pins,
                 &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
             )
             .unwrap_err();
@@ -935,10 +939,9 @@ mod tests {
     #[test]
     fn the_source_tree_and_suffix_are_configurable() {
         let root = repo(&[("served/tasks/ver/ver.tmpl", TEMPLATE), (SERVED, BEFORE)]);
-        let config = Templates {
-            source: PathBuf::from("served"),
-            suffix: ".tmpl".to_owned(),
-        };
+        let mut config = Templates::default();
+        config.source = PathBuf::from("served");
+        config.suffix = ".tmpl".to_owned();
         let rendered = write(
             root.path(),
             &config,

@@ -17,7 +17,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 
 use crate::config::{Config, PackageSpec, Prerelease, PublishOptions};
-use crate::opt_out;
+use crate::{members, opt_out};
 
 /// A publisher recipe: the command to upload a package and where its registry
 /// config lives.
@@ -380,8 +380,10 @@ impl CargoPublish {
 ///
 /// Every command that uploads, checks a registry, or asks whether a package
 /// publishes reads this, so the answer is decided in one place.
+///
+/// Not `#[non_exhaustive]`: `verctl-release` matches every variant
+/// exhaustively.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub enum Publisher {
     /// A tag and a Release, with no registry upload.
     ReleaseOnly,
@@ -512,6 +514,56 @@ impl Publisher {
     /// manifest cannot be read or parsed.
     pub fn of_in(config: &Config, spec: &PackageSpec, root: &Path, tree: &Path) -> Result<Self> {
         Ok(Self::settle(config, spec, root, tree)?.0)
+    }
+
+    /// The members this publisher uploads one by one, in publish order, or
+    /// `None` when it uploads the package as one.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the manifest cannot be read or parsed, or when
+    /// [`members::members`] fails.
+    pub fn members(
+        &self,
+        config: &Config,
+        spec: &PackageSpec,
+        root: &Path,
+    ) -> Result<Option<Vec<members::Member>>> {
+        Ok(self
+            .workspace(config, spec, root)?
+            .map(|(_, _, members)| members))
+    }
+
+    /// A workspace package's cargo recipe, its options, and its members, or
+    /// `None` when the package uploads as one.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the manifest cannot be read or parsed, or when
+    /// [`members::members`] fails.
+    pub fn workspace(
+        &self,
+        config: &Config,
+        spec: &PackageSpec,
+        root: &Path,
+    ) -> Result<Option<(PublisherSpec, CargoPublish, Vec<members::Member>)>> {
+        let Self::Cargo { recipe, options } = self else {
+            return Ok(None);
+        };
+        let declares_query = spec.query.is_some()
+            || config
+                .publishers
+                .get("cargo")
+                .is_some_and(|over| over.query.is_some());
+        let manifest = root.join(&spec.path);
+        if declares_query || !members::is_virtual(&manifest)? {
+            return Ok(None);
+        }
+        Ok(Some((
+            recipe.clone(),
+            *options,
+            members::members(&manifest)?,
+        )))
     }
 
     /// The publisher of `spec`, and the manifest's reason when its opt-out

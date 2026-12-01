@@ -21,8 +21,10 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
 
 /// How `check` treats a lockfile on a Version PR.
+///
+/// Not `#[non_exhaustive]`: `verctl-release` matches every variant
+/// exhaustively.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Kind {
     /// verctl parses it, and only workspace versions may move.
     Parsed(Format),

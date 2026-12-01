@@ -162,7 +162,7 @@ fn problems(root: &Path, head: &Config, inputs: &Inputs, base: &MergeBase) -> Re
     let replay = Replay::run(scratch.path(), workdir, root, inputs)?;
     let mut problems = replay.problems.clone();
     let root = root.canonicalize().context("the config root")?;
-    let served = served(&root, head, workdir, &mut problems)?;
+    let served = served(&root, head, workdir, inputs.surface.as_ref(), &mut problems)?;
     let mut locks = Vec::new();
     let paths: BTreeSet<&String> = base.changed().iter().chain(&replay.written).collect();
     for path in paths {

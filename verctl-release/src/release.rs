@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::{env, fs, iter, slice};
+use std::{fs, iter, slice};
 
 use anyhow::{Context, Result, ensure};
 use ctl_core::{formatdoc, writedoc};
@@ -845,9 +845,9 @@ mod tests {
     }
 
     fn maintainers() -> Changelog {
-        Changelog {
-            internal_authors: vec!["any-victor".into()],
-        }
+        let mut changelog = Changelog::default();
+        changelog.internal_authors = vec!["any-victor".into()];
+        changelog
     }
 
     #[test]

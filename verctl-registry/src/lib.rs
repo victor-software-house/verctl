@@ -102,8 +102,10 @@ pub const LISTING_DELAYS: [Duration; 6] = [
 ];
 
 /// How `release` decides whether a package version is already published.
+///
+/// Not `#[non_exhaustive]`: `verctl-release` matches every variant
+/// exhaustively.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Check {
     /// Read the crate's file in the crates.io sparse index.
     CratesIo {
@@ -161,8 +163,10 @@ impl Check {
 }
 
 /// Where a cargo package publishes, as far as verctl can tell.
+///
+/// Not `#[non_exhaustive]`: `verctl-release` matches every variant
+/// exhaustively.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum CargoTarget {
     /// Every place Cargo reads the target names crates.io.
     CratesIo,
@@ -518,8 +522,10 @@ pub fn crates_io_user_owners(base: &str, name: &str) -> Result<Option<Vec<String
 
 /// How a crate's newest version reached crates.io, as its `trustpub_data`
 /// records it.
+///
+/// Not `#[non_exhaustive]`: `verctl-release` matches every variant
+/// exhaustively.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum TrustedUpload {
     /// Trusted publishing from a GitHub Actions run.
     GitHub {
@@ -694,8 +700,10 @@ pub fn crates_io_github_configs(base: &str, name: &str, token: &str) -> Result<T
 }
 
 /// What crates.io answered to a request to add a trusted publisher entry.
+///
+/// Not `#[non_exhaustive]`: `verctl-release` matches every variant
+/// exhaustively.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum CreateOutcome {
     /// 200: the entry exists now.
     Created,
