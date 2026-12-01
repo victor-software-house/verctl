@@ -400,11 +400,10 @@ fn disallowed_repair_paths<'a>(
         .iter()
         .flat_map(|spec| {
             let manifest = normalize_rel(&spec.path);
-            let changelog = spec
-                .changelog_path(root)
+            let changelog_abs = spec.changelog_path(root);
+            let changelog = changelog_abs
                 .strip_prefix(root)
-                .map(normalize_rel)
-                .unwrap_or_else(|_| normalize_rel(&spec.changelog_path(root)));
+                .map_or_else(|_| normalize_rel(&changelog_abs), normalize_rel);
             [manifest, changelog]
         })
         .collect();
@@ -473,10 +472,10 @@ fn is_release_plumbing(path: &str) -> bool {
 }
 
 fn is_root_mise_file(path: &str) -> bool {
+    let ext = Path::new(path).extension();
     !path.contains('/')
-        && (path == "mise.toml"
-            || path == "mise.lock"
-            || (path.starts_with("mise.") && (path.ends_with(".toml") || path.ends_with(".lock"))))
+        && path.starts_with("mise.")
+        && ext.is_some_and(|e| e == "toml" || e == "lock")
 }
 
 /// The gate on an event that never fails it.
@@ -786,7 +785,8 @@ mod tests {
             assert!(is_release_plumbing(path), "expected plumbing: {path}");
         }
         let changed: Vec<String> = allowed.iter().map(|path| (*path).to_owned()).collect();
-        assert!(disallowed_repair_paths(&changed, &config, Path::new(".")).is_empty());
+        let disallowed = disallowed_repair_paths(&changed, &config, Path::new("."));
+        assert_eq!(disallowed, Vec::<String>::new());
 
         let rejected = [
             "Cargo.toml",
