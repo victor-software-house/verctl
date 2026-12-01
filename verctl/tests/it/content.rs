@@ -826,8 +826,7 @@ fn js_repo(name: &str, lock: &str) -> Repo {
 
 /// A lockfile from `tests/testdata/lockfiles`.
 fn testdata(name: &str) -> String {
-    let path = common::repo_root()
-        .as_path()
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/testdata/lockfiles")
         .join(name);
     fs::read_to_string(path).expect("testdata")

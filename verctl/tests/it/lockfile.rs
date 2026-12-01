@@ -10,11 +10,8 @@ use std::path::Path;
 use indoc::{formatdoc, indoc};
 use verctl::lockfile::{Change, Format, Kind, Lockfile, kind};
 
-use crate::common;
-
 fn read(name: &str) -> String {
-    let path = common::repo_root()
-        .as_path()
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/testdata/lockfiles")
         .join(name);
     fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))

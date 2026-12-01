@@ -487,6 +487,7 @@ fn check_fails_closed_on_bad_fragment() {
     )
     .expect("write");
     let output = common::verctl()
+        .current_dir(common::repo_root())
         .args(["check", "-d"])
         .arg(&dir)
         .output()
@@ -669,6 +670,7 @@ fn help_has_short_and_long() {
 fn check_ok_when_dir_missing() {
     let root = TempDir::new().expect("tempdir");
     let output = common::verctl()
+        .current_dir(common::repo_root())
         .args(["check", "--format", "pretty", "--color", "never", "-d"])
         .arg(root.path().join("missing"))
         .output()
