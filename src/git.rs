@@ -384,6 +384,58 @@ fn blob_at(tree: &gix::Tree<'_>, rel: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&blob.data).into_owned())
 }
 
+/// Every blob named `file_name` under `dir` at commit `sha`, as
+/// `(path relative to dir, UTF-8 text)` pairs.
+///
+/// # Errors
+///
+/// Returns an error when `root` is in no repository, when `dir` is outside it,
+/// when `sha` names no commit in it, or when reading the tree or a blob fails.
+pub fn files_named_at(
+    root: &Path,
+    sha: &str,
+    dir: &Path,
+    file_name: &str,
+) -> Result<Vec<(String, String)>> {
+    let repo = discover(root).context("reading files at a commit needs a git repository")?;
+    let dir = dir
+        .canonicalize()
+        .with_context(|| format!("resolve {}", dir.display()))?;
+    let dir_rel = git_path(root, &dir, repo.workdir())
+        .with_context(|| format!("{} is not in the repository", dir.display()))?;
+    let id = gix::ObjectId::from_hex(sha.as_bytes()).with_context(|| format!("commit {sha}"))?;
+    let commit = repo
+        .find_commit(id)
+        .with_context(|| format!("commit {sha} is not in the repository"))?;
+    let mut found = Vec::new();
+    for (rel, (oid, kind)) in files_of(&commit.tree()?)? {
+        if !matches!(kind, EntryKind::Blob | EntryKind::BlobExecutable) {
+            continue;
+        }
+        let path = Path::new(&rel);
+        if path.file_name().and_then(|name| name.to_str()) != Some(file_name) {
+            continue;
+        }
+        let under_dir = if dir_rel.as_os_str().is_empty() {
+            path
+        } else if let Ok(stripped) = path.strip_prefix(&dir_rel) {
+            stripped
+        } else {
+            continue;
+        };
+        let blob = repo
+            .find_object(oid)
+            .with_context(|| format!("read {rel} at commit {sha}"))?
+            .try_into_blob()
+            .with_context(|| format!("{rel} at commit {sha} is not a blob"))?;
+        found.push((
+            under_dir.to_string_lossy().into_owned(),
+            String::from_utf8_lossy(&blob.data).into_owned(),
+        ));
+    }
+    Ok(found)
+}
+
 /// The commit at the default branch's tip, as a full hex SHA. The branch
 /// resolves as for [`files_on_merge_base`]: `origin/HEAD`, or else the first
 /// of `candidates` that `origin` has.
@@ -772,17 +824,46 @@ pub fn tagged_commit(
     read: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Option<VersionCommit>> {
     let repo = discover(root).context("reading a tagged commit needs a git repository")?;
+    let commit = repo
+        .head_commit()
+        .context("reading a tagged commit needs HEAD")?;
+    tagged_commit_from_commit(&repo, commit, "HEAD", root, path, sha, read)
+}
+
+/// Like [`tagged_commit`], starting from commit `start` instead of HEAD.
+pub(crate) fn tagged_commit_from(
+    root: &Path,
+    start: &str,
+    path: &Path,
+    sha: &str,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<VersionCommit>> {
+    let repo = discover(root).context("reading a tagged commit needs a git repository")?;
+    let id =
+        gix::ObjectId::from_hex(start.as_bytes()).with_context(|| format!("commit {start}"))?;
+    let commit = repo
+        .find_commit(id)
+        .with_context(|| format!("commit {start} is not in the repository"))?;
+    tagged_commit_from_commit(&repo, commit, start, root, path, sha, read)
+}
+
+fn tagged_commit_from_commit<'a>(
+    repo: &'a gix::Repository,
+    mut commit: gix::Commit<'a>,
+    start_label: &str,
+    root: &Path,
+    path: &Path,
+    sha: &str,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<VersionCommit>> {
     let rel = git_path(root, path, repo.workdir())
         .with_context(|| format!("{} is not in the repository", path.display()))?;
     let version_at =
         |commit: &gix::Commit<'_>| -> Result<PackageFile> { package_file_at(commit, &rel, read) };
-    let mut commit = repo
-        .head_commit()
-        .context("reading a tagged commit needs HEAD")?;
     let wanted = match version_at(&commit)? {
         PackageFile::Present(Some(version)) => version,
         PackageFile::Missing | PackageFile::Present(None) => {
-            bail!("HEAD has no version in {}", rel.display())
+            bail!("{start_label} has no version in {}", rel.display())
         }
     };
     let boundary: Vec<gix::ObjectId> = repo
@@ -810,7 +891,7 @@ pub fn tagged_commit(
         };
         commit = repo.find_commit(parent.detach())?;
     }
-    merged_release(&repo, &line, sha, &wanted, &version_at)
+    merged_release(repo, &line, sha, &wanted, &version_at)
 }
 
 /// `sha` as a release that HEAD has only through a merge: a commit off the

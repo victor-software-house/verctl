@@ -16,6 +16,7 @@
 //!
 //! [`Tier`] names how far the branch's rules enforce the freeze, for `status`.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
@@ -24,9 +25,10 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
+use crate::registry::RegistryCheck;
 use crate::registry_token::NewCrates;
-use crate::versions::{self, Skip};
-use crate::{git, github, lookup, pending, release};
+use crate::versions::{self, Skip, VersionRow};
+use crate::{bump, git, github, lookup, pending, publish, publisher, release};
 
 /// The label of a pull request that passes the freeze. It follows the
 /// `tool: state` form of release-please's `autorelease: pending`.
@@ -311,8 +313,20 @@ pub fn check(
     root: &Path,
     settings: &Settings<'_>,
 ) -> Result<Freeze> {
+    check_for_registry(config, config_path, root, settings).map(|(freeze, _)| freeze)
+}
+
+/// [`check`], alongside the names of workspace crates that `pending` proved
+/// were absent at their package's already-tagged release commit (empty unless
+/// the freeze is [`Freeze::Clear`]).
+pub(crate) fn check_for_registry(
+    config: &Config,
+    config_path: &Path,
+    root: &Path,
+    settings: &Settings<'_>,
+) -> Result<(Freeze, BTreeSet<String>)> {
     if config.packages.is_empty() {
-        return Ok(Freeze::Clear);
+        return Ok((Freeze::Clear, BTreeSet::new()));
     }
     let event = Event::from_env()?;
     let Some(token) = release::env_token() else {
@@ -320,9 +334,12 @@ pub fn check(
             event.is_none(),
             "the release freeze reads the default branch's releases and workflow runs, and needs GITHUB_TOKEN"
         );
-        return Ok(Freeze::NotChecked {
-            reason: "no GITHUB_TOKEN or GH_TOKEN".to_owned(),
-        });
+        return Ok((
+            Freeze::NotChecked {
+                reason: "no GITHUB_TOKEN or GH_TOKEN".to_owned(),
+            },
+            BTreeSet::new(),
+        ));
     };
     let Some(event) = event else {
         return reported(config, config_path, root, &token, settings);
@@ -330,16 +347,17 @@ pub fn check(
     let repo = github::repo(root)?;
     let tip = git::default_tip(root, &git::release_branch_candidates())?;
     wait_for_release(&token, &repo, &config.release_workflow, &tip, settings.wait)?;
-    let pending = held_releases(config, config_path, root, &token, settings.index)?;
+    let (pending, post_tag_members) =
+        held_releases(config, config_path, root, &token, settings.index)?;
     if pending.is_empty() {
-        return Ok(Freeze::Clear);
+        return Ok((Freeze::Clear, post_tag_members));
     }
     let stance = if event.unfreezes(&token, &repo)? {
         Stance::Unfrozen
     } else {
         Stance::Enforced
     };
-    Ok(Freeze::Held { stance, pending })
+    Ok((Freeze::Held { stance, pending }, BTreeSet::new()))
 }
 
 /// The freeze on an event that never fails it.
@@ -349,16 +367,24 @@ fn reported(
     root: &Path,
     token: &str,
     settings: &Settings<'_>,
-) -> Result<Freeze> {
+) -> Result<(Freeze, BTreeSet<String>)> {
     match held_releases(config, config_path, root, token, settings.index) {
-        Ok(pending) if pending.is_empty() => Ok(Freeze::Clear),
-        Ok(pending) => Ok(Freeze::Held {
-            stance: Stance::Reported,
-            pending,
-        }),
-        Err(error) if lookup::is_unavailable(&error) => Ok(Freeze::NotChecked {
-            reason: format!("{error:#}"),
-        }),
+        Ok((pending, post_tag_members)) if pending.is_empty() => {
+            Ok((Freeze::Clear, post_tag_members))
+        }
+        Ok((pending, _)) => Ok((
+            Freeze::Held {
+                stance: Stance::Reported,
+                pending,
+            },
+            BTreeSet::new(),
+        )),
+        Err(error) if lookup::is_unavailable(&error) => Ok((
+            Freeze::NotChecked {
+                reason: format!("{error:#}"),
+            },
+            BTreeSet::new(),
+        )),
         Err(error) => Err(error),
     }
 }
@@ -405,7 +431,8 @@ fn held_releases(
     root: &Path,
     token: &str,
     index: &str,
-) -> Result<Vec<PendingRelease>> {
+) -> Result<(Vec<PendingRelease>, BTreeSet<String>)> {
+    let list = github::ReleaseList::default();
     let planned = pending::pending(
         config,
         config_path,
@@ -416,11 +443,15 @@ fn held_releases(
         None,
         index,
         &NewCrates::Off,
-        &github::ReleaseList::default(),
+        &list,
     )?;
+    let mut post_tag_members = planned.post_tag_members;
     let candidates = git::release_branch_candidates();
     let held = versions::report_with(root, config, Skip::None, &candidates, &candidates)?;
-    Ok(planned
+    post_tag_members.extend(post_tag_members_on_default(
+        config, root, token, &held.rows, &list,
+    )?);
+    let pending = planned
         .commits
         .into_iter()
         .flat_map(|commit| commit.packages)
@@ -434,7 +465,80 @@ fn held_releases(
             name: package.name,
             version: package.version,
         })
-        .collect())
+        .collect();
+    Ok((pending, post_tag_members))
+}
+
+/// Workspace crates added on the default branch after its current version tag,
+/// for packages whose working-tree version moved ahead (such as a Version PR).
+fn post_tag_members_on_default(
+    config: &Config,
+    root: &Path,
+    token: &str,
+    rows: &[VersionRow],
+    list: &github::ReleaseList,
+) -> Result<BTreeSet<String>> {
+    let moved: Vec<(&VersionRow, &str)> = rows
+        .iter()
+        .filter_map(|row| {
+            let prev = row.released.as_deref()?;
+            (prev != row.local && !bump::unreleased(prev)).then_some((row, prev))
+        })
+        .collect();
+    if moved.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let repo = github::repo(root)?;
+    let tip = git::default_tip(root, &git::release_branch_candidates())?;
+    let planned = publish::plan(config, root)?;
+    let mut added = BTreeSet::new();
+    for (row, prev) in moved {
+        let Some((spec, entry)) = config
+            .packages
+            .iter()
+            .zip(&planned.packages)
+            .find(|(spec, _)| spec.name == row.name)
+        else {
+            continue;
+        };
+        if entry.argv.is_empty() || publisher::workspace_members(config, spec, root)?.is_none() {
+            continue;
+        }
+        let spec_manifest = root.join(&spec.path);
+        let driver = spec.resolve(config, root)?;
+        let Some(tip_raw) = git::file_at(root, &tip, &spec_manifest)? else {
+            continue;
+        };
+        if pending::version_in(&driver, &tip_raw).as_deref() != Some(prev) {
+            continue;
+        }
+        let tag = config
+            .tags
+            .render(prev, config.tags.uses_name().then_some(spec.name.as_str()))?;
+        let release = github::release_state(token, &repo, &tag, list)?;
+        let Some(named) = &release.tag else {
+            continue;
+        };
+        if named.eq_ignore_ascii_case(&tip) {
+            continue;
+        }
+        let Some(found) =
+            git::tagged_commit_from(root, &tip, &spec_manifest, named, &|raw: &str| {
+                pending::version_in(&driver, raw)
+            })?
+        else {
+            continue;
+        };
+        let existed = pending::cargo_packages_at(root, &found.sha, &spec_manifest)?;
+        for upload in publisher::uploads(config, spec, root, entry)? {
+            if let RegistryCheck::CratesIo { name } = upload.check
+                && !existed.contains(&name)
+            {
+                added.insert(name);
+            }
+        }
+    }
+    Ok(added)
 }
 
 /// How far the default branch's rules enforce the freeze.

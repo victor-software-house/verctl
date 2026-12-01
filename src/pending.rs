@@ -15,15 +15,17 @@
 //! them, and no other version.
 //! `status` lists them, and `release` releases them from HEAD.
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use ctl_core::input::Input;
+use glob::{MatchOptions, Pattern};
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
+use toml_edit::{Array, DocumentMut, Item};
 
 use crate::assets::{self, MatrixTarget};
 use crate::config::{Assets, Config, PackageSpec};
@@ -50,6 +52,9 @@ pub struct Pending {
     pub shortfalls: Vec<Shortfall>,
     /// Releases whose registries list some, but not all, of their uploads.
     pub partials: Vec<Partial>,
+    /// Workspace member crate names that did not exist at their package's
+    /// already-tagged release commit and were skipped when checking that tag.
+    pub(crate) post_tag_members: BTreeSet<String>,
 }
 
 /// A release whose registries list some, but not all, of the uploads that
@@ -268,6 +273,7 @@ pub fn pending(
     let mut states = Vec::new();
     let mut releases: BTreeMap<String, ReleaseState> = BTreeMap::new();
     let mut counts: BTreeMap<String, Count> = BTreeMap::new();
+    let mut post_tag_members: BTreeSet<String> = BTreeSet::new();
     for (index, (spec, entry)) in config.packages.iter().zip(&planned.packages).enumerate() {
         let zero = bump::unreleased(&entry.version);
         if zero && !zero_planned(config, root, spec, entry, crates_io_index, new_crates)? {
@@ -286,22 +292,8 @@ pub fn pending(
                 slot.insert(state)
             }
         };
-        let release_commit = match &release.tag {
-            Some(named) if !named.eq_ignore_ascii_case(&head) => {
-                git::tagged_commit(root, &root.join(&spec.path), named, &|raw: &str| {
-                    version_in(&driver, raw)
-                })?
-                .with_context(|| {
-                    format!(
-                        "tag {tag} names {named}: not HEAD {head} and not a first-parent commit \
-                         at {}@{}",
-                        entry.name, entry.version
-                    )
-                })?
-                .sha
-            }
-            Some(_) | None => head.clone(),
-        };
+        let release_commit =
+            resolve_release_commit(root, spec, entry, &driver, &tag, &head, release)?;
         let commit = VersionCommit {
             sha: head.clone(),
             depth: 0,
@@ -313,7 +305,19 @@ pub fn pending(
             index: crates_io_index,
             env,
         };
-        let listed = registry_lists(config, root, spec, entry, release, asked, count)?;
+        let tagged_at =
+            (!release_commit.eq_ignore_ascii_case(&head)).then_some(release_commit.as_str());
+        let listed = registry_lists(
+            config,
+            root,
+            spec,
+            entry,
+            release,
+            tagged_at,
+            asked,
+            count,
+            &mut post_tag_members,
+        )?;
         let head_targets: &[MatrixTarget] = if index == 0 { &targets } else { &[] };
         let declared = checked_targets(head_targets, &release.assets, || {
             declared_at(root, config_path, &release_commit)
@@ -341,6 +345,7 @@ pub fn pending(
         .collect();
     Ok(Pending {
         partials,
+        post_tag_members,
         ..group(states)
     })
 }
@@ -586,9 +591,40 @@ fn mapping_keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String
     deserializer.deserialize_map(Keys)
 }
 
+/// The commit that owns `release`'s tag, or `head` when untagged or at `head`.
+fn resolve_release_commit(
+    root: &Path,
+    spec: &PackageSpec,
+    entry: &PublishEntry,
+    driver: &Driver,
+    tag: &str,
+    head: &str,
+    release: &ReleaseState,
+) -> Result<String> {
+    let Some(named) = &release.tag else {
+        return Ok(head.to_owned());
+    };
+    if named.eq_ignore_ascii_case(head) {
+        return Ok(head.to_owned());
+    }
+    Ok(
+        git::tagged_commit(root, &root.join(&spec.path), named, &|raw: &str| {
+            version_in(driver, raw)
+        })?
+        .with_context(|| {
+            format!(
+                "tag {tag} names {named}: not HEAD {head} and not a first-parent commit \
+                 at {}@{}",
+                entry.name, entry.version
+            )
+        })?
+        .sha,
+    )
+}
+
 /// The version `driver` reads from one revision of a manifest, or `None` when
 /// that revision contains none.
-fn version_in(driver: &Driver, raw: &str) -> Option<String> {
+pub(crate) fn version_in(driver: &Driver, raw: &str) -> Option<String> {
     driver
         .read(raw)
         .ok()
@@ -664,20 +700,157 @@ fn tag_of(planned: &publish::PublishPlan, entry: &PublishEntry) -> Result<String
 ///
 /// Each check reads where `asked` points, as [`RegistryCheck::lists`]
 /// describes.
+///
+/// When `tagged_at` names an earlier commit whose tag already exists, a Cargo
+/// workspace member added after that commit did not exist at the tagged
+/// release and is not owed by it. That matches [`checked_targets`] and
+/// [`checked_bundle`] so adding a workspace crate never reopens an already
+/// tagged release or blocks the next Version PR.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal helper passing the release lookup context and post-tag accumulator"
+)]
 fn registry_lists(
     config: &Config,
     root: &Path,
     spec: &PackageSpec,
     entry: &PublishEntry,
     release: &ReleaseState,
+    tagged_at: Option<&str>,
     asked: Asked<'_>,
     count: Option<&mut Count>,
+    post_tag_members: &mut BTreeSet<String>,
 ) -> Result<bool> {
     if entry.argv.is_empty() {
         return Ok(true);
     }
     let uploads = publisher::uploads(config, spec, root, entry)?;
-    uploads_listed(&uploads, &entry.noun, release, asked, count)
+    let spec_manifest = root.join(&spec.path);
+    let existed_crates = match tagged_at {
+        Some(sha)
+            if uploads
+                .iter()
+                .any(|upload| matches!(upload.check, RegistryCheck::CratesIo { .. })) =>
+        {
+            Some(cargo_packages_at(root, sha, &spec_manifest)?)
+        }
+        Some(_) | None => None,
+    };
+    uploads_listed_with(&uploads, &entry.noun, release, asked, count, |upload| {
+        let Some(known) = &existed_crates else {
+            return Ok(true);
+        };
+        let RegistryCheck::CratesIo { name } = &upload.check else {
+            return Ok(true);
+        };
+        if known.contains(name) {
+            Ok(true)
+        } else {
+            post_tag_members.insert(name.clone());
+            Ok(false)
+        }
+    })
+}
+
+/// Every publishable Cargo `[package].name` that belonged to `spec_manifest`
+/// at commit `sha`: the root `[package].name` when present, plus every member
+/// matching `[workspace].members` minus `[workspace].exclude` (skipping
+/// `publish = false` / `publish = []`).
+///
+/// Matching by crate name rather than current path handles single-crate to
+/// workspace refactors and crates moved to another directory since `sha`. A
+/// crate whose `[package].name` changed after `sha` is treated as a separate
+/// package on crates.io and therefore counts as absent at `sha`.
+pub(crate) fn cargo_packages_at(
+    root: &Path,
+    sha: &str,
+    spec_manifest: &Path,
+) -> Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
+    let root_canon = root
+        .canonicalize()
+        .with_context(|| format!("resolve {}", root.display()))?;
+    let canonical = spec_manifest
+        .canonicalize()
+        .with_context(|| format!("resolve {}", spec_manifest.display()))?;
+    let Some(root_raw) = git::file_at(&root_canon, sha, &canonical)? else {
+        return Ok(names);
+    };
+    let root_doc = root_raw
+        .parse::<DocumentMut>()
+        .with_context(|| format!("{} at commit {sha}", canonical.display()))?;
+    if let Some(name) = publishable_package_name(&root_doc) {
+        names.insert(name);
+    }
+    let Some(workspace) = root_doc.get("workspace").and_then(Item::as_table_like) else {
+        return Ok(names);
+    };
+    let members = workspace_globs(workspace.get("members"))?;
+    if members.is_empty() {
+        return Ok(names);
+    }
+    let exclude = workspace_globs(workspace.get("exclude"))?;
+    let spec_dir = canonical.parent().unwrap_or(&root_canon);
+    let opts = MatchOptions {
+        require_literal_separator: true,
+        ..MatchOptions::new()
+    };
+    for (rel, raw) in git::files_named_at(&root_canon, sha, spec_dir, "Cargo.toml")? {
+        let Some(member_dir) = Path::new(&rel).parent() else {
+            continue;
+        };
+        if member_dir.as_os_str().is_empty() {
+            continue;
+        }
+        let member_str = member_dir.to_string_lossy();
+        if !members
+            .iter()
+            .any(|pat| pat.matches_with(&member_str, opts))
+            || exclude.iter().any(|pat| {
+                pat.matches_with(&member_str, opts) || member_dir.starts_with(pat.as_str())
+            })
+        {
+            continue;
+        }
+        let Ok(document) = raw.parse::<DocumentMut>() else {
+            continue;
+        };
+        if let Some(name) = publishable_package_name(&document) {
+            names.insert(name);
+        }
+    }
+    Ok(names)
+}
+
+fn publishable_package_name(document: &DocumentMut) -> Option<String> {
+    let package = document.get("package")?.as_table_like()?;
+    if let Some(publish) = package.get("publish") {
+        if publish.as_bool() == Some(false) {
+            return None;
+        }
+        if publish.as_array().is_some_and(Array::is_empty) {
+            return None;
+        }
+    }
+    package
+        .get("name")
+        .and_then(Item::as_str)
+        .map(str::to_owned)
+}
+
+fn workspace_globs(item: Option<&Item>) -> Result<Vec<Pattern>> {
+    let Some(array) = item.and_then(Item::as_array) else {
+        return Ok(Vec::new());
+    };
+    let mut patterns = Vec::with_capacity(array.len());
+    for value in array {
+        if let Some(raw) = value.as_str() {
+            let trimmed = raw.trim_start_matches("./").trim_end_matches('/');
+            patterns
+                .push(Pattern::new(trimmed).with_context(|| format!("workspace glob `{raw}`"))?);
+        }
+    }
+    Ok(patterns)
 }
 
 /// Where a registry check reads: the crates.io sparse index for a crate, and
@@ -690,15 +863,33 @@ struct Asked<'a> {
 
 /// Whether every one of `uploads` is listed, as [`registry_lists`] answers
 /// it.
+#[cfg(test)]
 fn uploads_listed(
     uploads: &[Upload],
     noun: &str,
     release: &ReleaseState,
     asked: Asked<'_>,
+    count: Option<&mut Count>,
+) -> Result<bool> {
+    uploads_listed_with(uploads, noun, release, asked, count, |_| Ok(true))
+}
+
+/// [`uploads_listed`], skipping uploads that `existed` reports were added
+/// after an already-tagged release commit before checking registries or
+/// updating `count`.
+fn uploads_listed_with(
+    uploads: &[Upload],
+    noun: &str,
+    release: &ReleaseState,
+    asked: Asked<'_>,
     mut count: Option<&mut Count>,
+    mut existed: impl FnMut(&Upload) -> Result<bool>,
 ) -> Result<bool> {
     let mut listed = true;
     for upload in uploads {
+        if !existed(upload)? {
+            continue;
+        }
         let live = match (&upload.check, count.as_deref_mut()) {
             (RegistryCheck::Unchecked, _) => {
                 release.tag.is_some() || (release.release && !release.draft)
@@ -899,20 +1090,20 @@ pub fn write_github_output(pending: &Pending, path: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::path::Path;
+    use std::{fs, process};
 
     use ctl_core::input::Input;
     use indoc::{formatdoc, indoc};
 
     use super::{
         Asked, Count, DeclaredTargets, PackageState, Pending, PendingAsset, PendingPackage,
-        Shortfall, checked_bundle, checked_targets, group, state_of, uploads_listed,
-        write_github_output,
+        Shortfall, cargo_packages_at, checked_bundle, checked_targets, group, state_of,
+        uploads_listed, uploads_listed_with, write_github_output,
     };
     use crate::assets::{BUNDLE, MatrixTarget};
     use crate::config::{Assets, Config};
-    use crate::git::VersionCommit;
+    use crate::git::{self, VersionCommit};
     use crate::github::ReleaseState;
     use crate::publish::PublishEntry;
     use crate::publisher::Upload;
@@ -1695,5 +1886,195 @@ mod tests {
             written.contains("declared=demo-darwin-arm64.tar.gz,demo-linux-x64.tar.gz"),
             "{written}"
         );
+    }
+
+    /// A workspace member added after an already-tagged release does not
+    /// reopen that release, does not query the registry, and does not alter
+    /// `Count` on a draft release.
+    #[test]
+    fn a_workspace_member_added_after_a_release_does_not_reopen_it() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let uploads = [
+            upload(dir.path(), "demo", Answer::Listed),
+            upload(dir.path(), "demo-core", Answer::Unlisted),
+        ];
+        let mut count = Count::default();
+        let listed = uploads_listed_with(
+            &uploads,
+            "crate",
+            &draft(&[]),
+            PUBLIC,
+            Some(&mut count),
+            |item| Ok(item.name != "demo-core"),
+        )
+        .unwrap();
+        assert!(listed);
+        assert_eq!(count.partial("v0.1.0".into(), Record::Unreadable), None);
+        assert_eq!(calls(dir.path()), "demo\n");
+
+        let owed = uploads_listed_with(&uploads, "crate", &finished(&[]), PUBLIC, None, |_| {
+            Ok(true)
+        })
+        .unwrap();
+        assert!(!owed);
+    }
+
+    /// `cargo_packages_at` resolves package names across single-crate to
+    /// workspace conversions and moved crate directories.
+    #[test]
+    fn cargo_packages_at_handles_refactors_and_moved_crates() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path();
+        let git = |args: &[&str]| {
+            let status = process::Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .env("GIT_AUTHOR_NAME", "test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.com")
+                .env("GIT_COMMITTER_NAME", "test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.com")
+                .status()
+                .expect("run git");
+            assert!(status.success(), "git {args:?} failed");
+        };
+        git(&["init"]);
+        let root_manifest = root.join("Cargo.toml");
+        fs::write(
+            &root_manifest,
+            indoc! {r#"
+                [package]
+                name = "demo"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-m", "v0.1.0"]);
+        let single_sha = git::head_sha(root).unwrap();
+
+        let demo_manifest = root.join("crates/demo/Cargo.toml");
+        let core_manifest = root.join("crates/demo-core/Cargo.toml");
+        let nested_fixture = root.join("crates/demo-core/tests/fixtures/nested/Cargo.toml");
+        let fixture_manifest = root.join("tests/fixtures/demo-extra/Cargo.toml");
+        let excluded_manifest = root.join("crates/demo-excluded/Cargo.toml");
+        let excluded_sub = root.join("crates/demo-excluded/sub/Cargo.toml");
+        let private_manifest = root.join("crates/demo-private/Cargo.toml");
+        for path in [
+            &demo_manifest,
+            &core_manifest,
+            &nested_fixture,
+            &fixture_manifest,
+            &excluded_manifest,
+            &excluded_sub,
+            &private_manifest,
+        ] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+        }
+        fs::write(
+            &root_manifest,
+            indoc! {r#"
+                [workspace]
+                members = ["crates/*", "crates/demo-excluded/*"]
+                exclude = ["crates/demo-excluded"]
+            "#},
+        )
+        .unwrap();
+        fs::write(
+            &demo_manifest,
+            indoc! {r#"
+                [package]
+                name = "demo"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        fs::write(
+            &core_manifest,
+            indoc! {r#"
+                [package]
+                name = "demo-core"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        fs::write(
+            &nested_fixture,
+            indoc! {r#"
+                [package]
+                name = "demo-nested-fixture"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        fs::write(
+            &fixture_manifest,
+            indoc! {r#"
+                [package]
+                name = "demo-extra"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        fs::write(
+            &excluded_manifest,
+            indoc! {r#"
+                [package]
+                name = "demo-excluded"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        fs::write(
+            &excluded_sub,
+            indoc! {r#"
+                [package]
+                name = "demo-excluded-sub"
+                version = "0.1.0"
+            "#},
+        )
+        .unwrap();
+        fs::write(
+            &private_manifest,
+            indoc! {r#"
+                [package]
+                name = "demo-private"
+                version = "0.1.0"
+                publish = false
+            "#},
+        )
+        .unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-m", "extract demo-core"]);
+        let workspace_sha = git::head_sha(root).unwrap();
+
+        let single_names = cargo_packages_at(root, &single_sha, &root_manifest).unwrap();
+        assert!(single_names.contains("demo"));
+        assert!(!single_names.contains("demo-core"));
+
+        // Non-members (nested and top-level fixtures), excluded directories and
+        // their children, and `publish = false` members are excluded. A
+        // publishable member that later moves to another directory still
+        // matches by crate name.
+        let workspace_names = cargo_packages_at(root, &workspace_sha, &root_manifest).unwrap();
+        assert!(workspace_names.contains("demo"));
+        assert!(workspace_names.contains("demo-core"));
+        assert!(!workspace_names.contains("demo-nested-fixture"));
+        assert!(!workspace_names.contains("demo-extra"));
+        assert!(!workspace_names.contains("demo-excluded"));
+        assert!(!workspace_names.contains("demo-excluded-sub"));
+        assert!(!workspace_names.contains("demo-private"));
+
+        // A crate that existed at `workspace_sha` and is still missing from the
+        // registry causes `uploads_listed_with` to report the release
+        // incomplete.
+        let uploads = [
+            upload(root, "demo", Answer::Listed),
+            upload(root, "demo-core", Answer::Unlisted),
+        ];
+        let listed = uploads_listed_with(&uploads, "crate", &finished(&[]), PUBLIC, None, |item| {
+            Ok(workspace_names.contains(&item.name))
+        })
+        .unwrap();
+        assert!(!listed);
     }
 }
