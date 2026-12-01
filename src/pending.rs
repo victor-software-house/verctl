@@ -15,8 +15,8 @@
 //! them, and no other version.
 //! `status` lists them, and `release` releases them from HEAD.
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 
@@ -688,52 +688,46 @@ fn registry_lists(
     }
     let uploads = publisher::uploads(config, spec, root, entry)?;
     let spec_manifest = root.join(&spec.path);
+    let spec_dir = spec_manifest.parent().unwrap_or(root);
+    let existed_crates = match tagged_at {
+        Some(sha)
+            if uploads
+                .iter()
+                .any(|upload| matches!(upload.check, RegistryCheck::CratesIo { .. })) =>
+        {
+            Some(cargo_packages_at(root, sha, spec_dir)?)
+        }
+        Some(_) | None => None,
+    };
     uploads_listed_with(&uploads, &entry.noun, release, asked, count, |upload| {
-        let Some(sha) = tagged_at else {
+        let Some(known) = &existed_crates else {
             return Ok(true);
         };
         let RegistryCheck::CratesIo { name } = &upload.check else {
             return Ok(true);
         };
-        crate_existed_at(root, sha, &upload.manifest, &spec_manifest, name)
+        Ok(known.contains(name))
     })
 }
 
-/// Whether the crate `name` existed at commit `sha`, either at `manifest` or
-/// (for a single-crate repository that later converted into a workspace) at
-/// `spec_manifest`.
-fn crate_existed_at(
-    root: &Path,
-    sha: &str,
-    manifest: &Path,
-    spec_manifest: &Path,
-    name: &str,
-) -> Result<bool> {
-    if manifest_names_package_at(root, sha, manifest, name)? {
-        return Ok(true);
+/// Every Cargo `[package].name` present anywhere under `dir` at commit `sha`.
+/// Matching by package name rather than current path handles single-crate to
+/// workspace conversions and crates moved to another directory since `sha`.
+fn cargo_packages_at(root: &Path, sha: &str, dir: &Path) -> Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
+    for (_rel, raw) in git::files_named_at(root, sha, dir, "Cargo.toml")? {
+        let Ok(document) = raw.parse::<DocumentMut>() else {
+            continue;
+        };
+        if let Some(name) = document
+            .get("package")
+            .and_then(|package| package.get("name"))
+            .and_then(Item::as_str)
+        {
+            names.insert(name.to_owned());
+        }
     }
-    if manifest != spec_manifest && manifest_names_package_at(root, sha, spec_manifest, name)? {
-        return Ok(true);
-    }
-    Ok(false)
-}
-
-/// Whether commit `sha` has `manifest` with `[package].name == name`.
-fn manifest_names_package_at(root: &Path, sha: &str, manifest: &Path, name: &str) -> Result<bool> {
-    let manifest = manifest
-        .canonicalize()
-        .with_context(|| format!("resolve {}", manifest.display()))?;
-    let Some(raw) = git::file_at(root, sha, &manifest)? else {
-        return Ok(false);
-    };
-    let document = raw
-        .parse::<DocumentMut>()
-        .with_context(|| format!("{} at commit {sha}", manifest.display()))?;
-    Ok(document
-        .get("package")
-        .and_then(|package| package.get("name"))
-        .and_then(Item::as_str)
-        == Some(name))
+    Ok(names)
 }
 
 /// Where a registry check reads: the crates.io sparse index for a crate, and
@@ -757,8 +751,9 @@ fn uploads_listed(
     uploads_listed_with(uploads, noun, release, asked, count, |_| Ok(true))
 }
 
-/// [`uploads_listed`], filtering out unlisted uploads that `existed` reports
-/// were added after an already-tagged release commit.
+/// [`uploads_listed`], skipping uploads that `existed` reports were added
+/// after an already-tagged release commit before checking registries or
+/// updating `count`.
 fn uploads_listed_with(
     uploads: &[Upload],
     noun: &str,
@@ -769,6 +764,9 @@ fn uploads_listed_with(
 ) -> Result<bool> {
     let mut listed = true;
     for upload in uploads {
+        if !existed(upload)? {
+            continue;
+        }
         let live = match (&upload.check, count.as_deref_mut()) {
             (RegistryCheck::Unchecked, _) => {
                 release.tag.is_some() || (release.release && !release.draft)
@@ -781,9 +779,6 @@ fn uploads_listed_with(
                 Some(count),
             ) => count.ask(check, &upload.version, asked, noun)?,
         };
-        if !live && !existed(upload)? {
-            continue;
-        }
         listed &= live;
         if !listed && count.is_none() {
             return Ok(false);
@@ -1771,8 +1766,8 @@ mod tests {
     }
 
     /// A workspace member added after an already-tagged release does not
-    /// reopen that release, while a crate that existed at the tagged commit
-    /// stays owed when missing from the registry.
+    /// reopen that release, does not query the registry, and does not alter
+    /// `Count` on a draft release.
     #[test]
     fn a_workspace_member_added_after_a_release_does_not_reopen_it() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -1780,12 +1775,19 @@ mod tests {
             upload(dir.path(), "demo", Answer::Listed),
             upload(dir.path(), "demo-core", Answer::Unlisted),
         ];
-        let listed = uploads_listed_with(&uploads, "crate", &finished(&[]), PUBLIC, None, |item| {
-            assert_ne!(item.name, "demo", "listed crate should skip git lookup");
-            Ok(false)
-        })
+        let mut count = Count::default();
+        let listed = uploads_listed_with(
+            &uploads,
+            "crate",
+            &draft(&[]),
+            PUBLIC,
+            Some(&mut count),
+            |item| Ok(item.name != "demo-core"),
+        )
         .unwrap();
         assert!(listed);
+        assert_eq!(count.partial("v0.1.0".into(), Record::Unreadable), None);
+        assert_eq!(calls(dir.path()), "demo\n");
 
         let owed = uploads_listed_with(&uploads, "crate", &finished(&[]), PUBLIC, None, |_| {
             Ok(true)
@@ -1794,11 +1796,10 @@ mod tests {
         assert!(!owed);
     }
 
-    /// Converting a single-crate package into a virtual workspace recognizes
-    /// the original crate at the root manifest while treating newly extracted
-    /// members as absent at the earlier tagged commit.
+    /// `cargo_packages_at` resolves package names across single-crate to
+    /// workspace conversions and moved crate directories.
     #[test]
-    fn crate_existed_at_handles_single_crate_to_workspace_refactor() {
+    fn cargo_packages_at_handles_refactors_and_moved_crates() {
         let dir = tempfile::TempDir::new().unwrap();
         let root = dir.path();
         let git = |args: &[&str]| {
@@ -1862,50 +1863,15 @@ mod tests {
         git(&["commit", "-m", "extract demo-core"]);
         let workspace_sha = git::head_sha(root).unwrap();
 
-        assert!(
-            crate_existed_at(root, &single_sha, &demo_manifest, &root_manifest, "demo").unwrap()
-        );
-        assert!(
-            !crate_existed_at(
-                root,
-                &single_sha,
-                &core_manifest,
-                &root_manifest,
-                "demo-core"
-            )
-            .unwrap()
-        );
+        let single_names = cargo_packages_at(root, &single_sha, root).unwrap();
+        assert!(single_names.contains("demo"));
+        assert!(!single_names.contains("demo-core"));
 
-        let extra_manifest = root.join("crates/demo-extra/Cargo.toml");
-        fs::create_dir_all(extra_manifest.parent().unwrap()).unwrap();
-        fs::write(
-            &extra_manifest,
-            indoc! {r#"
-                [package]
-                name = "demo-extra"
-                version = "0.1.0"
-            "#},
-        )
-        .unwrap();
-        assert!(
-            crate_existed_at(
-                root,
-                &workspace_sha,
-                &core_manifest,
-                &root_manifest,
-                "demo-core",
-            )
-            .unwrap()
-        );
-        assert!(
-            !crate_existed_at(
-                root,
-                &workspace_sha,
-                &extra_manifest,
-                &root_manifest,
-                "demo-extra",
-            )
-            .unwrap()
-        );
+        // Even if `demo-core` later moves from `crates/demo-core` to
+        // `packages/demo-core`, `workspace_sha` still records it by name.
+        let workspace_names = cargo_packages_at(root, &workspace_sha, root).unwrap();
+        assert!(workspace_names.contains("demo"));
+        assert!(workspace_names.contains("demo-core"));
+        assert!(!workspace_names.contains("demo-extra"));
     }
 }

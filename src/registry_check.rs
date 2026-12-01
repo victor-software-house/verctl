@@ -35,7 +35,7 @@ use serde::Serialize;
 use toml_edit::{DocumentMut, Item};
 
 use crate::config::{Config, ReleaseCheck};
-use crate::freeze::Freeze;
+use crate::freeze::{self, Freeze};
 use crate::github::{self, Repo};
 use crate::publisher::Upload;
 use crate::registry::{self, GithubConfig, RegistryCheck, TrustedPublishers, TrustedUpload};
@@ -171,6 +171,56 @@ pub fn registry(config: &Config, root: &Path, api: &str) -> Result<RegistryRepor
             crates: Vec::new(),
             freeze: None,
         }),
+    }
+}
+
+/// `check registry` with its [`Freeze`] attached.
+///
+/// When `freeze` is [`Freeze::Clear`], every version currently on the default
+/// branch is already tagged and complete. A workspace member that crates.io
+/// lacks cannot run `verctl release bootstrap` until the next Version PR bumps
+/// the workspace version, so its row downgrades from [`RegistryState::Missing`]
+/// to [`RegistryState::New`] instead of deadlocking that Version PR.
+/// Standalone packages at `0.0.0` stay [`RegistryState::Missing`].
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`registry`] and
+/// [`crate::freeze::check`].
+pub fn registry_with_freeze(
+    config: &Config,
+    config_path: &Path,
+    root: &Path,
+    api: &str,
+    settings: &freeze::Settings<'_>,
+) -> Result<RegistryReport> {
+    let (crates, repository) = crates_from_env(config, root)?;
+    let mut report = match repository {
+        Some(ref repo) => prove_registry(&crates, api, repo, &NewCrates::Off)?,
+        None => RegistryReport {
+            crates: Vec::new(),
+            freeze: None,
+        },
+    };
+    let freeze = freeze::check(config, config_path, root, settings)?;
+    if matches!(freeze, Freeze::Clear) {
+        downgrade_unbootstrappable_workspace_members(&mut report, &crates);
+    }
+    Ok(RegistryReport {
+        freeze: Some(freeze),
+        ..report
+    })
+}
+
+fn downgrade_unbootstrappable_workspace_members(report: &mut RegistryReport, crates: &[Crate]) {
+    for row in &mut report.crates {
+        if row.state == RegistryState::Missing
+            && crates
+                .iter()
+                .any(|listed| listed.name == row.name && !listed.standalone)
+        {
+            row.state = RegistryState::New;
+        }
     }
 }
 
@@ -865,4 +915,47 @@ pub enum TrustState {
         /// crates.io's reason.
         detail: String,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clear_freeze_downgrades_only_workspace_members_from_missing_to_new() {
+        let crates = [
+            Crate {
+                name: "demo-core".to_owned(),
+                held: true,
+                owners: Some(vec!["any-victor".to_owned()]),
+                version: "0.1.0".to_owned(),
+                standalone: false,
+            },
+            Crate {
+                name: "standalone".to_owned(),
+                held: true,
+                owners: Some(vec!["any-victor".to_owned()]),
+                version: "0.0.0".to_owned(),
+                standalone: true,
+            },
+        ];
+        let mut report = RegistryReport {
+            crates: vec![
+                RegistryRow {
+                    name: "demo-core".to_owned(),
+                    held: true,
+                    state: RegistryState::Missing,
+                },
+                RegistryRow {
+                    name: "standalone".to_owned(),
+                    held: true,
+                    state: RegistryState::Missing,
+                },
+            ],
+            freeze: None,
+        };
+        downgrade_unbootstrappable_workspace_members(&mut report, &crates);
+        assert_eq!(report.crates[0].state, RegistryState::New);
+        assert_eq!(report.crates[1].state, RegistryState::Missing);
+    }
 }

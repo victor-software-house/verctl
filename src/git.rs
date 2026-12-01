@@ -384,6 +384,51 @@ fn blob_at(tree: &gix::Tree<'_>, rel: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&blob.data).into_owned())
 }
 
+/// Every blob named `file_name` under `dir` at commit `sha`, as `(repo-relative
+/// path, UTF-8 text)` pairs.
+///
+/// # Errors
+///
+/// Returns an error when `root` is in no repository, when `dir` is outside it,
+/// when `sha` names no commit in it, or when reading the tree or a blob fails.
+pub fn files_named_at(
+    root: &Path,
+    sha: &str,
+    dir: &Path,
+    file_name: &str,
+) -> Result<Vec<(String, String)>> {
+    let repo = discover(root).context("reading files at a commit needs a git repository")?;
+    let dir = dir
+        .canonicalize()
+        .with_context(|| format!("resolve {}", dir.display()))?;
+    let dir_rel = git_path(root, &dir, repo.workdir())
+        .with_context(|| format!("{} is not in the repository", dir.display()))?;
+    let id = gix::ObjectId::from_hex(sha.as_bytes()).with_context(|| format!("commit {sha}"))?;
+    let commit = repo
+        .find_commit(id)
+        .with_context(|| format!("commit {sha} is not in the repository"))?;
+    let mut found = Vec::new();
+    for (rel, (oid, kind)) in files_of(&commit.tree()?)? {
+        if !matches!(kind, EntryKind::Blob | EntryKind::BlobExecutable) {
+            continue;
+        }
+        let path = Path::new(&rel);
+        if path.file_name().and_then(|name| name.to_str()) != Some(file_name) {
+            continue;
+        }
+        if !dir_rel.as_os_str().is_empty() && !path.starts_with(&dir_rel) {
+            continue;
+        }
+        let blob = repo
+            .find_object(oid)
+            .with_context(|| format!("read {rel} at commit {sha}"))?
+            .try_into_blob()
+            .with_context(|| format!("{rel} at commit {sha} is not a blob"))?;
+        found.push((rel, String::from_utf8_lossy(&blob.data).into_owned()));
+    }
+    Ok(found)
+}
+
 /// The commit at the default branch's tip, as a full hex SHA. The branch
 /// resolves as for [`files_on_merge_base`]: `origin/HEAD`, or else the first
 /// of `candidates` that `origin` has.

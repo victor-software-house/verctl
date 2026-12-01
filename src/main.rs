@@ -131,16 +131,11 @@ fn check_registry(
     config: &Config,
     root: &Path,
 ) -> Result<registry_check::RegistryReport> {
-    let report = registry_check::registry(config, root, &args.crates_io_api)?;
     let settings = freeze::Settings::new(
         &args.crates_io_index,
         Duration::from_secs(args.release_wait),
     );
-    let freeze = freeze::check(config, &args.config, root, &settings)?;
-    Ok(registry_check::RegistryReport {
-        freeze: Some(freeze),
-        ..report
-    })
+    registry_check::registry_with_freeze(config, &args.config, root, &args.crates_io_api, &settings)
 }
 
 /// Fragments that parse and that `version` would accept. Every package they
