@@ -293,7 +293,7 @@ fn env_or(name: &str, default: &str) -> String {
 pub enum Source {
     /// Built by this run, in `--assets-dir`.
     Built,
-    /// AssetFile from the draft Release, which an earlier run uploaded it to.
+    /// Downloaded from the draft Release, which an earlier run uploaded it to.
     Draft,
 }
 

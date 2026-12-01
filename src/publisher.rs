@@ -34,9 +34,9 @@ pub struct PublisherSpec {
     pub config_name: Option<String>,
     /// Arguments appended when `config_name` is found.
     pub config_argv: Option<Vec<String>>,
-    /// ExtraArgs when `registry` is set and does not alias to empty.
+    /// Appended when `registry` is set and does not alias to empty.
     pub registry_argv: Option<Vec<String>>,
-    /// ExtraArgs when there is no registry (or the alias is empty).
+    /// Appended when there is no registry (or the alias is empty).
     pub default_argv: Option<Vec<String>>,
     /// Registry aliases. An empty value means the default registry, which needs
     /// no flag.

@@ -45,7 +45,7 @@ pub struct Plan {
     /// The commits with incomplete releases: HEAD, or none.
     pub commits: Vec<Commit>,
     /// Asset jobs to run: one per missing target.
-    pub assets: Vec<Asset>,
+    pub assets: Vec<AssetJob>,
     /// Published Releases that are immutable and lack declared assets. They
     /// count complete, and no asset job is planned for them.
     pub shortfalls: Vec<Shortfall>,
@@ -154,7 +154,7 @@ pub struct Package {
 /// One asset job: a target whose tarball the Release lacks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
-pub struct Asset {
+pub struct AssetJob {
     /// The commit the job checks out.
     pub commit: String,
     /// The target id, such as `darwin-arm64`.
@@ -1019,7 +1019,7 @@ fn group(states: Vec<PackageState>) -> Plan {
     for (sha, at) in by_commit {
         pending
             .assets
-            .extend(at.missing.into_iter().map(|(target, tag)| Asset {
+            .extend(at.missing.into_iter().map(|(target, tag)| AssetJob {
                 commit: sha.clone(),
                 id: target.id,
                 labels: target.labels,
@@ -1037,7 +1037,7 @@ fn group(states: Vec<PackageState>) -> Plan {
 
 #[derive(Serialize)]
 struct AssetMatrix<'a> {
-    include: &'a [Asset],
+    include: &'a [AssetJob],
 }
 
 /// Append `commits` (a JSON list of HEAD, or empty), `pending`, `assets` (a
@@ -1094,7 +1094,7 @@ mod tests {
     use indoc::{formatdoc, indoc};
 
     use super::{
-        Asset, Count, DeclaredTargets, Package, PackageState, Plan, QueryContext, Shortfall,
+        AssetJob, Count, DeclaredTargets, Package, PackageState, Plan, QueryContext, Shortfall,
         cargo_packages_at, checked_bundle, checked_targets, group, state_of, uploads_listed,
         uploads_listed_with, write_github_output,
     };
@@ -1447,7 +1447,7 @@ mod tests {
         assert_eq!(pending.commits.len(), 1);
         assert_eq!(
             pending.assets,
-            [Asset {
+            [AssetJob {
                 commit: "aaa".into(),
                 id: "darwin-arm64".into(),
                 labels: vec!["darwin-arm64-runner".into()],
