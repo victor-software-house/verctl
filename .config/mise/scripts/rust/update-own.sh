@@ -7,7 +7,7 @@ if [ -z "${CARGO_TRUSTED_OWNERS:-}" ] || [ -z "${CARGO_TRUSTED_OWNERS//[[:space:
 fi
 
 api=https://crates.io/api/v1
-agent="victor-software-house/verctl update:own"
+agent="update-own (${CARGO_UA_CONTACT:-https://github.com/victor-software-house})"
 owned=$(
   for login in $CARGO_TRUSTED_OWNERS; do
     user=$(curl -fsS -A "$agent" "$api/users/$login") || {
