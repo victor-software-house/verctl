@@ -1,5 +1,33 @@
 # Changelog
 
+## verctl 0.8.6-rc.18
+
+### Breaking
+
+- Replace the release `freeze` model with `gate` and replace `held` booleans on registry and trust rows with typed `Origin` ([#467](https://github.com/victor-software-house/verctl/pull/467)).
+
+  - Rename module `verctl::freeze` to `verctl::gate`, flatten `Freeze` and remove `Stance` into five-variant `gate::Gate` (`open`, `blocked`, `advisory`, `bypassed`, `unavailable`), and rename `Tier` to `gate::Enforcement`.
+  - Rename JSON keys `"freeze"` to `"gate"` on `check registry` and `"tier"` to `"enforcement"` on `status`, and rename the bypass label from `verctl: unfreeze` to `verctl: bypass-gate`.
+  - Replace `Crate.held`, `RegistryRow.held`, and `TrustRow.held` booleans with `Origin` (`default-branch`, `post-tag-member`, `pull-request`), serialized as `"origin"`.
+- Add `verctl: repair-release` (`gate::REPAIR_LABEL`) and `gate::Gate::Repairing` (`"state": "repairing"`) so release-plumbing repair pull requests (such as `verctl` pin bumps or workflow fixes) pass the release gate while package manifests, lockfiles, source files, and `.changeset/` fragments remain blocked ([#474](https://github.com/victor-software-house/verctl/pull/474)).
+- Split `verctl` into a six-crate virtual Cargo workspace (`verctl-core`, `verctl-git`, `verctl-github`, `verctl-registry`, `verctl-release`, and `verctl`) ([#469](https://github.com/victor-software-house/verctl/pull/469)).
+
+  - Isolate heavy dependencies behind `cargo-deny` `wrappers`: `gix` in `verctl-git`, `octocrab` in `verctl-github`, `reqwest` in `verctl-github` and `verctl-registry`, and `clap` in `verctl`.
+  - Keep `verctl` as the CLI binary and facade crate re-exporting all workspace modules, and consolidate integration tests into one `it` binary (`verctl/tests/it/main.rs`).
+  - Update `templates::{plan, write, drift}` to take `surface: Option<&ctl_core::Surface>` so `verctl-release` stays free of `clap`.
+  - Update the Copier template to `v0.0.159` (`layout: workspace`) and move `mise` pins to `2026.11.16`.
+- Replace public boolean parameters across the workspace libraries with typed domain types (`FirstRelease`, `IgnoredFiles`, `PackageUpload`, `Assets`, `Writes`), split `RegistryToken::creation_env` beside `env`, and pass `&[Machine]` to `runners::check_name` ([#476](https://github.com/victor-software-house/verctl/pull/476)).
+- Rename library types to domain nouns without module-prefix repetition, split `trust_check` out of `registry_check`, and remove `hold`/`held`/`holds` vocabulary ([#468](https://github.com/victor-software-house/verctl/pull/468)).
+
+  - Split `trust_check::{Report, Row, State, check, prove}` out of `registry_check`, and rename `registry_check::{RegistryReport, RegistryRow, RegistryState}` to `{Report, Row, State}`.
+  - Strip module-prefix repetition across `publish::{Plan, Entry, Summary, Row, Run}`, `pending::{Plan, Commit, Package, AssetJob}`, `versions::{Row, Report}`, `semver_check::Row`, and `registry::Check`.
+  - Rename participle and invented-noun types across `publish`, `github`, `pending`, `registry`, `release`, `publisher`, `semver_check`, `assets`, `cli`, `content`, and `opt_out`.
+
+### Changed
+
+- Close any open stale Version PR (`verctl/release/<base>`) with a comment naming the base branch and `HEAD` commit when `verctl version --pr` runs with no pending fragments and a GitHub token ([#472](https://github.com/victor-software-house/verctl/pull/472)).
+- Update `gix` to 0.90.0 to address [GHSA-q54r-jf2p-rfr2](https://github.com/advisories/GHSA-q54r-jf2p-rfr2) ([#462](https://github.com/victor-software-house/verctl/pull/462)).
+
 ## verctl 0.8.6-rc.17
 
 ### Fixed
