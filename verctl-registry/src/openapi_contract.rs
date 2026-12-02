@@ -56,6 +56,7 @@ pub fn verify(spec: &Value) -> Result<()> {
     check_versions(spec, &mut problems);
     check_trusted_publishing_list(spec, &mut problems);
     check_trusted_publishing_create(spec, &mut problems);
+    check_trusted_publishing_delete(spec, &mut problems);
     check_api_error_response(spec, &mut problems);
     if !problems.is_empty() {
         bail!(
@@ -247,6 +248,20 @@ fn check_trusted_publishing_create(spec: &Value, problems: &mut Vec<String>) {
     }
 }
 
+fn check_trusted_publishing_delete(spec: &Value, problems: &mut Vec<String>) {
+    let path = "/api/v1/trusted_publishing/github_configs/{id}";
+    let has_204 = spec
+        .get("paths")
+        .and_then(|p| p.get(path))
+        .and_then(|p| p.get("delete"))
+        .and_then(|op| op.get("responses"))
+        .and_then(|r| r.get("204"))
+        .is_some();
+    if !has_204 {
+        problems.push(format!("missing DELETE {path} 204 response"));
+    }
+}
+
 fn check_api_error_response(spec: &Value, problems: &mut Vec<String>) {
     let Some(schema) = spec
         .get("components")
@@ -303,6 +318,11 @@ mod tests {
                         "environment": { "type": ["string", "null"] }
                       } } }
                     } } } }
+                  }
+                },
+                "/api/v1/trusted_publishing/github_configs/{id}": {
+                  "delete": {
+                    "responses": { "204": {} }
                   }
                 }
               },

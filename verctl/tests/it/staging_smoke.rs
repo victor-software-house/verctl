@@ -14,8 +14,9 @@ use indoc::formatdoc;
 use tempfile::TempDir;
 use verctl::registry::publish::{PublishOutcome, crates_io_publish, read_new_crate};
 use verctl::registry::{
-    Check, CreateOutcome, LISTING_DELAYS, TrustedPublishers, crates_io_add_github_config,
-    crates_io_github_configs, crates_io_user_owners, wait_listed,
+    Check, CreateOutcome, LISTING_DELAYS, crates_io_add_github_config,
+    crates_io_delete_github_configs_for_workflow, crates_io_github_configs, crates_io_user_owners,
+    wait_listed,
 };
 use verctl_core::repo::Repo;
 
@@ -114,34 +115,33 @@ fn live_staging_crates_io_publish_index_and_trust_smoke() {
         owner: "victor-software-house".to_owned(),
         name: "verctl".to_owned(),
     };
-    let existing = crates_io_github_configs(STAGING_API, SMOKE_CRATE, &token).unwrap();
-    let already_present = match &existing {
-        TrustedPublishers::Listed(configs) => configs.iter().any(|cfg| {
-            cfg.repository_owner.eq_ignore_ascii_case(&repo.owner)
-                && cfg.repository_name.eq_ignore_ascii_case(&repo.name)
-                && cfg.workflow_filename == "staging-smoke.yml"
-        }),
-        TrustedPublishers::Refused { detail } => {
-            panic!("staging.crates.io refused listing trusted publishers: {detail}");
-        }
-    };
-    if !already_present {
-        let added = crates_io_add_github_config(
-            STAGING_API,
-            SMOKE_CRATE,
-            &token,
-            &repo,
-            "staging-smoke.yml",
-        )
-        .unwrap();
-        assert!(
-            matches!(added, CreateOutcome::Created),
-            "staging.crates.io did not create the trusted publisher config: {added:?}"
-        );
-    }
+    let _ = crates_io_delete_github_configs_for_workflow(
+        STAGING_API,
+        SMOKE_CRATE,
+        &token,
+        &repo,
+        "staging-smoke.yml",
+    )
+    .unwrap();
+    let added =
+        crates_io_add_github_config(STAGING_API, SMOKE_CRATE, &token, &repo, "staging-smoke.yml")
+            .unwrap();
+    assert!(
+        matches!(added, CreateOutcome::Created),
+        "staging.crates.io did not create the trusted publisher config: {added:?}"
+    );
     let listed = crates_io_github_configs(STAGING_API, SMOKE_CRATE, &token).unwrap();
     assert!(
         format!("{listed:?}").contains("staging-smoke.yml"),
         "expected staging-smoke.yml in staging trusted publisher configs: {listed:?}"
     );
+    let removed = crates_io_delete_github_configs_for_workflow(
+        STAGING_API,
+        SMOKE_CRATE,
+        &token,
+        &repo,
+        "staging-smoke.yml",
+    )
+    .unwrap();
+    assert_eq!(removed, 1, "expected cleanup to remove the smoke entry");
 }
