@@ -378,7 +378,7 @@ It is never a `.ctl/ver.yaml` key, and there is no `release` runner section.
 
 verctl waits for no docs.rs build: a repository checks its docs build in pull request CI, before the release.
 
-`semver` runs `cargo semver-checks --release-type minor` on each crates.io crate whose next release is a patch, so only an API break fails.  
+`semver` builds locked rustdoc JSON for each eligible 0.x patch crate and its baseline release git tag, then runs `cargo semver-checks --release-type minor` offline so only an API break fails.  
 It skips a crate with a pending `minor`, `major`, or `patch!` fragment, or a minor the Version PR already moved.  
 A crate at 1.0 or later fails: the rule covers 0.x.
 
