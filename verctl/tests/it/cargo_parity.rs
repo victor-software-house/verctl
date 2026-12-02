@@ -13,6 +13,7 @@ use std::{env, fs};
 use indoc::{formatdoc, indoc};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use verctl::registry::publish::read_new_crate;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
@@ -252,8 +253,7 @@ async fn verctl_new_crate_matches_pinned_cargo_publish_field_for_field() {
     let mut cargo_json = decode_new_crate_json(&raw_frame);
 
     let tarball = dir.path().join("target/package/parity-demo-0.3.0.crate");
-    let metadata =
-        verctl::registry::publish::read_new_crate(&tarball, "parity-demo", "0.3.0").unwrap();
+    let metadata = read_new_crate(&tarball, "parity-demo", "0.3.0").unwrap();
     let mut verctl_json = metadata.to_json().unwrap();
 
     strip_same_registry(&mut verctl_json, "mock");
