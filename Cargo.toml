@@ -11,18 +11,18 @@ default-members = ["verctl"]
 resolver = "3"
 
 [workspace.package]
-version = "0.8.6-rc.18"
+version = "0.8.6-rc.19"
 edition = "2024"
 rust-version = "1.100.0"
 license = "MIT"
 repository = "https://github.com/victor-software-house/verctl"
 
 [workspace.dependencies]
-verctl-core = { path = "verctl-core", version = "=0.8.6-rc.18" }
-verctl-git = { path = "verctl-git", version = "=0.8.6-rc.18" }
-verctl-github = { path = "verctl-github", version = "=0.8.6-rc.18" }
-verctl-registry = { path = "verctl-registry", version = "=0.8.6-rc.18" }
-verctl-release = { path = "verctl-release", version = "=0.8.6-rc.18" }
+verctl-core = { path = "verctl-core", version = "=0.8.6-rc.19" }
+verctl-git = { path = "verctl-git", version = "=0.8.6-rc.19" }
+verctl-github = { path = "verctl-github", version = "=0.8.6-rc.19" }
+verctl-registry = { path = "verctl-registry", version = "=0.8.6-rc.19" }
+verctl-release = { path = "verctl-release", version = "=0.8.6-rc.19" }
 
 anyhow = "1.0.100"
 # The payload of the OIDC token `release packslip` reads the signing workflow

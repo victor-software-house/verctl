@@ -1,5 +1,15 @@
 # Changelog
 
+## verctl 0.8.6-rc.19
+
+### Breaking
+
+- Add `verctl release --stage-missing` (`VERCTL_STAGE_MISSING`) and `--github-output`, write GitHub Actions job summaries to `$GITHUB_STEP_SUMMARY`, and stage the mutable draft Release with all built assets in `release.yml` when crates await first-publish bootstrap ([#479](https://github.com/victor-software-house/verctl/pull/479)).
+
+### Changed
+
+- Pass `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` up front on the first and only `cargo publish` attempt for locked workspace members that depend on published workspace siblings, removing the failing-first-attempt stderr retry ([#478](https://github.com/victor-software-house/verctl/pull/478)).
+
 ## verctl 0.8.6-rc.18
 
 ### Breaking
