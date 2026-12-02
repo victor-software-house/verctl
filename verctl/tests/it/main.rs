@@ -12,6 +12,7 @@ mod common;
 mod action_publish;
 mod assets;
 mod bump;
+mod candidates;
 mod cargo_parity;
 mod changelog;
 mod completion;

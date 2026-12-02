@@ -2,14 +2,14 @@
 //! way Version PRs build it: each candidate's Version PR consumes its
 //! fragments, and the stable version after them lists every one.
 
-use crate::common;
-
 use std::fs;
 use std::path::Path;
 use std::process::Output;
 
 use indoc::{formatdoc, indoc};
 use tempfile::TempDir;
+
+use crate::common;
 
 /// The demo package, with `setting` as an extra line under it, such as
 /// `prerelease: rc`, or none.
