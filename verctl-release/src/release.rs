@@ -618,10 +618,10 @@ pub fn prepend_changelog(path: &Path, section: &str) -> Result<()> {
         Err(error) if error.kind() == ErrorKind::NotFound => fs::write(
             path,
             formatdoc! {"
-                    # Changelog
+                # Changelog
 
-                    {section}"
-            },
+                {}
+            ", section.trim_end()},
         )
         .with_context(|| path.display().to_string()),
         Err(error) => Err(error).with_context(|| path.display().to_string()),

@@ -372,6 +372,7 @@ queue:
       - VER-168
     acceptance:
       - Audit crate placement, 1k+ LoC files (publish.rs, config.rs, pending.rs, verctl-registry/src/lib.rs), flat directories, inline vs dedicated tests, fixtures and insta snapshot conventions, and recurring Rust-codebase patterns.
+      - Deduplicate repeated helpers and code blocks flagged by IDE inspections (test_git.rs across crates, verctl/src/main.rs, verctl-core/src/lockfile.rs, verctl-registry/src/lib.rs, verctl-release/src/templates.rs, and verctl-release/src/publisher.rs), and replace system tar in verctl-release/src/assets.rs with pure-Rust flate2 and tar.
       - Audit and sanitize non-standard or made-up phrasing across source code, comments, and user-facing messages.
       - Record agreed rules in OpenSpec, reflect them as customizable non-lax defaults enforced through shared templates, and refactor verctl to match with zero regressions.
 
