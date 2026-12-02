@@ -263,6 +263,21 @@ queue:
     notes:
       - '2026-11-30, it waits on the ctl-core release whose binaries print a man page.'
 
+  - id: VER-161
+    title: Register trusted publishing and wait across crates.io burst limits in release bootstrap
+    scope: verctl-release/src/http_date.rs, verctl-release/src/publish.rs, verctl-release/src/bootstrap.rs
+    outcome: >-
+      verctl release bootstrap parses crates.io's current 429 retry-after message,
+      registers trusted publishing for already-created crates while the burst window
+      is closed (and before any fatal stop), waits until retry_after passes, and
+      resumes automatically to finish multi-crate workspaces in one run.
+    blocked_by: []
+    acceptance:
+      - '`rate_limited` strips both `" and see"` and `" or email"` so crates.io 429 timestamps parse cleanly.'
+      - '`release bootstrap` registers trusted publishing for crates created before a 429 or fatal error, waits past `retry_after`, retries the rate-limited upload, and finishes the release.'
+      - Plain `verctl release` stays fail-fast on `429 Too Many Requests`.
+    plan: openspec/changes/bootstrap-rate-limit/proposal.md
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all

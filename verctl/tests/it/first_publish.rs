@@ -1545,3 +1545,125 @@ async fn bootstrap_runs_through_the_served_ver_task_with_options_before_the_verb
             .contains(&("GET".to_owned(), "/crates/demo/owners".to_owned()))
     );
 }
+
+/// Write a stand-in `cargo` whose `demo-cli` invocation runs `on_cli` before
+/// succeeding, while `demo-core` always succeeds.
+fn fake_cargo_with_cli_hook(world: &World, on_cli: &str) {
+    let real = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let tools = world.tools.path().display();
+    let script = formatdoc! {r#"
+        #!/bin/sh
+        if [ "$1" = metadata ]; then exec "{real}" "$@"; fi
+        echo "$*" >> "{tools}/cargo.log"
+        crate=
+        prev=
+        for arg in "$@"; do
+            case "$prev" in
+                --manifest-path) crate=$(basename "$(dirname "$arg")") ;;
+                --package) crate=$arg ;;
+            esac
+            prev=$arg
+        done
+        if [ "$crate" = demo-cli ]; then
+        {on_cli}
+        fi
+        echo "$crate $CARGO_REGISTRY_TOKEN" >> "{tools}/tokens.log"
+        touch "{tools}/$crate.up"
+    "#};
+    let bin = world.tools.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let cargo = bin.join("cargo");
+    fs::write(&cargo, script).unwrap();
+    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// When `release bootstrap` hits crates.io's `429 Too Many Requests` burst
+/// limit after creating `demo-core`, it immediately registers trusted
+/// publishing for `demo-core` and parses the timestamp past crates.io's
+/// `and see` tail. It then retries `demo-cli`, registers `demo-cli`, and
+/// publishes the draft Release into its tag.
+#[tokio::test]
+async fn bootstrap_trusts_created_batch_and_resumes_after_rate_limit() {
+    let world = World::new().await;
+    let tools = world.tools.path().display();
+    let fail_once_with_429 = formatdoc! {r#"
+        if [ ! -f "{tools}/retried" ]; then
+            touch "{tools}/retried"
+            echo "error: failed to publish demo-cli v0.7.0 to registry at https://crates.io" >&2
+            echo "Caused by:" >&2
+            echo "  the remote server responded with an error (status 429 Too Many Requests): You have published too many new crates in a short period of time. Please try again after Sat, 19 Oct 2024 01:23:45 GMT and see https://crates.io/docs/rate-limits for more details." >&2
+            exit 1
+        fi
+    "#};
+    fake_cargo_with_cli_hook(&world, &fail_once_with_429);
+    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
+    pending_on_crates_io(&world, "demo-core", "0.7.0").await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
+    for name in ["demo-core", "demo-cli"] {
+        entries(&world.api, name, Vec::new()).await;
+        accepts(&world.api, name).await;
+    }
+    new_release(&world, "v0.7.0", &head).await;
+
+    let output = bootstrap(
+        &world,
+        &[BOTH[0], BOTH[1], ("GITHUB_TOKEN", "gh-token")],
+        &[],
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let parsed = report(&output);
+    let mut trusted: Vec<String> = parsed["trust"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| format!("{} {}", row["name"], row["state"]))
+        .collect();
+    trusted.sort();
+    assert_eq!(
+        trusted,
+        ["\"demo-cli\" \"added\"", "\"demo-core\" \"added\""]
+    );
+    assert_eq!(count(&world.api, "POST").await, 2);
+    assert_eq!(count(&world.github, "PATCH").await, 1);
+    assert!(
+        stderr.contains("registered trusted publishing for 1 crate(s)"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("try again after Sat, 19 Oct 2024 01:23:45 GMT)"),
+        "{stderr}"
+    );
+}
+
+/// When a later upload fails fatally during `release bootstrap`, crates already
+/// created earlier in the same run still receive their trusted publisher entry
+/// before the command exits non-zero.
+#[tokio::test]
+async fn bootstrap_trusts_created_crates_even_when_a_later_upload_fails() {
+    let world = World::new().await;
+    let always_fail = indoc! {r#"
+        echo "error: failed to publish demo-cli v0.7.0: unexpected registry failure" >&2
+        exit 1
+    "#};
+    fake_cargo_with_cli_hook(&world, always_fail);
+    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
+    pending_on_crates_io(&world, "demo-core", "0.7.0").await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
+    entries(&world.api, "demo-core", Vec::new()).await;
+    accepts(&world.api, "demo-core").await;
+    new_release(&world, "v0.7.0", &head).await;
+
+    let output = bootstrap(
+        &world,
+        &[BOTH[0], BOTH[1], ("GITHUB_TOKEN", "gh-token")],
+        &[],
+    );
+    assert!(!output.status.success(), "{}", printed(&output));
+    assert_eq!(
+        count(&world.api, "POST").await,
+        1,
+        "demo-core must still be trusted before exiting on demo-cli failure"
+    );
+}

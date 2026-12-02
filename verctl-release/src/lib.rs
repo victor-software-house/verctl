@@ -13,6 +13,7 @@ pub mod first_publish;
 pub mod forge;
 /// Release gate and default-branch enforcement level.
 pub mod gate;
+mod http_date;
 /// Packslip release manifest assembly and signing.
 pub mod packslip;
 /// Incomplete releases owed by HEAD.

@@ -153,6 +153,7 @@ It publishes no crates and creates no tag, writes a job summary to `$GITHUB_STEP
 It is the release: its proofs, its draft Release, and the tag the draft's publish creates, so a workspace member gets no tag of its own.  
 `release trust [CRATE]...` lists each crate's entries and adds this repository's only when none matches, with `VERCTL_OWNER_TOKEN`, and never edits another.  
 `release bootstrap [CRATE]...` runs `release --new`, then `release trust` for each crate that run created.  
+When a `429` new-crate burst limit or fatal upload error hits mid-workspace, `release bootstrap` registers trusted publishing for every crate created so far right away, and on a parseable `429` within 30 minutes waits past `try again after` and retries automatically.  
 It takes every option `release` takes, with the options after `bootstrap`, and it needs `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN`, both checked before any write.  
 With crate names, only those may be created.  
 `--dry-run` (`-n`) lists what each would do: `release --new` and `release bootstrap` need no registry or owner token under it, only `GITHUB_TOKEN`, and `release trust --dry-run` still needs the owner's.  

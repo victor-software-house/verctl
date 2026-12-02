@@ -8,10 +8,11 @@
 //! the release created ([`crate::trust`]).
 //!
 //! The release is the one `release` runs, with its proofs and its draft
-//! Release. This module only chooses which crates it may create, and adds
-//! the entries after it. A release the new-crate rate limit stops is run
-//! again, as any release is, and the crates it created before the stop then
-//! need `release trust`.
+//! Release. This module chooses which crates it may create. When crates.io's
+//! `PublishNew` burst limit (`429 Too Many Requests`) or any upload failure
+//! occurs, it registers trusted publishing for every crate created so far,
+//! then waits past `try again after` and resumes automatically until the
+//! workspace finishes.
 
 use std::path::Path;
 
@@ -20,10 +21,12 @@ use verctl_core::config::Config;
 use verctl_core::registry_token::{self, NewCrates, RegistryToken};
 use verctl_registry::CratesIo;
 
+use crate::Writes;
 use crate::first_publish::{Row, State, select};
-use crate::publish::{self, Allow, Outcome, Scope, run_pending};
+use crate::publish::{
+    self, Allow, BootstrapWait, BurstHandling, Outcome, Scope, run_pending_with_burst,
+};
 use crate::registry_check::crates_from_env;
-use crate::{Writes, trust};
 
 /// What `release bootstrap` runs with.
 #[derive(Debug)]
@@ -44,9 +47,10 @@ pub struct Request<'a> {
     pub crates_io: CratesIo<'a>,
 }
 
-/// Release with `--new`, then add the trusted publisher entry of each crate
-/// the release created, and return both. Under `--dry-run` the second part
-/// lists an entry it would add for each crate the release would create.
+/// Release with `--new`, registering the trusted publisher entry of each crate
+/// the release created (including across crates.io `PublishNew` burst pauses),
+/// and return both. Under `--dry-run` the second part lists an entry it would
+/// add for each crate the release would create.
 ///
 /// A crate named in `request.names` is the only kind the release may create,
 /// and another crate crates.io lacks fails its proof.
@@ -56,7 +60,7 @@ pub struct Request<'a> {
 /// Returns an error, before any write, when a real run lacks the registry
 /// token or the owner's token, naming each missing one. It also returns one
 /// when `request.names` contains a crate the repository does not upload, and
-/// under the conditions of [`run_pending`].
+/// under the conditions of [`publish::run_pending`].
 pub fn run(
     config: &Config,
     config_path: &Path,
@@ -82,7 +86,24 @@ pub fn run(
     } else {
         Writes::Apply
     };
-    let mut run = run_pending(
+    let mut trusted_rows = Vec::new();
+    let mut burst = match (
+        request.dry_run,
+        repository.as_ref(),
+        request.crates_io.owner_token,
+    ) {
+        (false, Some(repository), Some(owner_token)) => {
+            BurstHandling::TrustAndWait(BootstrapWait {
+                api: request.crates_io.api,
+                owner_token,
+                repository,
+                workflow: &config.release_workflow,
+                trusted: &mut trusted_rows,
+            })
+        }
+        _ => BurstHandling::Stop,
+    };
+    let mut run = run_pending_with_burst(
         config,
         config_path,
         root,
@@ -91,27 +112,19 @@ pub fn run(
         request.allow,
         request.registry_token,
         request.crates_io,
+        &mut burst,
     )?;
+    drop(burst);
     if run.created.is_empty() || !matches!(run.outcome, Outcome::Released) {
         return Ok((run, Vec::new()));
     }
-    let created: Vec<&str> = run.created.iter().map(String::as_str).collect();
     let rows = if request.dry_run {
-        created
+        run.created
             .iter()
             .map(|name| Row::of(name, State::WouldAdd))
             .collect()
-    } else if let (Some(repository), Some(token)) = (&repository, request.crates_io.owner_token) {
-        trust::add(
-            &created,
-            request.crates_io.api,
-            token,
-            repository,
-            &config.release_workflow,
-            Writes::Apply,
-        )
     } else {
-        Vec::new()
+        trusted_rows
     };
     let trusted: Vec<String> = rows
         .iter()
