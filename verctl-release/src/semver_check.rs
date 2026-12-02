@@ -19,6 +19,7 @@
 //! The 1.0 rule is about API breaks, so it does not apply to such a crate.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -27,8 +28,9 @@ use std::{env, fs};
 use anyhow::{Context, Result, bail, ensure};
 use semver::Version;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tempfile::TempDir;
-use toml_edit::DocumentMut;
+use toml_edit::{DocumentMut, Item};
 use verctl_core::config::Config;
 use verctl_core::fragment::{Bump, Fragment};
 use verctl_core::process;
@@ -255,8 +257,8 @@ impl SemverRunner<'_> {
             .tags
             .render(baseline_version, Some(&target.line.package))?;
         let baseline_tree = match self.baselines.entry(tag.clone()) {
-            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::btree_map::Entry::Vacant(entry) => {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
                 let temp = TempDir::new().context("create temporary directory for baseline tag")?;
                 let extracted_root =
                     git::extract_tag_tree(self.root, &tag, temp.path(), &self.fetch)?;
@@ -273,7 +275,7 @@ impl SemverRunner<'_> {
         };
 
         let baseline_manifest =
-            locate_baseline_manifest(self.root, &target.manifest, &baseline_tree.root)?;
+            locate_baseline_manifest(self.root, &target.manifest, &baseline_tree.root, crate_name)?;
         let (_, baseline_lockfile, baseline_info) = resolve_crate(
             &baseline_manifest,
             crate_name,
@@ -318,23 +320,78 @@ fn resolve_crate(
     Ok(result)
 }
 
-/// Find the manifest inside `baseline_root` matching `manifest` in `root`,
-/// falling back to `baseline_root/Cargo.toml` when a crate moved directories.
-fn locate_baseline_manifest(root: &Path, manifest: &Path, baseline_root: &Path) -> Result<PathBuf> {
+/// Find the manifest inside `baseline_root` for `crate_name`.
+///
+/// Checks the same relative path first, then `baseline_root/Cargo.toml` when it
+/// declares `[workspace]` or `[package].name == crate_name`, and finally walks
+/// `baseline_root` (skipping `.git` and `target`) to locate a moved crate.
+fn locate_baseline_manifest(
+    root: &Path,
+    manifest: &Path,
+    baseline_root: &Path,
+    crate_name: &str,
+) -> Result<PathBuf> {
     if let Ok(rel) = manifest.strip_prefix(root) {
         let same = baseline_root.join(rel);
-        if same.is_file() {
+        if same.is_file() && manifest_matches_or_workspace(&same, crate_name) {
             return Ok(same);
         }
     }
     let root_manifest = baseline_root.join("Cargo.toml");
-    if root_manifest.is_file() {
+    if root_manifest.is_file() && manifest_matches_or_workspace(&root_manifest, crate_name) {
         return Ok(root_manifest);
     }
+    if let Some(found) = find_manifest_for_crate(baseline_root, crate_name) {
+        return Ok(found);
+    }
     bail!(
-        "no Cargo.toml found in baseline tree {}",
+        "no Cargo.toml for crate {crate_name} found in baseline tree {}",
         baseline_root.display()
     );
+}
+
+fn manifest_matches_or_workspace(manifest: &Path, crate_name: &str) -> bool {
+    read_manifest_doc(manifest).is_some_and(|doc| {
+        doc.contains_key("workspace") || package_name_in(&doc) == Some(crate_name)
+    })
+}
+
+fn find_manifest_for_crate(dir: &Path, crate_name: &str) -> Option<PathBuf> {
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&current) else {
+            continue;
+        };
+        let mut subdirs = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if file_name == ".git" || file_name == "target" {
+                continue;
+            }
+            if path.is_dir() {
+                subdirs.push(path);
+            } else if file_name == "Cargo.toml"
+                && read_manifest_doc(&path)
+                    .is_some_and(|doc| package_name_in(&doc) == Some(crate_name))
+            {
+                return Some(path);
+            }
+        }
+        subdirs.sort();
+        stack.extend(subdirs.into_iter().rev());
+    }
+    None
+}
+
+fn read_manifest_doc(manifest: &Path) -> Option<DocumentMut> {
+    fs::read_to_string(manifest).ok()?.parse().ok()
+}
+
+fn package_name_in(doc: &DocumentMut) -> Option<&str> {
+    doc.get("package")?.get("name")?.as_str()
 }
 
 fn load_workspace_metadata(manifest: &Path) -> Result<WorkspaceMetadata> {
@@ -442,9 +499,7 @@ fn build_rustdoc_json(
         .collect();
     process::run_inherit_env(&argv, &env_refs, CHECK_TIMEOUT)
         .with_context(|| format!("build rustdoc JSON for {}", info.name))?;
-    let target_triple = env::var("CARGO_BUILD_TARGET")
-        .ok()
-        .filter(|value| !value.is_empty());
+    let target_triple = configured_build_target();
     let json_path = rustdoc_json_path(target_dir, target_triple.as_deref(), &info.lib_json_stem);
     ensure!(
         json_path.is_file(),
@@ -453,6 +508,39 @@ fn build_rustdoc_json(
         info.name
     );
     Ok(json_path)
+}
+
+/// Resolve the active Cargo build target triple from `CARGO_BUILD_TARGET` or
+/// `cargo config get build.target` (matching Cargo's own precedence).
+fn configured_build_target() -> Option<String> {
+    if let Some(triple) = env::var("CARGO_BUILD_TARGET")
+        .ok()
+        .filter(|value| !value.is_empty())
+    {
+        return Some(triple);
+    }
+    let argv = process::argv(&[
+        "cargo",
+        "config",
+        "-Zunstable-options",
+        "--color=never",
+        "get",
+        "--format=json-value",
+        "build.target",
+    ]);
+    let raw = process::run_limited(&argv, &[("RUSTC_BOOTSTRAP", "1")], METADATA_TIMEOUT).ok()?;
+    parse_build_target_json(&raw)
+}
+
+fn parse_build_target_json(raw: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(raw.trim()).ok()?;
+    match value {
+        Value::String(triple) if !triple.is_empty() => Some(triple),
+        Value::Array(items) => items
+            .into_iter()
+            .find_map(|item| item.as_str().filter(|s| !s.is_empty()).map(str::to_owned)),
+        _ => None,
+    }
 }
 
 fn cargo_doc_argv(info: &CrateBuildInfo, lockfile: LockfileMode, target_dir: &Path) -> Vec<String> {
@@ -498,10 +586,10 @@ fn rustdoc_json_path(
     build_target: Option<&str>,
     lib_json_stem: &str,
 ) -> PathBuf {
-    let base = match build_target {
-        Some(triple) => target_dir.join(triple),
-        None => target_dir.to_path_buf(),
-    };
+    let base = build_target.map_or_else(
+        || target_dir.to_path_buf(),
+        |triple| target_dir.join(triple),
+    );
     base.join("doc").join(format!("{lib_json_stem}.json"))
 }
 
@@ -536,10 +624,12 @@ fn extend_flag_var(
     extra: &[&str],
     read_var: &impl Fn(&str) -> Option<String>,
 ) -> (String, String) {
-    if let Some(existing) = read_var(encoded_key).filter(|value| !value.is_empty()) {
+    if let Some(existing) = read_var(encoded_key) {
         let mut combined = existing;
         for flag in extra {
-            combined.push(ENCODED_SEPARATOR);
+            if !combined.is_empty() {
+                combined.push(ENCODED_SEPARATOR);
+            }
             combined.push_str(flag);
         }
         return (encoded_key.to_owned(), combined);
@@ -633,7 +723,7 @@ fn has_library(manifest: &Path) -> Result<bool> {
     let autolib = document
         .get("package")
         .and_then(|package| package.get("autolib"))
-        .and_then(toml_edit::Item::as_bool)
+        .and_then(Item::as_bool)
         .unwrap_or(true);
     let dir = manifest.parent().unwrap_or_else(|| Path::new("."));
     Ok(autolib && dir.join("src").join("lib.rs").is_file())
@@ -656,7 +746,7 @@ fn checkable(manifest: &Path) -> Result<bool> {
         document
             .get("lib")
             .and_then(|lib| lib.get(key))
-            .and_then(toml_edit::Item::as_bool)
+            .and_then(Item::as_bool)
             == Some(true)
     });
     Ok(!proc_macro)
@@ -758,20 +848,60 @@ fn skip_reason(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::fs;
     use std::path::{Path, PathBuf};
 
     use indoc::{formatdoc, indoc};
     use semver::Version;
     use tempfile::TempDir;
+    use verctl_core::config::Config;
     use verctl_core::fragment::{Bump, Fragment, PackageBump};
+    use verctl_git::FetchDefault;
 
     use super::{
-        BreakingMark, CrateBuildInfo, Decision, LockfileMode, cargo_doc_argv, checkable, diff_argv,
-        has_library, heuristic_features, locate_baseline_manifest, marked_breaking,
+        BreakingMark, CrateBuildInfo, Decision, LockfileMode, Row, SemverRunner, Target,
+        cargo_doc_argv, checkable, diff_argv, has_library, heuristic_features,
+        locate_baseline_manifest, marked_breaking, parse_build_target_json,
         parse_workspace_metadata, pending_bump, released_mark, rustdoc_env, rustdoc_json_path,
         sanitize_tag, skip_reason,
     };
+    use crate::test_git;
+
+    /// Declarative temporary repository fixture backed by `crate::test_git`.
+    struct RepoFixture {
+        dir: TempDir,
+    }
+
+    impl RepoFixture {
+        fn new(files: &[(&str, &str)]) -> Self {
+            let dir = TempDir::new().unwrap();
+            test_git::init(dir.path());
+            let fixture = Self { dir };
+            fixture.write_all(files);
+            fixture
+        }
+
+        fn path(&self) -> &Path {
+            self.dir.path()
+        }
+
+        fn write_all(&self, files: &[(&str, &str)]) {
+            for (rel, content) in files {
+                let path = self.dir.path().join(rel);
+                if let Some(parent) = path.parent() {
+                    fs::create_dir_all(parent).unwrap();
+                }
+                fs::write(path, content).unwrap();
+            }
+        }
+
+        fn commit_tag(&self, tag: &str) {
+            test_git::git(self.dir.path(), &["add", "-A"]);
+            test_git::git(self.dir.path(), &["commit", "-q", "-m", tag]);
+            test_git::git(self.dir.path(), &["tag", tag]);
+        }
+    }
 
     fn version(raw: &str) -> Version {
         Version::parse(raw).unwrap()
@@ -1141,31 +1271,54 @@ mod tests {
     }
 
     #[test]
-    fn locate_baseline_manifest_falls_back_to_workspace_root_when_moved() {
-        let current = TempDir::new().unwrap();
-        let baseline = TempDir::new().unwrap();
-        let moved = current.path().join("crates/demo-core/Cargo.toml");
-        fs::create_dir_all(moved.parent().unwrap()).unwrap();
-        fs::write(
-            &moved,
+    fn locate_baseline_manifest_finds_moved_crate_in_workspace_or_subdir() {
+        let current = RepoFixture::new(&[(
+            "crates/demo-core/Cargo.toml",
             indoc! {r#"
                 [package]
                 name = "demo-core"
             "#},
-        )
-        .unwrap();
-        let root_manifest = baseline.path().join("Cargo.toml");
-        fs::write(
-            &root_manifest,
+        )]);
+        let workspace_baseline = RepoFixture::new(&[(
+            "Cargo.toml",
             indoc! {r#"
                 [workspace]
                 members = ["demo-core"]
             "#},
-        )
-        .unwrap();
+        )]);
+        let moved = current.path().join("crates/demo-core/Cargo.toml");
+        assert_eq!(
+            locate_baseline_manifest(
+                current.path(),
+                &moved,
+                workspace_baseline.path(),
+                "demo-core"
+            )
+            .unwrap(),
+            workspace_baseline.path().join("Cargo.toml")
+        );
 
-        let found = locate_baseline_manifest(current.path(), &moved, baseline.path()).unwrap();
-        assert_eq!(found, root_manifest);
+        let subdir_baseline = RepoFixture::new(&[
+            (
+                "Cargo.toml",
+                indoc! {r#"
+                    [package]
+                    name = "other-root"
+                "#},
+            ),
+            (
+                "legacy/demo-core/Cargo.toml",
+                indoc! {r#"
+                    [package]
+                    name = "demo-core"
+                "#},
+            ),
+        ]);
+        assert_eq!(
+            locate_baseline_manifest(current.path(), &moved, subdir_baseline.path(), "demo-core")
+                .unwrap(),
+            subdir_baseline.path().join("legacy/demo-core/Cargo.toml")
+        );
     }
 
     #[test]
@@ -1250,6 +1403,32 @@ mod tests {
             "{}",
             encoded[2].1
         );
+
+        let empty_encoded = rustdoc_env(|key| match key {
+            "CARGO_ENCODED_RUSTDOCFLAGS" => Some(String::new()),
+            _ => None,
+        });
+        assert_eq!(empty_encoded[2].0, "CARGO_ENCODED_RUSTDOCFLAGS");
+        assert!(
+            empty_encoded[2].1.starts_with("-Z\x1funstable-options"),
+            "{}",
+            empty_encoded[2].1
+        );
+    }
+
+    #[test]
+    fn parse_build_target_json_handles_string_array_and_empty() {
+        assert_eq!(
+            parse_build_target_json(r#""aarch64-apple-darwin""#).as_deref(),
+            Some("aarch64-apple-darwin")
+        );
+        assert_eq!(
+            parse_build_target_json(r#"["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]"#)
+                .as_deref(),
+            Some("x86_64-unknown-linux-gnu")
+        );
+        assert_eq!(parse_build_target_json("null"), None);
+        assert_eq!(parse_build_target_json("[]"), None);
     }
 
     #[test]
@@ -1327,85 +1506,67 @@ mod tests {
         assert!(!has_library(&path).unwrap());
     }
 
-    fn git_cmd(dir: &Path, args: &[&str]) {
-        let out = std::process::Command::new("git")
-            .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_AUTHOR_NAME", "test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com")
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "git {:?} failed: {}",
-            args,
-            String::from_utf8_lossy(&out.stderr)
-        );
-    }
-
     #[test]
     fn locked_rustdoc_runner_passes_additive_and_catches_break_against_tag() {
-        let dir = TempDir::new().unwrap();
-        git_cmd(dir.path(), &["init", "-q", "-b", "main"]);
-        fs::create_dir_all(dir.path().join("src")).unwrap();
-        let manifest_path = dir.path().join("Cargo.toml");
-        fs::write(
-            &manifest_path,
-            indoc! {r#"
-                [package]
-                name = "demo-semver"
-                version = "0.1.0"
-                edition = "2024"
-            "#},
-        )
-        .unwrap();
-        fs::write(
-            dir.path().join("src/lib.rs"),
-            indoc! {"
-                /// Stable API kept at 0.1.0.
-                pub fn keep() -> u32 {
-                    1
-                }
-            "},
-        )
-        .unwrap();
-        let lock = std::process::Command::new("cargo")
-            .args(["generate-lockfile", "--offline"])
-            .current_dir(dir.path())
-            .output()
-            .unwrap();
-        assert!(
-            lock.status.success(),
-            "cargo generate-lockfile failed: {}",
-            String::from_utf8_lossy(&lock.stderr)
-        );
-        git_cmd(dir.path(), &["add", "."]);
-        git_cmd(dir.path(), &["commit", "-q", "-m", "v0.1.0"]);
-        git_cmd(dir.path(), &["tag", "v0.1.0"]);
+        let repo = RepoFixture::new(&[
+            (
+                "Cargo.toml",
+                indoc! {r#"
+                    [package]
+                    name = "demo-semver"
+                    version = "0.1.0"
+                    edition = "2024"
+                "#},
+            ),
+            (
+                "Cargo.lock",
+                indoc! {r#"
+                    version = 4
 
-        let config = verctl_core::config::Config::parse(indoc! {"
+                    [[package]]
+                    name = "demo-semver"
+                    version = "0.1.0"
+                "#},
+            ),
+            (
+                "src/lib.rs",
+                indoc! {"
+                    /// Stable API kept at 0.1.0.
+                    pub fn keep() -> u32 {
+                        1
+                    }
+                "},
+            ),
+        ]);
+        repo.commit_tag("v0.1.0");
+
+        let config = Config::parse(indoc! {"
             packages:
               - name: demo-semver
                 path: Cargo.toml
         "})
         .unwrap();
-        let target = super::Target {
-            line: super::Row {
+        let target = Target {
+            line: Row {
                 name: "demo-semver".to_owned(),
                 package: "demo-semver".to_owned(),
                 version: "0.1.0".to_owned(),
                 baseline: Some("0.1.0".to_owned()),
                 decision: Decision::Passed,
             },
-            manifest: manifest_path,
+            manifest: repo.path().join("Cargo.toml"),
             check: true,
         };
+        let mut runner = SemverRunner {
+            config: &config,
+            root: repo.path(),
+            fetch: FetchDefault::Origin,
+            current_workspaces: Vec::new(),
+            baselines: BTreeMap::new(),
+        };
 
-        fs::write(
-            dir.path().join("src/lib.rs"),
+        repo.write_all(&[(
+            "src/lib.rs",
             indoc! {"
                 /// Stable API kept at 0.1.0.
                 pub fn keep() -> u32 {
@@ -1417,32 +1578,23 @@ mod tests {
                     2
                 }
             "},
-        )
-        .unwrap();
-        let mut runner = super::SemverRunner {
-            config: &config,
-            root: dir.path(),
-            fetch: verctl_git::FetchDefault::Origin,
-            current_workspaces: Vec::new(),
-            baselines: std::collections::BTreeMap::new(),
-        };
+        )]);
         runner
             .check_target(&target)
             .expect("additive change should pass locked semver check");
 
-        fs::write(
-            dir.path().join("src/lib.rs"),
+        repo.write_all(&[(
+            "src/lib.rs",
             indoc! {"
                 /// Breaking change: `keep` was removed.
                 pub fn extra() -> u32 {
                     2
                 }
             "},
-        )
-        .unwrap();
+        )]);
         let err = runner
             .check_target(&target)
             .expect_err("removed pub fn should fail locked semver check");
-        assert!(!err.is_empty());
+        assert_ne!(err, "");
     }
 }
