@@ -341,20 +341,21 @@ queue:
     plan: openspec/changes/staging-crates-io-smoke/proposal.md
 
   - id: VER-166
-    title: Audit and modernize verctl workspace layout, module structure, terminology, and template rules
-    scope: workspace layout, crate directories, module splits, prod/test split, terminology, templates defaults
+    title: Audit and modernize verctl workspace layout, module structure, fixtures, terminology, and template rules
+    scope: workspace layout, crate directories, module splits, prod/test split, fixtures and insta snapshots, terminology, templates defaults
     outcome: >-
       verctl follows modern Rust workspace conventions: deliberate crate placement
       (crates/ vs root), single-responsibility nested modules instead of 1k+ line
       monoliths or flat 20-file directories, clear prod-vs-test placement rules,
-      clean industry-standard terminology across source and user messages, and
-      configurable non-lax defaults enforced through shared templates.
+      clean fixture and insta snapshot conventions, clean industry-standard
+      terminology across source and user messages, and configurable non-lax
+      defaults enforced through shared templates.
     blocked_by:
       - VER-165
     acceptance:
-      - Audit crate placement, 1k+ LoC files (publish.rs, config.rs, pending.rs, verctl-registry/src/lib.rs), flat directories, inline vs dedicated tests, and recurring Rust-codebase patterns.
+      - Audit crate placement, 1k+ LoC files (publish.rs, config.rs, pending.rs, verctl-registry/src/lib.rs), flat directories, inline vs dedicated tests, fixtures and insta snapshot conventions, and recurring Rust-codebase patterns.
       - Audit and sanitize non-standard or made-up phrasing across source code, comments, and user-facing messages.
-      - Record agreed rules in OpenSpec, reflect them as customizable defaults in shared templates, and refactor verctl to match with zero regressions.
+      - Record agreed rules in OpenSpec, reflect them as customizable non-lax defaults enforced through shared templates, and refactor verctl to match with zero regressions.
 
   - id: VER-167
     title: Enable crates.io trustpub_only by default in release trust and bootstrap
