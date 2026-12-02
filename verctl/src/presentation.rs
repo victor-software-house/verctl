@@ -746,6 +746,10 @@ pub(super) struct ReleaseReport {
     /// the release created.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) trust: Vec<first_publish::Row>,
+    /// The crates missing from crates.io when `--stage-missing` staged the
+    /// draft Release to await first-publish bootstrap.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) awaiting_bootstrap: Vec<String>,
 }
 
 impl ReleaseReport {
@@ -831,6 +835,21 @@ impl Present for ReleaseReport {
                     ),
                     &self.notices,
                 );
+            }
+            publish::Outcome::AwaitingBootstrap => {
+                let mut fields = Fields::new().row("outcome", "awaiting bootstrap");
+                for release in &self.releases {
+                    fields = fields.row("draft", release.clone());
+                }
+                for crate_name in &self.awaiting_bootstrap {
+                    fields = fields.row("bootstrap", crate_name.clone());
+                }
+                fields = fields.row("next", "verctl release bootstrap");
+                if self.dry_run {
+                    fields = fields.row("dry-run", "nothing staged");
+                }
+                let fields = self.skipped_rows(self.allowed_rows(fields));
+                return self.with_proof(Document::new().fields(fields));
             }
             publish::Outcome::Released => {}
         }
@@ -1089,6 +1108,7 @@ mod tests {
             notices: Vec::new(),
             proof: Vec::new(),
             trust: Vec::new(),
+            awaiting_bootstrap: Vec::new(),
         })
     }
 
@@ -1109,6 +1129,7 @@ mod tests {
             notices: Vec::new(),
             proof: Vec::new(),
             trust: Vec::new(),
+            awaiting_bootstrap: Vec::new(),
         });
         let pretty = View::new(&format::PRETTY, ColorMode::Never)
             .width(120)
@@ -1395,6 +1416,7 @@ mod tests {
             notices: Vec::new(),
             proof: Vec::new(),
             trust: Vec::new(),
+            awaiting_bootstrap: Vec::new(),
         });
         let pretty = View::new(&format::PRETTY, ColorMode::Never)
             .width(80)
@@ -1418,6 +1440,7 @@ mod tests {
             notices: Vec::new(),
             proof: Vec::new(),
             trust: Vec::new(),
+            awaiting_bootstrap: Vec::new(),
         });
         let pretty = View::new(&format::PRETTY, ColorMode::Never)
             .width(80)
@@ -1427,6 +1450,36 @@ mod tests {
             pretty.text(),
             formatdoc! {"
                 release  https://example.test/v1
+            "},
+        );
+    }
+
+    #[test]
+    fn awaiting_bootstrap_renders_draft_crates_and_succeeds() {
+        let report = Report::Release(ReleaseReport {
+            outcome: publish::Outcome::AwaitingBootstrap,
+            packages: Vec::new(),
+            releases: vec!["https://example.test/draft/1".into()],
+            allowed: Vec::new(),
+            dry_run: false,
+            notices: Vec::new(),
+            proof: Vec::new(),
+            trust: Vec::new(),
+            awaiting_bootstrap: vec!["demo-core".into(), "demo-cli".into()],
+        });
+        assert_eq!(report.outcome(), Outcome::Success);
+        let pretty = View::new(&format::PRETTY, ColorMode::Never)
+            .width(120)
+            .capture(&report)
+            .expect("pretty");
+        assert_eq!(
+            pretty.text(),
+            formatdoc! {"
+                  outcome  awaiting bootstrap
+                    draft  https://example.test/draft/1
+                bootstrap  demo-core
+                bootstrap  demo-cli
+                     next  verctl release bootstrap
             "},
         );
     }

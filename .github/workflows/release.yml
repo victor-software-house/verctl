@@ -444,6 +444,8 @@ jobs:
       contents: write # creates the draft Release, and publishing it creates the tag
       id-token: write # crates.io trusted publishing, the release mirror, and the packslip's signature
       attestations: write # the build provenance of each tarball the packslip lists
+    outputs:
+      staged: ${{ steps.publish.outputs.staged }}
     # One run releases the versions its commit has. A running publish is
     # never cancelled half way. GitHub keeps one pending job per group, so a
     # publish still waiting when a newer run's arrives is cancelled. Nothing is
@@ -558,6 +560,7 @@ jobs:
         if: inputs.crates-io-trusted-publishing && (!inputs.publish-new || env.REGISTRY_TOKEN_SET == 'true')
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Publish
+        id: publish
         env:
           GITHUB_TOKEN: ${{ github.token }}
           VERCTL_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -582,22 +585,30 @@ jobs:
           VERCTL_TRUSTED_PUBLISHING_TOKEN: ${{ steps.crates-io.outputs.token }}
           VERCTL_REGISTRY_TOKEN_ENV: ${{ inputs.registry-token-env }}
           VERCTL_NEW: ${{ inputs.publish-new }}
+          # Without publish-new, stage built assets into the mutable draft
+          # Release when crates await first-publish bootstrap instead of failing.
+          VERCTL_STAGE_MISSING: ${{ !inputs.publish-new }}
         # This runs the plan's verctl. The served task of this commit may pin
         # an older verctl that predates this workflow. VERCTL_TOOL is empty
         # with verctl-artifact, and this run's build runs from PATH.
-        run: mise exec ${VERCTL_TOOL:+"${VERCTL_TOOL}"} -- verctl release
+        run: mise exec ${VERCTL_TOOL:+"${VERCTL_TOOL}"} -- verctl release --github-output "$GITHUB_OUTPUT"
+      - name: Notice awaiting bootstrap
+        if: steps.publish.outputs.staged == 'true'
+        run: >-
+          echo "::notice title=Awaiting first-publish bootstrap::Mutable draft Release staged with all assets; run verctl release bootstrap locally to create missing crates, register trusted publishing, and publish the draft."
 
   propose:
     name: Open or update the Version PR
     needs: [plan, publish]
-    # A failed publish skips the next Version PR, so the failure is
-    # fixed before another version lands on top of it.
+    # A failed publish or a staged bootstrap draft skips the next Version PR,
+    # so the release finishes before another version lands on top of it.
     if: >-
       !cancelled() &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       inputs.version-pr &&
       needs.plan.result == 'success' &&
-      (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped') &&
+      needs.publish.outputs.staged != 'true'
     runs-on: ${{ fromJson(inputs.runner) }}
     # Recent runs take under a minute.
     timeout-minutes: 10

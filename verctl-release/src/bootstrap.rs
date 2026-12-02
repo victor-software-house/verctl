@@ -74,6 +74,7 @@ pub fn run(
         } else {
             NewCrates::Only(request.names.to_vec())
         },
+        stage_missing: false,
         ..request.scope.clone()
     };
     let mode = if request.dry_run {
@@ -91,7 +92,7 @@ pub fn run(
         request.registry_token,
         request.crates_io,
     )?;
-    if run.created.is_empty() || run.outcome == Outcome::NothingToRelease {
+    if run.created.is_empty() || !matches!(run.outcome, Outcome::Released) {
         return Ok((run, Vec::new()));
     }
     let created: Vec<&str> = run.created.iter().map(String::as_str).collect();

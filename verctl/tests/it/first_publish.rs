@@ -1188,8 +1188,161 @@ async fn the_bootstrap_flag_and_input_are_gone() {
     .unwrap();
     assert!(workflow.contains("\n      publish-new:\n"), "{workflow}");
     assert!(workflow.contains("VERCTL_NEW: ${{ inputs.publish-new }}"));
+    assert!(workflow.contains("VERCTL_STAGE_MISSING: ${{ !inputs.publish-new }}"));
     assert!(!workflow.contains("\n      bootstrap:\n"));
     assert!(!workflow.contains("VERCTL_BOOTSTRAP"));
+}
+
+/// With `--stage-missing`, when only missing crates fail the release proof,
+/// `release` opens the mutable draft Release at HEAD without publishing crates
+/// or creating a tag.
+/// It writes `staged=true` to `--github-output` and a Markdown summary to
+/// `GITHUB_STEP_SUMMARY`, then exits zero with `awaiting-bootstrap`.
+#[tokio::test]
+async fn stage_missing_opens_draft_and_writes_summary_without_publishing_or_tagging() {
+    let world = World::new().await;
+    world.fake_cargo();
+    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
+    live_on_crates_io(&world, "demo-core", "0.6.0").await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
+    let uri = world.github.uri();
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/git/ref/tags/v0.7.0"))
+        .respond_with(gh_not_found())
+        .mount(&world.github)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/releases/tags/v0.7.0"))
+        .respond_with(gh_not_found())
+        .mount(&world.github)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/releases"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&world.github)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/repos/acme/demo/releases"))
+        .respond_with(
+            ResponseTemplate::new(201).set_body_json(draft_release_json(&uri, "v0.7.0", &head)),
+        )
+        .expect(1)
+        .mount(&world.github)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/releases/1"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(draft_release_json(&uri, "v0.7.0", &head)),
+        )
+        .mount(&world.github)
+        .await;
+
+    let gh_output = world.tools.path().join("github-output");
+    let gh_summary = world.tools.path().join("github-summary.md");
+    let output = base(
+        &world,
+        &[
+            ("GITHUB_TOKEN", "gh-token"),
+            ("GITHUB_STEP_SUMMARY", gh_summary.to_str().unwrap()),
+        ],
+    )
+    .args(["--format", "json", "--color", "never", "release"])
+    .args(["--crates-io-api", &world.api.uri()])
+    .args(["--crates-io-index", &world.index.uri()])
+    .args([
+        "--stage-missing",
+        "--github-output",
+        gh_output.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+    let parsed = report(&output);
+    assert_eq!(parsed["outcome"], "awaiting-bootstrap", "{parsed}");
+    assert_eq!(
+        parsed["awaiting_bootstrap"],
+        json!(["demo-cli"]),
+        "{parsed}"
+    );
+    assert_eq!(
+        parsed["releases"],
+        json!(["https://github.com/acme/demo/releases/tag/v0.7.0"]),
+        "{parsed}"
+    );
+    assert_eq!(
+        world.token_calls(),
+        Vec::<String>::new(),
+        "no crate should publish"
+    );
+    assert_eq!(
+        count(&world.github, "PATCH").await,
+        0,
+        "draft must stay draft"
+    );
+    assert_eq!(fs::read_to_string(&gh_output).unwrap(), "staged=true\n");
+    let summary = fs::read_to_string(&gh_summary).unwrap();
+    assert!(
+        summary.contains("awaiting first-publish bootstrap"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("| `demo-cli` | missing from crates.io |"),
+        "{summary}"
+    );
+    assert!(summary.contains("verctl release bootstrap"), "{summary}");
+}
+
+/// `--stage-missing` still fails hard without creating a draft when any proof
+/// fails for a reason other than a crate missing from crates.io (such as an
+/// existing crate lacking a declared owner).
+#[tokio::test]
+async fn stage_missing_still_fails_when_an_owner_proof_fails() {
+    let world = World::new().await;
+    world.fake_cargo();
+    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    Mock::given(method("GET"))
+        .and(path("/crates/demo-core/owners"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "users": [{
+                "id": 1,
+                "login": "someone-else",
+                "kind": "user",
+                "url": "https://github.com/someone-else",
+                "name": null,
+            }]
+        })))
+        .mount(&world.api)
+        .await;
+    fs::write(world.marker("demo-core"), "").unwrap();
+    index_after_publish(&world, "demo-core", "0.6.0").await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/git/ref/tags/v0.7.0"))
+        .respond_with(gh_not_found())
+        .mount(&world.github)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/releases/tags/v0.7.0"))
+        .respond_with(gh_not_found())
+        .mount(&world.github)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/releases"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&world.github)
+        .await;
+
+    let output = release(
+        &world,
+        &[("GITHUB_TOKEN", "gh-token")],
+        &["--stage-missing"],
+    );
+    assert!(!output.status.success(), "{}", printed(&output));
+    assert_eq!(
+        count(&world.github, "POST").await,
+        0,
+        "no draft should open"
+    );
 }
 
 /// Options written before the verb reach `release bootstrap`: the crates.io
