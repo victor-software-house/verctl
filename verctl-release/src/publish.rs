@@ -10,7 +10,7 @@ use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
-use std::{fmt, slice, thread};
+use std::{env, fmt, slice, thread};
 
 use anyhow::{Context, Result, bail, ensure};
 use ctl_core::formatdoc;
@@ -21,6 +21,9 @@ use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_core::{bump, http_date, process, stop};
 use verctl_git as git;
 use verctl_github as github;
+use verctl_registry::publish::{
+    PackageMetadata, PublishOutcome, crates_io_publish, read_new_crate,
+};
 use verctl_registry::{self as registry, CratesIo};
 
 use crate::publisher::Upload;
@@ -733,20 +736,26 @@ pub(crate) fn run_pending_with_burst(
             &token, &repo, drafts, &owed, already, allowed, shortfalls, &proof,
         );
     }
-    let (lines, created) =
-        match run_uploads(uploads, registry_token, crates_io, &scope.new_crates, burst) {
-            Ok(uploaded) => uploaded,
-            Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
-        };
+    let Uploaded {
+        packages: lines,
+        created,
+        warnings: mut upload_warnings,
+    } = match run_uploads(uploads, registry_token, crates_io, &scope.new_crates, burst) {
+        Ok(uploaded) => uploaded,
+        Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
+    };
     let packages = already.into_iter().chain(lines).collect();
-    let Completion { releases, warnings } =
-        finish_releases(&token, &repo, &head, &tags, &declared, drafts, &owed)?;
+    let Completion {
+        releases,
+        warnings: release_warnings,
+    } = finish_releases(&token, &repo, &head, &tags, &declared, drafts, &owed)?;
+    upload_warnings.extend(release_warnings);
     Ok(Run {
         outcome: Outcome::Released,
         published: Summary { packages, releases },
         allowed,
         shortfalls,
-        warnings,
+        warnings: upload_warnings,
         proof: proof.rows_after(&created, &[]),
         checked: Some(proof),
         created,
@@ -1106,6 +1115,14 @@ struct UploadFailure {
     error: anyhow::Error,
 }
 
+/// Outcome of [`run_uploads`]: the package lines, crates created, and any
+/// registry warnings surfaced during direct HTTP uploads.
+struct Uploaded {
+    packages: Vec<Row>,
+    created: Vec<String>,
+    warnings: Vec<String>,
+}
+
 /// Run every upload, and return each package's line, or the first upload that
 /// failed.
 ///
@@ -1124,9 +1141,10 @@ fn run_uploads(
     crates_io: CratesIo<'_>,
     new_crates: &NewCrates,
     burst: &mut BurstHandling<'_>,
-) -> Result<(Vec<Row>, Vec<String>), UploadFailure> {
+) -> Result<Uploaded, UploadFailure> {
     let mut packages = Vec::new();
     let mut created = Vec::new();
+    let mut warnings = Vec::new();
     let mut pending_trust = Vec::new();
     for (entry, uploads) in uploads {
         if entry.argv.is_empty() {
@@ -1167,24 +1185,17 @@ fn run_uploads(
                 if is_crates_io {
                     burst.before_publish(&coord, slot, &mut pending_trust);
                 }
-                let mut attempts: u8 = 0;
-                let uploaded = loop {
-                    match publish_checked(&upload, env, crates_io.index, &registry::LISTING_DELAYS)
-                    {
-                        Ok(note) => break note,
-                        Err(error) => {
-                            match burst.handle_failure(&error, slot, &mut pending_trust, attempts) {
-                                UploadStep::Retry(delay) => {
-                                    attempts = attempts.saturating_add(1);
-                                    if !delay.is_zero() {
-                                        thread::sleep(delay);
-                                    }
-                                }
-                                UploadStep::Stop => return Err(stopped(entry, &upload, error)),
-                            }
-                        }
-                    }
-                };
+                let uploaded = upload_one(
+                    entry,
+                    &upload,
+                    &coord,
+                    env,
+                    crates_io,
+                    slot,
+                    burst,
+                    &mut pending_trust,
+                    &mut warnings,
+                )?;
                 if is_crates_io && uploaded.is_none() {
                     burst.record_published(slot);
                 }
@@ -1207,7 +1218,198 @@ fn run_uploads(
         }
     }
     burst.flush_created(&mut pending_trust);
-    Ok((packages, created))
+    Ok(Uploaded {
+        packages,
+        created,
+        warnings,
+    })
+}
+
+/// Package once and upload directly via `crates-io` + `reqwest` for stock
+/// crates.io uploads with a registry token, or fall back to subprocess
+/// execution for custom publishers and tokenless local runs.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shares the per-upload context from run_uploads without cloning"
+)]
+fn upload_one(
+    entry: &Entry,
+    upload: &Upload,
+    coord: &str,
+    env: Option<(&str, &str)>,
+    crates_io: CratesIo<'_>,
+    slot: CrateSlot,
+    burst: &mut BurstHandling<'_>,
+    pending_trust: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) -> Result<Option<String>, UploadFailure> {
+    if let Some(token) = direct_upload_token(upload, env) {
+        let (metadata, tarball) = package_for_crates_io(upload).map_err(|error| {
+            burst.flush_created(pending_trust);
+            stopped(entry, upload, error)
+        })?;
+        let mut attempts: u8 = 0;
+        return loop {
+            match upload_direct(
+                upload,
+                coord,
+                token,
+                crates_io,
+                &metadata,
+                &tarball,
+                &registry::LISTING_DELAYS,
+                warnings,
+            ) {
+                Ok(note) => break Ok(note),
+                Err(error) => match burst.handle_failure(&error, slot, pending_trust, attempts) {
+                    UploadStep::Retry(delay) => {
+                        attempts = attempts.saturating_add(1);
+                        if !delay.is_zero() {
+                            thread::sleep(delay);
+                        }
+                    }
+                    UploadStep::Stop => break Err(stopped(entry, upload, error)),
+                },
+            }
+        };
+    }
+    let mut attempts: u8 = 0;
+    loop {
+        match publish_checked(upload, env, crates_io.index, &registry::LISTING_DELAYS) {
+            Ok(note) => return Ok(note),
+            Err(error) => match burst.handle_failure(&error, slot, pending_trust, attempts) {
+                UploadStep::Retry(delay) => {
+                    attempts = attempts.saturating_add(1);
+                    if !delay.is_zero() {
+                        thread::sleep(delay);
+                    }
+                }
+                UploadStep::Stop => return Err(stopped(entry, upload, error)),
+            },
+        }
+    }
+}
+
+/// Token to use for direct HTTP upload when `upload` is a stock Cargo upload
+/// targeting crates.io with an environment token.
+fn direct_upload_token<'a>(upload: &Upload, env: Option<(&str, &'a str)>) -> Option<&'a str> {
+    if !matches!(&upload.check, registry::Check::CratesIo { name: _ }) {
+        return None;
+    }
+    if upload.argv.first().map(String::as_str) != Some("cargo")
+        || upload.argv.get(1).map(String::as_str) != Some("publish")
+    {
+        return None;
+    }
+    env.map(|(_, token)| token)
+}
+
+/// Package `upload` once with `cargo package` and read its normalized
+/// `NewCrate` metadata from the produced `.crate` archive.
+fn package_for_crates_io(upload: &Upload) -> Result<(PackageMetadata, PathBuf)> {
+    let mut argv = upload.argv.clone();
+    if let Some(sub) = argv.get_mut(1) {
+        "package".clone_into(sub);
+    }
+    let mut package_env: Vec<(&str, &str)> = Vec::new();
+    if allows_sibling_cooldown(upload) {
+        package_env.push(COOLDOWN_OFF);
+    }
+    process::run_inherit_env(&argv, &package_env, PUBLISH_TIMEOUT)
+        .with_context(|| format!("package {}@{}", upload.name, upload.version))?;
+    let target_dir = cargo_target_dir(&upload.manifest)?;
+    let tarball = target_dir
+        .join("package")
+        .join(format!("{}-{}.crate", upload.name, upload.version));
+    let metadata = read_new_crate(&tarball, &upload.name, &upload.version)?;
+    Ok((metadata, tarball))
+}
+
+/// Resolve Cargo's target directory for `manifest`, honoring
+/// `CARGO_TARGET_DIR`.
+fn cargo_target_dir(manifest: &Path) -> Result<PathBuf> {
+    if let Some(dir) = env::var_os("CARGO_TARGET_DIR")
+        && !dir.is_empty()
+    {
+        return Ok(PathBuf::from(dir));
+    }
+    let manifest_str = manifest.to_str().context("manifest path is not UTF-8")?;
+    let argv = process::argv(&[
+        "cargo",
+        "metadata",
+        "--no-deps",
+        "--format-version",
+        "1",
+        "--manifest-path",
+        manifest_str,
+    ]);
+    let raw = process::run_limited(&argv, &[], Duration::from_mins(1))
+        .context("cargo metadata for target_directory")?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(&raw).context("parse cargo metadata JSON")?;
+    let dir = parsed
+        .get("target_directory")
+        .and_then(serde_json::Value::as_str)
+        .context("cargo metadata missing target_directory")?;
+    Ok(PathBuf::from(dir))
+}
+
+/// Perform one direct HTTP `PUT <api>/crates/new` upload for an already
+/// packaged `.crate` archive and wait for sparse-index visibility.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "forwards the packaged crate, registry endpoints, and warning collector"
+)]
+fn upload_direct(
+    upload: &Upload,
+    coord: &str,
+    token: &str,
+    crates_io: CratesIo<'_>,
+    metadata: &PackageMetadata,
+    tarball: &Path,
+    delays: &[Duration],
+    warnings: &mut Vec<String>,
+) -> Result<Option<String>> {
+    match crates_io_publish(crates_io.api, token, metadata, tarball)? {
+        PublishOutcome::Published { warnings: returned } => {
+            for line in returned.messages(coord) {
+                let _ = writeln!(io::stderr(), "verctl: {line}");
+                warnings.push(line);
+            }
+            registry::wait_listed(
+                &upload.check,
+                crates_io.index,
+                coord,
+                &upload.version,
+                &[],
+                delays,
+            )?;
+            Ok(None)
+        }
+        PublishOutcome::AlreadyPublished => {
+            registry::wait_listed(
+                &upload.check,
+                crates_io.index,
+                coord,
+                &upload.version,
+                &[],
+                delays,
+            )?;
+            Ok(Some("already".to_owned()))
+        }
+        PublishOutcome::RateLimited {
+            retry_after,
+            retry_at,
+            detail: _,
+        } => Err(RateLimited {
+            coord: coord.to_owned(),
+            limit: RateLimit {
+                retry_after,
+                retry_at,
+            },
+        }
+        .into()),
+    }
 }
 
 /// The note on a crate a `--new` run created.
@@ -2606,13 +2808,18 @@ mod tests {
                 label: "cargo".into(),
                 argv: layout.argv.clone(),
             };
-            let Ok((lines, created)) = run_uploads(
+            let Ok(super::super::Uploaded {
+                packages: lines,
+                created,
+                warnings: _,
+            }) = run_uploads(
                 vec![(&entry, vec![text, layout])],
                 None,
                 CratesIo::PUBLIC,
                 &NewCrates::default(),
                 &mut BurstHandling::release_only(),
-            ) else {
+            )
+            else {
                 panic!("the uploads stopped");
             };
             let names: Vec<&str> = lines.iter().map(|line| line.name.as_str()).collect();

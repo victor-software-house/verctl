@@ -701,6 +701,7 @@ It needs `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN`, both checked before a
 The report is the release's, with a `trust` table of the entries it added.
 
 `verctl release bootstrap` paces new-crate uploads proactively against crates.io's `PublishNew` burst (5 crates, 10-minute refill) and both `release` and `release bootstrap` pace updates against `PublishUpdate` (30 crates, 1-minute refill).  
+Stock crates.io uploads with a registry token package once via `cargo package` and upload directly to `PUT <api>/crates/new` over `reqwest`, reading real HTTP `429` status codes, `Retry-After` headers, and registry warnings without re-packaging on retry.  
 Before waiting on a burst window, on a pre-spent `429`, or on any fatal upload error, `release bootstrap` registers trusted publishing for every crate created so far right away.  
 Plain `release` stops on a reactive `429`, records the retry time in its draft Release, and skips every published crate on rerun.
 

@@ -7,9 +7,12 @@
     reason = "fixture setup unwraps; a broken fixture fails the test"
 )]
 
+use std::fs::OpenOptions;
+use std::io::Write as _;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs};
 
 use indoc::{formatdoc, indoc};
@@ -39,12 +42,68 @@ struct World {
     github: MockServer,
 }
 
+/// Decode the crate name from a Cargo binary-framed `PUT /crates/new` request.
+fn uploaded_crate_name(body: &[u8]) -> String {
+    let len_bytes: [u8; 4] = body[..4].try_into().unwrap();
+    let json_len = usize::try_from(u32::from_le_bytes(len_bytes)).unwrap();
+    let meta: Value = serde_json::from_slice(&body[4..4 + json_len]).unwrap();
+    meta["name"].as_str().unwrap().to_owned()
+}
+
+/// Default `PUT /crates/new` responder: records the `Authorization` token in
+/// `tokens.log`, marks `<name>.up` so the sparse index lists the crate, and
+/// returns `200 OK` with empty warnings.
+struct PublishResponder {
+    tools: PathBuf,
+}
+
+impl PublishResponder {
+    fn record_and_accept(&self, request: &Request) -> ResponseTemplate {
+        let name = uploaded_crate_name(&request.body);
+        let token = request
+            .headers
+            .get("authorization")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        let mut log = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.tools.join("tokens.log"))
+            .unwrap();
+        writeln!(log, "{name} {token}").unwrap();
+        fs::write(self.tools.join(format!("{name}.up")), "").unwrap();
+        ResponseTemplate::new(200).set_body_json(json!({
+            "warnings": {
+                "invalid_categories": [],
+                "invalid_badges": [],
+                "other": []
+            }
+        }))
+    }
+}
+
+impl Respond for PublishResponder {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        self.record_and_accept(request)
+    }
+}
+
 impl World {
     async fn new() -> Self {
+        let tools = TempDir::new().unwrap();
+        let api = MockServer::start().await;
+        Mock::given(method("PUT"))
+            .and(path("/crates/new"))
+            .respond_with(PublishResponder {
+                tools: tools.path().to_path_buf(),
+            })
+            .with_priority(10)
+            .mount(&api)
+            .await;
         Self {
             root: TempDir::new().unwrap(),
-            tools: TempDir::new().unwrap(),
-            api: MockServer::start().await,
+            tools,
+            api,
             index: MockServer::start().await,
             github: MockServer::start().await,
         }
@@ -80,16 +139,26 @@ impl World {
         calls
     }
 
-    /// A `cargo` first on `PATH`: `metadata` goes to the real one, and every
-    /// other call is logged with the registry token its publisher got, and
-    /// marks the crate it names as published.
+    /// A `cargo` first on `PATH`: `metadata` runs the real binary.
+    /// `package` logs the call and runs real `cargo package --no-verify
+    /// --allow-dirty` without `--locked` (test fixtures carry no `Cargo.lock`)
+    /// so `verctl` uploads a real `.crate` tarball to the mock API.
+    /// Any other subcommand logs and marks the crate as published.
     fn fake_cargo(&self) {
         let real = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
         let tools = self.tools.path().display();
         let script = formatdoc! {r#"
-            #!/bin/sh
+            #!/usr/bin/env bash
             if [ "$1" = metadata ]; then exec "{real}" "$@"; fi
             echo "$*" >> "{tools}/cargo.log"
+            if [ "$1" = package ]; then
+                shift
+                args=(package --no-verify --allow-dirty)
+                for arg in "$@"; do
+                    [ "$arg" = "--locked" ] || args+=("$arg")
+                done
+                exec "{real}" "${{args[@]}}"
+            fi
             crate=
             prev=
             for arg in "$@"; do
@@ -1546,56 +1615,75 @@ async fn bootstrap_runs_through_the_served_ver_task_with_options_before_the_verb
     );
 }
 
-/// Write a stand-in `cargo` whose `demo-cli` invocation runs `on_cli` before
-/// succeeding, while `demo-core` always succeeds.
-fn fake_cargo_with_cli_hook(world: &World, on_cli: &str) {
-    let real = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let tools = world.tools.path().display();
-    let script = formatdoc! {r#"
-        #!/bin/sh
-        if [ "$1" = metadata ]; then exec "{real}" "$@"; fi
-        echo "$*" >> "{tools}/cargo.log"
-        crate=
-        prev=
-        for arg in "$@"; do
-            case "$prev" in
-                --manifest-path) crate=$(basename "$(dirname "$arg")") ;;
-                --package) crate=$arg ;;
-            esac
-            prev=$arg
-        done
-        if [ "$crate" = demo-cli ]; then
-        {on_cli}
-        fi
-        echo "$crate $CARGO_REGISTRY_TOKEN" >> "{tools}/tokens.log"
-        touch "{tools}/$crate.up"
-    "#};
-    let bin = world.tools.path().join("bin");
-    fs::create_dir_all(&bin).unwrap();
-    let cargo = bin.join("cargo");
-    fs::write(&cargo, script).unwrap();
-    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
+/// `PUT /crates/new` responder that returns `429` with a real `Retry-After`
+/// header once for `rate_limited_crate`, then accepts all uploads normally.
+struct RateLimitOnce {
+    tools: PathBuf,
+    target: &'static str,
+    retry_after: &'static str,
+    failed: AtomicBool,
 }
 
-/// When `release bootstrap` hits crates.io's `429 Too Many Requests` burst
-/// limit after creating `demo-core`, it immediately registers trusted
-/// publishing for `demo-core` and parses the timestamp past crates.io's
-/// `and see` tail. It then retries `demo-cli`, registers `demo-cli`, and
-/// publishes the draft Release into its tag.
+impl Respond for RateLimitOnce {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let name = uploaded_crate_name(&request.body);
+        if name == self.target && !self.failed.swap(true, Ordering::SeqCst) {
+            return ResponseTemplate::new(429)
+                .insert_header("Retry-After", self.retry_after)
+                .set_body_json(json!({
+                    "errors": [{
+                        "detail": "You have published too many new crates in a short period of time."
+                    }]
+                }));
+        }
+        PublishResponder {
+            tools: self.tools.clone(),
+        }
+        .record_and_accept(request)
+    }
+}
+
+/// `PUT /crates/new` responder that returns a fatal HTTP `500` for `target`
+/// while accepting every earlier crate.
+struct FailCrate {
+    tools: PathBuf,
+    target: &'static str,
+}
+
+impl Respond for FailCrate {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let name = uploaded_crate_name(&request.body);
+        if name == self.target {
+            return ResponseTemplate::new(500).set_body_json(json!({
+                "errors": [{ "detail": "unexpected registry failure" }]
+            }));
+        }
+        PublishResponder {
+            tools: self.tools.clone(),
+        }
+        .record_and_accept(request)
+    }
+}
+
+/// When `release bootstrap` hits a real HTTP `429 Too Many Requests` with a
+/// `Retry-After` header after creating `demo-core`, it trusts `demo-core`,
+/// retries `PUT /crates/new` for `demo-cli` without re-packaging, registers
+/// `demo-cli`, and publishes the draft Release into its tag.
 #[tokio::test]
 async fn bootstrap_trusts_created_batch_and_resumes_after_rate_limit() {
     let world = World::new().await;
-    let tools = world.tools.path().display();
-    let fail_once_with_429 = formatdoc! {r#"
-        if [ ! -f "{tools}/retried" ]; then
-            touch "{tools}/retried"
-            echo "error: failed to publish demo-cli v0.7.0 to registry at https://crates.io" >&2
-            echo "Caused by:" >&2
-            echo "  the remote server responded with an error (status 429 Too Many Requests): You have published too many new crates in a short period of time. Please try again after Sat, 19 Oct 2024 01:23:45 GMT and see https://crates.io/docs/rate-limits for more details." >&2
-            exit 1
-        fi
-    "#};
-    fake_cargo_with_cli_hook(&world, &fail_once_with_429);
+    world.fake_cargo();
+    Mock::given(method("PUT"))
+        .and(path("/crates/new"))
+        .respond_with(RateLimitOnce {
+            tools: world.tools.path().to_path_buf(),
+            target: "demo-cli",
+            retry_after: "Sat, 19 Oct 2024 01:23:45 GMT",
+            failed: AtomicBool::new(false),
+        })
+        .with_priority(1)
+        .mount(&world.api)
+        .await;
     workspace(world.repo(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo-core", "0.7.0").await;
@@ -1624,6 +1712,13 @@ async fn bootstrap_trusts_created_batch_and_resumes_after_rate_limit() {
         trusted,
         ["\"demo-cli\" \"added\"", "\"demo-core\" \"added\""]
     );
+    assert_eq!(
+        world.cargo_calls().len(),
+        2,
+        "429 retry must reuse the packaged .crate without re-running cargo package: {:?}",
+        world.cargo_calls()
+    );
+    assert_eq!(count(&world.api, "PUT").await, 3);
     assert_eq!(count(&world.api, "POST").await, 2);
     assert_eq!(count(&world.github, "PATCH").await, 1);
     assert!(
@@ -1642,11 +1737,16 @@ async fn bootstrap_trusts_created_batch_and_resumes_after_rate_limit() {
 #[tokio::test]
 async fn bootstrap_trusts_created_crates_even_when_a_later_upload_fails() {
     let world = World::new().await;
-    let always_fail = indoc! {r#"
-        echo "error: failed to publish demo-cli v0.7.0: unexpected registry failure" >&2
-        exit 1
-    "#};
-    fake_cargo_with_cli_hook(&world, always_fail);
+    world.fake_cargo();
+    Mock::given(method("PUT"))
+        .and(path("/crates/new"))
+        .respond_with(FailCrate {
+            tools: world.tools.path().to_path_buf(),
+            target: "demo-cli",
+        })
+        .with_priority(1)
+        .mount(&world.api)
+        .await;
     workspace(world.repo(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo-core", "0.7.0").await;

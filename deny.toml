@@ -43,6 +43,7 @@ deny = [
     { crate = "gix", wrappers = ["verctl-git"], reason = "git access stays isolated in verctl-git" },
     { crate = "octocrab", wrappers = ["verctl-github"], reason = "GitHub API access stays isolated in verctl-github" },
     { crate = "clap", wrappers = ["verctl", "ctl-core", "clap_complete"], reason = "CLI parsing stays isolated in verctl" },
+    { crate = "crates-io", wrappers = ["verctl-registry"], reason = "crates.io upload protocol stays isolated in verctl-registry" },
     { crate = "reqwest", wrappers = ["verctl-github", "verctl-registry", "gix-transport"], reason = "HTTP requests stay isolated in verctl-github and verctl-registry" },
 ]
 skip = [

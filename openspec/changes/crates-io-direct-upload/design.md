@@ -18,11 +18,17 @@ Implementing `crates_io::HttpClient` over `verctl-registry`'s existing `reqwest`
 3. Extract normalized `Cargo.toml` and optional `README` from the `.crate` archive into `crates_io::NewCrate`, normalizing dependency requirements via `semver::VersionReq::parse`.
 4. Call `verctl_registry::publish::crates_io_publish` inside the retry loop. On `PublishOutcome::RateLimited { retry_after, retry_at, detail }`, `release bootstrap` flushes trusted publishing, syncs `Bucket::sync_empty`, waits, and re-sends the already-built `.crate` file without re-running `cargo package`.
 
-## `.crate` archive extraction choice
+## `.crate` archive extraction choice (measured)
 
-Before implementation, benchmark system `tar -xzf` against pure-Rust `flate2` (`zlib-rs`) plus `tar` in an ephemeral Linux box.
-Measure stripped release binary size (`[profile.release]`), extraction latency on small (50 KiB) and large (2.3 MiB) `.crate` archives, and compile impact.
-Record the measured numbers in the PR and tasks evidence.
+Measured on Ubuntu with Rust `1.100.0` under `verctl`'s exact `[profile.release]` (`opt-level = "s"`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`), 20 runs per archive:
+
+| Method | Stripped binary | Added crates in `verctl` | 50 KiB `.crate` median / p95 | 2.3 MiB `.crate` median / p95 |
+|:--|:--|:--|:--|:--|
+| System `tar -xzf` + `TempDir` | 348.8 KiB | 0 | 957 µs / 1,103 µs | 2,596 µs / 3,606 µs |
+| Pure-Rust `flate2` (`zlib-rs`) + `tar` | 365.6 KiB (+16.8 KiB standalone; `zlib-rs` already in `Cargo.lock`) | 2 (`flate2`, `tar`) | 7 µs / 34 µs | 7 µs / 36 µs |
+| Pure-Rust `flate2` (`miniz_oxide`) + `tar` | 356.4 KiB (+7.7 KiB) | 6 | 56 µs / 84 µs | 57 µs / 95 µs |
+
+Selected pure-Rust `flate2` (`zlib-rs`) + `tar`: 371x faster on 2.3 MiB archives, zero temp directories or subprocesses, and reuses `zlib-rs` already in `Cargo.lock`.
 
 ## Scope boundaries
 
