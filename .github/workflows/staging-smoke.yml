@@ -1,0 +1,43 @@
+name: Staging crates.io smoke
+
+# Exercises direct crates.io publishing, sparse-index visibility, owner lookup,
+# and trusted-publishing endpoints end-to-end against staging.crates.io using
+# an isolated staging API token.
+
+on:
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+env:
+  MISE_ENV: ci
+
+jobs:
+  smoke:
+    name: Staging crates.io smoke
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up mise
+        uses: victor-software-house/actions/mise@bead5c01b61e14ecf1e923a5bcff97e8c421f151 # main, 2026-11-11
+        with:
+          version: 2026.11.16
+          cache: true
+      - name: Install toolchain
+        run: mise install --locked
+      - name: Run staging crates.io smoke check
+        env:
+          STAGING_CRATES_IO_TOKEN: ${{ secrets.STAGING_CRATES_IO_TOKEN }}
+        run: mise run staging:smoke

@@ -27,6 +27,7 @@ mod publish;
 mod registry;
 mod release;
 mod served;
+mod staging_smoke;
 mod status;
 mod usage;
 mod versions;
