@@ -549,17 +549,19 @@ mod tests {
 
     #[test]
     fn parse_workspace_metadata_rejects_missing_or_empty_paths() {
+        let missing = super::parse_workspace_metadata(indoc! {r#"
+            {"workspace_root": "/w", "workspace_members": [], "packages": []}
+        "#})
+        .unwrap_err();
         assert!(
-            super::parse_workspace_metadata(indoc! {r#"
-                {"workspace_root": "/w", "workspace_members": [], "packages": []}
-            "#})
-            .is_err()
+            format!("{missing:#}").contains("target_directory"),
+            "{missing:#}"
         );
-        assert!(
-            super::parse_workspace_metadata(indoc! {r#"
-                {"workspace_root": "", "target_directory": "/w/target", "workspace_members": [], "packages": []}
-            "#})
-            .is_err()
-        );
+
+        let empty = super::parse_workspace_metadata(indoc! {r#"
+            {"workspace_root": "", "target_directory": "/w/target", "workspace_members": [], "packages": []}
+        "#})
+        .unwrap_err();
+        assert!(format!("{empty:#}").contains("workspace_root"), "{empty:#}");
     }
 }
