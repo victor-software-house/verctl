@@ -333,16 +333,18 @@ fn locate_baseline_manifest(
 ) -> Result<PathBuf> {
     if let Ok(rel) = manifest.strip_prefix(root) {
         let same = baseline_root.join(rel);
-        if same.is_file() && manifest_matches_or_workspace(&same, crate_name) {
+        if same.is_file()
+            && read_manifest_doc(&same).is_some_and(|doc| package_name_in(&doc) == Some(crate_name))
+        {
             return Ok(same);
         }
+    }
+    if let Some(found) = find_manifest_for_crate(baseline_root, crate_name) {
+        return Ok(found);
     }
     let root_manifest = baseline_root.join("Cargo.toml");
     if root_manifest.is_file() && manifest_matches_or_workspace(&root_manifest, crate_name) {
         return Ok(root_manifest);
-    }
-    if let Some(found) = find_manifest_for_crate(baseline_root, crate_name) {
-        return Ok(found);
     }
     bail!(
         "no Cargo.toml for crate {crate_name} found in baseline tree {}",
@@ -539,7 +541,9 @@ fn parse_build_target_json(raw: &str) -> Option<String> {
         Value::Array(items) => items
             .into_iter()
             .find_map(|item| item.as_str().filter(|s| !s.is_empty()).map(str::to_owned)),
-        _ => None,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => {
+            None
+        }
     }
 }
 
@@ -1302,8 +1306,9 @@ mod tests {
             (
                 "Cargo.toml",
                 indoc! {r#"
-                    [package]
-                    name = "other-root"
+                    [workspace]
+                    members = ["other"]
+                    exclude = ["legacy/demo-core"]
                 "#},
             ),
             (
