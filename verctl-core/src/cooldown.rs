@@ -13,16 +13,26 @@ pub const COOLDOWN_OFF: (&str, &str) = ("CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE
 /// error in `output`, sorted and without repeats.
 ///
 /// Cargo 1.100 reports one as `failed to select a version for the
-/// requirement` naming the crate, and a `version ... is too new (published
-/// ...)` line follows within three lines. Another resolution error, which has
-/// no such line, names no crate.
+/// requirement` naming the crate, followed by any number of `version ... is
+/// yanked` lines and then `version <ver> is too new (published ...)`.
 #[must_use]
 pub fn cooldown_rejections(output: &str) -> Vec<String> {
+    let names: BTreeSet<String> = cooldown_rejected_versions(output)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    names.into_iter().collect()
+}
+
+/// The `(crate, version)` pairs whose release the publish-age cooldown
+/// rejected, from cargo's error in `output`, sorted and without repeats.
+#[must_use]
+pub fn cooldown_rejected_versions(output: &str) -> Vec<(String, String)> {
     const REQUIREMENT: &str = "failed to select a version for the requirement `";
     const TOO_NEW: &str = " is too new (published ";
     let plain = strip_ansi(output);
     let lines: Vec<&str> = plain.lines().collect();
-    let mut names = BTreeSet::new();
+    let mut pairs = BTreeSet::new();
     for (index, line) in lines.iter().enumerate() {
         let Some((_, rest)) = line.split_once(REQUIREMENT) else {
             continue;
@@ -30,17 +40,22 @@ pub fn cooldown_rejections(output: &str) -> Vec<String> {
         let Some((name, _)) = rest.split_once(" = ") else {
             continue;
         };
-        let too_new = lines
-            .iter()
-            .skip(index + 1)
-            .filter(|next| !next.trim().is_empty())
-            .take(3)
-            .any(|next| next.contains(TOO_NEW));
-        if too_new {
-            names.insert(name.to_owned());
+        for next in lines.iter().skip(index + 1) {
+            let trimmed = next.trim();
+            if trimmed.is_empty()
+                || trimmed.starts_with("location searched:")
+                || trimmed.contains(REQUIREMENT)
+            {
+                break;
+            }
+            if let Some(after_version) = trimmed.strip_prefix("version ")
+                && let Some((version, _)) = after_version.split_once(TOO_NEW)
+            {
+                pairs.insert((name.to_owned(), version.trim().to_owned()));
+            }
         }
     }
-    names.into_iter().collect()
+    pairs.into_iter().collect()
 }
 
 /// `text` without its ANSI escape sequences: `ESC [`, then everything up to a
@@ -142,5 +157,27 @@ mod tests {
             cooldown_rejections("error: could not compile `demo`"),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn detects_cooldown_past_many_yanked_versions() {
+        let output = indoc! {"
+            error: failed to select a version for the requirement `pin-project-lite = \"^0.2.11\"`
+              version 0.2.11 is yanked
+              version 0.2.12 is yanked
+              version 0.2.13 is yanked
+              version 0.2.14 is yanked
+              version 0.2.15 is yanked
+              version 0.2.16 is yanked
+              version 0.2.17 is yanked
+              version 0.2.18 is yanked
+              version 0.2.19 is too new (published 2 hours ago, minimum age 3 days)
+            location searched: crates.io index
+        "};
+        assert_eq!(
+            super::cooldown_rejected_versions(output),
+            [("pin-project-lite".to_owned(), "0.2.19".to_owned())]
+        );
+        assert_eq!(cooldown_rejections(output), ["pin-project-lite"]);
     }
 }

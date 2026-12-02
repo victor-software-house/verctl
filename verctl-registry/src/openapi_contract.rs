@@ -66,13 +66,26 @@ pub fn verify(spec: &Value) -> Result<()> {
     Ok(())
 }
 
-fn resolve<'a>(spec: &'a Value, node: &'a Value) -> Option<&'a Value> {
-    if let Some(reference) = node.get("$ref").and_then(Value::as_str) {
+fn resolve<'a>(spec: &'a Value, mut node: &'a Value) -> Option<&'a Value> {
+    for _ in 0..32 {
+        let Some(reference) = node.get("$ref").and_then(Value::as_str) else {
+            return Some(node);
+        };
         let name = reference.strip_prefix("#/components/schemas/")?;
-        let target = spec.get("components")?.get("schemas")?.get(name)?;
-        return resolve(spec, target);
+        node = spec.get("components")?.get("schemas")?.get(name)?;
     }
-    Some(node)
+    None
+}
+
+fn resolve_parameter<'a>(spec: &'a Value, mut node: &'a Value) -> Option<&'a Value> {
+    for _ in 0..32 {
+        let Some(reference) = node.get("$ref").and_then(Value::as_str) else {
+            return Some(node);
+        };
+        let name = reference.strip_prefix("#/components/parameters/")?;
+        node = spec.get("components")?.get("parameters")?.get(name)?;
+    }
+    None
 }
 
 fn response_schema<'a>(
@@ -165,17 +178,22 @@ fn check_versions(spec: &Value, problems: &mut Vec<String>) {
 
 fn check_trusted_publishing_list(spec: &Value, problems: &mut Vec<String>) {
     let path = "/api/v1/trusted_publishing/github_configs";
-    let has_crate_param = spec
-        .get("paths")
-        .and_then(|p| p.get(path))
+    let path_item = spec.get("paths").and_then(|p| p.get(path));
+    let path_params = path_item
+        .and_then(|p| p.get("parameters"))
+        .and_then(Value::as_array);
+    let op_params = path_item
         .and_then(|p| p.get("get"))
         .and_then(|g| g.get("parameters"))
-        .and_then(Value::as_array)
-        .is_some_and(|params| {
-            params.iter().any(|param| {
-                param.get("name").and_then(Value::as_str) == Some("crate")
-                    && param.get("in").and_then(Value::as_str) == Some("query")
-            })
+        .and_then(Value::as_array);
+    let has_crate_param = path_params
+        .into_iter()
+        .chain(op_params)
+        .flatten()
+        .filter_map(|param| resolve_parameter(spec, param))
+        .any(|param| {
+            param.get("name").and_then(Value::as_str) == Some("crate")
+                && param.get("in").and_then(Value::as_str) == Some("query")
         });
     if !has_crate_param {
         problems.push(format!("GET {path} missing query parameter `crate`"));
@@ -338,6 +356,23 @@ mod tests {
         let message = format!("{:#}", verify(&spec).unwrap_err());
         assert!(message.contains("query parameter `crate`"), "{message}");
         assert!(message.contains("workflow_filename"), "{message}");
+    }
+
+    #[test]
+    fn resolves_path_level_ref_parameters_and_guards_cyclic_refs() {
+        let mut spec = sample_spec();
+        spec["components"]["parameters"] = json!({
+            "CrateParam": { "name": "crate", "in": "query" }
+        });
+        spec["paths"]["/api/v1/trusted_publishing/github_configs"]["parameters"] = json!([
+            { "$ref": "#/components/parameters/CrateParam" }
+        ]);
+        spec["paths"]["/api/v1/trusted_publishing/github_configs"]["get"]["parameters"] = json!([]);
+        verify(&spec).unwrap();
+
+        spec["components"]["schemas"]["Version"] =
+            json!({ "$ref": "#/components/schemas/Version" });
+        assert!(verify(&spec).is_err());
     }
 
     #[test]

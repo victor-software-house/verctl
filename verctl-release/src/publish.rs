@@ -1275,7 +1275,18 @@ fn upload_one(
     }
     let mut attempts: u8 = 0;
     loop {
-        match publish_checked(upload, env, crates_io.index, &registry::LISTING_DELAYS) {
+        let listing = if attempts == 0 {
+            ListingCheck::AlreadyChecked
+        } else {
+            ListingCheck::CheckFirst
+        };
+        match publish_checked_with_listing(
+            upload,
+            env,
+            crates_io.index,
+            &registry::LISTING_DELAYS,
+            listing,
+        ) {
             Ok(note) => return Ok(note),
             Err(error) => match burst.handle_failure(&error, slot, pending_trust, attempts) {
                 UploadStep::Retry(delay) => {
@@ -1916,20 +1927,42 @@ fn at_head<'a>(pending: &'a pending::Plan, head: &str) -> Result<&'a pending::Co
 /// A publisher stopped by a registry rate limit fails with the time the
 /// registry gives for the next attempt (see [`rate_limited`]).
 ///
+/// Whether [`publish_checked_with_listing`] should query the registry before
+/// starting the upload subprocess.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListingCheck {
+    /// Query the registry before publishing.
+    CheckFirst,
+    /// Skip the leading query because the caller already confirmed unlisted.
+    AlreadyChecked,
+}
+
 /// A locked workspace member that depends on another published member of the
 /// same workspace passes `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` on
 /// its first and only run (see [`allows_sibling_cooldown`]).
+#[cfg_attr(not(test), expect(dead_code, reason = "called by unit tests"))]
 fn publish_checked(
     upload: &Upload,
     env: Option<(&str, &str)>,
     index: &str,
     delays: &[Duration],
 ) -> Result<Option<String>> {
+    publish_checked_with_listing(upload, env, index, delays, ListingCheck::CheckFirst)
+}
+
+fn publish_checked_with_listing(
+    upload: &Upload,
+    env: Option<(&str, &str)>,
+    index: &str,
+    delays: &[Duration],
+    listing: ListingCheck,
+) -> Result<Option<String>> {
     let already = || Some("already".to_owned());
     let check = &upload.check;
     let coord = format!("{}@{}", upload.name, upload.version);
     let env = env.as_slice();
-    if !matches!(check, registry::Check::Unchecked)
+    if listing == ListingCheck::CheckFirst
+        && !matches!(check, registry::Check::Unchecked)
         && check
             .lists(index, &upload.version, env)
             .with_context(|| coord.clone())?

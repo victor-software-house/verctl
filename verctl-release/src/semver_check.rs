@@ -17,6 +17,7 @@
 //! That covers a crate with no library target and a proc-macro.
 //! The 1.0 rule is about API breaks, so it does not apply to such a crate.
 
+use std::collections::BTreeSet;
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -25,9 +26,9 @@ use std::{env, fs};
 use anyhow::{Context, Result, bail};
 use semver::Version;
 use serde::Serialize;
-use toml_edit::DocumentMut;
+use toml_edit::{DocumentMut, Item};
 use verctl_core::config::Config;
-use verctl_core::cooldown::{COOLDOWN_OFF, cooldown_rejections};
+use verctl_core::cooldown::{COOLDOWN_OFF, cooldown_rejected_versions};
 use verctl_core::fragment::{Bump, Fragment};
 use verctl_core::process;
 use verctl_registry::{self as registry, Check};
@@ -109,6 +110,7 @@ struct Target {
 pub fn run(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<Row>> {
     let planned = plan(config, root, fragments)?;
     let logins = trusted_logins();
+    let locked = locked_versions(root);
     let mut lines = Vec::with_capacity(planned.len());
     let mut failed = Vec::new();
     for Target {
@@ -131,7 +133,7 @@ pub fn run(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<R
                 "--release-type",
                 "minor",
             ]);
-            line.decision = match check_crate(&argv, &line.name, &line.version, &logins) {
+            line.decision = match check_crate(&argv, &line.name, &line.version, &logins, &locked) {
                 Ok(()) => Decision::Passed,
                 Err(detail) => {
                     failed.push(format!("{}@{} {detail}", line.name, line.version));
@@ -164,11 +166,34 @@ fn trusted_logins() -> Vec<String> {
         .collect()
 }
 
+/// Read every `(name, version)` pair locked in `root/Cargo.lock`, or an empty
+/// set when no lockfile exists.
+fn locked_versions(root: &Path) -> BTreeSet<(String, String)> {
+    let Ok(raw) = fs::read_to_string(root.join("Cargo.lock")) else {
+        return BTreeSet::new();
+    };
+    let Ok(doc) = raw.parse::<DocumentMut>() else {
+        return BTreeSet::new();
+    };
+    let Some(packages) = doc.get("package").and_then(Item::as_array_of_tables) else {
+        return BTreeSet::new();
+    };
+    packages
+        .iter()
+        .filter_map(|pkg| {
+            let name = pkg.get("name")?.as_str()?;
+            let version = pkg.get("version")?.as_str()?;
+            Some((name.to_owned(), version.to_owned()))
+        })
+        .collect()
+}
+
 /// Run one crate's check. A failure returns the text that follows
 /// `name@version` in the error: the tool's first line of failure, and why
 /// no second run followed when the cooldown rejected a crate.
 ///
-/// When the publish-age cooldown rejected only crates that `logins` own on
+/// When the publish-age cooldown rejected only crates that `locked` already
+/// admits at that exact version in `Cargo.lock`, or that `logins` own on
 /// crates.io, the check runs once more without the cooldown, and that run
 /// decides.
 fn check_crate(
@@ -176,30 +201,49 @@ fn check_crate(
     name: &str,
     version: &str,
     logins: &[String],
+    locked: &BTreeSet<(String, String)>,
 ) -> Result<(), String> {
     let Err(error) = process::run_inherit(argv, CHECK_TIMEOUT) else {
         return Ok(());
     };
-    // The full output is already on stderr; the first line shows whether the
-    // tool exited, timed out, or never ran.
     let error = format!("{error:#}");
     let cause = first_line(&error);
-    let rejected = cooldown_rejections(&error);
-    if rejected.is_empty() {
+    let rejected_pairs = cooldown_rejected_versions(&error);
+    if rejected_pairs.is_empty() {
         return Err(format!("({cause})"));
+    }
+    let remaining: Vec<String> = rejected_pairs
+        .iter()
+        .filter(|pair| !locked.contains(*pair))
+        .map(|(crate_name, _)| crate_name.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if remaining.is_empty() {
+        let admitted: Vec<String> = rejected_pairs
+            .iter()
+            .map(|(crate_name, ver)| format!("{crate_name}@{ver}"))
+            .collect();
+        let _ = writeln!(
+            io::stderr(),
+            "verctl: cargo semver-checks for {name}@{version} hit the publish-age cooldown on {}, all locked in Cargo.lock; checking again without it",
+            admitted.join(", ")
+        );
+        return process::run_inherit_env(argv, &[COOLDOWN_OFF], CHECK_TIMEOUT)
+            .map_err(|error| format!("({})", first_line(&format!("{error:#}"))));
     }
     let owners = |crate_name: &str| {
         registry::crates_io_user_owners(registry::CRATES_IO_API, crate_name)
             .map(Option::unwrap_or_default)
     };
-    match retry_decision(&rejected, logins, owners) {
+    match retry_decision(&remaining, logins, owners) {
         Err(lookup) => Err(format!("({cause}) (the owners lookup failed: {lookup:#})")),
         Ok(Retry::NoRetry(reason)) => Err(format!("({cause}) ({reason})")),
         Ok(Retry::Allow) => {
             let _ = writeln!(
                 io::stderr(),
-                "verctl: cargo semver-checks for {name}@{version} hit the publish-age cooldown on {}, all owned by {TRUSTED_OWNERS}; checking again without it",
-                rejected.join(", ")
+                "verctl: cargo semver-checks for {name}@{version} hit the publish-age cooldown on {}, all owned by {TRUSTED_OWNERS} or locked in Cargo.lock; checking again without it",
+                remaining.join(", ")
             );
             process::run_inherit_env(argv, &[COOLDOWN_OFF], CHECK_TIMEOUT)
                 .map_err(|error| format!("({})", first_line(&format!("{error:#}"))))

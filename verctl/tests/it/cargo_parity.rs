@@ -36,11 +36,18 @@ impl Respond for CapturePublish {
     }
 }
 
-/// Decode `<u32 le json_len><utf-8 NewCrate JSON>` from Cargo's publish frame.
-fn decode_new_crate_json(frame: &[u8]) -> Value {
+/// Decode `<u32 le json_len><utf-8 NewCrate JSON><u32 le tarball_len><.crate>`
+/// from Cargo's publish frame so `read_new_crate` inspects the exact archive
+/// `cargo publish` uploaded.
+fn decode_publish_frame(frame: &[u8]) -> (Value, &[u8]) {
     let len_bytes: [u8; 4] = frame[..4].try_into().unwrap();
     let json_len = usize::try_from(u32::from_le_bytes(len_bytes)).unwrap();
-    serde_json::from_slice(&frame[4..4 + json_len]).unwrap()
+    let json: Value = serde_json::from_slice(&frame[4..4 + json_len]).unwrap();
+    let tb_offset = 4 + json_len;
+    let tb_len_bytes: [u8; 4] = frame[tb_offset..tb_offset + 4].try_into().unwrap();
+    let tb_len = usize::try_from(u32::from_le_bytes(tb_len_bytes)).unwrap();
+    let tarball = &frame[tb_offset + 4..tb_offset + 4 + tb_len];
+    (json, tarball)
 }
 
 /// Sort the `deps` array canonically so map iteration order cannot cause false
@@ -284,34 +291,10 @@ async fn verctl_new_crate_matches_pinned_cargo_publish_field_for_field() {
         .unwrap()
         .take()
         .expect("wiremock captured PUT /api/v1/crates/new");
-    let mut cargo_json = decode_new_crate_json(&raw_frame);
+    let (mut cargo_json, uploaded_tarball) = decode_publish_frame(&raw_frame);
 
-    let packaged = Command::new(&cargo)
-        .current_dir(dir.path())
-        .args([
-            "package",
-            "--package",
-            "parity-demo",
-            "--no-verify",
-            "--allow-dirty",
-        ])
-        .env("CARGO_HOME", cargo_home.path())
-        .env("CARGO_TARGET_DIR", dir.path().join("target"))
-        .env(
-            "CARGO_REGISTRIES_MOCK_INDEX",
-            formatdoc!("sparse+{uri}/index/"),
-        )
-        .env("CARGO_NET_OFFLINE", "false")
-        .output()
-        .unwrap();
-    assert!(
-        packaged.status.success(),
-        "cargo package failed:\nstdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&packaged.stdout),
-        String::from_utf8_lossy(&packaged.stderr)
-    );
-
-    let tarball = dir.path().join("target/package/parity-demo-0.3.0.crate");
+    let tarball = dir.path().join("uploaded-parity-demo-0.3.0.crate");
+    fs::write(&tarball, uploaded_tarball).unwrap();
     let metadata = read_new_crate(&tarball, "parity-demo", "0.3.0").unwrap();
     let mut verctl_json = metadata.to_json().unwrap();
 
