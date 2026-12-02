@@ -7,7 +7,6 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::ffi::OsStr;
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fmt, slice};
@@ -16,7 +15,7 @@ use anyhow::{Context, Result, bail, ensure};
 use ctl_core::formatdoc;
 use serde::Serialize;
 use verctl_core::config::{Config, NAME_PLACEHOLDER, PackageSpec};
-use verctl_core::cooldown::{COOLDOWN_OFF, cooldown_rejections};
+use verctl_core::cooldown::COOLDOWN_OFF;
 use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_core::{bump, process, stop};
 use verctl_git as git;
@@ -750,7 +749,6 @@ fn run_uploads(
             packages.push(Row::from(entry));
             continue;
         }
-        let siblings: Vec<String> = uploads.iter().map(|upload| upload.name.clone()).collect();
         for upload in uploads {
             let creating = creates(&upload, new_crates, crates_io.api)
                 .map_err(|error| stopped(entry, &upload, error))?;
@@ -761,14 +759,8 @@ fn run_uploads(
                     token.env()
                 }
             });
-            let note = publish_checked(
-                &upload,
-                env,
-                crates_io.index,
-                &registry::LISTING_DELAYS,
-                &siblings,
-            )
-            .map_err(|error| stopped(entry, &upload, error))?;
+            let note = publish_checked(&upload, env, crates_io.index, &registry::LISTING_DELAYS)
+                .map_err(|error| stopped(entry, &upload, error))?;
             if let (true, registry::Check::CratesIo { name }) = (creating, &upload.check) {
                 created.push(name.clone());
             }
@@ -1258,7 +1250,7 @@ fn at_head<'a>(pending: &'a pending::Plan, head: &str) -> Result<&'a pending::Co
 /// The publisher and its registry `query` run with `registry_token`, under
 /// the variable it names. A `creating` upload, one that creates its crate,
 /// takes the token that creates crates where the token has two
-/// ([`RegistryToken::env_for`]).
+/// ([`RegistryToken::creation_env`]).
 /// No other command gets it.
 ///
 /// With a check, the registry decides.
@@ -1272,15 +1264,14 @@ fn at_head<'a>(pending: &'a pending::Plan, head: &str) -> Result<&'a pending::Co
 /// A publisher stopped by a registry rate limit fails with the time the
 /// registry gives for the next attempt (see [`rate_limited`]).
 ///
-/// `siblings` names the crates of the workspace the upload belongs to.
-/// A publisher that fails on the publish-age cooldown for those crates alone
-/// runs once more without it (see [`past_cooldown`]), and that run decides.
+/// A locked workspace member that depends on another published member of the
+/// same workspace passes `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` on
+/// its first and only run (see [`allows_sibling_cooldown`]).
 fn publish_checked(
     upload: &Upload,
     env: Option<(&str, &str)>,
     index: &str,
     delays: &[Duration],
-    siblings: &[String],
 ) -> Result<Option<String>> {
     let already = || Some("already".to_owned());
     let check = &upload.check;
@@ -1293,8 +1284,11 @@ fn publish_checked(
     {
         return Ok(already());
     }
-    let published = process::run_inherit_env(&upload.argv, env, PUBLISH_TIMEOUT)
-        .or_else(|error| past_cooldown(upload, env, siblings, error));
+    let mut publish_env: Vec<(&str, &str)> = env.to_vec();
+    if allows_sibling_cooldown(upload) {
+        publish_env.push(COOLDOWN_OFF);
+    }
+    let published = process::run_inherit_env(&upload.argv, &publish_env, PUBLISH_TIMEOUT);
     let Err(error) = published else {
         if !matches!(check, registry::Check::Unchecked) {
             registry::wait_listed(check, index, &coord, &upload.version, env, delays)?;
@@ -1315,65 +1309,24 @@ fn publish_checked(
     Err(error).context(coord)
 }
 
-/// The result of `upload`'s publisher after `error`, its first failure.
+/// Whether `upload` may disable the publish-age cooldown on its single publish
+/// attempt.
 ///
-/// A member of a workspace that depends on a sibling released seconds earlier
-/// in the same run fails on the cooldown: cargo calls the sibling too new.
-/// When cargo names at least one crate the cooldown refused and every one is
-/// in `siblings`, this runs the publisher once more with `env` and the
-/// cooldown off, and returns that run's result.
-///
-/// Any other failure comes back as it is.
-/// A refusal of a crate outside `siblings` also names each such crate in the
-/// error.
-///
-/// Cargo stops at the first requirement it cannot meet, so an error that names
-/// only siblings can hide a third-party crate the cooldown would also refuse.
-/// `--locked` keeps every other dependency at the version the lock records, and
-/// `--frozen` implies it.
-/// So the second run happens only when the publisher passes one of them, and
-/// a `publish` list that drops both gets none.
-fn past_cooldown(
-    upload: &Upload,
-    env: &[(&str, &str)],
-    siblings: &[String],
-    error: anyhow::Error,
-) -> Result<()> {
-    let rejected = cooldown_rejections(&format!("{error:#}"));
-    if rejected.is_empty() {
-        return Err(error);
-    }
-    let others: Vec<&str> = rejected
-        .iter()
-        .filter(|name| !siblings.contains(name))
-        .map(String::as_str)
-        .collect();
-    if !others.is_empty() {
-        return Err(error.context(format!(
-            "the publish-age cooldown refused {}; not members of this workspace: {}; no second run",
-            rejected.join(", "),
-            others.join(", ")
-        )));
-    }
-    if !upload
-        .argv
-        .iter()
-        .any(|arg| arg == "--locked" || arg == "--frozen")
-    {
-        return Err(error.context(format!(
-            "the publish-age cooldown refused {}, members of this workspace, but the publisher runs without --locked or --frozen; no second run",
-            rejected.join(", ")
-        )));
-    }
-    let _ = writeln!(
-        io::stderr(),
-        "verctl: cargo publish for {}@{} hit the publish-age cooldown on {}, all members of this workspace; publishing again without it",
-        upload.name,
-        upload.version,
-        rejected.join(", ")
-    );
-    let again = [env, &[COOLDOWN_OFF]].concat();
-    process::run_inherit_env(&upload.argv, &again, PUBLISH_TIMEOUT)
+/// Cargo's `min-publish-age` already exempts every version recorded in
+/// `Cargo.lock`, so under `--locked` or `--frozen` the only dependencies cargo
+/// re-resolves from the registry index are path dependencies rewritten into
+/// registry dependencies for published members of the same workspace.
+/// Passing `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` up front when
+/// `upload.workspace_deps` is non-empty and the command is locked avoids a
+/// deterministic first-attempt failure on those siblings while keeping the
+/// cooldown enforced for workspace leaves, standalone crates, and unlocked
+/// publishers.
+fn allows_sibling_cooldown(upload: &Upload) -> bool {
+    !upload.workspace_deps.is_empty()
+        && upload
+            .argv
+            .iter()
+            .any(|arg| arg == "--locked" || arg == "--frozen")
 }
 
 /// The tag plans of the standalone packages at `0.0.0` that a run plans.
@@ -1902,6 +1855,7 @@ mod tests {
                 manifest: dir.join("Cargo.toml"),
                 argv,
                 check,
+                workspace_deps: Vec::new(),
             }
         }
 
@@ -1942,7 +1896,6 @@ mod tests {
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                &[],
             )
             .unwrap();
             assert_eq!(note.as_deref(), Some("already"));
@@ -1958,7 +1911,6 @@ mod tests {
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                &[],
             )
             .unwrap_err();
             assert!(ran(dir.path()));
@@ -1974,7 +1926,6 @@ mod tests {
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                &[],
             )
             .unwrap();
             assert_eq!(note, None);
@@ -1990,7 +1941,6 @@ mod tests {
                 None,
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                &[],
             )
             .unwrap_err();
             assert!(format!("{error:#}").contains("demo@0.4.6"), "{error:#}");
@@ -2000,7 +1950,7 @@ mod tests {
         fn without_a_check_a_zero_exit_publishes() {
             let dir = TempDir::new().unwrap();
             let upload = upload(dir.path(), 0, "", registry::Check::Unchecked);
-            let note = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT, &[]).unwrap();
+            let note = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap();
             assert_eq!(note, None);
             assert!(ran(dir.path()));
         }
@@ -2039,6 +1989,7 @@ mod tests {
                 manifest: dir.path().join("Cargo.toml"),
                 argv,
                 check,
+                workspace_deps: Vec::new(),
             };
             let token =
                 RegistryToken::resolve(Some("t0ken".into()), None, "CARGO_REGISTRIES_DEMO_TOKEN")
@@ -2048,7 +1999,6 @@ mod tests {
                 token.as_ref().map(RegistryToken::env),
                 CRATES_IO_INDEX,
                 &NO_WAIT,
-                &[],
             )
             .unwrap();
             assert_eq!(note, None);
@@ -2061,7 +2011,7 @@ mod tests {
             let dir = TempDir::new().unwrap();
             let check = query(dir.path(), 99);
             let upload = upload(dir.path(), 101, RATE_LIMITED, check);
-            let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT, &[]).unwrap_err();
+            let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap_err();
             let message = format!("{error:#}");
             assert!(message.contains("demo@0.4.6"), "{message}");
             assert!(
@@ -2075,59 +2025,46 @@ mod tests {
             );
         }
 
-        /// What cargo 1.100 prints when the cooldown refuses a sibling.
-        const SIBLING_TOO_NEW: &str =
-            include_str!("../testdata/cooldown/member-requirement.stderr");
-
-        /// What cargo 1.100 prints when the cooldown refuses a third-party
-        /// crate.
-        const SERDE_TOO_NEW: &str = indoc! {"
-            error: failed to prepare local package for uploading
-
-            Caused by:
-              failed to select a version for the requirement `serde = \"^1.0.230\"`
-                version 1.0.230 is too new (published 4 seconds ago, minimum age 3 days)
-              location searched: crates.io index
-              required by package `ctl-layout v0.8.0-rc.2 (/work/ctl-layout)`
-        "};
-
         /// An upload of `ctl-layout` whose publisher appends the cooldown
         /// setting it runs under to `runs`, or `unset`, and exits zero under
         /// `allow`.
-        fn cooldown_passes(dir: &Path, stderr: &str) -> Upload {
-            cooldown_script(dir, stderr, "true")
+        fn sibling_upload(dir: &Path, workspace_deps: &[&str]) -> Upload {
+            cooldown_script(dir, "ctl-layout", workspace_deps, "true")
         }
 
-        /// Like [`cooldown_passes`], except it exits 101 even under `allow`.
-        fn cooldown_fails(dir: &Path, stderr: &str) -> Upload {
-            cooldown_script(dir, stderr, "false")
+        /// Like [`sibling_upload`], except it exits 101 even under `allow`.
+        fn failing_sibling_upload(dir: &Path, workspace_deps: &[&str]) -> Upload {
+            cooldown_script(dir, "ctl-layout", workspace_deps, "false")
         }
 
-        fn cooldown_script(dir: &Path, stderr: &str, passes_past_cooldown: &str) -> Upload {
-            let said = dir.join("stderr");
-            fs::write(&said, stderr).unwrap();
+        fn cooldown_script(
+            dir: &Path,
+            name: &str,
+            workspace_deps: &[&str],
+            succeeds_under_allow: &str,
+        ) -> Upload {
             let mut argv = script(
                 dir,
-                "publisher",
+                name,
                 &formatdoc! {r#"
                     #!/bin/sh
                     v="$CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE"
                     [ -n "$v" ] || v=unset
-                    echo "$v" >> "{runs}"
-                    if [ "$v" = allow ] && [ "{passes_past_cooldown}" = true ]; then
+                    echo "{name}:$v" >> "{runs}"
+                    if [ "$v" = allow ] && [ "{succeeds_under_allow}" = true ]; then
                       exit 0
                     fi
-                    cat "{said}" >&2
                     exit 101
-                "#, runs = dir.join("runs").display(), said = said.display()},
+                "#, runs = dir.join("runs").display()},
             );
             argv.push("--locked".to_owned());
             Upload {
-                name: "ctl-layout".into(),
+                name: name.into(),
                 version: "0.8.0-rc.2".into(),
                 manifest: dir.join("Cargo.toml"),
                 argv,
                 check: registry::Check::Unchecked,
+                workspace_deps: workspace_deps.iter().map(|dep| (*dep).to_owned()).collect(),
             }
         }
 
@@ -2136,80 +2073,68 @@ mod tests {
             fs::read_to_string(dir.join("runs")).unwrap()
         }
 
-        fn members(names: &[&str]) -> Vec<String> {
-            names.iter().map(|name| (*name).to_owned()).collect()
-        }
-
         #[test]
-        fn a_publisher_without_locked_gets_no_second_run() {
+        fn a_publisher_without_locked_keeps_cooldown_enabled() {
             let dir = TempDir::new().unwrap();
-            let mut upload = cooldown_passes(dir.path(), SIBLING_TOO_NEW);
+            let mut upload = sibling_upload(dir.path(), &["ctl-text"]);
             upload.argv.retain(|arg| arg != "--locked");
-            let error = publish_checked(
-                &upload,
-                None,
-                CRATES_IO_INDEX,
-                &NO_WAIT,
-                &members(&["ctl-text", "ctl-layout"]),
-            )
-            .unwrap_err();
-            assert_eq!(runs(dir.path()), "unset\n");
+            let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap_err();
             assert!(
-                format!("{error:#}").contains("without --locked"),
+                format!("{error:#}").contains("ctl-layout@0.8.0-rc.2"),
                 "{error:#}"
             );
+            assert_eq!(runs(dir.path()), "ctl-layout:unset\n");
         }
 
         #[test]
-        fn a_publisher_under_frozen_gets_the_second_run() {
+        fn a_publisher_under_frozen_disables_cooldown_up_front_for_sibling_deps() {
             let dir = TempDir::new().unwrap();
-            let mut upload = cooldown_passes(dir.path(), SIBLING_TOO_NEW);
+            let mut upload = sibling_upload(dir.path(), &["ctl-text"]);
             for arg in &mut upload.argv {
                 if arg == "--locked" {
                     "--frozen".clone_into(arg);
                 }
             }
-            let note = publish_checked(
-                &upload,
-                None,
-                CRATES_IO_INDEX,
-                &NO_WAIT,
-                &members(&["ctl-text", "ctl-layout"]),
-            )
-            .unwrap();
+            let note = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap();
             assert_eq!(note, None);
-            assert_eq!(runs(dir.path()), "unset\nallow\n");
+            assert_eq!(runs(dir.path()), "ctl-layout:allow\n");
         }
 
         #[test]
-        fn a_sibling_published_seconds_earlier_passes_the_cooldown_on_a_second_run() {
+        fn a_locked_member_with_sibling_deps_publishes_on_the_first_attempt() {
             let dir = TempDir::new().unwrap();
-            let upload = cooldown_passes(dir.path(), SIBLING_TOO_NEW);
-            let note = publish_checked(
-                &upload,
-                None,
-                CRATES_IO_INDEX,
-                &NO_WAIT,
-                &members(&["ctl-text", "ctl-layout"]),
-            )
-            .unwrap();
+            let upload = sibling_upload(dir.path(), &["ctl-text"]);
+            let note = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap();
             assert_eq!(note, None);
-            assert_eq!(runs(dir.path()), "unset\nallow\n");
+            assert_eq!(runs(dir.path()), "ctl-layout:allow\n");
         }
 
-        /// The two members of one entry, as `release` runs them: `ctl-text`
-        /// uploads, and `ctl-layout` meets the cooldown on it.
+        /// A leaf crate with no workspace sibling dependency keeps cooldown on
+        /// while its dependent passes `allow` on its first and only attempt.
         #[test]
-        fn an_entry_passes_the_cooldown_for_its_own_members() {
+        fn an_entry_disables_cooldown_only_for_members_with_workspace_deps() {
             let dir = TempDir::new().unwrap();
+            let mut text_argv = script(
+                dir.path(),
+                "ctl-text",
+                &formatdoc! {r#"
+                    #!/bin/sh
+                    v="$CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE"
+                    [ -n "$v" ] || v=unset
+                    echo "ctl-text:$v" >> "{runs}"
+                    exit 0
+                "#, runs = dir.path().join("runs").display()},
+            );
+            text_argv.push("--locked".to_owned());
             let text = Upload {
                 name: "ctl-text".into(),
                 version: "0.8.0-rc.2".into(),
                 manifest: dir.path().join("Cargo.toml"),
-                argv: script(dir.path(), "text", "#!/bin/sh\nexit 0\n"),
+                argv: text_argv,
                 check: registry::Check::Unchecked,
+                workspace_deps: Vec::new(),
             };
-            let layout = cooldown_passes(dir.path(), SIBLING_TOO_NEW);
+            let layout = sibling_upload(dir.path(), &["ctl-text"]);
             let entry = Entry {
                 name: "ctl-core".into(),
                 version: "0.8.0-rc.2".into(),
@@ -2228,68 +2153,31 @@ mod tests {
             let names: Vec<&str> = lines.iter().map(|line| line.name.as_str()).collect();
             assert_eq!(names, ["ctl-text", "ctl-layout"]);
             assert_eq!(created, Vec::<String>::new());
-            assert_eq!(runs(dir.path()), "unset\nallow\n");
+            assert_eq!(runs(dir.path()), "ctl-text:unset\nctl-layout:allow\n");
         }
 
         #[test]
-        fn the_second_run_decides_and_a_third_never_starts() {
+        fn a_failed_sibling_upload_stops_after_one_attempt() {
             let dir = TempDir::new().unwrap();
-            let upload = cooldown_fails(dir.path(), SIBLING_TOO_NEW);
-            let error = publish_checked(
-                &upload,
-                None,
-                CRATES_IO_INDEX,
-                &NO_WAIT,
-                &members(&["ctl-text", "ctl-layout"]),
-            )
-            .unwrap_err();
+            let upload = failing_sibling_upload(dir.path(), &["ctl-text"]);
+            let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap_err();
             assert!(
                 format!("{error:#}").contains("ctl-layout@0.8.0-rc.2"),
                 "{error:#}"
             );
-            assert_eq!(runs(dir.path()), "unset\nallow\n");
+            assert_eq!(runs(dir.path()), "ctl-layout:allow\n");
         }
 
         #[test]
-        fn a_third_party_crate_too_new_fails_without_a_second_run_and_is_named() {
+        fn a_leaf_member_keeps_cooldown_enabled() {
             let dir = TempDir::new().unwrap();
-            let upload = cooldown_passes(dir.path(), SERDE_TOO_NEW);
-            let error = publish_checked(
-                &upload,
-                None,
-                CRATES_IO_INDEX,
-                &NO_WAIT,
-                &members(&["ctl-text", "ctl-layout"]),
-            )
-            .unwrap_err();
-            let message = format!("{error:#}");
-            assert!(message.contains("ctl-layout@0.8.0-rc.2"), "{message}");
+            let upload = sibling_upload(dir.path(), &[]);
+            let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap_err();
             assert!(
-                message.contains("not members of this workspace: serde;"),
-                "{message}"
+                format!("{error:#}").contains("ctl-layout@0.8.0-rc.2"),
+                "{error:#}"
             );
-            assert_eq!(runs(dir.path()), "unset\n");
-        }
-
-        #[test]
-        fn a_sibling_and_a_third_party_crate_together_name_only_the_third_party() {
-            let dir = TempDir::new().unwrap();
-            let both = format!("{SIBLING_TOO_NEW}{SERDE_TOO_NEW}");
-            let upload = cooldown_passes(dir.path(), &both);
-            let error = publish_checked(
-                &upload,
-                None,
-                CRATES_IO_INDEX,
-                &NO_WAIT,
-                &members(&["ctl-text", "ctl-layout"]),
-            )
-            .unwrap_err();
-            let message = format!("{error:#}");
-            assert!(
-                message.contains("refused ctl-text, serde; not members of this workspace: serde;"),
-                "{message}"
-            );
-            assert_eq!(runs(dir.path()), "unset\n");
+            assert_eq!(runs(dir.path()), "ctl-layout:unset\n");
         }
 
         #[test]

@@ -103,6 +103,9 @@ pub struct Upload {
     pub argv: Vec<String>,
     /// How `release` checks whether the version is already published.
     pub check: Check,
+    /// Other published members of the same workspace that this upload depends
+    /// on; empty for standalone packages and workspace leaf members.
+    pub workspace_deps: Vec<String>,
 }
 
 /// The uploads that publish `entry`, in the order they run.
@@ -132,6 +135,7 @@ pub fn uploads(
             manifest,
             check: registry_check(config, spec, root, &entry.version)?,
             argv: entry.argv.clone(),
+            workspace_deps: Vec::new(),
         }]);
     };
     let (_, mut base) = recipe.render("cargo", &manifest, spec.registry.as_deref())?;
@@ -160,6 +164,7 @@ pub fn uploads(
                 manifest: member.manifest,
                 argv,
                 check,
+                workspace_deps: member.workspace_deps,
             }
         })
         .collect())

@@ -263,6 +263,21 @@ queue:
     notes:
       - '2026-11-30, it waits on the ctl-core release whose binaries print a man page.'
 
+  - id: VER-159
+    title: Pass publish-age cooldown bypass up front for locked workspace sibling uploads
+    scope: >-
+      Record each workspace member's intra-workspace publish dependencies from cargo
+      metadata on Member and Upload, pass CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow
+      up front when publishing a --locked/--frozen member with workspace sibling
+      dependencies, and remove the failing first-attempt stderr retry in publish.
+    outcome: >-
+      Workspace members that depend on freshly published siblings publish cleanly on
+      the first attempt without printing a red Cargo cooldown failure or parsing stderr.
+    blocked_by: []
+    acceptance:
+      - A locked workspace member with a sibling dependency publishes in one attempt with CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow; workspace leaves and unlocked publishers keep cooldown enabled; all workspace tests and sharded CI pass.
+    plan: openspec/changes/deterministic-sibling-cooldown/proposal.md
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all

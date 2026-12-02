@@ -8,7 +8,7 @@
 //!
 //! [`cargo metadata`]: https://doc.rust-lang.org/cargo/commands/cargo-metadata.html
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -35,6 +35,9 @@ pub struct Member {
     /// The registries its `publish` names. `None` when it names none, which
     /// lets it publish anywhere.
     pub publish: Option<Vec<String>>,
+    /// Other published members of the same workspace that this member depends
+    /// on through a publish-ordering dependency, sorted and without repeats.
+    pub workspace_deps: Vec<String>,
 }
 
 /// Whether `manifest` is a virtual workspace manifest: a `[workspace]` table
@@ -221,11 +224,18 @@ fn in_publish_order(metadata: &Metadata) -> Result<Vec<Member>> {
         .into_iter()
         .map(|at| {
             let package = published[at];
+            let workspace_deps: Vec<String> = edges[at]
+                .iter()
+                .map(|&dep| published[dep].name.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
             Member {
                 name: package.name.clone(),
                 version: package.version.clone(),
                 manifest: package.manifest_path.clone(),
                 publish: package.publish.clone(),
+                workspace_deps,
             }
         })
         .collect())
@@ -410,5 +420,7 @@ mod tests {
             .map(|member| (member.name.as_str(), member.version.as_str()))
             .collect();
         assert_eq!(shown, [("demo-core", "0.0.2"), ("demo-app", "0.0.2")]);
+        assert_eq!(found[0].workspace_deps, Vec::<String>::new());
+        assert_eq!(found[1].workspace_deps, ["demo-core"]);
     }
 }

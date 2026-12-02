@@ -666,6 +666,7 @@ pub(crate) fn zero_planned(
             version: _,
             manifest: _,
             argv: _,
+            workspace_deps: _,
         },
     ] = uploads.as_slice()
     else {
@@ -1242,6 +1243,7 @@ mod tests {
                 argv,
                 dir: dir.to_path_buf(),
             },
+            workspace_deps: Vec::new(),
         }
     }
 
