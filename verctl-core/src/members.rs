@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use toml_edit::DocumentMut;
 
@@ -112,6 +112,14 @@ pub fn workspace_metadata(manifest: &Path) -> Result<WorkspaceMetadata> {
 /// Returns an error when `raw` is not valid `cargo metadata` JSON.
 pub fn parse_workspace_metadata(raw: &str) -> Result<WorkspaceMetadata> {
     let metadata: Metadata = serde_json::from_str(raw).context("cargo metadata output")?;
+    ensure!(
+        !metadata.workspace_root.as_os_str().is_empty(),
+        "cargo metadata missing workspace_root"
+    );
+    ensure!(
+        !metadata.target_directory.as_os_str().is_empty(),
+        "cargo metadata missing target_directory"
+    );
     let workspace_root = metadata
         .workspace_root
         .canonicalize()
@@ -206,9 +214,7 @@ fn run_cargo_metadata_raw(manifest: &Path) -> Result<String> {
 /// The parts of `cargo metadata --format-version 1` this module reads.
 #[derive(Deserialize)]
 struct Metadata {
-    #[serde(default)]
     workspace_root: PathBuf,
-    #[serde(default)]
     target_directory: PathBuf,
     packages: Vec<Package>,
     workspace_members: Vec<String>,
@@ -392,6 +398,8 @@ mod tests {
     fn a_dependent_listed_first_publishes_after_its_dependency() {
         let found = names(indoc! {r#"
             {
+              "workspace_root": "/w",
+              "target_directory": "/w/target",
               "workspace_members": ["app", "core"],
               "packages": [
                 {"id": "app", "name": "app", "version": "0.0.2", "manifest_path": "/w/app/Cargo.toml", "publish": null,
@@ -408,6 +416,8 @@ mod tests {
     fn a_path_only_dev_dependency_does_not_order_publishes() {
         let found = names(indoc! {r#"
             {
+              "workspace_root": "/w",
+              "target_directory": "/w/target",
               "workspace_members": ["core", "app"],
               "packages": [
                 {"id": "core", "name": "core", "version": "0.0.2", "manifest_path": "/w/core/Cargo.toml", "publish": null,
@@ -424,6 +434,8 @@ mod tests {
     fn a_member_with_publish_false_is_left_out() {
         let found = names(indoc! {r#"
             {
+              "workspace_root": "/w",
+              "target_directory": "/w/target",
               "workspace_members": ["core", "xtask"],
               "packages": [
                 {"id": "core", "name": "core", "version": "0.0.2", "manifest_path": "/w/core/Cargo.toml", "publish": ["crates-io"],
@@ -440,6 +452,8 @@ mod tests {
     fn versioned_dev_dependencies_both_ways_are_a_cycle() {
         let metadata: Metadata = serde_json::from_str(indoc! {r#"
             {
+              "workspace_root": "/w",
+              "target_directory": "/w/target",
               "workspace_members": ["a", "b"],
               "packages": [
                 {"id": "a", "name": "a", "version": "0.1.0", "manifest_path": "/w/a/Cargo.toml", "publish": null,
@@ -531,5 +545,21 @@ mod tests {
             .unwrap();
         assert_eq!(core.version, "0.0.2");
         assert!(core.targets.iter().any(|target| target.kind == ["lib"]));
+    }
+
+    #[test]
+    fn parse_workspace_metadata_rejects_missing_or_empty_paths() {
+        assert!(
+            super::parse_workspace_metadata(indoc! {r#"
+                {"workspace_root": "/w", "workspace_members": [], "packages": []}
+            "#})
+            .is_err()
+        );
+        assert!(
+            super::parse_workspace_metadata(indoc! {r#"
+                {"workspace_root": "", "target_directory": "/w/target", "workspace_members": [], "packages": []}
+            "#})
+            .is_err()
+        );
     }
 }
