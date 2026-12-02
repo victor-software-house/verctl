@@ -32,7 +32,7 @@ It SHALL run locally or in the release job, and the release's proofs, draft Rele
 
 Without `VERCTL_REGISTRY_TOKEN`, `verctl release --new` SHALL refuse to run, SHALL name the variable and the workflow secret `registry-token`, and SHALL write nothing.
 `--dry-run` SHALL need no registry token and SHALL name the variable in a notice, and it SHALL need `GITHUB_TOKEN` for the reads a release makes.
-A release without `--new` SHALL fail the release proof on a crate crates.io lacks, as it does today.
+A release without `--new` or `--stage-missing` SHALL fail the release proof on a crate crates.io lacks.
 
 #### Scenario: No token
 
@@ -125,3 +125,18 @@ verctl SHALL publish no placeholder version.
 
 - **WHEN** an operator runs `verctl release bootstrap demo-next --version 0.0.0` to create `demo-next` at a version its manifest does not hold
 - **THEN** verctl refuses the unknown `--version` option, because no command takes a version other than the one the manifest contains
+
+### Requirement: `release --stage-missing` stages the mutable draft Release when crates await bootstrap
+
+With `--stage-missing` (`VERCTL_STAGE_MISSING`) and no `--new`, when only crates missing from crates.io fail the release proof, `verctl release` SHALL stage the mutable draft Release at `HEAD`, upload missing declared assets, publish no crates or tag, report `awaiting-bootstrap`, and exit zero.
+Any other proof failure SHALL still exit non-zero and write nothing.
+
+#### Scenario: Missing crates with assets staged in draft
+
+- **WHEN** `demo-core` is missing from crates.io, every other release proof passes, and `verctl release --stage-missing --assets-dir <dir>` runs
+- **THEN** it creates or reuses the draft Release at `HEAD`, uploads the declared assets to that draft, publishes no crate, creates no tag, reports `awaiting-bootstrap` naming `demo-core`, and exits zero
+
+#### Scenario: Another proof failure still fails hard
+
+- **WHEN** `demo-core` is missing from crates.io and `demo` lacks a declared owner on crates.io, and `verctl release --stage-missing` runs
+- **THEN** it exits non-zero and writes no draft Release
