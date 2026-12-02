@@ -6,3 +6,4 @@
 "ver" = { description = "Run verctl from this checkout", run = "cargo run -p verctl --" }
 "check:registry" = { description = "Registry state and the release gate (network)", run = "mise run ver check registry" }
 "semver" = { description = "Public API changes against the last release (network)", run = "mise run ver semver" }
+"crates-io:contract" = { description = "Verify verctl-registry REST expectations against live crates.io OpenAPI 3.1 schema (network)", run = "cargo test --locked -p verctl-registry openapi_contract::tests::live_crates_io_openapi_matches_contract -- --ignored --nocapture" }
