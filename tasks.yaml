@@ -263,39 +263,6 @@ queue:
     notes:
       - '2026-11-30, it waits on the ctl-core release whose binaries print a man page.'
 
-  - id: VER-159
-    title: Pass publish-age cooldown bypass up front for locked workspace sibling uploads
-    scope: >-
-      Record each workspace member's intra-workspace publish dependencies from cargo
-      metadata on Member and Upload, pass CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow
-      up front when publishing a --locked/--frozen member with workspace sibling
-      dependencies, and remove the failing first-attempt stderr retry in publish.
-    outcome: >-
-      Workspace members that depend on freshly published siblings publish cleanly on
-      the first attempt without printing a red Cargo cooldown failure or parsing stderr.
-    blocked_by: []
-    acceptance:
-      - A locked workspace member with a sibling dependency publishes in one attempt with CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow; workspace leaves and unlocked publishers keep cooldown enabled; all workspace tests and sharded CI pass.
-    plan: openspec/changes/deterministic-sibling-cooldown/proposal.md
-
-  - id: VER-160
-    title: Stage mutable draft Release and job summary when crates await bootstrap
-    scope: >-
-      Add --stage-missing (VERCTL_STAGE_MISSING) and --github-output
-      (VERCTL_GITHUB_OUTPUT) to verctl release, stage CI-built assets into the mutable draft Release
-      when only missing crates block publishing, write a GitHub Actions step summary, and
-      wire release.yml to pass VERCTL_STAGE_MISSING and skip propose while awaiting
-      bootstrap.
-    outcome: >-
-      First-publish releases stage all signed tarballs into the draft Release cleanly
-      in CI with a clear Job Summary and notice instead of failing red and discarding
-      built assets; a single local verctl release bootstrap finalizes the immutable
-      Release and tag.
-    blocked_by: []
-    acceptance:
-      - verctl release --stage-missing uploads declared assets into the draft Release without publishing crates or creating a tag when only missing crates fail proof, fails hard on any other proof failure, writes GITHUB_STEP_SUMMARY and staged= output, and passes all unit, integration, and workflow policy tests in CI.
-    plan: openspec/changes/stage-missing-bootstrap/proposal.md
-
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
@@ -848,6 +815,41 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-160
+    title: Stage mutable draft Release and job summary when crates await bootstrap
+    scope: >-
+      Add --stage-missing (VERCTL_STAGE_MISSING) and --github-output
+      (VERCTL_GITHUB_OUTPUT) to verctl release, stage CI-built assets into the mutable draft Release
+      when only missing crates block publishing, write a GitHub Actions step summary, and
+      wire release.yml to pass VERCTL_STAGE_MISSING and skip propose while awaiting
+      bootstrap.
+    outcome: >-
+      First-publish releases stage all signed tarballs into the draft Release cleanly
+      in CI with a clear Job Summary and notice instead of failing red and discarding
+      built assets; a single local verctl release bootstrap finalizes the immutable
+      Release and tag.
+    plan: openspec/changes/archive/2026-12-01-stage-missing-bootstrap/proposal.md
+    completed: 2026-12-01T22:38:46
+    evidence:
+      - 'PR #479 (0.8.6-rc.19); Self-release 46786882532 passed VERCTL_STAGE_MISSING=true cleanly and published v0.8.6-rc.19'
+    disposition: completed
+
+  - id: VER-159
+    title: Pass publish-age cooldown bypass up front for locked workspace sibling uploads
+    scope: >-
+      Record each workspace member's intra-workspace publish dependencies from cargo
+      metadata on Member and Upload, pass CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow
+      up front when publishing a --locked/--frozen member with workspace sibling
+      dependencies, and remove the failing first-attempt stderr retry in publish.
+    outcome: >-
+      Workspace members that depend on freshly published siblings publish cleanly on
+      the first attempt without printing a red Cargo cooldown failure or parsing stderr.
+    plan: openspec/changes/archive/2026-12-01-deterministic-sibling-cooldown/proposal.md
+    completed: 2026-12-01T22:38:46
+    evidence:
+      - 'PR #478 (0.8.6-rc.19); Self-release 46786882532 published all 6 crates in 26s with zero cooldown retries'
+    disposition: completed
+
   - id: VER-146
     title: Let a release repair pass the release freeze
     scope: src/check

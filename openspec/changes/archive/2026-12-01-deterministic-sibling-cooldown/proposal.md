@@ -25,4 +25,4 @@ Because `--locked` already pins every third-party dependency in `Cargo.lock` (wh
 - `verctl-release/src/publish.rs`: compute cooldown env up front and remove `past_cooldown`.
 - Linked work item in [`tasks.yaml`][ledger].
 
-[ledger]: ../../../tasks.yaml
+[ledger]: ../../../../tasks.yaml

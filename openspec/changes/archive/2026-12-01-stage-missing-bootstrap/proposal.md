@@ -25,4 +25,4 @@ Today `release / Publish` fails red at the release proof before opening the draf
 - `verctl/src/cli.rs`, `verctl/src/main.rs`, `verctl/src/presentation.rs`
 - `.github/workflows/release.yml`, operator templates/docs, tests, and [`tasks.yaml`][ledger].
 
-[ledger]: ../../../tasks.yaml
+[ledger]: ../../../../tasks.yaml
