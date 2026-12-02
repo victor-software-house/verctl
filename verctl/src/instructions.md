@@ -719,8 +719,9 @@ It needs `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN`, both checked before a
 `--dry-run` needs neither, only `GITHUB_TOKEN`, and prints the release it would make and the entry it would add for each crate that release would create.  
 The report is the release's, with a `trust` table of the entries it added.
 
-A release the new-crate rate limit stops fails with the time crates.io gives and records it in its draft Release, and a rerun resumes it.  
-A crate the stopped run created then needs `release trust`.
+`verctl release bootstrap` paces new-crate uploads proactively against crates.io's `PublishNew` burst (5 crates, 10-minute refill) and both `release` and `release bootstrap` pace updates against `PublishUpdate` (30 crates, 1-minute refill).  
+Before waiting on a burst window, on a pre-spent `429`, or on any fatal upload error, `release bootstrap` registers trusted publishing for every crate created so far right away.  
+Plain `release` stops on a reactive `429`, records the retry time in its draft Release, and skips every published crate on rerun.
 
 ### Registry tokens
 

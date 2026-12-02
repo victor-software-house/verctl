@@ -7,9 +7,10 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::ffi::OsStr;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-use std::{fmt, slice};
+use std::time::{Duration, SystemTime};
+use std::{fmt, slice, thread};
 
 use anyhow::{Context, Result, bail, ensure};
 use ctl_core::formatdoc;
@@ -17,17 +18,279 @@ use serde::Serialize;
 use verctl_core::config::{Config, NAME_PLACEHOLDER, PackageSpec};
 use verctl_core::cooldown::COOLDOWN_OFF;
 use verctl_core::registry_token::{NewCrates, RegistryToken};
-use verctl_core::{bump, process, stop};
+use verctl_core::{bump, http_date, process, stop};
 use verctl_git as git;
 use verctl_github as github;
 use verctl_registry::{self as registry, CratesIo};
 
 use crate::publisher::Upload;
+use crate::rate_limit::Bucket;
 use crate::registry_check::{Proof, ProofRow};
-use crate::{Writes, assets, forge, pending, publisher, registry_check, release};
+use crate::{
+    Writes, assets, first_publish, forge, pending, publisher, registry_check, release, trust,
+};
 
 /// How long one package upload may run.
 pub const PUBLISH_TIMEOUT: Duration = Duration::from_mins(10);
+
+/// Safety buffer added past crates.io's refill boundary or `try again after`
+/// timestamp to absorb clock skew before publishing.
+const RATE_LIMIT_BUFFER: Duration = Duration::from_secs(5);
+
+/// Maximum single wait `release bootstrap` sleeps on a `429 Too Many Requests`
+/// response. crates.io's `PublishNew` bucket refills at one crate per 10
+/// minutes (`rust-lang/crates.io`, `src/rate_limiter.rs`).
+const MAX_RATE_LIMIT_WAIT: Duration = Duration::from_mins(30);
+
+/// Maximum `429 Too Many Requests` retries `release bootstrap` performs for one
+/// crate before stopping.
+const MAX_RATE_LIMIT_RETRIES: u8 = 3;
+
+/// Which crates.io leaky-bucket publish action an upload consumes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CrateSlot {
+    /// First-time creation of a new crate (`PublishNew`: 5 / 10m).
+    New,
+    /// New version of an existing crate (`PublishUpdate`: 30 / 1m).
+    Update,
+}
+
+/// How `release` paces crates.io publish bursts and handles `429` or failures.
+#[derive(Debug)]
+pub(crate) enum BurstHandling<'a> {
+    /// Standard `release`: paces `PublishUpdate` (30 / 1m) proactively for
+    /// large workspaces, and fails fast on any reactive `429`.
+    ReleaseOnly {
+        /// Local mirror of crates.io's `PublishUpdate` leaky bucket.
+        updates: Bucket,
+    },
+    /// `release bootstrap`: paces both `PublishNew` (5 / 10m) and
+    /// `PublishUpdate` (30 / 1m) proactively, flushes trusted publishing for
+    /// created crates before every wait or stop, and syncs on pre-spent `429`s.
+    TrustAndWait(BootstrapWait<'a>),
+}
+
+/// Context `release bootstrap` uses to pace bursts and register trusted
+/// publishing for newly created crates before waiting or stopping.
+#[derive(Debug)]
+pub(crate) struct BootstrapWait<'a> {
+    /// The crates.io API root.
+    pub(crate) api: &'a str,
+    /// The owner's crates.io token with trusted-publishing scope.
+    pub(crate) owner_token: &'a str,
+    /// The GitHub repository trusted publishing names.
+    pub(crate) repository: &'a github::Repo,
+    /// The release workflow filename trusted publishing names.
+    pub(crate) workflow: &'a str,
+    /// Accumulated trusted-publishing registration rows across batches.
+    pub(crate) trusted: &'a mut Vec<first_publish::Row>,
+    /// Local mirror of crates.io's `PublishNew` leaky bucket (5 / 10m).
+    pub(crate) new_crates: Bucket,
+    /// Local mirror of crates.io's `PublishUpdate` leaky bucket (30 / 1m).
+    pub(crate) updates: Bucket,
+}
+
+/// What `run_uploads` does after a single upload attempt fails.
+enum UploadStep {
+    /// Sleep for the duration (zero when already past `retry_after`) and retry
+    /// the same upload.
+    Retry(Duration),
+    /// Stop the release and record the failure on the draft Release.
+    Stop,
+}
+
+impl BootstrapWait<'_> {
+    /// Register trusted publishing for every crate in `pending_trust`, append
+    /// the resulting rows to `self.trusted`, and clear `pending_trust`.
+    fn flush_created(&mut self, pending_trust: &mut Vec<String>) -> usize {
+        if pending_trust.is_empty() {
+            return 0;
+        }
+        let names: Vec<&str> = pending_trust.iter().map(String::as_str).collect();
+        let rows = trust::add(
+            &names,
+            self.api,
+            self.owner_token,
+            self.repository,
+            self.workflow,
+            Writes::Apply,
+        );
+        let count = pending_trust.len();
+        self.trusted.extend(rows);
+        pending_trust.clear();
+        count
+    }
+
+    const fn bucket_mut(&mut self, slot: CrateSlot) -> &mut Bucket {
+        match slot {
+            CrateSlot::New => &mut self.new_crates,
+            CrateSlot::Update => &mut self.updates,
+        }
+    }
+}
+
+impl BurstHandling<'_> {
+    /// Default burst handling for plain `verctl release`.
+    #[must_use]
+    pub(crate) const fn release_only() -> Self {
+        Self::ReleaseOnly {
+            updates: Bucket::publish_update(),
+        }
+    }
+
+    /// Flush any newly created crates that have not yet received a trusted
+    /// publisher entry.
+    fn flush_created(&mut self, pending_trust: &mut Vec<String>) -> usize {
+        match self {
+            Self::ReleaseOnly { updates: _ } => {
+                pending_trust.clear();
+                0
+            }
+            Self::TrustAndWait(wait) => wait.flush_created(pending_trust),
+        }
+    }
+
+    /// Proactively pace before starting a crates.io upload when the matching
+    /// local leaky bucket is empty, flushing trusted publishing first under
+    /// `release bootstrap`.
+    fn before_publish(&mut self, coord: &str, slot: CrateSlot, pending_trust: &mut Vec<String>) {
+        match self {
+            Self::ReleaseOnly { updates } => {
+                if slot != CrateSlot::Update {
+                    return;
+                }
+                if let Some(delay) =
+                    updates.wait_before_publish(SystemTime::now(), RATE_LIMIT_BUFFER)
+                {
+                    let wait_text = format_wait(delay);
+                    let _ = writeln!(
+                        io::stderr(),
+                        "verctl: crates.io update burst ({burst} per {refill}) reached before {coord}; waiting {wait_text}",
+                        burst = updates.burst(),
+                        refill = format_wait(updates.refill()),
+                    );
+                    if !delay.is_zero() {
+                        thread::sleep(delay);
+                    }
+                }
+            }
+            Self::TrustAndWait(wait) => {
+                if wait
+                    .bucket_mut(slot)
+                    .wait_before_publish(SystemTime::now(), RATE_LIMIT_BUFFER)
+                    .is_none()
+                {
+                    return;
+                }
+                let trusted_count = wait.flush_created(pending_trust);
+                let bucket = wait.bucket_mut(slot);
+                let Some(delay) = bucket.wait_before_publish(SystemTime::now(), RATE_LIMIT_BUFFER)
+                else {
+                    return;
+                };
+                let label = match slot {
+                    CrateSlot::New => "new-crate",
+                    CrateSlot::Update => "update",
+                };
+                let wait_text = format_wait(delay);
+                let burst = bucket.burst();
+                let refill = format_wait(bucket.refill());
+                if trusted_count > 0 {
+                    let _ = writeln!(
+                        io::stderr(),
+                        "verctl: crates.io {label} burst ({burst} per {refill}) reached before {coord}; registered trusted publishing for {trusted_count} crate(s), waiting {wait_text}",
+                    );
+                } else {
+                    let _ = writeln!(
+                        io::stderr(),
+                        "verctl: crates.io {label} burst ({burst} per {refill}) reached before {coord}; waiting {wait_text}",
+                    );
+                }
+                if !delay.is_zero() {
+                    thread::sleep(delay);
+                }
+            }
+        }
+    }
+
+    /// Record a completed crates.io upload in the matching leaky bucket.
+    fn record_published(&mut self, slot: CrateSlot) {
+        let now = SystemTime::now();
+        match self {
+            Self::ReleaseOnly { updates } => {
+                if slot == CrateSlot::Update {
+                    updates.record_published(now);
+                }
+            }
+            Self::TrustAndWait(wait) => wait.bucket_mut(slot).record_published(now),
+        }
+    }
+
+    /// Handle a failed upload attempt: flush created crates under bootstrap,
+    /// sync the local bucket on a pre-spent crates.io `429`, and decide whether
+    /// to wait and retry or stop the run.
+    fn handle_failure(
+        &mut self,
+        error: &anyhow::Error,
+        slot: CrateSlot,
+        pending_trust: &mut Vec<String>,
+        attempts: u8,
+    ) -> UploadStep {
+        let Self::TrustAndWait(wait) = self else {
+            return UploadStep::Stop;
+        };
+        let trusted_count = wait.flush_created(pending_trust);
+        let Some(limited) = error.downcast_ref::<RateLimited>() else {
+            return UploadStep::Stop;
+        };
+        if attempts >= MAX_RATE_LIMIT_RETRIES {
+            return UploadStep::Stop;
+        }
+        let Some(retry_at) = limited.limit.retry_at else {
+            return UploadStep::Stop;
+        };
+        wait.bucket_mut(slot).sync_empty(retry_at);
+        let target = retry_at.checked_add(RATE_LIMIT_BUFFER).unwrap_or(retry_at);
+        let remaining = target
+            .duration_since(SystemTime::now())
+            .unwrap_or(Duration::ZERO);
+        if remaining > MAX_RATE_LIMIT_WAIT {
+            return UploadStep::Stop;
+        }
+        let delay = if attempts > 0 {
+            remaining.max(RATE_LIMIT_BUFFER)
+        } else {
+            remaining
+        };
+        let wait_text = format_wait(delay);
+        if trusted_count > 0 {
+            let _ = writeln!(
+                io::stderr(),
+                "verctl: {coord} hit crates.io rate limit ({limit}); registered trusted publishing for {trusted_count} crate(s), waiting {wait_text} before retrying",
+                coord = limited.coord,
+                limit = limited.limit,
+            );
+        } else {
+            let _ = writeln!(
+                io::stderr(),
+                "verctl: {coord} hit crates.io rate limit ({limit}); waiting {wait_text} before retrying",
+                coord = limited.coord,
+                limit = limited.limit,
+            );
+        }
+        UploadStep::Retry(delay)
+    }
+}
+
+/// Format a rate-limit wait duration for stderr progress output.
+fn format_wait(delay: Duration) -> String {
+    let secs = delay.as_secs();
+    if secs >= 60 {
+        format!("{}m {}s", secs / 60, secs % 60)
+    } else {
+        format!("{secs}s")
+    }
+}
 
 /// What `publish` will do: the packages to upload and the tags to release.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -372,6 +635,36 @@ pub fn run_pending(
     registry_token: Option<&RegistryToken>,
     crates_io: CratesIo<'_>,
 ) -> Result<Run> {
+    run_pending_with_burst(
+        config,
+        config_path,
+        root,
+        mode,
+        scope,
+        allow,
+        registry_token,
+        crates_io,
+        &mut BurstHandling::release_only(),
+    )
+}
+
+/// Like [`run_pending`], with configurable handling for crates.io
+/// `429 Too Many Requests` burst limits during `release bootstrap`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is one input of the release; a struct would be built once per call"
+)]
+pub(crate) fn run_pending_with_burst(
+    config: &Config,
+    config_path: &Path,
+    root: &Path,
+    mode: Writes,
+    scope: &Scope,
+    allow: Allow,
+    registry_token: Option<&RegistryToken>,
+    crates_io: CratesIo<'_>,
+    burst: &mut BurstHandling<'_>,
+) -> Result<Run> {
     let planned = plan(config, root)?;
     let declared = declared_assets(config, root, scope)?;
     full_history(root)?;
@@ -440,11 +733,11 @@ pub fn run_pending(
             &token, &repo, drafts, &owed, already, allowed, shortfalls, &proof,
         );
     }
-    let (lines, created) = match run_uploads(uploads, registry_token, crates_io, &scope.new_crates)
-    {
-        Ok(uploaded) => uploaded,
-        Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
-    };
+    let (lines, created) =
+        match run_uploads(uploads, registry_token, crates_io, &scope.new_crates, burst) {
+            Ok(uploaded) => uploaded,
+            Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
+        };
     let packages = already.into_iter().chain(lines).collect();
     let Completion { releases, warnings } =
         finish_releases(&token, &repo, &head, &tags, &declared, drafts, &owed)?;
@@ -830,17 +1123,26 @@ fn run_uploads(
     registry_token: Option<&RegistryToken>,
     crates_io: CratesIo<'_>,
     new_crates: &NewCrates,
+    burst: &mut BurstHandling<'_>,
 ) -> Result<(Vec<Row>, Vec<String>), UploadFailure> {
     let mut packages = Vec::new();
     let mut created = Vec::new();
+    let mut pending_trust = Vec::new();
     for (entry, uploads) in uploads {
         if entry.argv.is_empty() {
             packages.push(Row::from(entry));
             continue;
         }
         for upload in uploads {
-            let creating = creates(&upload, new_crates, crates_io.api)
-                .map_err(|error| stopped(entry, &upload, error))?;
+            let creating = creates(&upload, new_crates, crates_io.api).map_err(|error| {
+                burst.flush_created(&mut pending_trust);
+                stopped(entry, &upload, error)
+            })?;
+            let slot = if creating {
+                CrateSlot::New
+            } else {
+                CrateSlot::Update
+            };
             let env = registry_token.map(|token| {
                 if creating {
                     token.creation_env()
@@ -848,10 +1150,49 @@ fn run_uploads(
                     token.env()
                 }
             });
-            let note = publish_checked(&upload, env, crates_io.index, &registry::LISTING_DELAYS)
-                .map_err(|error| stopped(entry, &upload, error))?;
+            let is_crates_io = matches!(&upload.check, registry::Check::CratesIo { name: _ });
+            let coord = format!("{}@{}", upload.name, upload.version);
+            let already_listed = !matches!(&upload.check, registry::Check::Unchecked)
+                && upload
+                    .check
+                    .lists(crates_io.index, &upload.version, env.as_slice())
+                    .with_context(|| coord.clone())
+                    .map_err(|error| {
+                        burst.flush_created(&mut pending_trust);
+                        stopped(entry, &upload, error)
+                    })?;
+            let note = if already_listed {
+                Some("already".to_owned())
+            } else {
+                if is_crates_io {
+                    burst.before_publish(&coord, slot, &mut pending_trust);
+                }
+                let mut attempts: u8 = 0;
+                let uploaded = loop {
+                    match publish_checked(&upload, env, crates_io.index, &registry::LISTING_DELAYS)
+                    {
+                        Ok(note) => break note,
+                        Err(error) => {
+                            match burst.handle_failure(&error, slot, &mut pending_trust, attempts) {
+                                UploadStep::Retry(delay) => {
+                                    attempts = attempts.saturating_add(1);
+                                    if !delay.is_zero() {
+                                        thread::sleep(delay);
+                                    }
+                                }
+                                UploadStep::Stop => return Err(stopped(entry, &upload, error)),
+                            }
+                        }
+                    }
+                };
+                if is_crates_io && uploaded.is_none() {
+                    burst.record_published(slot);
+                }
+                uploaded
+            };
             if let (true, registry::Check::CratesIo { name }) = (creating, &upload.check) {
                 created.push(name.clone());
+                pending_trust.push(name.clone());
             }
             let note = match note {
                 None if creating => Some(CREATED.to_owned()),
@@ -865,6 +1206,7 @@ fn run_uploads(
             });
         }
     }
+    burst.flush_created(&mut pending_trust);
     Ok((packages, created))
 }
 
@@ -1469,6 +1811,9 @@ struct RateLimit {
     /// The time it gave after "try again after", or `None` when it gave the
     /// status alone.
     retry_after: Option<String>,
+    /// The parsed [`SystemTime`] of `retry_after` when it is an IMF-fixdate or
+    /// RFC 2822 GMT/UTC timestamp.
+    retry_at: Option<SystemTime>,
 }
 
 impl fmt::Display for RateLimit {
@@ -1505,9 +1850,10 @@ impl Error for RateLimited {}
 /// What a registry reported when it refused an upload for its rate limit, or
 /// `None` when `message` is no rate limit.
 ///
-/// crates.io answers with status 429 and "Please try again after <time> or
-/// email help@crates.io".
-/// The [rate limits] page of crates.io documents this reply.
+/// `rust-lang/crates.io` (`src/util/errors/json.rs`, `TooManyRequests`) answers
+/// with status 429 and `"Please try again after <IMF-fixdate> and see ..."`
+/// linking the [rate limits] page (older responses used `" or email ..."`).
+/// Parsing the IMF-fixdate prefix directly avoids depending on trailing prose.
 ///
 /// [rate limits]: https://crates.io/docs/rate-limits
 fn rate_limited(message: &str) -> Option<RateLimit> {
@@ -1517,16 +1863,26 @@ fn rate_limited(message: &str) -> Option<RateLimit> {
     }
     let marker = "try again after ";
     let Some(at) = lower.find(marker) else {
-        return Some(RateLimit { retry_after: None });
+        return Some(RateLimit {
+            retry_after: None,
+            retry_at: None,
+        });
     };
     let rest = &message[at + marker.len()..];
-    let end = [" or email", "\n"]
+    if let Some((instant, matched)) = http_date::parse_prefix(rest) {
+        return Some(RateLimit {
+            retry_after: Some(matched.to_owned()),
+            retry_at: Some(instant),
+        });
+    }
+    let end = [" and see", " or email", "\n"]
         .iter()
         .filter_map(|stop| rest.find(stop))
         .min()
         .unwrap_or(rest.len());
     Some(RateLimit {
         retry_after: Some(rest[..end].trim().trim_end_matches('.').to_owned()),
+        retry_at: None,
     })
 }
 
@@ -1916,7 +2272,7 @@ mod tests {
         use verctl_core::registry_token::{NewCrates, RegistryToken};
         use verctl_registry::{self as registry, CRATES_IO_INDEX, CratesIo};
 
-        use super::super::{Entry, publish_checked, rate_limited, run_uploads};
+        use super::super::{BurstHandling, Entry, publish_checked, rate_limited, run_uploads};
         use crate::publisher::Upload;
 
         const NO_WAIT: [Duration; 2] = [Duration::ZERO, Duration::ZERO];
@@ -2255,6 +2611,7 @@ mod tests {
                 None,
                 CratesIo::PUBLIC,
                 &NewCrates::default(),
+                &mut BurstHandling::release_only(),
             ) else {
                 panic!("the uploads stopped");
             };
@@ -2297,6 +2654,40 @@ mod tests {
                 Some("429 Too Many Requests")
             );
             assert!(rate_limited("error: token is required").is_none());
+        }
+
+        #[test]
+        fn rate_limited_extracts_imf_fixdate_from_current_crates_io_wording() {
+            let current = indoc! {"
+                error: failed to publish demo-themes v0.2.0-rc.1 to registry at https://crates.io
+
+                Caused by:
+                  the remote server responded with an error (status 429 Too Many Requests): You have published too many new crates in a short period of time. Please try again after Wed, 02 Dec 2026 15:49:31 GMT and see https://crates.io/docs/rate-limits for more details.
+            "};
+            let parsed = rate_limited(current).unwrap();
+            assert_eq!(
+                parsed.retry_after.as_deref(),
+                Some("Wed, 02 Dec 2026 15:49:31 GMT")
+            );
+            assert!(parsed.retry_at.is_some());
+            let legacy_valid = indoc! {"
+                error: failed to publish demo v0.4.6 to registry at https://crates.io
+
+                Caused by:
+                  the remote server responded with an error (status 429 Too Many Requests): You have published too many new crates in a short period of time. Please try again after Mon, 19 Oct 2026 01:23:45 GMT or email help@crates.io to have your limit increased.
+            "};
+            let legacy = rate_limited(legacy_valid).unwrap();
+            assert_eq!(
+                legacy.retry_after.as_deref(),
+                Some("Mon, 19 Oct 2026 01:23:45 GMT")
+            );
+            assert!(legacy.retry_at.is_some());
+            let bad_weekday = rate_limited(RATE_LIMITED).unwrap();
+            assert_eq!(
+                bad_weekday.retry_after.as_deref(),
+                Some("Sat, 19 Oct 2026 01:23:45 GMT")
+            );
+            assert!(bad_weekday.retry_at.is_none());
         }
     }
 

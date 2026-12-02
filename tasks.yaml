@@ -263,6 +263,99 @@ queue:
     notes:
       - '2026-11-30, it waits on the ctl-core release whose binaries print a man page.'
 
+  - id: VER-161
+    title: Proactively pace crates.io bursts and trust created batches in release bootstrap
+    scope: verctl-release/src/rate_limit.rs, verctl-release/src/publish.rs, verctl-release/src/bootstrap.rs
+    outcome: >-
+      verctl release bootstrap mirrors crates.io's PublishNew (burst 5, 10m refill)
+      and PublishUpdate (burst 30, 1m refill) buckets to pace uploads proactively
+      before calling cargo publish, registers trusted publishing for every created
+      batch before any wait or fatal stop, and syncs its local bucket if a pre-spent
+      account still hits 429.
+    blocked_by: []
+    acceptance:
+      - '`rate_limit::Bucket` paces `PublishNew` (5 / 10m) and `PublishUpdate` (30 / 1m) proactively, with existing crate updates never blocked by `PublishNew`.'
+      - '`release bootstrap` registers trusted publishing for already-created crates before every proactive wait, reactive 429 wait, or fatal upload stop.'
+      - '`rate_limit::parse_http_date_prefix` extracts crates.io IMF-fixdate timestamps regardless of trailing prose and syncs the local bucket on pre-spent 429s.'
+      - Plain `verctl release` stays fail-fast on `429 Too Many Requests`.
+    plan: openspec/changes/bootstrap-rate-limit/proposal.md
+
+  - id: VER-162
+    title: Upload stock crates.io packages directly via crates-io 0.41.5 and reqwest
+    scope: verctl-registry, verctl-release/src/publish.rs
+    outcome: >-
+      verctl packages stock crates.io crates once with cargo package and uploads
+      them via official transport-agnostic crates-io 0.41.5 over reqwest
+      (PUT /api/v1/crates/new), reading real HTTP 429 + Retry-After headers,
+      surfacing warnings and cargo_compat errors, and retrying without re-packaging.
+    blocked_by:
+      - VER-161
+    acceptance:
+      - Benchmark system tar vs pure-Rust flate2+tar (.crate extraction latency, stripped release binary size delta, compile impact) in an ephemeral Linux environment before locking the extraction path.
+      - '`verctl-registry` implements `crates_io::HttpClient` over `reqwest` (zero curl/openssl), reads `NewCrate` from `.crate`, uploads via `crates_io::Registry::publish`, and returns typed `PublishOutcome`.'
+      - '`429 Too Many Requests` reads the HTTP `Retry-After` header directly (IMF-fixdate or delta seconds) and retries without re-packaging.'
+      - Custom `publish` argv overrides and non-crates.io registries keep subprocess execution.
+    plan: openspec/changes/crates-io-direct-upload/proposal.md
+
+  - id: VER-163
+    title: Verify Cargo NewCrate metadata parity offline in CI
+    scope: verctl/tests/it/
+    outcome: >-
+      An offline integration test runs the pinned cargo publish --no-verify
+      against a local wiremock sparse registry on a multi-feature fixture crate
+      and asserts field-for-field JSON equality with verctl-registry's NewCrate
+      reader on every PR and toolchain update.
+    blocked_by:
+      - VER-162
+    acceptance:
+      - Offline parity test covers workspace inheritance, renamed deps, optional/default-features deps, target deps, dev/build deps, features, badges, README, rust-version, and links.
+      - Fails CI immediately if a Rust/Cargo toolchain bump changes or adds any NewCrate field.
+    plan: openspec/changes/cargo-new-crate-parity/proposal.md
+
+  - id: VER-164
+    title: Validate verctl-registry REST expectations against crates.io OpenAPI 3.1 schema
+    scope: verctl-registry, .github/workflows/
+    outcome: >-
+      An automated contract checker validates every crates.io REST path, query
+      parameter, request body, and response field verctl-registry uses against
+      https://crates.io/api/openapi.json on schedule and offline in PR CI.
+    blocked_by:
+      - VER-162
+    acceptance:
+      - Validates owners, versions (including trustpub_data), trusted_publishing/github_configs list and create, and ApiErrorResponse.
+      - Runs offline against a fixture in PR CI (proving pass and drift failure) and live against crates.io on schedule/dispatch.
+    plan: openspec/changes/crates-io-openapi-contract/proposal.md
+
+  - id: VER-165
+    title: Add live staging.crates.io end-to-end smoke workflow
+    scope: .github/workflows/staging-smoke.yml
+    outcome: >-
+      A manual and scheduled workflow verifies verctl direct publishing,
+      sparse-index listing, and trusted-publishing endpoints end-to-end against
+      https://staging.crates.io/api/v1 using an isolated staging token.
+    blocked_by:
+      - VER-162
+    acceptance:
+      - Workflow passes lint:workflows, lint:workflow-policy, and policy.
+      - Live dispatch proves publish, index listing, and trusted-publishing registration against staging.crates.io before cutting stable 0.9.1.
+    plan: openspec/changes/staging-crates-io-smoke/proposal.md
+
+  - id: VER-166
+    title: Audit and modernize verctl workspace layout, module structure, terminology, and template rules
+    scope: workspace layout, crate directories, module splits, prod/test split, terminology, templates defaults
+    outcome: >-
+      verctl follows modern Rust workspace conventions: deliberate crate placement
+      (crates/ vs root), single-responsibility nested modules instead of 1k+ line
+      monoliths or flat 20-file directories, clear prod-vs-test placement rules,
+      clean industry-standard terminology across source and user messages, and
+      configurable non-lax defaults enforced through shared templates.
+    blocked_by:
+      - VER-165
+    acceptance:
+      - Audit crate placement, 1k+ LoC files (publish.rs, config.rs, pending.rs, verctl-registry/src/lib.rs), flat directories, inline vs dedicated tests, and recurring Rust-codebase patterns.
+      - Audit and sanitize non-standard or made-up phrasing across source code, comments, and user-facing messages.
+      - Record agreed rules in OpenSpec, reflect them as customizable defaults in shared templates, and refactor verctl to match with zero regressions.
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all

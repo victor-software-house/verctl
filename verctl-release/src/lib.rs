@@ -25,6 +25,7 @@ pub mod publish;
 pub mod publisher;
 /// Pull request changelog and publish opt-out guard rules.
 pub mod pull_request;
+mod rate_limit;
 /// `check registry` proofs and release proof aggregation.
 pub mod registry_check;
 /// Changelog writing and Version PR opening or updating.
