@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn publish_new_allows_five_then_paces_from_first_upload() {
         let buffer = Duration::from_secs(5);
-        let t0 = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let t0 = UNIX_EPOCH + Duration::from_hours(500_000);
         let mut bucket = Bucket::publish_new();
 
         for i in 0..5_u64 {
@@ -171,7 +171,7 @@ mod tests {
     #[test]
     fn publish_update_allows_thirty_then_paces_at_one_minute() {
         let buffer = Duration::from_secs(5);
-        let t0 = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let t0 = UNIX_EPOCH + Duration::from_hours(500_000);
         let mut bucket = Bucket::publish_update();
 
         for _ in 0..30 {
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn sync_empty_aligns_bucket_to_authoritative_retry_time() {
         let buffer = Duration::from_secs(5);
-        let t0 = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let t0 = UNIX_EPOCH + Duration::from_hours(500_000);
         let retry_at = t0 + Duration::from_secs(240);
         let mut bucket = Bucket::publish_new();
 
@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn idle_bucket_refills_up_to_burst_cap() {
         let buffer = Duration::from_secs(5);
-        let t0 = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let t0 = UNIX_EPOCH + Duration::from_hours(500_000);
         let mut bucket = Bucket::publish_new();
         for _ in 0..5 {
             bucket.record_published(t0);

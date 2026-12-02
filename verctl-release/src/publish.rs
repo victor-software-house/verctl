@@ -1150,7 +1150,7 @@ fn run_uploads(
                     token.env()
                 }
             });
-            let is_crates_io = matches!(&upload.check, registry::Check::CratesIo { .. });
+            let is_crates_io = matches!(&upload.check, registry::Check::CratesIo { name: _ });
             let coord = format!("{}@{}", upload.name, upload.version);
             let already_listed = !matches!(&upload.check, registry::Check::Unchecked)
                 && upload

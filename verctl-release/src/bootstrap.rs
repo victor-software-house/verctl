@@ -88,36 +88,37 @@ pub fn run(
         Writes::Apply
     };
     let mut trusted_rows = Vec::new();
-    let mut burst = match (
-        request.dry_run,
-        repository.as_ref(),
-        request.crates_io.owner_token,
-    ) {
-        (false, Some(repository), Some(owner_token)) => {
-            BurstHandling::TrustAndWait(BootstrapWait {
-                api: request.crates_io.api,
-                owner_token,
-                repository,
-                workflow: &config.release_workflow,
-                trusted: &mut trusted_rows,
-                new_crates: Bucket::publish_new(),
-                updates: Bucket::publish_update(),
-            })
-        }
-        _ => BurstHandling::release_only(),
+    let mut run = {
+        let mut burst = match (
+            request.dry_run,
+            repository.as_ref(),
+            request.crates_io.owner_token,
+        ) {
+            (false, Some(repository), Some(owner_token)) => {
+                BurstHandling::TrustAndWait(BootstrapWait {
+                    api: request.crates_io.api,
+                    owner_token,
+                    repository,
+                    workflow: &config.release_workflow,
+                    trusted: &mut trusted_rows,
+                    new_crates: Bucket::publish_new(),
+                    updates: Bucket::publish_update(),
+                })
+            }
+            _ => BurstHandling::release_only(),
+        };
+        run_pending_with_burst(
+            config,
+            config_path,
+            root,
+            mode,
+            &scope,
+            request.allow,
+            request.registry_token,
+            request.crates_io,
+            &mut burst,
+        )?
     };
-    let mut run = run_pending_with_burst(
-        config,
-        config_path,
-        root,
-        mode,
-        &scope,
-        request.allow,
-        request.registry_token,
-        request.crates_io,
-        &mut burst,
-    )?;
-    drop(burst);
     if run.created.is_empty() || !matches!(run.outcome, Outcome::Released) {
         return Ok((run, Vec::new()));
     }
