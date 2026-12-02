@@ -401,29 +401,18 @@ pub fn run_pending(
         release_list,
         pending,
     };
-    let (reads, stage_for_bootstrap) =
-        match read_release(config, root, &planned, scope, crates_io, mode, gate)? {
-            Preparation::Stopped(run) => return Ok(*run),
-            Preparation::Ready(reads) => (*reads, false),
-            Preparation::StageForBootstrap(reads) => (*reads, true),
-        };
+    let prepared = read_release(config, root, &planned, scope, crates_io, mode, gate)?;
+    let (reads, staging) = match prepared {
+        Preparation::Stopped(run) => return Ok(*run),
+        Preparation::Ready(reads) => (*reads, false),
+        Preparation::StageForBootstrap(reads) => (*reads, true),
+    };
     if mode.is_dry_run() {
-        let mut run = dry_run_of(
-            &reads.tags,
-            &declared,
-            reads.already,
-            &reads.uploads,
-            reads.allowed,
-            reads.shortfalls,
-            &reads.proof,
-        );
-        if stage_for_bootstrap {
-            let awaiting_bootstrap = reads.proof.missing_crates();
-            run.outcome = Outcome::AwaitingBootstrap;
-            run.proof = reads.proof.rows_after(&awaiting_bootstrap, &[]);
-            run.awaiting_bootstrap = awaiting_bootstrap;
-        }
-        return Ok(run);
+        return Ok(if staging {
+            stage_dry_run(reads, &declared)
+        } else {
+            dry_run_of(reads, &declared)
+        });
     }
     let ReleaseContext {
         token,
@@ -445,18 +434,10 @@ pub fn run_pending(
         .iter()
         .map(|tag| tag.open(&token, &repo, &head, &declared))
         .collect::<Result<Vec<_>>>()?;
-    if let Some((carrier, _)) = &declared {
-        for (tag, opened) in tags.iter().zip(&drafts) {
-            if tag.plan.tag == *carrier {
-                for file in &files {
-                    github::upload_to_release(&token, &repo, opened.id(), carrier, file)?;
-                }
-            }
-        }
-    }
-    if stage_for_bootstrap {
+    upload_declared_assets(&token, &repo, &tags, &drafts, &declared, &files)?;
+    if staging {
         return stage_drafts_for_bootstrap(
-            &token, &repo, drafts, &owed, already, allowed, shortfalls, proof,
+            &token, &repo, drafts, &owed, already, allowed, shortfalls, &proof,
         );
     }
     let (lines, created) = match run_uploads(uploads, registry_token, crates_io, &scope.new_crates)
@@ -480,6 +461,28 @@ pub fn run_pending(
     })
 }
 
+/// Upload each declared asset file into the carrier draft Release.
+fn upload_declared_assets(
+    token: &str,
+    repo: &github::Repo,
+    tags: &[TagRelease],
+    drafts: &[ReleaseHandle],
+    declared: &DeclaredAssets,
+    files: &[PathBuf],
+) -> Result<()> {
+    let Some((carrier, _)) = declared else {
+        return Ok(());
+    };
+    for (tag, opened) in tags.iter().zip(drafts) {
+        if tag.plan.tag == *carrier {
+            for file in files {
+                github::upload_to_release(token, repo, opened.id(), carrier, file)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Report the staged draft Releases without publishing any crate or creating
 /// any tag, so the operator can run `verctl release bootstrap` locally and
 /// finalize the exact same mutable draft into the one immutable Release.
@@ -495,7 +498,7 @@ fn stage_drafts_for_bootstrap(
     already: Vec<Row>,
     allowed: Vec<Exemption>,
     shortfalls: Vec<pending::Shortfall>,
-    proof: Proof,
+    proof: &Proof,
 ) -> Result<Run> {
     let mut releases = Vec::with_capacity(drafts.len());
     let mut warnings = Vec::new();
@@ -510,7 +513,7 @@ fn stage_drafts_for_bootstrap(
         releases.push(url);
     }
     let awaiting_bootstrap = proof.missing_crates();
-    let proof_rows = proof.rows_after(&awaiting_bootstrap, &[]);
+    let proof_rows = proof.rows_after(&awaiting_bootstrap, &awaiting_bootstrap);
     Ok(Run {
         outcome: Outcome::AwaitingBootstrap,
         published: Summary {
@@ -1259,17 +1262,20 @@ fn proof_failed(
 /// read has passed: the registry's versions as present, each upload it would
 /// start, and for each tag the Release it would create or complete.
 /// The proof's notices stay in its rows, beside the plan.
-fn dry_run_of(
-    tags: &[TagRelease],
-    declared: &DeclaredAssets,
-    already: Vec<Row>,
-    uploads: &[(&Entry, Vec<Upload>)],
-    allowed: Vec<Exemption>,
-    shortfalls: Vec<pending::Shortfall>,
-    proof: &Proof,
-) -> Run {
+fn dry_run_of(reads: ReleaseContext<'_>, declared: &DeclaredAssets) -> Run {
+    let ReleaseContext {
+        token: _,
+        repo: _,
+        head: _,
+        uploads,
+        already,
+        tags,
+        allowed,
+        shortfalls,
+        proof,
+    } = reads;
     let mut lines = Vec::new();
-    for (entry, runs) in uploads {
+    for (entry, runs) in &uploads {
         if entry.argv.is_empty() {
             lines.push(Row::from(*entry));
             continue;
@@ -1311,6 +1317,20 @@ fn dry_run_of(
         created: proof.created(),
         awaiting_bootstrap: Vec::new(),
     }
+}
+
+/// What a dry run reports when `--stage-missing` would stage drafts for
+/// first-publish bootstrap instead of publishing crates or creating tags.
+fn stage_dry_run(reads: ReleaseContext<'_>, declared: &DeclaredAssets) -> Run {
+    let awaiting_bootstrap = reads.proof.missing_crates();
+    let proof_rows = reads
+        .proof
+        .rows_after(&awaiting_bootstrap, &awaiting_bootstrap);
+    let mut run = dry_run_of(reads, declared);
+    run.outcome = Outcome::AwaitingBootstrap;
+    run.proof = proof_rows;
+    run.awaiting_bootstrap = awaiting_bootstrap;
+    run
 }
 
 /// The pending commit at `head`.

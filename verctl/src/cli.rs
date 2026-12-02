@@ -170,7 +170,7 @@ pub struct ReleaseOptions {
     /// stage declared assets onto the mutable draft Release at HEAD without
     /// publishing crates or creating a tag, and exit zero with
     /// `awaiting-bootstrap`.
-    #[arg(long, conflicts_with = "new_crates")]
+    #[arg(long)]
     pub stage_missing: bool,
     /// Write `staged=true` or `staged=false` for `$GITHUB_OUTPUT` when set.
     #[arg(long, value_name = "PATH", value_hint = clap::ValueHint::FilePath)]

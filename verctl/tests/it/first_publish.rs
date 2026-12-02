@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::{env, fs};
 
-use indoc::formatdoc;
+use indoc::{formatdoc, indoc};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use wiremock::matchers::{body_json, header, method, path, query_param};
@@ -1196,8 +1196,11 @@ async fn the_bootstrap_flag_and_input_are_gone() {
 /// With `--stage-missing`, when only missing crates fail the release proof,
 /// `release` opens the mutable draft Release at HEAD without publishing crates
 /// or creating a tag.
-/// It writes `staged=true` to `--github-output` and a Markdown summary to
-/// `GITHUB_STEP_SUMMARY`, then exits zero with `awaiting-bootstrap`.
+/// It also clears `trust` missing-crate rows when `VERCTL_OWNER_TOKEN` runs
+/// `trust`, accepts `VERCTL_NEW=false` beside `VERCTL_STAGE_MISSING=true` as
+/// `release.yml` sets them, writes `staged=true` to `--github-output` and a
+/// Markdown summary to `GITHUB_STEP_SUMMARY`, and exits zero with
+/// `awaiting-bootstrap`.
 #[tokio::test]
 async fn stage_missing_opens_draft_and_writes_summary_without_publishing_or_tagging() {
     let world = World::new().await;
@@ -1205,6 +1208,12 @@ async fn stage_missing_opens_draft_and_writes_summary_without_publishing_or_tagg
     workspace(world.repo(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     live_on_crates_io(&world, "demo-core", "0.6.0").await;
+    entries(
+        &world.api,
+        "demo-core",
+        vec![entry("acme", "demo", "release.yml", 1)],
+    )
+    .await;
     pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
     let uri = world.github.uri();
     Mock::given(method("GET"))
@@ -1244,19 +1253,19 @@ async fn stage_missing_opens_draft_and_writes_summary_without_publishing_or_tagg
         &world,
         &[
             ("GITHUB_TOKEN", "gh-token"),
+            ("VERCTL_OWNER_TOKEN", OWNER_TOKEN),
+            ("VERCTL_NEW", "false"),
+            ("VERCTL_STAGE_MISSING", "true"),
             ("GITHUB_STEP_SUMMARY", gh_summary.to_str().unwrap()),
         ],
     )
     .args(["--format", "json", "--color", "never", "release"])
     .args(["--crates-io-api", &world.api.uri()])
     .args(["--crates-io-index", &world.index.uri()])
-    .args([
-        "--stage-missing",
-        "--github-output",
-        gh_output.to_str().unwrap(),
-    ])
+    .args(["--github-output", gh_output.to_str().unwrap()])
     .output()
     .unwrap();
+    assert!(output.status.success(), "{}", printed(&output));
     let parsed = report(&output);
     assert_eq!(parsed["outcome"], "awaiting-bootstrap", "{parsed}");
     assert_eq!(
@@ -1290,6 +1299,18 @@ async fn stage_missing_opens_draft_and_writes_summary_without_publishing_or_tagg
         "{summary}"
     );
     assert!(summary.contains("verctl release bootstrap"), "{summary}");
+
+    let conflict = release(
+        &world,
+        &[("GITHUB_TOKEN", "gh-token")],
+        &["--new", "--stage-missing"],
+    );
+    assert!(!conflict.status.success(), "{}", printed(&conflict));
+    assert!(
+        printed(&conflict).contains("--new and --stage-missing cannot be used together"),
+        "{}",
+        printed(&conflict)
+    );
 }
 
 /// `--stage-missing` still fails hard without creating a draft when any proof
@@ -1300,6 +1321,20 @@ async fn stage_missing_still_fails_when_an_owner_proof_fails() {
     let world = World::new().await;
     world.fake_cargo();
     workspace(world.repo(), &["demo-core", "demo-cli"]);
+    common::write_config(
+        world.repo(),
+        indoc! {"
+            owners: [any-victor]
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "},
+    );
+    let head = common::commit_all(world.repo(), "chore: declare owners");
+    common::git(
+        world.repo(),
+        &["update-ref", "refs/remotes/origin/main", &head],
+    );
     Mock::given(method("GET"))
         .and(path("/crates/demo-core/owners"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -1315,6 +1350,7 @@ async fn stage_missing_still_fails_when_an_owner_proof_fails() {
         .await;
     fs::write(world.marker("demo-core"), "").unwrap();
     index_after_publish(&world, "demo-core", "0.6.0").await;
+    newest_version(&world, "demo-core", "0.6.0").await;
     pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/git/ref/tags/v0.7.0"))
@@ -1338,6 +1374,11 @@ async fn stage_missing_still_fails_when_an_owner_proof_fails() {
         &["--stage-missing"],
     );
     assert!(!output.status.success(), "{}", printed(&output));
+    assert!(
+        printed(&output).contains("lacks owner any-victor"),
+        "{}",
+        printed(&output)
+    );
     assert_eq!(
         count(&world.github, "POST").await,
         0,

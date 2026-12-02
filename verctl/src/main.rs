@@ -548,6 +548,9 @@ fn crates_io_of<'a>(
 }
 
 fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
+    if args.new_crates && args.stage_missing {
+        bail!("--new and --stage-missing cannot be used together");
+    }
     let (registry_token, token_notice) = if args.new_crates {
         require_new_token(args)?
     } else {
