@@ -7,6 +7,7 @@ pub(crate) mod test_git;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, Metadata, Permissions};
 use std::io::{ErrorKind, Read};
+use std::num::NonZeroU32;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -1341,6 +1342,92 @@ pub fn ensure_comparable(root: &Path, branch: &str, fetch: &FetchDefault) -> Res
     }
 }
 
+/// Materialize the repository tree at release tag `tag` into `dir`, returning
+/// the path inside `dir` that corresponds to `root`.
+///
+/// Looks up `refs/tags/<tag>` locally first. When absent and the repository
+/// has an `origin` remote, fetches `refs/tags/<tag>` alone through `fetch`
+/// (depth 1 on a shallow clone, `NoChange` on a full clone so full history is
+/// preserved). Regular files keep their executable bit and symlinks are
+/// skipped, matching [`MergeBase::write_to`].
+///
+/// # Errors
+///
+/// Returns an error when `root` is outside a git repository, when `tag` is
+/// empty or exists neither locally nor on `origin`, or when the tree cannot be
+/// read or written.
+pub fn extract_tag_tree(
+    root: &Path,
+    tag: &str,
+    dir: &Path,
+    fetch: &FetchDefault,
+) -> Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    ensure!(!tag.is_empty(), "baseline tag name must not be empty");
+    let repo =
+        discover(root).context("extracting a baseline release tag needs a git repository")?;
+    let mut commit_id = peel_tag_commit(&repo, tag)?;
+    if commit_id.is_none() && has_origin(&repo) {
+        let shallow = if repo.is_shallow().context("read the shallow boundary")? {
+            Shallow::DepthAtRemote(NonZeroU32::MIN)
+        } else {
+            Shallow::NoChange
+        };
+        let spec = format!("+refs/tags/{tag}:refs/tags/{tag}");
+        fetch_one_ref(&repo, &spec, fetch, shallow, "fetch the baseline tag")?;
+        commit_id = peel_tag_commit(&repo, tag)?;
+    }
+    let Some(commit_id) = commit_id else {
+        bail!(
+            "baseline tag {tag} was not found locally or on origin; verctl semver needs the release tag to build locked rustdoc JSON"
+        );
+    };
+    let tree = repo
+        .find_commit(commit_id)
+        .with_context(|| format!("read commit {commit_id} for tag {tag}"))?
+        .tree()
+        .with_context(|| format!("read tree for tag {tag}"))?;
+    let files = files_of(&tree)?;
+    for (rel, (oid, kind)) in files {
+        let mode = match kind {
+            EntryKind::Blob => 0o644,
+            EntryKind::BlobExecutable => 0o755,
+            EntryKind::Link | EntryKind::Tree | EntryKind::Commit => continue,
+        };
+        let path = dir.join(&rel);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+        }
+        let blob = repo
+            .find_blob(oid)
+            .with_context(|| format!("read blob {rel} at tag {tag}"))?;
+        fs::write(&path, &blob.data).with_context(|| format!("write {}", path.display()))?;
+        fs::set_permissions(&path, Permissions::from_mode(mode))
+            .with_context(|| format!("chmod {}", path.display()))?;
+    }
+    let prefix = project_prefix(&repo, root);
+    Ok(if prefix.as_os_str().is_empty() {
+        dir.to_path_buf()
+    } else {
+        dir.join(prefix)
+    })
+}
+
+fn peel_tag_commit(repo: &gix::Repository, tag: &str) -> Result<Option<gix::ObjectId>> {
+    let full = format!("refs/tags/{tag}");
+    let Some(mut reference) = repo
+        .try_find_reference(&full)
+        .with_context(|| format!("look up {full}"))?
+    else {
+        return Ok(None);
+    };
+    let commit = reference
+        .peel_to_commit()
+        .with_context(|| format!("tag {tag} does not point to a commit"))?;
+    Ok(Some(commit.id().detach()))
+}
+
 /// Fetches `branch` alone into `origin/<branch>`, through a remote that carries
 /// only that refspec and no tags, so the configured `origin` refspecs cannot
 /// widen the fetch. `shallow` controls what happens to a shallow clone's
@@ -1352,6 +1439,16 @@ fn fetch_one_branch(
     shallow: Shallow,
 ) -> Result<()> {
     let spec = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
+    fetch_one_ref(repo, &spec, fetch, shallow, "fetch the default branch")
+}
+
+fn fetch_one_ref(
+    repo: &gix::Repository,
+    spec: &str,
+    fetch: &FetchDefault,
+    shallow: Shallow,
+    context: &str,
+) -> Result<()> {
     let url = match fetch {
         FetchDefault::Origin => origin_url_of(repo)?,
         FetchDefault::GitHub {
@@ -1361,10 +1458,10 @@ fn fetch_one_branch(
     };
     let remote = repo
         .remote_at(url.as_str())
-        .context("fetch the default branch")?
+        .with_context(|| context.to_owned())?
         .with_fetch_tags(Tags::None)
-        .with_refspecs([spec.as_str()], Direction::Fetch)
-        .context("fetch the default branch")?;
+        .with_refspecs([spec], Direction::Fetch)
+        .with_context(|| context.to_owned())?;
     let connection = remote
         .connect(Direction::Fetch)
         .with_context(|| format!("git fetch {spec}"))?;
@@ -3908,5 +4005,71 @@ mod tests {
         track(dir.path(), "main", &second);
         git(dir.path(), &["update-ref", "--no-deref", "HEAD", &first]);
         prove(dir.path(), &stock()).unwrap();
+    }
+
+    #[test]
+    fn extract_tag_tree_reads_local_annotated_tag_and_preserves_files() {
+        let (dir, _) = fixture();
+        fs::write(dir.path().join("Cargo.toml"), "version = \"0.1.0\"\n").unwrap();
+        commit_all(dir.path(), "release 0.1.0");
+        git(dir.path(), &["tag", "-a", "v0.1.0", "-m", "v0.1.0"]);
+        fs::write(dir.path().join("Cargo.toml"), "version = \"0.1.1\"\n").unwrap();
+        commit_all(dir.path(), "next");
+
+        let dest = tempfile::TempDir::new().unwrap();
+        let extracted = super::extract_tag_tree(
+            dir.path(),
+            "v0.1.0",
+            dest.path(),
+            &super::FetchDefault::Origin,
+        )
+        .unwrap();
+        assert_eq!(extracted, dest.path());
+        assert_eq!(
+            fs::read_to_string(extracted.join("Cargo.toml")).unwrap(),
+            "version = \"0.1.0\"\n"
+        );
+    }
+
+    #[test]
+    fn extract_tag_tree_fetches_missing_tag_in_shallow_clone() {
+        let upstream = tempfile::TempDir::new().unwrap();
+        init(upstream.path());
+        fs::write(upstream.path().join("Cargo.toml"), "version = \"0.1.0\"\n").unwrap();
+        commit_all(upstream.path(), "v0.1.0");
+        git(upstream.path(), &["tag", "v0.1.0"]);
+        fs::write(upstream.path().join("Cargo.toml"), "version = \"0.1.1\"\n").unwrap();
+        commit_all(upstream.path(), "ahead");
+
+        let parent = tempfile::TempDir::new().unwrap();
+        let url = format!("file://{}", upstream.path().display());
+        git(
+            parent.path(),
+            &["clone", "-q", "--depth", "1", "--no-tags", &url, "work"],
+        );
+        let work = parent.path().join("work");
+        let dest = tempfile::TempDir::new().unwrap();
+        let extracted =
+            super::extract_tag_tree(&work, "v0.1.0", dest.path(), &super::FetchDefault::Origin)
+                .unwrap();
+        assert_eq!(
+            fs::read_to_string(extracted.join("Cargo.toml")).unwrap(),
+            "version = \"0.1.0\"\n"
+        );
+    }
+
+    #[test]
+    fn extract_tag_tree_fails_naming_missing_tag() {
+        let (dir, _) = fixture();
+        let dest = tempfile::TempDir::new().unwrap();
+        let error = super::extract_tag_tree(
+            dir.path(),
+            "v9.9.9",
+            dest.path(),
+            &super::FetchDefault::Origin,
+        )
+        .unwrap_err();
+        let message = format!("{error:#}");
+        assert!(message.contains("v9.9.9"), "{message}");
     }
 }

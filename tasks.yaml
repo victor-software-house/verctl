@@ -340,6 +340,24 @@ queue:
       - Live dispatch proves publish, index listing, and trusted-publishing registration against staging.crates.io before cutting stable 0.9.1.
     plan: openspec/changes/staging-crates-io-smoke/proposal.md
 
+  - id: VER-168
+    title: Generate locked rustdoc JSON in verctl semver and run cargo-semver-checks offline
+    scope: verctl-git/src/lib.rs, verctl-release/src/semver_check.rs, verctl-core/src/cooldown.rs, operator docs
+    outcome: >-
+      verctl semver builds locked, deterministic rustdoc JSON for both the
+      current workspace and the baseline release git tag (fetching missing tags
+      on demand), then invokes cargo semver-checks --current-rustdoc
+      --baseline-rustdoc purely as an offline diff engine with zero unlocked
+      cargo update runs, zero publish-age cooldown bypasses, and zero stderr
+      scraping.
+    blocked_by:
+      - VER-165
+    acceptance:
+      - verctl-git extracts local and fetched baseline release tags without converting full clones to shallow.
+      - verctl semver builds locked rustdoc JSON per tree sharing target directories and diffs offline via cargo-semver-checks.
+      - Reactive cooldown stderr scraping and CARGO_TRUSTED_OWNERS retry are removed from verctl semver; Publish checks pass in CI against v0.9.0 under 3-day min-publish-age with zero retries.
+    plan: openspec/changes/locked-rustdoc-semver/proposal.md
+
   - id: VER-166
     title: Audit and modernize verctl workspace layout, module structure, fixtures, terminology, and template rules
     scope: workspace layout, crate directories, module splits, prod/test split, fixtures and insta snapshots, terminology, templates defaults
@@ -351,7 +369,7 @@ queue:
       terminology across source and user messages, and configurable non-lax
       defaults enforced through shared templates.
     blocked_by:
-      - VER-165
+      - VER-168
     acceptance:
       - Audit crate placement, 1k+ LoC files (publish.rs, config.rs, pending.rs, verctl-registry/src/lib.rs), flat directories, inline vs dedicated tests, fixtures and insta snapshot conventions, and recurring Rust-codebase patterns.
       - Audit and sanitize non-standard or made-up phrasing across source code, comments, and user-facing messages.

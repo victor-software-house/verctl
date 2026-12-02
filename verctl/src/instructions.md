@@ -1090,7 +1090,7 @@ A docs.rs build that still fails shows on docs.rs, and a crate owner can rebuild
 
 `semver` checks the public API of each crates.io crate whose next release is a patch.  
 Patch is the default bump, and a real API break bumps the minor.  
-It runs `cargo semver-checks --release-type minor` against the baseline cargo-semver-checks picks, so only a break fails.
+It builds rustdoc JSON for both the current tree and the baseline release git tag (from `tags.template`), using `--locked` whenever `Cargo.lock` exists, then runs `cargo semver-checks --current-rustdoc ... --baseline-rustdoc ... --release-type minor` offline so only an API break fails.
 
 It skips a crate whose package has a pending `minor` or `major` fragment.  
 It skips one whose package a pending fragment bumps by `patch!`, for that release only.  
@@ -1105,8 +1105,7 @@ A workspace package counts once per publishing member.
 The rule covers 0.x: a crate with a library target at 1.0 or later fails the run.  
 Reaching 1.0 is an operator decision that revisits the rule.  
 It needs `cargo-semver-checks` on `PATH` and reads the crates.io index.  
-When the publish-age cooldown rejects only crates that a `CARGO_TRUSTED_OWNERS` login owns on crates.io, `semver` checks once more with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`.  
-Otherwise the check fails and names the rejected crates.
+When a baseline release tag is absent locally, `semver` fetches that tag from `origin` on demand; if the tag does not exist locally or on `origin`, the check fails naming the missing tag.
 
 ## Stop conditions
 

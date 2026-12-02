@@ -2,9 +2,10 @@
 //! release allows.
 //!
 //! A release is a patch by default, and a real API break bumps the minor.
-//! A crate whose next release is a patch must therefore not break its API.
-//! For it, `semver` runs `cargo semver-checks --release-type minor`, which
-//! runs only the lints that need a major release in Cargo's terms.
+//! A crate whose next release is a patch must keep its public API intact.
+//! For each eligible crate, `semver` builds locked rustdoc JSON for both the
+//! current tree and the baseline release git tag, then runs
+//! `cargo semver-checks --release-type minor` offline on the two files.
 //! A crate whose next release bumps the minor may break its API, so `semver`
 //! skips it.
 //!
@@ -17,27 +18,46 @@
 //! That covers a crate with no library target and a proc-macro.
 //! The 1.0 rule is about API breaks, so it does not apply to such a crate.
 
-use std::collections::BTreeSet;
-use std::io::{self, ErrorKind, Write};
+use std::collections::BTreeMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, fs};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use semver::Version;
-use serde::Serialize;
-use toml_edit::{DocumentMut, Item};
+use serde::{Deserialize, Serialize};
+use tempfile::TempDir;
+use toml_edit::DocumentMut;
 use verctl_core::config::Config;
-use verctl_core::cooldown::{COOLDOWN_OFF, cooldown_rejected_versions};
 use verctl_core::fragment::{Bump, Fragment};
 use verctl_core::process;
+use verctl_git::{self as git, FetchDefault};
 use verctl_registry::{self as registry, Check};
 
 use crate::{publish, publisher, release};
 
-/// How long one crate's check may run. It builds the rustdoc of the current
-/// crate and of its baseline, so it sits as high as a cold test build.
+/// How long one rustdoc build or semver diff may run.
 pub const CHECK_TIMEOUT: Duration = Duration::from_mins(30);
+
+/// How long `cargo metadata --no-deps --offline` may run.
+const METADATA_TIMEOUT: Duration = Duration::from_mins(2);
+
+/// Extra `RUSTFLAGS` matching `cargo-semver-checks` rustdoc builds.
+const EXTRA_RUSTFLAGS: &[&str] = &["--cap-lints=warn", "-Awarnings"];
+
+/// Extra `RUSTDOCFLAGS` matching `cargo-semver-checks` rustdoc JSON builds.
+const EXTRA_RUSTDOCFLAGS: &[&str] = &[
+    "-Z",
+    "unstable-options",
+    "--document-private-items",
+    "--document-hidden-items",
+    "--output-format=json",
+    "--cap-lints=allow",
+];
+
+/// Cargo's ASCII unit separator for `CARGO_ENCODED_RUST*FLAGS`.
+const ENCODED_SEPARATOR: char = '\x1f';
 
 /// What `semver` decided for one crate.
 ///
@@ -109,39 +129,32 @@ struct Target {
 ///   crate.
 pub fn run(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<Row>> {
     let planned = plan(config, root, fragments)?;
-    let logins = trusted_logins();
-    let locked = locked_versions(root);
+    if !planned.iter().any(|target| target.check) {
+        return Ok(planned.into_iter().map(|target| target.line).collect());
+    }
+    let mut runner = SemverRunner {
+        config,
+        root,
+        fetch: FetchDefault::from_env(),
+        current_workspaces: Vec::new(),
+        baselines: BTreeMap::new(),
+    };
     let mut lines = Vec::with_capacity(planned.len());
     let mut failed = Vec::new();
-    for Target {
-        mut line,
-        manifest,
-        check,
-    } in planned
-    {
-        if check {
-            let baseline = line.baseline.clone().unwrap_or_default();
-            let argv = process::argv(&[
-                "cargo",
-                "semver-checks",
-                "--manifest-path",
-                &manifest.display().to_string(),
-                "--package",
-                &line.name,
-                "--baseline-version",
-                &baseline,
-                "--release-type",
-                "minor",
-            ]);
-            line.decision = match check_crate(&argv, &line.name, &line.version, &logins, &locked) {
+    for mut target in planned {
+        if target.check {
+            target.line.decision = match runner.check_target(&target) {
                 Ok(()) => Decision::Passed,
                 Err(detail) => {
-                    failed.push(format!("{}@{} {detail}", line.name, line.version));
+                    failed.push(format!(
+                        "{}@{} ({detail})",
+                        target.line.name, target.line.version
+                    ));
                     Decision::Failed
                 }
             };
         }
-        lines.push(line);
+        lines.push(target.line);
     }
     if !failed.is_empty() {
         bail!(
@@ -152,151 +165,412 @@ pub fn run(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<R
     Ok(lines)
 }
 
-/// The variable that names the crates.io logins `semver` trusts, as the
-/// templates repository renders it into `mise.toml`.
-const TRUSTED_OWNERS: &str = "CARGO_TRUSTED_OWNERS";
-
-/// The crates.io logins in `CARGO_TRUSTED_OWNERS`, split on whitespace, or
-/// none when it is unset.
-fn trusted_logins() -> Vec<String> {
-    env::var(TRUSTED_OWNERS)
-        .unwrap_or_default()
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect()
+/// Whether a workspace carries a `Cargo.lock` file and should build with
+/// `--locked`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LockfileMode {
+    Locked,
+    Unlocked,
 }
 
-/// Read every `(name, version)` pair locked in `root/Cargo.lock`, or an empty
-/// set when no lockfile exists.
-fn locked_versions(root: &Path) -> BTreeSet<(String, String)> {
-    let Ok(raw) = fs::read_to_string(root.join("Cargo.lock")) else {
-        return BTreeSet::new();
-    };
-    let Ok(doc) = raw.parse::<DocumentMut>() else {
-        return BTreeSet::new();
-    };
-    let Some(packages) = doc.get("package").and_then(Item::as_array_of_tables) else {
-        return BTreeSet::new();
-    };
-    packages
-        .iter()
-        .filter_map(|pkg| {
-            let name = pkg.get("name")?.as_str()?;
-            let version = pkg.get("version")?.as_str()?;
-            Some((name.to_owned(), version.to_owned()))
-        })
-        .collect()
+/// Extracted source tree and shared target directory for one baseline release
+/// tag.
+struct BaselineTree {
+    _temp: TempDir,
+    root: PathBuf,
+    target_dir: PathBuf,
+    workspaces: Vec<WorkspaceMetadata>,
 }
 
-/// Run one crate's check. A failure returns the text that follows
-/// `name@version` in the error: the tool's first line of failure, and why
-/// no second run followed when the cooldown rejected a crate.
-///
-/// A retry runs without the cooldown only when `logins` is non-empty.
-/// Every rejected crate must be locked at that exact version in `Cargo.lock`
-/// or owned on crates.io by a login in `logins`.
-fn check_crate(
-    argv: &[String],
-    name: &str,
-    version: &str,
-    logins: &[String],
-    locked: &BTreeSet<(String, String)>,
-) -> Result<(), String> {
-    let Err(error) = process::run_inherit(argv, CHECK_TIMEOUT) else {
-        return Ok(());
-    };
-    let error = format!("{error:#}");
-    let cause = first_line(&error);
-    let rejected_pairs = cooldown_rejected_versions(&error);
-    if rejected_pairs.is_empty() {
-        return Err(format!("({cause})"));
+/// Offline `cargo metadata --no-deps` view of one Cargo workspace.
+#[derive(Debug, Clone)]
+struct WorkspaceMetadata {
+    workspace_root: PathBuf,
+    target_directory: PathBuf,
+    lockfile: LockfileMode,
+    packages: BTreeMap<String, CrateBuildInfo>,
+}
+
+/// What `cargo doc` needs to generate rustdoc JSON for one library crate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CrateBuildInfo {
+    name: String,
+    manifest_path: PathBuf,
+    lib_json_stem: String,
+    features: Vec<String>,
+}
+
+/// Raw JSON schema read from `cargo metadata --format-version 1 --no-deps
+/// --offline`.
+#[derive(Deserialize)]
+struct CargoMetadata {
+    workspace_root: PathBuf,
+    target_directory: PathBuf,
+    workspace_members: Vec<String>,
+    packages: Vec<CargoPackage>,
+}
+
+#[derive(Deserialize)]
+struct CargoPackage {
+    id: String,
+    name: String,
+    manifest_path: PathBuf,
+    features: BTreeMap<String, Vec<String>>,
+    targets: Vec<CargoTarget>,
+}
+
+#[derive(Deserialize)]
+struct CargoTarget {
+    name: String,
+    kind: Vec<String>,
+}
+
+/// Shared caches for one `verctl semver` invocation so workspace metadata and
+/// baseline tag trees are loaded once per tree.
+struct SemverRunner<'a> {
+    config: &'a Config,
+    root: &'a Path,
+    fetch: FetchDefault,
+    current_workspaces: Vec<WorkspaceMetadata>,
+    baselines: BTreeMap<String, BaselineTree>,
+}
+
+impl SemverRunner<'_> {
+    fn check_target(&mut self, target: &Target) -> Result<(), String> {
+        self.check_target_inner(target)
+            .map_err(|error| first_line(&format!("{error:#}")).to_owned())
     }
-    let owners = |crate_name: &str| {
-        registry::crates_io_user_owners(registry::CRATES_IO_API, crate_name)
-            .map(Option::unwrap_or_default)
-    };
-    match retry_decision(&rejected_pairs, logins, locked, owners) {
-        Err(lookup) => Err(format!("({cause}) (the owners lookup failed: {lookup:#})")),
-        Ok(Retry::NoRetry(reason)) => Err(format!("({cause}) ({reason})")),
-        Ok(Retry::Allow) => {
-            let admitted: Vec<String> = rejected_pairs
-                .iter()
-                .map(|(crate_name, ver)| format!("{crate_name}@{ver}"))
-                .collect();
-            let _ = writeln!(
-                io::stderr(),
-                "verctl: cargo semver-checks for {name}@{version} hit the publish-age cooldown on {}, all owned by {TRUSTED_OWNERS} or locked in Cargo.lock; checking again without it",
-                admitted.join(", ")
-            );
-            process::run_inherit_env(argv, &[COOLDOWN_OFF], CHECK_TIMEOUT)
-                .map_err(|error| format!("({})", first_line(&format!("{error:#}"))))
+
+    fn check_target_inner(&mut self, target: &Target) -> Result<()> {
+        let crate_name = &target.line.name;
+        let baseline_version = target.line.baseline.as_deref().unwrap_or_default();
+        let (current_target_base, current_lockfile, current_info) =
+            resolve_crate(&target.manifest, crate_name, &mut self.current_workspaces)?;
+        let current_target_dir = current_target_base.join("verctl-semver").join("current");
+        let current_json =
+            build_rustdoc_json(&current_info, current_lockfile, &current_target_dir)?;
+
+        let tag = self
+            .config
+            .tags
+            .render(baseline_version, Some(&target.line.package))?;
+        let baseline_tree = match self.baselines.entry(tag.clone()) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let temp = TempDir::new().context("create temporary directory for baseline tag")?;
+                let extracted_root =
+                    git::extract_tag_tree(self.root, &tag, temp.path(), &self.fetch)?;
+                let target_dir = current_target_base
+                    .join("verctl-semver")
+                    .join(format!("baseline-{}", sanitize_tag(&tag)));
+                entry.insert(BaselineTree {
+                    _temp: temp,
+                    root: extracted_root,
+                    target_dir,
+                    workspaces: Vec::new(),
+                })
+            }
+        };
+
+        let baseline_manifest =
+            locate_baseline_manifest(self.root, &target.manifest, &baseline_tree.root)?;
+        let (_, baseline_lockfile, baseline_info) = resolve_crate(
+            &baseline_manifest,
+            crate_name,
+            &mut baseline_tree.workspaces,
+        )?;
+        let baseline_json =
+            build_rustdoc_json(&baseline_info, baseline_lockfile, &baseline_tree.target_dir)?;
+
+        let argv = diff_argv(&current_json, &baseline_json, crate_name);
+        process::run_inherit(&argv, CHECK_TIMEOUT)?;
+        Ok(())
+    }
+}
+
+/// Resolve `crate_name` in the workspace containing `manifest`, reusing any
+/// cached offline metadata whose workspace already covers `manifest`.
+fn resolve_crate(
+    manifest: &Path,
+    crate_name: &str,
+    cache: &mut Vec<WorkspaceMetadata>,
+) -> Result<(PathBuf, LockfileMode, CrateBuildInfo)> {
+    let canonical = manifest
+        .canonicalize()
+        .unwrap_or_else(|_| manifest.to_path_buf());
+    if let Some(found) = cache.iter().find_map(|meta| {
+        canonical
+            .starts_with(&meta.workspace_root)
+            .then(|| meta.packages.get(crate_name))
+            .flatten()
+            .map(|info| (meta.target_directory.clone(), meta.lockfile, info.clone()))
+    }) {
+        return Ok(found);
+    }
+    let loaded = load_workspace_metadata(manifest)?;
+    let info = loaded
+        .packages
+        .get(crate_name)
+        .cloned()
+        .with_context(|| format!("crate {crate_name} not found in {}", manifest.display()))?;
+    let result = (loaded.target_directory.clone(), loaded.lockfile, info);
+    cache.push(loaded);
+    Ok(result)
+}
+
+/// Find the manifest inside `baseline_root` matching `manifest` in `root`,
+/// falling back to `baseline_root/Cargo.toml` when a crate moved directories.
+fn locate_baseline_manifest(root: &Path, manifest: &Path, baseline_root: &Path) -> Result<PathBuf> {
+    if let Ok(rel) = manifest.strip_prefix(root) {
+        let same = baseline_root.join(rel);
+        if same.is_file() {
+            return Ok(same);
         }
     }
+    let root_manifest = baseline_root.join("Cargo.toml");
+    if root_manifest.is_file() {
+        return Ok(root_manifest);
+    }
+    bail!(
+        "no Cargo.toml found in baseline tree {}",
+        baseline_root.display()
+    );
+}
+
+fn load_workspace_metadata(manifest: &Path) -> Result<WorkspaceMetadata> {
+    let argv = process::argv(&[
+        "cargo",
+        "metadata",
+        "--manifest-path",
+        &manifest.display().to_string(),
+        "--format-version",
+        "1",
+        "--no-deps",
+        "--offline",
+    ]);
+    let raw = process::run_limited(&argv, &[], METADATA_TIMEOUT)
+        .with_context(|| format!("read cargo metadata for {}", manifest.display()))?;
+    parse_workspace_metadata(&raw)
+}
+
+fn parse_workspace_metadata(raw: &str) -> Result<WorkspaceMetadata> {
+    let metadata: CargoMetadata = serde_json::from_str(raw).context("parse cargo metadata JSON")?;
+    let lockfile = if metadata.workspace_root.join("Cargo.lock").is_file() {
+        LockfileMode::Locked
+    } else {
+        LockfileMode::Unlocked
+    };
+    let mut packages = BTreeMap::new();
+    for pkg in metadata.packages {
+        if !metadata.workspace_members.contains(&pkg.id) {
+            continue;
+        }
+        let Some(lib_target) = pkg
+            .targets
+            .iter()
+            .find(|target| is_checkable_lib_target(&target.kind))
+        else {
+            continue;
+        };
+        let features = heuristic_features(pkg.features.keys().map(String::as_str));
+        packages.insert(
+            pkg.name.clone(),
+            CrateBuildInfo {
+                name: pkg.name,
+                manifest_path: pkg.manifest_path,
+                lib_json_stem: lib_target.name.replace('-', "_"),
+                features,
+            },
+        );
+    }
+    let workspace_root = metadata
+        .workspace_root
+        .canonicalize()
+        .unwrap_or(metadata.workspace_root);
+    Ok(WorkspaceMetadata {
+        workspace_root,
+        target_directory: metadata.target_directory,
+        lockfile,
+        packages,
+    })
+}
+
+/// Library-like Cargo target kinds that `cargo-semver-checks` inspects,
+/// excluding `proc-macro`.
+fn is_checkable_lib_target(kinds: &[String]) -> bool {
+    let has_lib = kinds.iter().any(|kind| {
+        matches!(
+            kind.as_str(),
+            "lib" | "rlib" | "dylib" | "cdylib" | "staticlib"
+        )
+    });
+    let is_proc_macro = kinds.iter().any(|kind| kind == "proc-macro");
+    has_lib && !is_proc_macro
+}
+
+/// Filter features matching `cargo-semver-checks`'s default heuristic: exclude
+/// `default`, `unstable`, `nightly`, `bench`, `no_std`, and any feature
+/// starting with `_`, `unstable-`, or `unstable_`.
+fn heuristic_features<'a>(declared: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut selected: Vec<String> = declared
+        .into_iter()
+        .filter(|name| {
+            !matches!(
+                *name,
+                "default" | "unstable" | "nightly" | "bench" | "no_std"
+            ) && !name.starts_with('_')
+                && !name.starts_with("unstable-")
+                && !name.starts_with("unstable_")
+        })
+        .map(str::to_owned)
+        .collect();
+    selected.sort();
+    selected.dedup();
+    selected
+}
+
+fn build_rustdoc_json(
+    info: &CrateBuildInfo,
+    lockfile: LockfileMode,
+    target_dir: &Path,
+) -> Result<PathBuf> {
+    let argv = cargo_doc_argv(info, lockfile, target_dir);
+    let owned_env = rustdoc_env(|key| env::var(key).ok());
+    let env_refs: Vec<(&str, &str)> = owned_env
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
+    process::run_inherit_env(&argv, &env_refs, CHECK_TIMEOUT)
+        .with_context(|| format!("build rustdoc JSON for {}", info.name))?;
+    let target_triple = env::var("CARGO_BUILD_TARGET")
+        .ok()
+        .filter(|value| !value.is_empty());
+    let json_path = rustdoc_json_path(target_dir, target_triple.as_deref(), &info.lib_json_stem);
+    ensure!(
+        json_path.is_file(),
+        "expected rustdoc JSON at {} after building {}",
+        json_path.display(),
+        info.name
+    );
+    Ok(json_path)
+}
+
+fn cargo_doc_argv(info: &CrateBuildInfo, lockfile: LockfileMode, target_dir: &Path) -> Vec<String> {
+    let mut argv = process::argv(&[
+        "cargo",
+        "doc",
+        "--manifest-path",
+        &info.manifest_path.display().to_string(),
+        "--package",
+        &info.name,
+        "--lib",
+        "--no-deps",
+        "--target-dir",
+        &target_dir.display().to_string(),
+    ]);
+    if lockfile == LockfileMode::Locked {
+        argv.push("--locked".to_owned());
+    }
+    if !info.features.is_empty() {
+        argv.push("--features".to_owned());
+        argv.push(info.features.join(","));
+    }
+    argv
+}
+
+fn diff_argv(current_json: &Path, baseline_json: &Path, crate_name: &str) -> Vec<String> {
+    process::argv(&[
+        "cargo",
+        "semver-checks",
+        "--current-rustdoc",
+        &current_json.display().to_string(),
+        "--baseline-rustdoc",
+        &baseline_json.display().to_string(),
+        "--package",
+        crate_name,
+        "--release-type",
+        "minor",
+    ])
+}
+
+fn rustdoc_json_path(
+    target_dir: &Path,
+    build_target: Option<&str>,
+    lib_json_stem: &str,
+) -> PathBuf {
+    let base = match build_target {
+        Some(triple) => target_dir.join(triple),
+        None => target_dir.to_path_buf(),
+    };
+    base.join("doc").join(format!("{lib_json_stem}.json"))
+}
+
+/// Environment overrides for `cargo doc` rustdoc JSON generation.
+///
+/// Honors `CARGO_ENCODED_RUST*FLAGS` when already present in the caller's
+/// environment so Cargo's higher-precedence encoded variables never shadow the
+/// required rustdoc JSON flags.
+fn rustdoc_env(read_var: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+    let mut vars = vec![("RUSTC_BOOTSTRAP".to_owned(), "1".to_owned())];
+    vars.push(extend_flag_var(
+        "CARGO_ENCODED_RUSTFLAGS",
+        "RUSTFLAGS",
+        "CARGO_BUILD_RUSTFLAGS",
+        EXTRA_RUSTFLAGS,
+        &read_var,
+    ));
+    vars.push(extend_flag_var(
+        "CARGO_ENCODED_RUSTDOCFLAGS",
+        "RUSTDOCFLAGS",
+        "CARGO_BUILD_RUSTDOCFLAGS",
+        EXTRA_RUSTDOCFLAGS,
+        &read_var,
+    ));
+    vars
+}
+
+fn extend_flag_var(
+    encoded_key: &str,
+    plain_key: &str,
+    config_key: &str,
+    extra: &[&str],
+    read_var: &impl Fn(&str) -> Option<String>,
+) -> (String, String) {
+    if let Some(existing) = read_var(encoded_key).filter(|value| !value.is_empty()) {
+        let mut combined = existing;
+        for flag in extra {
+            combined.push(ENCODED_SEPARATOR);
+            combined.push_str(flag);
+        }
+        return (encoded_key.to_owned(), combined);
+    }
+    let existing = read_var(plain_key)
+        .filter(|value| !value.is_empty())
+        .or_else(|| read_var(config_key).filter(|value| !value.is_empty()));
+    let suffix = extra.join(" ");
+    let value = match existing {
+        Some(prefix) => format!("{prefix} {suffix}"),
+        None => suffix,
+    };
+    (plain_key.to_owned(), value)
+}
+
+/// Path-safe directory segment for a git tag name.
+fn sanitize_tag(tag: &str) -> String {
+    tag.chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_') {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .collect()
 }
 
 /// The first line of `text`, or nothing.
 fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or_default()
-}
-
-/// Whether a second run without the cooldown may decide the check.
-#[derive(Debug, PartialEq, Eq)]
-enum Retry {
-    /// Every crate the cooldown rejected is owned by a trusted login or locked
-    /// in `Cargo.lock`, with `CARGO_TRUSTED_OWNERS` set.
-    Allow,
-    /// The check stays failed, for this reason.
-    NoRetry(String),
-}
-
-/// Decide whether the check may run again past the cooldown, given the
-/// `(name, version)` pairs it rejected (at least one), the trusted `logins`,
-/// and the workspace's `Cargo.lock` pairs.
-/// `owners` returns a crate's user logins, as
-/// [`registry::crates_io_user_owners`] does, and none for a crate crates.io
-/// does not know.
-///
-/// # Errors
-///
-/// Returns the error of the first `owners` call that fails.
-fn retry_decision(
-    rejected: &[(String, String)],
-    logins: &[String],
-    locked: &BTreeSet<(String, String)>,
-    owners: impl Fn(&str) -> Result<Vec<String>>,
-) -> Result<Retry> {
-    let names = rejected
-        .iter()
-        .map(|(name, _)| name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
-    if logins.is_empty() {
-        return Ok(Retry::NoRetry(format!(
-            "the publish-age cooldown rejected {names}; {TRUSTED_OWNERS} is unset, so no retry"
-        )));
-    }
-    let mut untrusted = Vec::new();
-    for pair in rejected {
-        if locked.contains(pair) {
-            continue;
-        }
-        // GitHub logins, which crates.io shows, ignore ASCII case.
-        let trusted = owners(&pair.0)?.iter().any(|login| {
-            logins
-                .iter()
-                .any(|wanted| wanted.eq_ignore_ascii_case(login))
-        });
-        if !trusted {
-            untrusted.push(pair.0.as_str());
-        }
-    }
-    if untrusted.is_empty() {
-        return Ok(Retry::Allow);
-    }
-    Ok(Retry::NoRetry(format!(
-        "the publish-age cooldown rejected {names}; {} have no owner in {TRUSTED_OWNERS}, so no retry",
-        untrusted.join(", ")
-    )))
 }
 
 fn plan(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<Target>> {
@@ -484,19 +758,19 @@ fn skip_reason(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
-    use anyhow::{Context, Result};
-    use indoc::indoc;
+    use indoc::{formatdoc, indoc};
     use semver::Version;
     use tempfile::TempDir;
     use verctl_core::fragment::{Bump, Fragment, PackageBump};
 
     use super::{
-        BreakingMark, Decision, Retry, checkable, has_library, marked_breaking, pending_bump,
-        released_mark, retry_decision, skip_reason,
+        BreakingMark, CrateBuildInfo, Decision, LockfileMode, cargo_doc_argv, checkable, diff_argv,
+        has_library, heuristic_features, locate_baseline_manifest, marked_breaking,
+        parse_workspace_metadata, pending_bump, released_mark, rustdoc_env, rustdoc_json_path,
+        sanitize_tag, skip_reason,
     };
 
     fn version(raw: &str) -> Version {
@@ -805,119 +1079,194 @@ mod tests {
         assert_eq!(pending_bump(&fragments, "none"), Bump::None);
     }
 
-    fn owners_of(
-        table: &'static [(&'static str, &'static [&'static str])],
-    ) -> impl Fn(&str) -> Result<Vec<String>> {
-        move |name| {
-            table
-                .iter()
-                .find(|(crate_name, _)| *crate_name == name)
-                .map(|(_, logins)| logins.iter().map(|login| (*login).to_owned()).collect())
-                .context("owners lookup failed")
-        }
-    }
-
-    fn names(list: &[&str]) -> Vec<String> {
-        list.iter().map(|name| (*name).to_owned()).collect()
-    }
-
-    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
-        list.iter()
-            .map(|(name, ver)| ((*name).to_owned(), (*ver).to_owned()))
-            .collect()
-    }
-
     #[test]
-    fn a_rejection_of_trusted_crates_only_allows_a_second_run() {
-        let owners = owners_of(&[
-            ("ctl-text", &["any-victor"]),
-            ("yamled", &["Any-Victor", "x"]),
+    fn heuristic_features_matches_cargo_semver_checks_defaults() {
+        let selected = heuristic_features([
+            "default",
+            "input",
+            "surface",
+            "unstable",
+            "unstable-extra",
+            "unstable_api",
+            "_internal",
+            "nightly",
+            "bench",
+            "no_std",
+            "color",
         ]);
-        let locked = BTreeSet::new();
-        assert_eq!(
-            retry_decision(
-                &pairs(&[("ctl-text", "0.1.0"), ("yamled", "0.2.0")]),
-                &names(&["any-victor"]),
-                &locked,
-                owners
-            )
-            .unwrap(),
-            Retry::Allow
-        );
-    }
-
-    /// The reason of a [`Retry::NoRetry`], or nothing for [`Retry::Allow`].
-    fn reason(decision: Retry) -> String {
-        match decision {
-            Retry::NoRetry(reason) => reason,
-            Retry::Allow => String::new(),
-        }
+        assert_eq!(selected, ["color", "input", "surface"]);
     }
 
     #[test]
-    fn one_untrusted_crate_stops_the_second_run_and_is_named() {
-        let owners = owners_of(&[("ctl-text", &["any-victor"]), ("serde", &["dtolnay"])]);
-        let locked = BTreeSet::new();
-        let decision = retry_decision(
-            &pairs(&[("ctl-text", "0.1.0"), ("serde", "1.0.0")]),
-            &names(&["any-victor"]),
-            &locked,
-            owners,
+    fn parse_workspace_metadata_reads_lib_targets_features_and_lockfile() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("Cargo.lock"), "version = 4\n").unwrap();
+        let ws = dir.path().display();
+        let raw = formatdoc! {r#"
+            {{
+              "workspace_root": "{ws}",
+              "target_directory": "{ws}/target",
+              "workspace_members": ["pkg-core", "pkg-macro", "pkg-bin"],
+              "packages": [
+                {{
+                  "id": "pkg-core",
+                  "name": "pkg-core",
+                  "manifest_path": "{ws}/pkg-core/Cargo.toml",
+                  "features": {{ "default": ["a"], "a": [], "unstable": [], "_priv": [] }},
+                  "targets": [{{ "name": "pkg-core", "kind": ["lib"] }}]
+                }},
+                {{
+                  "id": "pkg-macro",
+                  "name": "pkg-macro",
+                  "manifest_path": "{ws}/pkg-macro/Cargo.toml",
+                  "features": {{}},
+                  "targets": [{{ "name": "pkg-macro", "kind": ["proc-macro"] }}]
+                }},
+                {{
+                  "id": "pkg-bin",
+                  "name": "pkg-bin",
+                  "manifest_path": "{ws}/pkg-bin/Cargo.toml",
+                  "features": {{}},
+                  "targets": [{{ "name": "pkg-bin", "kind": ["bin"] }}]
+                }}
+              ]
+            }}
+        "#};
+        let parsed = parse_workspace_metadata(&raw).unwrap();
+        assert_eq!(parsed.lockfile, LockfileMode::Locked);
+        assert_eq!(parsed.packages.len(), 1);
+        let core = parsed.packages.get("pkg-core").unwrap();
+        assert_eq!(core.lib_json_stem, "pkg_core");
+        assert_eq!(core.features, ["a"]);
+    }
+
+    #[test]
+    fn locate_baseline_manifest_falls_back_to_workspace_root_when_moved() {
+        let current = TempDir::new().unwrap();
+        let baseline = TempDir::new().unwrap();
+        let moved = current.path().join("crates/demo-core/Cargo.toml");
+        fs::create_dir_all(moved.parent().unwrap()).unwrap();
+        fs::write(
+            &moved,
+            indoc! {r#"
+                [package]
+                name = "demo-core"
+            "#},
         )
         .unwrap();
-        let reason = reason(decision);
-        assert!(reason.contains("rejected ctl-text, serde"), "{reason}");
-        assert!(
-            reason.contains("serde have no owner in CARGO_TRUSTED_OWNERS"),
-            "{reason}"
-        );
-    }
-
-    /// The lookup here fails, so a decision that returns means it never ran.
-    #[test]
-    fn no_trusted_logins_means_no_lookup_and_no_second_run() {
-        let locked = BTreeSet::from([("ctl-text".to_owned(), "0.1.0".to_owned())]);
-        let decision = retry_decision(
-            &pairs(&[("ctl-text", "0.1.0")]),
-            &[],
-            &locked,
-            owners_of(&[]),
+        let root_manifest = baseline.path().join("Cargo.toml");
+        fs::write(
+            &root_manifest,
+            indoc! {r#"
+                [workspace]
+                members = ["demo-core"]
+            "#},
         )
         .unwrap();
-        let reason = reason(decision);
-        assert!(reason.contains("CARGO_TRUSTED_OWNERS is unset"), "{reason}");
+
+        let found = locate_baseline_manifest(current.path(), &moved, baseline.path()).unwrap();
+        assert_eq!(found, root_manifest);
     }
 
     #[test]
-    fn locked_pair_with_trusted_logins_allows_second_run_without_owner_lookup() {
-        let locked = BTreeSet::from([("pin-project-lite".to_owned(), "0.2.19".to_owned())]);
+    fn cargo_doc_and_diff_argv_build_expected_commands() {
+        let info = CrateBuildInfo {
+            name: "demo-core".to_owned(),
+            manifest_path: PathBuf::from("/w/demo-core/Cargo.toml"),
+            lib_json_stem: "demo_core".to_owned(),
+            features: vec!["color".to_owned(), "input".to_owned()],
+        };
+        let doc = cargo_doc_argv(&info, LockfileMode::Locked, Path::new("/w/target/current"));
         assert_eq!(
-            retry_decision(
-                &pairs(&[("pin-project-lite", "0.2.19")]),
-                &names(&["any-victor"]),
-                &locked,
-                owners_of(&[]),
-            )
-            .unwrap(),
-            Retry::Allow
+            doc,
+            [
+                "cargo",
+                "doc",
+                "--manifest-path",
+                "/w/demo-core/Cargo.toml",
+                "--package",
+                "demo-core",
+                "--lib",
+                "--no-deps",
+                "--target-dir",
+                "/w/target/current",
+                "--locked",
+                "--features",
+                "color,input",
+            ]
+        );
+        let diff = diff_argv(
+            Path::new("/w/target/current/doc/demo_core.json"),
+            Path::new("/w/target/base/doc/demo_core.json"),
+            "demo-core",
+        );
+        assert_eq!(
+            diff,
+            [
+                "cargo",
+                "semver-checks",
+                "--current-rustdoc",
+                "/w/target/current/doc/demo_core.json",
+                "--baseline-rustdoc",
+                "/w/target/base/doc/demo_core.json",
+                "--package",
+                "demo-core",
+                "--release-type",
+                "minor",
+            ]
         );
     }
 
     #[test]
-    fn a_failed_owners_lookup_is_an_error() {
-        let owners = owners_of(&[]);
-        let locked = BTreeSet::new();
-        let error = retry_decision(
-            &pairs(&[("ctl-text", "0.1.0")]),
-            &names(&["any-victor"]),
-            &locked,
-            owners,
-        )
-        .unwrap_err();
-        assert!(
-            format!("{error:#}").contains("owners lookup failed"),
-            "{error:#}"
+    fn rustdoc_env_preserves_plain_and_encoded_flags() {
+        let plain = rustdoc_env(|key| match key {
+            "RUSTFLAGS" => Some("-C target-cpu=native".to_owned()),
+            _ => None,
+        });
+        assert_eq!(plain[0], ("RUSTC_BOOTSTRAP".to_owned(), "1".to_owned()));
+        assert_eq!(
+            plain[1],
+            (
+                "RUSTFLAGS".to_owned(),
+                "-C target-cpu=native --cap-lints=warn -Awarnings".to_owned()
+            )
         );
+        assert_eq!(plain[2].0, "RUSTDOCFLAGS");
+        assert!(
+            plain[2].1.contains("--output-format=json"),
+            "{}",
+            plain[2].1
+        );
+
+        let encoded = rustdoc_env(|key| match key {
+            "CARGO_ENCODED_RUSTDOCFLAGS" => Some("--cfg\x1fdocsrs".to_owned()),
+            _ => None,
+        });
+        assert_eq!(encoded[2].0, "CARGO_ENCODED_RUSTDOCFLAGS");
+        assert!(
+            encoded[2]
+                .1
+                .starts_with("--cfg\x1fdocsrs\x1f-Z\x1funstable-options"),
+            "{}",
+            encoded[2].1
+        );
+    }
+
+    #[test]
+    fn rustdoc_json_path_and_sanitize_tag_handle_targets_and_slashes() {
+        assert_eq!(
+            rustdoc_json_path(Path::new("/t"), None, "verctl_core"),
+            PathBuf::from("/t/doc/verctl_core.json")
+        );
+        assert_eq!(
+            rustdoc_json_path(
+                Path::new("/t"),
+                Some("x86_64-unknown-linux-gnu"),
+                "verctl_core"
+            ),
+            PathBuf::from("/t/x86_64-unknown-linux-gnu/doc/verctl_core.json")
+        );
+        assert_eq!(sanitize_tag("release/v0.9.0"), "release-v0.9.0");
     }
 
     fn manifest(dir: &TempDir, body: &str) -> PathBuf {
@@ -976,5 +1325,124 @@ mod tests {
             "#},
         );
         assert!(!has_library(&path).unwrap());
+    }
+
+    fn git_cmd(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_AUTHOR_NAME", "test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn locked_rustdoc_runner_passes_additive_and_catches_break_against_tag() {
+        let dir = TempDir::new().unwrap();
+        git_cmd(dir.path(), &["init", "-q", "-b", "main"]);
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        let manifest_path = dir.path().join("Cargo.toml");
+        fs::write(
+            &manifest_path,
+            indoc! {r#"
+                [package]
+                name = "demo-semver"
+                version = "0.1.0"
+                edition = "2024"
+            "#},
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("src/lib.rs"),
+            indoc! {"
+                /// Stable API kept at 0.1.0.
+                pub fn keep() -> u32 {
+                    1
+                }
+            "},
+        )
+        .unwrap();
+        let lock = std::process::Command::new("cargo")
+            .args(["generate-lockfile", "--offline"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert!(
+            lock.status.success(),
+            "cargo generate-lockfile failed: {}",
+            String::from_utf8_lossy(&lock.stderr)
+        );
+        git_cmd(dir.path(), &["add", "."]);
+        git_cmd(dir.path(), &["commit", "-q", "-m", "v0.1.0"]);
+        git_cmd(dir.path(), &["tag", "v0.1.0"]);
+
+        let config = verctl_core::config::Config::parse(indoc! {"
+            packages:
+              - name: demo-semver
+                path: Cargo.toml
+        "})
+        .unwrap();
+        let target = super::Target {
+            line: super::Row {
+                name: "demo-semver".to_owned(),
+                package: "demo-semver".to_owned(),
+                version: "0.1.0".to_owned(),
+                baseline: Some("0.1.0".to_owned()),
+                decision: Decision::Passed,
+            },
+            manifest: manifest_path,
+            check: true,
+        };
+
+        fs::write(
+            dir.path().join("src/lib.rs"),
+            indoc! {"
+                /// Stable API kept at 0.1.0.
+                pub fn keep() -> u32 {
+                    1
+                }
+
+                /// Additive API allowed in a patch.
+                pub fn extra() -> u32 {
+                    2
+                }
+            "},
+        )
+        .unwrap();
+        let mut runner = super::SemverRunner {
+            config: &config,
+            root: dir.path(),
+            fetch: verctl_git::FetchDefault::Origin,
+            current_workspaces: Vec::new(),
+            baselines: std::collections::BTreeMap::new(),
+        };
+        runner
+            .check_target(&target)
+            .expect("additive change should pass locked semver check");
+
+        fs::write(
+            dir.path().join("src/lib.rs"),
+            indoc! {"
+                /// Breaking change: `keep` was removed.
+                pub fn extra() -> u32 {
+                    2
+                }
+            "},
+        )
+        .unwrap();
+        let err = runner
+            .check_target(&target)
+            .expect_err("removed pub fn should fail locked semver check");
+        assert!(!err.is_empty());
     }
 }

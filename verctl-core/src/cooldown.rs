@@ -17,22 +17,11 @@ pub const COOLDOWN_OFF: (&str, &str) = ("CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE
 /// yanked` lines and then `version <ver> is too new (published ...)`.
 #[must_use]
 pub fn cooldown_rejections(output: &str) -> Vec<String> {
-    let names: BTreeSet<String> = cooldown_rejected_versions(output)
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    names.into_iter().collect()
-}
-
-/// The `(crate, version)` pairs whose release the publish-age cooldown
-/// rejected, from cargo's error in `output`, sorted and without repeats.
-#[must_use]
-pub fn cooldown_rejected_versions(output: &str) -> Vec<(String, String)> {
     const REQUIREMENT: &str = "failed to select a version for the requirement `";
     const TOO_NEW: &str = " is too new (published ";
     let plain = strip_ansi(output);
     let lines: Vec<&str> = plain.lines().collect();
-    let mut pairs = BTreeSet::new();
+    let mut names = BTreeSet::new();
     for (index, line) in lines.iter().enumerate() {
         let Some((_, rest)) = line.split_once(REQUIREMENT) else {
             continue;
@@ -49,13 +38,13 @@ pub fn cooldown_rejected_versions(output: &str) -> Vec<(String, String)> {
                 break;
             }
             if let Some(after_version) = trimmed.strip_prefix("version ")
-                && let Some((version, _)) = after_version.split_once(TOO_NEW)
+                && after_version.contains(TOO_NEW)
             {
-                pairs.insert((name.to_owned(), version.trim().to_owned()));
+                names.insert(name.to_owned());
             }
         }
     }
-    pairs.into_iter().collect()
+    names.into_iter().collect()
 }
 
 /// `text` without its ANSI escape sequences: `ESC [`, then everything up to a
@@ -174,10 +163,6 @@ mod tests {
               version 0.2.19 is too new (published 2 hours ago, minimum age 3 days)
             location searched: crates.io index
         "};
-        assert_eq!(
-            super::cooldown_rejected_versions(output),
-            [("pin-project-lite".to_owned(), "0.2.19".to_owned())]
-        );
         assert_eq!(cooldown_rejections(output), ["pin-project-lite"]);
     }
 }
