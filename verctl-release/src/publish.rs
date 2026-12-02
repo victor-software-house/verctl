@@ -21,6 +21,9 @@ use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_core::{bump, http_date, process, stop};
 use verctl_git as git;
 use verctl_github as github;
+use verctl_registry::publish::{
+    PackageMetadata, PublishOutcome, crates_io_publish, read_new_crate,
+};
 use verctl_registry::{self as registry, CratesIo};
 
 use crate::publisher::Upload;
@@ -1290,7 +1293,7 @@ fn upload_one(
 /// Token to use for direct HTTP upload when `upload` is a stock Cargo upload
 /// targeting crates.io with an environment token.
 fn direct_upload_token<'a>(upload: &Upload, env: Option<(&str, &'a str)>) -> Option<&'a str> {
-    if !matches!(&upload.check, registry::Check::CratesIo { .. }) {
+    if !matches!(&upload.check, registry::Check::CratesIo { name: _ }) {
         return None;
     }
     if upload.argv.first().map(String::as_str) != Some("cargo")
@@ -1303,7 +1306,7 @@ fn direct_upload_token<'a>(upload: &Upload, env: Option<(&str, &'a str)>) -> Opt
 
 /// Package `upload` once with `cargo package` and read its normalized
 /// `NewCrate` metadata from the produced `.crate` archive.
-fn package_for_crates_io(upload: &Upload) -> Result<(registry::publish::PackageMetadata, PathBuf)> {
+fn package_for_crates_io(upload: &Upload) -> Result<(PackageMetadata, PathBuf)> {
     let mut argv = upload.argv.clone();
     if let Some(sub) = argv.get_mut(1) {
         "package".clone_into(sub);
@@ -1318,7 +1321,7 @@ fn package_for_crates_io(upload: &Upload) -> Result<(registry::publish::PackageM
     let tarball = target_dir
         .join("package")
         .join(format!("{}-{}.crate", upload.name, upload.version));
-    let metadata = registry::publish::read_new_crate(&tarball, &upload.name, &upload.version)?;
+    let metadata = read_new_crate(&tarball, &upload.name, &upload.version)?;
     Ok((metadata, tarball))
 }
 
@@ -1362,13 +1365,13 @@ fn upload_direct(
     coord: &str,
     token: &str,
     crates_io: CratesIo<'_>,
-    metadata: &registry::publish::PackageMetadata,
+    metadata: &PackageMetadata,
     tarball: &Path,
     delays: &[Duration],
     warnings: &mut Vec<String>,
 ) -> Result<Option<String>> {
-    match registry::publish::crates_io_publish(crates_io.api, token, metadata, tarball)? {
-        registry::publish::PublishOutcome::Published { warnings: returned } => {
+    match crates_io_publish(crates_io.api, token, metadata, tarball)? {
+        PublishOutcome::Published { warnings: returned } => {
             for line in returned.messages(coord) {
                 let _ = writeln!(io::stderr(), "verctl: {line}");
                 warnings.push(line);
@@ -1383,7 +1386,7 @@ fn upload_direct(
             )?;
             Ok(None)
         }
-        registry::publish::PublishOutcome::AlreadyPublished => {
+        PublishOutcome::AlreadyPublished => {
             registry::wait_listed(
                 &upload.check,
                 crates_io.index,
@@ -1394,7 +1397,7 @@ fn upload_direct(
             )?;
             Ok(Some("already".to_owned()))
         }
-        registry::publish::PublishOutcome::RateLimited {
+        PublishOutcome::RateLimited {
             retry_after,
             retry_at,
             detail: _,
