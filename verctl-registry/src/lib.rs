@@ -744,7 +744,7 @@ pub fn crates_io_delete_github_configs_for_workflow(
     loop {
         let body = match block(answer(&url, Some(token)))? {
             QueryReply::Body(body) => body,
-            QueryReply::NotFound => break,
+            QueryReply::NotFound => bail!("GET {url}: {}", StatusCode::NOT_FOUND),
             QueryReply::BadRequest(body) => {
                 bail!("GET {url}: {}: {}", StatusCode::BAD_REQUEST, refusal(&body))
             }
