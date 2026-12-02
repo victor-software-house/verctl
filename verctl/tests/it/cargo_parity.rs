@@ -79,6 +79,32 @@ fn strip_same_registry(value: &mut Value, registry_name: &str) {
     }
 }
 
+/// Serves the `parity-demo` sparse-index entry once `PUT /api/v1/crates/new`
+/// has fired so `cargo publish` exits immediately instead of waiting 60s for
+/// index visibility.
+struct ParityIndex {
+    captured: Arc<Mutex<Option<Vec<u8>>>>,
+}
+
+impl Respond for ParityIndex {
+    fn respond(&self, _: &Request) -> ResponseTemplate {
+        if self.captured.lock().unwrap().is_none() {
+            return ResponseTemplate::new(404);
+        }
+        ResponseTemplate::new(200).set_body_string(format!(
+            "{}\n",
+            json!({
+                "name": "parity-demo",
+                "vers": "0.3.0",
+                "deps": [],
+                "cksum": "0000000000000000000000000000000000000000000000000000000000000000",
+                "features": {},
+                "yanked": false,
+            })
+        ))
+    }
+}
+
 /// Mount an offline sparse index (`alpha` and `beta`) plus `PUT
 /// /api/v1/crates/new`.
 async fn mount_mock_registry(server: &MockServer, captured: Arc<Mutex<Option<Vec<u8>>>>) {
@@ -89,6 +115,13 @@ async fn mount_mock_registry(server: &MockServer, captured: Arc<Mutex<Option<Vec
             "dl": format!("{uri}/dl"),
             "api": uri,
         })))
+        .mount(server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/index/pa/ri/parity-demo"))
+        .respond_with(ParityIndex {
+            captured: Arc::clone(&captured),
+        })
         .mount(server)
         .await;
     Mock::given(method("GET"))
@@ -230,6 +263,7 @@ async fn verctl_new_crate_matches_pinned_cargo_publish_field_for_field() {
             "--allow-dirty",
         ])
         .env("CARGO_HOME", cargo_home.path())
+        .env("CARGO_TARGET_DIR", dir.path().join("target"))
         .env(
             "CARGO_REGISTRIES_MOCK_INDEX",
             formatdoc!("sparse+{uri}/index/"),
