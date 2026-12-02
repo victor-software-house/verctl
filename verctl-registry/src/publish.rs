@@ -10,6 +10,7 @@
 //! publish` stderr prose.
 
 use std::collections::BTreeMap;
+use std::error::Error as StdError;
 use std::fmt;
 use std::fs::File;
 use std::io::{BufReader, Read};
@@ -218,11 +219,11 @@ pub fn crates_io_publish(
     let file = File::open(tarball)
         .with_context(|| format!("open packaged crate {}", tarball.display()))?;
     let trimmed = base.trim_end_matches('/');
-    let (host, strip_api_v1) = match trimmed.strip_suffix("/api/v1") {
-        Some(root) => (root.to_owned(), false),
-        None => (trimmed.to_owned(), true),
-    };
-    let transport = ReqwestTransport::new(strip_api_v1)?;
+    let (host, api_path) = trimmed.strip_suffix("/api/v1").map_or_else(
+        || (trimmed.to_owned(), ApiPath::RootOnly),
+        |root| (root.to_owned(), ApiPath::Standard),
+    );
+    let transport = ReqwestTransport::new(api_path)?;
     let mut registry = Registry::new_handle(host, Some(token.to_owned()), transport, true);
     let url = format!("{trimmed}/crates/new");
     match registry.publish(&metadata.inner, &file) {
@@ -304,11 +305,21 @@ fn retry_from_headers(headers: &[String], detail: &str) -> (Option<String>, Opti
     (None, None)
 }
 
+/// Whether the target API base already includes `/api/v1` (production and
+/// staging crates.io) or serves endpoints directly at its root (mock servers).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ApiPath {
+    /// Keep the `/api/v1` prefix that `crates_io::Registry` inserts.
+    Standard,
+    /// Strip the `/api/v1` prefix for root-mounted mock servers.
+    RootOnly,
+}
+
 /// [`crates_io::HttpClient`] backed by [`reqwest`] with rustls and sensitive
 /// `Authorization` headers.
 struct ReqwestTransport {
     client: reqwest::Client,
-    strip_api_v1: bool,
+    api_path: ApiPath,
 }
 
 #[derive(Debug)]
@@ -320,19 +331,16 @@ impl fmt::Display for TransportError {
     }
 }
 
-impl std::error::Error for TransportError {}
+impl StdError for TransportError {}
 
 impl ReqwestTransport {
-    fn new(strip_api_v1: bool) -> Result<Self> {
+    fn new(api_path: ApiPath) -> Result<Self> {
         let client = reqwest::Client::builder()
             .user_agent(user_agent())
             .timeout(UPLOAD_TIMEOUT)
             .build()
             .context("build crates.io upload HTTP client")?;
-        Ok(Self {
-            client,
-            strip_api_v1,
-        })
+        Ok(Self { client, api_path })
     }
 }
 
@@ -342,10 +350,9 @@ impl HttpClient for ReqwestTransport {
     fn request(&self, req: Request<Vec<u8>>) -> Result<Response<Vec<u8>>, Self::Error> {
         let (parts, body) = req.into_parts();
         let raw_url = parts.uri.to_string();
-        let url = if self.strip_api_v1 {
-            raw_url.replacen("/api/v1/", "/", 1)
-        } else {
-            raw_url
+        let url = match self.api_path {
+            ApiPath::Standard => raw_url,
+            ApiPath::RootOnly => raw_url.replacen("/api/v1/", "/", 1),
         };
         let mut builder = self.client.request(parts.method, &url).body(body);
         for (name, value) in &parts.headers {
@@ -418,14 +425,13 @@ fn opt_string_list(table: &dyn TableLike, key: &str) -> Vec<String> {
     table
         .get(key)
         .and_then(Item::as_array)
-        .map(|array| {
+        .map_or_default(|array| {
             array
                 .iter()
                 .filter_map(Value::as_str)
                 .map(ToOwned::to_owned)
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 fn collect_features(document: &DocumentMut) -> BTreeMap<String, Vec<String>> {
@@ -435,16 +441,13 @@ fn collect_features(document: &DocumentMut) -> BTreeMap<String, Vec<String>> {
     table
         .iter()
         .map(|(name, item)| {
-            let values = item
-                .as_array()
-                .map(|array| {
-                    array
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .map(ToOwned::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default();
+            let values = item.as_array().map_or_default(|array| {
+                array
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(ToOwned::to_owned)
+                    .collect()
+            });
             (name.to_owned(), values)
         })
         .collect()
@@ -475,7 +478,7 @@ fn badge_value(item: &Item) -> Option<String> {
         Value::String(s) => Some(s.value().clone()),
         Value::Integer(n) => Some(n.value().to_string()),
         Value::Boolean(b) => Some(b.value().to_string()),
-        _ => None,
+        Value::Float(_) | Value::Datetime(_) | Value::Array(_) | Value::InlineTable(_) => None,
     }
 }
 
@@ -539,10 +542,10 @@ fn push_deps(
         let Some(version) = opt_str(dep, "version") else {
             continue;
         };
-        let (name, explicit_name_in_toml) = match opt_str(dep, "package") {
-            Some(real) => (real, Some(key.to_owned())),
-            None => (key.to_owned(), None),
-        };
+        let (name, explicit_name_in_toml) = opt_str(dep, "package").map_or_else(
+            || (key.to_owned(), None),
+            |real| (real, Some(key.to_owned())),
+        );
         let default_features = dep
             .get("default-features")
             .or_else(|| dep.get("default_features"))
@@ -576,15 +579,13 @@ fn parse_artifact(item: &Item) -> Vec<String> {
     if let Some(single) = item.as_str() {
         return vec![single.to_owned()];
     }
-    item.as_array()
-        .map(|array| {
-            array
-                .iter()
-                .filter_map(Value::as_str)
-                .map(ToOwned::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
+    item.as_array().map_or_default(|array| {
+        array
+            .iter()
+            .filter_map(Value::as_str)
+            .map(ToOwned::to_owned)
+            .collect()
+    })
 }
 
 fn normalize_req(raw: &str, dep: &str) -> Result<String> {
@@ -601,7 +602,8 @@ fn normalize_req(raw: &str, dep: &str) -> Result<String> {
     reason = "unit test fixtures unwrap; a broken fixture fails the test"
 )]
 mod tests {
-    use std::path::Path;
+    use std::fs::File;
+    use std::path::{Path, PathBuf};
     use std::time::UNIX_EPOCH;
 
     use flate2::Compression;
@@ -609,6 +611,7 @@ mod tests {
     use indoc::indoc;
     use serde_json::json;
     use tempfile::TempDir;
+    use tokio::task::spawn_blocking;
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -619,9 +622,9 @@ mod tests {
         name: &str,
         version: &str,
         files: &[(&str, &str)],
-    ) -> std::path::PathBuf {
+    ) -> PathBuf {
         let out = dir.join(format!("{name}-{version}.crate"));
-        let file = std::fs::File::create(&out).unwrap();
+        let file = File::create(&out).unwrap();
         let gz = GzEncoder::new(file, Compression::default());
         let mut builder = tar::Builder::new(gz);
         for (rel, body) in files {
@@ -737,11 +740,10 @@ mod tests {
 
         let base = server.uri();
         let tb = tarball.clone();
-        let ok =
-            tokio::task::spawn_blocking(move || crates_io_publish(&base, "t0ken", &metadata, &tb))
-                .await
-                .unwrap()
-                .unwrap();
+        let ok = spawn_blocking(move || crates_io_publish(&base, "t0ken", &metadata, &tb))
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(
             ok,
             PublishOutcome::Published {
@@ -767,31 +769,29 @@ mod tests {
             .await;
 
         let base = server.uri();
-        let limited = tokio::task::spawn_blocking(move || {
-            crates_io_publish(&base, "t0ken", &metadata, &tarball)
-        })
-        .await
-        .unwrap()
-        .unwrap();
-        match limited {
-            PublishOutcome::RateLimited {
-                retry_after,
-                retry_at,
-                detail,
-            } => {
-                assert_eq!(
-                    retry_after.as_deref(),
-                    Some("Wed, 02 Dec 2026 15:49:31 GMT")
-                );
-                assert_eq!(
-                    retry_at
-                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                        .map(|d| d.as_secs()),
-                    Some(1_796_226_571)
-                );
-                assert_eq!(detail.as_deref(), Some("Too many new crates."));
-            }
-            other => panic!("expected RateLimited, got {other:?}"),
-        }
+        let limited =
+            spawn_blocking(move || crates_io_publish(&base, "t0ken", &metadata, &tarball))
+                .await
+                .unwrap()
+                .unwrap();
+        let PublishOutcome::RateLimited {
+            retry_after,
+            retry_at,
+            detail,
+        } = limited
+        else {
+            panic!("expected RateLimited, got {limited:?}");
+        };
+        assert_eq!(
+            retry_after.as_deref(),
+            Some("Wed, 02 Dec 2026 15:49:31 GMT")
+        );
+        assert_eq!(
+            retry_at
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs()),
+            Some(1_796_226_571)
+        );
+        assert_eq!(detail.as_deref(), Some("Too many new crates."));
     }
 }
