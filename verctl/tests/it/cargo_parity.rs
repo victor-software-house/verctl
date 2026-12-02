@@ -286,6 +286,31 @@ async fn verctl_new_crate_matches_pinned_cargo_publish_field_for_field() {
         .expect("wiremock captured PUT /api/v1/crates/new");
     let mut cargo_json = decode_new_crate_json(&raw_frame);
 
+    let packaged = Command::new(&cargo)
+        .current_dir(dir.path())
+        .args([
+            "package",
+            "--package",
+            "parity-demo",
+            "--no-verify",
+            "--allow-dirty",
+        ])
+        .env("CARGO_HOME", cargo_home.path())
+        .env("CARGO_TARGET_DIR", dir.path().join("target"))
+        .env(
+            "CARGO_REGISTRIES_MOCK_INDEX",
+            formatdoc!("sparse+{uri}/index/"),
+        )
+        .env("CARGO_NET_OFFLINE", "false")
+        .output()
+        .unwrap();
+    assert!(
+        packaged.status.success(),
+        "cargo package failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&packaged.stdout),
+        String::from_utf8_lossy(&packaged.stderr)
+    );
+
     let tarball = dir.path().join("target/package/parity-demo-0.3.0.crate");
     let metadata = read_new_crate(&tarball, "parity-demo", "0.3.0").unwrap();
     let mut verctl_json = metadata.to_json().unwrap();
