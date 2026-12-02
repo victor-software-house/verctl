@@ -23,6 +23,10 @@ use toml_edit::{DocumentMut, Item};
 use verctl_core::repo::Repo;
 use verctl_core::{http_date, lookup, process};
 
+/// Direct crates.io package upload (`PUT <api>/crates/new`) via `crates-io`
+/// and `reqwest`.
+pub mod publish;
+
 /// The root URL of the crates.io sparse index.
 ///
 /// The index is public and needs no auth. It is the listing Cargo itself
