@@ -35,6 +35,27 @@ pub fn wait(value: &str) -> Option<Duration> {
     Some(when.duration_since(SystemTime::now()).unwrap_or_default())
 }
 
+/// The instant an IMF-fixdate at the start of `text` names, along with the
+/// matched 29-byte timestamp slice, or `None` when `text` does not begin with
+/// one.
+///
+/// Parsing the fixed 29-byte RFC 9110 IMF-fixdate prefix (`Wed, 02 Dec 2026
+/// 15:49:31 GMT`) extracts crates.io's `try again after` time regardless of
+/// whatever prose follows it.
+#[must_use]
+pub fn parse_prefix(text: &str) -> Option<(SystemTime, &str)> {
+    const IMF_FIXDATE_LEN: usize = 29;
+    let trimmed = text.trim_start();
+    let candidate = trimmed.get(..IMF_FIXDATE_LEN)?;
+    if let Some(next) = trimmed.as_bytes().get(IMF_FIXDATE_LEN)
+        && next.is_ascii_alphanumeric()
+    {
+        return None;
+    }
+    let when = parse(candidate)?;
+    Some((when, candidate))
+}
+
 /// The instant an IMF-fixdate names, or `None` when `text` is not one: the
 /// weekday must name the date, the month must be a month, and the zone must
 /// be `GMT`.
@@ -115,7 +136,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 mod tests {
     use std::time::{Duration, UNIX_EPOCH};
 
-    use super::{parse, wait};
+    use super::{parse, parse_prefix, wait};
 
     fn seconds(text: &str) -> Option<u64> {
         parse(text).map(|when| {
@@ -184,5 +205,24 @@ mod tests {
         assert_eq!(wait("Sun, 06 Nov 1994 08:49:37 GMT"), Some(Duration::ZERO));
         assert_eq!(wait("soon"), None);
         assert_eq!(wait("-5"), None);
+    }
+
+    #[test]
+    fn parse_prefix_stops_after_imf_fixdate_regardless_of_trailing_prose() {
+        let current = parse_prefix(
+            "Wed, 02 Dec 2026 15:49:31 GMT and see https://crates.io/docs/rate-limits for more details.",
+        );
+        assert_eq!(
+            current
+                .map(|(when, slice)| (when.duration_since(UNIX_EPOCH).unwrap().as_secs(), slice)),
+            Some((1_796_226_571, "Wed, 02 Dec 2026 15:49:31 GMT"))
+        );
+        let legacy = parse_prefix("Mon, 19 Oct 2026 01:23:45 GMT or email help@crates.io.");
+        assert_eq!(
+            legacy.map(|(_, slice)| slice),
+            Some("Mon, 19 Oct 2026 01:23:45 GMT")
+        );
+        assert!(parse_prefix("Wed, 02 Dec 2026 15:49:31 GMTX").is_none());
+        assert!(parse_prefix("not a date").is_none());
     }
 }

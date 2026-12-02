@@ -26,6 +26,7 @@ use crate::first_publish::{Row, State, select};
 use crate::publish::{
     self, Allow, BootstrapWait, BurstHandling, Outcome, Scope, run_pending_with_burst,
 };
+use crate::rate_limit::Bucket;
 use crate::registry_check::crates_from_env;
 
 /// What `release bootstrap` runs with.
@@ -99,9 +100,11 @@ pub fn run(
                 repository,
                 workflow: &config.release_workflow,
                 trusted: &mut trusted_rows,
+                new_crates: Bucket::publish_new(),
+                updates: Bucket::publish_update(),
             })
         }
-        _ => BurstHandling::Stop,
+        _ => BurstHandling::release_only(),
     };
     let mut run = run_pending_with_burst(
         config,

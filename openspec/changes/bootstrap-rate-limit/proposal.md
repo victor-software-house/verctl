@@ -1,31 +1,31 @@
-# Proposal: Handle crates.io burst rate limits during `release bootstrap`
+# Proposal: Proactive crates.io rate-limit pacing and batch trust in `release bootstrap`
 
 ## Why
 
-crates.io limits new-crate creation (`PublishNew`) to a burst of five crates, refilling at one crate every ten minutes.
-When `verctl release bootstrap` publishes a workspace with more than five new crates, the sixth crate fails with `429 Too Many Requests` (`Please try again after <GMT> and see https://crates.io/docs/rate-limits for more details.`).
-Today `rate_limited` does not strip the `and see` tail from that message, and `release bootstrap` exits immediately without registering trusted publishers for the five crates already created or waiting for the window to reopen.
-Because a rerun sees those first five crates as already published, they stay untrusted unless the operator runs `verctl release trust` by hand.
+crates.io enforces a server-side `PublishNew` leaky bucket of 5 crates, refilling 1 crate every 10 minutes (`rust-lang/crates.io`, `src/rate_limiter.rs`).
+When `verctl release bootstrap` publishes a workspace with more than 5 new crates, crate 6 packages, compiles, verifies, and uploads only to fail with `429 Too Many Requests`.
+Today `release bootstrap` also discards the 5 newly created crates without registering OIDC trusted publishing, and `rate_limited` fails to strip crates.io's current `and see https://crates.io/docs/rate-limits` tail.
+On a rerun, those first 5 crates are already published, so they stay untrusted until the operator runs `verctl release trust` by hand.
 
 ## What Changes
 
-- Parse both `" and see"` and `" or email"` terminators in `rate_limited` so crates.io's current 429 retry timestamp is extracted cleanly.
-- Add a pure standard-library IMF-fixdate / RFC 2822 GMT timestamp parser in `verctl-release/src/http_date.rs`.
-- During `verctl release bootstrap`, whenever an upload fails or hits `429 Too Many Requests`, immediately register trusted publishing (`trust::add`) for every crate created so far in the run.
-- When `429 Too Many Requests` carries a parseable `retry_after` within 30 minutes, log progress to stderr, wait until `retry_after` plus a 5-second clock-skew buffer, and retry that upload automatically until the workspace finishes and the draft Release publishes.
-- Keep plain `verctl release` fail-fast on `429 Too Many Requests` so CI jobs never idle waiting on rate limits.
-- Update operator instructions and skill docs, and add unit and integration tests.
+- Model crates.io's `PublishNew` (burst 5, 10-minute refill from the first new crate) and `PublishUpdate` (burst 30, 1-minute refill) leaky buckets in `verctl-release/src/rate_limit.rs`.
+- During `verctl release bootstrap`, pace new-crate uploads proactively before calling `cargo publish` once the local burst is empty: register trusted publishing for crates created so far, sleep until the next refill slot, and upload once with zero wasted build or `429`.
+- Keep existing crate updates on the separate `PublishUpdate` bucket so they never wait behind `PublishNew`.
+- Keep a reactive `429` safety net for pre-spent account buckets: extract the IMF-fixdate timestamp prefix directly from `try again after`, sync the local bucket to `retry_at - refill`, register created crates, wait, and retry.
+- Register trusted publishing for already-created crates before exiting on any fatal upload error.
+- Keep plain `verctl release` fail-fast on `429 Too Many Requests`.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `release-bootstrap`: Register trusted publishing for created crates before any stop or rate-limit wait, and automatically wait and resume across crates.io's `PublishNew` burst windows.
+- `release-bootstrap`: Proactively pace new-crate creation across crates.io's burst window, register trusted publishing before every wait or fatal stop, and sync on pre-spent `429` responses.
 
 ## Impact
 
-- `verctl-release/src/http_date.rs`: new private RFC 2822 / IMF-fixdate parser with unit tests.
-- `verctl-release/src/publish.rs`: updated `rate_limited` parser and internal `OnRateLimit` upload loop hook (public `run_pending` signature unchanged).
-- `verctl-release/src/bootstrap.rs`: wires `OnRateLimit::TrustAndWait` and merges batch trust results.
-- `.ctl/operator/instructions.md.jinja`, `verctl/src/instructions.md`, `.ctl/templates/SKILL.md.jinja`, `skills/verctl/SKILL.md`: document bootstrap rate-limit handling.
-- Linked task: [`VER-161`](../../../tasks.yaml).
+- `verctl-release/src/rate_limit.rs`: leaky-bucket model and IMF-fixdate prefix parser with unit tests.
+- `verctl-release/src/publish.rs`: internal `BurstHandling` hook in `run_uploads` (public `run_pending` signature unchanged).
+- `verctl-release/src/bootstrap.rs`: wires `BurstHandling::TrustAndWait` with both buckets and merges all batch trust rows.
+- `.ctl/operator/instructions.md.jinja`, `verctl/src/instructions.md`, `.ctl/templates/SKILL.md.jinja`, `skills/verctl/SKILL.md`: document proactive pacing and batch trust.
+- Linked task: [`VER-161`](../../../tasks.yaml). Follow-up task [`VER-162`](../../../tasks.yaml) replaces `cargo publish` stderr parsing with direct `PUT /api/v1/crates/new` uploads reading real HTTP `429` status and `Retry-After` headers.

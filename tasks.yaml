@@ -264,19 +264,37 @@ queue:
       - '2026-11-30, it waits on the ctl-core release whose binaries print a man page.'
 
   - id: VER-161
-    title: Register trusted publishing and wait across crates.io burst limits in release bootstrap
-    scope: verctl-release/src/http_date.rs, verctl-release/src/publish.rs, verctl-release/src/bootstrap.rs
+    title: Proactively pace crates.io bursts and trust created batches in release bootstrap
+    scope: verctl-release/src/rate_limit.rs, verctl-release/src/publish.rs, verctl-release/src/bootstrap.rs
     outcome: >-
-      verctl release bootstrap parses crates.io's current 429 retry-after message,
-      registers trusted publishing for already-created crates while the burst window
-      is closed (and before any fatal stop), waits until retry_after passes, and
-      resumes automatically to finish multi-crate workspaces in one run.
+      verctl release bootstrap mirrors crates.io's PublishNew (burst 5, 10m refill)
+      and PublishUpdate (burst 30, 1m refill) buckets to pace uploads proactively
+      before calling cargo publish, registers trusted publishing for every created
+      batch before any wait or fatal stop, and syncs its local bucket if a pre-spent
+      account still hits 429.
     blocked_by: []
     acceptance:
-      - '`rate_limited` strips both `" and see"` and `" or email"` so crates.io 429 timestamps parse cleanly.'
-      - '`release bootstrap` registers trusted publishing for crates created before a 429 or fatal error, waits past `retry_after`, retries the rate-limited upload, and finishes the release.'
+      - '`rate_limit::Bucket` paces `PublishNew` (5 / 10m) and `PublishUpdate` (30 / 1m) proactively, with existing crate updates never blocked by `PublishNew`.'
+      - '`release bootstrap` registers trusted publishing for already-created crates before every proactive wait, reactive 429 wait, or fatal upload stop.'
+      - '`rate_limit::parse_http_date_prefix` extracts crates.io IMF-fixdate timestamps regardless of trailing prose and syncs the local bucket on pre-spent 429s.'
       - Plain `verctl release` stays fail-fast on `429 Too Many Requests`.
     plan: openspec/changes/bootstrap-rate-limit/proposal.md
+
+  - id: VER-162
+    title: Upload stock crates.io packages directly via HTTP to read real 429 and Retry-After headers
+    scope: verctl-registry, verctl-release/src/publish.rs
+    outcome: >-
+      verctl packages stock crates.io crates with cargo package and uploads them
+      directly via PUT /api/v1/crates/new in verctl-registry, reading real HTTP
+      status codes, Retry-After headers, and JSON warnings without parsing cargo
+      publish stderr text.
+    blocked_by:
+      - VER-161
+    acceptance:
+      - '`verctl-registry` builds `NewCrate` metadata JSON from a `.crate` archive matching Cargo registry Web API and uploads via `PUT <api>/crates/new`.'
+      - '`429 Too Many Requests` reads the HTTP `Retry-After` header directly (IMF-fixdate or delta seconds) and drives `release bootstrap` retry without re-packaging.'
+      - Custom `publish` argv overrides and non-crates.io registries keep subprocess execution.
+    plan: openspec/changes/crates-io-direct-upload/proposal.md
 
 horizon:
   - id: VER-038

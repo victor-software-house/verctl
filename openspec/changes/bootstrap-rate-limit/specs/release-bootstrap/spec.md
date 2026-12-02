@@ -1,12 +1,24 @@
 ## ADDED Requirements
 
-### Requirement: `release bootstrap` waits through crates.io burst limits and trusts each batch
+### Requirement: `release bootstrap` paces new crates proactively and trusts each batch
 
-When an upload during `verctl release bootstrap` hits `429 Too Many Requests`, `release bootstrap` SHALL register trusted publishing for every crate created so far before waiting or stopping.
-When the response carries a parseable `try again after` timestamp within 30 minutes, `release bootstrap` SHALL wait until that timestamp passes (plus a short buffer) and retry that upload.
+`verctl release bootstrap` SHALL track crates.io's `PublishNew` burst (5 crates, 10-minute refill) and `PublishUpdate` burst (30 crates, 1-minute refill) locally.
+Before starting a crate upload whose bucket is empty, `release bootstrap` SHALL register trusted publishing for every crate created so far, wait until the next refill slot opens, and upload once without hitting `429 Too Many Requests`.
+Existing crate updates SHALL use the `PublishUpdate` bucket and SHALL NOT wait behind `PublishNew`.
+
+#### Scenario: Six new crates in one bootstrap run
+
+- **WHEN** `verctl release bootstrap` creates five new crates in one burst and then prepares a sixth new crate
+- **THEN** it registers trusted publishing for the first five crates before invoking `cargo publish` on the sixth
+- **AND** waits until the first refill slot opens so the sixth crate uploads once without hitting `429`
+
+### Requirement: `release bootstrap` syncs and resumes on pre-spent `429` responses
+
+When a crate upload during `verctl release bootstrap` still receives `429 Too Many Requests` (for example from tokens spent before the run started), `release bootstrap` SHALL register trusted publishing for every crate created so far and sync its local bucket to the parsed retry time.
+When that retry time is within 30 minutes, `release bootstrap` SHALL wait until it passes and retry the upload.
 Plain `verctl release` SHALL remain fail-fast on `429 Too Many Requests`.
 
-#### Scenario: Burst limit hit after creating a crate
+#### Scenario: Pre-spent burst hits 429 after creating a crate
 
 - **WHEN** `verctl release bootstrap` creates `demo-core`, then `demo-cli` receives `429 Too Many Requests` with `Please try again after <GMT> and see https://crates.io/docs/rate-limits for more details.`, and succeeds on retry
 - **THEN** `release bootstrap` registers trusted publishing for `demo-core` before retrying `demo-cli`
