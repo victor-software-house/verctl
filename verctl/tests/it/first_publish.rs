@@ -1299,7 +1299,13 @@ async fn stage_missing_opens_draft_and_writes_summary_without_publishing_or_tagg
         "{summary}"
     );
     assert!(summary.contains("verctl release bootstrap"), "{summary}");
+}
 
+/// `--new` and `--stage-missing` cannot both be enabled in one run.
+#[tokio::test]
+async fn stage_missing_and_new_cannot_be_combined() {
+    let world = World::new().await;
+    workspace(world.repo(), &["demo-core", "demo-cli"]);
     let conflict = release(
         &world,
         &[("GITHUB_TOKEN", "gh-token")],
