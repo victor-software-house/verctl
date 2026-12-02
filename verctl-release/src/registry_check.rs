@@ -412,6 +412,66 @@ impl Proof {
         })
     }
 
+    /// The crates crates.io lacks that failed the existence proof, sorted and
+    /// without repeats.
+    #[must_use]
+    pub fn missing_crates(&self) -> Vec<String> {
+        let mut names = BTreeSet::new();
+        if let Some(report) = &self.registry {
+            for row in &report.crates {
+                if row.state == State::Missing {
+                    names.insert(row.name.clone());
+                }
+            }
+        }
+        if let Some(trust_check::Report::Set {
+            crates,
+            repository: _,
+            workflow: _,
+        }) = &self.trust
+        {
+            for row in crates {
+                if row.state == trust_check::State::Missing {
+                    names.insert(row.name.clone());
+                }
+            }
+        }
+        names.into_iter().collect()
+    }
+
+    /// Whether the release proof failed solely because one or more crates are
+    /// missing from crates.io and await first-publish bootstrap.
+    #[must_use]
+    pub fn only_missing_crates(&self) -> bool {
+        if self.missing_crates().is_empty() {
+            return false;
+        }
+        let registry_clean = self.registry.as_ref().is_none_or(|report| {
+            report.gate.iter().all(|gate| gate.failures().is_empty())
+                && report
+                    .crates
+                    .iter()
+                    .all(|row| row.state == State::Missing || row.failure().is_none())
+        });
+        let trust_clean = self.trust.as_ref().is_none_or(|report| match report {
+            trust_check::Report::Unset { variable: _ } => false,
+            trust_check::Report::Set {
+                crates,
+                repository: _,
+                workflow: _,
+            } => crates.iter().all(|row| {
+                matches!(
+                    row.state,
+                    trust_check::State::Missing
+                        | trust_check::State::New
+                        | trust_check::State::Creates
+                        | trust_check::State::Trusted
+                )
+            }),
+        });
+        registry_clean && trust_clean
+    }
+
     /// One message per failed proof of either check.
     #[must_use]
     pub fn failures(&self) -> Vec<String> {

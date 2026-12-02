@@ -50,6 +50,10 @@ pub fn operator_surface() -> Surface {
 
 /// The verctl commands.
 #[derive(Debug, Subcommand)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Command is parsed once per CLI invocation; boxing ReleaseArgs would break the public variant"
+)]
 pub enum Command {
     /// Print the installed-version operator contract.
     Instructions,
@@ -129,6 +133,10 @@ impl Deref for ReleaseArgs {
 /// take.
 #[derive(Debug, Clone, Args)]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "clap Args maps each independent boolean CLI flag to a bool field"
+)]
 pub struct ReleaseOptions {
     /// Package map. Defaults to .ctl/ver.yaml in the current directory.
     #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
@@ -166,6 +174,15 @@ pub struct ReleaseOptions {
     /// still publishes every other crate, and both may be set.
     #[arg(long = "new")]
     pub new_crates: bool,
+    /// When the only release-proof failures are crates missing from crates.io,
+    /// stage declared assets onto the mutable draft Release at HEAD without
+    /// publishing crates or creating a tag, and exit zero with
+    /// `awaiting-bootstrap`.
+    #[arg(long)]
+    pub stage_missing: bool,
+    /// Write `staged=true` or `staged=false` for `$GITHUB_OUTPUT` when set.
+    #[arg(long, value_name = "PATH", value_hint = clap::ValueHint::FilePath)]
+    pub github_output: Option<PathBuf>,
     /// The variable each publisher reads the registry token from, such as
     /// `CARGO_REGISTRY_TOKEN` for crates.io or `CARGO_REGISTRIES_<NAME>_TOKEN`
     /// for another cargo registry. The token itself comes from
@@ -288,6 +305,7 @@ impl ReleaseOptions {
         self.skip_assets |= before.skip_assets;
         self.releases_only |= before.releases_only;
         self.new_crates |= before.new_crates;
+        self.stage_missing |= before.stage_missing;
         self.allow.allow_workflow_change |= before.allow.allow_workflow_change;
         self.allow.allow_off_default_branch |= before.allow.allow_off_default_branch;
         if self.declared_assets.is_empty() {
@@ -295,6 +313,9 @@ impl ReleaseOptions {
         }
         if self.assets_dir.is_none() {
             self.assets_dir.clone_from(&before.assets_dir);
+        }
+        if self.github_output.is_none() {
+            self.github_output.clone_from(&before.github_output);
         }
         self
     }

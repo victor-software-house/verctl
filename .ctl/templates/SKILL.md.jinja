@@ -148,6 +148,8 @@ Anywhere else the pending release is a notice, and `release` runs `registry` wit
 
 crates.io's trusted publishing cannot create a crate, so two operations do it, and `release bootstrap` is their shorthand.  
 `release --new` (the workflow input `publish-new`) lets a release create each crate crates.io lacks, with `VERCTL_REGISTRY_TOKEN`, which it requires, and every other upload uses the trusted-publishing token when both are set.  
+`release --stage-missing` (`VERCTL_STAGE_MISSING`, set by `release.yml` when `publish-new` is false) stages declared assets onto the mutable draft Release at HEAD when missing crates are the only proof failures.  
+It publishes no crates and creates no tag, writes a job summary to `$GITHUB_STEP_SUMMARY` and `staged=true` to `--github-output`, and exits zero with `awaiting-bootstrap`.  
 It is the release: its proofs, its draft Release, and the tag the draft's publish creates, so a workspace member gets no tag of its own.  
 `release trust [CRATE]...` lists each crate's entries and adds this repository's only when none matches, with `VERCTL_OWNER_TOKEN`, and never edits another.  
 `release bootstrap [CRATE]...` runs `release --new`, then `release trust` for each crate that run created.  

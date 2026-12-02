@@ -688,8 +688,11 @@ Two operations cover that, and `release bootstrap` is their shorthand.
 It runs locally and in CI, and everything else is the release: its proofs, its draft Release, and the tag the draft's publish creates, so a workspace member gets no tag of its own.  
 It needs `VERCTL_REGISTRY_TOKEN`, checked before any write, and fails naming it and the `registry-token` secret otherwise.  
 Both tokens may be set: an upload of a crate crates.io lacks uses the registry token, and every other upload uses `VERCTL_TRUSTED_PUBLISHING_TOKEN` when it is set.  
-Without `--new`, a crate crates.io lacks fails the release proof.  
-With it, `registry` and `trust` pass that crate with a notice, and the release report notes each crate the run created.  
+Without `--new` or `--stage-missing`, a crate crates.io lacks fails the release proof.  
+With `--stage-missing` (`VERCTL_STAGE_MISSING`), when missing crates are the only proof failures, `release` opens or reuses the mutable draft Release at HEAD and uploads any missing declared assets into it.  
+It publishes no crates and creates no tag, writes a GitHub Actions job summary when `GITHUB_STEP_SUMMARY` is set, writes `staged=true` to `--github-output`, and exits zero with `awaiting-bootstrap`.  
+`release.yml` sets `VERCTL_STAGE_MISSING` when `publish-new` is false and skips `propose` while `staged` is true, so a single local `verctl release bootstrap` creates the missing crates, registers trusted publishing, and publishes that exact draft into the immutable Release and tag.  
+With `--new`, `registry` and `trust` pass that crate with a notice, and the release report notes each crate the run created.  
 The `0.0.0` rule still fails a standalone package off `0.0.0`.  
 No command takes a version to publish.
 
