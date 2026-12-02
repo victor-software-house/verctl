@@ -50,6 +50,10 @@ pub fn operator_surface() -> Surface {
 
 /// The verctl commands.
 #[derive(Debug, Subcommand)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Command is parsed once per CLI invocation; boxing ReleaseArgs would break the public variant"
+)]
 pub enum Command {
     /// Print the installed-version operator contract.
     Instructions,
@@ -129,6 +133,10 @@ impl Deref for ReleaseArgs {
 /// take.
 #[derive(Debug, Clone, Args)]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "clap Args maps each independent boolean CLI flag to a bool field"
+)]
 pub struct ReleaseOptions {
     /// Package map. Defaults to .ctl/ver.yaml in the current directory.
     #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
