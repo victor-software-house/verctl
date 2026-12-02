@@ -1,5 +1,195 @@
 # Changelog
 
+## verctl 0.9.0
+
+### Breaking
+
+- `verctl release` creates the tag last: it creates a draft Release at HEAD with no tag, uploads the declared tarballs to it from `--assets-dir`, publishes to the registries, and then publishes the draft, which creates the tag.
+  A failed upload leaves no tag, and a rerun resumes, skipping every version a registry lists.
+  `release asset` builds its tarball and uploads nothing, and loses `--tag`.
+  The reusable workflow builds the tarballs before the release job and drops the `finalize` job.
+  A hand-written workflow passes the tarballs to `actions/publish` through its new `assets-dir` input, and `actions/asset` loses its `token` and `tag` inputs.
+  Each row of the plan's `assets` matrix names its tarball as `asset`, so a job hands the file on without reading verctl's output ([#377](https://github.com/victor-software-house/verctl/pull/377)).
+- `verctl release` and `verctl status` take HEAD as the release reference.
+  A run releases, from HEAD, every version HEAD's manifests hold whose release is incomplete, whichever commit set it.
+  A version HEAD no longer holds stays unreleased, `status --github-output` writes HEAD as the only commit, and a release no longer refuses a skipped version.
+  The `waiting` list leaves the `release` report, and `declared` in the `--github-output` file is the comma-separated asset names HEAD's Release holds ([#370](https://github.com/victor-software-house/verctl/pull/370)).
+- `verctl check [CHECK]...` runs the checks it names, `fragments`, `served` and `versions`, each once, and the report lists each check that ran.
+  Bare `check` runs `fragments` and `served`, and `--all` (`-a`) runs every check.
+  `check --versions` is removed with no hidden flag: run `check versions`.
+  The hidden verbs `prepare`, `pin`, `publish` and `assets`, and the hidden `release --plan`, are removed too, and each now fails as an unknown command or flag ([#379](https://github.com/victor-software-house/verctl/pull/379)).
+- The reusable release workflow loses its `docs` job and its `docs` input, and the `verctl docs` verb is removed with no hidden one left behind.
+  verctl waits for no docs.rs build: docs.rs builds every crates.io release on its own, and a repository checks its docs build in pull request CI.
+  A caller that passes `docs:` to the workflow, or runs `verctl docs`, drops it ([#382](https://github.com/victor-software-house/verctl/pull/382)).
+- `verctl check trust` reads the owner's token from `VERCTL_OWNER_TOKEN` in place of `VERCTL_REGISTRY_TOKEN`.
+  The publish token and the owner's token then never share a variable: set the new one where `check trust` runs.
+  No command verctl starts inherits it ([#391](https://github.com/victor-software-house/verctl/pull/391)).
+
+  `verctl release` runs the registry checks before its first upload: once something is left to release, and before the draft, it runs each check the new `release_checks` key names, `[registry, trust]` when omitted.
+  `trust` runs only when `VERCTL_OWNER_TOKEN` is set, and the report lists it as skipped otherwise.
+
+  A failed check stops the run naming each failure, with nothing published, and `release_checks: []` turns the proof off.
+  `release --dry-run` prints the plan and runs the same checks, and fails when one does.
+
+  `--crates-io-api` (`VERCTL_CRATES_IO_API`) points `check` and `release` at another crates.io API, such as its staging instance.
+  `--crates-io-index` (`VERCTL_CRATES_IO_INDEX`) does the same for the sparse index `release` and `status` read.
+- `verctl check registry` fails a pull request or a merge group while the default branch holds a version whose release is incomplete, naming each `<name>@<version>`, where it passed before.
+  It needs `GITHUB_TOKEN` on those events, and on any other event the pending release is a notice.
+  Before it decides, it waits for a run of the `release_workflow` file at the default branch's tip, up to the new `--release-wait <SECONDS>` (`VERCTL_RELEASE_WAIT`, 1800 when omitted), and fails naming the run and the limit when the run outlasts it.
+  `--crates-io-index` (`VERCTL_CRATES_IO_INDEX`) now sets the sparse index of that search for `check` as it does for `release` and `status` ([#398](https://github.com/victor-software-house/verctl/pull/398)).
+
+  A pull request labelled `verctl: unfreeze` passes the freeze, and no other proof of `registry`.
+  A merge group reads the label of the pull request its head ref names.
+  `release` and `release --dry-run` run `registry` without the freeze.
+
+  `verctl status` names the enforcement tier of the default branch's rules, `merge queue`, `rulesets without a queue` or `neither`, and shows it as unknown, with the reason, without a token or when GitHub refuses the read.
+  Its JSON report gains `tier`.
+- `verctl release --new` (`VERCTL_NEW`) lets a release create each crate crates.io lacks with `VERCTL_REGISTRY_TOKEN`, while trusted publishing publishes every other crate, and the reusable release workflow takes a `publish-new` input that runs it.
+  `verctl status --new` plans the same.
+  `--bootstrap` and the `bootstrap` input are gone, replaced by `--new` and `publish-new` ([#402](https://github.com/victor-software-house/verctl/pull/402)).
+
+  `verctl release bootstrap [CRATE]...` is now `release --new` followed by `release trust` for each crate that run created.
+  It takes every option `release` takes, and needs `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN`.
+  It no longer has its own upload, tag or rate-limit wait: the release's proofs, draft Release and stop-and-rerun behaviour apply.
+- `verctl check registry` fails a never-published standalone package whose version is not `0.0.0`, naming the crate, its version, and `0.0.0`, where it passed before.
+  A workspace member is exempt, since it first publishes at the group's version.
+  The release proof runs `registry`, so `release` stops on it too ([#395](https://github.com/victor-software-house/verctl/pull/395)).
+
+  `verctl release trust [CRATE]...` lists each crate's trusted publisher entries and adds this repository's entry only when none matches, with an owner's `VERCTL_OWNER_TOKEN`.
+  `--dry-run` lists what it would add and sends no write.
+- verctl builds on ctl-core 0.8.0-rc.2, and every command takes its arguments from an input document.
+  `--input FILE`, or `--input -` for stdin, and `--input-format NAME` fill the selected command from a YAML or JSON document, and `VERCTL_INPUT` and `VERCTL_INPUT_FORMAT` set them.
+  The keys of the document are long option names and positional ids.
+  The command line beats the environment, the environment beats the document, and the document beats the default, and a key that loses is dropped.
+  An unknown key fails the run with exit code 2, naming the file, the line, and the key ([#432](https://github.com/victor-software-house/verctl/pull/432)).
+
+  `--json` (`VERCTL_JSON`) is a shorthand for `--format json`, and `--stream` (`VERCTL_STREAM`) writes each record as the command produces it.
+
+  Output that a script reads changes with ctl-core 0.8:
+
+  1. Piped output is `tsv`, where it was the pretty table. `--format pretty` or `VERCTL_FORMAT=pretty` gives the table.
+  2. A JSON failure goes to stderr and stdout stays empty. A caller that read the error from stdout reads stderr.
+  3. A parse error reads `verctl: <message>`, without the `error:` prefix.
+  4. A handler error's JSON `message` is its outermost error, and the rest of its chain is in `causes`, where `message` joined it with `: `.
+  5. A table never narrows a column below its floor, and a table that cannot fit at its floors stacks each row as a record.
+  6. `--help` lists `--json` and `--stream`, and `--format` no longer shows `[default: pretty]`.
+  7. A declared file that holds a sequence where a mapping belongs reports `expected a mapping, found a sequence`.
+- Publish a signed packslip with each Release that has assets.
+  Set `packslip` in `.ctl/ver.yaml` to a committed packslip `release.toml`, and the Release also carries `packslip.sigstore.json`, which the reusable workflow's `publish` job signs with `jdx/packslip`.
+  An asset target may set `tarball`, its file name template, so a glibc and a musl build of one os and arch write different files, and its own `prepare` and `build`.
+  `status --github-output` writes `uploaded`, the declared tarballs the Release already holds, with `packslip`, `version` and `commit`.
+  `release asset --prebuilt-triple` packs a prebuilt binary only for a target of that triple.
+  This breaks callers of the reusable workflow: the `publish` job requests `attestations: write`, so a caller that moves its pin to this release grants it ([#437](https://github.com/victor-software-house/verctl/pull/437)).
+- The reusable release workflow drops the `mise-ignored-config-paths` input.
+  A caller that passes it drops it and keeps the tools only its own tasks need in a mise profile that `mise-env` leaves out, such as `mise.dev.toml`.
+  A tool that a `prepare.after` task needs stays in a profile `mise-env` loads, or is declared in that task's own `tools`.
+  More of its steps run one command each ([#445](https://github.com/victor-software-house/verctl/pull/445)).
+
+  The `assets` and `publish` jobs run the plan's verctl through `mise exec`.
+  `verctl release --new` alone checks the `registry-token` secret, and no trusted-publishing token is minted when the secret is missing.
+- Add the verctl options the reusable release workflow needs to run one command per step.
+  A global `--min-version <VERSION>` fails any command before it runs when verctl is older, in semver order.
+  `status --github-output` also writes `verctl-version` ([#444](https://github.com/victor-software-house/verctl/pull/444)).
+
+  `release asset --prebuilt-self` (`VERCTL_PREBUILT_SELF`) packs the running verctl for a target of the triple it was compiled for, and compiles every other target.
+  It replaces `--prebuilt` (`VERCTL_PREBUILT`) and `--prebuilt-triple` (`VERCTL_PREBUILT_TRIPLE`).
+  Both are removed, and only verctl's own release workflow used them.
+- `packslip` in `.ctl/ver.yaml` is a mapping of `manifest` and `attest`, and the path form `packslip: <path>` is refused.
+  Write `packslip: { manifest: <path> }`.
+  `attest` is `true`, `link`, or `false`, and `true` when omitted.
+  It decides whether the `publish` job attests the tarballs, each asset job attests its own, or nothing is attested ([#454](https://github.com/victor-software-house/verctl/pull/454)).
+
+  An asset target may set `packslip`, a table that verctl copies unread into that target's entry of the packslip, such as a host minimum.
+  `assets.generated` writes files from a command's output, such as a usage spec, and packs them beside the binary in every tarball.
+
+  `verctl release packslip` replaces `verctl release sign`, with no alias.
+  It signs keyless without `VERCTL_PACKSLIP_KEY` and with the key when it is set, and it finds the tarballs on the draft itself.
+  `--uploaded` and the plan's `uploaded` output are gone, and the plan writes `packslip-attest`.
+  The reusable workflow no longer runs the `jdx/packslip` action, and `actions/packslip` signs from a hand-written workflow.
+- Rename library types to domain nouns without module-prefix repetition, split `trust_check` out of `registry_check`, and remove `hold`/`held`/`holds` vocabulary ([#468](https://github.com/victor-software-house/verctl/pull/468)).
+
+  - Split `trust_check::{Report, Row, State, check, prove}` out of `registry_check`, and rename `registry_check::{RegistryReport, RegistryRow, RegistryState}` to `{Report, Row, State}`.
+  - Strip module-prefix repetition across `publish::{Plan, Entry, Summary, Row, Run}`, `pending::{Plan, Commit, Package, AssetJob}`, `versions::{Row, Report}`, `semver_check::Row`, and `registry::Check`.
+  - Rename participle and invented-noun types across `publish`, `github`, `pending`, `registry`, `release`, `publisher`, `semver_check`, `assets`, `cli`, `content`, and `opt_out`.
+- Replace public boolean parameters across the workspace libraries with typed domain types (`FirstRelease`, `IgnoredFiles`, `PackageUpload`, `Assets`, `Writes`), split `RegistryToken::creation_env` beside `env`, and pass `&[Machine]` to `runners::check_name` ([#476](https://github.com/victor-software-house/verctl/pull/476)).
+- Split `verctl` into a six-crate virtual Cargo workspace (`verctl-core`, `verctl-git`, `verctl-github`, `verctl-registry`, `verctl-release`, and `verctl`) ([#469](https://github.com/victor-software-house/verctl/pull/469)).
+
+  - Isolate heavy dependencies behind `cargo-deny` `wrappers`: `gix` in `verctl-git`, `octocrab` in `verctl-github`, `reqwest` in `verctl-github` and `verctl-registry`, and `clap` in `verctl`.
+  - Keep `verctl` as the CLI binary and facade crate re-exporting all workspace modules, and consolidate integration tests into one `it` binary (`verctl/tests/it/main.rs`).
+  - Update `templates::{plan, write, drift}` to take `surface: Option<&ctl_core::Surface>` so `verctl-release` stays free of `clap`.
+  - Update the Copier template to `v0.0.159` (`layout: workspace`) and move `mise` pins to `2026.11.16`.
+- Add `verctl: repair-release` (`gate::REPAIR_LABEL`) and `gate::Gate::Repairing` (`"state": "repairing"`) so release-plumbing repair pull requests (such as `verctl` pin bumps or workflow fixes) pass the release gate while package manifests, lockfiles, source files, and `.changeset/` fragments remain blocked ([#474](https://github.com/victor-software-house/verctl/pull/474)).
+- Replace the release `freeze` model with `gate` and replace `held` booleans on registry and trust rows with typed `Origin` ([#467](https://github.com/victor-software-house/verctl/pull/467)).
+
+  - Rename module `verctl::freeze` to `verctl::gate`, flatten `Freeze` and remove `Stance` into five-variant `gate::Gate` (`open`, `blocked`, `advisory`, `bypassed`, `unavailable`), and rename `Tier` to `gate::Enforcement`.
+  - Rename JSON keys `"freeze"` to `"gate"` on `check registry` and `"tier"` to `"enforcement"` on `status`, and rename the bypass label from `verctl: unfreeze` to `verctl: bypass-gate`.
+  - Replace `Crate.held`, `RegistryRow.held`, and `TrustRow.held` booleans with `Origin` (`default-branch`, `post-tag-member`, `pull-request`), serialized as `"origin"`.
+- Add `verctl release --stage-missing` (`VERCTL_STAGE_MISSING`) and `--github-output`, write GitHub Actions job summaries to `$GITHUB_STEP_SUMMARY`, and stage the mutable draft Release with all built assets in `release.yml` when crates await first-publish bootstrap ([#479](https://github.com/victor-software-house/verctl/pull/479)).
+
+### Changed
+
+- `verctl semver` runs `cargo semver-checks` once more past the publish-age cooldown when every crate the cooldown rejected has a crates.io owner that `CARGO_TRUSTED_OWNERS` lists.
+  A check blocked by any other crate fails as before, and its error names the rejected crates ([#367](https://github.com/victor-software-house/verctl/pull/367)).
+- `verctl check registry` proves, with no token, that each crates.io crate the default branch holds exists and lists every login the new `owners` key names.
+  It also reports whether the crate's newest version came through trusted publishing from the repository.
+  A crate only the pull request adds passes with a notice that it needs `verctl release bootstrap` once it lands ([#385](https://github.com/victor-software-house/verctl/pull/385)).
+
+  `verctl check trust` reads an owner's token from `VERCTL_REGISTRY_TOKEN`.
+  It proves that a trusted publisher entry names the repository and the workflow file the new `release_workflow` key names, `release.yml` when omitted.
+  `owners` sits at the top level of `.ctl/ver.yaml`, and a package's own `owners` replaces it for that package.
+- The release freeze waits for a release run in any status but `completed`, so a status GitHub adds later no longer lets a pull request past a running release ([#400](https://github.com/victor-software-house/verctl/pull/400)).
+- The instructions and the skill gain a section on versions held in a form that verctl cannot read, such as a Swift constant. Such a package keeps a `VERSION` file with a served template or a `pins` pattern, never a `sed` driver ([#414](https://github.com/victor-software-house/verctl/pull/414)).
+- The reusable release workflow runs `victor-software-house/mr-boxington-action` v1.7.4-vsh.1 in place of `jdx/mr-boxington-action` v1.7.3.
+  The fork skips a cache save that another job reserved, where upstream failed the step ([#422](https://github.com/victor-software-house/verctl/pull/422)).
+- Add the `completion <shell>` verb for bash, zsh and fish, from ctl-core's `completion` feature ([#437](https://github.com/victor-software-house/verctl/pull/437)).
+- Add PowerShell and elvish to the `completion <shell>` verb, with `pwsh` as an alias for `powershell`, from ctl-core 0.8.0-rc.3.
+  `.ctl/packslip.toml` declares all five shells, so mise completes verctl in bash, zsh, fish and PowerShell ([#440](https://github.com/victor-software-house/verctl/pull/440)).
+- Serve the `ver` task and `examples/mise.toml` with the `packslip:victor-software-house/verctl` tool, so mise reads the signed packslip, picks glibc or musl, links the skill and serves completions.
+  `verctl instructions` and the examples name the packslip backend for installing verctl.
+  The reusable release workflow installs verctl through the packslip backend and needs a caller whose served `ver` task is this release or later, so a caller that moves to this workflow pins `packslip:victor-software-house/verctl` and regenerates its lock ([#442](https://github.com/victor-software-house/verctl/pull/442)).
+- Sign a private repository's packslip with a key and no transparency-log entry.
+  The reusable release workflow takes an optional `packslip-key` secret, the secret key text from `packslip keygen`.
+  With it, the `publish` job attests the tarballs it built and runs the new `verctl release sign` in place of the keyless step; without it, nothing changes.
+  `release sign` reads the key from `VERCTL_PACKSLIP_KEY` alone, downloads the tarballs the draft holds, and runs `packslip create --key --no-log` over every tarball.
+  The served `ver` task now installs packslip 1.11.5 through mise's `packslip:` backend, so a caller that moves to this release runs `mise lock`.
+  A consumer's mise config sets `pubkey` and `allow_unlogged = true` ([#439](https://github.com/victor-software-house/verctl/pull/439)).
+- The reusable release workflow checks the pinned verctl with `verctl status --min-version 0.8.6-rc.14` in its plan job, in place of a shell comparison.
+  A verctl that predates `--min-version` fails there on clap's unexpected-argument error.
+  The plan job then installs the planned verctl from the caller's lock in one command, so a lock without the `packslip:victor-software-house/verctl` entry still fails before any asset job ([#447](https://github.com/victor-software-house/verctl/pull/447)).
+- Update `gix` to 0.90.0 to address [GHSA-q54r-jf2p-rfr2](https://github.com/advisories/GHSA-q54r-jf2p-rfr2) ([#462](https://github.com/victor-software-house/verctl/pull/462)).
+- Close any open stale Version PR (`verctl/release/<base>`) with a comment naming the base branch and `HEAD` commit when `verctl version --pr` runs with no pending fragments and a GitHub token ([#472](https://github.com/victor-software-house/verctl/pull/472)).
+- Pass `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` up front on the first and only `cargo publish` attempt for locked workspace members that depend on published workspace siblings, removing the failing-first-attempt stderr retry ([#478](https://github.com/victor-software-house/verctl/pull/478)).
+- Graduate the `0.8.6-rc.*` release train to stable `0.9.0` (packslip signing, six-crate workspace, `gate` and `repair-release`, deterministic sibling cooldown, and `--stage-missing` draft staging) ([#482](https://github.com/victor-software-house/verctl/pull/482)).
+
+### Fixed
+
+- The `semver` check treats a Breaking section of any release in the pre-release train above the last stable baseline as a `patch!` mark ([#408](https://github.com/victor-software-house/verctl/pull/408)).
+- Two version PRs prepared in one process in the same clock tick get two scratch directories, where the second had failed with `File exists` ([#405](https://github.com/victor-software-house/verctl/pull/405)).
+- `verctl release --dry-run` and `release bootstrap --dry-run` take the path of a real release through every read and stop before the first write: no draft, upload or tag ([#403](https://github.com/victor-software-house/verctl/pull/403)).
+
+  - A refusal the release would raise is the dry run's error too, with the same message: a tag at another commit, a published Release at another commit, a changed workflow, or an off-branch HEAD.
+  - A failed release proof stops the dry run there, listing the proof rows beside the packages still to release.
+  - Its rows come from the real plan: each upload it would make, each version the registry already lists as `already`, and each tag as `would create`, `would create draft` or `would complete`.
+  - It needs `GITHUB_TOKEN` for the tag and Release reads, and fails without it naming the variable. It needs no registry or owner token.
+
+  A real run drops the `registry` notices of each crate it created, and `release bootstrap` drops the `trust` notice of each crate whose entry it added.
+  A dry run keeps those notices as the plan, and a plain `release --new` keeps the `trust` notice as the prompt to run `release trust`.
+- A release tag on a commit that holds no file at the package's path, such as one made before the version moved to a `VERSION` file, now counts as that version's release when HEAD's history holds it.
+  `status` and `release` no longer fail on a repository that moved its version source after a release ([#416](https://github.com/victor-software-house/verctl/pull/416)).
+- The version step skips a lockfile owner when the lockfile records no version for the bumped package, as the root workspace of a `bun.lock` does.
+  A private dependency that needs a token verctl withholds cannot fail the Version PR job through that install, and the lockfile stays out of the Version PR ([#420](https://github.com/victor-software-house/verctl/pull/420)).
+- A workspace release publishes each member past the publish-age cooldown for its own siblings.
+  When a member's upload fails because cargo calls a sibling released seconds earlier too new, `release` runs that upload once more with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, and that run decides ([#429](https://github.com/victor-software-house/verctl/pull/429)).
+
+  A cooldown refusal of any other crate still fails the upload, and the error names each refused crate that is not a member.
+  The second run happens only when the upload passes `--locked` or `--frozen`.
+- Each release asset job keys its build cache by its target.
+  A cross build such as `linux-arm64` runs on the same runner type as `linux-x64`, so both jobs saved one key, and the job that lost the race failed the release ([#434](https://github.com/victor-software-house/verctl/pull/434)).
+- Ignore workspace member crates added after an already-tagged release commit
+  when checking pending releases, and treat unbootstrappable workspace members on
+  a clear freeze as new notices so `propose` and the next Version PR stay
+  unblocked ([#460](https://github.com/victor-software-house/verctl/pull/460)).
+
 ## verctl 0.8.6-rc.19
 
 ### Breaking
