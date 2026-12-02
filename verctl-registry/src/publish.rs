@@ -114,8 +114,10 @@ impl From<Warnings> for PublishWarnings {
 }
 
 /// Structured outcome of a direct `PUT <api>/crates/new` upload.
+///
+/// Not `#[non_exhaustive]`: `verctl-release` matches every variant
+/// exhaustively so adding an outcome fails the build until handled.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum PublishOutcome {
     /// The registry accepted the upload (`200 OK`).
     Published {
