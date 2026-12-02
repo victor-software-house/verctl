@@ -26,13 +26,14 @@ use std::time::Duration;
 use std::{env, fs};
 
 use anyhow::{Context, Result, bail, ensure};
+use cargo_config2::{Config as CargoConfig, Flags, ResolveOptions};
 use semver::Version;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde::Serialize;
 use tempfile::TempDir;
 use toml_edit::{DocumentMut, Item};
 use verctl_core::config::Config;
 use verctl_core::fragment::{Bump, Fragment};
+use verctl_core::members::{self, WorkspaceMetadata as CargoWorkspace};
 use verctl_core::process;
 use verctl_git::{self as git, FetchDefault};
 use verctl_registry::{self as registry, Check};
@@ -41,9 +42,6 @@ use crate::{publish, publisher, release};
 
 /// How long one rustdoc build or semver diff may run.
 pub const CHECK_TIMEOUT: Duration = Duration::from_mins(30);
-
-/// How long `cargo metadata --no-deps --offline` may run.
-const METADATA_TIMEOUT: Duration = Duration::from_mins(2);
 
 /// Extra `RUSTFLAGS` matching `cargo-semver-checks` rustdoc builds.
 const EXTRA_RUSTFLAGS: &[&str] = &["--cap-lints=warn", "-Awarnings"];
@@ -57,9 +55,6 @@ const EXTRA_RUSTDOCFLAGS: &[&str] = &[
     "--output-format=json",
     "--cap-lints=allow",
 ];
-
-/// Cargo's ASCII unit separator for `CARGO_ENCODED_RUST*FLAGS`.
-const ENCODED_SEPARATOR: char = '\x1f';
 
 /// What `semver` decided for one crate.
 ///
@@ -200,31 +195,6 @@ struct CrateBuildInfo {
     manifest_path: PathBuf,
     lib_json_stem: String,
     features: Vec<String>,
-}
-
-/// Raw JSON schema read from `cargo metadata --format-version 1 --no-deps
-/// --offline`.
-#[derive(Deserialize)]
-struct CargoMetadata {
-    workspace_root: PathBuf,
-    target_directory: PathBuf,
-    workspace_members: Vec<String>,
-    packages: Vec<CargoPackage>,
-}
-
-#[derive(Deserialize)]
-struct CargoPackage {
-    id: String,
-    name: String,
-    manifest_path: PathBuf,
-    features: BTreeMap<String, Vec<String>>,
-    targets: Vec<CargoTarget>,
-}
-
-#[derive(Deserialize)]
-struct CargoTarget {
-    name: String,
-    kind: Vec<String>,
 }
 
 /// Shared caches for one `verctl semver` invocation so workspace metadata and
@@ -397,23 +367,11 @@ fn package_name_in(doc: &DocumentMut) -> Option<&str> {
 }
 
 fn load_workspace_metadata(manifest: &Path) -> Result<WorkspaceMetadata> {
-    let argv = process::argv(&[
-        "cargo",
-        "metadata",
-        "--manifest-path",
-        &manifest.display().to_string(),
-        "--format-version",
-        "1",
-        "--no-deps",
-        "--offline",
-    ]);
-    let raw = process::run_limited(&argv, &[], METADATA_TIMEOUT)
-        .with_context(|| format!("read cargo metadata for {}", manifest.display()))?;
-    parse_workspace_metadata(&raw)
+    let cargo_ws = members::workspace_metadata(manifest)?;
+    Ok(workspace_from_cargo(cargo_ws))
 }
 
-fn parse_workspace_metadata(raw: &str) -> Result<WorkspaceMetadata> {
-    let metadata: CargoMetadata = serde_json::from_str(raw).context("parse cargo metadata JSON")?;
+fn workspace_from_cargo(metadata: CargoWorkspace) -> WorkspaceMetadata {
     let lockfile = if metadata.workspace_root.join("Cargo.lock").is_file() {
         LockfileMode::Locked
     } else {
@@ -421,9 +379,6 @@ fn parse_workspace_metadata(raw: &str) -> Result<WorkspaceMetadata> {
     };
     let mut packages = BTreeMap::new();
     for pkg in metadata.packages {
-        if !metadata.workspace_members.contains(&pkg.id) {
-            continue;
-        }
         let Some(lib_target) = pkg
             .targets
             .iter()
@@ -442,16 +397,12 @@ fn parse_workspace_metadata(raw: &str) -> Result<WorkspaceMetadata> {
             },
         );
     }
-    let workspace_root = metadata
-        .workspace_root
-        .canonicalize()
-        .unwrap_or(metadata.workspace_root);
-    Ok(WorkspaceMetadata {
-        workspace_root,
+    WorkspaceMetadata {
+        workspace_root: metadata.workspace_root,
         target_directory: metadata.target_directory,
         lockfile,
         packages,
-    })
+    }
 }
 
 /// Library-like Cargo target kinds that `cargo-semver-checks` inspects,
@@ -488,21 +439,82 @@ fn heuristic_features<'a>(declared: impl IntoIterator<Item = &'a str>) -> Vec<St
     selected
 }
 
+/// Resolved Cargo configuration for one `cargo doc` rustdoc JSON build.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RustdocBuildConfig {
+    build_target: Option<String>,
+    encoded_rustflags: String,
+    encoded_rustdocflags: String,
+}
+
+fn resolve_rustdoc_build(cwd: &Path, options: ResolveOptions) -> Result<RustdocBuildConfig> {
+    let cfg = CargoConfig::load_with_options(cwd, options)
+        .with_context(|| format!("load Cargo config from {}", cwd.display()))?;
+    let build_target = cfg
+        .build
+        .target
+        .as_ref()
+        .and_then(|targets| targets.first())
+        .map(|target| target.triple().to_owned());
+    let active_target = build_target.clone().map_or_else(
+        || {
+            cfg.host_triple()
+                .context("resolve Cargo host triple")
+                .map(str::to_owned)
+        },
+        Ok,
+    )?;
+    let mut rustflags = cfg
+        .rustflags(&active_target)
+        .context("resolve rustflags from Cargo config")?
+        .unwrap_or_else(|| Flags::from(Vec::new()));
+    for flag in EXTRA_RUSTFLAGS {
+        rustflags.push(*flag);
+    }
+    let mut rustdocflags = cfg
+        .rustdocflags(&active_target)
+        .context("resolve rustdocflags from Cargo config")?
+        .unwrap_or_else(|| Flags::from(Vec::new()));
+    for flag in EXTRA_RUSTDOCFLAGS {
+        rustdocflags.push(*flag);
+    }
+    Ok(RustdocBuildConfig {
+        build_target,
+        encoded_rustflags: rustflags
+            .encode()
+            .context("encode CARGO_ENCODED_RUSTFLAGS")?,
+        encoded_rustdocflags: rustdocflags
+            .encode()
+            .context("encode CARGO_ENCODED_RUSTDOCFLAGS")?,
+    })
+}
+
 fn build_rustdoc_json(
     info: &CrateBuildInfo,
     lockfile: LockfileMode,
     target_dir: &Path,
 ) -> Result<PathBuf> {
     let argv = cargo_doc_argv(info, lockfile, target_dir);
-    let owned_env = rustdoc_env(|key| env::var(key).ok());
-    let env_refs: Vec<(&str, &str)> = owned_env
-        .iter()
-        .map(|(key, value)| (key.as_str(), value.as_str()))
-        .collect();
-    process::run_inherit_env(&argv, &env_refs, CHECK_TIMEOUT)
+    let cwd = env::current_dir().context("read current working directory")?;
+    let build_cfg = resolve_rustdoc_build(&cwd, ResolveOptions::default())?;
+    let env_vars = [
+        ("RUSTC_BOOTSTRAP", "1"),
+        (
+            "CARGO_ENCODED_RUSTFLAGS",
+            build_cfg.encoded_rustflags.as_str(),
+        ),
+        (
+            "CARGO_ENCODED_RUSTDOCFLAGS",
+            build_cfg.encoded_rustdocflags.as_str(),
+        ),
+    ];
+    process::run_inherit_env(&argv, &env_vars, CHECK_TIMEOUT)
         .with_context(|| format!("build rustdoc JSON for {}", info.name))?;
-    let target_triple = configured_build_target();
-    let json_path = rustdoc_json_path(target_dir, target_triple.as_deref(), &info.lib_json_stem);
+    let json_path = rustdoc_json_path(
+        target_dir,
+        build_cfg.build_target.as_deref(),
+        &info.lib_json_stem,
+    );
     ensure!(
         json_path.is_file(),
         "expected rustdoc JSON at {} after building {}",
@@ -510,41 +522,6 @@ fn build_rustdoc_json(
         info.name
     );
     Ok(json_path)
-}
-
-/// Resolve the active Cargo build target triple from `CARGO_BUILD_TARGET` or
-/// `cargo config get build.target` (matching Cargo's own precedence).
-fn configured_build_target() -> Option<String> {
-    if let Some(triple) = env::var("CARGO_BUILD_TARGET")
-        .ok()
-        .filter(|value| !value.is_empty())
-    {
-        return Some(triple);
-    }
-    let argv = process::argv(&[
-        "cargo",
-        "config",
-        "-Zunstable-options",
-        "--color=never",
-        "get",
-        "--format=json-value",
-        "build.target",
-    ]);
-    let raw = process::run_limited(&argv, &[("RUSTC_BOOTSTRAP", "1")], METADATA_TIMEOUT).ok()?;
-    parse_build_target_json(&raw)
-}
-
-fn parse_build_target_json(raw: &str) -> Option<String> {
-    let value: Value = serde_json::from_str(raw.trim()).ok()?;
-    match value {
-        Value::String(triple) if !triple.is_empty() => Some(triple),
-        Value::Array(items) => items
-            .into_iter()
-            .find_map(|item| item.as_str().filter(|s| !s.is_empty()).map(str::to_owned)),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => {
-            None
-        }
-    }
 }
 
 fn cargo_doc_argv(info: &CrateBuildInfo, lockfile: LockfileMode, target_dir: &Path) -> Vec<String> {
@@ -595,58 +572,6 @@ fn rustdoc_json_path(
         |triple| target_dir.join(triple),
     );
     base.join("doc").join(format!("{lib_json_stem}.json"))
-}
-
-/// Environment overrides for `cargo doc` rustdoc JSON generation.
-///
-/// Honors `CARGO_ENCODED_RUST*FLAGS` when already present in the caller's
-/// environment so Cargo's higher-precedence encoded variables never shadow the
-/// required rustdoc JSON flags.
-fn rustdoc_env(read_var: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
-    let mut vars = vec![("RUSTC_BOOTSTRAP".to_owned(), "1".to_owned())];
-    vars.push(extend_flag_var(
-        "CARGO_ENCODED_RUSTFLAGS",
-        "RUSTFLAGS",
-        "CARGO_BUILD_RUSTFLAGS",
-        EXTRA_RUSTFLAGS,
-        &read_var,
-    ));
-    vars.push(extend_flag_var(
-        "CARGO_ENCODED_RUSTDOCFLAGS",
-        "RUSTDOCFLAGS",
-        "CARGO_BUILD_RUSTDOCFLAGS",
-        EXTRA_RUSTDOCFLAGS,
-        &read_var,
-    ));
-    vars
-}
-
-fn extend_flag_var(
-    encoded_key: &str,
-    plain_key: &str,
-    config_key: &str,
-    extra: &[&str],
-    read_var: &impl Fn(&str) -> Option<String>,
-) -> (String, String) {
-    if let Some(existing) = read_var(encoded_key) {
-        let mut combined = existing;
-        for flag in extra {
-            if !combined.is_empty() {
-                combined.push(ENCODED_SEPARATOR);
-            }
-            combined.push_str(flag);
-        }
-        return (encoded_key.to_owned(), combined);
-    }
-    let existing = read_var(plain_key)
-        .filter(|value| !value.is_empty())
-        .or_else(|| read_var(config_key).filter(|value| !value.is_empty()));
-    let suffix = extra.join(" ");
-    let value = match existing {
-        Some(prefix) => format!("{prefix} {suffix}"),
-        None => suffix,
-    };
-    (plain_key.to_owned(), value)
 }
 
 /// Path-safe directory segment for a git tag name.
@@ -856,19 +781,20 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
+    use cargo_config2::ResolveOptions;
     use indoc::{formatdoc, indoc};
     use semver::Version;
     use tempfile::TempDir;
     use verctl_core::config::Config;
     use verctl_core::fragment::{Bump, Fragment, PackageBump};
+    use verctl_core::members::parse_workspace_metadata;
     use verctl_git::FetchDefault;
 
     use super::{
         BreakingMark, CrateBuildInfo, Decision, LockfileMode, Row, SemverRunner, Target,
         cargo_doc_argv, checkable, diff_argv, has_library, heuristic_features,
-        locate_baseline_manifest, marked_breaking, parse_build_target_json,
-        parse_workspace_metadata, pending_bump, released_mark, rustdoc_env, rustdoc_json_path,
-        sanitize_tag, skip_reason,
+        locate_baseline_manifest, marked_breaking, pending_bump, released_mark,
+        resolve_rustdoc_build, rustdoc_json_path, sanitize_tag, skip_reason, workspace_from_cargo,
     };
     use crate::test_git;
 
@@ -1266,7 +1192,7 @@ mod tests {
               ]
             }}
         "#};
-        let parsed = parse_workspace_metadata(&raw).unwrap();
+        let parsed = workspace_from_cargo(parse_workspace_metadata(&raw).unwrap());
         assert_eq!(parsed.lockfile, LockfileMode::Locked);
         assert_eq!(parsed.packages.len(), 1);
         let core = parsed.packages.get("pkg-core").unwrap();
@@ -1376,64 +1302,57 @@ mod tests {
     }
 
     #[test]
-    fn rustdoc_env_preserves_plain_and_encoded_flags() {
-        let plain = rustdoc_env(|key| match key {
-            "RUSTFLAGS" => Some("-C target-cpu=native".to_owned()),
-            _ => None,
-        });
-        assert_eq!(plain[0], ("RUSTC_BOOTSTRAP".to_owned(), "1".to_owned()));
+    fn resolve_rustdoc_build_reads_cargo_config_and_env_precedence() {
+        let repo = RepoFixture::new(&[(
+            ".cargo/config.toml",
+            indoc! {r#"
+                [build]
+                target = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
+                rustflags = ["-C", "debuginfo=1"]
+
+                [target.aarch64-apple-darwin]
+                rustdocflags = ["--cfg", "docsrs"]
+            "#},
+        )]);
+        let from_file = resolve_rustdoc_build(
+            repo.path(),
+            ResolveOptions::default()
+                .env(Vec::<(&str, &str)>::new())
+                .cargo_home(None::<PathBuf>)
+                .host_triple("x86_64-unknown-linux-gnu"),
+        )
+        .unwrap();
         assert_eq!(
-            plain[1],
-            (
-                "RUSTFLAGS".to_owned(),
-                "-C target-cpu=native --cap-lints=warn -Awarnings".to_owned()
-            )
-        );
-        assert_eq!(plain[2].0, "RUSTDOCFLAGS");
-        assert!(
-            plain[2].1.contains("--output-format=json"),
-            "{}",
-            plain[2].1
-        );
-
-        let encoded = rustdoc_env(|key| match key {
-            "CARGO_ENCODED_RUSTDOCFLAGS" => Some("--cfg\x1fdocsrs".to_owned()),
-            _ => None,
-        });
-        assert_eq!(encoded[2].0, "CARGO_ENCODED_RUSTDOCFLAGS");
-        assert!(
-            encoded[2]
-                .1
-                .starts_with("--cfg\x1fdocsrs\x1f-Z\x1funstable-options"),
-            "{}",
-            encoded[2].1
-        );
-
-        let empty_encoded = rustdoc_env(|key| match key {
-            "CARGO_ENCODED_RUSTDOCFLAGS" => Some(String::new()),
-            _ => None,
-        });
-        assert_eq!(empty_encoded[2].0, "CARGO_ENCODED_RUSTDOCFLAGS");
-        assert!(
-            empty_encoded[2].1.starts_with("-Z\x1funstable-options"),
-            "{}",
-            empty_encoded[2].1
-        );
-    }
-
-    #[test]
-    fn parse_build_target_json_handles_string_array_and_empty() {
-        assert_eq!(
-            parse_build_target_json(r#""aarch64-apple-darwin""#).as_deref(),
+            from_file.build_target.as_deref(),
             Some("aarch64-apple-darwin")
         );
         assert_eq!(
-            parse_build_target_json(r#"["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]"#)
-                .as_deref(),
-            Some("x86_64-unknown-linux-gnu")
+            from_file.encoded_rustflags,
+            "-C\x1fdebuginfo=1\x1f--cap-lints=warn\x1f-Awarnings"
         );
-        assert_eq!(parse_build_target_json("null"), None);
-        assert_eq!(parse_build_target_json("[]"), None);
+        assert!(
+            from_file
+                .encoded_rustdocflags
+                .starts_with("--cfg\x1fdocsrs\x1f-Z\x1funstable-options"),
+            "{}",
+            from_file.encoded_rustdocflags
+        );
+
+        let empty_encoded = resolve_rustdoc_build(
+            repo.path(),
+            ResolveOptions::default()
+                .env([("CARGO_ENCODED_RUSTDOCFLAGS", "")])
+                .cargo_home(None::<PathBuf>)
+                .host_triple("x86_64-unknown-linux-gnu"),
+        )
+        .unwrap();
+        assert!(
+            empty_encoded
+                .encoded_rustdocflags
+                .starts_with("-Z\x1funstable-options"),
+            "{}",
+            empty_encoded.encoded_rustdocflags
+        );
     }
 
     #[test]

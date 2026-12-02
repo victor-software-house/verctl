@@ -37,16 +37,16 @@ Add `verctl_git::extract_tag_tree(root, tag, dest, fetch) -> Result<PathBuf>`:
 
 ### 2. Rustdoc JSON build contract
 
-For both current and extracted baseline trees, build rustdoc JSON with:
+For both current and extracted baseline trees, resolve Cargo configuration (`build.target`, `rustflags`, and `rustdocflags`) in-process via `cargo-config2` and workspace metadata via `verctl_core::members::workspace_metadata`, then build rustdoc JSON with:
 
 - `RUSTC_BOOTSTRAP=1`
-- `RUSTFLAGS` extended with `--cap-lints=warn -Awarnings`
-- `RUSTDOCFLAGS` extended with `-Z unstable-options --document-private-items --document-hidden-items --output-format=json --cap-lints=allow`
+- `CARGO_ENCODED_RUSTFLAGS` extended with `--cap-lints=warn` and `-Awarnings`
+- `CARGO_ENCODED_RUSTDOCFLAGS` extended with `-Z`, `unstable-options`, `--document-private-items`, `--document-hidden-items`, `--output-format=json`, and `--cap-lints=allow`
 - `cargo doc --manifest-path <workspace-or-crate-manifest> --package <crate> --lib --no-deps --target-dir <shared-target-dir>`
 - `--locked` whenever a `Cargo.lock` file exists at the workspace root containing that manifest
 - `--features <csv>` containing all features declared in the crate's `[features]` table except exact names `default`, `unstable`, `nightly`, `bench`, `no_std` and prefixes `_`, `unstable-`, `unstable_` (matching `cargo-semver-checks`'s `FeaturesGroup::Heuristic`)
 
-Read `[lib].name` (or `package.name.replace('-', "_")`) to locate `<target-dir>/[<CARGO_BUILD_TARGET>/]doc/<lib_name>.json`.
+Read `[lib].name` (or `package.name.replace('-', "_")`) to locate `<target-dir>/[<build.target>/]doc/<lib_name>.json`.
 
 ### 3. Offline semver diff
 

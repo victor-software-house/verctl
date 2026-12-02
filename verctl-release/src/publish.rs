@@ -18,7 +18,7 @@ use serde::Serialize;
 use verctl_core::config::{Config, NAME_PLACEHOLDER, PackageSpec};
 use verctl_core::cooldown::COOLDOWN_OFF;
 use verctl_core::registry_token::{NewCrates, RegistryToken};
-use verctl_core::{bump, http_date, process, stop};
+use verctl_core::{bump, http_date, members, process, stop};
 use verctl_git as git;
 use verctl_github as github;
 use verctl_registry::publish::{
@@ -1344,25 +1344,7 @@ fn cargo_target_dir(manifest: &Path) -> Result<PathBuf> {
     {
         return Ok(PathBuf::from(dir));
     }
-    let manifest_str = manifest.to_str().context("manifest path is not UTF-8")?;
-    let argv = process::argv(&[
-        "cargo",
-        "metadata",
-        "--no-deps",
-        "--format-version",
-        "1",
-        "--manifest-path",
-        manifest_str,
-    ]);
-    let raw = process::run_limited(&argv, &[], Duration::from_mins(1))
-        .context("cargo metadata for target_directory")?;
-    let parsed: serde_json::Value =
-        serde_json::from_str(&raw).context("parse cargo metadata JSON")?;
-    let dir = parsed
-        .get("target_directory")
-        .and_then(serde_json::Value::as_str)
-        .context("cargo metadata missing target_directory")?;
-    Ok(PathBuf::from(dir))
+    Ok(members::workspace_metadata(manifest)?.target_directory)
 }
 
 /// Perform one direct HTTP `PUT <api>/crates/new` upload for an already

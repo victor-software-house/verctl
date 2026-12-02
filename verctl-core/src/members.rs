@@ -54,6 +54,94 @@ pub fn is_virtual(manifest: &Path) -> Result<bool> {
     Ok(document.contains_key("workspace") && !document.contains_key("package"))
 }
 
+/// Offline `cargo metadata --format-version 1 --no-deps --offline` view of a
+/// Cargo workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WorkspaceMetadata {
+    /// Canonicalized workspace root directory.
+    pub workspace_root: PathBuf,
+    /// Resolved Cargo target directory.
+    pub target_directory: PathBuf,
+    /// Every workspace member package.
+    pub packages: Vec<WorkspacePackage>,
+}
+
+/// One workspace member from offline `cargo metadata`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WorkspacePackage {
+    /// Package name.
+    pub name: String,
+    /// Package version.
+    pub version: String,
+    /// Path to the member's `Cargo.toml`.
+    pub manifest_path: PathBuf,
+    /// Declared and implicit features on this member.
+    pub features: BTreeMap<String, Vec<String>>,
+    /// Cargo targets declared or auto-discovered for this member.
+    pub targets: Vec<WorkspaceTarget>,
+}
+
+/// One target of a [`WorkspacePackage`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WorkspaceTarget {
+    /// Target name.
+    pub name: String,
+    /// Cargo target kinds (`lib`, `rlib`, `proc-macro`, `bin`, and so on).
+    pub kind: Vec<String>,
+}
+
+/// Load offline `cargo metadata --format-version 1 --no-deps --offline` for
+/// `manifest`.
+///
+/// # Errors
+///
+/// Returns an error when `cargo metadata` fails or returns malformed JSON.
+pub fn workspace_metadata(manifest: &Path) -> Result<WorkspaceMetadata> {
+    let raw = run_cargo_metadata_raw(manifest)?;
+    parse_workspace_metadata(&raw)
+}
+
+/// Parse offline `cargo metadata --format-version 1 --no-deps` JSON into
+/// [`WorkspaceMetadata`].
+///
+/// # Errors
+///
+/// Returns an error when `raw` is not valid `cargo metadata` JSON.
+pub fn parse_workspace_metadata(raw: &str) -> Result<WorkspaceMetadata> {
+    let metadata: Metadata = serde_json::from_str(raw).context("cargo metadata output")?;
+    let workspace_root = metadata
+        .workspace_root
+        .canonicalize()
+        .unwrap_or(metadata.workspace_root);
+    let packages = metadata
+        .packages
+        .into_iter()
+        .filter(|package| metadata.workspace_members.contains(&package.id))
+        .map(|package| WorkspacePackage {
+            name: package.name,
+            version: package.version,
+            manifest_path: package.manifest_path,
+            features: package.features,
+            targets: package
+                .targets
+                .into_iter()
+                .map(|target| WorkspaceTarget {
+                    name: target.name,
+                    kind: target.kind,
+                })
+                .collect(),
+        })
+        .collect();
+    Ok(WorkspaceMetadata {
+        workspace_root,
+        target_directory: metadata.target_directory,
+        packages,
+    })
+}
+
 /// The members of the workspace at `manifest` that publish, each after the
 /// published members it depends on.
 ///
@@ -72,18 +160,7 @@ pub fn is_virtual(manifest: &Path) -> Result<bool> {
 ///
 /// [cargo issue 4242]: https://github.com/rust-lang/cargo/issues/4242
 pub fn members(manifest: &Path) -> Result<Vec<Member>> {
-    let path = manifest.display().to_string();
-    let argv = process::argv(&[
-        "cargo",
-        "metadata",
-        "--format-version",
-        "1",
-        "--no-deps",
-        "--offline",
-        "--manifest-path",
-        &path,
-    ]);
-    let raw = process::run_limited(&argv, &[], METADATA_TIMEOUT)?;
+    let raw = run_cargo_metadata_raw(manifest)?;
     let metadata: Metadata = serde_json::from_str(&raw).context("cargo metadata output")?;
     in_publish_order(&metadata)
 }
@@ -100,6 +177,17 @@ pub fn members(manifest: &Path) -> Result<Vec<Member>> {
 /// Returns an error when `cargo metadata` fails or prints something other than
 /// its JSON.
 pub fn versions(manifest: &Path) -> Result<BTreeMap<String, String>> {
+    let raw = run_cargo_metadata_raw(manifest)?;
+    let metadata: Metadata = serde_json::from_str(&raw).context("cargo metadata output")?;
+    Ok(metadata
+        .packages
+        .into_iter()
+        .filter(|package| metadata.workspace_members.contains(&package.id))
+        .map(|package| (package.name, package.version))
+        .collect())
+}
+
+fn run_cargo_metadata_raw(manifest: &Path) -> Result<String> {
     let path = manifest.display().to_string();
     let argv = process::argv(&[
         "cargo",
@@ -111,19 +199,17 @@ pub fn versions(manifest: &Path) -> Result<BTreeMap<String, String>> {
         "--manifest-path",
         &path,
     ]);
-    let raw = process::run_limited(&argv, &[], METADATA_TIMEOUT)?;
-    let metadata: Metadata = serde_json::from_str(&raw).context("cargo metadata output")?;
-    Ok(metadata
-        .packages
-        .into_iter()
-        .filter(|package| metadata.workspace_members.contains(&package.id))
-        .map(|package| (package.name, package.version))
-        .collect())
+    process::run_limited(&argv, &[], METADATA_TIMEOUT)
+        .with_context(|| format!("read cargo metadata for {}", manifest.display()))
 }
 
 /// The parts of `cargo metadata --format-version 1` this module reads.
 #[derive(Deserialize)]
 struct Metadata {
+    #[serde(default)]
+    workspace_root: PathBuf,
+    #[serde(default)]
+    target_directory: PathBuf,
     packages: Vec<Package>,
     workspace_members: Vec<String>,
 }
@@ -132,10 +218,23 @@ struct Metadata {
 struct Package {
     id: String,
     name: String,
+    #[serde(default)]
     version: String,
     manifest_path: PathBuf,
+    #[serde(default)]
     publish: Option<Vec<String>>,
+    #[serde(default)]
     dependencies: Vec<Dependency>,
+    #[serde(default)]
+    features: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    targets: Vec<Target>,
+}
+
+#[derive(Deserialize)]
+struct Target {
+    name: String,
+    kind: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -422,5 +521,15 @@ mod tests {
         assert_eq!(shown, [("demo-core", "0.0.2"), ("demo-app", "0.0.2")]);
         assert_eq!(found[0].workspace_deps, Vec::<String>::new());
         assert_eq!(found[1].workspace_deps, ["demo-core"]);
+
+        let ws = super::workspace_metadata(&manifest).unwrap();
+        assert_eq!(ws.packages.len(), 3);
+        let core = ws
+            .packages
+            .iter()
+            .find(|pkg| pkg.name == "demo-core")
+            .unwrap();
+        assert_eq!(core.version, "0.0.2");
+        assert!(core.targets.iter().any(|target| target.kind == ["lib"]));
     }
 }
