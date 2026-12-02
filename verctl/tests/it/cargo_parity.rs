@@ -5,10 +5,10 @@
 //! Whenever `mise.toml` bumps Rust/Cargo, this test runs offline in
 //! `verify:test` and fails immediately if Cargo changes any field.
 
-use std::fs;
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
+use std::{env, fs};
 
 use indoc::{formatdoc, indoc};
 use serde_json::{Value, json};
@@ -216,7 +216,7 @@ async fn verctl_new_crate_matches_pinned_cargo_publish_field_for_field() {
     mount_mock_registry(&server, Arc::clone(&captured)).await;
 
     let cargo_home = TempDir::new().unwrap();
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let output = Command::new(&cargo)
         .current_dir(dir.path())
         .args([
