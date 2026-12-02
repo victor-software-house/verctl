@@ -595,11 +595,10 @@ fn normalize_req(raw: &str, dep: &str) -> Result<String> {
 }
 
 #[cfg(test)]
-#[allow(
+#[expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     clippy::panic,
-    reason = "unit test fixtures unwrap; a broken fixture fails the test"
+    reason = "unit test fixtures unwrap and panic on mismatch"
 )]
 mod tests {
     use std::fs::File;
