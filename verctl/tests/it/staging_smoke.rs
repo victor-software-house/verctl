@@ -110,7 +110,10 @@ fn live_staging_crates_io_publish_index_and_trust_smoke() {
         "expected owners on staging.crates.io for {SMOKE_CRATE}, got {owners:?}"
     );
 
-    let repo = Repo::new("victor-software-house", "verctl");
+    let repo = Repo {
+        owner: "victor-software-house".to_owned(),
+        name: "verctl".to_owned(),
+    };
     let _ =
         crates_io_add_github_config(STAGING_API, SMOKE_CRATE, &token, &repo, "staging-smoke.yml")
             .unwrap();
