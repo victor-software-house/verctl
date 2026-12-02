@@ -704,6 +704,105 @@ pub fn crates_io_github_configs(base: &str, name: &str, token: &str) -> Result<T
     }
 }
 
+/// Delete every GitHub trusted publisher entry of `name` matching `repository`
+/// and `workflow`, returning how many entries were deleted.
+///
+/// # Errors
+///
+/// Returns an error when listing or deleting any matching entry fails.
+pub fn crates_io_delete_github_configs_for_workflow(
+    base: &str,
+    name: &str,
+    token: &str,
+    repository: &Repo,
+    workflow: &str,
+) -> Result<usize> {
+    #[derive(serde::Deserialize)]
+    struct StoredPage {
+        github_configs: Vec<StoredEntry>,
+        meta: GithubConfigsMeta,
+    }
+    #[derive(serde::Deserialize)]
+    struct StoredEntry {
+        id: i64,
+        repository_owner: String,
+        repository_name: String,
+        workflow_filename: String,
+    }
+    ensure!(
+        !name.is_empty() && name.is_ascii(),
+        "{name:?} is not a crates.io crate name"
+    );
+    let path = format!(
+        "{}/trusted_publishing/github_configs",
+        base.trim_end_matches('/')
+    );
+    let mut url = format!("{path}?crate={name}");
+    let mut read = HashSet::from([url.clone()]);
+    let mut seen = 0usize;
+    let mut ids = Vec::new();
+    loop {
+        let body = match block(answer(&url, Some(token)))? {
+            QueryReply::Body(body) => body,
+            QueryReply::NotFound => bail!("GET {url}: {}", StatusCode::NOT_FOUND),
+            QueryReply::BadRequest(body) => {
+                bail!("GET {url}: {}: {}", StatusCode::BAD_REQUEST, refusal(&body))
+            }
+        };
+        let page: StoredPage = serde_json::from_str(&body)
+            .with_context(|| format!("crates.io trusted publishers of {name}"))?;
+        if page.github_configs.is_empty() {
+            break;
+        }
+        seen += page.github_configs.len();
+        for entry in page.github_configs {
+            if entry
+                .repository_owner
+                .eq_ignore_ascii_case(&repository.owner)
+                && entry.repository_name.eq_ignore_ascii_case(&repository.name)
+                && entry.workflow_filename == workflow
+            {
+                ids.push(entry.id);
+            }
+        }
+        let Some(next) = page.meta.next_page.filter(|_| seen < page.meta.total) else {
+            break;
+        };
+        url = format!("{path}{next}");
+        ensure!(
+            read.insert(url.clone()),
+            "crates.io repeated page {url} of the trusted publishers of {name}"
+        );
+        ensure!(
+            read.len() <= MAX_TRUSTED_PUBLISHER_PAGES,
+            "crates.io offered more than {MAX_TRUSTED_PUBLISHER_PAGES} pages of the trusted publishers of {name}, the last at {url}"
+        );
+    }
+    for id in &ids {
+        let delete_url = format!("{path}/{id}");
+        block(delete(&delete_url, token))?;
+    }
+    Ok(ids.len())
+}
+
+async fn delete(url: &str, token: &str) -> Result<()> {
+    let response = client()?
+        .delete(url)
+        .header(AUTHORIZATION, sensitive(token)?)
+        .send()
+        .await
+        .map_err(|error| unanswered(error, url))?;
+    let status = response.status();
+    if status.is_success() || status == StatusCode::NOT_FOUND {
+        return Ok(());
+    }
+    let text = response
+        .text()
+        .await
+        .map_err(|error| unanswered(error, url))?;
+    bail!("DELETE {url}: {status}: {}", reason(&text))
+}
+
 /// What crates.io answered to a request to add a trusted publisher entry.
 ///
 /// Not `#[non_exhaustive]`: `verctl-release` matches every variant

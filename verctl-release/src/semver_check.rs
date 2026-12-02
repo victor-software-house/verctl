@@ -17,6 +17,7 @@
 //! That covers a crate with no library target and a proc-macro.
 //! The 1.0 rule is about API breaks, so it does not apply to such a crate.
 
+use std::collections::BTreeSet;
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -25,9 +26,9 @@ use std::{env, fs};
 use anyhow::{Context, Result, bail};
 use semver::Version;
 use serde::Serialize;
-use toml_edit::DocumentMut;
+use toml_edit::{DocumentMut, Item};
 use verctl_core::config::Config;
-use verctl_core::cooldown::{COOLDOWN_OFF, cooldown_rejections};
+use verctl_core::cooldown::{COOLDOWN_OFF, cooldown_rejected_versions};
 use verctl_core::fragment::{Bump, Fragment};
 use verctl_core::process;
 use verctl_registry::{self as registry, Check};
@@ -109,6 +110,7 @@ struct Target {
 pub fn run(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<Row>> {
     let planned = plan(config, root, fragments)?;
     let logins = trusted_logins();
+    let locked = locked_versions(root);
     let mut lines = Vec::with_capacity(planned.len());
     let mut failed = Vec::new();
     for Target {
@@ -131,7 +133,7 @@ pub fn run(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<R
                 "--release-type",
                 "minor",
             ]);
-            line.decision = match check_crate(&argv, &line.name, &line.version, &logins) {
+            line.decision = match check_crate(&argv, &line.name, &line.version, &logins, &locked) {
                 Ok(()) => Decision::Passed,
                 Err(detail) => {
                     failed.push(format!("{}@{} {detail}", line.name, line.version));
@@ -164,42 +166,67 @@ fn trusted_logins() -> Vec<String> {
         .collect()
 }
 
+/// Read every `(name, version)` pair locked in `root/Cargo.lock`, or an empty
+/// set when no lockfile exists.
+fn locked_versions(root: &Path) -> BTreeSet<(String, String)> {
+    let Ok(raw) = fs::read_to_string(root.join("Cargo.lock")) else {
+        return BTreeSet::new();
+    };
+    let Ok(doc) = raw.parse::<DocumentMut>() else {
+        return BTreeSet::new();
+    };
+    let Some(packages) = doc.get("package").and_then(Item::as_array_of_tables) else {
+        return BTreeSet::new();
+    };
+    packages
+        .iter()
+        .filter_map(|pkg| {
+            let name = pkg.get("name")?.as_str()?;
+            let version = pkg.get("version")?.as_str()?;
+            Some((name.to_owned(), version.to_owned()))
+        })
+        .collect()
+}
+
 /// Run one crate's check. A failure returns the text that follows
 /// `name@version` in the error: the tool's first line of failure, and why
 /// no second run followed when the cooldown rejected a crate.
 ///
-/// When the publish-age cooldown rejected only crates that `logins` own on
-/// crates.io, the check runs once more without the cooldown, and that run
-/// decides.
+/// A retry runs without the cooldown only when `logins` is non-empty.
+/// Every rejected crate must be locked at that exact version in `Cargo.lock`
+/// or owned on crates.io by a login in `logins`.
 fn check_crate(
     argv: &[String],
     name: &str,
     version: &str,
     logins: &[String],
+    locked: &BTreeSet<(String, String)>,
 ) -> Result<(), String> {
     let Err(error) = process::run_inherit(argv, CHECK_TIMEOUT) else {
         return Ok(());
     };
-    // The full output is already on stderr; the first line shows whether the
-    // tool exited, timed out, or never ran.
     let error = format!("{error:#}");
     let cause = first_line(&error);
-    let rejected = cooldown_rejections(&error);
-    if rejected.is_empty() {
+    let rejected_pairs = cooldown_rejected_versions(&error);
+    if rejected_pairs.is_empty() {
         return Err(format!("({cause})"));
     }
     let owners = |crate_name: &str| {
         registry::crates_io_user_owners(registry::CRATES_IO_API, crate_name)
             .map(Option::unwrap_or_default)
     };
-    match retry_decision(&rejected, logins, owners) {
+    match retry_decision(&rejected_pairs, logins, locked, owners) {
         Err(lookup) => Err(format!("({cause}) (the owners lookup failed: {lookup:#})")),
         Ok(Retry::NoRetry(reason)) => Err(format!("({cause}) ({reason})")),
         Ok(Retry::Allow) => {
+            let admitted: Vec<String> = rejected_pairs
+                .iter()
+                .map(|(crate_name, ver)| format!("{crate_name}@{ver}"))
+                .collect();
             let _ = writeln!(
                 io::stderr(),
-                "verctl: cargo semver-checks for {name}@{version} hit the publish-age cooldown on {}, all owned by {TRUSTED_OWNERS}; checking again without it",
-                rejected.join(", ")
+                "verctl: cargo semver-checks for {name}@{version} hit the publish-age cooldown on {}, all owned by {TRUSTED_OWNERS} or locked in Cargo.lock; checking again without it",
+                admitted.join(", ")
             );
             process::run_inherit_env(argv, &[COOLDOWN_OFF], CHECK_TIMEOUT)
                 .map_err(|error| format!("({})", first_line(&format!("{error:#}"))))
@@ -215,14 +242,16 @@ fn first_line(text: &str) -> &str {
 /// Whether a second run without the cooldown may decide the check.
 #[derive(Debug, PartialEq, Eq)]
 enum Retry {
-    /// Every crate the cooldown rejected has a trusted owner.
+    /// Every crate the cooldown rejected is owned by a trusted login or locked
+    /// in `Cargo.lock`, with `CARGO_TRUSTED_OWNERS` set.
     Allow,
     /// The check stays failed, for this reason.
     NoRetry(String),
 }
 
-/// Decide whether the check may run again past the cooldown, given the crates
-/// it rejected (at least one) and the trusted `logins`.
+/// Decide whether the check may run again past the cooldown, given the
+/// `(name, version)` pairs it rejected (at least one), the trusted `logins`,
+/// and the workspace's `Cargo.lock` pairs.
 /// `owners` returns a crate's user logins, as
 /// [`registry::crates_io_user_owners`] does, and none for a crate crates.io
 /// does not know.
@@ -231,26 +260,34 @@ enum Retry {
 ///
 /// Returns the error of the first `owners` call that fails.
 fn retry_decision(
-    rejected: &[String],
+    rejected: &[(String, String)],
     logins: &[String],
+    locked: &BTreeSet<(String, String)>,
     owners: impl Fn(&str) -> Result<Vec<String>>,
 ) -> Result<Retry> {
-    let names = rejected.join(", ");
+    let names = rejected
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
     if logins.is_empty() {
         return Ok(Retry::NoRetry(format!(
             "the publish-age cooldown rejected {names}; {TRUSTED_OWNERS} is unset, so no retry"
         )));
     }
     let mut untrusted = Vec::new();
-    for name in rejected {
+    for pair in rejected {
+        if locked.contains(pair) {
+            continue;
+        }
         // GitHub logins, which crates.io shows, ignore ASCII case.
-        let trusted = owners(name)?.iter().any(|login| {
+        let trusted = owners(&pair.0)?.iter().any(|login| {
             logins
                 .iter()
                 .any(|wanted| wanted.eq_ignore_ascii_case(login))
         });
         if !trusted {
-            untrusted.push(name.as_str());
+            untrusted.push(pair.0.as_str());
         }
     }
     if untrusted.is_empty() {
@@ -447,6 +484,7 @@ fn skip_reason(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::fs;
     use std::path::PathBuf;
 
@@ -783,16 +821,24 @@ mod tests {
         list.iter().map(|name| (*name).to_owned()).collect()
     }
 
+    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter()
+            .map(|(name, ver)| ((*name).to_owned(), (*ver).to_owned()))
+            .collect()
+    }
+
     #[test]
     fn a_rejection_of_trusted_crates_only_allows_a_second_run() {
         let owners = owners_of(&[
             ("ctl-text", &["any-victor"]),
             ("yamled", &["Any-Victor", "x"]),
         ]);
+        let locked = BTreeSet::new();
         assert_eq!(
             retry_decision(
-                &names(&["ctl-text", "yamled"]),
+                &pairs(&[("ctl-text", "0.1.0"), ("yamled", "0.2.0")]),
                 &names(&["any-victor"]),
+                &locked,
                 owners
             )
             .unwrap(),
@@ -811,9 +857,11 @@ mod tests {
     #[test]
     fn one_untrusted_crate_stops_the_second_run_and_is_named() {
         let owners = owners_of(&[("ctl-text", &["any-victor"]), ("serde", &["dtolnay"])]);
+        let locked = BTreeSet::new();
         let decision = retry_decision(
-            &names(&["ctl-text", "serde"]),
+            &pairs(&[("ctl-text", "0.1.0"), ("serde", "1.0.0")]),
             &names(&["any-victor"]),
+            &locked,
             owners,
         )
         .unwrap();
@@ -828,16 +876,44 @@ mod tests {
     /// The lookup here fails, so a decision that returns means it never ran.
     #[test]
     fn no_trusted_logins_means_no_lookup_and_no_second_run() {
-        let decision = retry_decision(&names(&["ctl-text"]), &[], owners_of(&[])).unwrap();
+        let locked = BTreeSet::from([("ctl-text".to_owned(), "0.1.0".to_owned())]);
+        let decision = retry_decision(
+            &pairs(&[("ctl-text", "0.1.0")]),
+            &[],
+            &locked,
+            owners_of(&[]),
+        )
+        .unwrap();
         let reason = reason(decision);
         assert!(reason.contains("CARGO_TRUSTED_OWNERS is unset"), "{reason}");
     }
 
     #[test]
+    fn locked_pair_with_trusted_logins_allows_second_run_without_owner_lookup() {
+        let locked = BTreeSet::from([("pin-project-lite".to_owned(), "0.2.19".to_owned())]);
+        assert_eq!(
+            retry_decision(
+                &pairs(&[("pin-project-lite", "0.2.19")]),
+                &names(&["any-victor"]),
+                &locked,
+                owners_of(&[]),
+            )
+            .unwrap(),
+            Retry::Allow
+        );
+    }
+
+    #[test]
     fn a_failed_owners_lookup_is_an_error() {
         let owners = owners_of(&[]);
-        let error =
-            retry_decision(&names(&["ctl-text"]), &names(&["any-victor"]), owners).unwrap_err();
+        let locked = BTreeSet::new();
+        let error = retry_decision(
+            &pairs(&[("ctl-text", "0.1.0")]),
+            &names(&["any-victor"]),
+            &locked,
+            owners,
+        )
+        .unwrap_err();
         assert!(
             format!("{error:#}").contains("owners lookup failed"),
             "{error:#}"
