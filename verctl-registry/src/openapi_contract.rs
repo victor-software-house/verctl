@@ -1,4 +1,4 @@
-//! Automated contract verifier for the crates.io OpenAPI 3.1 schema
+//! Automated contract verifier for the crates.io `OpenAPI` 3.1 schema
 //! (`https://crates.io/api/openapi.json`).
 //!
 //! Validates every REST path, query parameter, request body field, and
@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use crate::{block, client};
 
-/// Official live crates.io OpenAPI 3.1 endpoint.
+/// Official live crates.io `OpenAPI` 3.1 endpoint.
 pub const CRATES_IO_OPENAPI_URL: &str = "https://crates.io/api/openapi.json";
 
 /// Fetch `url` with `verctl`'s `User-Agent` and verify every REST expectation
@@ -44,7 +44,7 @@ pub fn fetch_and_verify(url: &str) -> Result<()> {
     verify(&spec)
 }
 
-/// Verify that `spec` (a crates.io OpenAPI 3.1 document) exposes every path,
+/// Verify that `spec` (a crates.io `OpenAPI` 3.1 document) exposes every path,
 /// query parameter, request field, and response field `verctl-registry` uses.
 ///
 /// # Errors
@@ -248,142 +248,63 @@ fn check_api_error_response(spec: &Value, problems: &mut Vec<String>) {
 }
 
 #[cfg(test)]
-#[expect(clippy::unwrap_used, reason = "unit tests unwrap fixture JSON values")]
 mod tests {
+    use indoc::indoc;
     use serde_json::{Value, json};
 
     use super::{CRATES_IO_OPENAPI_URL, fetch_and_verify, verify};
 
     fn sample_spec() -> Value {
-        json!({
-            "paths": {
+        serde_json::from_str(indoc! {r##"
+            {
+              "paths": {
                 "/api/v1/crates/{name}/owners": {
-                    "get": {
-                        "responses": {
-                            "200": {
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "properties": {
-                                                "users": {
-                                                    "type": "array",
-                                                    "items": { "$ref": "#/components/schemas/Owner" }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                  "get": { "responses": { "200": { "content": { "application/json": { "schema": {
+                    "properties": { "users": { "type": "array", "items": { "$ref": "#/components/schemas/Owner" } } }
+                  } } } } } }
                 },
                 "/api/v1/crates/{name}/versions": {
-                    "get": {
-                        "responses": {
-                            "200": {
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "properties": {
-                                                "versions": {
-                                                    "type": "array",
-                                                    "items": { "$ref": "#/components/schemas/Version" }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                  "get": { "responses": { "200": { "content": { "application/json": { "schema": {
+                    "properties": { "versions": { "type": "array", "items": { "$ref": "#/components/schemas/Version" } } }
+                  } } } } } }
                 },
                 "/api/v1/trusted_publishing/github_configs": {
-                    "get": {
-                        "parameters": [
-                            { "name": "crate", "in": "query" }
-                        ],
-                        "responses": {
-                            "200": {
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "properties": {
-                                                "github_configs": {
-                                                    "type": "array",
-                                                    "items": { "$ref": "#/components/schemas/GitHubConfig" }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    "post": {
-                        "requestBody": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "properties": {
-                                            "github_config": {
-                                                "properties": {
-                                                    "crate": { "type": "string" },
-                                                    "repository_owner": { "type": "string" },
-                                                    "repository_name": { "type": "string" },
-                                                    "workflow_filename": { "type": "string" },
-                                                    "environment": { "type": ["string", "null"] }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                  "get": {
+                    "parameters": [{ "name": "crate", "in": "query" }],
+                    "responses": { "200": { "content": { "application/json": { "schema": {
+                      "properties": { "github_configs": { "type": "array", "items": { "$ref": "#/components/schemas/GitHubConfig" } } }
+                    } } } } }
+                  },
+                  "post": {
+                    "requestBody": { "content": { "application/json": { "schema": {
+                      "properties": { "github_config": { "properties": {
+                        "crate": { "type": "string" },
+                        "repository_owner": { "type": "string" },
+                        "repository_name": { "type": "string" },
+                        "workflow_filename": { "type": "string" },
+                        "environment": { "type": ["string", "null"] }
+                      } } }
+                    } } } }
+                  }
                 }
-            },
-            "components": {
+              },
+              "components": {
                 "schemas": {
-                    "Owner": {
-                        "oneOf": [
-                            {
-                                "properties": {
-                                    "login": { "type": "string" },
-                                    "kind": { "type": "string", "enum": ["user"] }
-                                }
-                            }
-                        ]
-                    },
-                    "Version": {
-                        "properties": {
-                            "num": { "type": "string" },
-                            "trustpub_data": { "type": ["object", "null"] }
-                        }
-                    },
-                    "GitHubConfig": {
-                        "properties": {
-                            "id": { "type": "integer" },
-                            "repository_owner": { "type": "string" },
-                            "repository_name": { "type": "string" },
-                            "workflow_filename": { "type": "string" },
-                            "environment": { "type": ["string", "null"] }
-                        }
-                    },
-                    "ApiErrorResponse": {
-                        "properties": {
-                            "errors": {
-                                "type": "array",
-                                "items": {
-                                    "properties": {
-                                        "detail": { "type": "string" }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                  "Owner": { "oneOf": [{ "properties": { "login": { "type": "string" }, "kind": { "type": "string", "enum": ["user"] } } }] },
+                  "Version": { "properties": { "num": { "type": "string" }, "trustpub_data": { "type": ["object", "null"] } } },
+                  "GitHubConfig": { "properties": {
+                    "id": { "type": "integer" },
+                    "repository_owner": { "type": "string" },
+                    "repository_name": { "type": "string" },
+                    "workflow_filename": { "type": "string" },
+                    "environment": { "type": ["string", "null"] }
+                  } },
+                  "ApiErrorResponse": { "properties": { "errors": { "type": "array", "items": { "properties": { "detail": { "type": "string" } } } } } }
                 }
+              }
             }
-        })
+        "##})
+        .unwrap()
     }
 
     #[test]
