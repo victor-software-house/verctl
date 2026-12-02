@@ -23,6 +23,8 @@ use toml_edit::{DocumentMut, Item};
 use verctl_core::repo::Repo;
 use verctl_core::{http_date, lookup, process};
 
+/// Automated contract check against crates.io's OpenAPI 3.1 schema.
+pub mod openapi_contract;
 /// Direct crates.io package upload (`PUT <api>/crates/new`) via `crates-io`
 /// and `reqwest`.
 pub mod publish;

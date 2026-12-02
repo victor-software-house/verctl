@@ -1,0 +1,44 @@
+name: Crates.io OpenAPI contract
+
+# Verifies every crates.io REST path, query parameter, request field, and
+# response field verctl-registry relies on against the live crates.io OpenAPI
+# 3.1 schema.
+
+on:
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+env:
+  MISE_ENV: ci
+
+jobs:
+  contract:
+    name: Crates.io OpenAPI 3.1 contract
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up mise
+        uses: victor-software-house/actions/mise@bead5c01b61e14ecf1e923a5bcff97e8c421f151 # main, 2026-11-11
+        with:
+          mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
+          mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
+          version: 2026.11.16
+          cache: true
+      - name: Install toolchain
+        run: mise install --locked
+      - name: Verify live crates.io OpenAPI contract
+        run: mise run crates-io:contract
