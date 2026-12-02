@@ -595,11 +595,6 @@ fn normalize_req(raw: &str, dep: &str) -> Result<String> {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "unit test fixtures unwrap and panic on mismatch"
-)]
 mod tests {
     use std::fs::File;
     use std::path::{Path, PathBuf};
