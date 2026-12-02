@@ -2,19 +2,19 @@
 
 CI on the pull request runs every compile, format, lint, deny, semver, and test check.
 
-## 1. `.crate` metadata extraction and `NewCrate` serialization
+## 1. Measure `.crate` extraction options
 
-- [ ] 1.1 Read normalized `Cargo.toml` and optional `README` from a `.crate` tarball in `verctl-registry` and serialize `NewCrate` / `NewCrateDependency` JSON matching Cargo's registry Web API.
-  Verify: unit tests compare generated `NewCrate` JSON against `cargo`'s `prepare_transmit` fixtures (renamed deps, target deps, features, optional deps, badges, README).
+- [ ] 1.1 Benchmark system `tar -xzf` vs pure-Rust `flate2` (`zlib-rs`) + `tar` on stripped release binary size, compile impact, and extraction latency for 50 KiB and 2.3 MiB `.crate` archives in an ephemeral Linux environment.
+  Verify: recorded numbers justify the selected extraction implementation.
 
-## 2. Typed HTTP upload client in `verctl-registry`
+## 2. `crates-io` 0.41.5 + `reqwest` adapter in `verctl-registry`
 
-- [ ] 2.1 Implement `verctl_registry::publish_crate` sending `PUT <api>/crates/new` with `<le u32 json><json><le u32 tarball><tarball>` and returning typed `PublishOutcome` (`Published`, `AlreadyPublished`, `RateLimited { retry_at, retry_after }`, `ApiError`).
-  Verify: wiremock tests cover `200 OK` with warnings, `429` with `Retry-After` HTTP-date and delta-seconds headers, already-published responses, and `401`/`503` errors.
+- [ ] 2.1 Add `crates-io = "0.41.5"` to `Cargo.toml` and `verctl-registry/Cargo.toml` and implement `crates_io::HttpClient` over `reqwest` plus `read_new_crate` and `crates_io_publish`.
+  Verify: wiremock tests verify `200 OK` with warnings, `200 OK` `cargo_compat` errors, `429` with `Retry-After` HTTP-date and delta-seconds headers, already-published responses, and `401`/`503` errors.
 
 ## 3. Switch stock crates.io uploads in `verctl-release`
 
-- [ ] 3.1 Run `cargo package` (keeping `--locked`, `--no-verify`, and `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` for locked workspace siblings) then call `verctl_registry::publish_crate`, feeding real `Retry-After` timestamps into `rate_limit::Bucket::sync_empty`.
-  Verify: `verctl/tests/it/first_publish.rs` and `publish.rs` integration tests prove zero stderr parsing on `429` and full end-to-end upload parity.
-- [ ] 3.2 Prove a real upload against `https://staging.crates.io/api/v1`, update operator docs, and remove the `verctl-release` stderr 429 fallback for stock crates.io uploads.
-  Verify: staging release proof passes and PR CI `verify / Verify` passes all shards.
+- [ ] 3.1 Package stock crates.io uploads once with `cargo package` and upload via `verctl_registry::publish::crates_io_publish`, feeding real `Retry-After` into `rate_limit::Bucket::sync_empty` and retrying without re-packaging.
+  Verify: `verctl/tests/it/first_publish.rs` proves real `PUT /crates/new`, real HTTP `429` + `Retry-After` headers, and zero re-packaging on retry.
+- [ ] 3.2 Update operator docs and add `.changeset/crates-io-direct-upload.md` (`patch`).
+  Verify: PR CI `verify / Verify` passes all shards including `Publish checks` and `operator_docs`.

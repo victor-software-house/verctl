@@ -1,28 +1,29 @@
-# Proposal: Direct crates.io upload reading real HTTP status and `Retry-After` headers
+# Proposal: Direct crates.io upload using official `crates-io` 0.41.5 and `reqwest`
 
 ## Why
 
-Today `verctl` publishes crates by spawning `cargo publish` and inspecting its stderr text for `429 Too Many Requests`, already-published notices, and `try again after` timestamps.
-`rust-lang/crates.io` (`src/util/errors/json.rs`) sends a standard `Retry-After` HTTP header and structured JSON errors on `429`, but `rust-lang/cargo` (`crates/crates-io/lib.rs`, `Error::Api`) drops response headers when formatting errors to stderr.
-Relying on subprocess stderr text as the source of truth is fragile whenever crates.io or Cargo changes message wording.
+Today `verctl` publishes stock crates.io packages by spawning `cargo publish` and inspecting stderr text for `429 Too Many Requests`, already-published notices, and retry timestamps.
+`rust-lang/crates.io` (`src/util/errors/json.rs`) sends a standard `Retry-After` HTTP header and structured JSON errors, but `rust-lang/cargo`'s `crates_io::Error::Api` drops `headers` in its `Display` output.
+Meanwhile, Cargo's official `crates-io` crate (`0.41.5`) is transport-agnostic (`pub trait HttpClient`) with zero `curl` or `openssl` dependencies, exposes `Error::Api { code, headers, errors }` with full headers intact, and keeps `NewCrate` schema updates compile-time checked via Renovate.
 
 ## What Changes
 
-- Package each crate locally with `cargo package` (honoring `publish.verify`, `--locked`, and workspace sibling cooldown rules), producing the normalized `.crate` tarball.
-- Build the `NewCrate` publish metadata JSON directly from the normalized `Cargo.toml` and `README` inside that `.crate` archive, matching the Cargo registry Web API (`PUT /api/v1/crates/new`).
-- Upload directly from `verctl-registry` via `reqwest` using Cargo's binary framing (`<le u32 json_len><json><le u32 tarball_len><tarball>`).
-- Read structured HTTP status codes (`200`, `400`, `403`, `429`, `503`), the real `Retry-After` HTTP header, and JSON `errors[].detail` / `warnings` directly, eliminating stderr parsing for crates.io uploads.
-- Keep `publish: [...]` custom argv overrides and alternative Cargo registries working through subprocess execution.
+- Add official transport-agnostic `crates-io` (`0.41.5`) to `verctl-registry` with our own `reqwest` `HttpClient` adapter (reusing existing workspace crates, zero `curl`/`openssl`).
+- Package stock crates.io crates once locally via `cargo package` (preserving `--locked`, `--no-verify`, and `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` for locked workspace siblings).
+- Read normalized `Cargo.toml` and optional `README` from the `.crate` archive (extraction method chosen from benchmark data comparing system `tar` vs pure-Rust `flate2` + `tar`) and construct `crates_io::NewCrate`.
+- Upload via `crates_io::Registry::publish` (`PUT <api>/crates/new`), returning typed `PublishOutcome` (`Published { warnings }`, `AlreadyPublished`, `RateLimited { retry_after, retry_at, detail }`) from real HTTP status codes and `Retry-After` headers.
+- Surface crates.io `Warnings` and handle `cargo_compat` `200 OK` JSON `"errors"` cleanly; on `429` retry during `release bootstrap`, re-upload the already-packaged `.crate` bytes without re-packaging.
+- Keep custom `publish: [...]` overrides and non-crates.io registries on subprocess execution.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `crates-io-direct-upload`: Package crates with `cargo package` and upload to crates.io via `verctl-registry`'s typed HTTP client with structured status codes and `Retry-After` headers.
+- `crates-io-direct-upload`: Package stock crates.io packages with `cargo package` and upload via `crates-io` 0.41.5 + `reqwest` reading real HTTP `429`, `Retry-After`, and `Warnings`.
 
 ## Impact
 
-- `verctl-registry`: add `publish_crate` (`PUT /api/v1/crates/new`), `NewCrate` metadata builder from `.crate` archive, and typed `PublishOutcome` (`Published { warnings }`, `AlreadyPublished`, `RateLimited { retry_after, detail }`, `ApiError { status, details }`).
-- `verctl-release/src/publish.rs`: use `cargo package` + `verctl_registry::publish_crate` for stock crates.io uploads, feeding the real `Retry-After` header directly into `Bucket::sync_empty`.
-- Removes `rate_limited` stderr text parsing for stock crates.io uploads.
-- Linked task: [`VER-162`](../../../tasks.yaml). Mirrors the architecture of [`VER-097`](../../../tasks.yaml) (`bun pm pack` + direct npm registry upload).
+- `Cargo.toml`, `verctl-registry/Cargo.toml`: add `crates-io = "0.41.5"` (and `flate2`/`tar` only if benchmark favors pure Rust).
+- `verctl-registry/src/publish.rs`: `reqwest` `HttpClient` adapter, `.crate` metadata reader, `crates_io_publish`, and unit/wiremock tests.
+- `verctl-release/src/publish.rs`: stock crates.io upload path using `cargo package` + `verctl_registry::publish::crates_io_publish`, feeding real `Retry-After` into `rate_limit::Bucket::sync_empty`.
+- Linked task: [`VER-162`](../../../tasks.yaml). Parity and OpenAPI compliance follow in [`VER-163`](../../../tasks.yaml) and [`VER-164`](../../../tasks.yaml).

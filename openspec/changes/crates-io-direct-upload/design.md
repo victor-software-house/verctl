@@ -1,31 +1,31 @@
-# Design: Direct crates.io upload via `cargo package` + `verctl-registry`
+# Design: Direct crates.io upload via `cargo package` + `crates-io` 0.41.5
 
-## Separation of concerns
+## Official `crates-io` crate with `reqwest` transport
 
-`cargo package` already runs Cargo's full `prepare_for_publish` pipeline: workspace inheritance resolution, `Cargo.toml` normalization, `Cargo.toml.orig` preservation, path-to-version dependency rewriting, license and README inclusion, and optional build verification.
-The resulting `target/package/<name>-<version>.crate` archive is a standard gzip-compressed tar archive containing the normalized `Cargo.toml` and packaged files.
+`crates-io` `0.41.5` (from `rust-lang/cargo`) depends only on `http`, `percent-encoding`, `serde`, `serde_json`, `thiserror`, and `url`.
+All six crates are already in `verctl`'s `Cargo.lock`, with zero `curl` or `openssl`.
+Implementing `crates_io::HttpClient` over `verctl-registry`'s existing `reqwest` client gives us:
 
-Uploading that archive to crates.io (`rust-lang/cargo`, `crates/crates-io/lib.rs`, `Registry::publish`) uses one HTTP `PUT` to `<api>/crates/new`:
+- Cargo's own `NewCrate`, `NewCrateDependency`, and `Warnings` types (updated automatically via Renovate so upstream schema changes surface at compile time).
+- Exact `<u32 le json_len><json><u32 le tarball_len><tarball>` framing in `crates_io::Registry::publish`.
+- Built-in `cargo_compat` handling (`200 OK` JSON `"errors"` decoded into `crates_io::Error::Api`).
+- Full `headers: Vec<String>` on `crates_io::Error::Api { code, headers, errors }`, preserving the real `Retry-After` HTTP header that `cargo publish` discards.
 
-- Request headers: `Content-Type: application/octet-stream`, `Accept: application/json`, `Authorization: <token>`, `User-Agent: verctl/<version>`.
-- Request body: `<u32 le json_len><utf-8 NewCrate JSON><u32 le tarball_len><.crate bytes>`.
-- Response handling:
-  - `200 OK`: parse `warnings` (`invalid_categories`, `invalid_badges`, `other`) and wait for sparse-index visibility as today.
-  - `429 Too Many Requests`: read `Retry-After` header directly (HTTP-date or integer seconds per RFC 9110), fall back to JSON `errors[].detail` only for human context, and return `PublishOutcome::RateLimited { retry_at, retry_after, detail }`.
-  - `400`/`409` with an already-published version detail: verify sparse-index listing and treat as `AlreadyPublished`.
-  - Any other non-2xx: return structured `PublishOutcome::ApiError { status, details }`.
+## Packaging once and retrying without re-packaging
 
-## Extracting `NewCrate` from the `.crate` archive
+1. For stock crates.io uploads (`Check::CratesIo` with `["cargo", "publish", ...]` and a registry token), replace `"publish"` with `"package"` and run `cargo package` once (honoring `--locked`, `--no-verify`, and `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` for locked workspace siblings).
+2. Resolve `<target_dir>/package/<name>-<version>.crate` via `cargo metadata --no-deps --format-version 1` (respecting `CARGO_TARGET_DIR`).
+3. Extract normalized `Cargo.toml` and optional `README` from the `.crate` archive into `crates_io::NewCrate`, normalizing dependency requirements via `semver::VersionReq::parse`.
+4. Call `verctl_registry::publish::crates_io_publish` inside the retry loop. On `PublishOutcome::RateLimited { retry_after, retry_at, detail }`, `release bootstrap` flushes trusted publishing, syncs `Bucket::sync_empty`, waits, and re-sends the already-built `.crate` file without re-running `cargo package`.
 
-Read `<name>-<version>/Cargo.toml` (and the declared `readme` file, if present) straight from the packaged `.crate` archive:
+## `.crate` archive extraction choice
 
-- Every `[package]` metadata field (`name`, `version`, `authors`, `description`, `documentation`, `homepage`, `readme`, `keywords`, `categories`, `license`, `license-file`, `repository`, `links`, `rust-version`), `[badges]`, `[features]`, and `[dependencies]` / `[build-dependencies]` / `[dev-dependencies]` / `[target.*.dependencies]` is already normalized by `cargo package`.
-- Map dependencies to Cargo's `NewCrateDependency` JSON schema (`name`, `version_req`, `features`, `optional`, `default_features`, `target`, `kind`, `registry`, `explicit_name_in_toml`, `artifact`, `bindep_target`, `lib`).
-- Validate parity against `cargo`'s own `prepare_transmit` on a matrix of workspace members, renamed deps, target-specific deps, optional/default-feature deps, badges, and READMEs.
+Before implementation, benchmark system `tar -xzf` against pure-Rust `flate2` (`zlib-rs`) plus `tar` in an ephemeral Linux box.
+Measure stripped release binary size (`[profile.release]`), extraction latency on small (50 KiB) and large (2.3 MiB) `.crate` archives, and compile impact.
+Record the measured numbers in the PR and tasks evidence.
 
 ## Scope boundaries
 
-- Applies to stock crates.io uploads (`Check::CratesIo`).
-- Custom `publish: [...]` commands and non-crates.io registries keep subprocess execution.
-- `verctl-registry` gains `flate2` + `tar` (or reuses existing workspace crates; check `Cargo.lock` before adding any crate).
-- Must be verified end-to-end against `staging.crates.io` before cutting `0.9.1`.
+- Applies to stock crates.io uploads with an environment token (CI OIDC, `release --new`, `release bootstrap`).
+- Custom `publish: [...]` commands, non-crates.io registries, and tokenless local `~/.cargo/credentials.toml` runs keep subprocess execution.
+- Parity against pinned `cargo publish` is verified in [`VER-163`](../cargo-new-crate-parity/proposal.md).
