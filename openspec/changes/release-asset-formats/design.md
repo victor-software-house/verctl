@@ -80,7 +80,7 @@ pub enum AssetFormat {
 3. **`format: raw` (when `external: false`):** runs `prepare` and `build`.
    It checks via `symlink_metadata` that the expanded `file` is a regular file and never a symlink.
    It canonicalizes `file` and verifies it stays under the canonical repository root.
-   Then it copies the file to `<root>/<name>` (or keeps it in place when both paths resolve to the same file) without invoking `tar`.
+   Then it checks via `symlink_metadata` that `<root>/<name>` is absent or a regular file (never a symlink) and copies `file` there, keeping it in place when both paths match by device and inode, without invoking `tar`.
 4. **`--prebuilt`:** continues to apply to `Binary` targets only; for `raw` targets the file is already built externally (`external: true`) or produced by `build`.
 
 ## 3. Content-Type inference (`verctl-github`)

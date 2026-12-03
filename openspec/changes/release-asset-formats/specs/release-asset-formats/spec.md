@@ -41,7 +41,7 @@ Two targets resolving to the same asset filename SHALL fail `Config::load`.
 ### Requirement: Raw targets stage one file without tar
 
 When `format` is `raw` and `external` is `false`, `assets.<id>.file` SHALL be required and stay inside the repository.
-`verctl release asset <id>` SHALL run `prepare` and `build`, verify via `symlink_metadata` that `file` is a regular file (never a symlink) whose canonical path stays under the canonical repository root, and copy it to `<root>/<name>` without invoking `tar`.
+`verctl release asset <id>` SHALL verify via `symlink_metadata` that `file` is a regular file under the canonical repository root and that `<root>/<name>` is absent or a regular file (never a symlink), then copy `file` there without `tar`.
 When every target is `raw`, a non-empty `assets.generated` SHALL fail `Config::load` naming `assets.generated`.
 
 #### Scenario: Building a raw installer asset
@@ -56,8 +56,8 @@ When every target is `raw`, a non-empty `assets.generated` SHALL fail `Config::l
 
 #### Scenario: Symlinked raw file is rejected
 
-- **WHEN** `assets.macos-pkg` sets `format: raw` and `file: build/App.pkg`, and `build/App.pkg` is a symlink or resolves outside the repository root
-- **THEN** `verctl release asset macos-pkg` refuses to stage it and fails naming `build/App.pkg`
+- **WHEN** `assets.macos-pkg` sets `format: raw` and `file: build/App.pkg`, and either `build/App.pkg` or `App.pkg` at the repository root is a symlink
+- **THEN** `verctl release asset macos-pkg` refuses to stage it and fails naming the symlink path
 
 #### Scenario: Generated files rejected on raw-only config
 
