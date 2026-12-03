@@ -77,6 +77,7 @@ pub(super) fn dry_run_of(reads: ReleaseContext<'_>, declared: &DeclaredAssets) -
         head: _,
         uploads,
         already,
+        hook_packages: _,
         tags,
         allowed,
         shortfalls,

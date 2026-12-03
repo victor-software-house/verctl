@@ -11,6 +11,7 @@ use verctl_registry::CratesIo;
 
 use super::assets::TagRelease;
 use super::dry_run::{at_head, nothing_to_release, proof_failed};
+use super::hooks::{HookPackage, build_packages};
 use super::tags::zero_tags;
 use super::{Allow, Check, Entry, Exemption, Plan, Row, Run, Scope};
 use crate::publisher::Upload;
@@ -33,6 +34,7 @@ pub(super) struct ReleaseContext<'a> {
     pub(super) head: String,
     pub(super) uploads: Vec<(&'a Entry, Vec<Upload>)>,
     pub(super) already: Vec<Row>,
+    pub(super) hook_packages: Vec<HookPackage>,
     pub(super) tags: Vec<TagRelease>,
     pub(super) allowed: Vec<Exemption>,
     pub(super) shortfalls: Vec<pending::Shortfall>,
@@ -94,6 +96,7 @@ pub(super) fn read_release<'a>(
     let head = git::head_sha(root)?;
     let here = at_head(&pending, &head)?;
     let selected = selected_packages(config, planned, here);
+    let hook_packages = build_packages(&selected);
     let (uploads, already) = gather_uploads(config, root, here, &selected, scope, &head)?;
     let repo = forge::repo(root)?;
     let zero_plans = zero_tags(config, &selected_zero(&selected))?;
@@ -116,6 +119,7 @@ pub(super) fn read_release<'a>(
         head,
         uploads,
         already,
+        hook_packages,
         tags,
         allowed,
         shortfalls: pending.shortfalls,

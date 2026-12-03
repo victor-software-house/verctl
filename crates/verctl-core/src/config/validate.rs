@@ -420,3 +420,16 @@ pub(super) fn no_version_label(prepare: &Prepare, _: &Config) -> garde::Result {
     }
     Ok(())
 }
+
+/// A declared hook argv must name at least a non-empty program.
+pub(super) fn non_empty_hook_argv(value: &Option<Vec<String>>, _: &Config) -> garde::Result {
+    let Some(argv) = value else {
+        return Ok(());
+    };
+    if argv.is_empty() || argv[0].trim().is_empty() {
+        return Err(garde::Error::new(
+            "must name a program (at least one non-empty argument), or be omitted",
+        ));
+    }
+    Ok(())
+}

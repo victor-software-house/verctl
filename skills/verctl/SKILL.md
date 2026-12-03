@@ -214,7 +214,8 @@ Once something is left to release, and before the draft, `release` runs the chec
 A failed check stops the run with nothing published.
 
 `release --dry-run` (`-n`) makes every read the release makes, so it needs `GITHUB_TOKEN`, fails where the release would, and writes nothing.  
-`--crates-io-api` (`VERCTL_CRATES_IO_API`) and `--crates-io-index` (`VERCTL_CRATES_IO_INDEX`) point the run at another crates.io, such as staging.
+`--crates-io-api` (`VERCTL_CRATES_IO_API`) and `--crates-io-index` (`VERCTL_CRATES_IO_INDEX`) point the run at another crates.io, such as staging.  
+Top-level `publish.before` and `publish.after` run repo-owned hooks before drafts/uploads and after all uploads succeed (before tag finalization), receiving `VERCTL_PUBLISH_PACKAGES` JSON (`name`, `version`, `path`, `publisher`) with credentials stripped.
 
 `verctl release` fetches the default branch (that one ref, with history) only when `origin/<default>` is missing.  
 It rewrites `origin/HEAD` only from `VERCTL_DEFAULT_BRANCH`.  

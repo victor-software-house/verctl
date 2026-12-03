@@ -617,7 +617,8 @@ A package with `publisher: none` is released on GitHub only: `release` creates i
 A manifest that opts out of publishing needs no `publisher: none`: a `Cargo.toml` with `publish = false` or `[]`, or a `package.json` with `"private": true`.
 
 `publish` on a package has options of its publisher.  
-`publish: {verify: false}` makes cargo upload with `--no-verify`, for a crate CI already packs on every commit to the default branch, and keeps the crates.io check.
+`publish: {verify: false}` makes cargo upload with `--no-verify`, for a crate CI already packs on every commit to the default branch, and keeps the crates.io check.  
+Top-level `publish.before` and `publish.after` run repository-owned argv hooks before drafts/uploads and once after every package publishes (before finalizing tags), passing the resolved `{ name, version, path, publisher }` array in `VERCTL_PUBLISH_PACKAGES` with credentials stripped.
 
 `check [CHECK]...` runs each check it names once, from `fragments`, `served`, `versions`, `registry` and `trust`.  
 Bare `check` runs `fragments` and `served`, which need only the checkout, and `--all` (`-a`) runs every check.

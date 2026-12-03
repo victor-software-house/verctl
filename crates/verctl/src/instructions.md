@@ -602,6 +602,13 @@ A failed proof check fails it as it fails the release, before any later read, wi
 `--crates-io-index <URL>` (`VERCTL_CRATES_IO_INDEX`) names the sparse index that `release` and `status` read to learn whether a version is published.  
 Both default to crates.io, and crates.io's staging instance (`https://staging.crates.io/api/v1` and `https://index.staging.crates.io`) is the other use.
 
+### Publish hooks
+
+Top-level `publish` declares optional `before` and `after` argv commands around registry uploads.  
+`publish.before` runs once in the repository root after HEAD and release proofs pass and before drafts or uploads start; a non-zero exit stops the run with nothing published.  
+`publish.after` runs once after all registry uploads succeed and before drafts finalize into tags; a non-zero exit records a draft stop so reruns resume without creating a broken tag.  
+Both hooks receive `VERCTL_PUBLISH_PACKAGES` as a JSON array of `{ name, version, path, publisher }` objects with all GitHub and registry credentials stripped, and neither runs on `--dry-run` or `--releases-only`.
+
 ### The release order
 
 `release` makes every step it can undo first.  

@@ -87,6 +87,21 @@ pub fn run_inherit_env(argv: &[String], env: &[(&str, &str)], timeout: Duration)
     inherit(argv, None, env, timeout)
 }
 
+/// [`run_inherit`] in `dir`, with `env` set on the command and credentials
+/// stripped.
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`run_inherit`].
+pub fn run_inherit_in_env(
+    argv: &[String],
+    dir: Option<&Path>,
+    env: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<()> {
+    inherit(argv, dir, env, timeout)
+}
+
 /// The variables that carry GitHub credentials.
 /// A publisher, a dependency build script, and an asset build all run as
 /// children of a job that has a token able to write contents.

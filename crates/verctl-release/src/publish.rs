@@ -22,6 +22,7 @@ mod assets;
 mod bootstrap_defer;
 mod burst;
 mod dry_run;
+mod hooks;
 mod prepare;
 mod tags;
 mod upload;
@@ -36,6 +37,8 @@ use burst::{already_published, rate_limited};
 #[cfg(test)]
 use dry_run::at_head;
 use dry_run::{dry_run_of, stage_dry_run};
+pub use hooks::{HookPackage, PACKAGES_ENV};
+use hooks::{maybe_run_after, maybe_run_before};
 pub use prepare::full_history;
 use prepare::{Gate, Preparation, ReleaseContext, prove_version_commit, read_release};
 pub use tags::tags_for;
@@ -499,6 +502,7 @@ fn apply_release(
         head,
         uploads,
         already,
+        hook_packages,
         tags,
         allowed,
         shortfalls,
@@ -509,6 +513,9 @@ fn apply_release(
         .iter()
         .map(|tag| still_lacking(tag, declared, &files))
         .collect();
+    if matches!(write_mode, WriteMode::Release) {
+        maybe_run_before(inputs, &uploads, &hook_packages)?;
+    }
     let drafts = tags
         .iter()
         .map(|tag| tag.open(&token, &repo, &head, declared))
@@ -549,6 +556,7 @@ fn apply_release(
         Ok(uploaded) => uploaded,
         Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
     };
+    maybe_run_after(inputs, &session, &drafts, &deferred, &hook_packages)?;
     let packages = already.into_iter().chain(lines).collect();
     let (outcome, completion) = complete_or_defer(&session, drafts, &owed, &deferred)?;
     upload_warnings.extend(completion.warnings);

@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize, de};
 
 use super::Config;
 use super::validate::{
-    each_id_is_declared, no_id_is_listed_twice, something_to_rewrite, tag_template_placeholders,
+    each_id_is_declared, no_id_is_listed_twice, non_empty_hook_argv, something_to_rewrite,
+    tag_template_placeholders,
 };
 
 /// A file that serves a package version and must track it.
@@ -426,6 +427,25 @@ pub struct Prepare {
 /// it. serde calls this only when the key is in the document.
 fn key_present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
     IgnoredAny::deserialize(deserializer).map(|_| true)
+}
+
+/// Commands `release` runs around the registry uploads.
+///
+/// Unknown keys fail the load, as in every other block.
+#[derive(Debug, Clone, Deserialize, Default, Validate)]
+#[serde(deny_unknown_fields)]
+#[garde(context(Config as config))]
+#[non_exhaustive]
+pub struct PublishHooks {
+    /// argv run once after versions are proved on HEAD and before the first
+    /// publisher upload. A non-zero exit stops the run with nothing published.
+    /// Omit to run no pre-publish hook.
+    #[garde(custom(non_empty_hook_argv))]
+    pub before: Option<Vec<String>>,
+    /// argv run once after every package in the release has published. Omit to
+    /// run no post-publish hook.
+    #[garde(custom(non_empty_hook_argv))]
+    pub after: Option<Vec<String>>,
 }
 
 /// The Version PR's title and commit message.
