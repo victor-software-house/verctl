@@ -86,6 +86,9 @@ pub struct RegistryToken {
     /// The token that creates a crate, when `value` is another: the
     /// registry-token secret next to a trusted-publishing token.
     creation: Option<String>,
+    /// Whether `value` came from [`TRUSTED`] (an OIDC trusted-publishing token)
+    /// rather than [`SECRET`] (a static API token).
+    has_trusted_publishing: bool,
 }
 
 impl fmt::Debug for RegistryToken {
@@ -124,17 +127,19 @@ impl RegistryToken {
         trusted: Option<String>,
         variable: &str,
     ) -> Result<Option<Self>> {
-        let value = match (secret, trusted) {
+        let (value, has_trusted_publishing) = match (secret, trusted) {
             (Some(_), Some(_)) => bail!(
                 "{SECRET} and {TRUSTED} are both set: pass either the registry-token secret or crates-io-trusted-publishing"
             ),
-            (Some(value), None) | (None, Some(value)) => value,
+            (Some(value), None) => (value, false),
+            (None, Some(value)) => (value, true),
             (None, None) => return Ok(None),
         };
         Ok(Some(Self {
             variable: variable.to_owned(),
             value,
             creation: None,
+            has_trusted_publishing,
         }))
     }
 
@@ -175,13 +180,23 @@ impl RegistryToken {
                 variable: variable.to_owned(),
                 value,
                 creation: Some(secret),
+                has_trusted_publishing: true,
             },
             None => Self {
                 variable: variable.to_owned(),
                 value: secret,
                 creation: None,
+                has_trusted_publishing: false,
             },
         })
+    }
+
+    /// Whether regular (non-creation) uploads use a crates.io
+    /// trusted-publishing token from [`TRUSTED`] rather than a static API token
+    /// from [`SECRET`].
+    #[must_use]
+    pub const fn has_trusted_publishing(&self) -> bool {
+        self.has_trusted_publishing
     }
 
     /// The one variable the publisher runs with: its name and the token.
@@ -246,10 +261,12 @@ mod tests {
             "CARGO_REGISTRY_TOKEN",
         )
         .expect("both");
+        assert!(token.has_trusted_publishing());
         assert_eq!(token.creation_env(), ("CARGO_REGISTRY_TOKEN", "secr3t"));
         assert_eq!(token.env(), ("CARGO_REGISTRY_TOKEN", "trust3d"));
         let alone = RegistryToken::resolve_new(Some("secr3t".into()), None, "NODE_AUTH_TOKEN")
             .expect("registry token alone");
+        assert!(!alone.has_trusted_publishing());
         assert_eq!(alone.creation_env(), ("NODE_AUTH_TOKEN", "secr3t"));
         assert_eq!(alone.env(), ("NODE_AUTH_TOKEN", "secr3t"));
     }

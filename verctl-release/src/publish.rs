@@ -34,6 +34,12 @@ use crate::{
     Writes, assets, first_publish, forge, pending, publisher, registry_check, release, trust,
 };
 
+mod bootstrap_defer;
+
+use bootstrap_defer::{
+    DEFERRED_OIDC, UploadAction, leave_drafts_for_oidc, stage_drafts_for_bootstrap, upload_action,
+};
+
 /// How long one package upload may run.
 pub const PUBLISH_TIMEOUT: Duration = Duration::from_mins(10);
 
@@ -739,6 +745,7 @@ pub(crate) fn run_pending_with_burst(
     let Uploaded {
         packages: lines,
         created,
+        deferred,
         warnings: mut upload_warnings,
     } = match run_uploads(uploads, registry_token, crates_io, &scope.new_crates, burst) {
         Ok(uploaded) => uploaded,
@@ -748,7 +755,11 @@ pub(crate) fn run_pending_with_burst(
     let Completion {
         releases,
         warnings: release_warnings,
-    } = finish_releases(&token, &repo, &head, &tags, &declared, drafts, &owed)?;
+    } = if deferred.is_empty() {
+        finish_releases(&token, &repo, &head, &tags, &declared, drafts, &owed)?
+    } else {
+        leave_drafts_for_oidc(&token, &repo, drafts, &owed, &deferred)?
+    };
     upload_warnings.extend(release_warnings);
     Ok(Run {
         outcome: Outcome::Released,
@@ -783,53 +794,6 @@ fn upload_declared_assets(
         }
     }
     Ok(())
-}
-
-/// Report the staged draft Releases without publishing any crate or creating
-/// any tag, so the operator can run `verctl release bootstrap` locally and
-/// finalize the exact same mutable draft into the one immutable Release.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "collects the release context fields into the final staged Run report"
-)]
-fn stage_drafts_for_bootstrap(
-    token: &str,
-    repo: &github::Repo,
-    drafts: Vec<ReleaseHandle>,
-    owed: &[Vec<String>],
-    already: Vec<Row>,
-    allowed: Vec<Exemption>,
-    shortfalls: Vec<pending::Shortfall>,
-    proof: &Proof,
-) -> Result<Run> {
-    let mut releases = Vec::with_capacity(drafts.len());
-    let mut warnings = Vec::new();
-    for (opened, owed) in drafts.into_iter().zip(owed) {
-        let url = match opened {
-            ReleaseHandle::Published { url, id: _ } => url,
-            ReleaseHandle::Draft(id) => github::release_url(token, repo, id)?,
-        };
-        if !owed.is_empty() {
-            warnings.push(format!("draft {url} lacks {}", owed.join(", ")));
-        }
-        releases.push(url);
-    }
-    let awaiting_bootstrap = proof.missing_crates();
-    let proof_rows = proof.rows_after(&awaiting_bootstrap, &awaiting_bootstrap);
-    Ok(Run {
-        outcome: Outcome::AwaitingBootstrap,
-        published: Summary {
-            packages: already,
-            releases,
-        },
-        allowed,
-        shortfalls,
-        warnings,
-        proof: proof_rows,
-        checked: None,
-        created: Vec::new(),
-        awaiting_bootstrap,
-    })
 }
 
 /// What a run's last step did to each Release.
@@ -1121,6 +1085,7 @@ struct UploadFailure {
 struct Uploaded {
     packages: Vec<Row>,
     created: Vec<String>,
+    deferred: Vec<String>,
     warnings: Vec<String>,
 }
 
@@ -1145,6 +1110,7 @@ fn run_uploads(
 ) -> Result<Uploaded, UploadFailure> {
     let mut packages = Vec::new();
     let mut created = Vec::new();
+    let mut deferred = Vec::new();
     let mut warnings = Vec::new();
     let mut pending_trust = Vec::new();
     for (entry, uploads) in uploads {
@@ -1171,36 +1137,45 @@ fn run_uploads(
             });
             let is_crates_io = matches!(&upload.check, registry::Check::CratesIo { name: _ });
             let coord = format!("{}@{}", upload.name, upload.version);
-            let already_listed = !matches!(&upload.check, registry::Check::Unchecked)
-                && upload
-                    .check
-                    .lists(crates_io.index, &upload.version, env.as_slice())
-                    .with_context(|| coord.clone())
-                    .map_err(|error| {
-                        burst.flush_created(&mut pending_trust);
-                        stopped(entry, &upload, error)
-                    })?;
-            let note = if already_listed {
-                Some("already".to_owned())
-            } else {
-                if is_crates_io {
-                    burst.before_publish(&coord, slot, &mut pending_trust);
+            let action = upload_action(
+                &upload,
+                &coord,
+                slot,
+                env,
+                registry_token,
+                crates_io,
+                new_crates,
+            )
+            .map_err(|error| {
+                burst.flush_created(&mut pending_trust);
+                stopped(entry, &upload, error)
+            })?;
+            let note = match action {
+                UploadAction::AlreadyListed => Some("already".to_owned()),
+                UploadAction::DeferToOidc(name) => {
+                    deferred.push(name);
+                    Some(DEFERRED_OIDC.to_owned())
                 }
-                let uploaded = upload_one(
-                    entry,
-                    &upload,
-                    &coord,
-                    env,
-                    crates_io,
-                    slot,
-                    burst,
-                    &mut pending_trust,
-                    &mut warnings,
-                )?;
-                if is_crates_io && uploaded.is_none() {
-                    burst.record_published(slot);
+                UploadAction::Publish => {
+                    if is_crates_io {
+                        burst.before_publish(&coord, slot, &mut pending_trust);
+                    }
+                    let uploaded = upload_one(
+                        entry,
+                        &upload,
+                        &coord,
+                        env,
+                        crates_io,
+                        slot,
+                        burst,
+                        &mut pending_trust,
+                        &mut warnings,
+                    )?;
+                    if is_crates_io && uploaded.is_none() {
+                        burst.record_published(slot);
+                    }
+                    uploaded
                 }
-                uploaded
             };
             if let (true, registry::Check::CratesIo { name }) = (creating, &upload.check) {
                 created.push(name.clone());
@@ -1222,6 +1197,7 @@ fn run_uploads(
     Ok(Uploaded {
         packages,
         created,
+        deferred,
         warnings,
     })
 }
