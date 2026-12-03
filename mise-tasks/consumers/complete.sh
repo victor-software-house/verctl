@@ -13,6 +13,7 @@ set -eu
 
 project=${CONSUMER_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/consumer}
 rc=$(mktemp -d)
+# shellcheck disable=SC2154 # mise populates usage_shell from #USAGE
 session=tab-$usage_shell
 mise=$(command -v mise)
 bash=bash
@@ -22,11 +23,13 @@ fi
 
 case "$usage_shell" in
   bash)
+    # shellcheck disable=SC2016 # written verbatim into rc file for the subshell
     printf 'eval "$(%s activate bash)"\nPS1="$ "\n' "$mise" >"$rc/bashrc"
     printf 'set show-all-if-ambiguous on\n' >"$rc/inputrc"
     shell="env INPUTRC=$rc/inputrc $bash --noprofile --rcfile $rc/bashrc -i"
     ;;
   zsh)
+    # shellcheck disable=SC2016 # written verbatim into rc file for the subshell
     printf 'eval "$(%s activate zsh)"\nPS1="$ "\n' "$mise" >"$rc/.zshrc"
     shell="env ZDOTDIR=$rc zsh -d -i"
     ;;

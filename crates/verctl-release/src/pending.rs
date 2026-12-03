@@ -312,17 +312,13 @@ pub fn pending(
         };
         let tagged_at =
             (!release_commit.eq_ignore_ascii_case(&head)).then_some(release_commit.as_str());
-        let listed = registry_lists(
+        let lookup = RegistryLookup {
             config,
             root,
-            spec,
-            entry,
-            release,
             tagged_at,
             asked,
-            count,
-            &mut post_tag_members,
-        )?;
+        };
+        let listed = registry_lists(&lookup, spec, entry, release, count, &mut post_tag_members)?;
         let head_targets: &[MatrixTarget] = if index == 0 { &targets } else { &[] };
         let declared = checked_targets(head_targets, &release.assets, || {
             declared_at(root, config_path, &release_commit)
@@ -526,6 +522,14 @@ fn tag_of(planned: &publish::Plan, entry: &publish::Entry) -> Result<(String, St
         .with_context(|| format!("no release tag for {}", entry.name))
 }
 
+/// Repository and registry lookup inputs shared across a package's uploads.
+struct RegistryLookup<'a> {
+    config: &'a Config,
+    root: &'a Path,
+    tagged_at: Option<&'a str>,
+    asked: QueryContext<'a>,
+}
+
 /// Whether the registry has `entry`'s version: for a workspace package, every
 /// member's.
 ///
@@ -548,50 +552,50 @@ fn tag_of(planned: &publish::Plan, entry: &publish::Entry) -> Result<(String, St
 /// release and is not owed by it. That matches [`checked_targets`] and
 /// [`checked_bundle`] so adding a workspace crate never reopens an already
 /// tagged release or blocks the next Version PR.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "internal helper passing the release lookup context and post-tag accumulator"
-)]
 fn registry_lists(
-    config: &Config,
-    root: &Path,
+    lookup: &RegistryLookup<'_>,
     spec: &PackageSpec,
     entry: &publish::Entry,
     release: &ReleaseState,
-    tagged_at: Option<&str>,
-    asked: QueryContext<'_>,
     count: Option<&mut Count>,
     post_tag_members: &mut BTreeSet<String>,
 ) -> Result<bool> {
     if entry.argv.is_empty() {
         return Ok(true);
     }
-    let uploads = publisher::uploads(config, spec, root, entry)?;
-    let spec_manifest = root.join(&spec.path);
-    let existed_crates = match tagged_at {
+    let uploads = publisher::uploads(lookup.config, spec, lookup.root, entry)?;
+    let spec_manifest = lookup.root.join(&spec.path);
+    let existed_crates = match lookup.tagged_at {
         Some(sha)
             if uploads
                 .iter()
                 .any(|upload| matches!(upload.check, Check::CratesIo { name: _ })) =>
         {
-            Some(cargo_packages_at(root, sha, &spec_manifest)?)
+            Some(cargo_packages_at(lookup.root, sha, &spec_manifest)?)
         }
         Some(_) | None => None,
     };
-    uploads_listed_with(&uploads, &entry.noun, release, asked, count, |upload| {
-        let Some(known) = &existed_crates else {
-            return Ok(true);
-        };
-        let Check::CratesIo { name } = &upload.check else {
-            return Ok(true);
-        };
-        if known.contains(name) {
-            Ok(true)
-        } else {
-            post_tag_members.insert(name.clone());
-            Ok(false)
-        }
-    })
+    uploads_listed_with(
+        &uploads,
+        &entry.noun,
+        release,
+        lookup.asked,
+        count,
+        |upload| {
+            let Some(known) = &existed_crates else {
+                return Ok(true);
+            };
+            let Check::CratesIo { name } = &upload.check else {
+                return Ok(true);
+            };
+            if known.contains(name) {
+                Ok(true)
+            } else {
+                post_tag_members.insert(name.clone());
+                Ok(false)
+            }
+        },
+    )
 }
 
 /// Where a registry check reads: the crates.io sparse index for a crate, and

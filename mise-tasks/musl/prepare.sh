@@ -6,6 +6,7 @@
 # musl-gcc on its PATH needs no install.
 set -euo pipefail
 
+# shellcheck disable=SC2154 # mise populates usage_triple from #USAGE
 rustup target add "${usage_triple}"
 if ! command -v musl-gcc > /dev/null; then
   sudo apt-get update --quiet

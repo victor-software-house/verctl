@@ -5,6 +5,7 @@
 # so the build scripts of aws-lc-sys and ring compile with musl-gcc.
 set -euo pipefail
 
+# shellcheck disable=SC2154 # mise populates usage_triple from #USAGE
 cc_variable="CC_${usage_triple//-/_}"
 export "${cc_variable}=musl-gcc"
 exec cargo build --release --locked --target "${usage_triple}"
