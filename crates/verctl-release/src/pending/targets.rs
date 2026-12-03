@@ -1,0 +1,136 @@
+use std::fmt;
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use ctl_core::input::Input;
+use serde::de::{IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
+use verctl_core::config;
+use verctl_git as git;
+
+use crate::assets::MatrixTarget;
+
+/// The asset targets a release is checked for. HEAD declares `targets`, and
+/// the release is checked only for those its release commit declared too. A
+/// target added after the release never reopens it.
+///
+/// A release that already contains every target's asset is checked for them
+/// all. `declared` is then never called, so its old config never has to parse.
+/// Otherwise `declared` gives the target ids the release commit's config
+/// declared, and `None` for a commit with no config, which is checked for no
+/// asset.
+pub(super) fn checked_targets(
+    targets: &[MatrixTarget],
+    assets: &[String],
+    declared: impl FnOnce() -> Result<Option<Vec<String>>>,
+) -> Result<Vec<MatrixTarget>> {
+    if targets.iter().all(|target| assets.contains(&target.asset)) {
+        return Ok(targets.to_vec());
+    }
+    let ids = declared()?.unwrap_or_default();
+    Ok(targets
+        .iter()
+        .filter(|target| ids.contains(&target.id))
+        .cloned()
+        .collect())
+}
+
+/// The bundle a release is checked for: HEAD declares `bundle`, and the
+/// release is checked for it when it already contains it, or when its version
+/// commit set `packslip` too, which `declared` reads. A release that shipped
+/// before `packslip` stays complete.
+pub(super) fn checked_bundle<'a>(
+    bundle: Option<&'a str>,
+    assets: &[String],
+    declared: impl FnOnce() -> Result<bool>,
+) -> Result<Option<&'a str>> {
+    let Some(name) = bundle else {
+        return Ok(None);
+    };
+    if assets.iter().any(|existing| existing == name) || declared()? {
+        return Ok(Some(name));
+    }
+    Ok(None)
+}
+
+/// The asset target ids the config at `path` declared at commit `sha`, or
+/// `None` when that commit has no file there. `path` is the config this run
+/// loaded, so a nested or renamed config is read where it lives.
+pub(super) fn declared_at(root: &Path, path: &Path, sha: &str) -> Result<Option<Vec<String>>> {
+    Ok(declared_config_at(root, path, sha)?
+        .map(|declared| declared.assets.map_or_default(|assets| assets.0)))
+}
+
+/// Whether the config at `path` set `packslip` at commit `sha`, and `false`
+/// when that commit has no file there. A Release is checked for the bundle
+/// only if its version commit declared it, so adding `packslip` later never
+/// reopens a Release that shipped without one.
+pub(super) fn packslip_declared_at(root: &Path, path: &Path, sha: &str) -> Result<bool> {
+    Ok(declared_config_at(root, path, sha)?.is_some_and(|declared| declared.packslip.is_some()))
+}
+
+fn declared_config_at(root: &Path, path: &Path, sha: &str) -> Result<Option<DeclaredTargets>> {
+    let path = path
+        .canonicalize()
+        .with_context(|| format!("resolve {}", path.display()))?;
+    let Some(raw) = git::file_at(root, sha, &path)? else {
+        return Ok(None);
+    };
+    let declared: DeclaredTargets = Input::new(format!("{} at {sha}", path.display()), &raw)
+        .parse()
+        .with_context(|| format!("the asset targets of {} at commit {sha}", path.display()))?;
+    Ok(Some(declared))
+}
+
+/// The asset target ids an old revision of the config contains, and nothing
+/// else. It is read without the current schema: a key that a later verctl
+/// renamed or removed must not stop an old release from being judged. Unknown
+/// keys are ignored here and only here.
+#[derive(Deserialize)]
+pub(super) struct DeclaredTargets {
+    /// `assets`, when the revision declares any.
+    #[serde(default)]
+    pub(super) assets: Option<TargetIds>,
+    /// `packslip`, when the revision sets it. Its value is not read.
+    #[serde(default)]
+    pub(super) packslip: Option<IgnoredAny>,
+}
+
+/// The `assets` mapping of an old config, reduced to its target ids, in file
+/// order. A target sits directly under `assets`, beside the settings
+/// ([`config::Assets::SETTINGS`]), so every key that is not a setting is a
+/// target. The fields of a target are not read.
+pub(super) struct TargetIds(pub(super) Vec<String>);
+
+impl<'de> Deserialize<'de> for TargetIds {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let keys = mapping_keys(deserializer)?;
+        Ok(Self(
+            keys.into_iter()
+                .filter(|key| !config::Assets::SETTINGS.contains(&key.as_str()))
+                .collect(),
+        ))
+    }
+}
+
+/// The keys of a mapping, each value skipped unread.
+fn mapping_keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    struct Keys;
+    impl<'de> Visitor<'de> for Keys {
+        type Value = Vec<String>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a mapping of asset targets")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+            let mut keys = Vec::new();
+            while let Some(key) = map.next_key::<String>()? {
+                map.next_value::<IgnoredAny>()?;
+                keys.push(key);
+            }
+            Ok(keys)
+        }
+    }
+    deserializer.deserialize_map(Keys)
+}
