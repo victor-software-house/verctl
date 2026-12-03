@@ -1,5 +1,11 @@
 # Changelog
 
+## verctl 0.9.3
+
+### Breaking
+
+- Enforce crates.io trusted-publishing-only (`trustpub_only = true`) by default in `check registry`, `check trust`, `release trust`, and `release bootstrap`, with `trusted_publishing_only: false` in `.ctl/ver.yaml` and `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) as opt-outs ([#508](https://github.com/victor-software-house/verctl/pull/508)).
+
 ## verctl 0.9.2
 
 ### Added
