@@ -306,6 +306,24 @@ queue:
         whose older crates enforce trustpub_only must not try to republish those
         older crates locally with an API token.
 
+  - id: VER-170
+    title: Support raw, zip, and externally built release assets across verctl
+    scope: >-
+      verctl-core, verctl-github, verctl-release, verctl,
+      .github/workflows/release.yml
+    outcome: >-
+      A repository can declare tar.gz, zip, or raw release assets (such as macOS
+      .pkg/.dmg installers, .deb/.rpm/.msi packages, or signed external artifacts) in
+      .ctl/ver.yaml, build them with verctl release asset or supply them via --assets-dir,
+      and publish them atomically into immutable GitHub Releases without hand-written
+      draft or polling scripts.
+    blocked_by: []
+    acceptance:
+      - AssetTarget accepts format (tar.gz, zip, raw; default tar.gz), name, file, and external (default false), validated once at Config::load with zero breaking change to existing tar.gz configs.
+      - verctl release asset <id> stages raw files without tar czf, packs zip archives when format is zip, refuses external targets, and verctl release --assets-dir uploads every declared asset with extension-matched Content-Type into the draft Release before publishing.
+      - verctl status --github-output omits external targets from the build matrix while keeping them in declared, release.yml exposes released/tag/version workflow_call outputs, and all ctl-bundle-contract surfaces (instructions, skill, README, rustdoc, changeset) move together.
+    plan: openspec/changes/release-asset-formats/proposal.md
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
