@@ -3381,9 +3381,12 @@ mod tests {
     #[tokio::test]
     async fn the_checksum_is_the_digest_github_holds() {
         let server = MockServer::start().await;
-        upload_target_json(&serde_json::json!([
-            { "name": "lib-1.0.0-linux-x64.tar.gz", "state": "uploaded", "digest": "sha256:abc123" }
-        ]))
+        upload_target_json(
+            &server.uri(),
+            &serde_json::json!([
+                { "name": "lib-1.0.0-linux-x64.tar.gz", "state": "uploaded", "digest": "sha256:abc123" }
+            ]),
+        )
         .mount(&server)
         .await;
         assert_eq!(
@@ -3397,9 +3400,12 @@ mod tests {
     #[tokio::test]
     async fn an_asset_without_a_digest_has_no_checksum() {
         let server = MockServer::start().await;
-        upload_target_json(&serde_json::json!([
-            { "name": "lib-1.0.0-linux-x64.tar.gz", "state": "uploaded", "digest": null }
-        ]))
+        upload_target_json(
+            &server.uri(),
+            &serde_json::json!([
+                { "name": "lib-1.0.0-linux-x64.tar.gz", "state": "uploaded", "digest": null }
+            ]),
+        )
         .mount(&server)
         .await;
         let error = sha256_of(&server, "lib-1.0.0-linux-x64.tar.gz")
@@ -3425,12 +3431,15 @@ mod tests {
     async fn a_draft_asset_downloads_through_the_redirect_without_the_token() {
         let server = MockServer::start().await;
         let uri = server.uri();
-        upload_target_json(&serde_json::json!([{
-            "name": "app.tar.gz",
-            "state": "uploaded",
-            "url": format!("{uri}/repos/{OWNER}/{NAME}/releases/assets/9"),
-            "digest": "sha256:abc123"
-        }]))
+        upload_target_json(
+            &uri,
+            &serde_json::json!([{
+                "name": "app.tar.gz",
+                "state": "uploaded",
+                "url": format!("{uri}/repos/{OWNER}/{NAME}/releases/assets/9"),
+                "digest": "sha256:abc123"
+            }]),
+        )
         .mount(&server)
         .await;
         Mock::given(method("GET"))
@@ -3474,12 +3483,15 @@ mod tests {
     async fn a_second_redirect_fails_the_download() {
         let server = MockServer::start().await;
         let uri = server.uri();
-        upload_target_json(&serde_json::json!([{
-            "name": "app.tar.gz",
-            "state": "uploaded",
-            "url": format!("{uri}/repos/{OWNER}/{NAME}/releases/assets/9"),
-            "digest": "sha256:abc123"
-        }]))
+        upload_target_json(
+            &uri,
+            &serde_json::json!([{
+                "name": "app.tar.gz",
+                "state": "uploaded",
+                "url": format!("{uri}/repos/{OWNER}/{NAME}/releases/assets/9"),
+                "digest": "sha256:abc123"
+            }]),
+        )
         .mount(&server)
         .await;
         Mock::given(method("GET"))

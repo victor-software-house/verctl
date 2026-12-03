@@ -1,6 +1,8 @@
 //! GitHub Release asset upload helper with extension-based `Content-Type`.
 
+use std::ffi::OsStr;
 use std::fmt::Write as _;
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use http::{Method, Request, header};
@@ -12,25 +14,29 @@ use verctl_core::repo::Repo;
 /// chosen from its filename suffix.
 #[must_use]
 pub fn asset_content_type(name: &str) -> &'static str {
-    let lower = name.to_ascii_lowercase();
-    if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
-        "application/gzip"
-    } else if lower.ends_with(".zip") {
-        "application/zip"
-    } else if lower.ends_with(".dmg") {
-        "application/x-apple-diskimage"
-    } else if lower.ends_with(".deb") {
-        "application/vnd.debian.binary-package"
-    } else if lower.ends_with(".rpm") {
-        "application/x-rpm"
-    } else if lower.ends_with(".msi") {
-        "application/x-msi"
-    } else if lower.ends_with(".json") {
-        "application/json"
-    } else if lower.ends_with(".sha256") || lower.ends_with(".txt") {
-        "text/plain; charset=utf-8"
-    } else {
-        "application/octet-stream"
+    let path = Path::new(name);
+    let Some(ext) = path.extension().and_then(OsStr::to_str) else {
+        return "application/octet-stream";
+    };
+    if ext.eq_ignore_ascii_case("gz")
+        && path
+            .file_stem()
+            .and_then(|stem| Path::new(stem).extension())
+            .and_then(OsStr::to_str)
+            .is_some_and(|inner| inner.eq_ignore_ascii_case("tar"))
+    {
+        return "application/gzip";
+    }
+    match ext.to_ascii_lowercase().as_str() {
+        "tgz" => "application/gzip",
+        "zip" => "application/zip",
+        "dmg" => "application/x-apple-diskimage",
+        "deb" => "application/vnd.debian.binary-package",
+        "rpm" => "application/x-rpm",
+        "msi" => "application/x-msi",
+        "json" => "application/json",
+        "sha256" | "txt" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
     }
 }
 
