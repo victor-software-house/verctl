@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use verctl_core::changelog::{Commit, PullRequest};
 use verctl_core::config::{Changelog, Proposal};
 use verctl_core::env::version_branch;
 use verctl_core::fragment::{self, Fragment};
@@ -19,11 +20,11 @@ use crate::prepare::PlanEntry;
 /// checkout without that remote renders the same bare entries everywhere.
 #[derive(Debug, Clone, Default)]
 pub struct FragmentOrigin {
-    by_path: BTreeMap<PathBuf, Origin>,
+    pub(super) by_path: BTreeMap<PathBuf, Origin>,
 }
 
 #[derive(Debug, Clone)]
-enum Origin {
+pub(super) enum Origin {
     PullRequest(PullRequest),
     Commit(Commit),
 }

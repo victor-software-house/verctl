@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use cargo_config2::Config as CargoConfig;
 use cargo_toml::{Dependency as TomlDependency, Manifest, Package as TomlPackage, Publish};
 use glob::Pattern;

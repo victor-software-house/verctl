@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 
 use super::PublisherSpec;
 use crate::config::{Config, PackageSpec, Prerelease, PublishOptions};
@@ -11,7 +11,7 @@ use crate::{members, opt_out};
 /// exist, as the [`bun info`] page documents.
 ///
 /// [`bun info`]: https://bun.com/docs/pm/cli/info
-const BUN_QUERY: [&str; 5] = ["bun", "pm", "view", "{name}@{version}", "version"];
+pub(super) const BUN_QUERY: [&str; 5] = ["bun", "pm", "view", "{name}@{version}", "version"];
 
 /// The publisher name for a package released only on GitHub: a tag and a
 /// Release, with assets when declared, and no registry step. Its argv is

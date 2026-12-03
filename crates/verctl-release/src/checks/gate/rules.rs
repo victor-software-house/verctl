@@ -1,13 +1,17 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use verctl_core::config::Config;
 use verctl_git as git;
 use verctl_github as github;
 
+use super::REPAIR_LABEL;
 use crate::{forge, release};
 
+/// Changed paths relative to the default-branch merge-base that a
+/// [`REPAIR_LABEL`] pull request may not touch.
 pub(super) fn repair_disallowed_paths(root: &Path, config: &Config) -> Result<Vec<String>> {
     let Some(base) = git::MergeBase::read(root, &git::release_branch_candidates())? else {
         bail!(
@@ -108,6 +112,9 @@ fn is_root_mise_file(path: &str) -> bool {
         && ext.is_some_and(|e| e == "toml" || e == "lock")
 }
 
+/// How far the default branch's rules enforce the release gate.
+///
+/// Not `#[non_exhaustive]`: the binary labels every enforcement level, so a
 /// new one fails its build until it has a label.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]

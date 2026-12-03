@@ -19,15 +19,15 @@
 //! plan moves may change in it.
 //! The Version PR's review covers the rest of the content.
 
-use std::collections::BTreeMap;
-use std::fmt;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::{fmt, fs};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use ctl_core::{Surface, formatdoc};
 use verctl_core::config::Config;
 use verctl_core::lockfile::{self, Kind, Member};
-use verctl_core::{fragment, members, pins};
+use verctl_core::{detect, fragment, members, pins};
 use verctl_git::{self as git, MergeBase};
 
 use crate::prepare::{self, PlanEntry};
@@ -38,6 +38,7 @@ mod diff;
 pub(crate) use diff::{Scratch, inside, relative};
 use diff::{describe, lock_changes, stale_locks};
 
+/// Marker error attached when the config cannot load at the
 /// merge-base.
 /// A caller may skip a rule over it instead of failing.
 #[derive(Debug)]
@@ -211,9 +212,9 @@ pub(super) struct FileDelta {
     /// The member, with its manifest relative to the working tree: the manifest
     /// that declares the version, or the planned manifest whose workspace
     /// version it inherits.
-    member: Member,
-    from: String,
-    to: String,
+    pub(super) member: Member,
+    pub(super) from: String,
+    pub(super) to: String,
 }
 
 impl Replay {

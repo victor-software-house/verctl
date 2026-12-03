@@ -1,3 +1,4 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -7,8 +8,8 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use toml_edit::{DocumentMut, Item};
 use verctl_core::detect;
-use verctl_core::lockfile::{self, Change, Format, Kind, Lockfile, Member};
-use verctl_git::MergeBase;
+use verctl_core::lockfile::{self, Change, Format, Kind, Lockfile};
+use verctl_git::{self as git, MergeBase};
 
 use super::{FileDelta, KEYS_NAMED};
 

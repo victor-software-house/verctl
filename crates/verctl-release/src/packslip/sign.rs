@@ -3,7 +3,7 @@ use std::env;
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, anyhow, ensure};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
@@ -11,7 +11,7 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table};
 use verctl_core::config::{self, Attest};
 use verctl_github as github;
 
-use super::{Artifact, Context, Declared, Request, utf8};
+use super::{Artifact, Context, Declared, KEY, Request, utf8};
 
 /// The OIDC issuer of GitHub Actions, which a keyless bundle's certificate
 /// names.
@@ -62,6 +62,13 @@ impl OidcRequest {
     }
 }
 
+/// The `packslip verify` argv for `bundle`, which prints the verified report
+/// as JSON.
+///
+/// A key-signed bundle must match the public key and has no log entry. A
+/// keyless one must come from GitHub Actions' issuer and the certificate
+/// identity of `identity`, the workflow that signed.
+///
 /// The statement names `github.com/<owner>/<repo>`. Under that project,
 /// packslip requires the certificate's source repository to be that
 /// repository. `--source-repository` cannot do this beside `--identity`.
@@ -186,11 +193,7 @@ pub(super) fn ensure_recorded(tarballs: &[Declared], report: &str) -> Result<()>
     Ok(())
 }
 
-/// The packslip executable in `path`, a `PATH` value: the first directory
-/// that contains an executable file named `packslip`.
-///
-/// # Errors
-
+/// The release.toml `packslip create` reads: the repository's manifest, or
 /// `bin` alone when it names none, then an `[[artifact]]` entry for each
 /// tarball with its path and its target's table.
 pub(super) fn release_toml_text(request: &Request<'_>, artifacts: &[Artifact]) -> Result<String> {

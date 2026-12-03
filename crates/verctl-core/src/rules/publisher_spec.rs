@@ -13,11 +13,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
 mod resolve;
 
+use resolve::BUN_QUERY;
 pub use resolve::{
     CargoPublish, Publisher, RELEASE_ONLY, check_options, prerelease_tag, publisher_name, resolve,
     resolve_for_version, stock_publisher_for_file,
@@ -288,7 +289,7 @@ fn placeholder_in(text: &str) -> Option<&str> {
     None
 }
 
-pub(super) fn find_config(manifest: &Path, file_name: &str) -> Option<PathBuf> {
+fn find_config(manifest: &Path, file_name: &str) -> Option<PathBuf> {
     let start = manifest.parent().unwrap_or(manifest);
     for dir in start.ancestors() {
         let candidate = dir.join(file_name);

@@ -383,9 +383,6 @@ pub(crate) fn check_for_registry(
     Ok((gate, BTreeSet::new()))
 }
 
-/// Changed paths relative to the default-branch merge-base that a
-/// [`REPAIR_LABEL`] pull request may not touch.
-
 /// The gate on an event that never fails it.
 fn advisory(
     config: &Config,
@@ -562,10 +559,6 @@ fn post_tag_members_on_default(
     }
     Ok(added)
 }
-
-/// How far the default branch's rules enforce the release gate.
-///
-/// Not `#[non_exhaustive]`: the binary labels every enforcement level, so a
 
 #[cfg(test)]
 mod tests;

@@ -25,11 +25,11 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use semver::Version;
 use serde::Serialize;
 use tempfile::TempDir;
-use toml_edit::DocumentMut;
+use toml_edit::{DocumentMut, Item};
 use verctl_core::config::Config;
 use verctl_core::fragment::{Bump, Fragment};
 use verctl_core::process;
@@ -221,9 +221,6 @@ impl SemverRunner<'_> {
         Ok(())
     }
 }
-
-/// Resolve `crate_name` in the workspace containing `manifest`, reusing any
-/// cached offline metadata whose workspace already covers `manifest`.
 
 fn plan(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<Target>> {
     let planned = publish::plan(config, root)?;

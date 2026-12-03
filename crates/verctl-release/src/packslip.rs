@@ -46,7 +46,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::{env, fmt};
 
-use anyhow::{Context as _, Result, anyhow, ensure};
+use anyhow::{Context as _, Result, ensure};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -145,7 +145,7 @@ pub struct Context {
     /// `packslip.pubkey`, kept exactly when `key` is set.
     pub(super) pubkey: Option<String>,
     /// The packslip executable found on `PATH`.
-    packslip: PathBuf,
+    pub(super) packslip: PathBuf,
     /// The directory the temporary directory is created in.
     temp: PathBuf,
     /// The repository the release belongs to.
@@ -153,7 +153,7 @@ pub struct Context {
     /// The web root, such as `https://github.com`.
     pub(super) server: String,
     /// The API root, such as `https://api.github.com`.
-    api: String,
+    pub(super) api: String,
     /// The token that reads the draft, needed only when the draft has a
     /// tarball the assets directory lacks.
     token: Option<String>,
@@ -275,10 +275,10 @@ pub struct Artifact {
     pub source: Source,
     /// Where the file is on disk for this run.
     #[serde(skip)]
-    path: PathBuf,
+    pub(super) path: PathBuf,
     /// The target's table, which the release.toml entry carries.
     #[serde(skip)]
-    table: ArtifactTable,
+    pub(super) table: ArtifactTable,
 }
 
 /// What `release packslip` wrote.
@@ -445,13 +445,11 @@ fn fetch(request: &Request<'_>, context: &Context, lacking: &[&str]) -> Result<(
     Ok(())
 }
 
-/// The `packslip verify` argv for `bundle`, which prints the verified report
-/// as JSON.
+/// The packslip executable in `path`, a `PATH` value: the first directory
+/// that contains an executable file named `packslip`.
 ///
-/// A key-signed bundle must match the public key and has no log entry. A
-/// keyless one must come from GitHub Actions' issuer and the certificate
-/// identity of `identity`, the workflow that signed.
-
+/// # Errors
+///
 /// Returns an error naming the served `ver` task, which installs packslip,
 /// when no directory contains one.
 pub(crate) fn find_program(path: &OsStr) -> Result<PathBuf> {
@@ -518,8 +516,6 @@ pub(super) fn utf8(path: &Path) -> Result<&str> {
     path.to_str()
         .with_context(|| format!("{} is not UTF-8", path.display()))
 }
-
-/// The release.toml `packslip create` reads: the repository's manifest, or
 
 #[cfg(test)]
 mod tests;

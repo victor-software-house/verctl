@@ -5,7 +5,7 @@ use std::{fs, iter, slice};
 
 use anyhow::{Context, Result, ensure};
 use ctl_core::{formatdoc, writedoc};
-use verctl_core::changelog::{self, Commit, PullRequest, ReleaseInput};
+use verctl_core::changelog::{self, ReleaseInput};
 use verctl_core::config::Config;
 pub use verctl_core::env::{
     VERSION_BRANCH_PREFIX, env_token, is_version_branch, resolve_token, version_branch,
@@ -18,6 +18,7 @@ mod body;
 mod pr;
 
 pub use body::{PR_BODY_LIMIT, pr_body};
+use pr::Origin;
 pub use pr::{
     FragmentOrigin, PrAction, RecoveredFragment, VersionPr, close_stale_pr, credits,
     open_or_update_pr, origins, origins_with, recovered_fragments,

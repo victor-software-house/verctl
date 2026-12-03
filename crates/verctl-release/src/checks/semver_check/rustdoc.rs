@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use cargo_config2::{Config as CargoConfig, Flags, ResolveOptions};
 use tempfile::TempDir;
-use toml_edit::{DocumentMut, Item};
+use toml_edit::DocumentMut;
 use verctl_core::members::{self, WorkspaceMetadata as CargoWorkspace};
 use verctl_core::process;
 
@@ -35,9 +35,9 @@ pub(super) enum LockfileMode {
 /// Extracted source tree and shared target directory for one baseline release
 /// tag.
 pub(super) struct BaselineTree {
-    _temp: TempDir,
+    pub(super) _temp: TempDir,
     pub(super) root: PathBuf,
-    target_dir: PathBuf,
+    pub(super) target_dir: PathBuf,
     pub(super) workspaces: Vec<WorkspaceMetadata>,
 }
 
@@ -59,8 +59,8 @@ pub(super) struct CrateBuildSpec {
     pub(super) features: Vec<String>,
 }
 
-/// Shared caches for one `verctl semver` invocation so workspace metadata and
-
+/// Resolve `crate_name` in the workspace containing `manifest`, reusing any
+/// cached offline metadata whose workspace already covers `manifest`.
 pub(super) fn resolve_crate(
     manifest: &Path,
     crate_name: &str,
@@ -241,9 +241,9 @@ pub(super) fn heuristic_features<'a>(declared: impl IntoIterator<Item = &'a str>
 /// Resolved Cargo configuration for one `cargo doc` rustdoc JSON build.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct RustdocBuildConfig {
-    build_target: Option<String>,
-    encoded_rustflags: String,
-    encoded_rustdocflags: String,
+    pub(super) build_target: Option<String>,
+    pub(super) encoded_rustflags: String,
+    pub(super) encoded_rustdocflags: String,
 }
 
 pub(super) fn resolve_rustdoc_build(
