@@ -377,3 +377,17 @@ fn the_example_pin_rewrites_the_file_it_names() {
         "a whole-line pattern moves its own line and leaves the same words in a sentence alone"
     );
 }
+
+#[test]
+fn example_mise_toml_declares_only_the_task_include_pin() {
+    let raw = fs::read_to_string(common::repo_root().as_path().join("examples/mise.toml"))
+        .expect("read examples/mise.toml");
+    assert!(
+        !raw.contains("[tools]"),
+        "examples/mise.toml must not declare a duplicate [tools] pin: {raw}"
+    );
+    assert!(
+        raw.contains("git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v"),
+        "examples/mise.toml must pin verctl through its ?ref= task include: {raw}"
+    );
+}
