@@ -1129,12 +1129,8 @@ mod tests {
         assert!(text.contains("demo 1.0.0 -> 1.0.1"), "{text}");
     }
 
-    /// A registry report with one crate that lacks an owner and one that is
-    /// ready: the table shows both, the failure is an error, and the run
-    /// fails, in both shapes.
-    #[test]
-    fn a_registry_report_shows_every_crate_and_fails_on_one() {
-        let report = Report::Check(CheckReport {
+    fn sample_registry_report() -> Report {
+        Report::Check(CheckReport {
             checks: vec![CheckResult::Registry(registry_check::Report {
                 crates: vec![
                     registry_check::Row {
@@ -1164,7 +1160,15 @@ mod tests {
                 ],
                 gate: None,
             })],
-        });
+        })
+    }
+
+    /// A registry report with one crate that lacks an owner and one that is
+    /// ready: the table shows both, the failure is an error, and the run
+    /// fails, in both shapes.
+    #[test]
+    fn a_registry_report_shows_every_crate_and_fails_on_one() {
+        let report = sample_registry_report();
         assert_eq!(report.outcome(), Outcome::Error);
         let pretty = View::new(&format::PRETTY, ColorMode::Never)
             .width(120)
