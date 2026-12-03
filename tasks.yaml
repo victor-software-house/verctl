@@ -153,19 +153,6 @@ queue:
       - 'Related: VER-029, the Version PR label race.'
       - '2026-10-12 (UTC): the decision also covers whether verctl should verify the ruleset that limits pushes on the proposal branch `verctl/release/<base>` to the release identity, in `check` or a separate command. The release-state-machine design documents that ruleset but does not verify it.'
 
-  - id: VER-137
-    title: Give every hand-typed verctl flag a short form
-    scope: cli
-    outcome: A person types every verctl flag they type by hand in a short form.
-    blocked_by: []
-    acceptance:
-      - Every long flag a person types by hand has a short form.
-      - No two short forms collide within one command.
-      - A flag only CI sets through VERCTL_* variables stays long-only.
-    notes:
-      - 'Decided 2026-11-13 (operator): short forms for hand-typed flags only.'
-      - Today only -d, -c, -n and -f exist; -a for check --all comes with release-checks.
-
   - id: VER-138
     title: Stream progress and diagnostics from release, check and docs
     scope: cli, presentation
@@ -761,6 +748,18 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-137
+    title: Give every hand-typed verctl flag a short form
+    scope: cli
+    outcome: A person types every verctl flag they type by hand in a short form.
+    notes:
+      - 'Decided 2026-11-13 (operator): short forms for hand-typed flags only.'
+      - Today only -d, -c, -n and -f exist; -a for check --all comes with release-checks.
+    completed: 2026-12-03T19:14:08
+    evidence:
+      - hand-typed flags carry collision-free short forms (-p/-P, -v, -s, -N, -r, -a, -W, -B, -T) in cli.rs and cli/release.rs while CI-only VERCTL_* options stay long-only; verified by cli::tests and operator docs
+    disposition: completed
+
   - id: VER-037
     title: The README answers the questions a first publish asks
     scope: verctl

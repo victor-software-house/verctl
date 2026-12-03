@@ -30,6 +30,7 @@ The `--` in `#USAGE mount` is mise's completion bootstrap.
 
 Every long option also reads `VERCTL_<LONG>`, with `-` turned into `_`: `VERCTL_CONFIG`, `VERCTL_DRY_RUN`, `VERCTL_FORMAT`, and so on.  
 A flag on the command line wins over its variable, and an empty variable is unset.  
+Hand-typed flags carry short forms (`-c`, `-d`, `-n`, `-f`, `-q`, `-a`, `-p`/`-P`, `-v`, `-s`, `-N`, `-r`, `-W`, `-B`, `-T`), while CI-only options stay long-only.  
 `--help` names each one.  
 An action or a CI step sets them in `env:` and runs the bare verb.  
 It never rebuilds argv in a shell.
