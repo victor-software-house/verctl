@@ -60,7 +60,9 @@ pub fn verify(spec: &Value) -> Result<()> {
     check_api_error_response(spec, &mut problems);
     if !problems.is_empty() {
         bail!(
+            // ast-grep-ignore: no-escaped-newline
             "crates.io OpenAPI contract drift detected:\n- {}",
+            // ast-grep-ignore: no-escaped-newline
             problems.join("\n- ")
         );
     }

@@ -1,10 +1,8 @@
-# verctl checks its own release with the verctl this checkout builds.
-# fragments and semver run `mise run ver` inside build/publish jobs that share
-# the R2 mbx object cache; check:versions stays on the template's pinned binary
-# so Static checks stays zero-compile.
+# check:versions, check:registry, and semver stay on the template's pinned
+# verctl binary so Static checks, Release freeze, and Publish checks run without
+# compiling the verctl workspace. fragments and ver dogfood this checkout's
+# verctl.
 "fragments" = { description = "Fail on a pending fragment version would refuse", run = "cargo run -p verctl -- check" }
 "ver" = { description = "Run verctl from this checkout", run = "cargo run -p verctl --" }
-"check:registry" = { description = "Registry state and the release gate (network)", run = "mise run ver check registry" }
-"semver" = { description = "Public API changes against the last release (network)", run = "mise run ver semver" }
 "crates-io:contract" = { description = "Verify verctl-registry REST expectations against live crates.io OpenAPI 3.1 schema (network)", run = "cargo test --locked -p verctl-registry openapi_contract::tests::live_crates_io_openapi_matches_contract -- --ignored --nocapture" }
 "staging:smoke" = { description = "Run live publish, sparse-index, and trusted-publishing smoke check against staging.crates.io (network)", run = "cargo test --locked -p verctl --test it staging_smoke::live_staging_crates_io_publish_index_and_trust_smoke -- --ignored --nocapture" }

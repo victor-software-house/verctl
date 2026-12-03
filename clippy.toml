@@ -5,10 +5,6 @@ max-fn-params-bools = 0
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
-disallowed-macros = [
-    { path = "core::concat", reason = "use formatdoc/indoc for multiline strings" },
-    { path = "std::concat", reason = "use formatdoc/indoc for multiline strings" },
-]
 # A crate whose tokio lacks the `sync` feature cannot resolve the tokio paths
 # below. An example is a workspace member checked alone with `cargo clippy -p`.
 # Each path therefore sets `allow-invalid = true`.

@@ -32,7 +32,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up mise
-        uses: victor-software-house/actions/mise@bead5c01b61e14ecf1e923a5bcff97e8c421f151 # main, 2026-11-11
+        uses: victor-software-house/actions/mise@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
         with:
           mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
           mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}

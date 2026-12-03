@@ -191,6 +191,7 @@ fn standalone(root: &Path, crates: &[(&str, &str)]) {
             "}
         })
         .collect();
+    // ast-grep-ignore: no-escaped-newline
     common::write_config(root, &format!("packages:\n{packages}"));
     for (name, version) in crates {
         fs::create_dir_all(root.join(name).join("src")).unwrap();
@@ -212,9 +213,11 @@ fn standalone(root: &Path, crates: &[(&str, &str)]) {
 /// A virtual workspace, one package `demo` at `Cargo.toml`, whose members
 /// share the version `0.7.0`, committed as the tip of `main`.
 fn workspace(root: &Path, members: &[&str]) {
+    // ast-grep-ignore: no-escaped-newline
     common::write_config(root, "packages:\n  - name: demo\n    path: Cargo.toml\n");
     fs::write(
         root.join("CHANGELOG.md"),
+        // ast-grep-ignore: no-escaped-newline
         "# Changelog\n\n## demo 0.7.0\n\n- First.\n",
     )
     .unwrap();
@@ -1255,9 +1258,11 @@ async fn the_bootstrap_flag_and_input_are_gone() {
             .join(".github/workflows/release.yml"),
     )
     .unwrap();
+    // ast-grep-ignore: no-escaped-newline
     assert!(workflow.contains("\n      publish-new:\n"), "{workflow}");
     assert!(workflow.contains("VERCTL_NEW: ${{ inputs.publish-new }}"));
     assert!(workflow.contains("VERCTL_STAGE_MISSING: ${{ !inputs.publish-new }}"));
+    // ast-grep-ignore: no-escaped-newline
     assert!(!workflow.contains("\n      bootstrap:\n"));
     assert!(!workflow.contains("VERCTL_BOOTSTRAP"));
 }

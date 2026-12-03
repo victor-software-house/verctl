@@ -6,7 +6,7 @@
 # because mise is not installed yet.
 # The tarball must match the checksum in the release's SHASUMS256.txt.
 #
-# MISE_VERSION is the mise release, such as 2026.11.15.
+# Set MISE_VERSION to the mise release, such as 2026.11.15.
 set -eu
 
 case "$(uname -m)" in

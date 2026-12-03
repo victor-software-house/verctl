@@ -1078,18 +1078,21 @@ mod tests {
             fs::write(dir.path().join("Cargo.toml"), manifest).unwrap();
             dir
         };
+        // ast-grep-ignore: no-escaped-newline
         let package = "[package]\nname = \"demo\"\nversion = \"0.0.2\"\n";
         let cases = [
             ("a library", package.to_owned(), "src/lib.rs", true),
             ("a binary", package.to_owned(), "src/main.rs", false),
             (
                 "a proc-macro",
+                // ast-grep-ignore: no-escaped-newline
                 format!("{package}\n[lib]\nproc-macro = true\n"),
                 "src/lib.rs",
                 false,
             ),
             (
                 "the old proc_macro spelling",
+                // ast-grep-ignore: no-escaped-newline
                 format!("{package}\n[lib]\nproc_macro = true\n"),
                 "src/lib.rs",
                 false,

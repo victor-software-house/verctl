@@ -825,6 +825,7 @@ fn a_missing_version_file_starts_at_0_0_0() {
 
 #[test]
 fn a_version_file_with_more_than_a_version_fails() {
+    // ast-grep-ignore: no-escaped-newline
     for raw in ["version 1.2.3\n", "1.2.3\nnotes\n"] {
         let error = bump_version_file(Some(raw)).expect_err(raw);
         assert!(format!("{error:#}").contains("VERSION"), "{raw}: {error:#}");

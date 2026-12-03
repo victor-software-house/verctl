@@ -319,6 +319,7 @@ fn sections(count: usize, entry: &str) -> String {
 }
 
 fn kept_before_note(body: &str) -> &str {
+    // ast-grep-ignore: no-escaped-newline
     let Some((kept, note)) = body.rsplit_once("\n\n") else {
         panic!("a cut body ends with the note, got: {body}");
     };
@@ -352,8 +353,10 @@ fn pr_body_over_the_limit_keeps_the_bullets_that_fit() {
     let body = release::pr_body(&notes);
     assert!(body.chars().count() <= release::PR_BODY_LIMIT);
     let kept = kept_before_note(&body);
+    // ast-grep-ignore: no-escaped-newline
     assert!(kept.starts_with("## demo 1.0.1\n\n### Patch Changes\n\n- change 1,"));
     assert!(notes.starts_with(kept));
+    // ast-grep-ignore: no-escaped-newline
     assert!(notes[kept.len()..].starts_with("\n- change "));
     assert!(kept.chars().count() > release::PR_BODY_LIMIT - 200);
 }
@@ -680,6 +683,7 @@ fn demo_fragment(summary: &str, group: Option<Group>) -> Fragment {
 #[test]
 fn a_multi_paragraph_fragment_stays_inside_its_entry() {
     let fragment = fragment::parse_str(
+        // ast-grep-ignore: include-parent-path
         include_str!("../testdata/changelog/multi-paragraph.fragment.md"),
         "multi-paragraph.md",
     )

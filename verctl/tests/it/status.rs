@@ -1451,6 +1451,7 @@ fn rules(recorded: &str) -> ResponseTemplate {
 async fn status_names_the_merge_queue_enforcement() {
     let printed = status_for_rules(
         Some("test"),
+        // ast-grep-ignore: include-parent-path
         rules(include_str!("../testdata/rules/merge-queue.json")),
     )
     .await;
@@ -1470,6 +1471,7 @@ async fn status_names_the_merge_queue_enforcement() {
 async fn status_names_the_rulesets_without_a_queue_enforcement() {
     let printed = status_for_rules(
         Some("test"),
+        // ast-grep-ignore: include-parent-path
         rules(include_str!("../testdata/rules/rulesets.json")),
     )
     .await;
@@ -1490,6 +1492,7 @@ async fn status_names_the_rulesets_without_a_queue_enforcement() {
 async fn status_names_the_neither_enforcement() {
     let printed = status_for_rules(
         Some("test"),
+        // ast-grep-ignore: include-parent-path
         rules(include_str!("../testdata/rules/none.json")),
     )
     .await;
@@ -1512,6 +1515,7 @@ async fn status_names_the_neither_enforcement() {
 async fn status_names_the_neither_enforcement_without_required_checks() {
     let printed = status_for_rules(
         Some("test"),
+        // ast-grep-ignore: include-parent-path
         rules(include_str!("../testdata/rules/no-checks.json")),
     )
     .await;
@@ -1533,6 +1537,7 @@ async fn status_names_the_neither_enforcement_without_required_checks() {
 async fn status_names_the_neither_enforcement_for_a_queue_without_checks() {
     let printed = status_for_rules(
         Some("test"),
+        // ast-grep-ignore: include-parent-path
         rules(include_str!("../testdata/rules/queue-only.json")),
     )
     .await;
@@ -1554,6 +1559,7 @@ async fn status_names_the_neither_enforcement_for_a_queue_without_checks() {
 async fn status_shows_an_unknown_enforcement_without_a_token() {
     let printed = status_for_rules(
         None,
+        // ast-grep-ignore: include-parent-path
         rules(include_str!("../testdata/rules/merge-queue.json")),
     )
     .await;
