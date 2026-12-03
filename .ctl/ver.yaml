@@ -32,23 +32,23 @@ packages:
 # onto the Version PR commit so `cargo package --workspace` packs cleanly.
 patterns:
   verctl-core-requirement:
-    match: 'verctl-core = { path = "verctl-core", version = "={version}" }'
+    match: 'verctl-core = { path = "crates/verctl-core", version = "={version}" }'
     occurrences: once
     whole_line: true
   verctl-git-requirement:
-    match: 'verctl-git = { path = "verctl-git", version = "={version}" }'
+    match: 'verctl-git = { path = "crates/verctl-git", version = "={version}" }'
     occurrences: once
     whole_line: true
   verctl-github-requirement:
-    match: 'verctl-github = { path = "verctl-github", version = "={version}" }'
+    match: 'verctl-github = { path = "crates/verctl-github", version = "={version}" }'
     occurrences: once
     whole_line: true
   verctl-registry-requirement:
-    match: 'verctl-registry = { path = "verctl-registry", version = "={version}" }'
+    match: 'verctl-registry = { path = "crates/verctl-registry", version = "={version}" }'
     occurrences: once
     whole_line: true
   verctl-release-requirement:
-    match: 'verctl-release = { path = "verctl-release", version = "={version}" }'
+    match: 'verctl-release = { path = "crates/verctl-release", version = "={version}" }'
     occurrences: once
     whole_line: true
 

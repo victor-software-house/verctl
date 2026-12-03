@@ -26,6 +26,7 @@ use verctl_github as github;
 use crate::{forge, release};
 
 mod staging;
+mod tarball;
 mod zip;
 
 /// Time limit for each build step of one target.
@@ -503,7 +504,7 @@ pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) 
         None => compile(plan, target, pack, root)?,
     };
     let packed = generate(plan, target, &dir, &binary, files)
-        .and_then(|files| pack_archive(format, &artifact, &dir, files));
+        .and_then(|files| pack_archive(format, &artifact, &dir, &files));
     if prebuilt.is_some() {
         let removed = fs::remove_dir_all(&dir).with_context(|| format!("remove {}", dir.display()));
         packed?;
@@ -515,10 +516,12 @@ pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) 
 }
 
 /// Writes `archive` from `dir` using the configured archive `format`.
-fn pack_archive(format: AssetFormat, archive: &Path, dir: &Path, files: Vec<String>) -> Result<()> {
+fn pack_archive(format: AssetFormat, archive: &Path, dir: &Path, files: &[String]) -> Result<()> {
     match format {
-        AssetFormat::TarGz => tar(archive, dir, files),
-        AssetFormat::Zip => zip::write_zip(archive, dir, &files),
+        AssetFormat::TarGz => {
+            tarball::write_tar_gz(archive, dir, files, tarball::SymlinkPolicy::Reject)
+        }
+        AssetFormat::Zip => zip::write_zip(archive, dir, files),
         AssetFormat::Raw => bail!("raw format does not pack an archive"),
     }
 }
@@ -539,23 +542,6 @@ fn run_recipe(
     }
     let build = expand(&recipe.build, ctx);
     process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
-    Ok(())
-}
-
-/// Writes `tarball` containing `files` from `dir`. A staged prebuilt directory
-/// is removed after this returns, whatever it returns, and the caller reports
-/// this error before a failed removal.
-fn tar(tarball: &Path, dir: &Path, files: Vec<String>) -> Result<()> {
-    let mut tar = process::argv(&[
-        "tar",
-        "czf",
-        tarball.to_str().context("tarball path")?,
-        "-C",
-        dir.to_str().context("dir")?,
-        "--",
-    ]);
-    tar.extend(files);
-    process::run_inherit(&tar, Duration::from_mins(2)).context("tar")?;
     Ok(())
 }
 
@@ -794,15 +780,12 @@ pub fn build_vendored(plan: &VendoredPlan, id: &str, root: &Path) -> Result<Path
         );
     }
     let archive = root.join(&target.asset);
-    let mut tar = process::argv(&[
-        "tar",
-        "czf",
-        archive.to_str().context("archive path")?,
-        "-C",
-        dir.to_str().context("dir")?,
-    ]);
-    tar.extend(files);
-    process::run_inherit(&tar, Duration::from_mins(2)).context("tar")?;
+    tarball::write_tar_gz(
+        &archive,
+        &dir,
+        &files,
+        tarball::SymlinkPolicy::PreserveRelativeInRoot,
+    )?;
     Ok(archive)
 }
 

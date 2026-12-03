@@ -153,12 +153,12 @@ Nothing in CI merges it or enables auto-merge on it, so no release happens on it
 The repository setup comes from the shared Copier template (project `rust-crate`, layout `workspace`), and `.copier-answers.yml` records its tag and answers.
 The workspace has six crates sharing one `[workspace.package]` version and `[workspace.lints]`:
 
-- `verctl-core`: pure domain models, `.ctl/ver.yaml` schema, manifest drivers, fragments, changelogs, lockfiles, pins, and subprocess runner (no git, GitHub, HTTP, or CLI deps).
-- `verctl-git`: all `gix` repository queries, history, tree reads, fetch, and push (`deny.toml` `wrappers = ["verctl-git"]`).
-- `verctl-github`: all `octocrab` and `tokio` GitHub REST API calls (`wrappers = ["verctl-github"]`).
-- `verctl-registry`: crates.io sparse-index and API client (`reqwest`).
-- `verctl-release`: orchestration for versioning, content checks, release gate, pending plan, publishing, bootstrap, trust, assets, packslip, semver checks, and served templates.
-- `verctl`: CLI binary (`clap` and `ctl-core`), presentation, facade re-exports, and one consolidated integration test binary (`verctl/tests/it/main.rs`).
+- `crates/verctl-core`: pure domain models, `.ctl/ver.yaml` schema, manifest drivers, fragments, changelogs, lockfiles, pins, and subprocess runner (no git, GitHub, HTTP, or CLI deps).
+- `crates/verctl-git`: all `gix` repository queries, history, tree reads, fetch, and push (`deny.toml` `wrappers = ["verctl-git"]`).
+- `crates/verctl-github`: all `octocrab` and `tokio` GitHub REST API calls (`wrappers = ["verctl-github"]`).
+- `crates/verctl-registry`: crates.io sparse-index and API client (`reqwest`).
+- `crates/verctl-release`: orchestration for versioning, content checks, release gate, pending plan, publishing, bootstrap, trust, assets, packslip, semver checks, and served templates.
+- `crates/verctl`: CLI binary (`clap` and `ctl-core`), presentation, facade re-exports, and one consolidated integration test binary (`crates/verctl/tests/it/main.rs`).
 
 Take a new tag with `copier update --defaults` and check `git diff --check` before committing.  
 The `policy` task fails when a workflow names a mise version other than `min_version` in `mise.toml`.  

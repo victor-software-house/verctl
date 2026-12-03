@@ -2,10 +2,7 @@ use anyhow::{Context, Result};
 use minijinja::{Environment, context};
 use serde::Serialize;
 
-// ast-grep-ignore: include-parent-path (TODO(`VER-171`))
-const RELEASE_TEMPLATE: &str = include_str!("../templates/changelog.jinja");
-// ast-grep-ignore: include-parent-path (TODO(`VER-171`))
-const DEPENDENCY_TEMPLATE: &str = include_str!("../templates/dependency-changelog.jinja");
+use crate::assets::{DEPENDENCY_TEMPLATE, RELEASE_TEMPLATE};
 
 /// A pull request an entry links to.
 #[derive(Debug, Clone, Serialize)]

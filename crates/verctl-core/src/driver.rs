@@ -7,7 +7,10 @@ use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::{CstInputValue, CstObject, CstRootNode};
 use toml_edit::{DocumentMut, Item, value};
 
-use crate::{config, gomod, marker, process};
+use crate::{config, process};
+
+mod gomod;
+mod marker;
 
 /// The file format a path driver edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

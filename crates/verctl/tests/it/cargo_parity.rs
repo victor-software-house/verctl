@@ -405,10 +405,7 @@ fn normalize_workspace_metadata(meta: WorkspaceMetadata) -> NormalizedWorkspace 
 
 #[test]
 fn verctl_members_matches_pinned_cargo_metadata_on_fixture_and_self() {
-    let self_manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .join("Cargo.toml");
+    let self_manifest = common::repo_root().join("Cargo.toml");
     assert_eq!(
         normalize_workspace_metadata(members::workspace_metadata(&self_manifest).unwrap()),
         normalize_workspace_metadata(cargo_metadata_via_cli(&self_manifest))
