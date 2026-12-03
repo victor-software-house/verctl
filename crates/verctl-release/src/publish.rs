@@ -310,6 +310,18 @@ pub struct Run {
     pub awaiting_bootstrap: Vec<String>,
 }
 
+/// Shared inputs for [`run_pending_with_burst`].
+pub(crate) struct PendingRun<'a> {
+    pub(crate) config: &'a Config,
+    pub(crate) config_path: &'a Path,
+    pub(crate) root: &'a Path,
+    pub(crate) mode: Writes,
+    pub(crate) scope: &'a Scope,
+    pub(crate) allow: Allow,
+    pub(crate) registry_token: Option<&'a RegistryToken>,
+    pub(crate) crates_io: CratesIo<'a>,
+}
+
 /// Release, from HEAD, every package version HEAD has whose release is
 /// incomplete, whichever commit set it, and report nothing to release when
 /// every release is complete.
@@ -381,18 +393,6 @@ pub struct Run {
 /// - A tag, or a published Release, is at a commit other than HEAD.
 /// - A declared tarball is neither on the draft nor in `scope.assets_dir`.
 /// - A draft, asset, publisher, or tag step fails.
-/// Shared inputs for [`run_pending_with_burst`].
-pub(crate) struct PendingRun<'a> {
-    pub(crate) config: &'a Config,
-    pub(crate) config_path: &'a Path,
-    pub(crate) root: &'a Path,
-    pub(crate) mode: Writes,
-    pub(crate) scope: &'a Scope,
-    pub(crate) allow: Allow,
-    pub(crate) registry_token: Option<&'a RegistryToken>,
-    pub(crate) crates_io: CratesIo<'a>,
-}
-
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is one input of the release; a struct would be built once per call"
@@ -480,6 +480,7 @@ pub(crate) fn run_pending_with_burst(
     apply_release(inputs, reads, &declared, write_mode, burst)
 }
 
+#[derive(Clone, Copy)]
 enum WriteMode {
     Release,
     StageForBootstrap,

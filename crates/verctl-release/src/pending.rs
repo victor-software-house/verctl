@@ -522,6 +522,14 @@ fn tag_of(planned: &publish::Plan, entry: &publish::Entry) -> Result<(String, St
         .with_context(|| format!("no release tag for {}", entry.name))
 }
 
+/// Repository and registry lookup inputs shared across a package's uploads.
+struct RegistryLookup<'a> {
+    config: &'a Config,
+    root: &'a Path,
+    tagged_at: Option<&'a str>,
+    asked: QueryContext<'a>,
+}
+
 /// Whether the registry has `entry`'s version: for a workspace package, every
 /// member's.
 ///
@@ -544,14 +552,6 @@ fn tag_of(planned: &publish::Plan, entry: &publish::Entry) -> Result<(String, St
 /// release and is not owed by it. That matches [`checked_targets`] and
 /// [`checked_bundle`] so adding a workspace crate never reopens an already
 /// tagged release or blocks the next Version PR.
-/// Repository and registry lookup inputs shared across a package's uploads.
-struct RegistryLookup<'a> {
-    config: &'a Config,
-    root: &'a Path,
-    tagged_at: Option<&'a str>,
-    asked: QueryContext<'a>,
-}
-
 fn registry_lists(
     lookup: &RegistryLookup<'_>,
     spec: &PackageSpec,
