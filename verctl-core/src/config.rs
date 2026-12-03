@@ -17,6 +17,9 @@ use crate::driver::{CommandSpec, Driver, Format, Text};
 use crate::publisher_spec::{self as publisher, PublisherSpec, RELEASE_ONLY};
 use crate::{asset_rules as assets, detect};
 
+mod artifact_table;
+pub use artifact_table::ArtifactTable;
+
 /// A driver's read or write step: a mise task or an argv.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
@@ -512,7 +515,7 @@ pub struct Assets {
     /// [`Config::load`] declares this field to ctl-core as flattened,
     /// so a problem names `assets.<id>` and lands on that key's line.
     #[serde(flatten)]
-    #[garde(dive)]
+    #[garde(dive, custom(asset_targets_are_sound))]
     pub targets: BTreeMap<String, AssetTarget>,
 }
 
@@ -554,8 +557,10 @@ pub struct Generated {
     pub run: Vec<String>,
 }
 
+pub use crate::asset_rules::AssetFormat;
+
 /// One build target: the platform it produces and the single machine that
-/// builds it. One tarball, one machine, so `runner` is not a list.
+/// builds it. One asset, one machine, so `runner` is not a list.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq, Default, Validate)]
 #[serde(deny_unknown_fields)]
 #[garde(context(Config))]
@@ -570,13 +575,22 @@ pub struct AssetTarget {
     pub arch: Option<String>,
     /// Target triple. Defaults from a known target id.
     pub triple: Option<String>,
+    /// Output format of this target's asset: `tar.gz` (default), `zip`, or
+    /// `raw`.
+    #[serde(default)]
+    pub format: AssetFormat,
     /// Ran before `build` for this target alone, in place of the shared
     /// `assets.prepare`, with the same placeholders. Use it when one platform
     /// needs a toolchain the others do not, such as a musl C compiler.
     pub prepare: Option<Vec<String>>,
-    /// How to produce this target's binary, in place of the shared
+    /// How to produce this target's binary or asset, in place of the shared
     /// `assets.build`, with the same placeholders.
     pub build: Option<Vec<String>>,
+    /// The uploaded asset's file name, with `{bin}`, `{version}`, `{os}`,
+    /// `{arch}`, and `{id}`, where `{os}` renders `macos` for `darwin`.
+    /// Applies to every format and cannot be set beside `tarball`.
+    #[garde(inner(custom(an_asset_name)))]
+    pub name: Option<String>,
     /// The tarball's file name, with `{bin}`, `{version}`, `{os}`, and
     /// `{arch}`, where `{os}` renders `macos` for `darwin`. Omit for
     /// `{bin}_{version}_{os}_{arch}.tar.gz`. Set it when two targets share an
@@ -584,7 +598,20 @@ pub struct AssetTarget {
     /// render one name.
     #[garde(inner(custom(a_tarball_name)))]
     pub tarball: Option<String>,
-    /// The paths this target's tarball contains under `assets.dir`, in place of
+    /// Path to the existing file staged as-is when `format` is `raw`, relative
+    /// to the repository root, with `{bin}`, `{version}`, `{id}`, `{os}`,
+    /// `{arch}`, and `{triple}`. Required when `format` is `raw` and `external`
+    /// is `false`.
+    #[serde(default)]
+    #[garde(inner(custom(inside_the_repo)))]
+    pub file: Option<PathBuf>,
+    /// Whether an external job builds this target outside `verctl release
+    /// asset`. An external target stays in `declared` and release completeness
+    /// checks, while `status --github-output` omits it from the `assets` build
+    /// matrix.
+    #[serde(default)]
+    pub external: bool,
+    /// The paths this target's archive contains under `assets.dir`, in place of
     /// `assets.files`, with the same placeholders. Use it when a platform
     /// ships other files, such as a tool that builds only on Linux. Unset,
     /// the target packs `assets.files`; an empty list would pack nothing.
@@ -597,61 +624,11 @@ pub struct AssetTarget {
     /// A table copied unread into this target's `[[artifact]]` entry of the
     /// packslip release.toml, such as `requires: { os_min: "11.0" }`. packslip
     /// reads and validates every key in it, so a key packslip adds later needs
-    /// no verctl code. The entry's `path` is the tarball's, which verctl
+    /// no verctl code. The entry's `path` is the asset's, which verctl
     /// writes, so the table sets none. Omit to add nothing to the entry.
     #[serde(default)]
     #[garde(custom(a_packslip_table))]
     pub packslip: ArtifactTable,
-}
-
-/// The table a target's `packslip` adds to its `[[artifact]]` entry, as the
-/// TOML the release.toml carries. It is empty when the target sets none.
-///
-/// The load converts the YAML once, so the writer never converts it again
-/// and no value TOML cannot express reaches it.
-#[derive(Debug, Clone, Default)]
-pub struct ArtifactTable(toml_edit::Table);
-
-impl ArtifactTable {
-    /// Each key with its value, in key order.
-    pub fn entries(&self) -> impl Iterator<Item = (&str, &toml_edit::Item)> {
-        self.0.iter()
-    }
-
-    /// Whether the table sets `key`.
-    #[must_use]
-    pub fn contains_key(&self, key: &str) -> bool {
-        self.0.contains_key(key)
-    }
-
-    /// The value of `key`, when the table sets it.
-    #[must_use]
-    pub fn get(&self, key: &str) -> Option<&toml_edit::Item> {
-        self.0.get(key)
-    }
-}
-
-/// The TOML text of the table, one line per key.
-impl fmt::Display for ArtifactTable {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
-    }
-}
-
-/// Two tables are equal when they render the same text.
-impl PartialEq for ArtifactTable {
-    fn eq(&self, other: &Self) -> bool {
-        self.to_string() == other.to_string()
-    }
-}
-
-impl Eq for ArtifactTable {}
-
-impl<'de> Deserialize<'de> for ArtifactTable {
-    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let table = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
-        toml_table(&table).map(Self).map_err(de::Error::custom)
-    }
 }
 
 /// How the Release's packslip is made: the committed file that names what
@@ -952,20 +929,33 @@ fn at_least_one_target(targets: &BTreeMap<String, VendoredTarget>, _: &Config) -
     Ok(())
 }
 
+/// A target's asset file name is `{bin}`, `{version}`, `{os}`, `{arch}`, and
+/// `{id}` in one plain file name.
+fn an_asset_name(template: &str, config: &Config) -> garde::Result {
+    validate::one_file_name(template, config)?;
+    only_placeholders(&["{bin}", "{version}", "{os}", "{arch}", "{id}"])(template, config)
+}
+
+/// Cross-field rules on each declared asset target.
+fn asset_targets_are_sound(targets: &BTreeMap<String, AssetTarget>, _: &Config) -> garde::Result {
+    assets::targets_problem(targets)
+        .map_or_else(|| Ok(()), |problem| Err(garde::Error::new(problem)))
+}
+
 /// A target's tarball name is `{bin}`, `{version}`, `{os}`, and `{arch}` in a
-/// plain `.tar.gz` file name, the one archive `release asset` writes.
+/// plain `.tar.gz` file name, for `format: tar.gz`.
 fn a_tarball_name(template: &str, config: &Config) -> garde::Result {
     validate::one_file_name(template, config)?;
     only_placeholders(&["{bin}", "{version}", "{os}", "{arch}"])(template, config)?;
     if !template.ends_with(".tar.gz") {
         return Err(garde::Error::new(
-            "must end in .tar.gz, the only archive verctl writes",
+            "must end in .tar.gz, the only archive verctl writes for tarball",
         ));
     }
     Ok(())
 }
 
-/// Two targets that render one name would overwrite each other's tarball, so
+/// Two targets that render one name would overwrite each other's asset, so
 /// the load names both. The built-in targets count: `linux-x64: {}` renders
 /// `{bin}_{version}_linux_x64.tar.gz`.
 #[expect(
@@ -980,9 +970,9 @@ fn every_tarball_is_its_own(assets: &Option<Assets>, config: &Config) -> garde::
         return Ok(());
     };
     let bin = assets.bin.as_deref().unwrap_or(&package.name);
-    if let Some((first, second, name)) = assets::tarball_clash(assets, bin) {
+    if let Some((first, second, name)) = assets::asset_name_clash(assets, bin) {
         return Err(garde::Error::new(format!(
-            "assets.{first} and assets.{second} both write {name}: set `tarball` on one of them"
+            "assets.{first} and assets.{second} both write {name}: set `name` on one of them"
         )));
     }
     Ok(())
@@ -1043,52 +1033,6 @@ fn a_packslip_table(table: &ArtifactTable, _: &Config) -> garde::Result {
     Ok(())
 }
 
-/// `table` as TOML, key for key, so a target's `packslip` reaches the
-/// release.toml the way the file wrote it.
-///
-/// # Errors
-///
-/// Returns the key and the reason when a value has no TOML form: `null`, or
-/// an integer beyond TOML's range.
-fn toml_table(
-    table: &serde_json::Map<String, serde_json::Value>,
-) -> Result<toml_edit::Table, String> {
-    let mut converted = toml_edit::Table::new();
-    for (key, value) in table {
-        let value = toml_value(value).map_err(|reason| format!("{key}: {reason}"))?;
-        converted.insert(key, toml_edit::Item::Value(value));
-    }
-    Ok(converted)
-}
-
-fn toml_value(value: &serde_json::Value) -> Result<toml_edit::Value, String> {
-    match value {
-        serde_json::Value::Null => Err("null has no TOML form: delete the key".to_owned()),
-        serde_json::Value::Bool(flag) => Ok((*flag).into()),
-        serde_json::Value::Number(number) => match (number.as_i64(), number.as_f64()) {
-            (Some(integer), _) => Ok(integer.into()),
-            (None, Some(float)) if number.is_f64() => Ok(float.into()),
-            _ => Err(format!("{number} is beyond the integers TOML supports")),
-        },
-        serde_json::Value::String(text) => Ok(text.as_str().into()),
-        serde_json::Value::Array(items) => {
-            let mut array = toml_edit::Array::new();
-            for item in items {
-                array.push(toml_value(item)?);
-            }
-            Ok(array.into())
-        }
-        serde_json::Value::Object(entries) => {
-            let mut inline = toml_edit::InlineTable::new();
-            for (key, entry) in entries {
-                let entry = toml_value(entry).map_err(|reason| format!("{key}: {reason}"))?;
-                inline.insert(key.as_str(), entry);
-            }
-            Ok(inline.into())
-        }
-    }
-}
-
 /// Every `assets.generated` path, expanded for each target, stays inside the
 /// tarball and names a file nothing else in it names.
 fn generated_paths_are_sound(_: &[Generated], config: &Config) -> garde::Result {
@@ -1103,17 +1047,21 @@ fn generated_paths_are_sound(_: &[Generated], config: &Config) -> garde::Result 
         .map_or_else(|| Ok(()), |problem| Err(garde::Error::new(problem)))
 }
 
-/// `dir` without `files` would pack nothing for a target that lists none of
-/// its own, so `dir` comes with the shared `files` or a list on every target.
 #[expect(
     clippy::ref_option,
     reason = "garde passes the field as it is declared"
 )]
 fn dir_comes_with_files(dir: &Option<PathBuf>, config: &Config) -> garde::Result {
     let packs_files = config.assets.as_ref().is_some_and(|assets| {
-        !assets.files.is_empty()
-            || (!assets.targets.is_empty()
-                && assets.targets.values().all(|target| target.files.is_some()))
+        if !assets.files.is_empty() {
+            return true;
+        }
+        let mut archive_targets = assets
+            .targets
+            .values()
+            .filter(|target| target.format != AssetFormat::Raw && !target.external)
+            .peekable();
+        archive_targets.peek().is_some() && archive_targets.all(|target| target.files.is_some())
     });
     if dir.is_some() && !packs_files {
         return Err(garde::Error::new(
@@ -1123,7 +1071,6 @@ fn dir_comes_with_files(dir: &Option<PathBuf>, config: &Config) -> garde::Result
     Ok(())
 }
 
-/// A target's `files` are packed from `assets.dir`, so they need it.
 #[expect(
     clippy::ref_option,
     reason = "garde passes the field as it is declared"
@@ -1141,7 +1088,6 @@ fn target_files_come_with_dir(files: &Option<Vec<PathBuf>>, config: &Config) -> 
     Ok(())
 }
 
-/// `files` without `dir` have no place to be packed from.
 fn files_come_with_dir(files: &[PathBuf], config: &Config) -> garde::Result {
     let has_dir = config
         .assets
@@ -1155,10 +1101,6 @@ fn files_come_with_dir(files: &[PathBuf], config: &Config) -> garde::Result {
     Ok(())
 }
 
-/// A `binary` beside `dir` and `files`, shared or on a target, would never
-/// be read, and a reader would take it for what the tarball contains. The
-/// message shows the first target whose own `files` conflict, so a config
-/// with several targets points at one list.
 #[expect(
     clippy::ref_option,
     reason = "garde passes the field as it is declared"
@@ -3867,6 +3809,177 @@ mod tests {
         );
         for name in ["release_checks", "versions", "registry", "trust"] {
             assert!(error.contains(name), "{name}: {error}");
+        }
+    }
+
+    #[test]
+    fn asset_formats_and_names_load_and_validate() {
+        let config = load(&formatdoc! {"
+            {PACKAGE}assets:
+              linux-x64: {{}}
+              darwin-arm64:
+                format: zip
+              macos-pkg:
+                format: raw
+                file: build/App.pkg
+              external-pkg:
+                format: raw
+                external: true
+                name: Other.pkg
+        "})
+        .unwrap();
+        let targets = &config.assets.as_ref().unwrap().targets;
+        assert_eq!(targets["linux-x64"].format, AssetFormat::TarGz);
+        assert_eq!(targets["darwin-arm64"].format, AssetFormat::Zip);
+        assert_eq!(targets["macos-pkg"].format, AssetFormat::Raw);
+        assert!(!targets["macos-pkg"].external);
+        assert!(targets["external-pkg"].external);
+        assert_eq!(
+            assets::asset_name(
+                "darwin-arm64",
+                &targets["darwin-arm64"],
+                "demo",
+                "1.2.3",
+                Some("darwin"),
+                Some("arm64"),
+                Some("aarch64-apple-darwin"),
+            ),
+            Some("demo_1.2.3_macos_arm64.zip".to_owned())
+        );
+        assert_eq!(
+            assets::asset_name(
+                "macos-pkg",
+                &targets["macos-pkg"],
+                "demo",
+                "1.2.3",
+                None,
+                None,
+                None,
+            ),
+            Some("App.pkg".to_owned())
+        );
+        assert_eq!(
+            assets::asset_name(
+                "external-pkg",
+                &targets["external-pkg"],
+                "demo",
+                "1.2.3",
+                None,
+                None,
+                None,
+            ),
+            Some("Other.pkg".to_owned())
+        );
+    }
+
+    #[test]
+    fn invalid_asset_format_and_target_combinations_fail_load() {
+        for (snippet, expected) in [
+            (
+                indoc! {"
+                    assets:
+                      linux-x64:
+                        format: 7z
+                "},
+                "tar.gz, zip, or raw",
+            ),
+            (
+                indoc! {"
+                    assets:
+                      linux-x64:
+                        name: demo.tar.gz
+                        tarball: demo.tar.gz
+                "},
+                "assets.linux-x64.tarball",
+            ),
+            (
+                indoc! {"
+                    assets:
+                      macos-pkg:
+                        format: raw
+                        tarball: App.tar.gz
+                        file: build/App.pkg
+                "},
+                "assets.macos-pkg.tarball",
+            ),
+            (
+                indoc! {"
+                    assets:
+                      macos-pkg:
+                        format: raw
+                "},
+                "assets.macos-pkg.file",
+            ),
+            (
+                indoc! {"
+                    assets:
+                      macos-pkg:
+                        format: raw
+                        external: true
+                "},
+                "assets.macos-pkg.name",
+            ),
+            (
+                indoc! {"
+                    assets:
+                      linux-x64:
+                        format: tar.gz
+                        file: build/demo
+                "},
+                "assets.linux-x64.file",
+            ),
+            (
+                indoc! {"
+                    assets:
+                      dir: dist
+                      files: [demo]
+                      macos-pkg:
+                        format: raw
+                        file: build/App.pkg
+                        files: [App.pkg]
+                "},
+                "assets.macos-pkg.files",
+            ),
+            (
+                indoc! {"
+                    assets:
+                      macos-pkg:
+                        format: raw
+                        file: ../App.pkg
+                "},
+                "..",
+            ),
+            (
+                indoc! {r#"
+                    assets:
+                      generated:
+                        - path: share/usage/{bin}.kdl
+                          run: ["{binary}", --usage-spec]
+                      macos-pkg:
+                        format: raw
+                        file: build/App.pkg
+                "#},
+                "assets.generated",
+            ),
+            (
+                indoc! {"
+                    assets:
+                      first-pkg:
+                        format: raw
+                        file: build/App.pkg
+                      second-pkg:
+                        format: raw
+                        external: true
+                        name: App.pkg
+                "},
+                "App.pkg",
+            ),
+        ] {
+            let error = format!(
+                "{:#}",
+                load(&format!("{PACKAGE}{snippet}")).expect_err(expected)
+            );
+            assert!(error.contains(expected), "{snippet}\nerror: {error}");
         }
     }
 }

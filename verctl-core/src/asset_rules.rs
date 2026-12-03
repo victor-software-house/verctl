@@ -2,11 +2,131 @@
 //! validation rules shared by configuration validation and asset planning.
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
 
 use crate::config::{AssetTarget, Assets};
 
+/// Output format of an asset target under `assets.<id>.format`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub enum AssetFormat {
+    /// A gzip-compressed tar archive (`.tar.gz`).
+    #[default]
+    TarGz,
+    /// A zip archive (`.zip`).
+    Zip,
+    /// One existing file staged as-is without archiving.
+    Raw,
+}
+
+impl AssetFormat {
+    /// The word a configuration file writes for this format.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::TarGz => "tar.gz",
+            Self::Zip => "zip",
+            Self::Raw => "raw",
+        }
+    }
+}
+
+impl fmt::Display for AssetFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl Serialize for AssetFormat {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl TryFrom<String> for AssetFormat {
+    type Error = String;
+
+    fn try_from(word: String) -> Result<Self, Self::Error> {
+        match word.as_str() {
+            "tar.gz" => Ok(Self::TarGz),
+            "zip" => Ok(Self::Zip),
+            "raw" => Ok(Self::Raw),
+            other => Err(format!(
+                "assets format must be tar.gz, zip, or raw, not {other:?}"
+            )),
+        }
+    }
+}
+
+/// The placeholders an `assets.<id>.file` path may use.
+pub const RAW_FILE_PLACEHOLDERS: [&str; 6] =
+    ["{bin}", "{version}", "{id}", "{os}", "{arch}", "{triple}"];
+
+/// The first cross-field problem across `targets`, or `None` when every target
+/// is sound.
+#[must_use]
+pub fn targets_problem(targets: &BTreeMap<String, AssetTarget>) -> Option<String> {
+    for (id, spec) in targets {
+        if spec.tarball.is_some() && spec.name.is_some() {
+            return Some(format!(
+                "assets.{id}.tarball cannot be set beside name; use name"
+            ));
+        }
+        if spec.tarball.is_some() && spec.format != AssetFormat::TarGz {
+            return Some(format!(
+                "assets.{id}.tarball only applies to format: tar.gz; use name instead"
+            ));
+        }
+        if spec.format == AssetFormat::Raw {
+            if spec.files.is_some() {
+                return Some(format!(
+                    "assets.{id}.files cannot be set when format is raw; use file instead"
+                ));
+            }
+            if !spec.external && spec.file.is_none() {
+                return Some(format!(
+                    "assets.{id}.file is required when format is raw and external is false"
+                ));
+            }
+            if spec.external && spec.file.is_none() && spec.name.is_none() {
+                return Some(format!(
+                    "assets.{id}.name is required when format is raw, external is true, and file is omitted"
+                ));
+            }
+        } else if spec.file.is_some() {
+            return Some(format!("assets.{id}.file only applies when format is raw"));
+        }
+        if let Some(file) = &spec.file {
+            let text = file.to_string_lossy();
+            let rest = RAW_FILE_PLACEHOLDERS
+                .iter()
+                .fold(text.to_string(), |rest, placeholder| {
+                    rest.replace(placeholder, "")
+                });
+            if rest.contains(['{', '}']) {
+                return Some(format!(
+                    "assets.{id}.file has a '{{' or '}}' that is not {}",
+                    RAW_FILE_PLACEHOLDERS.join(", ")
+                ));
+            }
+            if text.ends_with('/') || file.file_name().is_none() {
+                return Some(format!(
+                    "assets.{id}.file must name a file, not a directory"
+                ));
+            }
+        }
+    }
+    None
+}
+
 /// The default tarball name template when a target sets none.
 pub const DEFAULT_TARBALL: &str = "{bin}_{version}_{os}_{arch}.tar.gz";
+
+/// The default zip archive name template when a `format: zip` target sets none.
+pub const DEFAULT_ZIP: &str = "{bin}_{version}_{os}_{arch}.zip";
 
 /// The placeholders an `assets.generated` path may use.
 pub const GENERATED_PLACEHOLDERS: [&str; 5] = ["{bin}", "{id}", "{os}", "{arch}", "{triple}"];
@@ -75,6 +195,78 @@ pub fn tarball_name(
         .replace("{arch}", arch)
 }
 
+/// The uploaded file name for target `id` at `version`, respecting `format`,
+/// `name`, `tarball`, and `file`.
+///
+/// Returns `None` when a required placeholder (`{os}`, `{arch}`, or `{triple}`)
+/// or `file` path is missing on the target.
+#[must_use]
+pub fn asset_name(
+    id: &str,
+    spec: &AssetTarget,
+    bin: &str,
+    version: &str,
+    os: Option<&str>,
+    arch: Option<&str>,
+    triple: Option<&str>,
+) -> Option<String> {
+    let mapped_os = os.map(|value| if value == "darwin" { "macos" } else { value });
+    if let Some(template) = spec.name.as_deref().or(spec.tarball.as_deref()) {
+        if (template.contains("{os}") && mapped_os.is_none())
+            || (template.contains("{arch}") && arch.is_none())
+        {
+            return None;
+        }
+        return Some(
+            template
+                .replace("{bin}", bin)
+                .replace("{version}", version)
+                .replace("{id}", id)
+                .replace("{os}", mapped_os.unwrap_or(""))
+                .replace("{arch}", arch.unwrap_or("")),
+        );
+    }
+    match spec.format {
+        AssetFormat::TarGz | AssetFormat::Zip => {
+            let (Some(os), Some(arch)) = (mapped_os, arch) else {
+                return None;
+            };
+            let default_template = if spec.format == AssetFormat::Zip {
+                DEFAULT_ZIP
+            } else {
+                DEFAULT_TARBALL
+            };
+            Some(
+                default_template
+                    .replace("{bin}", bin)
+                    .replace("{version}", version)
+                    .replace("{os}", os)
+                    .replace("{arch}", arch),
+            )
+        }
+        AssetFormat::Raw => {
+            let raw_file = spec.file.as_ref()?.to_str()?;
+            if (raw_file.contains("{os}") && os.is_none())
+                || (raw_file.contains("{arch}") && arch.is_none())
+                || (raw_file.contains("{triple}") && triple.is_none())
+            {
+                return None;
+            }
+            let expanded = raw_file
+                .replace("{bin}", bin)
+                .replace("{version}", version)
+                .replace("{id}", id)
+                .replace("{os}", os.unwrap_or(""))
+                .replace("{arch}", arch.unwrap_or(""))
+                .replace("{triple}", triple.unwrap_or(""));
+            Path::new(&expanded)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_owned)
+        }
+    }
+}
+
 /// The os and arch a target's tarball name renders: the target's own, else its
 /// built-in record's.
 #[must_use]
@@ -92,16 +284,19 @@ pub fn triple<'a>(id: &str, spec: &'a AssetTarget) -> Option<&'a str> {
     spec.triple.as_deref().or(known.map(|known| known.triple))
 }
 
-/// The ids of two targets that render one tarball name, with that name, or
+/// The ids of two targets that render one asset name, with that name, or
 /// `None` when every target has its own.
 #[must_use]
-pub fn tarball_clash(assets: &Assets, bin: &str) -> Option<(String, String, String)> {
+pub fn asset_name_clash(assets: &Assets, bin: &str) -> Option<(String, String, String)> {
     let mut named: BTreeMap<String, &str> = BTreeMap::new();
     for (id, spec) in &assets.targets {
-        let Some((os, arch)) = platform(id, spec) else {
+        let known = KNOWN.iter().find(|known| known.id == id);
+        let os = spec.os.as_deref().or(known.map(|known| known.os));
+        let arch = spec.arch.as_deref().or(known.map(|known| known.arch));
+        let triple = spec.triple.as_deref().or(known.map(|known| known.triple));
+        let Some(name) = asset_name(id, spec, bin, "{version}", os, arch, triple) else {
             continue;
         };
-        let name = tarball_name(spec.tarball.as_deref(), bin, "{version}", os, arch);
         if let Some(first) = named.insert(name.clone(), id) {
             return Some((first.to_owned(), id.clone(), name));
         }
@@ -109,10 +304,28 @@ pub fn tarball_clash(assets: &Assets, bin: &str) -> Option<(String, String, Stri
     None
 }
 
+/// The ids of two targets that render one tarball name, with that name, or
+/// `None` when every target has its own.
+#[must_use]
+pub fn tarball_clash(assets: &Assets, bin: &str) -> Option<(String, String, String)> {
+    asset_name_clash(assets, bin)
+}
+
 /// The first reason an `assets.generated` path of `assets` is wrong, in the
 /// words the load reports, or `None` when every path is sound.
 #[must_use]
 pub fn generated_problem(assets: &Assets, bin: &str) -> Option<String> {
+    if !assets.generated.is_empty()
+        && !assets.targets.is_empty()
+        && assets
+            .targets
+            .values()
+            .all(|target| target.format == AssetFormat::Raw)
+    {
+        return Some(
+            "assets.generated cannot be set when every assets target uses format: raw".to_owned(),
+        );
+    }
     for (at, entry) in assets.generated.iter().enumerate() {
         let rest = GENERATED_PLACEHOLDERS
             .iter()
@@ -128,6 +341,9 @@ pub fn generated_problem(assets: &Assets, bin: &str) -> Option<String> {
         }
     }
     for (id, spec) in &assets.targets {
+        if spec.format == AssetFormat::Raw {
+            continue;
+        }
         let (Some((os, arch)), Some(triple)) = (platform(id, spec), triple(id, spec)) else {
             continue;
         };

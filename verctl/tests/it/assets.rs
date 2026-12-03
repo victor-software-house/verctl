@@ -1095,3 +1095,75 @@ fn release_packslip_without_a_packslip_in_the_config_says_so() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("sets no `packslip`"), "{stderr}");
 }
+
+#[test]
+fn release_asset_stages_raw_file_rejects_symlinks_builds_zip_and_refuses_external() {
+    let root = TempDir::new().expect("tmp");
+    common::write_config(
+        root.path(),
+        indoc! {r#"
+            packages:
+              - name: demo
+                path: Cargo.toml
+            runners:
+              mac:
+                labels: [xcode-27]
+            assets:
+              build: ["true"]
+              binary: out/{bin}
+              darwin-arm64:
+                format: zip
+              macos-pkg:
+                runner: mac
+                format: raw
+                build: ["true"]
+                file: build/App.pkg
+              external-pkg:
+                format: raw
+                external: true
+                name: Signed.pkg
+        "#},
+    );
+    fs::write(
+        root.path().join("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "1.2.3"
+        "#},
+    )
+    .expect("cargo");
+    fs::create_dir_all(root.path().join("out")).expect("out");
+    let binary = root.path().join("out/demo");
+    fs::write(&binary, "#!/bin/sh\necho ok\n").expect("bin");
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).expect("chmod");
+    fs::create_dir_all(root.path().join("build")).expect("build");
+    fs::write(root.path().join("build/App.pkg"), b"raw-installer").expect("pkg");
+
+    let raw_out = run(root.path(), &["release", "asset", "macos-pkg"]);
+    assert!(raw_out.status.success(), "{raw_out:?}");
+    assert_eq!(
+        fs::read(root.path().join("App.pkg")).expect("staged"),
+        b"raw-installer"
+    );
+
+    let zip_out = run(root.path(), &["release", "asset", "darwin-arm64"]);
+    assert!(zip_out.status.success(), "{zip_out:?}");
+    let zip_bytes = fs::read(root.path().join("demo_1.2.3_macos_arm64.zip")).expect("zip");
+    assert_eq!(&zip_bytes[..4], b"PK\x03\x04");
+
+    let ext_out = run(root.path(), &["release", "asset", "external-pkg"]);
+    assert!(!ext_out.status.success(), "{ext_out:?}");
+    let ext_err = String::from_utf8_lossy(&ext_out.stderr);
+    assert!(ext_err.contains("external"), "{ext_err}");
+
+    let outside = TempDir::new().expect("outside");
+    let escape = outside.path().join("escape.pkg");
+    fs::write(&escape, b"escape").expect("escape");
+    fs::remove_file(root.path().join("build/App.pkg")).expect("rm");
+    symlink(&escape, root.path().join("build/App.pkg")).expect("symlink");
+    let sym_out = run(root.path(), &["release", "asset", "macos-pkg"]);
+    assert!(!sym_out.status.success(), "{sym_out:?}");
+    let sym_err = String::from_utf8_lossy(&sym_out.stderr);
+    assert!(sym_err.contains("symlink"), "{sym_err}");
+}

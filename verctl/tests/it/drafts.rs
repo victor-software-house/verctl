@@ -2005,3 +2005,72 @@ async fn an_untracked_packslip_manifest_fails_the_load() {
         "{stderr}"
     );
 }
+
+/// `release --assets-dir` uploads both built tarballs and external raw assets
+/// with their inferred `Content-Type` headers into the draft and publishes it.
+#[tokio::test]
+async fn release_uploads_external_raw_pkg_and_tarball_into_draft_and_publishes() {
+    let root = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let entry = crate_entry(root.path(), &server.uri(), "core", Upload::Succeeds);
+    common::write_config(
+        root.path(),
+        &formatdoc! {"
+            packages:
+            {entry}assets:
+              linux-x64: {{}}
+              macos-pkg:
+                format: raw
+                external: true
+                name: App.pkg
+        "},
+    );
+    common::on_default_branch(root.path());
+    let head = common::git(root.path(), &["rev-parse", "HEAD"]);
+    new_release(&server, &head, &[TARBALL, "App.pkg"]).await;
+    let dir = tarballs(&[TARBALL, "App.pkg"]);
+
+    let output = release(
+        root.path(),
+        &server,
+        &["--assets-dir", dir.path().to_str().unwrap()],
+    );
+    assert!(output.status.success(), "{output:?}");
+
+    let received = server.received_requests().await.unwrap();
+    let uploads: Vec<(String, String)> = received
+        .iter()
+        .filter(|req| {
+            req.method.to_string() == "POST"
+                && req.url.path() == "/upload/repos/acme/demo/releases/1/assets"
+        })
+        .map(|req| {
+            let name = req
+                .url
+                .query_pairs()
+                .find(|(key, _)| key == "name")
+                .map(|(_, value)| value.into_owned())
+                .unwrap_or_default();
+            let content_type = req
+                .headers
+                .get("content-type")
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_owned();
+            (name, content_type)
+        })
+        .collect();
+    assert!(
+        uploads.contains(&(TARBALL.to_owned(), "application/gzip".to_owned())),
+        "{uploads:?}"
+    );
+    assert!(
+        uploads.contains(&("App.pkg".to_owned(), "application/octet-stream".to_owned())),
+        "{uploads:?}"
+    );
+    let seen = requests(&server).await;
+    assert!(
+        sent(&seen, "PATCH", "/repos/acme/demo/releases/1"),
+        "{seen:?}"
+    );
+}

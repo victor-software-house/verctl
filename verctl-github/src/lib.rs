@@ -12,6 +12,9 @@ use octocrab::models::repos::Object;
 use octocrab::params::State;
 use octocrab::params::repos::Reference;
 use octocrab::repos::releases::MakeLatest;
+
+mod asset_upload;
+pub use asset_upload::asset_content_type;
 use reqwest::header::HeaderValue;
 use reqwest::redirect::Policy;
 use tokio::runtime::Builder;
@@ -1583,12 +1586,7 @@ async fn upload_release_asset_with(
     if release.uploaded().contains(&name) {
         return Ok(format!("already {name}"));
     }
-    let uploaded = crab
-        .repos(&repo.owner, &repo.name)
-        .releases()
-        .upload_asset(release.id, name, body)
-        .send()
-        .await;
+    let uploaded = asset_upload::post_release_asset(crab, repo, release.id, name, body).await?;
     match uploaded {
         Ok(asset) => Ok(asset.browser_download_url.to_string()),
         // Two runs can release the same commit, and both build every asset.
@@ -3123,6 +3121,75 @@ mod tests {
         .await
         .unwrap();
         assert!(url.ends_with("/app.tar.gz"), "{url}");
+    }
+
+    #[tokio::test]
+    async fn asset_uploads_send_content_type_by_extension() {
+        for (name, expected_type) in [
+            ("app_1.0.0_linux_x64.tar.gz", "application/gzip"),
+            ("app_1.0.0_macos_arm64.zip", "application/zip"),
+            ("App.pkg", "application/octet-stream"),
+            ("App.dmg", "application/x-apple-diskimage"),
+            (
+                "app_1.0.0_amd64.deb",
+                "application/vnd.debian.binary-package",
+            ),
+            ("app-1.0.0.rpm", "application/x-rpm"),
+            ("app-1.0.0.msi", "application/x-msi"),
+            ("packslip.sigstore.json", "application/json"),
+            ("app.tar.gz.sha256", "text/plain; charset=utf-8"),
+            ("App.bin", "application/octet-stream"),
+        ] {
+            let server = MockServer::start().await;
+            let uri = server.uri();
+            let mut draft = release_json(PUBLISHED);
+            draft["id"] = 2.into();
+            draft["draft"] = true.into();
+            draft["upload_url"] =
+                format!("{uri}/upload/repos/{OWNER}/{NAME}/releases/2/assets{{?name,label}}")
+                    .into();
+            Mock::given(method("GET"))
+                .and(path(format!("/repos/{OWNER}/{NAME}/releases/2")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(draft))
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .and(path(format!(
+                    "/upload/repos/{OWNER}/{NAME}/releases/2/assets"
+                )))
+                .and(query_param("name", name))
+                .and(header("content-type", expected_type))
+                .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({
+                    "url": format!("{uri}/repos/{OWNER}/{NAME}/releases/assets/9"),
+                    "browser_download_url": format!("https://github.com/{OWNER}/{NAME}/releases/download/{TAG}/{name}"),
+                    "id": 9,
+                    "node_id": "A",
+                    "name": name,
+                    "label": null,
+                    "state": "uploaded",
+                    "content_type": expected_type,
+                    "size": 5,
+                    "digest": null,
+                    "download_count": 0,
+                    "created_at": "2026-11-13T00:00:00Z",
+                    "updated_at": "2026-11-13T00:00:00Z",
+                    "uploader": null
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let url = super::upload_release_asset_with(
+                &crab(&uri),
+                &repo(),
+                super::Target::Id { id: 2, tag: TAG },
+                name,
+                bytes::Bytes::from_static(b"bytes"),
+                &[Duration::ZERO; 2],
+            )
+            .await
+            .unwrap();
+            assert!(url.ends_with(&format!("/{name}")), "{name}: {url}");
+        }
     }
 
     fn upload_target_json(assets: &serde_json::Value) -> Mock {

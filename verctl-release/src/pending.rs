@@ -34,9 +34,12 @@ use verctl_git::{self as git, VersionCommit};
 use verctl_github::{self as github, ReleaseList, ReleaseState};
 use verctl_registry::{self as registry, Check};
 
-use crate::assets::{self, MatrixTarget};
+use crate::assets::MatrixTarget;
 use crate::publisher::Upload;
 use crate::{forge, publish, publisher};
+
+mod head;
+use head::HeadAssets;
 
 /// The incomplete releases of the versions HEAD has, and the assets missing
 /// from them.
@@ -276,9 +279,10 @@ pub fn pending(
     let head = git::head_sha(root)?;
     let HeadAssets {
         targets,
+        external,
         bundle,
         tag: assets_tag,
-    } = head_assets(config, root, assets, declared_assets)?;
+    } = head::resolve(config, root, assets, declared_assets)?;
     let env = registry_token.map(RegistryToken::env);
     let env = env.as_slice();
     let mut states = Vec::new();
@@ -359,54 +363,7 @@ pub fn pending(
     Ok(Plan {
         partials,
         post_tag_members,
-        ..group(states)
-    })
-}
-
-/// What HEAD's config declares for the Release that carries the assets.
-struct HeadAssets {
-    /// The targets whose tarballs the Release is checked for.
-    targets: Vec<MatrixTarget>,
-    /// The packslip bundle, when HEAD sets `packslip`.
-    bundle: Option<&'static str>,
-    /// The tag of that Release.
-    tag: String,
-}
-
-/// The assets HEAD declares, with none when `assets` is [`Assets::Skip`] or
-/// the config has no `assets`. A non-empty `declared_assets` keeps only the
-/// files it names.
-fn head_assets(
-    config: &Config,
-    root: &Path,
-    assets: Assets,
-    declared_assets: &[String],
-) -> Result<HeadAssets> {
-    if matches!(assets, Assets::Skip) || config.assets.is_none() {
-        return Ok(HeadAssets {
-            targets: Vec::new(),
-            bundle: None,
-            tag: String::new(),
-        });
-    }
-    let plan = assets::plan(config, root)?;
-    let named =
-        |name: &str| declared_assets.is_empty() || declared_assets.iter().any(|d| d == name);
-    let bundle = plan
-        .packslip
-        .is_some()
-        .then_some(assets::BUNDLE)
-        .filter(|name| named(name));
-    let targets = plan
-        .matrix
-        .include
-        .into_iter()
-        .filter(|target| named(&target.asset))
-        .collect();
-    Ok(HeadAssets {
-        targets,
-        bundle,
-        tag: plan.tag,
+        ..group_with(states, &external)
     })
 }
 
@@ -1012,8 +969,14 @@ struct CommitBucket {
 
 /// Group incomplete packages by the commit that releases them. Assets belong
 /// to the first package, so each asset job uploads to the tag of that
-/// package's version.
+/// package's version. External targets stay in `declared` and release
+/// completeness checks while being omitted from `pending.assets`.
+#[cfg(test)]
 fn group(states: Vec<PackageState>) -> Plan {
+    group_with(states, &BTreeSet::new())
+}
+
+fn group_with(states: Vec<PackageState>, external: &BTreeSet<String>) -> Plan {
     let mut by_commit: BTreeMap<String, CommitBucket> = BTreeMap::new();
     let mut shortfalls = Vec::new();
     for mut state in states {
@@ -1043,15 +1006,18 @@ fn group(states: Vec<PackageState>) -> Plan {
         ..Plan::default()
     };
     for (sha, at) in by_commit {
-        pending
-            .assets
-            .extend(at.missing.into_iter().map(|(target, tag)| AssetJob {
-                commit: sha.clone(),
-                id: target.id,
-                labels: target.labels,
-                tag,
-                asset: target.asset,
-            }));
+        pending.assets.extend(
+            at.missing
+                .into_iter()
+                .filter(|(target, _)| !external.contains(&target.id))
+                .map(|(target, tag)| AssetJob {
+                    commit: sha.clone(),
+                    id: target.id,
+                    labels: target.labels,
+                    tag,
+                    asset: target.asset,
+                }),
+        );
         pending.commits.push(Commit {
             sha,
             packages: at.packages,
@@ -1113,6 +1079,7 @@ pub fn write_github_output(pending: &Plan, path: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::Path;
     use std::{fs, process};
 
@@ -1126,7 +1093,7 @@ mod tests {
 
     use super::{
         AssetJob, Count, DeclaredTargets, Package, PackageState, Plan, QueryContext, Registry,
-        Shortfall, cargo_packages_at, checked_bundle, checked_targets, group, state_of,
+        Shortfall, cargo_packages_at, checked_bundle, checked_targets, group, group_with, state_of,
         uploads_listed, uploads_listed_with, write_github_output,
     };
     use crate::assets::{BUNDLE, MatrixTarget};
@@ -1908,6 +1875,80 @@ mod tests {
             written.contains("declared=demo-darwin-arm64.tar.gz,demo-linux-x64.tar.gz"),
             "{written}"
         );
+    }
+
+    #[test]
+    fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("output");
+        let built = target("linux-x64");
+        let external_target = MatrixTarget {
+            id: "macos-pkg".to_owned(),
+            machine: String::new(),
+            labels: Vec::new(),
+            os: String::new(),
+            arch: String::new(),
+            triple: String::new(),
+            asset: "App.pkg".to_owned(),
+        };
+        let declared = [built, external_target];
+        let external = BTreeSet::from(["macos-pkg".to_owned()]);
+
+        // Both missing: declared includes both, matrix includes only linux-x64.
+        let state = state_of(
+            &entry("demo", "0.4.6"),
+            at("bbb", 0),
+            Registry::Listed,
+            &draft(&[]),
+            &declared,
+            "v0.4.6",
+            None,
+        );
+        assert!(!state.complete);
+        let pending = group_with(vec![state], &external);
+        assert_eq!(pending.assets.len(), 1);
+        assert_eq!(pending.assets[0].id, "linux-x64");
+        write_github_output(&pending, &path).unwrap();
+        let written = fs::read_to_string(&path).unwrap();
+        assert!(
+            written.contains("declared=demo-linux-x64.tar.gz,App.pkg"),
+            "{written}"
+        );
+        assert!(written.contains("\"linux-x64\""), "{written}");
+        assert!(!written.contains("\"macos-pkg\""), "{written}");
+
+        // Only external missing on a published immutable Release: shortfall
+        // names App.pkg.
+        let immutable_state = state_of(
+            &entry("demo", "0.4.6"),
+            at("bbb", 0),
+            Registry::Listed,
+            &immutable(&["demo-linux-x64.tar.gz"]),
+            &declared,
+            "v0.4.6",
+            None,
+        );
+        assert_eq!(
+            immutable_state.shortfall.as_ref().map(|s| s.assets.clone()),
+            Some(vec!["App.pkg".to_owned()])
+        );
+
+        // External-only config: pending is true, declared has App.pkg, assets
+        // matrix is empty.
+        let only_external = [declared[1].clone()];
+        let ext_only_state = state_of(
+            &entry("demo", "0.4.6"),
+            at("bbb", 0),
+            Registry::Listed,
+            &draft(&[]),
+            &only_external,
+            "v0.4.6",
+            None,
+        );
+        assert!(!ext_only_state.complete);
+        let ext_pending = group_with(vec![ext_only_state], &external);
+        assert!(ext_pending.assets.is_empty());
+        assert_eq!(ext_pending.commits[0].declared, ["App.pkg"]);
     }
 
     /// A workspace member added after an already-tagged release does not
