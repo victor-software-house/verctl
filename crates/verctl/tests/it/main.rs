@@ -25,6 +25,7 @@ mod gate;
 mod lockfile;
 mod prepare_stage;
 mod publish;
+mod publish_hooks;
 mod registry;
 mod release;
 mod served;

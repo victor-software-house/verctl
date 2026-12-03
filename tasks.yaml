@@ -112,19 +112,6 @@ queue:
     notes:
       - "2026-08-19, raised on PR #44 and deliberately not acted on there. `templates.source` defaults to `.ctl/templates`, verctl renders every tracked `*.jinja` under it, and `.ctl/` is shared — so once a second ctl CLI serves files, verctl would render its templates too: an unknown name fails the whole Version PR, and one that only reads `versions[…]` gets written to the other tool's target. Nothing collides today, because no other ctl CLI renders anything, which is why this is a row and not a fix. Scoping the directory to `.ctl/templates/ver/` is the obvious answer and is exactly what VER-025 ruled out (\"shared rather than namespaced, because a template already declares its own target\"), so it is Victor's to reverse, not this row's to assume. The other shape is a template declaring its owning tool, which keeps the directory shared and pays for it with one more export."
 
-  - id: VER-034
-    title: Publish declares its own before and after, the way prepare does
-    scope: verctl
-    outcome: A repo can gate a publish on its own artifact check and smoke the registry afterwards, without verctl knowing anything about tarballs or registries.
-    blocked_by: []
-    acceptance:
-      - publish.before argv runs after versions are on HEAD and before the first publisher argv; non-zero stops the run.
-      - publish.after argv runs once, after every package published.
-      - 'Both receive the resolved package set: name, version, manifest path, publisher.'
-      - Neither key set is the same run as today.
-    notes:
-      - 'docs/adoption-report.md §3, filed as one row because it is one hook pair. They keep 247 lines they are not asking us to absorb: a packed-artifact gate that proves the tarball rewrote every `workspace:` and `catalog:` dep into a concrete version, and a post-publish smoke that installs the published version from the registry and imports every export. Both are stack-specific and should stay theirs. What they cannot do is wire them, because `Prepare` has `after` (src/config.rs:519) and publish has no equivalent. Closing that asymmetry is the whole ask.'
-
   - id: VER-043
     title: Move the GitHub Actions into dedicated repositories
     scope: verctl
@@ -748,6 +735,17 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-034
+    title: Publish declares its own before and after, the way prepare does
+    scope: verctl
+    outcome: A repo can gate a publish on its own artifact check and smoke the registry afterwards, without verctl knowing anything about tarballs or registries.
+    notes:
+      - 'docs/adoption-report.md §3, filed as one row because it is one hook pair. They keep 247 lines they are not asking us to absorb: a packed-artifact gate that proves the tarball rewrote every `workspace:` and `catalog:` dep into a concrete version, and a post-publish smoke that installs the published version from the registry and imports every export. Both are stack-specific and should stay theirs. What they cannot do is wire them, because `Prepare` has `after` (src/config.rs:519) and publish has no equivalent. Closing that asymmetry is the whole ask.'
+    completed: 2026-12-03T19:24:26
+    evidence:
+      - top-level publish.before and publish.after hooks added in Config::publish with garde validation, VERCTL_PUBLISH_PACKAGES JSON env with stripped credentials, draft stop recording on after failure, integration tests in publish_hooks.rs, OpenSpec, and operator docs
+    disposition: completed
+
   - id: VER-137
     title: Give every hand-typed verctl flag a short form
     scope: cli

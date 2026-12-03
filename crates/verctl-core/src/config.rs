@@ -29,7 +29,7 @@ pub use package::{
 use sections::ARITY;
 pub use sections::{
     Changelog, DIR, FILE, NAME_PLACEHOLDER, Occurrences, PLACEHOLDER, Pin, PinPattern, Prepare,
-    Proposal, ReleaseCheck, Tags, Templates, root_of,
+    Proposal, PublishHooks, ReleaseCheck, Tags, Templates, root_of,
 };
 use validate::{
     a_marker_names_no_driver, a_prerelease_is_lowercase_letters, a_workflow_file_name,
@@ -138,6 +138,11 @@ pub struct Config {
     #[serde(default)]
     #[garde(custom(no_version_label))]
     pub prepare: Prepare,
+    /// Commands `release` runs before and after registry uploads. Omit to run
+    /// no publish hooks.
+    #[serde(default)]
+    #[garde(dive)]
+    pub publish: PublishHooks,
     /// The Version PR's title and commit message. Omit for
     /// `chore(release): version packages` as both.
     #[serde(default)]
