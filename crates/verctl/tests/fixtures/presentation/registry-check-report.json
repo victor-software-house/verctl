@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "check": "registry",
+      "crates": [
+        {
+          "name": "demo",
+          "origin": "default-branch",
+          "state": "present",
+          "owners": [
+            "alice"
+          ],
+          "expected": [
+            "any-victor"
+          ],
+          "lacking": [
+            "any-victor"
+          ],
+          "trusted": {
+            "via": "untrusted"
+          },
+          "trustpub_only": "enforced"
+        },
+        {
+          "name": "demo-core",
+          "origin": "default-branch",
+          "state": "present",
+          "owners": [
+            "any-victor"
+          ],
+          "expected": [
+            "any-victor"
+          ],
+          "lacking": [],
+          "trusted": {
+            "via": "this-repository",
+            "repository": "acme/demo"
+          },
+          "trustpub_only": "enforced"
+        }
+      ]
+    }
+  ]
+}

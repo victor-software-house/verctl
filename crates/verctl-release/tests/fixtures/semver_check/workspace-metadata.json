@@ -1,0 +1,28 @@
+{
+  "workspace_root": "__WS__",
+  "target_directory": "__WS__/target",
+  "workspace_members": ["pkg-core", "pkg-macro", "pkg-bin"],
+  "packages": [
+    {
+      "id": "pkg-core",
+      "name": "pkg-core",
+      "manifest_path": "__WS__/pkg-core/Cargo.toml",
+      "features": { "default": ["a"], "a": [], "unstable": [], "_priv": [] },
+      "targets": [{ "name": "pkg-core", "kind": ["lib"] }]
+    },
+    {
+      "id": "pkg-macro",
+      "name": "pkg-macro",
+      "manifest_path": "__WS__/pkg-macro/Cargo.toml",
+      "features": {},
+      "targets": [{ "name": "pkg-macro", "kind": ["proc-macro"] }]
+    },
+    {
+      "id": "pkg-bin",
+      "name": "pkg-bin",
+      "manifest_path": "__WS__/pkg-bin/Cargo.toml",
+      "features": {},
+      "targets": [{ "name": "pkg-bin", "kind": ["bin"] }]
+    }
+  ]
+}

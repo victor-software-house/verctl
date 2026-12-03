@@ -1,0 +1,21 @@
+packages:
+  - name: demo
+    path: Cargo.toml
+runners:
+  box:
+    labels: [ubuntu-26.04]
+assets:
+  build: [sh, -c, "mkdir -p out && printf compiled > out/demo"]
+  binary: out/{bin}
+  own:
+    runner: box
+    os: linux
+    arch: x64
+    triple: __TRIPLE__
+    tarball: "{bin}_{version}_own.tar.gz"
+  other:
+    runner: box
+    os: linux
+    arch: x64
+    triple: other-unknown-none
+    tarball: "{bin}_{version}_other.tar.gz"

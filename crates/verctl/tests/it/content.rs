@@ -438,30 +438,10 @@ fn a_fragment_that_bumps_nothing_is_consumed_on_the_version_pr() {
 /// `workspace.package.version`, three requirements pinned at that version,
 /// and four `Cargo.lock` entries that move together.
 fn ctl_core_repo() -> Repo {
-    let repo = Repo::new(indoc! {r#"
-        prepare:
-          stage: [Cargo.lock]
-        packages:
-          - name: ctl-core
-            path: Cargo.toml
-        patterns:
-          layout:
-            match: 'ctl-layout = { path = "ctl-layout", version = "={version}" }'
-            occurrences: once
-            whole_line: true
-          term:
-            match: 'ctl-term = { path = "ctl-term", version = "={version}" }'
-            occurrences: once
-            whole_line: true
-          text:
-            match: 'ctl-text = { path = "ctl-text", version = "={version}" }'
-            occurrences: once
-            whole_line: true
-        pins:
-          - file: Cargo.toml
-            package: ctl-core
-            patterns: [layout, term, text]
-    "#});
+    let repo = Repo::new(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/content/ctl-core.yaml"
+    )));
     repo.write(
         "Cargo.toml",
         indoc! {r#"

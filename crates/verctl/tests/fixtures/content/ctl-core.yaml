@@ -1,0 +1,22 @@
+prepare:
+  stage: [Cargo.lock]
+packages:
+  - name: ctl-core
+    path: Cargo.toml
+patterns:
+  layout:
+    match: 'ctl-layout = { path = "ctl-layout", version = "={version}" }'
+    occurrences: once
+    whole_line: true
+  term:
+    match: 'ctl-term = { path = "ctl-term", version = "={version}" }'
+    occurrences: once
+    whole_line: true
+  text:
+    match: 'ctl-text = { path = "ctl-text", version = "={version}" }'
+    occurrences: once
+    whole_line: true
+pins:
+  - file: Cargo.toml
+    package: ctl-core
+    patterns: [layout, term, text]

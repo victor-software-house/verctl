@@ -212,43 +212,10 @@ fn write_parity_workspace(root: &Path) {
     .unwrap();
     fs::write(
         member.join("Cargo.toml"),
-        indoc! {r#"
-            [package]
-            name = "parity-demo"
-            version.workspace = true
-            edition.workspace = true
-            authors.workspace = true
-            license.workspace = true
-            repository.workspace = true
-            rust-version.workspace = true
-            description = "Parity fixture crate"
-            documentation = "https://docs.rs/parity-demo"
-            homepage = "https://example.com/parity-demo"
-            readme = "README.md"
-            keywords = ["cli", "release"]
-            categories = ["development-tools"]
-            links = "parity-native"
-
-            [badges.maintenance]
-            status = "actively-developed"
-
-            [features]
-            default = ["extra"]
-            extra = ["dep:alpha", "alpha?/extra"]
-
-            [dependencies]
-            alpha = { version = "1.2", optional = true, default-features = false, features = ["extra"], registry = "mock" }
-            renamed = { package = "beta", version = "=0.9.0", registry = "mock" }
-
-            [dev-dependencies]
-            beta = { version = "0.9", registry = "mock" }
-
-            [build-dependencies]
-            alpha = { version = "1.2", registry = "mock" }
-
-            [target.'cfg(unix)'.dependencies]
-            beta = { version = "0.9", registry = "mock" }
-        "#},
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/cargo_parity/member-cargo.toml"
+        )),
     )
     .unwrap();
 }

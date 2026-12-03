@@ -146,31 +146,13 @@ impl World {
     /// Any other subcommand logs and marks the crate as published.
     fn fake_cargo(&self) {
         let real = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-        let tools = self.tools.path().display();
-        let script = formatdoc! {r#"
-            #!/usr/bin/env bash
-            if [ "$1" = metadata ]; then exec "{real}" "$@"; fi
-            echo "$*" >> "{tools}/cargo.log"
-            if [ "$1" = package ]; then
-                shift
-                args=(package --no-verify --allow-dirty)
-                for arg in "$@"; do
-                    [ "$arg" = "--locked" ] || args+=("$arg")
-                done
-                exec "{real}" "${{args[@]}}"
-            fi
-            crate=
-            prev=
-            for arg in "$@"; do
-                case "$prev" in
-                    --manifest-path) crate=$(basename "$(dirname "$arg")") ;;
-                    --package) crate=$arg ;;
-                esac
-                prev=$arg
-            done
-            echo "$crate $CARGO_REGISTRY_TOKEN" >> "{tools}/tokens.log"
-            touch "{tools}/$crate.up"
-        "#};
+        let tools = self.tools.path().display().to_string();
+        let script = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/first_publish/fake-cargo.sh"
+        ))
+        .replace("__REAL__", &real)
+        .replace("__TOOLS__", &tools);
         let bin = self.tools.path().join("bin");
         fs::create_dir_all(&bin).unwrap();
         let cargo = bin.join("cargo");
