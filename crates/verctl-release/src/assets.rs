@@ -518,7 +518,9 @@ pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) 
 /// Writes `archive` from `dir` using the configured archive `format`.
 fn pack_archive(format: AssetFormat, archive: &Path, dir: &Path, files: &[String]) -> Result<()> {
     match format {
-        AssetFormat::TarGz => tarball::write_tar_gz(archive, dir, files),
+        AssetFormat::TarGz => {
+            tarball::write_tar_gz(archive, dir, files, tarball::SymlinkPolicy::Reject)
+        }
         AssetFormat::Zip => zip::write_zip(archive, dir, files),
         AssetFormat::Raw => bail!("raw format does not pack an archive"),
     }
@@ -778,7 +780,12 @@ pub fn build_vendored(plan: &VendoredPlan, id: &str, root: &Path) -> Result<Path
         );
     }
     let archive = root.join(&target.asset);
-    tarball::write_tar_gz(&archive, &dir, &files)?;
+    tarball::write_tar_gz(
+        &archive,
+        &dir,
+        &files,
+        tarball::SymlinkPolicy::PreserveRelativeInRoot,
+    )?;
     Ok(archive)
 }
 

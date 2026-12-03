@@ -3,13 +3,13 @@
 //!
 //! Writes `.tar.gz` archives in-process using the workspace `flate2` and `tar`
 //! crates with preserved Unix executable bits (`0755` vs `0644`), deterministic
-//! header metadata (`mtime = 0`, `uid = 0`, `gid = 0`), symlink rejection, and
-//! atomic file replacement via [`NamedTempFile`].
+//! header metadata (`mtime = 0`, `uid = 0`, `gid = 0`), configurable symlink
+//! handling, and atomic file replacement via [`NamedTempFile`].
 
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Component, Path};
 
 use anyhow::{Context, Result, anyhow, bail};
 use flate2::Compression;
@@ -17,12 +17,27 @@ use flate2::write::GzEncoder;
 use tar::{Builder, EntryType, Header};
 use tempfile::NamedTempFile;
 
+/// How [`write_tar_gz`] handles symbolic links encountered under `dir`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SymlinkPolicy {
+    /// Reject every symbolic link.
+    Reject,
+    /// Preserve relative symbolic links whose resolved path stays inside the
+    /// archive root (such as versioned shared-library symlinks in vendored
+    /// archives), while rejecting absolute or escaping links.
+    PreserveRelativeInRoot,
+}
+
 /// Writes `archive` as a `.tar.gz` archive containing `entries` from `dir`.
 ///
 /// Entries preserve caller order; directories are expanded recursively in
 /// sorted order including their directory headers, matching `tar czf -C dir`.
-/// Symlinks are rejected.
-pub(super) fn write_tar_gz(archive: &Path, dir: &Path, entries: &[String]) -> Result<()> {
+pub(super) fn write_tar_gz(
+    archive: &Path,
+    dir: &Path,
+    entries: &[String],
+    symlinks: SymlinkPolicy,
+) -> Result<()> {
     let parent = archive.parent().context("tarball archive parent")?;
     let mut temp = NamedTempFile::new_in(parent)
         .with_context(|| format!("create temp tarball in {}", parent.display()))?;
@@ -32,7 +47,7 @@ pub(super) fn write_tar_gz(archive: &Path, dir: &Path, entries: &[String]) -> Re
         for entry in entries {
             let normalized = entry.trim_start_matches("./");
             let full = dir.join(normalized);
-            append_entry(&mut builder, &full, normalized)?;
+            append_entry(&mut builder, &full, normalized, symlinks)?;
         }
         let encoder = builder.into_inner().context("finish tar archive")?;
         encoder.finish().context("finish gzip stream")?;
@@ -44,10 +59,76 @@ pub(super) fn write_tar_gz(archive: &Path, dir: &Path, entries: &[String]) -> Re
     Ok(())
 }
 
-fn append_entry<W: Write>(builder: &mut Builder<W>, path: &Path, archive_name: &str) -> Result<()> {
+/// Return whether a symlink at `archive_name` pointing to `target` is relative
+/// and resolves inside the archive root (no `..` escapes above root).
+fn symlink_stays_in_root(archive_name: &str, target: &Path) -> bool {
+    if target.is_absolute() {
+        return false;
+    }
+    let mut depth = Path::new(archive_name).parent().map_or(0usize, |parent| {
+        parent
+            .components()
+            .filter(|component| matches!(component, Component::Normal(_)))
+            .count()
+    });
+    for component in target.components() {
+        match component {
+            Component::CurDir => {}
+            Component::Normal(_) => depth += 1,
+            Component::ParentDir => {
+                let Some(next) = depth.checked_sub(1) else {
+                    return false;
+                };
+                depth = next;
+            }
+            Component::RootDir | Component::Prefix(_) => return false,
+        }
+    }
+    true
+}
+
+fn append_symlink<W: Write>(
+    builder: &mut Builder<W>,
+    path: &Path,
+    archive_name: &str,
+    symlinks: SymlinkPolicy,
+) -> Result<()> {
+    match symlinks {
+        SymlinkPolicy::Reject => bail!("tar refuses symlink {}", path.display()),
+        SymlinkPolicy::PreserveRelativeInRoot => {
+            let target =
+                fs::read_link(path).with_context(|| format!("read symlink {}", path.display()))?;
+            if !symlink_stays_in_root(archive_name, &target) {
+                bail!(
+                    "tar refuses symlink {} -> {} pointing outside archive root",
+                    path.display(),
+                    target.display()
+                );
+            }
+            let mut header = Header::new_gnu();
+            header.set_entry_type(EntryType::Symlink);
+            header.set_size(0);
+            header.set_mode(0o777);
+            header.set_mtime(0);
+            header.set_uid(0);
+            header.set_gid(0);
+            builder
+                .append_link(&mut header, archive_name, &target)
+                .with_context(|| format!("append tar symlink {archive_name}"))?;
+            Ok(())
+        }
+    }
+}
+
+fn append_entry<W: Write>(
+    builder: &mut Builder<W>,
+    path: &Path,
+    archive_name: &str,
+    symlinks: SymlinkPolicy,
+) -> Result<()> {
     let meta = fs::symlink_metadata(path).with_context(|| format!("inspect {}", path.display()))?;
     if meta.file_type().is_symlink() {
-        bail!("tar refuses symlink {}", path.display());
+        return append_symlink(builder, path, archive_name, symlinks);
     }
     if meta.is_file() {
         let mode = if (meta.permissions().mode() & 0o111) != 0 {
@@ -98,7 +179,7 @@ fn append_entry<W: Write>(builder: &mut Builder<W>, path: &Path, archive_name: &
                 .into_string()
                 .map_err(|raw| anyhow!("non-UTF-8 path {}", raw.display()))?;
             let next_archive = format!("{dir_name}{child_name}");
-            append_entry(builder, &child.path(), &next_archive)?;
+            append_entry(builder, &child.path(), &next_archive, symlinks)?;
         }
         return Ok(());
     }

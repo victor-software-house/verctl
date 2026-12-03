@@ -32,7 +32,8 @@ use presentation::{
     VersionBump, VersionCheckReport, VersionReport,
 };
 
-mod assets;
+#[path = "assets.rs"]
+mod embedded_assets;
 
 fn main() -> ExitCode {
     App::<Cli>::new("verctl")
@@ -52,7 +53,7 @@ fn execute(cli: Cli) -> Result<Report> {
     require_version(env!("CARGO_PKG_VERSION"), cli.min_version.as_ref())?;
     match cli.command {
         Command::Instructions => Ok(Report::Instructions(InstructionsReport::new(
-            assets::INSTRUCTIONS,
+            embedded_assets::INSTRUCTIONS,
         ))),
         Command::Status(args) => status_report(&args).map(Report::Status),
         Command::Check(args) => check_report(&args).map(Report::Check),
