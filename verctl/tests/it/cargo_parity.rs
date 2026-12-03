@@ -499,6 +499,16 @@ fn verctl_members_matches_pinned_cargo_metadata_on_fixture_and_self() {
             ("crates/tool/src/lib.rs", ""),
             ("crates/tool/src/main.rs", "fn main() {}\n"),
             (
+                "crates/newborn/Cargo.toml",
+                indoc! {r#"
+                    [package]
+                    name = "demo-newborn"
+                    version = "0.0.0"
+                    edition.workspace = true
+                "#},
+            ),
+            ("crates/newborn/src/lib.rs", ""),
+            (
                 "crates/excluded/Cargo.toml",
                 indoc! {r#"
                     [package]
@@ -532,6 +542,10 @@ fn verctl_members_matches_pinned_cargo_metadata_on_fixture_and_self() {
     assert!(
         core_pos < app_pos,
         "core must publish before app: {names:?}"
+    );
+    assert!(
+        names.contains(&"demo-newborn"),
+        "explicit 0.0.0 member stays publishable: {names:?}"
     );
     assert!(!names.contains(&"demo-tool"));
     assert!(!names.contains(&"demo-excluded"));

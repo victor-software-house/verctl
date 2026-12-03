@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use cargo_config2::Config as CargoConfig;
-use cargo_toml::{Dependency as TomlDependency, Manifest, Publish};
+use cargo_toml::{Dependency as TomlDependency, Manifest, Package as TomlPackage, Publish};
 use glob::Pattern;
 use serde::Deserialize;
-use toml_edit::DocumentMut;
+use toml_edit::{DocumentMut, Item};
 
 /// A workspace member that publishes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,13 +203,23 @@ fn read_workspace(manifest: &Path) -> Result<Metadata> {
         find_workspace_root(&entry_dir, &canonical_manifest, entry_manifest)?;
     let target_directory = target_directory_of(&workspace_root)?;
 
-    let (packages, workspace_members) = match root_manifest {
-        Some(ws_manifest) => load_workspace_members(&workspace_root, &ws_manifest)?,
-        None => {
-            let pkg = load_package(&canonical_manifest, None)?;
-            let id = pkg.id.clone();
-            (vec![pkg], vec![id])
+    let (packages, workspace_members) = if let Some(ws_manifest) = root_manifest {
+        let (packages, workspace_members) = load_workspace_members(&workspace_root, &ws_manifest)?;
+        if entry_dir != workspace_root {
+            ensure!(
+                packages
+                    .iter()
+                    .any(|pkg| pkg.manifest_path == canonical_manifest),
+                "current package {} believes it is in workspace {}, which does not include it",
+                canonical_manifest.display(),
+                workspace_root.join("Cargo.toml").display()
+            );
         }
+        (packages, workspace_members)
+    } else {
+        let pkg = load_package(&canonical_manifest, None)?;
+        let id = pkg.id.clone();
+        (vec![pkg], vec![id])
     };
 
     Ok(Metadata {
@@ -241,12 +251,13 @@ fn find_workspace_root(
         let ws_dir = entry_dir
             .join(ws_rel)
             .canonicalize()
-            .with_context(|| format!("resolve package.workspace {ws_rel:?}"))?;
+            .with_context(|| format!("resolve package.workspace {}", ws_rel.display()))?;
         let ws_manifest = load_raw_manifest(&ws_dir.join("Cargo.toml"))?;
         ensure!(
             ws_manifest.workspace.is_some(),
-            "{} declared package.workspace = {ws_rel:?}, but {} has no [workspace]",
+            "{} declared package.workspace = {}, but {} has no [workspace]",
             entry_manifest_path.display(),
+            ws_rel.display(),
             ws_dir.join("Cargo.toml").display()
         );
         return Ok((ws_dir, Some(ws_manifest)));
@@ -290,12 +301,14 @@ fn load_workspace_members(
     for pattern in &ws.members {
         let trimmed = pattern.trim_end_matches('/');
         if trimmed.contains(['*', '?', '[']) {
-            let full_pattern = ws_root.join(trimmed);
-            let pattern_str = full_pattern.to_str().with_context(|| {
-                format!("non-UTF-8 workspace member glob {}", full_pattern.display())
-            })?;
+            let root_str = ws_root
+                .to_str()
+                .with_context(|| format!("non-UTF-8 workspace root {}", ws_root.display()))?;
+            let pattern_str = format!("{}/{trimmed}", Pattern::escape(root_str));
             let mut matched = Vec::new();
-            for entry in glob::glob(pattern_str).with_context(|| format!("glob {pattern_str:?}"))? {
+            for entry in
+                glob::glob(&pattern_str).with_context(|| format!("glob {pattern_str:?}"))?
+            {
                 let path = entry.with_context(|| format!("expand glob {pattern_str:?}"))?;
                 if path.join("Cargo.toml").is_file() {
                     let canonical = path.canonicalize().unwrap_or(path);
@@ -317,7 +330,7 @@ fn load_workspace_members(
                 manifest_path.display()
             );
             let canonical = dir.canonicalize().unwrap_or(dir);
-            if !is_excluded(ws_root, &ws.exclude, &canonical) && seen.insert(canonical.clone()) {
+            if seen.insert(canonical.clone()) {
                 member_dirs.push(canonical);
             }
         }
@@ -388,7 +401,10 @@ fn load_package_with_paths(
     manifest_path: &Path,
     workspace: Option<(&Manifest, &Path)>,
 ) -> Result<(Package, Vec<PathBuf>)> {
-    let mut manifest = load_raw_manifest(manifest_path)?;
+    let raw = fs::read_to_string(manifest_path)
+        .with_context(|| format!("read {}", manifest_path.display()))?;
+    let mut manifest = Manifest::from_slice(raw.as_bytes())
+        .with_context(|| format!("parse {}", manifest_path.display()))?;
     manifest
         .complete_from_path_and_workspace(manifest_path, workspace)
         .with_context(|| format!("complete manifest {}", manifest_path.display()))?;
@@ -400,15 +416,7 @@ fn load_package_with_paths(
         .get()
         .with_context(|| format!("resolve version in {}", manifest_path.display()))?
         .to_string();
-    let publish = match package
-        .publish
-        .get()
-        .with_context(|| format!("resolve publish in {}", manifest_path.display()))?
-    {
-        Publish::Flag(true) => None,
-        Publish::Flag(false) => Some(Vec::new()),
-        Publish::Registry(registries) => Some(registries.clone()),
-    };
+    let publish = resolve_publish(&raw, package, &version, manifest_path)?;
     let member_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
     let mut dependencies = Vec::new();
     let mut path_deps = Vec::new();
@@ -474,6 +482,39 @@ fn load_package_with_paths(
         },
         path_deps,
     ))
+}
+
+fn resolve_publish(
+    raw: &str,
+    package: &TomlPackage,
+    version: &str,
+    manifest_path: &Path,
+) -> Result<Option<Vec<String>>> {
+    let resolved = package
+        .publish
+        .get()
+        .with_context(|| format!("resolve publish in {}", manifest_path.display()))?;
+    match resolved {
+        Publish::Flag(true) => Ok(None),
+        Publish::Registry(registries) => Ok(Some(registries.clone())),
+        Publish::Flag(false) => {
+            if version == "0.0.0" && explicit_version_without_publish_key(raw) {
+                Ok(None)
+            } else {
+                Ok(Some(Vec::new()))
+            }
+        }
+    }
+}
+
+fn explicit_version_without_publish_key(raw: &str) -> bool {
+    let Ok(doc) = raw.parse::<DocumentMut>() else {
+        return false;
+    };
+    let Some(pkg) = doc.get("package").and_then(Item::as_table_like) else {
+        return false;
+    };
+    pkg.contains_key("version") && !pkg.contains_key("publish")
 }
 
 fn collect_deps(
@@ -923,5 +964,65 @@ mod tests {
         "#})
         .unwrap_err();
         assert!(format!("{empty:#}").contains("workspace_root"), "{empty:#}");
+    }
+
+    #[test]
+    fn explicit_zero_version_explicit_member_escaped_root_and_ownership_match_cargo() {
+        let outer = TempDir::new().unwrap();
+        let root = outer.path().join("proj[1]");
+        let write = |rel: &str, body: &str| {
+            let full = root.join(rel);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        };
+        write(
+            "Cargo.toml",
+            indoc! {r#"
+                [workspace]
+                resolver = "3"
+                members = ["crates/explicit", "glob/*"]
+                exclude = ["crates"]
+            "#},
+        );
+        write(
+            "crates/explicit/Cargo.toml",
+            indoc! {r#"
+                [package]
+                name = "demo-explicit"
+                version = "0.0.0"
+                edition = "2024"
+            "#},
+        );
+        write("crates/explicit/src/lib.rs", "");
+        write(
+            "glob/found/Cargo.toml",
+            indoc! {r#"
+                [package]
+                name = "demo-glob"
+                version = "0.1.0"
+                edition = "2024"
+            "#},
+        );
+        write("glob/found/src/lib.rs", "");
+        write(
+            "orphan/Cargo.toml",
+            indoc! {r#"
+                [package]
+                name = "demo-orphan"
+                version = "0.1.0"
+                edition = "2024"
+            "#},
+        );
+        write("orphan/src/lib.rs", "");
+
+        let found = members(&root.join("Cargo.toml")).unwrap();
+        let names: Vec<&str> = found.iter().map(|member| member.name.as_str()).collect();
+        assert_eq!(names, ["demo-explicit", "demo-glob"]);
+
+        let orphan_err = members(&root.join("orphan/Cargo.toml")).unwrap_err();
+        assert!(
+            format!("{orphan_err:#}").contains("does not include it"),
+            "{orphan_err:#}"
+        );
     }
 }
