@@ -42,7 +42,7 @@ The open change `reusable-release-workflow` drops `auto-merge` from its declared
 [version-pr-action]: ../../../../actions/version-pr/action.yml
 [cli]: ../../../../crates/verctl/src/cli.rs
 [main]: ../../../../crates/verctl/src/main.rs
-[release]: ../../../../crates/verctl-release/src/release.rs
+[release]: ../../../../crates/verctl-release/src/versioning/release.rs
 [github]: ../../../../crates/verctl-github/src/lib.rs
 [status-tests]: ../../../../crates/verctl/tests/it/status.rs
 [instructions]: ../../../../crates/verctl/src/instructions.md

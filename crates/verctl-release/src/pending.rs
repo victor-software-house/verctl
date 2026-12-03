@@ -21,12 +21,8 @@ use std::fmt;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use ctl_core::input::Input;
-use glob::{MatchOptions, Pattern};
-use serde::de::{IgnoredAny, MapAccess, Visitor};
-use serde::{Deserialize, Deserializer, Serialize};
-use toml_edit::{Array, DocumentMut, Item};
-use verctl_core::config::{self, Config, PackageSpec};
+use serde::Serialize;
+use verctl_core::config::{Config, PackageSpec};
 use verctl_core::driver::Driver;
 use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_core::{bump, stop};
@@ -38,8 +34,20 @@ use crate::assets::MatrixTarget;
 use crate::publisher::Upload;
 use crate::{forge, publish, publisher};
 
+mod cargo;
 mod head;
+mod state;
+mod targets;
+
+pub(crate) use cargo::cargo_packages_at;
 use head::HeadAssets;
+pub use state::write_github_output;
+#[cfg(test)]
+use state::{PackageState, group};
+use state::{Registry, group_with, state_of};
+#[cfg(test)]
+use targets::DeclaredTargets;
+use targets::{checked_bundle, checked_targets, declared_at, packslip_declared_at};
 
 /// The incomplete releases of the versions HEAD has, and the assets missing
 /// from them.
@@ -170,22 +178,6 @@ pub struct AssetJob {
     /// The tarball's file name, which `release asset` writes beside the
     /// config's root, so a job can hand the file on without parsing output.
     pub asset: String,
-}
-
-/// One package's state, before grouping.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct PackageState {
-    package: Package,
-    commit: VersionCommit,
-    complete: bool,
-    missing_assets: Vec<MatrixTarget>,
-    /// The tag the missing assets upload to.
-    assets_tag: String,
-    /// Set when the Release is published, immutable, and lacks declared
-    /// assets: it is complete, and an asset job could not upload them.
-    shortfall: Option<Shortfall>,
-    /// The file names of every asset the Release is checked for.
-    declared: Vec<String>,
 }
 
 /// Whether declared release assets count toward completeness.
@@ -437,131 +429,6 @@ impl Count {
     }
 }
 
-/// The asset targets a release is checked for. HEAD declares `targets`, and
-/// the release is checked only for those its release commit declared too. A
-/// target added after the release never reopens it.
-///
-/// A release that already contains every target's asset is checked for them
-/// all. `declared` is then never called, so its old config never has to parse.
-/// Otherwise `declared` gives the target ids the release commit's config
-/// declared, and `None` for a commit with no config, which is checked for no
-/// asset.
-fn checked_targets(
-    targets: &[MatrixTarget],
-    assets: &[String],
-    declared: impl FnOnce() -> Result<Option<Vec<String>>>,
-) -> Result<Vec<MatrixTarget>> {
-    if targets.iter().all(|target| assets.contains(&target.asset)) {
-        return Ok(targets.to_vec());
-    }
-    let ids = declared()?.unwrap_or_default();
-    Ok(targets
-        .iter()
-        .filter(|target| ids.contains(&target.id))
-        .cloned()
-        .collect())
-}
-
-/// The bundle a release is checked for: HEAD declares `bundle`, and the
-/// release is checked for it when it already contains it, or when its version
-/// commit set `packslip` too, which `declared` reads. A release that shipped
-/// before `packslip` stays complete.
-fn checked_bundle<'a>(
-    bundle: Option<&'a str>,
-    assets: &[String],
-    declared: impl FnOnce() -> Result<bool>,
-) -> Result<Option<&'a str>> {
-    let Some(name) = bundle else {
-        return Ok(None);
-    };
-    if assets.iter().any(|existing| existing == name) || declared()? {
-        return Ok(Some(name));
-    }
-    Ok(None)
-}
-
-/// The asset target ids the config at `path` declared at commit `sha`, or
-/// `None` when that commit has no file there. `path` is the config this run
-/// loaded, so a nested or renamed config is read where it lives.
-fn declared_at(root: &Path, path: &Path, sha: &str) -> Result<Option<Vec<String>>> {
-    Ok(declared_config_at(root, path, sha)?
-        .map(|declared| declared.assets.map_or_default(|assets| assets.0)))
-}
-
-/// Whether the config at `path` set `packslip` at commit `sha`, and `false`
-/// when that commit has no file there. A Release is checked for the bundle
-/// only if its version commit declared it, so adding `packslip` later never
-/// reopens a Release that shipped without one.
-fn packslip_declared_at(root: &Path, path: &Path, sha: &str) -> Result<bool> {
-    Ok(declared_config_at(root, path, sha)?.is_some_and(|declared| declared.packslip.is_some()))
-}
-
-fn declared_config_at(root: &Path, path: &Path, sha: &str) -> Result<Option<DeclaredTargets>> {
-    let path = path
-        .canonicalize()
-        .with_context(|| format!("resolve {}", path.display()))?;
-    let Some(raw) = git::file_at(root, sha, &path)? else {
-        return Ok(None);
-    };
-    let declared: DeclaredTargets = Input::new(format!("{} at {sha}", path.display()), &raw)
-        .parse()
-        .with_context(|| format!("the asset targets of {} at commit {sha}", path.display()))?;
-    Ok(Some(declared))
-}
-
-/// The asset target ids an old revision of the config contains, and nothing
-/// else. It is read without the current schema: a key that a later verctl
-/// renamed or removed must not stop an old release from being judged. Unknown
-/// keys are ignored here and only here.
-#[derive(Deserialize)]
-struct DeclaredTargets {
-    /// `assets`, when the revision declares any.
-    #[serde(default)]
-    assets: Option<TargetIds>,
-    /// `packslip`, when the revision sets it. Its value is not read.
-    #[serde(default)]
-    packslip: Option<IgnoredAny>,
-}
-
-/// The `assets` mapping of an old config, reduced to its target ids, in file
-/// order. A target sits directly under `assets`, beside the settings
-/// ([`config::Assets::SETTINGS`]), so every key that is not a setting is a
-/// target. The fields of a target are not read.
-struct TargetIds(Vec<String>);
-
-impl<'de> Deserialize<'de> for TargetIds {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let keys = mapping_keys(deserializer)?;
-        Ok(Self(
-            keys.into_iter()
-                .filter(|key| !config::Assets::SETTINGS.contains(&key.as_str()))
-                .collect(),
-        ))
-    }
-}
-
-/// The keys of a mapping, each value skipped unread.
-fn mapping_keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
-    struct Keys;
-    impl<'de> Visitor<'de> for Keys {
-        type Value = Vec<String>;
-
-        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str("a mapping of asset targets")
-        }
-
-        fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
-            let mut keys = Vec::new();
-            while let Some(key) = map.next_key::<String>()? {
-                map.next_value::<IgnoredAny>()?;
-                keys.push(key);
-            }
-            Ok(keys)
-        }
-    }
-    deserializer.deserialize_map(Keys)
-}
-
 /// The commit that owns `release`'s tag, or `head` when untagged or at `head`.
 fn resolve_release_commit(
     root: &Path,
@@ -727,107 +594,6 @@ fn registry_lists(
     })
 }
 
-/// Every publishable Cargo `[package].name` that belonged to `spec_manifest`
-/// at commit `sha`: the root `[package].name` when present, plus every member
-/// matching `[workspace].members` minus `[workspace].exclude` (skipping
-/// `publish = false` / `publish = []`).
-///
-/// Matching by crate name rather than current path handles single-crate to
-/// workspace refactors and crates moved to another directory since `sha`. A
-/// crate whose `[package].name` changed after `sha` is treated as a separate
-/// package on crates.io and therefore counts as absent at `sha`.
-pub(crate) fn cargo_packages_at(
-    root: &Path,
-    sha: &str,
-    spec_manifest: &Path,
-) -> Result<BTreeSet<String>> {
-    let mut names = BTreeSet::new();
-    let root_canon = root
-        .canonicalize()
-        .with_context(|| format!("resolve {}", root.display()))?;
-    let canonical = spec_manifest
-        .canonicalize()
-        .with_context(|| format!("resolve {}", spec_manifest.display()))?;
-    let Some(root_raw) = git::file_at(&root_canon, sha, &canonical)? else {
-        return Ok(names);
-    };
-    let root_doc = root_raw
-        .parse::<DocumentMut>()
-        .with_context(|| format!("{} at commit {sha}", canonical.display()))?;
-    if let Some(name) = publishable_package_name(&root_doc) {
-        names.insert(name);
-    }
-    let Some(workspace) = root_doc.get("workspace").and_then(Item::as_table_like) else {
-        return Ok(names);
-    };
-    let members = workspace_globs(workspace.get("members"))?;
-    if members.is_empty() {
-        return Ok(names);
-    }
-    let exclude = workspace_globs(workspace.get("exclude"))?;
-    let spec_dir = canonical.parent().unwrap_or(&root_canon);
-    let opts = MatchOptions {
-        require_literal_separator: true,
-        ..MatchOptions::new()
-    };
-    for (rel, raw) in git::files_named_at(&root_canon, sha, spec_dir, "Cargo.toml")? {
-        let Some(member_dir) = Path::new(&rel).parent() else {
-            continue;
-        };
-        if member_dir.as_os_str().is_empty() {
-            continue;
-        }
-        let member_str = member_dir.to_string_lossy();
-        if !members
-            .iter()
-            .any(|pat| pat.matches_with(&member_str, opts))
-            || exclude.iter().any(|pat| {
-                pat.matches_with(&member_str, opts) || member_dir.starts_with(pat.as_str())
-            })
-        {
-            continue;
-        }
-        let Ok(document) = raw.parse::<DocumentMut>() else {
-            continue;
-        };
-        if let Some(name) = publishable_package_name(&document) {
-            names.insert(name);
-        }
-    }
-    Ok(names)
-}
-
-fn publishable_package_name(document: &DocumentMut) -> Option<String> {
-    let package = document.get("package")?.as_table_like()?;
-    if let Some(publish) = package.get("publish") {
-        if publish.as_bool() == Some(false) {
-            return None;
-        }
-        if publish.as_array().is_some_and(Array::is_empty) {
-            return None;
-        }
-    }
-    package
-        .get("name")
-        .and_then(Item::as_str)
-        .map(str::to_owned)
-}
-
-fn workspace_globs(item: Option<&Item>) -> Result<Vec<Pattern>> {
-    let Some(array) = item.and_then(Item::as_array) else {
-        return Ok(Vec::new());
-    };
-    let mut patterns = Vec::with_capacity(array.len());
-    for value in array {
-        if let Some(raw) = value.as_str() {
-            let trimmed = raw.trim_start_matches("./").trim_end_matches('/');
-            patterns
-                .push(Pattern::new(trimmed).with_context(|| format!("workspace glob `{raw}`"))?);
-        }
-    }
-    Ok(patterns)
-}
-
 /// Where a registry check reads: the crates.io sparse index for a crate, and
 /// the variables a `query` runs with.
 #[derive(Clone, Copy)]
@@ -881,201 +647,6 @@ fn uploads_listed_with(
         }
     }
     Ok(listed)
-}
-
-#[derive(Clone, Copy)]
-enum Registry {
-    Listed,
-    Missing,
-}
-
-/// One package's state at its release commit.
-///
-/// A draft Release is incomplete even when it contains every declared asset:
-/// the next `release` run publishes it. A published Release with every declared
-/// asset is complete.
-///
-/// A published Release that lacks declared assets depends on whether GitHub
-/// keeps it immutable:
-///
-/// - Immutable, it can take no asset, so it is complete and no asset job is
-///   planned. The state carries a [`Shortfall`] for `status` and `release` to
-///   warn about.
-/// - Mutable, it is incomplete, and only the missing targets are planned.
-///
-/// `bundle` is the packslip bundle the Release is checked for, when its
-/// version commit declared one. It counts as a declared asset, but no asset
-/// job builds it: the publish job signs it from the tarballs.
-fn state_of(
-    entry: &publish::Entry,
-    commit: VersionCommit,
-    presence: Registry,
-    release: &ReleaseState,
-    declared: &[MatrixTarget],
-    assets_tag: &str,
-    bundle: Option<&str>,
-) -> PackageState {
-    let listed = matches!(presence, Registry::Listed);
-    let missing: Vec<MatrixTarget> = declared
-        .iter()
-        .filter(|target| !release.assets.contains(&target.asset))
-        .cloned()
-        .collect();
-    let missing_bundle =
-        bundle.filter(|name| !release.assets.iter().any(|existing| existing == name));
-    let published = release.release && !release.draft;
-    let lacks = !missing.is_empty() || missing_bundle.is_some();
-    let (missing_assets, missing_bundle, shortfall) = if published && release.immutable && lacks {
-        let shortfall = Shortfall {
-            tag: assets_tag.to_owned(),
-            assets: missing
-                .into_iter()
-                .map(|target| target.asset)
-                .chain(missing_bundle.map(str::to_owned))
-                .collect(),
-        };
-        (Vec::new(), None, Some(shortfall))
-    } else {
-        (missing, missing_bundle, None)
-    };
-    PackageState {
-        package: Package {
-            name: entry.name.clone(),
-            version: entry.version.clone(),
-            listed,
-        },
-        commit,
-        complete: listed
-            && release.tag.is_some()
-            && published
-            && missing_assets.is_empty()
-            && missing_bundle.is_none(),
-        missing_assets,
-        assets_tag: assets_tag.to_owned(),
-        shortfall,
-        declared: declared
-            .iter()
-            .map(|target| target.asset.clone())
-            .chain(bundle.map(str::to_owned))
-            .collect(),
-    }
-}
-
-/// The incomplete packages at one commit, while grouping.
-struct CommitBucket {
-    packages: Vec<Package>,
-    missing: Vec<(MatrixTarget, String)>,
-    declared: Vec<String>,
-}
-
-/// Group incomplete packages by the commit that releases them. Assets belong
-/// to the first package, so each asset job uploads to the tag of that
-/// package's version. External targets stay in `declared` and release
-/// completeness checks while being omitted from `pending.assets`.
-#[cfg(test)]
-fn group(states: Vec<PackageState>) -> Plan {
-    group_with(states, &BTreeSet::new())
-}
-
-fn group_with(states: Vec<PackageState>, external: &BTreeSet<String>) -> Plan {
-    let mut by_commit: BTreeMap<String, CommitBucket> = BTreeMap::new();
-    let mut shortfalls = Vec::new();
-    for mut state in states {
-        shortfalls.extend(state.shortfall.take());
-        if state.complete {
-            continue;
-        }
-        let slot = by_commit
-            .entry(state.commit.sha)
-            .or_insert_with(|| CommitBucket {
-                packages: Vec::new(),
-                missing: Vec::new(),
-                declared: Vec::new(),
-            });
-        slot.packages.push(state.package);
-        slot.declared.extend(state.declared);
-        let tag = state.assets_tag;
-        slot.missing.extend(
-            state
-                .missing_assets
-                .into_iter()
-                .map(|target| (target, tag.clone())),
-        );
-    }
-    let mut pending = Plan {
-        shortfalls,
-        ..Plan::default()
-    };
-    for (sha, at) in by_commit {
-        pending.assets.extend(
-            at.missing
-                .into_iter()
-                .filter(|(target, _)| !external.contains(&target.id))
-                .map(|(target, tag)| AssetJob {
-                    commit: sha.clone(),
-                    id: target.id,
-                    labels: target.labels,
-                    tag,
-                    asset: target.asset,
-                }),
-        );
-        pending.commits.push(Commit {
-            sha,
-            packages: at.packages,
-            declared: at.declared,
-        });
-    }
-    pending
-}
-
-#[derive(Serialize)]
-struct AssetMatrix<'a> {
-    include: &'a [AssetJob],
-}
-
-/// Append `commits` (a JSON list of HEAD, or empty), `pending`, `assets` (a
-/// job matrix of commit, target id, and labels), `declared`, and `commit` to
-/// the step output file `path`.
-/// `declared` is the comma-separated file names of the assets HEAD's Release
-/// is expected to contain, the packslip bundle included, empty when there are
-/// none or nothing is pending, so a leg declares the same set the plan
-/// scheduled. `commit` is the commit those releases are made at, empty when
-/// nothing is pending.
-///
-/// # Errors
-///
-/// Returns an error when the output cannot be encoded or written.
-pub fn write_github_output(pending: &Plan, path: &Path) -> Result<()> {
-    let commits: Vec<&str> = pending
-        .commits
-        .iter()
-        .map(|commit| commit.sha.as_str())
-        .collect();
-    let commits = serde_json::to_string(&commits).context("encode commits")?;
-    let assets = serde_json::to_string(&AssetMatrix {
-        include: &pending.assets,
-    })
-    .context("encode asset matrix")?;
-    let declared = pending
-        .commits
-        .iter()
-        .flat_map(|commit| commit.declared.iter().map(String::as_str))
-        .collect::<Vec<_>>()
-        .join(",");
-    let commit = pending
-        .commits
-        .first()
-        .map_or("", |commit| commit.sha.as_str());
-    let body = ctl_core::formatdoc! {"
-        commits={commits}
-        pending={pending}
-        assets={assets}
-        declared={declared}
-        commit={commit}
-        ",
-        pending = !pending.is_empty(),
-    };
-    github::write_output(path, &body)
 }
 
 #[cfg(test)]

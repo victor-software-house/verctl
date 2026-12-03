@@ -119,8 +119,8 @@ In the section of another package the same fragment bumps, the entry renders as 
 Rollback: delete the `!` from the fragment before the Version PR merges.
 
 [fragment]: ../../../../crates/verctl-core/src/versioning/fragment.rs
-[semver]: ../../../../crates/verctl-release/src/semver_check.rs
-[release]: ../../../../crates/verctl-release/src/release.rs
+[semver]: ../../../../crates/verctl-release/src/checks/semver_check.rs
+[release]: ../../../../crates/verctl-release/src/versioning/release.rs
 [pr-235]: https://github.com/victor-software-house/verctl/pull/235
 [csc-levels]: https://github.com/obi1kenobi/cargo-semver-checks/blob/49125b52e7633e60358f7ecd75bff2948181bc73/README.md
 [cc]: https://www.conventionalcommits.org/en/v1.0.0/

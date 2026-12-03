@@ -1,16 +1,6 @@
-# Tracked Rust source files over 800 non-test lines at adoption.
-# Entries may only shrink and must be removed once they drop within limits.
-# TODO(`VER-171`): retire every baseline entry in this file.
+# Tracked Rust source files and directories over limits at adoption.
+# Entries may only shrink and must be removed once within limits.
 # Regenerate once at adoption with
 # `mise run check:structure -- --write-baseline`.
 
 [files]
-"crates/verctl-release/src/assets.rs" = 909
-"crates/verctl-release/src/pending.rs" = 1113
-"crates/verctl-release/src/publish.rs" = 2263
-"crates/verctl-release/src/registry_check.rs" = 838
-"crates/verctl/src/main.rs" = 1093
-"crates/verctl/src/presentation.rs" = 1088
-
-[directories]
-"crates/verctl-release/src" = 21

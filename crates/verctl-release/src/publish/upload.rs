@@ -1,0 +1,512 @@
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use std::{env, thread};
+
+use anyhow::{Context, Result};
+use verctl_core::cooldown::COOLDOWN_OFF;
+use verctl_core::registry_token::{NewCrates, RegistryToken};
+use verctl_core::{members, process, stop};
+use verctl_github as github;
+use verctl_registry::publish::{
+    PackageMetadata, PublishOutcome, crates_io_publish, read_new_crate,
+};
+use verctl_registry::{self as registry, CratesIo};
+
+use super::assets::{ReleaseHandle, TagRelease};
+use super::bootstrap_defer::{DEFERRED_OIDC, UploadAction, upload_action};
+use super::burst::{
+    BurstHandling, CrateSlot, RATE_LIMIT, RateLimit, RateLimited, UploadStep, already_published,
+    rate_limited,
+};
+use super::{Entry, PUBLISH_TIMEOUT, Row};
+use crate::publisher::Upload;
+
+/// An upload that failed: the package it belongs to, the stop its draft
+/// records, and the error the run returns.
+pub(super) struct UploadFailure {
+    /// The package under whose tag the draft is.
+    package: String,
+    stop: Box<stop::Stop>,
+    error: anyhow::Error,
+}
+
+/// Outcome of [`run_uploads`]: the package lines, crates created, and any
+/// registry warnings surfaced during direct HTTP uploads.
+pub(super) struct Uploaded {
+    pub(super) packages: Vec<Row>,
+    pub(super) created: Vec<String>,
+    pub(super) deferred: Vec<String>,
+    pub(super) warnings: Vec<String>,
+}
+
+/// Run every upload, and return each package's line, or the first upload that
+/// failed.
+///
+/// A registry rate limit is recorded as its status with the time the
+/// registry gave for the next attempt. Any other failure is recorded as the
+/// first line of its error.
+///
+/// An upload of a crate crates.io lacks, which `new_crates` allows, creates it
+/// with the registry token, and its line notes that. The crates created come
+/// back beside the lines, by the name crates.io knows them, whatever the note:
+/// an index that already lists a crate whose owners crates.io still lacks
+/// leaves it created, and in need of its entry.
+pub(super) fn run_uploads(
+    uploads: Vec<(&Entry, Vec<Upload>)>,
+    registry_token: Option<&RegistryToken>,
+    crates_io: CratesIo<'_>,
+    new_crates: &NewCrates,
+    burst: &mut BurstHandling<'_>,
+) -> Result<Uploaded, UploadFailure> {
+    let mut packages = Vec::new();
+    let mut created = Vec::new();
+    let mut deferred = Vec::new();
+    let mut warnings = Vec::new();
+    let mut pending_trust = Vec::new();
+    for (entry, uploads) in uploads {
+        if entry.argv.is_empty() {
+            packages.push(Row::from(entry));
+            continue;
+        }
+        for upload in uploads {
+            let creating = creates(&upload, new_crates, crates_io.api).map_err(|error| {
+                burst.flush_created(&mut pending_trust);
+                stopped(entry, &upload, error)
+            })?;
+            let slot = if creating {
+                CrateSlot::New
+            } else {
+                CrateSlot::Update
+            };
+            let env = registry_token.map(|token| {
+                if creating {
+                    token.creation_env()
+                } else {
+                    token.env()
+                }
+            });
+            let is_crates_io = matches!(&upload.check, registry::Check::CratesIo { name: _ });
+            let coord = format!("{}@{}", upload.name, upload.version);
+            let action = upload_action(
+                &upload,
+                &coord,
+                slot,
+                env,
+                registry_token,
+                crates_io,
+                new_crates,
+                &deferred,
+            )
+            .map_err(|error| {
+                burst.flush_created(&mut pending_trust);
+                stopped(entry, &upload, error)
+            })?;
+            let note = match action {
+                UploadAction::AlreadyListed => Some("already".to_owned()),
+                UploadAction::DeferToOidc(name) => {
+                    deferred.push(name);
+                    Some(DEFERRED_OIDC.to_owned())
+                }
+                UploadAction::Publish => {
+                    if is_crates_io {
+                        burst.before_publish(&coord, slot, &mut pending_trust);
+                    }
+                    let uploaded = upload_one(
+                        entry,
+                        &upload,
+                        &coord,
+                        env,
+                        crates_io,
+                        slot,
+                        burst,
+                        &mut pending_trust,
+                        &mut warnings,
+                    )?;
+                    if is_crates_io && uploaded.is_none() {
+                        burst.record_published(slot);
+                    }
+                    uploaded
+                }
+            };
+            if let (true, registry::Check::CratesIo { name }) = (creating, &upload.check) {
+                created.push(name.clone());
+                pending_trust.push(name.clone());
+            }
+            let note = match note {
+                None if creating => Some(CREATED.to_owned()),
+                note => note,
+            };
+            packages.push(Row {
+                name: upload.name,
+                version: upload.version,
+                via: entry.label.clone(),
+                note,
+            });
+        }
+    }
+    burst.flush_created(&mut pending_trust);
+    Ok(Uploaded {
+        packages,
+        created,
+        deferred,
+        warnings,
+    })
+}
+
+/// Package once and upload directly via `crates-io` + `reqwest` for stock
+/// crates.io uploads with a registry token, or fall back to subprocess
+/// execution for custom publishers and tokenless local runs.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shares the per-upload context from run_uploads without cloning"
+)]
+fn upload_one(
+    entry: &Entry,
+    upload: &Upload,
+    coord: &str,
+    env: Option<(&str, &str)>,
+    crates_io: CratesIo<'_>,
+    slot: CrateSlot,
+    burst: &mut BurstHandling<'_>,
+    pending_trust: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) -> Result<Option<String>, UploadFailure> {
+    if let Some(token) = direct_upload_token(upload, env) {
+        let (metadata, tarball) = package_for_crates_io(upload).map_err(|error| {
+            burst.flush_created(pending_trust);
+            stopped(entry, upload, error)
+        })?;
+        let mut attempts: u8 = 0;
+        return loop {
+            match upload_direct(
+                upload,
+                coord,
+                token,
+                crates_io,
+                &metadata,
+                &tarball,
+                &registry::LISTING_DELAYS,
+                warnings,
+            ) {
+                Ok(note) => break Ok(note),
+                Err(error) => match burst.handle_failure(&error, slot, pending_trust, attempts) {
+                    UploadStep::Retry(delay) => {
+                        attempts = attempts.saturating_add(1);
+                        if !delay.is_zero() {
+                            thread::sleep(delay);
+                        }
+                    }
+                    UploadStep::Stop => break Err(stopped(entry, upload, error)),
+                },
+            }
+        };
+    }
+    let mut attempts: u8 = 0;
+    loop {
+        let listing = if attempts == 0 {
+            ListingCheck::AlreadyChecked
+        } else {
+            ListingCheck::CheckFirst
+        };
+        match publish_checked_with_listing(
+            upload,
+            env,
+            crates_io.index,
+            &registry::LISTING_DELAYS,
+            listing,
+        ) {
+            Ok(note) => return Ok(note),
+            Err(error) => match burst.handle_failure(&error, slot, pending_trust, attempts) {
+                UploadStep::Retry(delay) => {
+                    attempts = attempts.saturating_add(1);
+                    if !delay.is_zero() {
+                        thread::sleep(delay);
+                    }
+                }
+                UploadStep::Stop => return Err(stopped(entry, upload, error)),
+            },
+        }
+    }
+}
+
+/// Token to use for direct HTTP upload when `upload` is a stock Cargo upload
+/// targeting crates.io with an environment token.
+fn direct_upload_token<'a>(upload: &Upload, env: Option<(&str, &'a str)>) -> Option<&'a str> {
+    if !matches!(&upload.check, registry::Check::CratesIo { name: _ }) {
+        return None;
+    }
+    if upload.argv.first().map(String::as_str) != Some("cargo")
+        || upload.argv.get(1).map(String::as_str) != Some("publish")
+    {
+        return None;
+    }
+    env.map(|(_, token)| token)
+}
+
+/// Package `upload` once with `cargo package` and read its normalized
+/// `NewCrate` metadata from the produced `.crate` archive.
+fn package_for_crates_io(upload: &Upload) -> Result<(PackageMetadata, PathBuf)> {
+    let mut argv = upload.argv.clone();
+    if let Some(sub) = argv.get_mut(1) {
+        "package".clone_into(sub);
+    }
+    let mut package_env: Vec<(&str, &str)> = Vec::new();
+    if allows_sibling_cooldown(upload) {
+        package_env.push(COOLDOWN_OFF);
+    }
+    process::run_inherit_env(&argv, &package_env, PUBLISH_TIMEOUT)
+        .with_context(|| format!("package {}@{}", upload.name, upload.version))?;
+    let target_dir = cargo_target_dir(&upload.manifest)?;
+    let tarball = target_dir
+        .join("package")
+        .join(format!("{}-{}.crate", upload.name, upload.version));
+    let metadata = read_new_crate(&tarball, &upload.name, &upload.version)?;
+    Ok((metadata, tarball))
+}
+
+/// Resolve Cargo's target directory for `manifest`, honoring
+/// `CARGO_TARGET_DIR`.
+fn cargo_target_dir(manifest: &Path) -> Result<PathBuf> {
+    if let Some(dir) = env::var_os("CARGO_TARGET_DIR")
+        && !dir.is_empty()
+    {
+        return Ok(PathBuf::from(dir));
+    }
+    Ok(members::workspace_metadata(manifest)?.target_directory)
+}
+
+/// Perform one direct HTTP `PUT <api>/crates/new` upload for an already
+/// packaged `.crate` archive and wait for sparse-index visibility.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "forwards the packaged crate, registry endpoints, and warning collector"
+)]
+fn upload_direct(
+    upload: &Upload,
+    coord: &str,
+    token: &str,
+    crates_io: CratesIo<'_>,
+    metadata: &PackageMetadata,
+    tarball: &Path,
+    delays: &[Duration],
+    warnings: &mut Vec<String>,
+) -> Result<Option<String>> {
+    match crates_io_publish(crates_io.api, token, metadata, tarball)? {
+        PublishOutcome::Published { warnings: returned } => {
+            for line in returned.messages(coord) {
+                let _ = writeln!(io::stderr(), "verctl: {line}");
+                warnings.push(line);
+            }
+            registry::wait_listed(
+                &upload.check,
+                crates_io.index,
+                coord,
+                &upload.version,
+                &[],
+                delays,
+            )?;
+            Ok(None)
+        }
+        PublishOutcome::AlreadyPublished => {
+            registry::wait_listed(
+                &upload.check,
+                crates_io.index,
+                coord,
+                &upload.version,
+                &[],
+                delays,
+            )?;
+            Ok(Some("already".to_owned()))
+        }
+        PublishOutcome::RateLimited {
+            retry_after,
+            retry_at,
+            detail: _,
+        } => Err(RateLimited {
+            coord: coord.to_owned(),
+            limit: RateLimit {
+                retry_after,
+                retry_at,
+            },
+        }
+        .into()),
+    }
+}
+
+/// The note on a crate a `--new` run created.
+const CREATED: &str = "created with the registry token";
+
+/// Whether `upload` creates its crate: `new_crates` allows the crate, it goes
+/// to crates.io, and crates.io has none of that name.
+fn creates(upload: &Upload, new_crates: &NewCrates, api: &str) -> Result<bool> {
+    match &upload.check {
+        registry::Check::CratesIo { name } if new_crates.allows(name) => {
+            Ok(registry::crates_io_user_owners(api, name)?.is_none())
+        }
+        registry::Check::CratesIo { name: _ }
+        | registry::Check::Query { argv: _, dir: _ }
+        | registry::Check::Unchecked => Ok(false),
+    }
+}
+
+/// The stop of a failed `upload` of `entry`, and the error that failed it.
+fn stopped(entry: &Entry, upload: &Upload, error: anyhow::Error) -> UploadFailure {
+    let stop = error.downcast_ref::<RateLimited>().map_or_else(
+        || {
+            let message = format!("{error:#}");
+            let cause = message.lines().next().unwrap_or_default();
+            stop::Stop::new(&upload.name, &upload.version, cause, None)
+        },
+        |limited| {
+            stop::Stop::new(
+                &upload.name,
+                &upload.version,
+                RATE_LIMIT,
+                limited.limit.retry_after.clone(),
+            )
+        },
+    );
+    UploadFailure {
+        package: entry.name.clone(),
+        stop: Box::new(stop),
+        error,
+    }
+}
+
+/// `stopped`'s error, after its stop is written into the draft of its
+/// package's tag, so `status` can name the cause.
+/// A Release published before the run has no draft and gets no record.
+/// A failure to write the record joins the error's context and never hides
+/// the upload's error.
+pub(super) fn record_stop(
+    token: &str,
+    repo: &github::Repo,
+    tags: &[TagRelease],
+    drafts: &[ReleaseHandle],
+    stopped: UploadFailure,
+) -> anyhow::Error {
+    let Some((tag, ReleaseHandle::Draft(id))) = tags.iter().zip(drafts).find(|(tag, _)| {
+        tag.plan
+            .packages
+            .iter()
+            .any(|entry| entry.name == stopped.package)
+    }) else {
+        return stopped.error;
+    };
+    let written = stop::write(&tag.notes, &stopped.stop)
+        .and_then(|body| github::write_draft_body(token, repo, &tag.plan.tag, *id, &body));
+    match written {
+        Ok(()) => stopped.error,
+        Err(failed) => stopped
+            .error
+            .context(format!("the upload failed, and {failed:#}")),
+    }
+}
+
+/// Run one upload under its registry check, and return `already` when the
+/// registry had the version.
+///
+/// The publisher and its registry `query` run with `registry_token`, under
+/// the variable it names. A `creating` upload, one that creates its crate,
+/// takes the token that creates crates where the token has two
+/// ([`RegistryToken::creation_env`]).
+/// No other command gets it.
+///
+/// With a check, the registry decides.
+/// A listed version skips the publisher, and after the publisher runs the
+/// version must appear within `delays`.
+/// A publisher that fails with a version-exists message counts only when the
+/// registry then lists the version.
+/// That case is a publish the earlier check missed while the index lagged.
+///
+/// Without a check, a zero exit or that stderr is enough.
+/// A publisher stopped by a registry rate limit fails with the time the
+/// registry gives for the next attempt (see [`rate_limited`]).
+///
+/// Whether [`publish_checked_with_listing`] should query the registry before
+/// starting the upload subprocess.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListingCheck {
+    /// Query the registry before publishing.
+    CheckFirst,
+    /// Skip the leading query because the caller already confirmed unlisted.
+    AlreadyChecked,
+}
+
+/// A locked workspace member that depends on another published member of the
+/// same workspace passes `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` on
+/// its first and only run (see [`allows_sibling_cooldown`]).
+#[cfg_attr(not(test), expect(dead_code, reason = "called by unit tests"))]
+pub(super) fn publish_checked(
+    upload: &Upload,
+    env: Option<(&str, &str)>,
+    index: &str,
+    delays: &[Duration],
+) -> Result<Option<String>> {
+    publish_checked_with_listing(upload, env, index, delays, ListingCheck::CheckFirst)
+}
+
+fn publish_checked_with_listing(
+    upload: &Upload,
+    env: Option<(&str, &str)>,
+    index: &str,
+    delays: &[Duration],
+    listing: ListingCheck,
+) -> Result<Option<String>> {
+    let already = || Some("already".to_owned());
+    let check = &upload.check;
+    let coord = format!("{}@{}", upload.name, upload.version);
+    let env = env.as_slice();
+    if listing == ListingCheck::CheckFirst
+        && !matches!(check, registry::Check::Unchecked)
+        && check
+            .lists(index, &upload.version, env)
+            .with_context(|| coord.clone())?
+    {
+        return Ok(already());
+    }
+    let mut publish_env: Vec<(&str, &str)> = env.to_vec();
+    if allows_sibling_cooldown(upload) {
+        publish_env.push(COOLDOWN_OFF);
+    }
+    let published = process::run_inherit_env(&upload.argv, &publish_env, PUBLISH_TIMEOUT);
+    let Err(error) = published else {
+        if !matches!(check, registry::Check::Unchecked) {
+            registry::wait_listed(check, index, &coord, &upload.version, env, delays)?;
+        }
+        return Ok(None);
+    };
+    let message = format!("{error:#}");
+    if already_published(&message) {
+        if !matches!(check, registry::Check::Unchecked) {
+            registry::wait_listed(check, index, &coord, &upload.version, env, delays)
+                .with_context(|| message.clone())?;
+        }
+        return Ok(already());
+    }
+    if let Some(limit) = rate_limited(&message) {
+        return Err(RateLimited { coord, limit }.into());
+    }
+    Err(error).context(coord)
+}
+
+/// Whether `upload` may disable the publish-age cooldown on its single publish
+/// attempt.
+///
+/// Cargo's `min-publish-age` already exempts every version recorded in
+/// `Cargo.lock`, so under `--locked` or `--frozen` the only dependencies cargo
+/// re-resolves from the registry index are path dependencies rewritten into
+/// registry dependencies for published members of the same workspace.
+/// Passing `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` up front when
+/// `upload.workspace_deps` is non-empty and the command is locked avoids a
+/// deterministic first-attempt failure on those siblings while keeping the
+/// cooldown enforced for workspace leaves, standalone crates, and unlocked
+/// publishers.
+fn allows_sibling_cooldown(upload: &Upload) -> bool {
+    !upload.workspace_deps.is_empty()
+        && upload
+            .argv
+            .iter()
+            .any(|arg| arg == "--locked" || arg == "--frozen")
+}

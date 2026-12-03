@@ -18,7 +18,7 @@
 
 ## 3. Phase 3: Monolith splits and retiring `structure-baseline.toml`
 
-- [ ] 3.1 Split all 11 baselined files over 800 non-test lines into cohesive submodules and group `crates/verctl-core/src` and `crates/verctl-release/src` to 12 files or fewer per directory, retiring `structure-baseline.toml`.
+- [x] 3.1 Split all 11 baselined files over 800 non-test lines into cohesive submodules and group `crates/verctl-core/src` and `crates/verctl-release/src` to 12 files or fewer per directory, retiring `structure-baseline.toml`.
   Verify: `mise run check:structure` passes with no `structure-baseline.toml` entries and PR CI is green.
 
 ## 4. Phase 4: Terminology cleanup and default template alignment

@@ -1,0 +1,137 @@
+use ctl_core::prelude::{Document, Fields, Present, Table};
+use serde::Serialize;
+use verctl::ci;
+
+#[derive(Serialize)]
+pub(crate) struct InstructionsReport {
+    instructions: String,
+}
+
+impl InstructionsReport {
+    pub(crate) fn new(instructions: &str) -> Self {
+        Self {
+            instructions: instructions.to_owned(),
+        }
+    }
+}
+
+impl Present for InstructionsReport {
+    fn present(&self) -> Document {
+        Document::new().verbatim(self.instructions.clone())
+    }
+}
+
+#[derive(Clone, Serialize)]
+pub(crate) struct VersionReport {
+    pub(crate) bumps: Vec<VersionBump>,
+    pub(crate) changelog: String,
+    pub(crate) consume: Vec<String>,
+    pub(crate) pins: Vec<String>,
+    pub(crate) pr: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) closed_pr: Option<String>,
+    pub(crate) after: Vec<String>,
+    pub(crate) dry_run: bool,
+}
+
+#[derive(Clone, Serialize)]
+pub(crate) struct VersionBump {
+    pub(crate) name: String,
+    pub(crate) from: String,
+    pub(crate) to: String,
+    pub(crate) bump: String,
+}
+
+impl Present for VersionReport {
+    fn present(&self) -> Document {
+        let no_version_change = self.bumps.is_empty()
+            && self.changelog.trim().is_empty()
+            && self.consume.is_empty()
+            && self.pins.is_empty()
+            && self.after.is_empty()
+            && self.closed_pr.is_none()
+            && self.pr.as_deref().is_none_or(|pr| pr == "no-op");
+        if no_version_change {
+            let mut fields = Fields::new().row("no-op", "no version-changing fragments");
+            if self.dry_run {
+                fields = fields.row("dry-run", "nothing written");
+            }
+            return Document::new().fields(fields);
+        }
+        let mut document = Document::new();
+        if !self.bumps.is_empty() {
+            let table = self.bumps.iter().fold(
+                Table::new(["name", "from", "to", "bump"]).id_column(0),
+                |table, bump| {
+                    table.row([
+                        bump.name.clone(),
+                        bump.from.clone(),
+                        bump.to.clone(),
+                        bump.bump.clone(),
+                    ])
+                },
+            );
+            document = document.table(table);
+        }
+        if !self.changelog.trim().is_empty() {
+            document = document.paragraph(self.changelog.trim_end().to_owned());
+        }
+        let mut fields = Fields::new();
+        for file in &self.consume {
+            fields = fields.row("consume", file.clone());
+        }
+        for file in &self.pins {
+            fields = fields.row("pin", file.clone());
+        }
+        if let Some(pr) = &self.pr {
+            fields = fields.row("pr", pr.clone());
+        }
+        if let Some(closed) = &self.closed_pr {
+            fields = fields.row("closed", closed.clone());
+        }
+        for command in &self.after {
+            fields = fields.row("after", command.clone());
+        }
+        if self.dry_run {
+            fields = fields.row("dry-run", "nothing written");
+        }
+        if fields.is_empty() {
+            document
+        } else {
+            document.fields(fields)
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct RenderReport {
+    pub(crate) files: Vec<String>,
+}
+
+impl Present for RenderReport {
+    fn present(&self) -> Document {
+        if self.files.is_empty() {
+            return Document::new().fields(Fields::new().row("files", "none"));
+        }
+        let fields = self.files.iter().fold(Fields::new(), |fields, file| {
+            fields.row("file", file.clone())
+        });
+        Document::new().fields(fields)
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct CiReport {
+    #[serde(flatten)]
+    pub(crate) plan: ci::CiPlan,
+}
+
+impl Present for CiReport {
+    fn present(&self) -> Document {
+        let table = self.plan.matrix.include.iter().fold(
+            Table::new(["check", "runs-on"]).token_column(0),
+            |table, job| table.row([job.name.clone(), job.labels.join(", ")]),
+        );
+        Document::new().table(table)
+    }
+}

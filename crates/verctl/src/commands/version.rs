@@ -1,0 +1,287 @@
+use std::env;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use ctl_core::formatdoc;
+use verctl::cli::{self, VersionArgs};
+use verctl::config::{self, Config};
+use verctl::{Writes, forge, fragment, git, github, pins, prepare, release, templates};
+
+use crate::presentation::{VersionBump, VersionReport};
+
+/// The versions templates render from.
+///
+/// A pin moves only what this release names. A template renders a whole file,
+/// so a served file must also show the current version of each package that
+/// no fragment bumped. That map costs a read of every manifest, so a repo that
+/// serves nothing from a template never builds it.
+pub(super) fn versions_for_templates(
+    root: &Path,
+    config: &Config,
+    planned: &[(String, String)],
+) -> Result<Vec<(String, String)>> {
+    if templates::any(root, &config.templates)? {
+        return Ok(release::served_versions(root, config, planned));
+    }
+    Ok(planned.to_vec())
+}
+
+/// The token and Version PR that `version --pr` writes with, settled before
+/// anything is written; `None` when the run opens no pull request.
+fn version_pr_target(
+    args: &VersionArgs,
+    config: &Config,
+    root: &Path,
+) -> Result<Option<(String, release::VersionPr)>> {
+    if !args.open_pr() || args.dry_run() {
+        return Ok(None);
+    }
+    let token = release::resolve_token()?;
+    let version_pr = release::VersionPr::new(&config.proposal, root)?;
+    Ok(Some((token, version_pr)))
+}
+
+fn empty_version_report(
+    args: &VersionArgs,
+    config: &config::Config,
+    root: &Path,
+    mode: Writes,
+) -> Result<VersionReport> {
+    let closed_pr = if args.open_pr()
+        && !mode.is_dry_run()
+        && let Some(token) = release::env_token()
+        && forge::repo(root).is_ok()
+        && let Ok(version_pr) = release::VersionPr::new(&config.proposal, root)
+    {
+        release::close_stale_pr(root, &token, &version_pr)?.map(|closed| closed.url)
+    } else {
+        None
+    };
+    Ok(VersionReport {
+        bumps: Vec::new(),
+        changelog: String::new(),
+        consume: Vec::new(),
+        pins: Vec::new(),
+        pr: (args.open_pr() && closed_pr.is_none()).then(|| "no-op".to_owned()),
+        closed_pr,
+        after: Vec::new(),
+        dry_run: mode.is_dry_run(),
+    })
+}
+
+pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
+    let dry_run = args.dry_run();
+    let mode = args.writes();
+    let config = forge::load_config(&args.config)?;
+    let fragments = fragment::load_dir(&args.dir)?;
+    let root = &config::root_of(&args.config);
+    let plan = prepare::plan(&config, &fragments, root)?;
+    if plan.is_empty() && release::contributing_fragments(&plan, &fragments).is_empty() {
+        return empty_version_report(args, &config, root, mode);
+    }
+    let recovered = release::recovered_fragments(root, &args.dir, &plan, &fragments)?;
+    let target = version_pr_target(args, &config, root)?;
+    let token = target.as_ref().map(|(token, _)| token.as_str());
+    let bumps: Vec<VersionBump> = plan
+        .iter()
+        .map(|entry| VersionBump {
+            name: entry.name.clone(),
+            from: entry.from.clone(),
+            to: entry.to.clone(),
+            bump: entry.bump.as_str().to_owned(),
+        })
+        .collect();
+    let planned: Vec<(String, String)> = plan
+        .iter()
+        .map(|entry| (entry.name.clone(), entry.to.clone()))
+        .collect();
+    let served = versions_for_templates(root, &config, &planned)?;
+    // Before a manifest moves: a stale pin must not leave
+    // versions bumped with no changelog, no follow-up, and fragments
+    // still on disk.
+    let mut pinned = pins::plan(root, &config.pins, &planned)?;
+    pinned.extend(templates::plan(
+        root,
+        &config.templates,
+        &config.pins,
+        &served,
+        Some(&cli::operator_surface()),
+    )?);
+    let cwd = env::current_dir()
+        .and_then(|dir| dir.canonicalize())
+        .context("the working directory")?;
+    let steps = prepare::steps(&plan, config.prepare.after.as_deref(), &cwd);
+    let after: Vec<String> = steps.iter().map(prepare::Step::command).collect();
+    if dry_run {
+        let preview = Preview {
+            bumps,
+            pinned,
+            after,
+            open_pr: args.open_pr(),
+        };
+        return preview_report(root, &plan, &fragments, &recovered, preview);
+    }
+    let origins = release::origins_with(root, token, &config.changelog, &fragments, &recovered)?;
+    let shown = shown_fragments(&recovered, &fragments);
+    let changelog = release::changelog_sections_with(&plan, &shown, &origins)?;
+    prepare::apply_plan(&plan)?;
+    // The tag names the merge commit, so a pin that lands after publish
+    // never reaches the tree consumers fetch by ref. Rewrite them here,
+    // where they ride the Version PR. Only the versions this release
+    // names: a pin on a package no fragment bumped stays where it is.
+    let mut pinned = pins::write(root, &config.pins, &planned)?;
+    // Served files are rendered from the templates beside them, on the same
+    // commit, and staged from here: a repo never lists them in stage.
+    pinned.extend(templates::write(
+        root,
+        &config.templates,
+        &config.pins,
+        &served,
+        Some(&cli::operator_surface()),
+    )?);
+    let consumed = release::contributing_fragments(&plan, &fragments);
+    let changelogs = release::write_changelogs_with(&config, root, &plan, &shown, &origins)?;
+    prepare::run_steps(&steps)?;
+    let consume = file_names(&consumed);
+    let mut paths: Vec<PathBuf> = plan.iter().map(|entry| entry.path.clone()).collect();
+    paths.extend(pinned.iter().cloned());
+    paths.extend(changelogs);
+    paths.extend(consumed.iter().map(|fragment| fragment.path.clone()));
+    paths.extend(steps.iter().filter_map(|step| step.lockfile.clone()));
+    let ignored = if config.prepare.stage_ignored {
+        git::IgnoredFiles::Include
+    } else {
+        git::IgnoredFiles::Skip
+    };
+    let staged = git::assert_only_allowed(root, &paths, &config.prepare.stage, ignored)?;
+    paths.extend(staged);
+    release::consume_fragments(consumed)?;
+    let mut pr = None;
+    if let Some((token, version_pr)) = &target {
+        let opened = release::open_or_update_pr(root, token, version_pr, &paths, &changelog)?;
+        pr = opened.map(|opened| opened.url);
+    }
+    Ok(VersionReport {
+        changelog,
+        consume,
+        pins: display_paths(pinned),
+        pr,
+        closed_pr: None,
+        after,
+        dry_run: false,
+        bumps,
+    })
+}
+
+/// What a section renders from: the fragments earlier candidates consumed,
+/// oldest first, then the pending ones. Only the pending ones are consumed.
+fn shown_fragments(
+    recovered: &[release::RecoveredFragment],
+    pending: &[fragment::Fragment],
+) -> Vec<fragment::Fragment> {
+    recovered
+        .iter()
+        .map(|recovered| recovered.fragment.clone())
+        .chain(pending.iter().cloned())
+        .collect()
+}
+
+/// The file name of each consumed fragment, as the report lists it.
+fn file_names(fragments: &[&fragment::Fragment]) -> Vec<String> {
+    fragments
+        .iter()
+        .map(|fragment| {
+            fragment
+                .path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("?")
+                .to_owned()
+        })
+        .collect()
+}
+
+pub(super) fn display_paths(paths: Vec<PathBuf>) -> Vec<String> {
+    paths
+        .into_iter()
+        .map(|path| path.display().to_string())
+        .collect()
+}
+
+/// What `version --dry-run` reports beside the changelog it renders.
+struct Preview {
+    bumps: Vec<VersionBump>,
+    pinned: Vec<PathBuf>,
+    after: Vec<String>,
+    open_pr: bool,
+}
+
+fn preview_report(
+    root: &Path,
+    plan: &[prepare::PlanEntry],
+    fragments: &[fragment::Fragment],
+    recovered: &[release::RecoveredFragment],
+    preview: Preview,
+) -> Result<VersionReport> {
+    let Preview {
+        bumps,
+        pinned,
+        after,
+        open_pr,
+    } = preview;
+    let origins = release::origins_with(
+        root,
+        None,
+        &config::Changelog::default(),
+        fragments,
+        recovered,
+    )?;
+    let changelog =
+        release::changelog_sections_with(plan, &shown_fragments(recovered, fragments), &origins)?;
+    let consume = if open_pr {
+        fragments
+            .iter()
+            .map(|fragment| {
+                fragment
+                    .path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("?")
+                    .to_owned()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let pr = open_pr.then(|| preview_pr(root));
+    Ok(VersionReport {
+        bumps,
+        changelog,
+        consume,
+        pins: display_paths(pinned),
+        pr,
+        closed_pr: None,
+        after,
+        dry_run: true,
+    })
+}
+
+/// What `version --pr` would do to the Version PR, found without writing
+/// anything. The branch needs the base, and the lookup needs a token.
+fn preview_pr(root: &Path) -> String {
+    let Ok(base) = github::base_branch(root) else {
+        return formatdoc!(
+            "open or update {prefix}<base> (base not resolved)",
+            prefix = release::VERSION_BRANCH_PREFIX
+        );
+    };
+    let branch = release::version_branch(&base);
+    let Ok(token) = release::resolve_token() else {
+        return formatdoc!("open or update {branch} (auth not checked)");
+    };
+    match github::repo(root).and_then(|repo| github::existing_pr(&token, &repo, &branch)) {
+        Ok(Some(existing)) => formatdoc!("update {url}", url = existing.url),
+        Ok(None) => formatdoc!("open {branch}"),
+        Err(_) => formatdoc!("open or update {branch} (lookup failed)"),
+    }
+}

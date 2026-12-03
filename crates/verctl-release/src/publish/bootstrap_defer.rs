@@ -7,10 +7,9 @@ use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_github as github;
 use verctl_registry::{self as registry, PublishAccess};
 
-use super::{
-    Completion, CrateSlot, DeclaredAssets, Exemption, Outcome, ReleaseHandle, Row, Run, Summary,
-    TagRelease, finish_releases,
-};
+use super::assets::{Completion, DeclaredAssets, ReleaseHandle, TagRelease, finish_releases};
+use super::burst::CrateSlot;
+use super::{Exemption, Outcome, Row, Run, Summary};
 use crate::pending;
 use crate::publisher::Upload;
 use crate::registry_check::Proof;
@@ -38,8 +37,8 @@ fn deferred_trustpub_only_crate(
     }
 }
 
-/// What [`super::run_uploads`] should do for a single upload after checking
-/// registry listing and `trustpub_only` deferral.
+/// What [`super::upload::run_uploads`] should do for a single upload after
+/// checking registry listing and `trustpub_only` deferral.
 pub(super) enum UploadAction {
     AlreadyListed,
     DeferToOidc(String),
