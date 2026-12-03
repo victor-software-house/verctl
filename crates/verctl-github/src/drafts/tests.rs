@@ -90,14 +90,21 @@ async fn write_draft_body_preserves_tag_name_and_leaves_draft_unset() {
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "id": 7,
+            "node_id": "R",
             "url": format!("{}/repos/{OWNER}/{NAME}/releases/7", server.uri()),
             "html_url": format!("https://github.com/{OWNER}/{NAME}/releases/tag/untagged-7"),
             "assets_url": format!("{}/repos/{OWNER}/{NAME}/releases/7/assets", server.uri()),
             "upload_url": format!("{}/upload/repos/{OWNER}/{NAME}/releases/7/assets{{?name,label}}", server.uri()),
+            "tarball_url": format!("https://api.github.com/repos/{OWNER}/{NAME}/tarball/{TAG}"),
+            "zipball_url": format!("https://api.github.com/repos/{OWNER}/{NAME}/zipball/{TAG}"),
             "tag_name": TAG,
             "target_commitish": HEAD,
+            "name": TITLE,
+            "body": "notes with stop record",
             "draft": true,
             "prerelease": true,
+            "created_at": "2026-12-03T00:00:00Z",
+            "published_at": null,
             "assets": [],
         })))
         .expect(1)
