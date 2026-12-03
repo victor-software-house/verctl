@@ -408,7 +408,10 @@ Open it with a GitHub App token: a pull request opened with the job's `GITHUB_TO
 ### The version commit
 
 `version` writes versions and a CHANGELOG.md next to each manifest.  
-It consumes fragments as `changeset version` does, a fragment that bumps nothing included.
+It consumes fragments as `changeset version` does, a fragment that bumps nothing included.  
+When a bumped workspace package leaves an explicit dependency requirement in another declared `Cargo.toml` or `package.json` out of range, `version` rewrites it keeping its operator and precision.  
+It bumps that dependent by a patch unless already bumped, and lists the update under `- Updated dependencies:` in its CHANGELOG.md.  
+Dynamic workspace and catalog specs (`workspace:*`, `workspace:^`, `workspace:~`, `catalog:`, path-only, `{ workspace = true }`) and requirements that still admit the new version stay untouched.
 
 Then it runs each lockfile owner, a package's own `after`, and `prepare.after`, one argv each.  
 Each command runs once: a `prepare.after` that repeats an owner's command in the same directory runs once.  

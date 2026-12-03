@@ -17,6 +17,7 @@ mod cargo_parity;
 mod changelog;
 mod completion;
 mod content;
+mod dependents;
 mod drafts;
 mod examples;
 mod first_publish;

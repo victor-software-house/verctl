@@ -602,6 +602,8 @@ There is no local token setup.
 For a hand-written workflow, use these actions; most repositories call the reusable workflow instead.
 
 The Version PR comes from `verctl/release/<base>`, one per base branch.  
+`version` also rewrites any explicit dependency requirement in another declared `Cargo.toml` or `package.json` that a bumped workspace package leaves out of range.  
+It patch-bumps that dependent and lists the update under `- Updated dependencies:` in its CHANGELOG.md.  
 `check versions` fails it when it changes anything the version step does not write from the merge-base.  
 That covers a source file, a manifest key no pin names, and a lockfile entry other than a workspace version the plan moves.
 
