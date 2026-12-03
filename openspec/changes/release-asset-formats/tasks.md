@@ -17,8 +17,10 @@ Queue row: [VER-170][ver-170].
 - [ ] 3.1 Extend [`AssetsPlan`][assets] to track `AssetFormat`, `Pack::Raw`, and `external`; omit `external: true` targets from `matrix` while keeping them in `declared` and `status` shortfall checks.
   Verify: unit tests in `verctl-release` prove mixed built + external targets and external-only configs produce exact `declared` and `matrix` outputs in `status --github-output`.
 
-- [ ] 3.2 Implement `format: raw` staging (verify regular file and copy to `<root>/<name>` without `tar`) and `format: zip` archive packing (preserving Unix mode bits) in [`verctl-release/src/assets.rs`][assets], and reject `verctl release asset <id>` on `external: true` targets.
-  Verify: integration tests in `verctl/tests/it/` exercise `release asset` for `raw`, `zip`, and `external` refusal, plus `release --assets-dir` uploading `App.pkg` and `.tar.gz` into a draft and publishing atomically.
+- [ ] 3.2 Implement `format: raw` staging and `format: zip` packing in [`verctl-release/src/assets.rs`][assets], and reject `verctl release asset <id>` on `external: true` targets.
+  Raw staging checks via `symlink_metadata` that `file` is a regular file under the canonical repository root and copies it to `<root>/<name>` without `tar`.
+  Zip packing writes archives preserving Unix mode bits.
+  Verify: integration tests in `verctl/tests/it/` exercise `release asset` for `raw`, symlink rejection, `zip`, and `external` refusal, plus `release --assets-dir` uploading `App.pkg` and `.tar.gz` into a draft and publishing atomically.
 
 - [ ] 3.3 Verify [`packslip.rs`][packslip] signs mixed `.pkg`/`.zip`/`.tar.gz` declared assets cleanly and add regression tests in [`packslip/tests.rs`][packslip-tests].
   Verify: `packslip` tests pass in CI with mixed asset extensions.

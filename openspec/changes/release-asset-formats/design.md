@@ -50,7 +50,8 @@ pub enum AssetFormat {
   - `file` is refused unless `format == raw`.
   - `format == raw` with `external == false` requires `file`.
   - `format == raw` refuses `assets.<id>.files` (packing a list of files applies only to archives).
-  - `assets.generated` entries are skipped or refused when every target is `raw`; when a repo mixes archive and `raw` targets, `generated` applies only to archive targets, and a `raw`-only config with `generated` fails at load.
+  - When a repository mixes archive and `raw` targets, `assets.generated` applies only to archive targets (`tar.gz`, `zip`).
+    A config where every target is `raw` and `assets.generated` is non-empty fails at `Config::load` naming `assets.generated`.
 - **Alternative considered:** reusing `assets.binary` for raw files.
   **Why it lost:** `assets.binary` means an executable that `tar` packs as `{bin}` inside an archive and supports `--prebuilt-self`.
   A `.pkg`, `.dmg`, or `.msi` is already packaged for distribution.
@@ -76,7 +77,10 @@ pub enum AssetFormat {
 2. **`format: zip`:** runs `prepare`, `build`, `generate`, and writes `<root>/<name>` as a zip archive using a pure-Rust zip writer (no external `zip` binary dependency on minimal Linux containers) preserving Unix executable bits (`0755`/`0644`).
    - **Alternative considered:** shelling out to system `zip`.
    - **Why it lost:** minimal Linux runners and containers often omit Info-ZIP `zip`, and a small Rust writer keeps deterministic timestamps and permissions across Linux and macOS.
-3. **`format: raw` (when `external: false`):** runs `prepare` and `build`, verifies the expanded `file` path exists and is a regular file, and copies it to `<root>/<name>` (or keeps it in place when `<root>/<name>` resolves to the same canonical path) without invoking `tar`.
+3. **`format: raw` (when `external: false`):** runs `prepare` and `build`.
+   It checks via `symlink_metadata` that the expanded `file` is a regular file and never a symlink.
+   It canonicalizes `file` and verifies it stays under the canonical repository root.
+   Then it checks via `symlink_metadata` that `<root>/<name>` is absent or a regular file (never a symlink) and copies `file` there, keeping it in place when both paths match by device and inode, without invoking `tar`.
 4. **`--prebuilt`:** continues to apply to `Binary` targets only; for `raw` targets the file is already built externally (`external: true`) or produced by `build`.
 
 ## 3. Content-Type inference (`verctl-github`)
