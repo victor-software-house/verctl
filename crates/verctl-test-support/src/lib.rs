@@ -15,7 +15,10 @@ use std::process::Command;
     clippy::expect_used,
     reason = "test fixture helper panics fast if git fails to spawn or prints non-UTF-8"
 )]
-#[must_use]
+#[expect(
+    clippy::must_use_candidate,
+    reason = "callers invoke git for side effects and ignore stdout"
+)]
 pub fn git(dir: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .current_dir(dir)
@@ -44,14 +47,17 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 
 /// Initialise a repository in `dir` with `main` as its initial branch.
 pub fn init(dir: &Path) {
-    let _ = git(dir, &["init", "-q", "-b", "main"]);
+    git(dir, &["init", "-q", "-b", "main"]);
 }
 
 /// Commit everything in `dir` as a child of HEAD, using `subject`, and return
 /// the new commit's id. An unchanged tree still commits.
-#[must_use]
+#[expect(
+    clippy::must_use_candidate,
+    reason = "callers often commit for side effects and ignore the returned SHA"
+)]
 pub fn commit_all(dir: &Path, subject: &str) -> String {
-    let _ = git(dir, &["add", "-A"]);
-    let _ = git(dir, &["commit", "-q", "--allow-empty", "-m", subject]);
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "--allow-empty", "-m", subject]);
     git(dir, &["rev-parse", "HEAD"])
 }
