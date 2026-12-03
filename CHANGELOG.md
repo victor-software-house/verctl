@@ -1,5 +1,11 @@
 # Changelog
 
+## verctl 0.9.1-rc.2
+
+### Fixed
+
+- Read Cargo workspace members, inherited versions, targets, features, and `target_directory` in-process via `cargo_toml`, `glob`, and `cargo-config2` instead of shelling out to `cargo metadata`, so `verctl status`, `verctl check`, and `verctl version` work on virtual Cargo workspaces with no `cargo` binary installed ([#497](https://github.com/victor-software-house/verctl/pull/497)).
+
 ## verctl 0.9.1-rc.1
 
 ### Changed
