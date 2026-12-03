@@ -11,10 +11,10 @@ use serde::Serialize;
 use verctl_core::config::Config;
 use verctl_core::registry_token::{NewCrates, OWNER};
 use verctl_github::Repo;
-use verctl_registry::{self as registry, GithubConfig, TrustedPublishers};
+use verctl_registry::{self as registry, GithubConfig, PublishAccess, TrustedPublishers};
 
 use crate::registry_check::{
-    Crate, Origin, bootstrap_fix, bootstrap_notice, crates_from_env, names, slug,
+    Crate, Origin, bootstrap_fix, bootstrap_notice, crates_from_env, names, slug, trustpub_only_fix,
 };
 
 /// `check trust`: each crate of `config` against the trusted publisher
@@ -81,7 +81,13 @@ pub fn prove(
                         .iter()
                         .any(|entry| names(entry, repository, workflow)) =>
                 {
-                    State::Trusted
+                    let access = registry::crates_io_trustpub_only(api, &listed.name)?
+                        .unwrap_or(PublishAccess::AllowTokens);
+                    if listed.trusted_publishing_only && access == PublishAccess::AllowTokens {
+                        State::AllowsTokens
+                    } else {
+                        State::Trusted
+                    }
                 }
                 TrustedPublishers::Listed(entries) => State::Untrusted { entries },
                 TrustedPublishers::Refused { detail } => State::Refused { detail },
@@ -145,6 +151,7 @@ impl Report {
                         name = row.name,
                         repository = repository.as_deref().unwrap_or("this repository"),
                     )),
+                    State::AllowsTokens => Some(trustpub_only_fix(&row.name)),
                     State::Refused { detail } => Some(format!(
                         "{name}: crates.io refused to list its trusted publishers ({detail}); the token's user must be an owner of the crate",
                         name = row.name,
@@ -170,6 +177,7 @@ impl Report {
                         name = row.name
                     )),
                     State::Trusted
+                    | State::AllowsTokens
                     | State::Untrusted { entries: _ }
                     | State::Missing
                     | State::Refused { detail: _ } => None,
@@ -200,8 +208,13 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum State {
-    /// An entry names the repository and the workflow file.
+    /// An entry names the repository and the workflow file, and `trustpub_only`
+    /// satisfies `.ctl/ver.yaml`.
     Trusted,
+    /// An entry names the repository and workflow, but crates.io still allows
+    /// API-token publishing (`trustpub_only = false`) while `.ctl/ver.yaml`
+    /// requires trusted-publishing-only mode: the check fails.
+    AllowsTokens,
     /// No entry names both: the check fails.
     Untrusted {
         /// The entries crates.io has for the crate.

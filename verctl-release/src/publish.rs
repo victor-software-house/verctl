@@ -26,6 +26,7 @@ use verctl_registry::publish::{
 };
 use verctl_registry::{self as registry, CratesIo};
 
+use crate::first_publish::TrustpubPolicy;
 use crate::publisher::Upload;
 use crate::rate_limit::Bucket;
 use crate::registry_check::{Proof, ProofRow};
@@ -77,41 +78,40 @@ pub(crate) enum BurstHandling<'a> {
 /// publishing for newly created crates before waiting or stopping.
 #[derive(Debug)]
 pub(crate) struct BootstrapWait<'a> {
-    /// The crates.io API root.
     pub(crate) api: &'a str,
-    /// The owner's crates.io token with trusted-publishing scope.
     pub(crate) owner_token: &'a str,
-    /// The GitHub repository trusted publishing names.
     pub(crate) repository: &'a github::Repo,
-    /// The release workflow filename trusted publishing names.
     pub(crate) workflow: &'a str,
-    /// Accumulated trusted-publishing registration rows across batches.
     pub(crate) trusted: &'a mut Vec<first_publish::Row>,
-    /// Local mirror of crates.io's `PublishNew` leaky bucket (5 / 10m).
+    pub(crate) policies: &'a BTreeMap<String, TrustpubPolicy>,
     pub(crate) new_crates: Bucket,
-    /// Local mirror of crates.io's `PublishUpdate` leaky bucket (30 / 1m).
     pub(crate) updates: Bucket,
 }
 
 /// What `run_uploads` does after a single upload attempt fails.
 enum UploadStep {
-    /// Sleep for the duration (zero when already past `retry_after`) and retry
-    /// the same upload.
     Retry(Duration),
-    /// Stop the release and record the failure on the draft Release.
     Stop,
 }
 
 impl BootstrapWait<'_> {
-    /// Register trusted publishing for every crate in `pending_trust`, append
-    /// the resulting rows to `self.trusted`, and clear `pending_trust`.
     fn flush_created(&mut self, pending_trust: &mut Vec<String>) -> usize {
         if pending_trust.is_empty() {
             return 0;
         }
-        let names: Vec<&str> = pending_trust.iter().map(String::as_str).collect();
+        let items: Vec<(&str, TrustpubPolicy)> = pending_trust
+            .iter()
+            .map(|name| {
+                let policy = self
+                    .policies
+                    .get(name)
+                    .copied()
+                    .unwrap_or(TrustpubPolicy::Enforce);
+                (name.as_str(), policy)
+            })
+            .collect();
         let rows = trust::add(
-            &names,
+            &items,
             self.api,
             self.owner_token,
             self.repository,

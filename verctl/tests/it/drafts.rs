@@ -1199,6 +1199,14 @@ async fn crates_io(owners: &[&str]) -> (MockServer, MockServer) {
         })
         .collect();
     Mock::given(method("GET"))
+        .and(path("/crates/demo"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "crate": { "trustpub_only": true } })),
+        )
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
         .and(path("/crates/demo/owners"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(serde_json::json!({ "users": users })),

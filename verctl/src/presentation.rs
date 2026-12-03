@@ -6,6 +6,10 @@ use verctl::{
     trust_check, versions,
 };
 
+mod registry;
+
+use registry::{registry_details, registry_summary, trust_details, trust_summary};
+
 #[derive(Serialize)]
 #[serde(untagged)]
 pub(super) enum Report {
@@ -186,42 +190,6 @@ impl Present for CheckReport {
     }
 }
 
-/// The one-line result of a check over `total` crates, `failed` of them
-/// failing.
-fn crate_summary(total: usize, failed: usize) -> String {
-    match (total, failed) {
-        (0, _) => "ok, no crates.io crate".to_owned(),
-        (_, 0) => format!("ok, {total} crate(s)"),
-        _ => format!("failed, {failed} of {total} crate(s)"),
-    }
-}
-
-/// The one-line result of `registry`: its crates, and the pending releases
-/// the gate blocks.
-fn registry_summary(report: &registry_check::Report) -> String {
-    let crates = crate_summary(report.crates.len(), report.crate_failures().len());
-    let blocked = report.gate.as_ref().map_or(0, |gate| gate.failures().len());
-    match (blocked, report.crate_failures().is_empty()) {
-        (0, _) => crates,
-        (_, true) => format!("failed, blocked by {blocked} incomplete release(s)"),
-        (_, false) => format!("{crates}, blocked by {blocked} incomplete release(s)"),
-    }
-}
-
-/// The one-line result of `trust`, which fails without a token.
-fn trust_summary(report: &trust_check::Report) -> String {
-    match report {
-        trust_check::Report::Unset { variable } => {
-            format!("not checked, {variable} is unset")
-        }
-        trust_check::Report::Set {
-            crates,
-            repository: _,
-            workflow: _,
-        } => crate_summary(crates.len(), report.failures().len()),
-    }
-}
-
 /// `document` with one warning per notice and one error per failure.
 fn with_findings(document: Document, notices: &[String], failures: &[String]) -> Document {
     failures
@@ -229,97 +197,6 @@ fn with_findings(document: Document, notices: &[String], failures: &[String]) ->
         .fold(with_warnings(document, notices), |document, failure| {
             document.notice(Notice::new(NoticeLevel::Error, failure.clone()))
         })
-}
-
-/// `document` with the `registry` table, its notices, and its failures.
-fn registry_details(report: &registry_check::Report, document: Document) -> Document {
-    if report.crates.is_empty() {
-        return with_findings(document, &report.notices(), &report.failures());
-    }
-    let table = report.crates.iter().fold(
-        Table::new(["crate", "state", "owners", "trusted"]).id_column(0),
-        |table, row| {
-            let (state, owners, trusted) = match &row.state {
-                registry_check::State::Missing => ("missing", "-".to_owned(), "-".to_owned()),
-                registry_check::State::New => ("new", "-".to_owned(), "-".to_owned()),
-                registry_check::State::Creates => {
-                    ("created by this run", "-".to_owned(), "-".to_owned())
-                }
-                registry_check::State::NotAtZero { version: _ } => {
-                    ("not at 0.0.0", "-".to_owned(), "-".to_owned())
-                }
-                registry_check::State::Present {
-                    owners,
-                    lacking,
-                    trusted,
-                    expected: _,
-                } => (
-                    if lacking.is_empty() {
-                        "ok"
-                    } else {
-                        "lacks owner"
-                    },
-                    if owners.is_empty() {
-                        "-".to_owned()
-                    } else {
-                        owners.join(", ")
-                    },
-                    trusted.label(),
-                ),
-            };
-            table.row([row.name.clone(), state.to_owned(), owners, trusted])
-        },
-    );
-    with_findings(document.table(table), &report.notices(), &report.failures())
-}
-
-/// `document` with the `trust` table, its notices, and its failures.
-fn trust_details(report: &trust_check::Report, document: Document) -> Document {
-    let document = match report {
-        trust_check::Report::Set {
-            crates,
-            repository: _,
-            workflow: _,
-        } if !crates.is_empty() => document.table(crates.iter().fold(
-            Table::new(["crate", "state", "entries"]).id_column(0),
-            |table, row| {
-                let (state, entries) = match &row.state {
-                    trust_check::State::Trusted => ("trusted", "-".to_owned()),
-                    trust_check::State::Untrusted { entries } => (
-                        "no entry",
-                        if entries.is_empty() {
-                            "-".to_owned()
-                        } else {
-                            entries
-                                .iter()
-                                .map(|entry| {
-                                    format!(
-                                        "{owner}/{name} {file}",
-                                        owner = entry.repository_owner,
-                                        name = entry.repository_name,
-                                        file = entry.workflow_filename
-                                    )
-                                })
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        },
-                    ),
-                    trust_check::State::Missing => ("missing", "-".to_owned()),
-                    trust_check::State::New => ("new", "-".to_owned()),
-                    trust_check::State::Creates => ("created by this run", "-".to_owned()),
-                    trust_check::State::Refused { detail } => ("refused", detail.clone()),
-                };
-                table.row([row.name.clone(), state.to_owned(), entries])
-            },
-        )),
-        trust_check::Report::Set {
-            repository: _,
-            workflow: _,
-            crates: _,
-        }
-        | trust_check::Report::Unset { variable: _ } => document,
-    };
-    with_findings(document, &report.notices(), &report.failures())
 }
 
 #[derive(Serialize)]
@@ -1252,12 +1129,8 @@ mod tests {
         assert!(text.contains("demo 1.0.0 -> 1.0.1"), "{text}");
     }
 
-    /// A registry report with one crate that lacks an owner and one that is
-    /// ready: the table shows both, the failure is an error, and the run
-    /// fails, in both shapes.
-    #[test]
-    fn a_registry_report_shows_every_crate_and_fails_on_one() {
-        let report = Report::Check(CheckReport {
+    fn sample_registry_report() -> Report {
+        Report::Check(CheckReport {
             checks: vec![CheckResult::Registry(registry_check::Report {
                 crates: vec![
                     registry_check::Row {
@@ -1268,6 +1141,7 @@ mod tests {
                             expected: Some(vec!["any-victor".into()]),
                             lacking: vec!["any-victor".into()],
                             trusted: registry_check::Evidence::Untrusted,
+                            trustpub_only: registry_check::TrustpubOnly::Enforced,
                         },
                     },
                     registry_check::Row {
@@ -1280,12 +1154,21 @@ mod tests {
                             trusted: registry_check::Evidence::ThisRepository {
                                 repository: "acme/demo".into(),
                             },
+                            trustpub_only: registry_check::TrustpubOnly::Enforced,
                         },
                     },
                 ],
                 gate: None,
             })],
-        });
+        })
+    }
+
+    /// A registry report with one crate that lacks an owner and one that is
+    /// ready: the table shows both, the failure is an error, and the run
+    /// fails, in both shapes.
+    #[test]
+    fn a_registry_report_shows_every_crate_and_fails_on_one() {
+        let report = sample_registry_report();
         assert_eq!(report.outcome(), Outcome::Error);
         let pretty = View::new(&format::PRETTY, ColorMode::Never)
             .width(120)
@@ -1334,7 +1217,8 @@ mod tests {
                           ],
                           "trusted": {
                             "via": "untrusted"
-                          }
+                          },
+                          "trustpub_only": "enforced"
                         },
                         {
                           "name": "demo-core",
@@ -1350,7 +1234,8 @@ mod tests {
                           "trusted": {
                             "via": "this-repository",
                             "repository": "acme/demo"
-                          }
+                          },
+                          "trustpub_only": "enforced"
                         }
                       ]
                     }

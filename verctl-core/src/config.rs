@@ -225,6 +225,10 @@ pub struct PackageSpec {
     /// `check registry` proves. It replaces the top-level `owners` for this
     /// package. When omitted, the package expects the top-level list.
     pub owners: Option<Vec<String>>,
+    /// Whether this package's crates on crates.io must disable API-token
+    /// publishing (`trustpub_only = true`). Overrides the top-level setting
+    /// when set; omit to inherit it.
+    pub trusted_publishing_only: Option<bool>,
     /// Inline driver fields. They override the named driver's.
     #[serde(flatten)]
     pub spec: DriverSpec,
@@ -1189,6 +1193,11 @@ pub struct Config {
     #[serde(default)]
     #[garde(inner(custom(owners_are_logins)))]
     pub owners: Option<Vec<String>>,
+    /// Whether crates.io crates must disable API-token publishing
+    /// (`trustpub_only = true`). Defaults to `true`; set `false` here or on a
+    /// package to allow API-token publishes.
+    #[serde(default = "Config::default_trusted_publishing_only")]
+    pub trusted_publishing_only: bool,
     /// The file under `.github/workflows/` whose run publishes, which a
     /// crates.io trusted publisher entry must name for `check trust` to pass.
     /// crates.io matches the entry against the calling workflow that the OIDC
@@ -2230,6 +2239,21 @@ impl Config {
     /// The `release_workflow` a file that sets none gets.
     fn default_release_workflow() -> String {
         "release.yml".to_owned()
+    }
+
+    /// The `trusted_publishing_only` default when omitted.
+    const fn default_trusted_publishing_only() -> bool {
+        true
+    }
+
+    /// Whether `package` enforces crates.io `trustpub_only`: its own override,
+    /// or else the top-level `trusted_publishing_only` setting (default
+    /// `true`).
+    #[must_use]
+    pub fn trusted_publishing_only_of(&self, package: &PackageSpec) -> bool {
+        package
+            .trusted_publishing_only
+            .unwrap_or(self.trusted_publishing_only)
     }
 
     /// The crates.io logins `package` must list as owners: its own `owners`,
@@ -3993,5 +4017,26 @@ mod tests {
             );
             assert!(error.contains(expected), "{snippet} | error: {error}");
         }
+    }
+
+    #[test]
+    fn trusted_publishing_only_defaults_true_and_supports_overrides() {
+        let default_cfg = load(PACKAGE).unwrap();
+        assert!(default_cfg.trusted_publishing_only);
+        assert!(default_cfg.trusted_publishing_only_of(&default_cfg.packages[0]));
+
+        let overridden = load(indoc! {"
+            trusted_publishing_only: false
+            packages:
+              - name: inherited
+                path: a/Cargo.toml
+              - name: strict
+                path: b/Cargo.toml
+                trusted_publishing_only: true
+        "})
+        .unwrap();
+        assert!(!overridden.trusted_publishing_only);
+        assert!(!overridden.trusted_publishing_only_of(&overridden.packages[0]));
+        assert!(overridden.trusted_publishing_only_of(&overridden.packages[1]));
     }
 }

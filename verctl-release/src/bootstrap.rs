@@ -14,6 +14,7 @@
 //! then waits past `try again after` and resumes automatically until the
 //! workspace finishes.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Result, ensure};
@@ -22,12 +23,12 @@ use verctl_core::registry_token::{self, NewCrates, RegistryToken};
 use verctl_registry::CratesIo;
 
 use crate::Writes;
-use crate::first_publish::{Row, State, select};
+use crate::first_publish::{Row, State, TrustpubPolicy, select};
 use crate::publish::{
     self, Allow, BootstrapWait, BurstHandling, Outcome, Scope, run_pending_with_burst,
 };
 use crate::rate_limit::Bucket;
-use crate::registry_check::crates_from_env;
+use crate::registry_check::{Crate, crates_from_env};
 
 /// What `release bootstrap` runs with.
 #[derive(Debug)]
@@ -46,6 +47,8 @@ pub struct Request<'a> {
     pub registry_token: Option<&'a RegistryToken>,
     /// The crates.io index and API, and the owner's token for the entries.
     pub crates_io: CratesIo<'a>,
+    /// Whether to enforce `trustpub_only = true` on newly created crates.
+    pub trustpub_policy: TrustpubPolicy,
 }
 
 /// Release with `--new`, registering the trusted publisher entry of each crate
@@ -88,6 +91,7 @@ pub fn run(
         Writes::Apply
     };
     let mut trusted_rows = Vec::new();
+    let policies = crate_policies(&crates, request.trustpub_policy);
     let mut run = {
         let mut burst = match (
             request.dry_run,
@@ -101,6 +105,7 @@ pub fn run(
                     repository,
                     workflow: &config.release_workflow,
                     trusted: &mut trusted_rows,
+                    policies: &policies,
                     new_crates: Bucket::publish_new(),
                     updates: Bucket::publish_update(),
                 })
@@ -132,13 +137,60 @@ pub fn run(
     };
     let trusted: Vec<String> = rows
         .iter()
-        .filter(|row| matches!(row.state, State::Added | State::AlreadySet))
+        .filter(|row| {
+            matches!(
+                row.state,
+                State::Added | State::Enforced | State::AlreadySet
+            )
+        })
         .map(|row| row.name.clone())
         .collect();
     if let Some(checked) = &run.checked {
         run.proof = checked.rows_after(&run.created, &trusted);
     }
+    warn_skipped_trustpub_only(
+        request.trustpub_policy,
+        &crates,
+        &run.created,
+        &mut run.warnings,
+    );
     Ok((run, rows))
+}
+
+fn crate_policies(crates: &[Crate], requested: TrustpubPolicy) -> BTreeMap<String, TrustpubPolicy> {
+    crates
+        .iter()
+        .map(|listed| {
+            let policy = if requested == TrustpubPolicy::Enforce && listed.trusted_publishing_only {
+                TrustpubPolicy::Enforce
+            } else {
+                TrustpubPolicy::Skip
+            };
+            (listed.name.clone(), policy)
+        })
+        .collect()
+}
+
+fn warn_skipped_trustpub_only(
+    requested: TrustpubPolicy,
+    crates: &[Crate],
+    created: &[String],
+    warnings: &mut Vec<String>,
+) {
+    if requested != TrustpubPolicy::Skip {
+        return;
+    }
+    for name in created {
+        let config_requires = crates
+            .iter()
+            .find(|listed| listed.name == *name)
+            .is_some_and(|listed| listed.trusted_publishing_only);
+        if config_requires {
+            warnings.push(format!(
+                "{name}: --allow-token-publish skipped enabling trustpub_only while .ctl/ver.yaml requires trusted_publishing_only; set `trusted_publishing_only: false` in .ctl/ver.yaml or run `verctl release trust {name}` before the next check"
+            ));
+        }
+    }
 }
 
 /// Fail naming each token a real run lacks: the registry token that creates

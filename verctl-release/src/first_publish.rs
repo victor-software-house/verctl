@@ -6,6 +6,18 @@ use serde::Serialize;
 
 use crate::registry_check::Crate;
 
+/// Whether `release trust` and `release bootstrap` enforce `trustpub_only` on
+/// crates.io after confirming the GitHub trusted publisher entry.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TrustpubPolicy {
+    /// Set `trustpub_only = true` when not already enabled (default).
+    #[default]
+    Enforce,
+    /// Leave `trustpub_only` unchanged (`--allow-token-publish` or config
+    /// opt-out).
+    Skip,
+}
+
 /// One crate's trusted publisher entry.
 ///
 /// Not `#[non_exhaustive]`: the binary builds one in its presentation tests.
@@ -25,12 +37,20 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum State {
-    /// The trusted publisher entry was added.
+    /// The trusted publisher entry was added (and `trustpub_only` enforced when
+    /// requested).
     Added,
-    /// An entry already names this repository and workflow.
+    /// An entry already existed, and `trustpub_only = true` was enabled.
+    Enforced,
+    /// An entry already names this repository and workflow, and `trustpub_only`
+    /// matches policy.
     AlreadySet,
-    /// `--dry-run`: the entry would be added.
+    /// `--dry-run`: the entry would be added (and `trustpub_only` enforced when
+    /// requested).
     WouldAdd,
+    /// `--dry-run`: the entry already exists, and `trustpub_only = true` would
+    /// be enabled.
+    WouldEnforce,
     /// The step failed. The run exits non-zero.
     Failed {
         /// What failed, naming the crate and what to change.
@@ -44,8 +64,10 @@ impl State {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Added => "added",
+            Self::Enforced => "enforced",
             Self::AlreadySet => "already set",
             Self::WouldAdd => "would add",
+            Self::WouldEnforce => "would enforce",
             Self::Failed { message: _ } => "failed",
         }
     }
@@ -65,7 +87,11 @@ impl Row {
     pub fn failure(&self) -> Option<&str> {
         match &self.state {
             State::Failed { message } => Some(message),
-            State::Added | State::AlreadySet | State::WouldAdd => None,
+            State::Added
+            | State::Enforced
+            | State::AlreadySet
+            | State::WouldAdd
+            | State::WouldEnforce => None,
         }
     }
 }

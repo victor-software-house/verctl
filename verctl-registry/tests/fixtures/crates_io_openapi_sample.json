@@ -1,0 +1,180 @@
+{
+  "paths": {
+    "/api/v1/crates/{name}": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "crate": { "$ref": "#/components/schemas/Crate" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "crate": {
+                    "properties": {
+                      "trustpub_only": { "type": ["boolean", "null"] }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "crate": { "$ref": "#/components/schemas/Crate" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/crates/{name}/owners": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "users": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/Owner" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/crates/{name}/versions": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "versions": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/Version" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trusted_publishing/github_configs": {
+      "get": {
+        "parameters": [{ "name": "crate", "in": "query" }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "github_configs": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/GitHubConfig" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "github_config": {
+                    "properties": {
+                      "crate": { "type": "string" },
+                      "repository_owner": { "type": "string" },
+                      "repository_name": { "type": "string" },
+                      "workflow_filename": { "type": "string" },
+                      "environment": { "type": ["string", "null"] }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trusted_publishing/github_configs/{id}": {
+      "delete": {
+        "responses": { "204": {} }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Crate": {
+        "properties": { "trustpub_only": { "type": "boolean" } }
+      },
+      "Owner": {
+        "oneOf": [
+          {
+            "properties": {
+              "login": { "type": "string" },
+              "kind": { "type": "string", "enum": ["user"] }
+            }
+          }
+        ]
+      },
+      "Version": {
+        "properties": {
+          "num": { "type": "string" },
+          "trustpub_data": { "type": ["object", "null"] }
+        }
+      },
+      "GitHubConfig": {
+        "properties": {
+          "id": { "type": "integer" },
+          "repository_owner": { "type": "string" },
+          "repository_name": { "type": "string" },
+          "workflow_filename": { "type": "string" },
+          "environment": { "type": ["string", "null"] }
+        }
+      },
+      "ApiErrorResponse": {
+        "properties": {
+          "errors": {
+            "type": "array",
+            "items": {
+              "properties": { "detail": { "type": "string" } }
+            }
+          }
+        }
+      }
+    }
+  }
+}

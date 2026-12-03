@@ -296,6 +296,7 @@ queue:
       - Enable trustpub_only by default in release trust and release bootstrap, with an explicit opt-out flag for crates that still need API-token publishes.
       - 'Handle workspaces where existing members enforce trustpub_only: local release bootstrap creates and trusts only the missing members without attempting an API-token publish against existing trustpub_only members, leaving existing members and draft finalization to OIDC CI.'
       - Roll out trustpub_only = true across all owned crates via verctl release trust.
+    plan: openspec/changes/enforce-trustpub-only/proposal.md
     notes:
       - >-
         2026-12-02: Verified directly in https://crates.io/api/openapi.json:

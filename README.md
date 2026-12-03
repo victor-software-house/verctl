@@ -622,8 +622,8 @@ A manifest that opts out of publishing needs no `publisher: none`: a `Cargo.toml
 `check [CHECK]...` runs each check it names once, from `fragments`, `served`, `versions`, `registry` and `trust`.  
 Bare `check` runs `fragments` and `served`, which need only the checkout, and `--all` (`-a`) runs every check.
 
-`check registry` proves, with no token, that each crates.io crate the default branch has exists and lists every login the top-level or per-package `owners` names.  
-`check trust` reads an owner's token from `VERCTL_OWNER_TOKEN` and proves that a trusted publisher entry names this repository and `release_workflow`, which is `release.yml` when omitted.
+`check registry` proves, with no token, that each crates.io crate the default branch has exists, lists every login the top-level or per-package `owners` names, and enforces crates.io `trustpub_only` unless `trusted_publishing_only: false` opts out.
+`check trust` reads an owner's token from `VERCTL_OWNER_TOKEN` and proves that a trusted publisher entry names this repository and `release_workflow` (`release.yml` when omitted), and that `trustpub_only` is enabled unless opted out.
 
 `check registry` also runs the release gate while the default branch has a version whose release is incomplete.  
 On a `pull_request`, `pull_request_target`, or `merge_group` event it fails, naming each pending `<name>@<version>`, and needs `GITHUB_TOKEN`.  
@@ -641,9 +641,9 @@ With neither, run `check versions registry` on the Version PR, updated to the de
 
 `verctl release --new` (`VERCTL_NEW`) lets a release create each crate crates.io lacks with `VERCTL_REGISTRY_TOKEN`, which it requires, at the version the default branch has.  
 It is the release, with its proofs, its draft Release and its tag, and `release --dry-run --new` plans the same and needs `GITHUB_TOKEN` and no registry token, with a notice naming `VERCTL_REGISTRY_TOKEN` when it is unset.  
-`verctl release bootstrap [CRATE]...` is `release --new` then `release trust` for each crate that run created.  
+`verctl release bootstrap [CRATE]...` is `release --new` then `release trust` for each crate that run created, including enabling `trustpub_only` on those new crates unless `trusted_publishing_only: false` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out.
 It takes every option `release` takes, needs `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN` before any write, and with crate names creates only those crates.  
-`verctl release trust [CRATE]...` adds this repository's entry to each crate that has none, never edits another, and with `--dry-run` sends no `POST`.
+`verctl release trust [CRATE]...` adds this repository's entry to each crate that has none, enables `trustpub_only` unless opted out, never edits another entry, and with `--dry-run` sends no `POST` or `PATCH`.
 
 Before its draft, `release` runs the checks `release_checks` names, `[registry, trust]` when omitted, and stops with nothing published when one fails.  
 `trust` runs only with `VERCTL_OWNER_TOKEN`, and is reported as skipped otherwise.  

@@ -97,7 +97,7 @@ dir: other/.changeset
 | `assets`, `vendored` | [Assets](#assets) |
 | `patterns`, `pins`, `templates` | [Pins and templates](#pins-and-templates) |
 | `runners`, `ci` | [Runners and CI](#runners-and-ci) |
-| `owners`, `release_workflow` | [Registry and trust checks](#registry-and-trust-checks) |
+| `owners`, `release_workflow`, `trusted_publishing_only` | [Registry and trust checks](#registry-and-trust-checks) |
 | `release_checks` | [The release proof](#the-release-proof) |
 
 ## Fragments
@@ -200,7 +200,7 @@ A file that a template renders and a `pins` entry also names has two owners.
 ### Registry and trust checks
 
 `check registry` needs the network, and no token for its crate proofs.  
-For each crate the repository publishes to crates.io, it proves that the crate exists and that its owners include every login `owners` lists.  
+For each crate the repository publishes to crates.io, it proves that the crate exists, that its owners include every login `owners` lists, and that crates.io enforces `trustpub_only` unless `trusted_publishing_only: false` opts out.
 It also reports whether the crate's newest version came through trusted publishing from this repository.  
 That report is evidence and never fails the check.  
 A rerun repeats every request.
@@ -218,12 +218,16 @@ A workspace member is exempt.
 The release proof runs `registry`, so it inherits the rule.
 
 `check trust` reads an owner's crates.io token with the `trusted-publishing` scope from `VERCTL_OWNER_TOKEN`, because crates.io serves trusted publisher entries to owners alone.  
-It fails each crate with no entry naming this repository and the workflow file `release_workflow` names.  
+It fails each crate with no entry naming this repository and the workflow file `release_workflow` names, and fails each crate whose crates.io `trustpub_only` setting is false unless `trusted_publishing_only: false` opts out.
 Without the token it fails, naming the variable, and sends no request.
 
 The top-level `owners` lists the crates.io logins every package's crates must have as owners, and a package's own `owners` replaces it for that package.  
 Omitted at both levels, a package has no owner proof, and `check registry` shows a notice for it.  
 An empty list or a login listed twice fails the load.
+
+The top-level `trusted_publishing_only` defaults to `true`, and a package's own `trusted_publishing_only` overrides it for that package.
+When enabled, `check registry` and `check trust` fail any existing crate on crates.io whose `trustpub_only` flag is false, and `release trust` and `release bootstrap` enable `trustpub_only` after ensuring the trusted publisher entry exists.
+Set `trusted_publishing_only: false` on the repository or package to keep API-token publishing allowed.
 
 `release_workflow` names the file under `.github/workflows/` whose run publishes, `release.yml` when omitted.  
 crates.io matches an entry against the calling workflow that the OIDC token names.  
@@ -704,14 +708,17 @@ A notice names `VERCTL_REGISTRY_TOKEN` when it is unset, and only a real run fai
 `verctl release trust [CRATE]...` takes one or more crates, or every crate when none is named.  
 It lists each crate's trusted publisher entries and adds this repository's entry only when none names it, because crates.io accepts duplicates.  
 The entry names the `origin` repository, the workflow file `release_workflow` names, and no environment, so it is the entry `check trust` proves.  
-It reports `already set` for a crate whose entry matches, and never edits or deletes another entry.  
+Once the entry is present, it sets crates.io `trustpub_only = true` unless `trusted_publishing_only: false` in `.ctl/ver.yaml` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out.
+`--allow-token-publish` skips enabling `trustpub_only` for that run only; pair it with `trusted_publishing_only: false` in `.ctl/ver.yaml` so `check registry` and `check trust` continue to pass.
+It reports `already set` when both match, `enforced` (`would enforce` under `--dry-run`) when the entry already existed and only `trustpub_only` changed, and never edits or deletes another entry.
 It needs `VERCTL_OWNER_TOKEN` before any request, a dry run included.  
 A crate crates.io lacks fails with the bootstrap that creates it, a crate that has 5 entries, the crates.io limit, fails naming the limit, and the other crates are still handled.  
 The run exits non-zero when any row failed.  
 On a 429 it waits for the `Retry-After` header, seconds or an HTTP date, and sends the request again, at most 10 times.  
-`--dry-run` (`-n`) lists the entries it would add and sends no `POST`, and `--crates-io-api` (`VERCTL_CRATES_IO_API`) names the API it reads.
+`--dry-run` (`-n`) lists what would change and sends no `POST` or `PATCH`, and `--crates-io-api` (`VERCTL_CRATES_IO_API`) names the API it reads.
 
-`verctl release bootstrap [CRATE]...` runs `release --new`, then `release trust` for each crate that run created.  
+`verctl release bootstrap [CRATE]...` runs `release --new`, then `release trust` for each crate that run created, including enabling `trustpub_only = true` unless `trusted_publishing_only: false` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out.
+It leaves already-published crates unchanged.
 It takes every option `release` takes, such as `--assets-dir` and `--allow-workflow-change`, which go after `bootstrap`.  
 With crate names, only those crates may be created, and another crate crates.io lacks fails the proof as it does without `--new`.  
 An unknown name fails before any request and lists the crates that exist.  

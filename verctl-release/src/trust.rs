@@ -13,10 +13,13 @@ use anyhow::{Context, Result};
 use verctl_core::config::Config;
 use verctl_core::registry_token::OWNER;
 use verctl_github::Repo;
-use verctl_registry::{self as registry, CratesIo, CreateOutcome, TrustedPublishers};
+use verctl_registry::{
+    self as registry, CratesIo, CreateOutcome, PublishAccess, TrustedPublishers,
+    TrustpubOnlyOutcome,
+};
 
 use crate::Writes;
-use crate::first_publish::{Row, State, select};
+use crate::first_publish::{Row, State, TrustpubPolicy, select};
 use crate::registry_check::{crates_from_env, names, slug};
 
 /// How many trusted publisher entries crates.io allows one crate.
@@ -29,10 +32,13 @@ pub struct Request<'a> {
     /// The crates to handle, or none for every crate the repository uploads
     /// to crates.io.
     pub names: &'a [String],
-    /// Whether to list the entries it would add and send no `POST`.
+    /// Whether to list the entries it would add and send no `POST` or `PATCH`.
     pub mode: Writes,
     /// The crates.io API and the owner's token. The index is unused.
     pub crates_io: CratesIo<'a>,
+    /// Whether to enforce `trustpub_only = true` after confirming the trusted
+    /// publisher entry (default [`TrustpubPolicy::Enforce`]).
+    pub policy: TrustpubPolicy,
 }
 
 impl<'a> Request<'a> {
@@ -43,12 +49,21 @@ impl<'a> Request<'a> {
             names,
             mode,
             crates_io,
+            policy: TrustpubPolicy::Enforce,
         }
+    }
+
+    /// Override whether `release trust` enforces crates.io `trustpub_only`.
+    #[must_use]
+    pub const fn with_policy(mut self, policy: TrustpubPolicy) -> Self {
+        self.policy = policy;
+        self
     }
 }
 
-/// Add the entry to each crate `request` selects, one row each. A crate that
-/// fails does not stop the others.
+/// Add the entry to each crate `request` selects, and enforce
+/// `trustpub_only = true` when both `request.policy` and the crate's config
+/// require it. A crate that fails does not stop the others.
 ///
 /// The repository comes from [`crate::forge::repo`], the workflow from
 /// `config.release_workflow`, and the entry names no environment.
@@ -70,9 +85,20 @@ pub fn run(config: &Config, root: &Path, request: &Request<'_>) -> Result<Vec<Ro
     let Some(repository) = repository else {
         return Ok(Vec::new());
     };
-    let names: Vec<&str> = selected.iter().map(|listed| listed.name.as_str()).collect();
+    let items: Vec<(&str, TrustpubPolicy)> = selected
+        .iter()
+        .map(|listed| {
+            let policy =
+                if request.policy == TrustpubPolicy::Enforce && listed.trusted_publishing_only {
+                    TrustpubPolicy::Enforce
+                } else {
+                    TrustpubPolicy::Skip
+                };
+            (listed.name.as_str(), policy)
+        })
+        .collect();
     Ok(add(
-        &names,
+        &items,
         request.crates_io.api,
         token,
         &repository,
@@ -81,46 +107,47 @@ pub fn run(config: &Config, root: &Path, request: &Request<'_>) -> Result<Vec<Ro
     ))
 }
 
-/// One row for each of `names`, each added to or left alone as [`run`]
-/// describes.
+/// One row for each `(name, policy)` pair, adding the GitHub trusted publisher
+/// entry if missing and enforcing `trustpub_only = true` after the entry is
+/// confirmed present.
 pub(crate) fn add(
-    names: &[&str],
+    items: &[(&str, TrustpubPolicy)],
     api: &str,
     token: &str,
     repository: &Repo,
     workflow: &str,
     mode: Writes,
 ) -> Vec<Row> {
-    names
+    items
         .iter()
-        .map(|name| {
-            let state =
-                entry(name, api, token, repository, workflow, mode).unwrap_or_else(|error| {
-                    State::Failed {
-                        message: format!("{name}: {error:#}"),
-                    }
-                });
+        .map(|&(name, policy)| {
+            let state = entry(name, policy, api, token, repository, workflow, mode).unwrap_or_else(
+                |error| State::Failed {
+                    message: format!("{name}: {error:#}"),
+                },
+            );
             Row::of(name, state)
         })
         .collect()
 }
 
-/// What happens to `name`'s entries.
+/// What happens to `name`'s entries and `trustpub_only` setting.
 fn entry(
     name: &str,
+    policy: TrustpubPolicy,
     api: &str,
     token: &str,
     repository: &Repo,
     workflow: &str,
     mode: Writes,
 ) -> Result<State> {
-    if registry::crates_io_user_owners(api, name)?.is_none() {
+    let Some(current_access) = registry::crates_io_trustpub_only(api, name)? else {
         return Ok(State::Failed {
             message: format!(
                 "{name}: missing from crates.io; run `verctl release bootstrap {name}`"
             ),
         });
-    }
+    };
     let entries = match registry::crates_io_github_configs(api, name, token)? {
         TrustedPublishers::Listed(entries) => entries,
         TrustedPublishers::Refused { detail } => {
@@ -131,11 +158,19 @@ fn entry(
             });
         }
     };
+    let needs_enforce =
+        policy == TrustpubPolicy::Enforce && current_access == PublishAccess::AllowTokens;
     if entries
         .iter()
         .any(|entry| names(entry, repository, workflow))
     {
-        return Ok(State::AlreadySet);
+        if !needs_enforce {
+            return Ok(State::AlreadySet);
+        }
+        if mode.is_dry_run() {
+            return Ok(State::WouldEnforce);
+        }
+        return enforce_trustpub_only(name, api, token, State::Enforced);
     }
     if entries.len() >= LIMIT {
         return Ok(State::Failed {
@@ -149,17 +184,32 @@ fn entry(
     if mode.is_dry_run() {
         return Ok(State::WouldAdd);
     }
-    Ok(
-        match registry::crates_io_add_github_config(api, name, token, repository, workflow)? {
-            CreateOutcome::Created => State::Added,
-            CreateOutcome::AtLimit { detail } => State::Failed {
-                message: format!(
-                    "{name}: at the crates.io limit of {LIMIT} trusted publisher entries ({detail})"
-                ),
-            },
-            CreateOutcome::Refused { detail } => State::Failed {
-                message: format!("{name}: crates.io refused the entry ({detail})"),
-            },
-        },
-    )
+    match registry::crates_io_add_github_config(api, name, token, repository, workflow)? {
+        CreateOutcome::Created => {
+            if needs_enforce {
+                enforce_trustpub_only(name, api, token, State::Added)
+            } else {
+                Ok(State::Added)
+            }
+        }
+        CreateOutcome::AtLimit { detail } => Ok(State::Failed {
+            message: format!(
+                "{name}: at the crates.io limit of {LIMIT} trusted publisher entries ({detail})"
+            ),
+        }),
+        CreateOutcome::Refused { detail } => Ok(State::Failed {
+            message: format!("{name}: crates.io refused the entry ({detail})"),
+        }),
+    }
+}
+
+fn enforce_trustpub_only(name: &str, api: &str, token: &str, on_success: State) -> Result<State> {
+    match registry::crates_io_set_trustpub_only(api, name, token, PublishAccess::TrustedOnly)? {
+        TrustpubOnlyOutcome::Updated => Ok(on_success),
+        TrustpubOnlyOutcome::Refused { detail } => Ok(State::Failed {
+            message: format!(
+                "{name}: crates.io refused to enable trustpub_only ({detail}); the token must carry the trusted-publishing scope for an owner with a verified email"
+            ),
+        }),
+    }
 }
