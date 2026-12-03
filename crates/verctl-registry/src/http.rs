@@ -1,0 +1,168 @@
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use reqwest::StatusCode;
+use reqwest::header::{AUTHORIZATION, HeaderValue};
+use tokio::runtime::Builder;
+use verctl_core::lookup;
+
+/// How long one sparse index request may take.
+const INDEX_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The reason in a crates.io error response, `{"errors":[{"detail":"..."}]}`:
+/// each non-blank `detail`, trimmed, joined by `; `. A body of another shape is
+/// its own reason, trimmed, and an empty one reads as the status, so the
+/// message never names an empty reason.
+pub(crate) fn refusal(body: &str) -> String {
+    let reason = reason(body);
+    if reason.is_empty() {
+        StatusCode::BAD_REQUEST.to_string()
+    } else {
+        reason
+    }
+}
+
+/// The reason in a crates.io error response, as [`refusal`] reads it, or an
+/// empty string when the response gives none.
+pub(crate) fn reason(body: &str) -> String {
+    serde_json::from_str::<ApiErrors>(body).map_or_else(
+        |_| body.trim().to_owned(),
+        |parsed| {
+            parsed
+                .errors
+                .iter()
+                .map(|error| error.detail.trim())
+                .filter(|detail| !detail.is_empty())
+                .collect::<Vec<_>>()
+                .join("; ")
+        },
+    )
+}
+
+#[derive(serde::Deserialize)]
+struct ApiErrors {
+    errors: Vec<ApiError>,
+}
+
+/// One error in a crates.io error response.
+#[derive(serde::Deserialize)]
+struct ApiError {
+    detail: String,
+}
+
+/// What the server at a URL answered.
+pub(crate) enum QueryReply {
+    /// 200, with its body.
+    Body(String),
+    /// 404, which the index and the API both answer for a crate they do not
+    /// have.
+    NotFound,
+    /// 400, with its body: crates.io's refusal of a token for a crate its user
+    /// does not own.
+    BadRequest(String),
+}
+
+/// The body at `url`, or `None` on a 404, which the index and the API both
+/// answer for a crate they do not have. A 400 is an error here: only the
+/// trusted publishers request reads it as a refusal.
+pub(crate) async fn fetch(url: &str, token: Option<&str>) -> Result<Option<String>> {
+    match answer(url, token).await? {
+        QueryReply::Body(body) => Ok(Some(body)),
+        QueryReply::NotFound => Ok(None),
+        QueryReply::BadRequest(_) => bail!("GET {url}: {}", StatusCode::BAD_REQUEST),
+    }
+}
+
+/// What the server at `url` answered. With `token`, the request carries it as
+/// its `Authorization` header, the raw token as cargo sends it, marked
+/// sensitive so no debug output shows it. Any status but 200, 400, and 404 is
+/// an error, a [`lookup::Unavailable`] when the server gave no answer.
+pub(crate) async fn answer(url: &str, token: Option<&str>) -> Result<QueryReply> {
+    let mut request = client()?.get(url);
+    if let Some(token) = token {
+        request = request.header(AUTHORIZATION, sensitive(token)?);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|error| unanswered(error, url))?;
+    match response.status() {
+        StatusCode::OK => Ok(QueryReply::Body(
+            response
+                .text()
+                .await
+                .map_err(|error| unanswered(error, url))?,
+        )),
+        StatusCode::NOT_FOUND => Ok(QueryReply::NotFound),
+        StatusCode::BAD_REQUEST => Ok(QueryReply::BadRequest(
+            response
+                .text()
+                .await
+                .map_err(|error| unanswered(error, url))?,
+        )),
+        status
+            if lookup::no_answer(
+                status.as_u16(),
+                response
+                    .headers()
+                    .get("x-ratelimit-remaining")
+                    .map(HeaderValue::as_bytes),
+            ) =>
+        {
+            Err(lookup::unavailable(anyhow::anyhow!("GET {url}: {status}")))
+        }
+        status => bail!("GET {url}: {status}"),
+    }
+}
+
+/// The HTTP client every crates.io request uses.
+pub(crate) fn client() -> Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .user_agent(user_agent())
+        .timeout(INDEX_TIMEOUT)
+        .build()
+        .context("HTTP client")
+}
+
+/// `token` as an `Authorization` value, the raw token as cargo sends it,
+/// marked sensitive so no debug output shows it.
+pub(crate) fn sensitive(token: &str) -> Result<HeaderValue> {
+    let mut value = HeaderValue::from_str(token)
+        .context("the crates.io token contains a character an HTTP header cannot carry")?;
+    value.set_sensitive(true);
+    Ok(value)
+}
+
+/// `error` from a request to `url`, marked as a [`lookup::Unavailable`] when
+/// the index gave no answer. The request could not connect, which covers DNS,
+/// or it timed out. Or the body broke off while it was read: a reset, or a
+/// timeout reqwest 0.13 reports as a body error.
+pub(crate) fn unanswered(error: reqwest::Error, url: &str) -> anyhow::Error {
+    let no_answer = error.is_connect() || error.is_timeout() || error.is_body();
+    let error = anyhow::Error::new(error).context(format!("GET {url}"));
+    if no_answer {
+        lookup::unavailable(error)
+    } else {
+        error
+    }
+}
+
+/// Automated clients must identify themselves to crates.io, as its
+/// [data access policy] requires.
+///
+/// [data access policy]: https://crates.io/data-access
+pub(crate) fn user_agent() -> String {
+    format!(
+        "verctl/{} (+{})",
+        env!("CARGO_PKG_VERSION"),
+        env!("CARGO_PKG_REPOSITORY")
+    )
+}
+
+pub(crate) fn block<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
+    Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .context("build tokio runtime")?
+        .block_on(future)
+}
