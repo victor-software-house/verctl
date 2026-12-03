@@ -1,5 +1,10 @@
 # Changelog
 
+## verctl 0.9.5
+
+- Preserve `tag_name` when `write_draft_body` writes a stop record and when `finalize` publishes a draft.
+  Reuse existing `untagged-*` drafts whose title matches at HEAD instead of creating duplicate drafts across retries ([#515](https://github.com/victor-software-house/verctl/pull/515)).
+
 ## verctl 0.9.4
 
 ### Breaking
