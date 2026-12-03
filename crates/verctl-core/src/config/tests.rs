@@ -1,6 +1,7 @@
 use indoc::{formatdoc, indoc};
 
 use super::*;
+use crate::asset_rules;
 
 /// A whole config, so what is under test is what a repo actually writes.
 fn load(body: &str) -> Result<Config> {
@@ -1523,7 +1524,7 @@ fn asset_formats_and_names_load_and_validate() {
     assert!(!targets["macos-pkg"].external);
     assert!(targets["external-pkg"].external);
     assert_eq!(
-        assets::asset_name(
+        asset_rules::asset_name(
             "darwin-arm64",
             &targets["darwin-arm64"],
             "demo",
@@ -1535,7 +1536,7 @@ fn asset_formats_and_names_load_and_validate() {
         Some("demo_1.2.3_macos_arm64.zip".to_owned())
     );
     assert_eq!(
-        assets::asset_name(
+        asset_rules::asset_name(
             "macos-pkg",
             &targets["macos-pkg"],
             "demo",
@@ -1547,7 +1548,7 @@ fn asset_formats_and_names_load_and_validate() {
         Some("App.pkg".to_owned())
     );
     assert_eq!(
-        assets::asset_name(
+        asset_rules::asset_name(
             "external-pkg",
             &targets["external-pkg"],
             "demo",
