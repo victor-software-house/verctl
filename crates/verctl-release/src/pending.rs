@@ -295,7 +295,7 @@ pub fn pending(
             continue;
         }
         let driver = spec.resolve(config, root)?;
-        let tag = if zero {
+        let (tag, title) = if zero {
             zero_tag(config, entry)?
         } else {
             tag_of(&planned, entry)?
@@ -303,7 +303,8 @@ pub fn pending(
         let release = match releases.entry(tag.clone()) {
             Entry::Occupied(found) => found.into_mut(),
             Entry::Vacant(slot) => {
-                let state = github::release_state(token, &repo, slot.key(), list)?;
+                let state =
+                    github::release_state_for(token, &repo, slot.key(), &title, &head, list)?;
                 slot.insert(state)
             }
         };
@@ -638,23 +639,23 @@ pub(crate) fn zero_planned(
     )
 }
 
-/// The tag `release` creates for `entry`, a package at `0.0.0` that the plan
-/// has ([`publish::zero_tags`]).
-fn zero_tag(config: &Config, entry: &publish::Entry) -> Result<String> {
+/// The tag and title `release` creates for `entry`, a package at `0.0.0` that
+/// the plan has ([`publish::zero_tags`]).
+fn zero_tag(config: &Config, entry: &publish::Entry) -> Result<(String, String)> {
     publish::zero_tags(config, &[entry])?
         .into_iter()
         .next()
-        .map(|plan| plan.tag)
+        .map(|plan| (plan.tag, plan.title))
         .with_context(|| format!("no release tag for {}", entry.name))
 }
 
-/// The tag `release` would create for `entry`.
-fn tag_of(planned: &publish::Plan, entry: &publish::Entry) -> Result<String> {
+/// The tag and title `release` would create for `entry`.
+fn tag_of(planned: &publish::Plan, entry: &publish::Entry) -> Result<(String, String)> {
     planned
         .tags
         .iter()
         .find(|tag| tag.packages.iter().any(|named| named.name == entry.name))
-        .map(|tag| tag.tag.clone())
+        .map(|tag| (tag.tag.clone(), tag.title.clone()))
         .with_context(|| format!("no release tag for {}", entry.name))
 }
 

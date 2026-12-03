@@ -552,7 +552,9 @@ async fn read_release_with(
     let Some(release) = find_release_for(crab, repo, tag, title, Some(head), list).await? else {
         return Ok(ExistingRelease::DraftState(DraftState::Missing));
     };
-    let at_head = named.is_some() || release.target_commitish.eq_ignore_ascii_case(head);
+    let untagged = release.tag_name != tag;
+    let at_head =
+        (named.is_some() && !untagged) || release.target_commitish.eq_ignore_ascii_case(head);
     if release.draft {
         return Ok(ExistingRelease::DraftState(if at_head {
             DraftState::AtHead(release)
@@ -1123,18 +1125,50 @@ pub fn release_state(
 ) -> Result<ReleaseState> {
     block(async {
         let crab = client(token)?;
-        release_state_with(&crab, repo, tag, list).await
+        release_state_for_with(&crab, repo, tag, None, None, list).await
     })
 }
 
+/// Like [`release_state`], also matching an untagged draft Release
+/// (`untagged-*`) whose title equals `name` and preferring drafts at `head`.
+///
+/// # Errors
+///
+/// Returns an error under the same conditions as [`release_state`].
+pub fn release_state_for(
+    token: &str,
+    repo: &Repo,
+    tag: &str,
+    name: &str,
+    head: &str,
+    list: &ReleaseList,
+) -> Result<ReleaseState> {
+    block(async {
+        let crab = client(token)?;
+        release_state_for_with(&crab, repo, tag, Some(name), Some(head), list).await
+    })
+}
+
+#[cfg(test)]
 async fn release_state_with(
     crab: &Octocrab,
     repo: &Repo,
     tag: &str,
     list: &ReleaseList,
 ) -> Result<ReleaseState> {
+    release_state_for_with(crab, repo, tag, None, None, list).await
+}
+
+async fn release_state_for_with(
+    crab: &Octocrab,
+    repo: &Repo,
+    tag: &str,
+    title: Option<&str>,
+    head: Option<&str>,
+    list: &ReleaseList,
+) -> Result<ReleaseState> {
     let tag_sha = read_tag(crab, repo, tag).await?;
-    let release = find_release(crab, repo, tag, list).await?;
+    let release = find_release_for(crab, repo, tag, title, head, list).await?;
     Ok(ReleaseState {
         tag: tag_sha,
         release: release.is_some(),
@@ -2449,6 +2483,75 @@ mod tests {
         super::publish_draft_with(&crab(&server.uri()), &repo(), &with_assets(&declared), 1)
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_untagged_draft_at_another_commit_is_stale_even_when_the_tag_exists() {
+        let server = MockServer::start().await;
+        lightweight_tag(PUBLISHED).mount(&server).await;
+        missing_release().mount(&server).await;
+        let mut stale = draft_json(&[("app.pkg", "uploaded")]);
+        stale["tag_name"] = "untagged-def8eb8b707145e629b3".into();
+        stale["name"] = "demo 0.4.0".into();
+        stale["target_commitish"] = OTHER.into();
+        listed_releases(serde_json::json!([stale]))
+            .mount(&server)
+            .await;
+        let super::ExistingRelease::DraftState(draft @ super::DraftState::Stale(_)) =
+            super::read_release_with(
+                &crab(&server.uri()),
+                &repo(),
+                TAG,
+                Some("demo 0.4.0"),
+                PUBLISHED,
+                &ReleaseList::default(),
+            )
+            .await
+            .unwrap()
+        else {
+            panic!("expected untagged draft at OTHER to be Stale");
+        };
+        assert_eq!(draft.uploaded(), Vec::<&str>::new());
+    }
+
+    #[tokio::test]
+    async fn release_state_for_reads_stop_record_and_assets_from_an_untagged_draft() {
+        let server = MockServer::start().await;
+        missing_tag().mount(&server).await;
+        missing_release().mount(&server).await;
+        let mut untagged = draft_json(&[("app.pkg", "uploaded")]);
+        untagged["tag_name"] = "untagged-def8eb8b707145e629b3".into();
+        untagged["name"] = "demo 0.4.0".into();
+        untagged["body"] = indoc::indoc! {r#"
+            notes
+
+            <!-- verctl:stop {"package":"app","version":"0.4.0","cause":"429 Too Many Requests"} -->
+        "#}
+        .into();
+        listed_releases(serde_json::json!([untagged]))
+            .mount(&server)
+            .await;
+        let state = super::release_state_for_with(
+            &crab(&server.uri()),
+            &repo(),
+            TAG,
+            Some("demo 0.4.0"),
+            Some(PUBLISHED),
+            &ReleaseList::default(),
+        )
+        .await
+        .unwrap();
+        assert!(state.draft);
+        assert_eq!(state.assets, ["app.pkg"]);
+        assert_eq!(
+            state.stop,
+            verctl_core::stop::Record::Read(verctl_core::stop::Stop::new(
+                "app",
+                "0.4.0",
+                "429 Too Many Requests",
+                None,
+            ))
+        );
     }
 
     /// A tag on another commit fails before any write, whatever its Release:

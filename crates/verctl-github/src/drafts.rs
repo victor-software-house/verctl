@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result, ensure};
 use octocrab::Octocrab;
-use octocrab::params::repos::releases::MakeLatest;
+use octocrab::repos::releases::MakeLatest;
 
 use crate::{DraftState, NewRelease, ReleaseRecord, Repo, Stage, release_error};
 
