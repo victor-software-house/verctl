@@ -120,10 +120,10 @@ GitHub's upload API accepts all of these and stores them on each asset record.
 - Ships as a single patch release (no breaking change).
 - All `ctl-bundle-contract` surfaces move in the same implementation slice: `verctl-core`, `verctl-github`, `verctl-release`, `verctl`, `.github/workflows/release.yml`, `actions/`, `src/instructions.md`, `skills/verctl/SKILL.md`, `README.md`, `AGENTS.md`, rustdoc, and a `.changeset/` fragment.
 
-[agents]: ../../../AGENTS.md
-[asset-rules]: ../../../verctl-core/src/asset_rules.rs
-[config]: ../../../verctl-core/src/config.rs
-[github]: ../../../verctl-github/src/lib.rs
-[packslip]: ../../../verctl-release/src/packslip.rs
-[publish-action]: ../../../actions/publish/action.yml
-[release-yml]: ../../../.github/workflows/release.yml
+[agents]: ../../../../AGENTS.md
+[asset-rules]: ../../../../verctl-core/src/asset_rules.rs
+[config]: ../../../../verctl-core/src/config.rs
+[github]: ../../../../verctl-github/src/lib.rs
+[packslip]: ../../../../verctl-release/src/packslip.rs
+[publish-action]: ../../../../actions/publish/action.yml
+[release-yml]: ../../../../.github/workflows/release.yml

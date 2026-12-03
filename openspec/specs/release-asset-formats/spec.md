@@ -1,6 +1,10 @@
 # release-asset-formats Specification
 
-## ADDED Requirements
+## Purpose
+
+Define release asset packaging formats (`tar.gz`, `zip`, `raw`), custom asset names, external asset targets, HTTP `Content-Type` inference on Release uploads, and reusable workflow outputs.
+
+## Requirements
 
 ### Requirement: Each asset target declares or defaults its packaging format
 
@@ -119,5 +123,5 @@ An `assets.<id>` target SHALL accept `external: true` (default `false`).
 - **WHEN** a caller workflow invokes `.github/workflows/release.yml` and a release publishes `v1.2.0`
 - **THEN** `needs.release.outputs.released` is `"true"`, `needs.release.outputs.tag` is `"v1.2.0"`, and `needs.release.outputs.version` is `"1.2.0"`
 
-[github]: ../../../../../verctl-github/src/lib.rs
-[release-yml]: ../../../../../.github/workflows/release.yml
+[github]: ../../../verctl-github/src/lib.rs
+[release-yml]: ../../../.github/workflows/release.yml
