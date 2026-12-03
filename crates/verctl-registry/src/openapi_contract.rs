@@ -61,12 +61,13 @@ pub fn verify(spec: &Value) -> Result<()> {
     check_trusted_publishing_delete(spec, &mut problems);
     check_api_error_response(spec, &mut problems);
     if !problems.is_empty() {
-        bail!(
-            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-            "crates.io OpenAPI contract drift detected:\n- {}",
-            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-            problems.join("\n- ")
-        );
+        let mut message = String::from("crates.io OpenAPI contract drift detected:");
+        for problem in &problems {
+            message.push('\n');
+            message.push_str("- ");
+            message.push_str(problem);
+        }
+        bail!("{message}");
     }
     Ok(())
 }

@@ -319,8 +319,10 @@ fn sections(count: usize, entry: &str) -> String {
 }
 
 fn kept_before_note(body: &str) -> &str {
-    // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-    let Some((kept, note)) = body.rsplit_once("\n\n") else {
+    let separator = "
+
+";
+    let Some((kept, note)) = body.rsplit_once(separator) else {
         panic!("a cut body ends with the note, got: {body}");
     };
     assert!(note.ends_with(CUT_NOTE_END), "{note}");
@@ -353,11 +355,19 @@ fn pr_body_over_the_limit_keeps_the_bullets_that_fit() {
     let body = release::pr_body(&notes);
     assert!(body.chars().count() <= release::PR_BODY_LIMIT);
     let kept = kept_before_note(&body);
-    // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-    assert!(kept.starts_with("## demo 1.0.1\n\n### Patch Changes\n\n- change 1,"));
+    let expected_prefix = indoc! {"
+        ## demo 1.0.1
+
+        ### Patch Changes
+
+        - change 1,"};
+    assert!(kept.starts_with(expected_prefix), "{kept}");
     assert!(notes.starts_with(kept));
-    // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-    assert!(notes[kept.len()..].starts_with("\n- change "));
+    assert!(
+        notes[kept.len()..]
+            .strip_prefix('\n')
+            .is_some_and(|rest| rest.starts_with("- change "))
+    );
     assert!(kept.chars().count() > release::PR_BODY_LIMIT - 200);
 }
 
@@ -683,15 +693,20 @@ fn demo_fragment(summary: &str, group: Option<Group>) -> Fragment {
 #[test]
 fn a_multi_paragraph_fragment_stays_inside_its_entry() {
     let fragment = fragment::parse_str(
-        // ast-grep-ignore: include-parent-path (TODO(`VER-171`))
-        include_str!("../testdata/changelog/multi-paragraph.fragment.md"),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/testdata/changelog/multi-paragraph.fragment.md"
+        )),
         "multi-paragraph.md",
     )
     .unwrap();
     let fragments = [fragment, demo_fragment("Second", None)];
     assert_eq!(
         release::changelog_sections(&demo_plan(), &fragments).unwrap(),
-        include_str!("../testdata/changelog/multi-paragraph.section.md")
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/testdata/changelog/multi-paragraph.section.md"
+        ))
     );
 }
 

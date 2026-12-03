@@ -123,26 +123,38 @@ fn rewritten(root: &Path, pin: &Pin, version: &str) -> Result<(PathBuf, String, 
     Ok((path, raw, body))
 }
 
-fn ensure_inside(root: &Path, file: &Path) -> Result<()> {
+/// Verify that `file` stays inside `root` (relative, with no `..` and no
+/// symlink, and with its canonical path under `root`), labelling errors with
+/// `label`.
+///
+/// # Errors
+///
+/// Returns an error when `file` is absolute, contains `..`, is a symlink, or
+/// resolves outside `root`.
+pub fn ensure_inside_repo(root: &Path, file: &Path, label: &str) -> Result<()> {
     if file.is_absolute()
         || file
             .components()
             .any(|part| matches!(part, Component::ParentDir))
     {
-        bail!("pin file must stay inside the repo: {}", file.display());
+        bail!("{label} must stay inside the repo: {}", file.display());
     }
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let path = root.join(file);
     if let Ok(meta) = fs::symlink_metadata(&path)
         && meta.file_type().is_symlink()
     {
-        bail!("pin file must not be a symlink: {}", path.display());
+        bail!("{label} must not be a symlink: {}", path.display());
     }
     let resolved = path.canonicalize().unwrap_or(path);
     if !resolved.starts_with(&root) {
-        bail!("pin file must stay inside the repo: {}", file.display());
+        bail!("{label} must stay inside the repo: {}", file.display());
     }
     Ok(())
+}
+
+fn ensure_inside(root: &Path, file: &Path) -> Result<()> {
+    ensure_inside_repo(root, file, "pin file")
 }
 
 /// A mise `[tools]` entry, plus every `?ref=v…` include naming its repo.
@@ -1211,8 +1223,10 @@ mod tests {
     #[test]
     fn a_tool_pin_needs_the_table_it_names() {
         let root = TempDir::new().unwrap();
-        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-        let before = "[tools]\nleftover = \"1\"\n";
+        let before = indoc! {r#"
+            [tools]
+            leftover = "1"
+        "#};
         let path = write_file(&root, "mise.release.toml", before);
         let err = write(
             root.path(),

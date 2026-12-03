@@ -24,15 +24,12 @@ fn init_repo(root: &Path) {
 fn write_min(root: &Path, extra: &str) {
     common::write_config(
         root,
-        &format!(
-            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-            "{}\n{extra}",
-            indoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-            "}
-        ),
+        &formatdoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+            {extra}
+        "},
     );
     fs::write(
         root.join("Cargo.toml"),
@@ -494,15 +491,12 @@ fn prepare_ignores_hook_variables() {
 fn locked_crate(root: &Path, extra: &str) {
     common::write_config(
         root,
-        &format!(
-            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-            "{}\n{extra}",
-            indoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-            "}
-        ),
+        &formatdoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+            {extra}
+        "},
     );
     fs::write(
         root.join("Cargo.toml"),

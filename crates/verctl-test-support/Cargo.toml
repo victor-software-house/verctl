@@ -1,0 +1,12 @@
+[package]
+name = "verctl-test-support"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Internal git fixture helpers for verctl workspace tests"
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true

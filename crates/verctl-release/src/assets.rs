@@ -865,6 +865,7 @@ mod tests {
     use std::{env, fs};
 
     use anyhow::Result;
+    use indoc::indoc;
     use verctl_core::config::Config;
 
     use super::{STOCK_BUILD, STOCK_PREPARE, plan, strings};
@@ -958,8 +959,11 @@ mod tests {
 
     #[test]
     fn a_built_in_target_needs_only_its_name() {
-        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-        let config = with("assets:\n  linux-x64: {}\n").unwrap();
+        let config = with(indoc! {"
+            assets:
+              linux-x64: {}
+        "})
+        .unwrap();
         let plan = planned(&config, "1.2.3").unwrap();
         assert!(plan.has_assets);
         assert_eq!(plan.matrix.include.len(), 1);
@@ -1037,8 +1041,11 @@ mod tests {
 
     #[test]
     fn an_unknown_target_alone_names_the_built_ins() {
-        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-        let config = with("assets:\n  windows-x64: {}\n").unwrap();
+        let config = with(indoc! {"
+            assets:
+              windows-x64: {}
+        "})
+        .unwrap();
         let err = planned(&config, "0.0.1").unwrap_err();
         let text = format!("{err:#}");
         assert!(text.contains("runner, os, arch, triple"), "{text}");
@@ -1586,10 +1593,11 @@ mod tests {
         let out = dir.path().join("out");
         super::write_github_output(&plan, &out).unwrap();
         let text = fs::read_to_string(&out).unwrap();
-        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-        assert!(text.contains("\npackslip=\n"), "{text}");
-        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-        assert!(text.contains("\npackslip-attest=link\n"), "{text}");
+        assert!(text.lines().any(|line| line == "packslip="), "{text}");
+        assert!(
+            text.lines().any(|line| line == "packslip-attest=link"),
+            "{text}"
+        );
     }
 
     /// Each refusal names the entry's path and what is wrong with it.

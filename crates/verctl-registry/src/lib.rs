@@ -9,7 +9,6 @@
 //! recipe's `query`, or has no check and keeps the stderr match.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, fmt, fs, thread};
@@ -30,6 +29,7 @@ pub mod openapi_contract;
 pub mod publish;
 mod trustpub_only;
 
+use trustpub_only::{ConfigPages, FirstPageBadRequest};
 pub use trustpub_only::{
     PublishAccess, TrustpubOnlyOutcome, crates_io_delete_github_configs_for_workflow,
     crates_io_set_trustpub_only, crates_io_trustpub_only,
@@ -575,18 +575,31 @@ pub fn crates_io_newest_trust(base: &str, name: &str) -> Result<TrustedUpload> {
     };
     let listed: Versions =
         serde_json::from_str(&body).with_context(|| format!("crates.io versions of {name}"))?;
-    Ok(
-        match listed
-            .versions
-            .into_iter()
-            .next()
-            .and_then(|version| version.trustpub_data)
-        {
-            Some(TrustpubData::Github { repository }) => TrustedUpload::GitHub { repository },
-            Some(TrustpubData::Gitlab { project_path }) => TrustedUpload::GitLab { project_path },
-            None => TrustedUpload::Untrusted,
+    match listed
+        .versions
+        .into_iter()
+        .next()
+        .and_then(|version| version.trustpub_data)
+    {
+        Some(data) => match data.provider.as_str() {
+            "github" => Ok(TrustedUpload::GitHub {
+                repository: data.repository.with_context(|| {
+                    format!("crates.io versions of {name}: github trustpub_data missing repository")
+                })?,
+            }),
+            "gitlab" => Ok(TrustedUpload::GitLab {
+                project_path: data.project_path.with_context(|| {
+                    format!(
+                        "crates.io versions of {name}: gitlab trustpub_data missing project_path"
+                    )
+                })?,
+            }),
+            other => {
+                bail!("crates.io versions of {name}: unknown trustpub_data provider {other:?}")
+            }
         },
-    )
+        None => Ok(TrustedUpload::Untrusted),
+    }
 }
 
 /// One GitHub trusted publisher entry of a crate: the repository and the
@@ -661,52 +674,14 @@ pub(crate) const MAX_TRUSTED_PUBLISHER_PAGES: usize = 100;
 /// Only an API that gave no answer is a [`lookup::Unavailable`], under the
 /// conditions of [`Check::lists`].
 pub fn crates_io_github_configs(base: &str, name: &str, token: &str) -> Result<TrustedPublishers> {
-    ensure!(
-        !name.is_empty() && name.is_ascii(),
-        "{name:?} is not a crates.io crate name"
-    );
-    let path = format!(
-        "{}/trusted_publishing/github_configs",
-        base.trim_end_matches('/')
-    );
-    let mut url = format!("{path}?crate={name}");
-    let mut read = HashSet::from([url.clone()]);
-    let mut entries = Vec::new();
-    loop {
-        let body = match block(answer(&url, Some(token)))? {
-            QueryReply::Body(body) => body,
-            QueryReply::NotFound => bail!("GET {url}: {}", StatusCode::NOT_FOUND),
-            QueryReply::BadRequest(body) if read.len() == 1 => {
-                return Ok(TrustedPublishers::Refused {
-                    detail: refusal(&body),
-                });
-            }
-            QueryReply::BadRequest(body) => {
-                bail!("GET {url}: {}: {}", StatusCode::BAD_REQUEST, refusal(&body))
-            }
-        };
-        let page: GithubConfigs = serde_json::from_str(&body)
-            .with_context(|| format!("crates.io trusted publishers of {name}"))?;
-        if page.github_configs.is_empty() {
-            return Ok(TrustedPublishers::Listed(entries));
-        }
-        entries.extend(page.github_configs);
-        let Some(next) = page
-            .meta
-            .next_page
-            .filter(|_| entries.len() < page.meta.total)
-        else {
-            return Ok(TrustedPublishers::Listed(entries));
-        };
-        url = format!("{path}{next}");
-        ensure!(
-            read.insert(url.clone()),
-            "crates.io repeated page {url} of the trusted publishers of {name}"
-        );
-        ensure!(
-            read.len() <= MAX_TRUSTED_PUBLISHER_PAGES,
-            "crates.io offered more than {MAX_TRUSTED_PUBLISHER_PAGES} pages of the trusted publishers of {name}, the last at {url}"
-        );
+    match trustpub_only::list_github_config_pages(
+        base,
+        name,
+        token,
+        FirstPageBadRequest::ReturnRefused,
+    )? {
+        ConfigPages::Listed(entries) => Ok(TrustedPublishers::Listed(entries)),
+        ConfigPages::Refused(detail) => Ok(TrustedPublishers::Refused { detail }),
     }
 }
 
@@ -926,20 +901,15 @@ struct VersionData {
     trustpub_data: Option<TrustpubData>,
 }
 
-/// A version's `trustpub_data`, tagged by its `provider`.
+/// A version's `trustpub_data`, deserialized directly without serde tag
+/// buffering.
 #[derive(serde::Deserialize)]
-#[serde(tag = "provider", rename_all = "lowercase")]
-// ast-grep-ignore: serde-buffered-input (TODO(`VER-171`))
-enum TrustpubData {
-    Github { repository: String },
-    Gitlab { project_path: String },
-}
-
-/// One page of the GitHub trusted publisher entries response.
-#[derive(serde::Deserialize)]
-struct GithubConfigs {
-    github_configs: Vec<GithubConfig>,
-    meta: GithubConfigsMeta,
+struct TrustpubData {
+    provider: String,
+    #[serde(default)]
+    repository: Option<String>,
+    #[serde(default)]
+    project_path: Option<String>,
 }
 
 /// The paging part of the entries response.

@@ -104,9 +104,10 @@ mod tests {
 
     /// What cargo 1.100 prints when a workspace member's package step meets a
     /// sibling released seconds earlier.
-    const MEMBER: &str =
-        // ast-grep-ignore: include-parent-path (TODO(`VER-171`))
-        include_str!("../testdata/cooldown/member-requirement.stderr");
+    const MEMBER: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/testdata/cooldown/member-requirement.stderr"
+    ));
 
     #[test]
     fn a_member_requirement_on_a_release_candidate_is_rejected() {

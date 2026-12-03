@@ -11,7 +11,7 @@
 
 ## 2. Phase 2: Deduplication, fixtures, and retiring `TODO(VER-171)` suppressions
 
-- [ ] 2.1 Deduplicate repeated helpers across crates (`test_git`, `lockfile.rs`, `verctl-registry/src/lib.rs`, `templates.rs`, `publisher.rs`, `main.rs`).
+- [x] 2.1 Deduplicate repeated helpers across crates (`test_git`, `lockfile.rs`, `verctl-registry/src/lib.rs`, `templates.rs`, `publisher.rs`, `main.rs`).
   Verify: PR CI `verify:lint` and `verify:test` pass with zero regressions.
 - [ ] 2.2 Resolve all remaining `TODO(VER-171)` `ast-grep-ignore` suppressions (`no-escaped-newline`, `include-parent-path`, `serde-buffered-input`) and extract large inline `#[cfg(test)]` modules and embedded fixtures into `tests.rs` and `tests/fixtures/`.
   Verify: `rg 'ast-grep-ignore' crates/` returns zero matches and `mise run lint:patterns` passes.

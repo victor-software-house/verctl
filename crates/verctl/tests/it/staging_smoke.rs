@@ -10,7 +10,7 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fs};
 
-use indoc::formatdoc;
+use indoc::{formatdoc, indoc};
 use tempfile::TempDir;
 use verctl::registry::publish::{PublishOutcome, crates_io_publish, read_new_crate};
 use verctl::registry::{
@@ -30,8 +30,11 @@ fn write_smoke_crate(root: &Path, version: &str) {
     fs::write(root.join("src/lib.rs"), "pub fn smoke() -> u8 { 1 }\n").unwrap();
     fs::write(
         root.join("README.md"),
-        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-        "# verctl-staging-smoke\n\nAutomated staging smoke fixture.\n",
+        indoc! {"
+            # verctl-staging-smoke
+
+            Automated staging smoke fixture.
+        "},
     )
     .unwrap();
     fs::write(
@@ -160,10 +163,12 @@ fn live_staging_crates_io_publish_index_and_trust_smoke() {
         .unwrap();
     assert!(
         packed.status.success(),
-        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-        "cargo package failed:\nstdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&packed.stdout),
-        String::from_utf8_lossy(&packed.stderr)
+        "{}",
+        formatdoc! {"
+            cargo package failed:
+            stdout: {}
+            stderr: {}
+        ", String::from_utf8_lossy(&packed.stdout), String::from_utf8_lossy(&packed.stderr)}
     );
 
     let tarball = dir

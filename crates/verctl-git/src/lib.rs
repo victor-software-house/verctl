@@ -1,9 +1,6 @@
 //! Git repository access, commit history, tree reads, fetch, and push for
 //! `verctl`.
 
-#[cfg(test)]
-pub(crate) mod test_git;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, Metadata, Permissions};
 use std::io::{ErrorKind, Read};
@@ -41,6 +38,8 @@ use gix::{open, status};
 use semver::Version;
 use verctl_core::repo::Repo;
 use verctl_core::{env as github_env, lookup, process};
+#[cfg(test)]
+use verctl_test_support as test_git;
 
 /// The checked-out branch, or `None` for a detached HEAD or no repository.
 #[must_use]
@@ -3146,8 +3145,14 @@ mod tests {
     fn stage_ignored_pathspec_does_not_collect_other_ignored_trees() {
         let dir = tempfile::TempDir::new().unwrap();
         init(dir.path());
-        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-        fs::write(dir.path().join(".gitignore"), "/dist\n/target\n").unwrap();
+        fs::write(
+            dir.path().join(".gitignore"),
+            indoc! {"
+                /dist
+                /target
+            "},
+        )
+        .unwrap();
         fs::write(
             dir.path().join("Cargo.toml"),
             indoc! {r#"
@@ -3341,8 +3346,12 @@ mod tests {
         fs::write(dir.path().join("CHANGELOG.md"), "a\r\nb\r\n").unwrap();
         let oid = write_commit(dir.path(), &[dir.path().join("CHANGELOG.md")]).expect("commit");
         let blob = format!("{oid}:CHANGELOG.md");
-        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-        assert_eq!(git(dir.path(), &["cat-file", "-p", &blob]), "a\nb");
+        assert_eq!(
+            git(dir.path(), &["cat-file", "-p", &blob]),
+            indoc! {"
+                a
+                b"}
+        );
     }
 
     /// A configured `user.name` and `user.email` sign the Version PR commit

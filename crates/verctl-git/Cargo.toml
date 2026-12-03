@@ -24,6 +24,7 @@ verctl-core.workspace = true
 indoc.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
+verctl-test-support.workspace = true
 wiremock.workspace = true
 
 [lints]

@@ -4,7 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Output};
 use std::{env, fs, iter};
 
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 
 use crate::common;
 
@@ -50,8 +50,13 @@ fn template_mount_is_ctl_core() {
     let directives = ctl_core::mount_directives("ver");
     assert!(
         template.contains(&directives),
-        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-        "template must carry ctl_core::mount_directives(\"ver\"):\n{directives}\n\n{template}"
+        "{}",
+        formatdoc! {"
+            template must carry ctl_core::mount_directives(\"ver\"):
+            {directives}
+
+            {template}
+        "}
     );
 }
 
@@ -144,8 +149,11 @@ fn usage_spec_lists_no_renamed_verb() {
             !spec
                 .lines()
                 .any(|line| line.trim_start().starts_with(&format!("cmd {removed} "))),
-            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-            "cmd {removed}:\n{spec}"
+            "{}",
+            formatdoc! {"
+                cmd {removed}:
+                {spec}
+            "}
         );
     }
 }

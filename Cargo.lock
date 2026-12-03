@@ -3676,6 +3676,7 @@ dependencies = [
  "verctl-github",
  "verctl-registry",
  "verctl-release",
+ "verctl-test-support",
  "wiremock",
 ]
 
@@ -3714,6 +3715,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "verctl-core",
+ "verctl-test-support",
  "wiremock",
 ]
 
@@ -3781,8 +3783,13 @@ dependencies = [
  "verctl-git",
  "verctl-github",
  "verctl-registry",
+ "verctl-test-support",
  "wiremock",
 ]
+
+[[package]]
+name = "verctl-test-support"
+version = "0.9.4"
 
 [[package]]
 name = "version_check"

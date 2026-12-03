@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::{env, fmt, fs, io, process, str};
 
 use anyhow::{Context, Result, bail};
-use ctl_core::Surface;
+use ctl_core::{Surface, formatdoc};
 use serde_json::Value;
 use toml_edit::{DocumentMut, Item};
 use verctl_core::config::Config;
@@ -129,11 +129,13 @@ pub fn check(
     if problems.is_empty() {
         return Ok(Vec::new());
     }
+    let count = problems.len();
+    let list = problems.join("\n");
     bail!(
-        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-        "the Version PR differs from what the version step writes at the merge-base in {count} place(s); run `verctl version --pr` to rewrite it:\n{list}",
-        count = problems.len(),
-        list = problems.join("\n"),
+        "{}",
+        formatdoc! {"
+            the Version PR differs from what the version step writes at the merge-base in {count} place(s); run `verctl version --pr` to rewrite it:
+            {list}"}
     );
 }
 

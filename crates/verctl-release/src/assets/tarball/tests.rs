@@ -181,4 +181,21 @@ fn vendored_policy_rejects_chained_and_absolute_symlink_escapes() {
         "{abs_err:#}"
     );
     assert!(!abs.exists());
+
+    fs::remove_file(lib_dir.join("abs.so")).unwrap();
+    symlink("libmissing.so.1", lib_dir.join("dangling.so")).unwrap();
+
+    let dangling = outer.path().join("dangling.tar.gz");
+    let dangling_err = write_tar_gz(
+        &dangling,
+        &root,
+        &["lib".into()],
+        SymlinkPolicy::PreserveRelativeInRoot,
+    )
+    .unwrap_err();
+    assert!(
+        format!("{dangling_err:#}").contains("dangling symlink"),
+        "{dangling_err:#}"
+    );
+    assert!(!dangling.exists());
 }
