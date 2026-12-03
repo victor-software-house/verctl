@@ -134,29 +134,11 @@ fn prebuilt_self_packs_this_verctl_only_for_its_own_triple() {
     let root = TempDir::new().expect("tmp");
     common::write_config(
         root.path(),
-        &formatdoc! {r#"
-            packages:
-              - name: demo
-                path: Cargo.toml
-            runners:
-              box:
-                labels: [ubuntu-26.04]
-            assets:
-              build: [sh, -c, "mkdir -p out && printf compiled > out/demo"]
-              binary: out/{{bin}}
-              own:
-                runner: box
-                os: linux
-                arch: x64
-                triple: {triple}
-                tarball: "{{bin}}_{{version}}_own.tar.gz"
-              other:
-                runner: box
-                os: linux
-                arch: x64
-                triple: other-unknown-none
-                tarball: "{{bin}}_{{version}}_other.tar.gz"
-        "#, triple = assets::BUILD_TARGET},
+        &include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/assets/prebuilt-self.yaml"
+        ))
+        .replace("__TRIPLE__", assets::BUILD_TARGET),
     );
     fs::write(
         root.path().join("Cargo.toml"),

@@ -1,0 +1,772 @@
+use indoc::indoc;
+use verctl_core::config::Config;
+
+use super::{Entry, already_published, tags_for};
+
+mod head {
+    use super::super::at_head;
+    use crate::pending;
+
+    fn commit(sha: &str, name: &str, version: &str) -> pending::Commit {
+        pending::Commit {
+            sha: sha.into(),
+            packages: vec![pending::Package {
+                name: name.into(),
+                version: version.into(),
+                listed: false,
+            }],
+            declared: Vec::new(),
+        }
+    }
+
+    /// A run at HEAD releases the plan's commit, whichever earlier commit
+    /// set the versions in it.
+    #[test]
+    fn the_plan_at_head_is_released() {
+        let pending = pending::Plan {
+            commits: vec![commit("ccc", "app", "0.2.1")],
+            ..pending::Plan::default()
+        };
+        let here = at_head(&pending, "ccc").unwrap();
+        assert_eq!(here.packages[0].name, "app");
+    }
+
+    /// A plan that names a commit other than HEAD is a bug, and the error
+    /// names both.
+    #[test]
+    fn a_plan_that_names_another_commit_fails_loudly() {
+        let pending = pending::Plan {
+            commits: vec![commit("aaa", "core", "0.3.1")],
+            ..pending::Plan::default()
+        };
+        let error = at_head(&pending, "bbb").unwrap_err();
+        let message = format!("{error:#}");
+        assert!(message.contains("names aaa, not HEAD bbb"), "{message}");
+    }
+}
+
+/// Which tag a run drafts, and which assets it declares for it.
+mod declared {
+    use std::fs;
+
+    use indoc::indoc;
+    use verctl_core::config::Config;
+
+    use super::super::{Scope, assets_of, declared_assets};
+
+    fn demo(yaml: &str) -> (tempfile::TempDir, Config) {
+        let dir = tempfile::TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("Cargo.toml"),
+            indoc! {r#"
+                [package]
+                name = "demo"
+                version = "1.2.0"
+            "#},
+        )
+        .unwrap();
+        (dir, Config::parse(yaml).unwrap())
+    }
+
+    const TARGETS: &str = indoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+            publisher: none
+        assets:
+          darwin-arm64: {}
+          linux-x64: {}
+    "};
+
+    const NO_TARGETS: &str = indoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+            publisher: none
+    "};
+
+    /// The declared assets belong to the first package's tag. Another tag
+    /// of the same run, and a run with no target, are published at once.
+    #[test]
+    fn only_the_carrier_tag_is_drafted() {
+        let (dir, config) = demo(TARGETS);
+        let declared = declared_assets(&config, dir.path(), &Scope::default()).unwrap();
+        let names = [
+            "demo_1.2.0_macos_arm64.tar.gz".to_owned(),
+            "demo_1.2.0_linux_x64.tar.gz".to_owned(),
+        ];
+        assert_eq!(assets_of(&declared, "v1.2.0"), names);
+        assert_eq!(assets_of(&declared, "other@1.2.0"), Vec::<String>::new());
+
+        let (dir, config) = demo(NO_TARGETS);
+        let none = declared_assets(&config, dir.path(), &Scope::default()).unwrap();
+        assert_eq!(assets_of(&none, "v1.2.0"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn assets_skipped_declare_nothing() {
+        let (dir, config) = demo(TARGETS);
+        let scope = Scope {
+            skip_assets: true,
+            ..Scope::default()
+        };
+        let declared = declared_assets(&config, dir.path(), &scope).unwrap();
+        assert_eq!(assets_of(&declared, "v1.2.0"), Vec::<String>::new());
+    }
+
+    /// The error for a run that declares `name` through
+    /// `--declared-assets`.
+    fn refused(name: &str) -> String {
+        let (dir, config) = demo(TARGETS);
+        let scope = Scope {
+            declared_assets: vec!["demo_1.2.0_linux_x64.tar.gz".to_owned(), name.to_owned()],
+            ..Scope::default()
+        };
+        let error = declared_assets(&config, dir.path(), &scope).unwrap_err();
+        format!("{error:#}")
+    }
+
+    #[test]
+    fn a_name_with_a_parent_directory_is_refused() {
+        let message = refused("../demo.tar.gz");
+        assert!(message.contains(": ../demo.tar.gz;"), "{message}");
+    }
+
+    #[test]
+    fn a_name_with_a_directory_is_refused() {
+        let message = refused("dist/demo.tar.gz");
+        assert!(message.contains(": dist/demo.tar.gz;"), "{message}");
+    }
+
+    #[test]
+    fn an_absolute_name_is_refused() {
+        let message = refused("/tmp/demo.tar.gz");
+        assert!(message.contains(": /tmp/demo.tar.gz;"), "{message}");
+    }
+
+    #[test]
+    fn a_bare_parent_is_refused() {
+        let message = refused("..");
+        assert!(message.contains(": ..;"), "{message}");
+        assert!(!message.contains("demo_1.2.0_linux_x64"), "{message}");
+    }
+
+    /// A leg declares the plan's set instead of the targets its own config
+    /// names.
+    #[test]
+    fn the_plans_assets_replace_the_commits_own() {
+        let (dir, config) = demo(TARGETS);
+        let scope = Scope {
+            declared_assets: vec!["demo_1.2.0_linux_x64.tar.gz".to_owned()],
+            ..Scope::default()
+        };
+        let declared = declared_assets(&config, dir.path(), &scope).unwrap();
+        assert_eq!(
+            assets_of(&declared, "v1.2.0"),
+            ["demo_1.2.0_linux_x64.tar.gz".to_owned()]
+        );
+    }
+}
+
+/// Which declared tarballs a run uploads, and from where.
+mod lacking {
+    use std::fs;
+
+    use super::super::lacking;
+
+    fn names() -> Vec<String> {
+        vec!["a.tar.gz".to_owned(), "b.tar.gz".to_owned()]
+    }
+
+    /// A draft that contains every declared tarball needs no directory.
+    #[test]
+    fn a_draft_with_every_asset_needs_no_directory() {
+        let files = lacking(&names(), &["a.tar.gz", "b.tar.gz"], None).unwrap();
+        assert!(files.is_empty(), "{files:?}");
+    }
+
+    /// Only the tarballs the draft lacks come from the directory.
+    #[test]
+    fn only_what_the_draft_lacks_is_uploaded() {
+        let dir = tempfile::TempDir::new().unwrap();
+        fs::write(dir.path().join("b.tar.gz"), "b").unwrap();
+        let files = lacking(&names(), &["a.tar.gz"], Some(dir.path())).unwrap();
+        assert_eq!(files, [dir.path().join("b.tar.gz")]);
+    }
+
+    #[test]
+    fn no_directory_names_the_flags() {
+        let error = lacking(&names(), &[], None).unwrap_err();
+        let message = format!("{error:#}");
+        assert!(message.contains("a.tar.gz, b.tar.gz"), "{message}");
+        assert!(message.contains("--assets-dir"), "{message}");
+        assert!(message.contains("--skip-assets"), "{message}");
+    }
+
+    #[test]
+    fn a_missing_tarball_is_named_with_the_flag() {
+        let dir = tempfile::TempDir::new().unwrap();
+        fs::write(dir.path().join("a.tar.gz"), "a").unwrap();
+        let error = lacking(&names(), &[], Some(dir.path())).unwrap_err();
+        let message = format!("{error:#}");
+        assert!(message.contains("--assets-dir"), "{message}");
+        assert!(message.contains("lacks b.tar.gz,"), "{message}");
+    }
+}
+
+#[cfg(unix)]
+mod checked {
+    use std::fs;
+    use std::path::Path;
+    use std::time::Duration;
+
+    use indoc::{formatdoc, indoc};
+    use tempfile::TempDir;
+    use verctl_core::registry_token::{NewCrates, RegistryToken};
+    use verctl_registry::{self as registry, CRATES_IO_INDEX, CratesIo};
+
+    use super::super::{BurstHandling, Entry, publish_checked, rate_limited, run_uploads};
+    use crate::publisher::Upload;
+
+    const NO_WAIT: [Duration; 2] = [Duration::ZERO, Duration::ZERO];
+
+    /// What crates.io prints for a new crate over its burst.
+    const RATE_LIMITED: &str = indoc! {"
+        error: failed to publish demo v0.4.6 to registry at https://crates.io
+
+        Caused by:
+          the remote server responded with an error (status 429 Too Many Requests): You have published too many new crates in a short period of time. Please try again after Sat, 19 Oct 2026 01:23:45 GMT or email help@crates.io to have your limit increased.
+    "};
+
+    /// The argv that runs `body` as a shell script written to `name`.
+    ///
+    /// The script runs through `sh` instead of being executed itself.
+    /// Tests run in parallel, and a freshly written file can still be open
+    /// in a child that another test forked.
+    /// Executing it then fails with `ETXTBSY` (Text file busy).
+    fn script(dir: &Path, name: &str, body: &str) -> Vec<String> {
+        let path = dir.join(name);
+        fs::write(&path, body).unwrap();
+        vec!["sh".to_owned(), path.display().to_string()]
+    }
+
+    /// An upload under `check` whose publisher records that it ran,
+    /// prints `stderr`, then exits with `code`.
+    fn upload(dir: &Path, code: u8, stderr: &str, check: registry::Check) -> Upload {
+        let ran = dir.join("published");
+        let said = dir.join("stderr");
+        fs::write(&said, stderr).unwrap();
+        let argv = script(
+            dir,
+            "publisher",
+            &formatdoc! {r#"
+                #!/bin/sh
+                touch "{ran}"
+                cat "{said}" >&2
+                exit {code}
+            "#, ran = ran.display(), said = said.display()},
+        );
+        Upload {
+            name: "demo".into(),
+            version: "0.4.6".into(),
+            manifest: dir.join("Cargo.toml"),
+            argv,
+            check,
+            workspace_deps: Vec::new(),
+        }
+    }
+
+    /// A query that prints the version from its `listed_after`-th call on.
+    /// It counts calls in a file and exits non-zero before that.
+    fn query(dir: &Path, listed_after: u32) -> registry::Check {
+        let calls = dir.join("calls");
+        let argv = script(
+            dir,
+            "query",
+            &formatdoc! {r#"
+                #!/bin/sh
+                n=$(($(cat "{calls}" 2>/dev/null || echo 0) + 1))
+                echo "$n" > "{calls}"
+                if [ "$n" -ge {listed_after} ]; then
+                  echo 0.4.6
+                  exit 0
+                fi
+                exit 1
+            "#, calls = calls.display()},
+        );
+        registry::Check::Query {
+            argv,
+            dir: dir.to_path_buf(),
+        }
+    }
+
+    fn ran(dir: &Path) -> bool {
+        dir.join("published").exists()
+    }
+
+    #[test]
+    fn a_listed_version_skips_the_publisher() {
+        let dir = TempDir::new().unwrap();
+        let check = query(dir.path(), 1);
+        let note = publish_checked(
+            &upload(dir.path(), 0, "", check),
+            None,
+            CRATES_IO_INDEX,
+            &NO_WAIT,
+        )
+        .unwrap();
+        assert_eq!(note.as_deref(), Some("already"));
+        assert!(!ran(dir.path()));
+    }
+
+    #[test]
+    fn a_publisher_that_exits_zero_without_publishing_fails() {
+        let dir = TempDir::new().unwrap();
+        let check = query(dir.path(), 99);
+        let error = publish_checked(
+            &upload(dir.path(), 0, "", check),
+            None,
+            CRATES_IO_INDEX,
+            &NO_WAIT,
+        )
+        .unwrap_err();
+        assert!(ran(dir.path()));
+        assert!(format!("{error:#}").contains("demo@0.4.6"), "{error:#}");
+    }
+
+    #[test]
+    fn registry_metadata_that_lags_the_publish_passes() {
+        let dir = TempDir::new().unwrap();
+        let check = query(dir.path(), 3);
+        let note = publish_checked(
+            &upload(dir.path(), 0, "", check),
+            None,
+            CRATES_IO_INDEX,
+            &NO_WAIT,
+        )
+        .unwrap();
+        assert_eq!(note, None);
+        assert!(ran(dir.path()));
+    }
+
+    #[test]
+    fn a_failed_publisher_fails_without_waiting() {
+        let dir = TempDir::new().unwrap();
+        let check = query(dir.path(), 2);
+        let error = publish_checked(
+            &upload(dir.path(), 1, "", check),
+            None,
+            CRATES_IO_INDEX,
+            &NO_WAIT,
+        )
+        .unwrap_err();
+        assert!(format!("{error:#}").contains("demo@0.4.6"), "{error:#}");
+    }
+
+    #[test]
+    fn without_a_check_a_zero_exit_publishes() {
+        let dir = TempDir::new().unwrap();
+        let upload = upload(dir.path(), 0, "", registry::Check::Unchecked);
+        let note = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap();
+        assert_eq!(note, None);
+        assert!(ran(dir.path()));
+    }
+
+    /// The publisher and its registry query read the token from the
+    /// variable the operator named.
+    #[test]
+    fn the_publisher_and_its_query_run_with_the_registry_token() {
+        let dir = TempDir::new().unwrap();
+        let seen = dir.path().join("seen");
+        let queried = dir.path().join("queried");
+        let argv = script(
+            dir.path(),
+            "publisher",
+            &formatdoc! {r#"
+                #!/bin/sh
+                printf '%s' "$CARGO_REGISTRIES_DEMO_TOKEN" > "{seen}"
+            "#, seen = seen.display()},
+        );
+        let check = registry::Check::Query {
+            argv: script(
+                dir.path(),
+                "query",
+                &formatdoc! {r#"
+                    #!/bin/sh
+                    printf '%s' "$CARGO_REGISTRIES_DEMO_TOKEN" >> "{queried}"
+                    if [ -f "{seen}" ]; then echo 0.4.6; exit 0; fi
+                    exit 1
+                "#, queried = queried.display(), seen = seen.display()},
+            ),
+            dir: dir.path().to_path_buf(),
+        };
+        let upload = Upload {
+            name: "demo".into(),
+            version: "0.4.6".into(),
+            manifest: dir.path().join("Cargo.toml"),
+            argv,
+            check,
+            workspace_deps: Vec::new(),
+        };
+        let token =
+            RegistryToken::resolve(Some("t0ken".into()), None, "CARGO_REGISTRIES_DEMO_TOKEN")
+                .unwrap();
+        let note = publish_checked(
+            &upload,
+            token.as_ref().map(RegistryToken::env),
+            CRATES_IO_INDEX,
+            &NO_WAIT,
+        )
+        .unwrap();
+        assert_eq!(note, None);
+        assert_eq!(fs::read_to_string(&seen).unwrap(), "t0ken");
+        assert_eq!(fs::read_to_string(&queried).unwrap(), "t0ken".repeat(2));
+    }
+
+    #[test]
+    fn a_rate_limit_names_the_crate_and_the_retry_time() {
+        let dir = TempDir::new().unwrap();
+        let check = query(dir.path(), 99);
+        let upload = upload(dir.path(), 101, RATE_LIMITED, check);
+        let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap_err();
+        let message = format!("{error:#}");
+        assert!(message.contains("demo@0.4.6"), "{message}");
+        assert!(
+            message.contains("try again after Sat, 19 Oct 2026 01:23:45 GMT)"),
+            "{message}"
+        );
+        assert!(message.contains("No tag exists"), "{message}");
+        assert!(
+            message.contains("skips every crate the registry already lists"),
+            "{message}"
+        );
+    }
+
+    /// An upload of `ctl-layout` whose publisher appends the cooldown
+    /// setting it runs under to `runs`, or `unset`, and exits zero under
+    /// `allow`.
+    fn sibling_upload(dir: &Path, workspace_deps: &[&str]) -> Upload {
+        cooldown_script(dir, "ctl-layout", workspace_deps, "true")
+    }
+
+    /// Like [`sibling_upload`], except it exits 101 even under `allow`.
+    fn failing_sibling_upload(dir: &Path, workspace_deps: &[&str]) -> Upload {
+        cooldown_script(dir, "ctl-layout", workspace_deps, "false")
+    }
+
+    fn cooldown_script(
+        dir: &Path,
+        name: &str,
+        workspace_deps: &[&str],
+        succeeds_under_allow: &str,
+    ) -> Upload {
+        let mut argv = script(
+            dir,
+            name,
+            &formatdoc! {r#"
+                #!/bin/sh
+                v="$CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE"
+                [ -n "$v" ] || v=unset
+                echo "{name}:$v" >> "{runs}"
+                if [ "$v" = allow ] && [ "{succeeds_under_allow}" = true ]; then
+                  exit 0
+                fi
+                exit 101
+            "#, runs = dir.join("runs").display()},
+        );
+        argv.push("--locked".to_owned());
+        Upload {
+            name: name.into(),
+            version: "0.8.0-rc.2".into(),
+            manifest: dir.join("Cargo.toml"),
+            argv,
+            check: registry::Check::Unchecked,
+            workspace_deps: workspace_deps.iter().map(|dep| (*dep).to_owned()).collect(),
+        }
+    }
+
+    /// The cooldown setting each run of the publisher saw, one per line.
+    fn runs(dir: &Path) -> String {
+        fs::read_to_string(dir.join("runs")).unwrap()
+    }
+
+    #[test]
+    fn a_publisher_without_locked_keeps_cooldown_enabled() {
+        let dir = TempDir::new().unwrap();
+        let mut upload = sibling_upload(dir.path(), &["ctl-text"]);
+        upload.argv.retain(|arg| arg != "--locked");
+        let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("ctl-layout@0.8.0-rc.2"),
+            "{error:#}"
+        );
+        assert_eq!(runs(dir.path()), "ctl-layout:unset\n");
+    }
+
+    #[test]
+    fn a_publisher_under_frozen_disables_cooldown_up_front_for_sibling_deps() {
+        let dir = TempDir::new().unwrap();
+        let mut upload = sibling_upload(dir.path(), &["ctl-text"]);
+        for arg in &mut upload.argv {
+            if arg == "--locked" {
+                "--frozen".clone_into(arg);
+            }
+        }
+        let note = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap();
+        assert_eq!(note, None);
+        assert_eq!(runs(dir.path()), "ctl-layout:allow\n");
+    }
+
+    #[test]
+    fn a_locked_member_with_sibling_deps_publishes_on_the_first_attempt() {
+        let dir = TempDir::new().unwrap();
+        let upload = sibling_upload(dir.path(), &["ctl-text"]);
+        let note = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap();
+        assert_eq!(note, None);
+        assert_eq!(runs(dir.path()), "ctl-layout:allow\n");
+    }
+
+    /// A leaf crate with no workspace sibling dependency keeps cooldown on
+    /// while its dependent passes `allow` on its first and only attempt.
+    #[test]
+    fn an_entry_disables_cooldown_only_for_members_with_workspace_deps() {
+        let dir = TempDir::new().unwrap();
+        let mut text_argv = script(
+            dir.path(),
+            "ctl-text",
+            &formatdoc! {r#"
+                #!/bin/sh
+                v="$CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE"
+                [ -n "$v" ] || v=unset
+                echo "ctl-text:$v" >> "{runs}"
+                exit 0
+            "#, runs = dir.path().join("runs").display()},
+        );
+        text_argv.push("--locked".to_owned());
+        let text = Upload {
+            name: "ctl-text".into(),
+            version: "0.8.0-rc.2".into(),
+            manifest: dir.path().join("Cargo.toml"),
+            argv: text_argv,
+            check: registry::Check::Unchecked,
+            workspace_deps: Vec::new(),
+        };
+        let layout = sibling_upload(dir.path(), &["ctl-text"]);
+        let entry = Entry {
+            name: "ctl-core".into(),
+            version: "0.8.0-rc.2".into(),
+            noun: "crate".into(),
+            label: "cargo".into(),
+            argv: layout.argv.clone(),
+        };
+        let Ok(super::super::Uploaded {
+            packages: lines,
+            created,
+            deferred: _,
+            warnings: _,
+        }) = run_uploads(
+            vec![(&entry, vec![text, layout])],
+            None,
+            CratesIo::PUBLIC,
+            &NewCrates::default(),
+            &mut BurstHandling::release_only(),
+        )
+        else {
+            panic!("the uploads stopped");
+        };
+        let names: Vec<&str> = lines.iter().map(|line| line.name.as_str()).collect();
+        assert_eq!(names, ["ctl-text", "ctl-layout"]);
+        assert_eq!(created, Vec::<String>::new());
+        assert_eq!(
+            runs(dir.path()),
+            indoc! {"
+                ctl-text:unset
+                ctl-layout:allow
+            "}
+        );
+    }
+
+    #[test]
+    fn a_failed_sibling_upload_stops_after_one_attempt() {
+        let dir = TempDir::new().unwrap();
+        let upload = failing_sibling_upload(dir.path(), &["ctl-text"]);
+        let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("ctl-layout@0.8.0-rc.2"),
+            "{error:#}"
+        );
+        assert_eq!(runs(dir.path()), "ctl-layout:allow\n");
+    }
+
+    #[test]
+    fn a_leaf_member_keeps_cooldown_enabled() {
+        let dir = TempDir::new().unwrap();
+        let upload = sibling_upload(dir.path(), &[]);
+        let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("ctl-layout@0.8.0-rc.2"),
+            "{error:#}"
+        );
+        assert_eq!(runs(dir.path()), "ctl-layout:unset\n");
+    }
+
+    #[test]
+    fn a_rate_limit_without_a_time_still_says_so() {
+        assert_eq!(
+            rate_limited("status 429 Too Many Requests")
+                .map(|limit| limit.to_string())
+                .as_deref(),
+            Some("429 Too Many Requests")
+        );
+        assert!(rate_limited("error: token is required").is_none());
+    }
+
+    #[test]
+    fn rate_limited_extracts_imf_fixdate_from_current_crates_io_wording() {
+        let current = indoc! {"
+            error: failed to publish demo-themes v0.2.0-rc.1 to registry at https://crates.io
+
+            Caused by:
+              the remote server responded with an error (status 429 Too Many Requests): You have published too many new crates in a short period of time. Please try again after Wed, 02 Dec 2026 15:49:31 GMT and see https://crates.io/docs/rate-limits for more details.
+        "};
+        let parsed = rate_limited(current).unwrap();
+        assert_eq!(
+            parsed.retry_after.as_deref(),
+            Some("Wed, 02 Dec 2026 15:49:31 GMT")
+        );
+        assert!(parsed.retry_at.is_some());
+        let legacy_valid = indoc! {"
+            error: failed to publish demo v0.4.6 to registry at https://crates.io
+
+            Caused by:
+              the remote server responded with an error (status 429 Too Many Requests): You have published too many new crates in a short period of time. Please try again after Mon, 19 Oct 2026 01:23:45 GMT or email help@crates.io to have your limit increased.
+        "};
+        let legacy = rate_limited(legacy_valid).unwrap();
+        assert_eq!(
+            legacy.retry_after.as_deref(),
+            Some("Mon, 19 Oct 2026 01:23:45 GMT")
+        );
+        assert!(legacy.retry_at.is_some());
+        let bad_weekday = rate_limited(RATE_LIMITED).unwrap();
+        assert_eq!(
+            bad_weekday.retry_after.as_deref(),
+            Some("Sat, 19 Oct 2026 01:23:45 GMT")
+        );
+        assert!(bad_weekday.retry_at.is_none());
+    }
+}
+
+fn entry(name: &str, version: &str) -> Entry {
+    Entry {
+        name: name.into(),
+        version: version.into(),
+        noun: "crate".into(),
+        label: "cargo".into(),
+        argv: vec!["true".into()],
+    }
+}
+
+fn config(tags: &str) -> Config {
+    let body = if tags.is_empty() {
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "}
+        .to_owned()
+    } else {
+        formatdoc_config(tags)
+    };
+    Config::parse(&body).unwrap_or_else(|error| panic!("{error:#}"))
+}
+
+fn formatdoc_config(tags: &str) -> String {
+    use ctl_core::formatdoc;
+    formatdoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+
+        tags:
+          template: {tags:?}
+    "}
+}
+
+#[test]
+fn already_uploaded_is_ok() {
+    assert!(already_published(
+        "crate ctl-core@0.0.1 already exists on crates.io"
+    ));
+    assert!(already_published("error: crate already uploaded"));
+    assert!(already_published("version already exists"));
+    assert!(!already_published("token is required"));
+}
+
+#[test]
+fn default_template_is_one_v_version_tag() {
+    let planned = tags_for(&config(""), &[entry("demo", "1.2.3")]).unwrap();
+    assert_eq!(planned.len(), 1);
+    assert_eq!(planned[0].tag, "v1.2.3");
+    assert_eq!(planned[0].packages.len(), 1);
+}
+
+#[test]
+fn shared_version_across_packages_is_one_tag() {
+    let planned = tags_for(&config(""), &[entry("a", "1.0.0"), entry("b", "1.0.0")]).unwrap();
+    assert_eq!(planned.len(), 1);
+    assert_eq!(planned[0].tag, "v1.0.0");
+    assert_eq!(planned[0].packages.len(), 2);
+}
+
+#[test]
+fn differing_versions_without_name_refuse() {
+    let error = tags_for(&config(""), &[entry("a", "1.0.0"), entry("b", "2.0.0")])
+        .expect_err("must refuse");
+    let message = format!("{error:#}");
+    assert!(message.contains("{name}"), "{message}");
+    assert!(message.contains("a@1.0.0"), "{message}");
+    assert!(message.contains("b@2.0.0"), "{message}");
+}
+
+#[test]
+fn per_package_template_names_each_tag() {
+    let planned = tags_for(
+        &config("{name}@{version}"),
+        &[entry("a", "1.0.0"), entry("b", "2.0.0")],
+    )
+    .unwrap();
+    assert_eq!(
+        planned
+            .iter()
+            .map(|tag| tag.tag.as_str())
+            .collect::<Vec<_>>(),
+        ["a@1.0.0", "b@2.0.0"]
+    );
+    assert!(planned.iter().all(|tag| tag.packages.len() == 1));
+}
+
+#[test]
+fn same_version_with_name_still_one_tag_each() {
+    let planned = tags_for(
+        &config("{name}@{version}"),
+        &[entry("a", "1.0.0"), entry("b", "1.0.0")],
+    )
+    .unwrap();
+    assert_eq!(
+        planned
+            .iter()
+            .map(|tag| tag.tag.as_str())
+            .collect::<Vec<_>>(),
+        ["a@1.0.0", "b@1.0.0"]
+    );
+}
+
+#[test]
+fn colliding_per_package_template_refuses() {
+    let error = tags_for(
+        &config("{name}@{version}"),
+        &[entry("dup", "1.0.0"), entry("dup", "1.0.0")],
+    )
+    .expect_err("same rendered tag");
+    assert!(format!("{error:#}").contains("same tag"), "{error:#}");
+}

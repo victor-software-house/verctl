@@ -1,0 +1,26 @@
+packages:
+  - name: demo
+    path: Cargo.toml
+patterns:
+  omitted:
+    match: "a@{version} --"
+  once:
+    match: "b@{version} --"
+    occurrences: once
+  many:
+    match: "c@{version} --"
+    occurrences: many
+  never:
+    match: "d@{version} --"
+    occurrences: never
+  twice:
+    match: "e@{version} --"
+    occurrences: {exactly: 2}
+  floor:
+    match: "f@{version} --"
+    occurrences: {at_least: 2}
+
+pins:
+  - file: README.md
+    package: demo
+    patterns: [omitted, once, many, never, twice, floor]

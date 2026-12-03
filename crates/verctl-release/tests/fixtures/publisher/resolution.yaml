@@ -1,0 +1,26 @@
+packages:
+  - name: quiet
+    path: quiet/Cargo.toml
+    publisher: none
+  - name: named
+    path: named/Cargo.toml
+    publisher: cargo
+  - name: demo
+    path: demo/Cargo.toml
+    publish:
+      verify: false
+  - name: web
+    path: web/package.json
+  - name: lib
+    path: go.mod
+  - name: listed
+    path: listed/Cargo.toml
+    publish: [cargo, publish, --workspace]
+  - name: private
+    path: private/Cargo.toml
+  - name: closed
+    path: closed/Cargo.toml
+  - name: member
+    path: kin/member/Cargo.toml
+  - name: secret
+    path: secret/package.json
