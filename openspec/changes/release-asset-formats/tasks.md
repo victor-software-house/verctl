@@ -18,7 +18,8 @@ Queue row: [VER-170][ver-170].
   Verify: unit tests in `verctl-release` prove mixed built + external targets and external-only configs produce exact `declared` and `matrix` outputs in `status --github-output`.
 
 - [ ] 3.2 Implement `format: raw` staging and `format: zip` packing in [`verctl-release/src/assets.rs`][assets], and reject `verctl release asset <id>` on `external: true` targets.
-  Raw staging checks via `symlink_metadata` that `file` is a regular file under the canonical repository root and copies it to `<root>/<name>` without `tar`.
+  Raw staging verifies both `file` and `<root>/<name>` with `symlink_metadata` inside the canonical repository root.
+  It keeps `file` in place on matching device and inode, and otherwise copies via a temporary file and atomic `rename` without `tar`.
   Zip packing writes archives preserving Unix mode bits.
   Verify: integration tests in `verctl/tests/it/` exercise `release asset` for `raw`, symlink rejection, `zip`, and `external` refusal, plus `release --assets-dir` uploading `App.pkg` and `.tar.gz` into a draft and publishing atomically.
 
