@@ -140,26 +140,26 @@ pub struct Request<'a> {
 /// repository.
 pub struct Context {
     /// The secret key text, when the packslip is signed with a key.
-    pub(super) key: Option<String>,
+    key: Option<String>,
     /// The public key that verifies a key-signed bundle, the config's
     /// `packslip.pubkey`, kept exactly when `key` is set.
-    pub(super) pubkey: Option<String>,
+    pubkey: Option<String>,
     /// The packslip executable found on `PATH`.
-    pub(super) packslip: PathBuf,
+    packslip: PathBuf,
     /// The directory the temporary directory is created in.
     temp: PathBuf,
     /// The repository the release belongs to.
-    pub(super) repo: Repo,
+    repo: Repo,
     /// The web root, such as `https://github.com`.
-    pub(super) server: String,
+    server: String,
     /// The API root, such as `https://api.github.com`.
-    pub(super) api: String,
+    api: String,
     /// The token that reads the draft, needed only when the draft has a
     /// tarball the assets directory lacks.
     token: Option<String>,
     /// Where the job requests the OIDC token that names its signing workflow,
     /// set exactly when the packslip is signed keyless.
-    pub(super) oidc: Option<OidcRequest>,
+    oidc: Option<OidcRequest>,
 }
 
 impl Context {
@@ -275,10 +275,10 @@ pub struct Artifact {
     pub source: Source,
     /// Where the file is on disk for this run.
     #[serde(skip)]
-    pub(super) path: PathBuf,
+    path: PathBuf,
     /// The target's table, which the release.toml entry carries.
     #[serde(skip)]
-    pub(super) table: ArtifactTable,
+    table: ArtifactTable,
 }
 
 /// What `release packslip` wrote.
@@ -512,7 +512,7 @@ fn sha256(path: &Path) -> Result<String> {
 }
 
 /// `path` as UTF-8, which every argv verctl runs is.
-pub(super) fn utf8(path: &Path) -> Result<&str> {
+fn utf8(path: &Path) -> Result<&str> {
     path.to_str()
         .with_context(|| format!("{} is not UTF-8", path.display()))
 }
