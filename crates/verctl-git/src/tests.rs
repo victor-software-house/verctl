@@ -1568,9 +1568,8 @@ fn a_full_clone_without_the_branch_fetches_it_for_a_comparison() {
 #[test]
 fn fetch_one_branch_does_not_set_depth() {
     let src = include_str!("lib.rs");
-    let prod = src.split("#[cfg(test)]").next().expect("production");
     assert!(
-        !prod.contains("opts.depth"),
+        !src.contains("opts.depth"),
         "a depth-limited fetch leaves the tip parentless so graph_descendant_of cannot prove ancestry"
     );
 }
