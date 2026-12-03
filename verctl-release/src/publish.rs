@@ -37,7 +37,7 @@ use crate::{
 mod bootstrap_defer;
 
 use bootstrap_defer::{
-    DEFERRED_OIDC, UploadAction, leave_drafts_for_oidc, stage_drafts_for_bootstrap, upload_action,
+    DEFERRED_OIDC, UploadAction, complete_or_defer, stage_drafts_for_bootstrap, upload_action,
 };
 
 /// How long one package upload may run.
@@ -757,27 +757,16 @@ pub(crate) fn run_pending_with_burst(
         Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
     };
     let packages = already.into_iter().chain(lines).collect();
-    let (
-        outcome,
-        Completion {
-            releases,
-            warnings: release_warnings,
-        },
-    ) = if deferred.is_empty() {
-        (
-            Outcome::Released,
-            finish_releases(&token, &repo, &head, &tags, &declared, drafts, &owed)?,
-        )
-    } else {
-        (
-            Outcome::DeferredToOidc,
-            leave_drafts_for_oidc(&token, &repo, drafts, &owed, &deferred)?,
-        )
-    };
-    upload_warnings.extend(release_warnings);
+    let (outcome, completion) = complete_or_defer(
+        &token, &repo, &head, &tags, &declared, drafts, &owed, &deferred,
+    )?;
+    upload_warnings.extend(completion.warnings);
     Ok(Run {
         outcome,
-        published: Summary { packages, releases },
+        published: Summary {
+            packages,
+            releases: completion.releases,
+        },
         allowed,
         shortfalls,
         warnings: upload_warnings,

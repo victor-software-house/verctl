@@ -7,7 +7,10 @@ use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_github as github;
 use verctl_registry::{self as registry, PublishAccess};
 
-use super::{Completion, CrateSlot, Exemption, Outcome, ReleaseHandle, Row, Run, Summary};
+use super::{
+    Completion, CrateSlot, DeclaredAssets, Exemption, Outcome, ReleaseHandle, Row, Run, Summary,
+    TagRelease, finish_releases,
+};
 use crate::pending;
 use crate::publisher::Upload;
 use crate::registry_check::Proof;
@@ -150,10 +153,40 @@ pub(super) fn stage_drafts_for_bootstrap(
     })
 }
 
+/// Finalize Releases into tags when nothing was deferred, or leave draft
+/// Releases open with `Outcome::DeferredToOidc` when existing `trustpub_only`
+/// crates wait on OIDC CI.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "forwards release context to finish_releases or draft deferral"
+)]
+pub(super) fn complete_or_defer(
+    token: &str,
+    repo: &github::Repo,
+    head: &str,
+    tags: &[TagRelease],
+    declared: &DeclaredAssets,
+    drafts: Vec<ReleaseHandle>,
+    owed: &[Vec<String>],
+    deferred: &[String],
+) -> Result<(Outcome, Completion)> {
+    if deferred.is_empty() {
+        Ok((
+            Outcome::Released,
+            finish_releases(token, repo, head, tags, declared, drafts, owed)?,
+        ))
+    } else {
+        Ok((
+            Outcome::DeferredToOidc,
+            leave_drafts_for_oidc(token, repo, drafts, owed, deferred)?,
+        ))
+    }
+}
+
 /// Keep draft Releases unpublished when existing `trustpub_only` crates were
 /// deferred to OIDC CI, returning the draft URLs and warnings naming the
 /// deferred crates.
-pub(super) fn leave_drafts_for_oidc(
+fn leave_drafts_for_oidc(
     token: &str,
     repo: &github::Repo,
     drafts: Vec<ReleaseHandle>,
