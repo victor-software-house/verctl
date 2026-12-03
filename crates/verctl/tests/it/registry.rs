@@ -88,7 +88,7 @@ fn repository_at(top: &str, existing: &[&str], added: &[&str], existing_version:
 fn write_workspace(root: &Path, members: &[&str]) {
     let listed = members
         .iter()
-        .map(|name| format!("\"{name}\""))
+        .map(|name| format!(r#""{name}""#))
         .collect::<Vec<_>>()
         .join(", ");
     fs::write(

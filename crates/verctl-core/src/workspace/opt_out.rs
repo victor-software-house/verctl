@@ -36,7 +36,7 @@ pub fn opt_out(manifest: &Path, tree: &Path) -> Result<Option<&'static str>> {
             let json: serde_json::Value =
                 serde_json::from_str(&text).with_context(|| manifest.display().to_string())?;
             (json.get("private") == Some(&serde_json::Value::Bool(true)))
-                .then_some("package.json sets \"private\": true")
+                .then_some(r#"package.json sets "private": true"#)
         }
         _ => None,
     };

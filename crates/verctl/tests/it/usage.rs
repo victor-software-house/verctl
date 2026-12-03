@@ -51,12 +51,12 @@ fn template_mount_is_ctl_core() {
     assert!(
         template.contains(&directives),
         "{}",
-        formatdoc! {"
-            template must carry ctl_core::mount_directives(\"ver\"):
+        formatdoc! {r#"
+            template must carry ctl_core::mount_directives("ver"):
             {directives}
-
+        
             {template}
-        "}
+        "#}
     );
 }
 

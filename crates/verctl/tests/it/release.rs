@@ -319,10 +319,9 @@ fn sections(count: usize, entry: &str) -> String {
 }
 
 fn kept_before_note(body: &str) -> &str {
-    let separator = "
-
-";
-    let Some((kept, note)) = body.rsplit_once(separator) else {
+    let nl = '\n';
+    let separator = format!("{nl}{nl}");
+    let Some((kept, note)) = body.rsplit_once(&separator) else {
         panic!("a cut body ends with the note, got: {body}");
     };
     assert!(note.ends_with(CUT_NOTE_END), "{note}");

@@ -323,7 +323,7 @@ fn github_output_is_one_assignment_per_line() {
     let text = fs::read_to_string(&out).unwrap();
     assert!(text.contains("has_assets=false\n"), "{text}");
     assert!(text.contains("tag=v0.0.1\n"), "{text}");
-    assert!(text.contains("matrix={\"include\":[]}"), "{text}");
+    assert!(text.contains(r#"matrix={"include":[]}"#), "{text}");
     assert!(!text.contains("triple"), "{text}");
 }
 
@@ -378,7 +378,7 @@ fn a_prebuilt_binary_replaces_only_the_one_binary_pack() {
     "#});
     let err = super::build(&planned, "linux-x64", root.path(), Some(&prebuilt)).unwrap_err();
     let text = format!("{err:#}");
-    assert!(text.contains("\"linux-x64\""), "{text}");
+    assert!(text.contains(r#""linux-x64""#), "{text}");
     assert!(text.contains("--prebuilt-self"), "{text}");
     assert!(!root.path().join("verctl_1.2.3_linux_x64.tar.gz").exists());
 }
@@ -784,9 +784,9 @@ fn generated_paths_name_distinct_files() {
         (&["share/a.kdl", "Share/A.kdl"][..], "assets.generated[0]"),
         (&["share", "share/a.kdl"][..], "assets.generated[0]"),
         (&["share/a.kdl", "share"][..], "assets.generated[0]"),
-        (&["./demo"][..], "\"demo\""),
-        (&["Demo"][..], "\"demo\""),
-        (&["demo/x"][..], "\"demo\""),
+        (&["./demo"][..], r#""demo""#),
+        (&["Demo"][..], r#""demo""#),
+        (&["demo/x"][..], r#""demo""#),
     ] {
         let listed: String = paths
             .iter()
@@ -848,7 +848,7 @@ fn a_generated_path_may_not_replace_a_listed_file() {
     .expect_err("license is LICENSE");
     let text = format!("{error:#}");
     assert!(text.contains("assets.generated[0].path"), "{text}");
-    assert!(text.contains("\"LICENSE\""), "{text}");
+    assert!(text.contains(r#""LICENSE""#), "{text}");
 }
 
 #[test]
@@ -983,8 +983,8 @@ fn external_target_omits_matrix_row_and_refuses_release_asset_build() {
     super::write_github_output(&planned, &out).unwrap();
     let text = fs::read_to_string(&out).unwrap();
     assert!(text.contains("has_assets=true\n"), "{text}");
-    assert!(text.contains("\"linux-x64\""), "{text}");
-    assert!(!text.contains("\"macos-pkg\""), "{text}");
+    assert!(text.contains(r#""linux-x64""#), "{text}");
+    assert!(!text.contains(r#""macos-pkg""#), "{text}");
 
     let external_only = with(indoc::indoc! {"
         assets:

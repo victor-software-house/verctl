@@ -647,7 +647,7 @@ fn a_stub_packslip_signs_with_the_key_and_the_key_is_gone() {
     );
     let release_toml = fs::read_to_string(record.join("release.toml")).expect("release.toml");
     assert!(
-        release_toml.contains(&format!("path = \"{}/a.tar.gz\"", assets.display())),
+        release_toml.contains(&format!(r#"path = "{}/a.tar.gz""#, assets.display())),
         "{release_toml}"
     );
     assert!(!Path::new(key).exists(), "{key} outlived the run");

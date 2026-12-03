@@ -137,7 +137,7 @@ fn rejects_numeric_bump() {
         "},
         "num.md",
     ));
-    assert!(error.contains("unknown bump type \"1\""), "{error}");
+    assert!(error.contains(r#"unknown bump type "1""#), "{error}");
 }
 
 #[test]

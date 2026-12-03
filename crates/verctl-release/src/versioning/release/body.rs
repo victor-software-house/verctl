@@ -15,16 +15,14 @@ pub const PR_BODY_LIMIT: usize = 65_536;
 const CUT_NOTE: &str = "The rest of the changelog is in the changelog files in this pull \
                         request's diff.";
 
-/// What separates the kept changelog from [`CUT_NOTE`].
-const CUT_SEPARATOR: &str = "
-
-";
+/// Two newlines (`\n\n`) separating the kept changelog from [`CUT_NOTE`].
+const CUT_SEPARATOR_LEN: usize = 2;
 
 /// The characters of changelog a cut body keeps, leaving room for the note.
 ///
 /// `len` counts bytes, and a byte count is never below a character count, so
 /// the budget only errs towards keeping less.
-const CUT_BUDGET: usize = PR_BODY_LIMIT - CUT_SEPARATOR.len() - CUT_NOTE.len();
+const CUT_BUDGET: usize = PR_BODY_LIMIT - CUT_SEPARATOR_LEN - CUT_NOTE.len();
 
 /// The PR body: the changelog, trimmed, or a stock line when it is empty.
 ///
@@ -49,7 +47,8 @@ pub fn pr_body(changelog: &str) -> String {
     if kept.is_empty() {
         CUT_NOTE.to_owned()
     } else {
-        format!("{kept}{CUT_SEPARATOR}{CUT_NOTE}")
+        let nl = '\n';
+        format!("{kept}{nl}{nl}{CUT_NOTE}")
     }
 }
 

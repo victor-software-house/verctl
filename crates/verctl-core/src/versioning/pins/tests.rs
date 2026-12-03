@@ -390,7 +390,7 @@ fn a_dollar_sign_in_the_pattern_stays_a_dollar_sign() {
     let path = write_file(&root, "tasks/ver/ver", before);
     let pins = [pattern_pin(
         "tasks/ver/ver",
-        &[("verctl@{version} \"$1\"", Occurrences::Once)],
+        &[(r#"verctl@{version} "$1""#, Occurrences::Once)],
     )];
     write(root.path(), &pins, &versions("0.0.2")).unwrap();
     assert_eq!(
