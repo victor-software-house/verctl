@@ -25,4 +25,4 @@ Leaving API-token publishing enabled on crates that already release through GitH
 - `verctl-registry/src/trustpub_only.rs` and `openapi_contract.rs`: `GET` and `PATCH` `/api/v1/crates/{name}` client and OpenAPI 3.1 contract checks.
 - `verctl-release/src/trust.rs`, `bootstrap.rs`, `first_publish.rs`, `registry_check.rs`, `trust_check.rs`, `publish.rs`: default-on `trustpub_only` enforcement and reporting.
 - `verctl/src/cli.rs`, `main.rs`, `presentation.rs`, operator docs, `staging_smoke.rs`, and integration tests.
-- Linked task: [`VER-167`](../../../tasks.yaml).
+- Linked task: [`VER-167`](../../../../tasks.yaml).

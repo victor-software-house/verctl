@@ -280,33 +280,6 @@ queue:
       - Audit and sanitize non-standard or made-up phrasing across source code, comments, and user-facing messages.
       - Record agreed rules in OpenSpec, reflect them as customizable non-lax defaults enforced through shared templates, and refactor verctl to match with zero regressions.
 
-  - id: VER-167
-    title: Enable crates.io trustpub_only by default in release trust and bootstrap
-    scope: verctl-registry, verctl-release/src/trust.rs, verctl-release/src/bootstrap.rs, verctl-release/src/registry_check.rs
-    outcome: >-
-      crates.io trusted-publishing-only enforcement (PATCH /api/v1/crates/{name}
-      with crate.trustpub_only = true) is enabled by default during release trust
-      and bootstrap (with an explicit opt-out), verified publicly via
-      GET /api/v1/crates/{name}, and handled cleanly when bootstrapping a new
-      member into an existing workspace whose older members already enforce
-      trustpub_only.
-    blocked_by: []
-    acceptance:
-      - Add PATCH /api/v1/crates/{name} (trustpub_only) and GET /api/v1/crates/{name} (crate.trustpub_only) to verctl-registry, verified against crates.io's OpenAPI 3.1 schema.
-      - Enable trustpub_only by default in release trust and release bootstrap, with an explicit opt-out flag for crates that still need API-token publishes.
-      - 'Handle workspaces where existing members enforce trustpub_only: local release bootstrap creates and trusts only the missing members without attempting an API-token publish against existing trustpub_only members, leaving existing members and draft finalization to OIDC CI.'
-      - Roll out trustpub_only = true across all owned crates via verctl release trust.
-    plan: openspec/changes/enforce-trustpub-only/proposal.md
-    notes:
-      - >-
-        2026-12-02: Verified directly in https://crates.io/api/openapi.json:
-        PATCH /api/v1/crates/{name} accepts {"crate": {"trustpub_only": true}}
-        with api_token auth, and GET /api/v1/crates/{name} exposes trustpub_only
-        publicly without auth. Note that trustpub_only is per-crate (not
-        per-workspace), so bootstrapping a new crate into an existing workspace
-        whose older crates enforce trustpub_only must not try to republish those
-        older crates locally with an API token.
-
   - id: VER-171
     title: Retire template v0.0.175 ast-grep suppressions and structure baselines
     scope: >-
@@ -879,6 +852,31 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-167
+    title: Enable crates.io trustpub_only by default in release trust and bootstrap
+    scope: verctl-registry, verctl-release/src/trust.rs, verctl-release/src/bootstrap.rs, verctl-release/src/registry_check.rs
+    outcome: >-
+      crates.io trusted-publishing-only enforcement (PATCH /api/v1/crates/{name}
+      with crate.trustpub_only = true) is enabled by default during release trust
+      and bootstrap (with an explicit opt-out), verified publicly via
+      GET /api/v1/crates/{name}, and handled cleanly when bootstrapping a new
+      member into an existing workspace whose older members already enforce
+      trustpub_only.
+    plan: openspec/changes/archive/2026-12-03-enforce-trustpub-only/proposal.md
+    notes:
+      - >-
+        2026-12-02: Verified directly in https://crates.io/api/openapi.json:
+        PATCH /api/v1/crates/{name} accepts {"crate": {"trustpub_only": true}}
+        with api_token auth, and GET /api/v1/crates/{name} exposes trustpub_only
+        publicly without auth. Note that trustpub_only is per-crate (not
+        per-workspace), so bootstrapping a new crate into an existing workspace
+        whose older crates enforce trustpub_only must not try to republish those
+        older crates locally with an API token.
+    completed: 2026-12-03T07:11:06
+    evidence:
+      - 'Implemented in PR #508 (https://github.com/victor-software-house/verctl/pull/508, v0.9.3) and PR #510 (https://github.com/victor-software-house/verctl/pull/510, v0.9.4); live crates-io-contract run 47066596365 and staging-smoke run 47066602473 passed; rolled out trustpub_only=true across all 46 OIDC-trusted owned crates; Self-release 47081209932 and Consumers 47083184608 passed for v0.9.4.'
+    disposition: completed
+
   - id: VER-170
     title: Support raw, zip, and externally built release assets across verctl
     scope: >-
