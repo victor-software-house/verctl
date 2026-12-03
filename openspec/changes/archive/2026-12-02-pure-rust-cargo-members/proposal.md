@@ -25,4 +25,4 @@ Everything `verctl_core::members` reads comes from static `Cargo.toml` files, di
 - `Cargo.toml`, `Cargo.lock`, `verctl-core/Cargo.toml`: add `cargo_toml = "1.0.1"` (zero new transitive crates) and expose workspace `cargo-config2` and `glob` to `verctl-core`.
 - `verctl-core/src/members.rs`: pure-Rust workspace discovery, manifest inheritance, feature synthesis, target discovery, and `target_directory` resolution; zero `cargo` subprocess calls.
 - `verctl/tests/it/cargo_parity.rs`: offline parity tests against real `cargo metadata` and a no-`cargo` `PATH` test for `verctl status`.
-- Linked task: [`VER-169`](../../../tasks.yaml).
+- Linked task: [`VER-169`](../../../../tasks.yaml).

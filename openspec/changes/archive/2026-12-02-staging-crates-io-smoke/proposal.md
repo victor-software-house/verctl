@@ -21,4 +21,4 @@ Only a live run against `https://staging.crates.io` proves full wire compatibili
 
 - `.github/workflows/staging-smoke.yml`: manual / scheduled workflow using `STAGING_CRATES_IO_TOKEN` (no production crates.io credentials).
 - Runs zero jobs on normal PRs; passes `lint:workflows`, `lint:workflow-policy`, and `policy`.
-- Linked task: [`VER-165`](../../../tasks.yaml).
+- Linked task: [`VER-165`](../../../../tasks.yaml).

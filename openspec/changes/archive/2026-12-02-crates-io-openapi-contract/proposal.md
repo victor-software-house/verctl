@@ -26,4 +26,4 @@ Checking our expected endpoint paths, query parameters, request bodies, and resp
 
 - New contract check task and scheduled/dispatch workflow in `.github/workflows/`.
 - Offline test proving the contract check catches a missing or renamed field.
-- Linked task: [`VER-164`](../../../tasks.yaml).
+- Linked task: [`VER-164`](../../../../tasks.yaml).

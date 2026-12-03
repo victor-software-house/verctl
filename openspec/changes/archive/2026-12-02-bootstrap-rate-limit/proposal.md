@@ -28,4 +28,4 @@ On a rerun, those first 5 crates are already published, so they stay untrusted u
 - `verctl-release/src/publish.rs`: internal `BurstHandling` hook in `run_uploads` (public `run_pending` signature unchanged).
 - `verctl-release/src/bootstrap.rs`: wires `BurstHandling::TrustAndWait` with both buckets and merges all batch trust rows.
 - `.ctl/operator/instructions.md.jinja`, `verctl/src/instructions.md`, `.ctl/templates/SKILL.md.jinja`, `skills/verctl/SKILL.md`: document proactive pacing and batch trust.
-- Linked task: [`VER-161`](../../../tasks.yaml). Follow-up task [`VER-162`](../../../tasks.yaml) replaces `cargo publish` stderr parsing with direct `PUT /api/v1/crates/new` uploads reading real HTTP `429` status and `Retry-After` headers.
+- Linked task: [`VER-161`](../../../../tasks.yaml). Follow-up task [`VER-162`](../../../../tasks.yaml) replaces `cargo publish` stderr parsing with direct `PUT /api/v1/crates/new` uploads reading real HTTP `429` status and `Retry-After` headers.
