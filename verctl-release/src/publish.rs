@@ -949,7 +949,7 @@ fn read_release<'a>(
     if !failures.is_empty() && !stage_for_bootstrap {
         ensure!(
             mode.is_dry_run(),
-            // ast-grep-ignore: no-escaped-newline
+            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
             "the release proof failed, and nothing was published:\n{}",
             failures.join("\n")
         );
@@ -2841,7 +2841,7 @@ mod tests {
             let names: Vec<&str> = lines.iter().map(|line| line.name.as_str()).collect();
             assert_eq!(names, ["ctl-text", "ctl-layout"]);
             assert_eq!(created, Vec::<String>::new());
-            // ast-grep-ignore: no-escaped-newline
+            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
             assert_eq!(runs(dir.path()), "ctl-text:unset\nctl-layout:allow\n");
         }
 

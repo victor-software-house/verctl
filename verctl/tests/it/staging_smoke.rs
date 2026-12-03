@@ -29,7 +29,7 @@ fn write_smoke_crate(root: &Path, version: &str) {
     fs::write(root.join("src/lib.rs"), "pub fn smoke() -> u8 { 1 }\n").unwrap();
     fs::write(
         root.join("README.md"),
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
         "# verctl-staging-smoke\n\nAutomated staging smoke fixture.\n",
     )
     .unwrap();
@@ -71,7 +71,7 @@ fn live_staging_crates_io_publish_index_and_trust_smoke() {
         .unwrap();
     assert!(
         packed.status.success(),
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
         "cargo package failed:\nstdout: {}\nstderr: {}",
         String::from_utf8_lossy(&packed.stdout),
         String::from_utf8_lossy(&packed.stderr)

@@ -21,7 +21,7 @@ use crate::{asset_rules as assets, detect};
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 #[non_exhaustive]
-// ast-grep-ignore: serde-buffered-input
+// ast-grep-ignore: serde-buffered-input (TODO(`VER-171`))
 pub enum CommandField {
     /// A `mise run` task name.
     Mise(String),
@@ -165,7 +165,7 @@ impl DriverSpec {
 /// and how it is published.
 #[derive(Debug, Clone, Deserialize)]
 #[non_exhaustive]
-// ast-grep-ignore: serde-buffered-input
+// ast-grep-ignore: serde-buffered-input (TODO(`VER-171`))
 pub struct PackageSpec {
     /// The name fragments, tags, and the changelog use for the package.
     pub name: String,
@@ -473,7 +473,7 @@ pub struct Job {
 #[garde(context(Config))]
 #[garde(allow_unvalidated)]
 #[non_exhaustive]
-// ast-grep-ignore: serde-buffered-input
+// ast-grep-ignore: serde-buffered-input (TODO(`VER-171`))
 pub struct Assets {
     /// The binary name. Defaults to the first package's name.
     pub bin: Option<String>,
@@ -3545,7 +3545,7 @@ mod tests {
         for (line, key) in [
             ("publsher: none", "publsher"),
             ("foramt: toml", "foramt"),
-            // ast-grep-ignore: no-escaped-newline
+            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
             ("keys: [package.version]\n    kes: [x]", "kes"),
         ] {
             let error = load(&formatdoc! {"

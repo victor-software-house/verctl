@@ -111,7 +111,7 @@ fn release_template_varies_by_data() {
         ReleaseCase {
             name: "a wrapped summary takes the link after its last line",
             input: ReleaseInput {
-                // ast-grep-ignore: no-escaped-newline
+                // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
                 summary: "Restore the config file\nwhen it is missing.".into(),
                 continuations: vec![],
                 pull_request: Some(internal_pr()),

@@ -446,7 +446,7 @@ fn group_entries(entries: &[Entry]) -> String {
         .filter(|(_, members)| !members.is_empty())
         .map(|(heading, members)| {
             let lines: String = members.iter().map(|entry| entry.line.as_str()).collect();
-            // ast-grep-ignore: no-escaped-newline
+            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
             format!("### {heading}\n\n{lines}")
         })
         .collect::<Vec<_>>()
@@ -756,7 +756,7 @@ const CUT_NOTE: &str = "The rest of the changelog is in the changelog files in t
                         request's diff.";
 
 /// What separates the kept changelog from [`CUT_NOTE`].
-const CUT_SEPARATOR: &str = "\n\n"; // ast-grep-ignore: no-escaped-newline
+const CUT_SEPARATOR: &str = "\n\n"; // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
 
 /// The characters of changelog a cut body keeps, leaving room for the note.
 ///

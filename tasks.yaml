@@ -324,6 +324,26 @@ queue:
       - verctl status --github-output omits external targets from the build matrix while keeping them in declared, release.yml exposes released/tag/version workflow_call outputs, and all ctl-bundle-contract surfaces (instructions, skill, README, rustdoc, changeset) move together.
     plan: openspec/changes/release-asset-formats/proposal.md
 
+  - id: VER-171
+    title: Retire template v0.0.175 ast-grep suppressions and structure baselines
+    scope: >-
+      verctl-core, verctl-git, verctl-github, verctl-registry, verctl-release,
+      verctl, .copier-answers.yml, structure-baseline.toml
+    outcome: >-
+      Every ast-grep suppression, structure baseline entry, and relaxed Copier
+      threshold added in pull request 501 is retired, and verctl enforces the default
+      template v0.0.175 Rust rules with no baseline overrides.
+    blocked_by: []
+    acceptance:
+      - Every TODO(VER-171) ast-grep-ignore directive added in pull request 501 (42 no-escaped-newline, 13 include-parent-path, 4 serde-buffered-input) is resolved and removed.
+      - structure-baseline.toml contains no [files] or [directories] entries, with all 11 baselined files at 800 non-test lines or fewer and both verctl-core/src and verctl-release/src at 12 files or fewer.
+      - '.copier-answers.yml restores template defaults: rust_no_escaped_quote: true, rust_placeholder_names: true, rust_inline_test_max_lines: 40, rust_embedded_text_max_lines: 20, and rust_asset_modules: ["**/src/assets.rs"].'
+    notes:
+      - 2026-12-03, tracks all baselines and suppressions added during the template v0.0.175 rollout in pull request 501 (commit ee03c70).
+      - 2026-12-03, 59 ast-grep-ignore comments across 27 Rust files (42 no-escaped-newline, 13 include-parent-path, 4 serde-buffered-input), each annotated with TODO(VER-171).
+      - 2026-12-03, structure-baseline.toml tracks 11 files over 800 non-test lines (verctl-core/src/config.rs 2349, verctl-git/src/lib.rs 2261, verctl-github/src/lib.rs 1910, verctl-registry/src/lib.rs 1241, verctl-release/src/assets.rs 909, verctl-release/src/pending.rs 1113, verctl-release/src/publish.rs 2263, verctl-release/src/registry_check.rs 838, verctl-release/src/release.rs 864, verctl/src/main.rs 1093, verctl/src/presentation.rs 1088) and 2 directories over 12 files (verctl-core/src 25, verctl-release/src 21).
+      - '2026-12-03, Copier baseline overrides in .copier-answers.yml: rust_no_escaped_quote=false, rust_placeholder_names=false, rust_inline_test_max_lines=1900 (default 40), rust_embedded_text_max_lines=60 (default 20), and extra rust_asset_modules entries verctl-core/src/changelog.rs and verctl/src/main.rs. Coordinates with VER-166.'
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all

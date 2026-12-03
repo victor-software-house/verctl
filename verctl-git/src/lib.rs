@@ -3146,7 +3146,7 @@ mod tests {
     fn stage_ignored_pathspec_does_not_collect_other_ignored_trees() {
         let dir = tempfile::TempDir::new().unwrap();
         init(dir.path());
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
         fs::write(dir.path().join(".gitignore"), "/dist\n/target\n").unwrap();
         fs::write(
             dir.path().join("Cargo.toml"),
@@ -3341,7 +3341,7 @@ mod tests {
         fs::write(dir.path().join("CHANGELOG.md"), "a\r\nb\r\n").unwrap();
         let oid = write_commit(dir.path(), &[dir.path().join("CHANGELOG.md")]).expect("commit");
         let blob = format!("{oid}:CHANGELOG.md");
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
         assert_eq!(git(dir.path(), &["cat-file", "-p", &blob]), "a\nb");
     }
 
