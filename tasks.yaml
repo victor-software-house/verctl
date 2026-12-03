@@ -306,24 +306,6 @@ queue:
         whose older crates enforce trustpub_only must not try to republish those
         older crates locally with an API token.
 
-  - id: VER-170
-    title: Support raw, zip, and externally built release assets across verctl
-    scope: >-
-      verctl-core, verctl-github, verctl-release, verctl,
-      .github/workflows/release.yml
-    outcome: >-
-      A repository can declare tar.gz, zip, or raw release assets (such as macOS
-      .pkg/.dmg installers, .deb/.rpm/.msi packages, or signed external artifacts) in
-      .ctl/ver.yaml, build them with verctl release asset or supply them via --assets-dir,
-      and publish them atomically into immutable GitHub Releases without hand-written
-      draft or polling scripts.
-    blocked_by: []
-    acceptance:
-      - AssetTarget accepts format (tar.gz, zip, raw; default tar.gz), name, file, and external (default false), validated once at Config::load with zero breaking change to existing tar.gz configs.
-      - verctl release asset <id> stages raw files without tar czf, packs zip archives when format is zip, refuses external targets, and verctl release --assets-dir uploads every declared asset with extension-matched Content-Type into the draft Release before publishing.
-      - verctl status --github-output omits external targets from the build matrix while keeping them in declared, release.yml exposes released/tag/version workflow_call outputs, and all ctl-bundle-contract surfaces (instructions, skill, README, rustdoc, changeset) move together.
-    plan: openspec/changes/release-asset-formats/proposal.md
-
   - id: VER-171
     title: Retire template v0.0.175 ast-grep suppressions and structure baselines
     scope: >-
@@ -896,6 +878,23 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-170
+    title: Support raw, zip, and externally built release assets across verctl
+    scope: >-
+      verctl-core, verctl-github, verctl-release, verctl,
+      .github/workflows/release.yml
+    outcome: >-
+      A repository can declare tar.gz, zip, or raw release assets (such as macOS
+      .pkg/.dmg installers, .deb/.rpm/.msi packages, or signed external artifacts) in
+      .ctl/ver.yaml, build them with verctl release asset or supply them via --assets-dir,
+      and publish them atomically into immutable GitHub Releases without hand-written
+      draft or polling scripts.
+    plan: openspec/changes/archive/2026-12-03-release-asset-formats/proposal.md
+    completed: 2026-12-03T02:45:35
+    evidence:
+      - 'Implemented in PR #505 (https://github.com/victor-software-house/verctl/pull/505), verified by CI run 47041152013, and versioned in PR #506 (v0.9.2).'
+    disposition: completed
+
   - id: VER-169
     title: Replace cargo metadata subprocess in verctl-core::members with pure-Rust workspace reader
     scope: verctl-core/src/members.rs, verctl-core/Cargo.toml, verctl/tests/it/cargo_parity.rs
