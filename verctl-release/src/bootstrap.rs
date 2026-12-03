@@ -124,7 +124,8 @@ pub fn run(
             &mut burst,
         )?
     };
-    if run.created.is_empty() || !matches!(run.outcome, Outcome::Released) {
+    if run.created.is_empty() || !matches!(run.outcome, Outcome::Released | Outcome::DeferredToOidc)
+    {
         return Ok((run, Vec::new()));
     }
     let rows = if request.dry_run {

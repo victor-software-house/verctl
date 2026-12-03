@@ -1,9 +1,6 @@
 //! The `verctl` binary: parses the command line and runs the chosen command.
 
 use std::env;
-use std::fmt::Write as _;
-use std::fs::OpenOptions;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -585,89 +582,9 @@ fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
         github::write_output(path, &format!("staged={staged}\n"))?;
     }
     if !mode.is_dry_run() {
-        write_release_summary(&run)?;
+        presentation::write_release_summary(&run)?;
     }
     Ok(release_report_of(run, mode, token_notice, Vec::new()))
-}
-
-/// Append a concise Markdown summary to `$GITHUB_STEP_SUMMARY` when running
-/// inside GitHub Actions.
-fn write_release_summary(run: &publish::Run) -> Result<()> {
-    let Some(path) = env::var_os("GITHUB_STEP_SUMMARY").filter(|value| !value.is_empty()) else {
-        return Ok(());
-    };
-    let Some(body) = release_summary_markdown(run) else {
-        return Ok(());
-    };
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .with_context(|| format!("open GITHUB_STEP_SUMMARY {}", Path::new(&path).display()))?;
-    file.write_all(body.as_bytes())
-        .context("write GITHUB_STEP_SUMMARY")
-}
-
-/// Markdown summary for GitHub Actions job summary pages, or `None` when
-/// nothing was staged or released.
-fn release_summary_markdown(run: &publish::Run) -> Option<String> {
-    match run.outcome {
-        publish::Outcome::NothingToRelease => None,
-        publish::Outcome::AwaitingBootstrap => {
-            let mut drafts = String::new();
-            for url in &run.published.releases {
-                let _ = writeln!(drafts, "- Draft Release: {url}");
-            }
-            let mut rows = String::new();
-            for name in &run.awaiting_bootstrap {
-                let _ = writeln!(rows, "| `{name}` | missing from crates.io |");
-            }
-            Some(formatdoc! {"
-                ### Release staged — awaiting first-publish bootstrap
-
-                Mutable draft Release staged at HEAD with all built assets; no crates published and no tag created.
-
-                {drafts}
-                | Crate | Status |
-                |:--|:--|
-                {rows}
-                Run locally on the default branch to create the missing crates, register OIDC trusted publishing, and publish the staged draft:
-
-                ```sh
-                verctl release bootstrap
-                ```
-            "})
-        }
-        publish::Outcome::Released => {
-            if run.published.packages.is_empty() && run.published.releases.is_empty() {
-                return None;
-            }
-            let count = run.published.packages.len();
-            let mut rows = String::new();
-            for package in &run.published.packages {
-                let note = package.note.as_deref().unwrap_or("");
-                let _ = writeln!(
-                    rows,
-                    "| `{}` | `{}` | {} | {} |",
-                    package.name, package.version, package.via, note
-                );
-            }
-            let mut releases = String::new();
-            for url in &run.published.releases {
-                let _ = writeln!(releases, "- Release: {url}");
-            }
-            Some(formatdoc! {"
-                <details>
-                <summary>verctl published {count} package(s)</summary>
-
-                | Package | Version | Via | Note |
-                |:--|:--|:--|:--|
-                {rows}
-                {releases}
-                </details>
-            "})
-        }
-    }
 }
 
 /// The report of a release that `run` made, with the notice a dry run gave

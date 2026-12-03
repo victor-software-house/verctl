@@ -524,6 +524,11 @@ pub enum Outcome {
     /// HEAD, published no crates and created no tag, and waits for
     /// first-publish bootstrap of the missing crates.
     AwaitingBootstrap,
+    /// The run created and registered any missing crates it could with the
+    /// registry token, deferred existing `trustpub_only` crates (and their
+    /// workspace dependents) to OIDC CI, and left the draft Release
+    /// unpublished with no tag.
+    DeferredToOidc,
 }
 
 /// What a publish run did.
@@ -752,17 +757,26 @@ pub(crate) fn run_pending_with_burst(
         Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
     };
     let packages = already.into_iter().chain(lines).collect();
-    let Completion {
-        releases,
-        warnings: release_warnings,
-    } = if deferred.is_empty() {
-        finish_releases(&token, &repo, &head, &tags, &declared, drafts, &owed)?
+    let (
+        outcome,
+        Completion {
+            releases,
+            warnings: release_warnings,
+        },
+    ) = if deferred.is_empty() {
+        (
+            Outcome::Released,
+            finish_releases(&token, &repo, &head, &tags, &declared, drafts, &owed)?,
+        )
     } else {
-        leave_drafts_for_oidc(&token, &repo, drafts, &owed, &deferred)?
+        (
+            Outcome::DeferredToOidc,
+            leave_drafts_for_oidc(&token, &repo, drafts, &owed, &deferred)?,
+        )
     };
     upload_warnings.extend(release_warnings);
     Ok(Run {
-        outcome: Outcome::Released,
+        outcome,
         published: Summary { packages, releases },
         allowed,
         shortfalls,
@@ -1145,6 +1159,7 @@ fn run_uploads(
                 registry_token,
                 crates_io,
                 new_crates,
+                &deferred,
             )
             .map_err(|error| {
                 burst.flush_created(&mut pending_trust);
@@ -2803,6 +2818,7 @@ mod tests {
             let Ok(super::super::Uploaded {
                 packages: lines,
                 created,
+                deferred: _,
                 warnings: _,
             }) = run_uploads(
                 vec![(&entry, vec![text, layout])],

@@ -22,7 +22,7 @@ fn deferred_trustpub_only_crate(
     new_crates: &NewCrates,
     api: &str,
 ) -> Result<Option<String>> {
-    if !new_crates.is_on() || !registry_token.is_some_and(|token| !token.has_trusted_publishing()) {
+    if !new_crates.is_on() || registry_token.is_none_or(RegistryToken::has_trusted_publishing) {
         return Ok(None);
     }
     let registry::Check::CratesIo { name } = &upload.check else {
@@ -44,8 +44,13 @@ pub(super) enum UploadAction {
 }
 
 /// Inspect whether `upload` is already listed, must be deferred to OIDC CI
-/// because it targets an existing `trustpub_only` crate without an OIDC token,
-/// or should be uploaded now.
+/// because it targets an existing `trustpub_only` crate without an OIDC token
+/// (or transitively depends on a deferred workspace crate), or should be
+/// uploaded now.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "checks registry listing and transitive deferral using the per-upload context"
+)]
 pub(super) fn upload_action(
     upload: &Upload,
     coord: &str,
@@ -54,6 +59,7 @@ pub(super) fn upload_action(
     registry_token: Option<&RegistryToken>,
     crates_io: registry::CratesIo<'_>,
     new_crates: &NewCrates,
+    deferred: &[String],
 ) -> Result<UploadAction> {
     let already_listed = !matches!(&upload.check, registry::Check::Unchecked)
         && upload
@@ -62,6 +68,19 @@ pub(super) fn upload_action(
             .with_context(|| coord.to_owned())?;
     if already_listed {
         return Ok(UploadAction::AlreadyListed);
+    }
+    if upload
+        .workspace_deps
+        .iter()
+        .any(|dep| deferred.contains(dep))
+    {
+        let name = match &upload.check {
+            registry::Check::CratesIo { name } => name.clone(),
+            registry::Check::Query { argv: _, dir: _ } | registry::Check::Unchecked => {
+                upload.name.clone()
+            }
+        };
+        return Ok(UploadAction::DeferToOidc(name));
     }
     if matches!(slot, CrateSlot::Update)
         && let Some(name) =
