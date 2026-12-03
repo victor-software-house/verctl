@@ -81,6 +81,11 @@ fn npm_requirement_rewrites_skip_dynamic_protocols_and_preserve_workspace_prefix
         rewrite_npm_req("1.0.0 - 1.9.0", &ver("2.0.0")),
         Some("^2.0.0".into())
     );
+    assert_eq!(
+        rewrite_npm_req("1.2.3 || 2.0.0", &ver("1.5.0")),
+        Some("^1.5.0".into())
+    );
+    assert_eq!(rewrite_npm_req("1.2.3 || 2.0.0", &ver("2.0.0")), None);
 }
 
 #[test]

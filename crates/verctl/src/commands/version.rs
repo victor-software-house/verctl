@@ -86,10 +86,7 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let target = version_pr_target(args, &config, root)?;
     let token = target.as_ref().map(|(token, _)| token.as_str());
     let bumps = plan_bumps(&plan);
-    let planned: Vec<(String, String)> = plan
-        .iter()
-        .map(|entry| (entry.name.clone(), entry.to.clone()))
-        .collect();
+    let planned = plan_pairs(&plan);
     let served = versions_for_templates(root, &config, &planned)?;
     // Before a manifest moves: a stale pin must not leave
     // versions bumped with no changelog, no follow-up, and fragments
@@ -105,13 +102,12 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let cwd = env::current_dir()
         .and_then(|dir| dir.canonicalize())
         .context("the working directory")?;
-    let steps = prepare::steps(&plan, config.prepare.after.as_deref(), &cwd);
-    let after: Vec<String> = steps.iter().map(prepare::Step::command).collect();
+    let mut steps = prepare::steps(&plan, config.prepare.after.as_deref(), &cwd);
     if dry_run {
         let preview = Preview {
             bumps,
             pinned,
-            after,
+            after: step_commands(&steps),
             open_pr: args.open_pr(),
         };
         return preview_report(root, &plan, &fragments, &recovered, &dep_entries, preview);
@@ -122,6 +118,8 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         release::changelog_sections_with_dependencies(&plan, &shown, &origins, &dep_entries)?;
     prepare::apply_plan(&plan)?;
     let extra_dependents = prepare::apply_unbumped_dependents(&config, root, &plan)?;
+    prepare::append_owner_steps(&mut steps, &extra_dependents);
+    let after = step_commands(&steps);
     // The tag names the merge commit, so a pin that lands after publish
     // never reaches the tree consumers fetch by ref. Rewrite them here,
     // where they ride the Version PR. Only the versions this release
@@ -187,6 +185,16 @@ fn plan_bumps(plan: &[prepare::PlanEntry]) -> Vec<VersionBump> {
             bump: entry.bump.as_str().to_owned(),
         })
         .collect()
+}
+
+fn plan_pairs(plan: &[prepare::PlanEntry]) -> Vec<(String, String)> {
+    plan.iter()
+        .map(|entry| (entry.name.clone(), entry.to.clone()))
+        .collect()
+}
+
+fn step_commands(steps: &[prepare::Step]) -> Vec<String> {
+    steps.iter().map(prepare::Step::command).collect()
 }
 
 /// What a section renders from: the fragments earlier candidates consumed,

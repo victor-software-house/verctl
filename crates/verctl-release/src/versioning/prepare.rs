@@ -301,6 +301,26 @@ pub fn apply_unbumped_dependents(
     Ok(written)
 }
 
+/// Append lockfile owner steps for any manifest in `manifests` whose owner is
+/// not already present in `steps`.
+pub fn append_owner_steps(steps: &mut Vec<Step>, manifests: &[PathBuf]) {
+    for manifest in manifests {
+        let Some(owner) = detect::owner(manifest) else {
+            continue;
+        };
+        if !steps
+            .iter()
+            .any(|ran| ran.argv == owner.argv && ran.dir == owner.dir)
+        {
+            steps.push(Step {
+                argv: owner.argv,
+                dir: owner.dir,
+                lockfile: owner.lockfile,
+            });
+        }
+    }
+}
+
 /// A command the version step runs once the files it writes are written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {

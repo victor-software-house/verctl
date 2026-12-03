@@ -323,7 +323,21 @@ fn parse_npm_alternative(raw: &str) -> Option<VersionReq> {
         let expr = format!(">={}, <={}", low.trim(), high.trim());
         return VersionReq::parse(&expr).ok();
     }
-    let normalized = trimmed.split_whitespace().collect::<Vec<_>>().join(", ");
+    let normalized = trimmed
+        .split_whitespace()
+        .map(|cmp| {
+            if cmp.starts_with(|ch: char| ch.is_ascii_digit()) {
+                if cmp.split('.').count() >= 3 {
+                    format!("={cmp}")
+                } else {
+                    format!("~{cmp}")
+                }
+            } else {
+                cmp.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
     VersionReq::parse(&normalized).ok()
 }
 
