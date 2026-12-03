@@ -1,26 +1,21 @@
-//! The members a virtual cargo workspace publishes, in publish order.
+//! Cargo workspace discovery and manifest metadata, read in-process.
 //!
 //! A package whose manifest is a virtual workspace publishes one member at a
-//! time. A rerun after a partial release then uploads only what is missing,
-//! because `cargo publish --workspace` refuses to run when any selected
-//! version exists. Cargo resolves member globs and workspace inheritance, so
-//! verctl reads only [`cargo metadata`].
-//!
-//! [`cargo metadata`]: https://doc.rust-lang.org/cargo/commands/cargo-metadata.html
+//! time in dependency order. Reading `Cargo.toml` manifests, workspace globs,
+//! and Cargo configuration directly via `cargo_toml`, `glob`, and
+//! `cargo-config2` keeps `verctl status`, `verctl check`, and `verctl version`
+//! independent of a `cargo` binary on `PATH`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
+use cargo_config2::Config as CargoConfig;
+use cargo_toml::{Dependency as TomlDependency, Manifest, Publish};
+use glob::Pattern;
 use serde::Deserialize;
 use toml_edit::DocumentMut;
-
-use crate::process;
-
-/// How long `cargo metadata --no-deps` may run. It reads only manifests.
-const METADATA_TIMEOUT: Duration = Duration::from_mins(2);
 
 /// A workspace member that publishes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,25 +88,32 @@ pub struct WorkspaceTarget {
     pub kind: Vec<String>,
 }
 
-/// Load offline `cargo metadata --format-version 1 --no-deps --offline` for
-/// `manifest`.
+/// Load offline Cargo workspace metadata for `manifest` in-process without
+/// spawning `cargo`.
 ///
 /// # Errors
 ///
-/// Returns an error when `cargo metadata` fails or returns malformed JSON.
+/// Returns an error when any manifest cannot be read or parsed, when a
+/// non-glob workspace member is missing, or when Cargo configuration cannot be
+/// loaded.
 pub fn workspace_metadata(manifest: &Path) -> Result<WorkspaceMetadata> {
-    let raw = run_cargo_metadata_raw(manifest)?;
-    parse_workspace_metadata(&raw)
+    let metadata = read_workspace(manifest)?;
+    workspace_from_metadata(metadata)
 }
 
-/// Parse offline `cargo metadata --format-version 1 --no-deps` JSON into
+/// Parse `cargo metadata --format-version 1 --no-deps` JSON into
 /// [`WorkspaceMetadata`].
 ///
 /// # Errors
 ///
-/// Returns an error when `raw` is not valid `cargo metadata` JSON.
+/// Returns an error when `raw` is not valid `cargo metadata` JSON or omits
+/// `workspace_root` or `target_directory`.
 pub fn parse_workspace_metadata(raw: &str) -> Result<WorkspaceMetadata> {
     let metadata: Metadata = serde_json::from_str(raw).context("cargo metadata output")?;
+    workspace_from_metadata(metadata)
+}
+
+fn workspace_from_metadata(metadata: Metadata) -> Result<WorkspaceMetadata> {
     ensure!(
         !metadata.workspace_root.as_os_str().is_empty(),
         "cargo metadata missing workspace_root"
@@ -153,40 +155,32 @@ pub fn parse_workspace_metadata(raw: &str) -> Result<WorkspaceMetadata> {
 /// The members of the workspace at `manifest` that publish, each after the
 /// published members it depends on.
 ///
-/// A member with `publish = false` is left out. A normal or build dependency
-/// orders publishes. So does a development dependency that declares a
-/// version, because `cargo publish` keeps it. A path-only development
-/// dependency does not, since `cargo publish` strips it. Members with no such
-/// dependency between them keep the order of `workspace_members`. `--offline`
-/// with `--no-deps` reads only manifests, so it never reaches a registry.
+/// A member with `publish = false` is omitted. Normal, build, and versioned
+/// development dependencies order publishes; path-only development
+/// dependencies do not. Independent members keep their workspace order.
 ///
 /// # Errors
 ///
-/// Returns an error when `cargo metadata` fails or prints something other than
-/// its JSON. It also returns an error when the dependencies that order
-/// publishes form a cycle, which cargo cannot publish ([cargo issue 4242]).
+/// Returns an error when manifests cannot be read or parsed, or when
+/// publish-ordering dependencies form a cycle ([cargo issue 4242]).
 ///
 /// [cargo issue 4242]: https://github.com/rust-lang/cargo/issues/4242
 pub fn members(manifest: &Path) -> Result<Vec<Member>> {
-    let raw = run_cargo_metadata_raw(manifest)?;
-    let metadata: Metadata = serde_json::from_str(&raw).context("cargo metadata output")?;
+    let metadata = read_workspace(manifest)?;
     in_publish_order(&metadata)
 }
 
 /// The version of every member of the workspace that contains `manifest`, by
 /// crate name, published or not.
 ///
-/// Cargo resolves member globs and `version.workspace = true`, so the Version
-/// PR check reads each member's version here. `--offline` with `--no-deps`
-/// reads only manifests, so the check never reaches a registry.
+/// Resolves member globs and `version.workspace = true` in-process without
+/// spawning `cargo`.
 ///
 /// # Errors
 ///
-/// Returns an error when `cargo metadata` fails or prints something other than
-/// its JSON.
+/// Returns an error when any workspace manifest cannot be read or parsed.
 pub fn versions(manifest: &Path) -> Result<BTreeMap<String, String>> {
-    let raw = run_cargo_metadata_raw(manifest)?;
-    let metadata: Metadata = serde_json::from_str(&raw).context("cargo metadata output")?;
+    let metadata = read_workspace(manifest)?;
     Ok(metadata
         .packages
         .into_iter()
@@ -195,20 +189,386 @@ pub fn versions(manifest: &Path) -> Result<BTreeMap<String, String>> {
         .collect())
 }
 
-fn run_cargo_metadata_raw(manifest: &Path) -> Result<String> {
-    let path = manifest.display().to_string();
-    let argv = process::argv(&[
-        "cargo",
-        "metadata",
-        "--format-version",
-        "1",
-        "--no-deps",
-        "--offline",
-        "--manifest-path",
-        &path,
-    ]);
-    process::run_limited(&argv, &[], METADATA_TIMEOUT)
-        .with_context(|| format!("read cargo metadata for {}", manifest.display()))
+fn read_workspace(manifest: &Path) -> Result<Metadata> {
+    let canonical_manifest = manifest
+        .canonicalize()
+        .with_context(|| format!("resolve {}", manifest.display()))?;
+    let entry_dir = canonical_manifest
+        .parent()
+        .with_context(|| format!("manifest {} has no parent", canonical_manifest.display()))?
+        .to_path_buf();
+    let entry_manifest = load_raw_manifest(&canonical_manifest)?;
+
+    let (workspace_root, root_manifest) =
+        find_workspace_root(&entry_dir, &canonical_manifest, entry_manifest)?;
+    let target_directory = target_directory_of(&workspace_root)?;
+
+    let (packages, workspace_members) = match root_manifest {
+        Some(ws_manifest) => load_workspace_members(&workspace_root, &ws_manifest)?,
+        None => {
+            let pkg = load_package(&canonical_manifest, None)?;
+            let id = pkg.id.clone();
+            (vec![pkg], vec![id])
+        }
+    };
+
+    Ok(Metadata {
+        workspace_root,
+        target_directory,
+        packages,
+        workspace_members,
+    })
+}
+
+fn load_raw_manifest(path: &Path) -> Result<Manifest> {
+    let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    Manifest::from_slice(&bytes).with_context(|| format!("parse {}", path.display()))
+}
+
+fn find_workspace_root(
+    entry_dir: &Path,
+    entry_manifest_path: &Path,
+    entry_manifest: Manifest,
+) -> Result<(PathBuf, Option<Manifest>)> {
+    if entry_manifest.workspace.is_some() {
+        return Ok((entry_dir.to_path_buf(), Some(entry_manifest)));
+    }
+    if let Some(ws_rel) = entry_manifest
+        .package
+        .as_ref()
+        .and_then(|pkg| pkg.workspace.as_deref())
+    {
+        let ws_dir = entry_dir
+            .join(ws_rel)
+            .canonicalize()
+            .with_context(|| format!("resolve package.workspace {ws_rel:?}"))?;
+        let ws_manifest = load_raw_manifest(&ws_dir.join("Cargo.toml"))?;
+        ensure!(
+            ws_manifest.workspace.is_some(),
+            "{} declared package.workspace = {ws_rel:?}, but {} has no [workspace]",
+            entry_manifest_path.display(),
+            ws_dir.join("Cargo.toml").display()
+        );
+        return Ok((ws_dir, Some(ws_manifest)));
+    }
+    for ancestor in entry_dir.ancestors().skip(1) {
+        let candidate_path = ancestor.join("Cargo.toml");
+        if !candidate_path.is_file() {
+            continue;
+        }
+        let candidate = load_raw_manifest(&candidate_path)?;
+        if let Some(ws) = &candidate.workspace {
+            if is_excluded(ancestor, &ws.exclude, entry_dir) {
+                return Ok((entry_dir.to_path_buf(), None));
+            }
+            return Ok((ancestor.to_path_buf(), Some(candidate)));
+        }
+    }
+    Ok((entry_dir.to_path_buf(), None))
+}
+
+fn load_workspace_members(
+    ws_root: &Path,
+    ws_manifest: &Manifest,
+) -> Result<(Vec<Package>, Vec<String>)> {
+    let ws = ws_manifest
+        .workspace
+        .as_ref()
+        .context("expected [workspace] table")?;
+    let mut member_dirs = Vec::new();
+    let mut seen = BTreeSet::new();
+
+    if ws_manifest.package.is_some() {
+        let canonical = ws_root
+            .canonicalize()
+            .unwrap_or_else(|_| ws_root.to_path_buf());
+        if seen.insert(canonical.clone()) {
+            member_dirs.push(canonical);
+        }
+    }
+
+    for pattern in &ws.members {
+        let trimmed = pattern.trim_end_matches('/');
+        if trimmed.contains(['*', '?', '[']) {
+            let full_pattern = ws_root.join(trimmed);
+            let pattern_str = full_pattern.to_str().with_context(|| {
+                format!("non-UTF-8 workspace member glob {}", full_pattern.display())
+            })?;
+            let mut matched = Vec::new();
+            for entry in glob::glob(pattern_str).with_context(|| format!("glob {pattern_str:?}"))? {
+                let path = entry.with_context(|| format!("expand glob {pattern_str:?}"))?;
+                if path.join("Cargo.toml").is_file() {
+                    let canonical = path.canonicalize().unwrap_or(path);
+                    matched.push(canonical);
+                }
+            }
+            matched.sort();
+            for dir in matched {
+                if !is_excluded(ws_root, &ws.exclude, &dir) && seen.insert(dir.clone()) {
+                    member_dirs.push(dir);
+                }
+            }
+        } else {
+            let dir = ws_root.join(trimmed);
+            let manifest_path = dir.join("Cargo.toml");
+            ensure!(
+                manifest_path.is_file(),
+                "workspace member {trimmed:?} has no Cargo.toml at {}",
+                manifest_path.display()
+            );
+            let canonical = dir.canonicalize().unwrap_or(dir);
+            if !is_excluded(ws_root, &ws.exclude, &canonical) && seen.insert(canonical.clone()) {
+                member_dirs.push(canonical);
+            }
+        }
+    }
+
+    let mut packages = Vec::new();
+    let mut workspace_members = Vec::new();
+    let mut queue: VecDeque<PathBuf> = member_dirs.into_iter().collect();
+
+    while let Some(dir) = queue.pop_front() {
+        let manifest_path = dir.join("Cargo.toml");
+        let workspace_ctx = if dir == ws_root {
+            None
+        } else {
+            Some((ws_manifest, ws_root))
+        };
+        let (pkg, path_deps) = load_package_with_paths(&manifest_path, workspace_ctx)?;
+        workspace_members.push(pkg.id.clone());
+        packages.push(pkg);
+
+        for dep_path in path_deps {
+            let Ok(canonical) = dep_path.canonicalize() else {
+                continue;
+            };
+            if !canonical.starts_with(ws_root)
+                || is_excluded(ws_root, &ws.exclude, &canonical)
+                || seen.contains(&canonical)
+            {
+                continue;
+            }
+            let dep_manifest_path = canonical.join("Cargo.toml");
+            if !dep_manifest_path.is_file() {
+                continue;
+            }
+            let dep_manifest = load_raw_manifest(&dep_manifest_path)?;
+            if dep_manifest.workspace.is_some() {
+                continue;
+            }
+            if seen.insert(canonical.clone()) {
+                queue.push_back(canonical);
+            }
+        }
+    }
+
+    Ok((packages, workspace_members))
+}
+
+fn is_excluded(ws_root: &Path, exclude: &[String], candidate_dir: &Path) -> bool {
+    let Ok(rel) = candidate_dir.strip_prefix(ws_root) else {
+        return false;
+    };
+    let rel_str = rel.to_string_lossy().replace('\\', "/");
+    exclude.iter().any(|raw| {
+        let pat = raw.trim_end_matches('/');
+        if rel == Path::new(pat) || rel.starts_with(Path::new(pat)) {
+            return true;
+        }
+        Pattern::new(pat).is_ok_and(|compiled| compiled.matches(&rel_str))
+    })
+}
+
+fn load_package(manifest_path: &Path, workspace: Option<(&Manifest, &Path)>) -> Result<Package> {
+    let (pkg, _) = load_package_with_paths(manifest_path, workspace)?;
+    Ok(pkg)
+}
+
+fn load_package_with_paths(
+    manifest_path: &Path,
+    workspace: Option<(&Manifest, &Path)>,
+) -> Result<(Package, Vec<PathBuf>)> {
+    let mut manifest = load_raw_manifest(manifest_path)?;
+    manifest
+        .complete_from_path_and_workspace(manifest_path, workspace)
+        .with_context(|| format!("complete manifest {}", manifest_path.display()))?;
+    let Some(package) = manifest.package.as_ref() else {
+        bail!("{} has no [package] table", manifest_path.display());
+    };
+    let version = package
+        .version
+        .get()
+        .with_context(|| format!("resolve version in {}", manifest_path.display()))?
+        .to_string();
+    let publish = match package
+        .publish
+        .get()
+        .with_context(|| format!("resolve publish in {}", manifest_path.display()))?
+    {
+        Publish::Flag(true) => None,
+        Publish::Flag(false) => Some(Vec::new()),
+        Publish::Registry(registries) => Some(registries.clone()),
+    };
+    let member_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
+    let mut dependencies = Vec::new();
+    let mut path_deps = Vec::new();
+    collect_deps(
+        &manifest.dependencies,
+        None,
+        member_dir,
+        &mut dependencies,
+        &mut path_deps,
+    );
+    collect_deps(
+        &manifest.build_dependencies,
+        Some(DependencyKind::Build),
+        member_dir,
+        &mut dependencies,
+        &mut path_deps,
+    );
+    collect_deps(
+        &manifest.dev_dependencies,
+        Some(DependencyKind::Dev),
+        member_dir,
+        &mut dependencies,
+        &mut path_deps,
+    );
+    for target in manifest.target.values() {
+        collect_deps(
+            &target.dependencies,
+            None,
+            member_dir,
+            &mut dependencies,
+            &mut path_deps,
+        );
+        collect_deps(
+            &target.build_dependencies,
+            Some(DependencyKind::Build),
+            member_dir,
+            &mut dependencies,
+            &mut path_deps,
+        );
+        collect_deps(
+            &target.dev_dependencies,
+            Some(DependencyKind::Dev),
+            member_dir,
+            &mut dependencies,
+            &mut path_deps,
+        );
+    }
+
+    let features = effective_features(&manifest);
+    let targets = extract_targets(&manifest, &package.name);
+    let id = format!("{}#{}", manifest_path.display(), package.name);
+
+    Ok((
+        Package {
+            id,
+            name: package.name.clone(),
+            version,
+            manifest_path: manifest_path.to_path_buf(),
+            publish,
+            dependencies,
+            features,
+            targets,
+        },
+        path_deps,
+    ))
+}
+
+fn collect_deps(
+    table: &BTreeMap<String, TomlDependency>,
+    kind: Option<DependencyKind>,
+    member_dir: &Path,
+    out: &mut Vec<Dependency>,
+    path_deps: &mut Vec<PathBuf>,
+) {
+    for (key, dep) in table {
+        let name = dep.package().unwrap_or(key).to_owned();
+        let req = match dep {
+            TomlDependency::Simple(req) => req.to_string(),
+            TomlDependency::Detailed(detail) => {
+                if let Some(rel) = detail.path.as_deref() {
+                    path_deps.push(member_dir.join(rel));
+                }
+                detail
+                    .version
+                    .as_ref()
+                    .map_or_else(|| "*".to_owned(), ToString::to_string)
+            }
+            TomlDependency::Inherited(_) => "*".to_owned(),
+        };
+        out.push(Dependency { name, req, kind });
+    }
+}
+
+fn effective_features(manifest: &Manifest) -> BTreeMap<String, Vec<String>> {
+    let mut features = manifest.features.clone();
+    let explicit_dep_refs: BTreeSet<&str> = manifest
+        .features
+        .values()
+        .flatten()
+        .filter_map(|entry| entry.strip_prefix("dep:"))
+        .collect();
+    let all_deps = manifest
+        .dependencies
+        .iter()
+        .chain(manifest.build_dependencies.iter())
+        .chain(manifest.target.values().flat_map(|target| {
+            target
+                .dependencies
+                .iter()
+                .chain(target.build_dependencies.iter())
+        }));
+    for (key, dep) in all_deps {
+        if dep.optional()
+            && !explicit_dep_refs.contains(key.as_str())
+            && !features.contains_key(key)
+        {
+            features.insert(key.clone(), vec![format!("dep:{key}")]);
+        }
+    }
+    features
+}
+
+fn extract_targets(manifest: &Manifest, package_name: &str) -> Vec<Target> {
+    let mut targets = Vec::new();
+    if let Some(lib) = &manifest.lib {
+        let name = lib
+            .name
+            .clone()
+            .unwrap_or_else(|| package_name.replace('-', "_"));
+        let kind = if lib.proc_macro {
+            vec!["proc-macro".to_owned()]
+        } else if !lib.crate_type.is_empty() {
+            lib.crate_type.clone()
+        } else {
+            vec!["lib".to_owned()]
+        };
+        targets.push(Target { name, kind });
+    }
+    for bin in &manifest.bin {
+        let name = bin.name.clone().unwrap_or_else(|| package_name.to_owned());
+        targets.push(Target {
+            name,
+            kind: vec!["bin".to_owned()],
+        });
+    }
+    targets
+}
+
+fn target_directory_of(workspace_root: &Path) -> Result<PathBuf> {
+    let cfg = CargoConfig::load_with_cwd(workspace_root)
+        .with_context(|| format!("load Cargo config from {}", workspace_root.display()))?;
+    let dir = cfg
+        .build
+        .target_dir
+        .unwrap_or_else(|| workspace_root.join("target"));
+    Ok(if dir.is_absolute() {
+        dir
+    } else {
+        workspace_root.join(dir)
+    })
 }
 
 /// The parts of `cargo metadata --format-version 1` this module reads.

@@ -358,6 +358,23 @@ queue:
       - Reactive cooldown stderr scraping and CARGO_TRUSTED_OWNERS retry are removed from verctl semver; Publish checks pass in CI against v0.9.0 under 3-day min-publish-age with zero retries.
     plan: openspec/changes/locked-rustdoc-semver/proposal.md
 
+  - id: VER-169
+    title: Replace cargo metadata subprocess in verctl-core::members with pure-Rust workspace reader
+    scope: verctl-core/src/members.rs, verctl-core/Cargo.toml, verctl/tests/it/cargo_parity.rs
+    outcome: >-
+      verctl_core::members resolves Cargo workspace roots, member globs,
+      excludes, workspace inheritance, publish-ordering dependencies, features,
+      targets, and target_directory in-process using cargo_toml, glob, and
+      cargo-config2 with zero cargo binary dependency, verified field-for-field
+      against pinned cargo metadata and proven by a green Consumers run.
+    blocked_by:
+      - VER-168
+    acceptance:
+      - verctl-core/src/members.rs spawns no cargo subprocess.
+      - Offline parity tests match pinned cargo metadata on a complex workspace fixture and verctl's own workspace.
+      - Integration test runs verctl status --format json on a virtual Cargo workspace with no cargo on PATH; Consumers passes on 0.9.1-rc.2.
+    plan: openspec/changes/pure-rust-cargo-members/proposal.md
+
   - id: VER-166
     title: Audit and modernize verctl workspace layout, module structure, fixtures, terminology, and template rules
     scope: workspace layout, crate directories, module splits, prod/test split, fixtures and insta snapshots, terminology, templates defaults
@@ -369,7 +386,7 @@ queue:
       terminology across source and user messages, and configurable non-lax
       defaults enforced through shared templates.
     blocked_by:
-      - VER-168
+      - VER-169
     acceptance:
       - Audit crate placement, 1k+ LoC files (publish.rs, config.rs, pending.rs, verctl-registry/src/lib.rs), flat directories, inline vs dedicated tests, fixtures and insta snapshot conventions, and recurring Rust-codebase patterns.
       - Deduplicate repeated helpers and code blocks flagged by IDE inspections (test_git.rs across crates, verctl/src/main.rs, verctl-core/src/lockfile.rs, verctl-registry/src/lib.rs, verctl-release/src/templates.rs, and verctl-release/src/publisher.rs), and replace system tar in verctl-release/src/assets.rs with pure-Rust flate2 and tar.

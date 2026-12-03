@@ -15,9 +15,12 @@ rustdoc-args = ["--cap-lints", "warn"]
 
 [dependencies]
 anyhow.workspace = true
+cargo-config2.workspace = true
+cargo_toml.workspace = true
 ctl-core = { workspace = true, features = ["input", "input-json"] }
 duct.workspace = true
 garde.workspace = true
+glob.workspace = true
 jsonc-parser.workspace = true
 minijinja.workspace = true
 os_pipe.workspace = true

@@ -44,6 +44,8 @@ clap = { version = "4.6.5", default-features = false, features = [
 # Official transport-agnostic crates.io API types and upload framing from rust-lang/cargo.
 # Reads Cargo configuration (.cargo/config.toml and CARGO_* env) in-process.
 cargo-config2 = "0.1.45"
+# Parses Cargo.toml manifests and resolves workspace inheritance in-process.
+cargo_toml = "1.0.1"
 crates-io = "0.41.3"
 ctl-core = { version = "=0.8.0-rc.3", default-features = false }
 duct = "1.1.1"

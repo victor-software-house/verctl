@@ -5,17 +5,23 @@
 //! Whenever `mise.toml` bumps Rust/Cargo, this test runs offline in
 //! `verify:test` and fails immediately if Cargo changes any field.
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::env;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
-use std::{env, fs};
 
 use indoc::{formatdoc, indoc};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use verctl::members::{self, WorkspaceMetadata};
 use verctl::registry::publish::read_new_crate;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+
+use crate::common;
 
 /// Captures the raw binary-framed `PUT /api/v1/crates/new` payload sent by real
 /// `cargo publish`.
@@ -302,4 +308,323 @@ async fn verctl_new_crate_matches_pinned_cargo_publish_field_for_field() {
     normalize_deps(&mut cargo_json);
     normalize_deps(&mut verctl_json);
     assert_eq!(verctl_json, cargo_json);
+}
+
+fn write_files(root: &Path, files: &[(&str, &str)]) {
+    for (rel, content) in files {
+        let full = root.join(rel);
+        if let Some(parent) = full.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(full, content).unwrap();
+    }
+}
+
+fn cargo_metadata_via_cli(manifest: &Path) -> WorkspaceMetadata {
+    let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let output = Command::new(&cargo)
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+            "--manifest-path",
+            &manifest.display().to_string(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "cargo metadata failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    members::parse_workspace_metadata(&stdout).unwrap()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct NormalizedWorkspace {
+    workspace_root: PathBuf,
+    target_directory: PathBuf,
+    packages: BTreeMap<String, NormalizedPackage>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct NormalizedPackage {
+    version: String,
+    manifest_path: PathBuf,
+    features: BTreeMap<String, Vec<String>>,
+    targets: Vec<(String, Vec<String>)>,
+}
+
+fn normalize_workspace_metadata(meta: WorkspaceMetadata) -> NormalizedWorkspace {
+    let packages = meta
+        .packages
+        .into_iter()
+        .map(|pkg| {
+            let mut targets: Vec<(String, Vec<String>)> = pkg
+                .targets
+                .into_iter()
+                .filter(|target| {
+                    target.kind.iter().any(|kind| {
+                        matches!(
+                            kind.as_str(),
+                            "lib"
+                                | "rlib"
+                                | "dylib"
+                                | "cdylib"
+                                | "staticlib"
+                                | "proc-macro"
+                                | "bin"
+                        )
+                    })
+                })
+                .map(|target| (target.name, target.kind))
+                .collect();
+            targets.sort();
+            (
+                pkg.name,
+                NormalizedPackage {
+                    version: pkg.version,
+                    manifest_path: pkg.manifest_path,
+                    features: pkg.features,
+                    targets,
+                },
+            )
+        })
+        .collect();
+    NormalizedWorkspace {
+        workspace_root: meta.workspace_root,
+        target_directory: meta.target_directory,
+        packages,
+    }
+}
+
+#[test]
+fn verctl_members_matches_pinned_cargo_metadata_on_fixture_and_self() {
+    let self_manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("Cargo.toml");
+    assert_eq!(
+        normalize_workspace_metadata(members::workspace_metadata(&self_manifest).unwrap()),
+        normalize_workspace_metadata(cargo_metadata_via_cli(&self_manifest))
+    );
+
+    let dir = TempDir::new().unwrap();
+    write_files(
+        dir.path(),
+        &[
+            (
+                "Cargo.toml",
+                indoc! {r#"
+                    [workspace]
+                    resolver = "3"
+                    members = ["crates/*"]
+                    exclude = ["crates/excluded"]
+
+                    [workspace.package]
+                    version = "0.2.3"
+                    edition = "2024"
+
+                    [workspace.dependencies]
+                    core_alias = { package = "demo-core", path = "crates/core", version = "=0.2.3" }
+                "#},
+            ),
+            (
+                "crates/core/Cargo.toml",
+                indoc! {r#"
+                    [package]
+                    name = "demo-core"
+                    version.workspace = true
+                    edition.workspace = true
+
+                    [lib]
+                    name = "demo_core_lib"
+
+                    [features]
+                    default = ["alpha"]
+                    alpha = []
+                    gated = ["dep:opt-hidden"]
+
+                    [dependencies]
+                    opt-visible = { version = "1", optional = true }
+                    opt-hidden = { version = "1", optional = true }
+
+                    [dev-dependencies]
+                    demo-app = { path = "../app" }
+                "#},
+            ),
+            ("crates/core/src/lib.rs", "pub fn core() {}\n"),
+            (
+                "crates/app/Cargo.toml",
+                indoc! {r#"
+                    [package]
+                    name = "demo-app"
+                    version.workspace = true
+                    edition.workspace = true
+                    publish = ["crates-io"]
+
+                    [dependencies]
+                    core_alias.workspace = true
+                "#},
+            ),
+            ("crates/app/src/lib.rs", "pub fn app() {}\n"),
+            ("crates/app/src/main.rs", "fn main() {}\n"),
+            (
+                "crates/macro/Cargo.toml",
+                indoc! {r#"
+                    [package]
+                    name = "demo-macro"
+                    version.workspace = true
+                    edition.workspace = true
+
+                    [lib]
+                    proc-macro = true
+                "#},
+            ),
+            ("crates/macro/src/lib.rs", ""),
+            (
+                "crates/tool/Cargo.toml",
+                indoc! {r#"
+                    [package]
+                    name = "demo-tool"
+                    version = "0.1.0"
+                    edition.workspace = true
+                    publish = false
+                    autolib = false
+                "#},
+            ),
+            ("crates/tool/src/lib.rs", ""),
+            ("crates/tool/src/main.rs", "fn main() {}\n"),
+            (
+                "crates/excluded/Cargo.toml",
+                indoc! {r#"
+                    [package]
+                    name = "demo-excluded"
+                    version = "0.9.9"
+                    edition = "2024"
+                "#},
+            ),
+            ("crates/excluded/src/lib.rs", ""),
+        ],
+    );
+
+    let root_manifest = dir.path().join("Cargo.toml");
+    assert_eq!(
+        normalize_workspace_metadata(members::workspace_metadata(&root_manifest).unwrap()),
+        normalize_workspace_metadata(cargo_metadata_via_cli(&root_manifest))
+    );
+    assert_eq!(
+        normalize_workspace_metadata(
+            members::workspace_metadata(&dir.path().join("crates/app/Cargo.toml")).unwrap()
+        ),
+        normalize_workspace_metadata(cargo_metadata_via_cli(
+            &dir.path().join("crates/app/Cargo.toml")
+        ))
+    );
+
+    let ordered = members::members(&root_manifest).unwrap();
+    let names: Vec<&str> = ordered.iter().map(|member| member.name.as_str()).collect();
+    let core_pos = names.iter().position(|&name| name == "demo-core").unwrap();
+    let app_pos = names.iter().position(|&name| name == "demo-app").unwrap();
+    assert!(
+        core_pos < app_pos,
+        "core must publish before app: {names:?}"
+    );
+    assert!(!names.contains(&"demo-tool"));
+    assert!(!names.contains(&"demo-excluded"));
+    let app = ordered
+        .iter()
+        .find(|member| member.name == "demo-app")
+        .unwrap();
+    assert_eq!(app.workspace_deps, ["demo-core"]);
+    assert_eq!(
+        app.publish.as_deref(),
+        Some(["crates-io".to_owned()].as_slice())
+    );
+}
+
+#[test]
+fn verctl_status_on_virtual_workspace_needs_no_cargo_on_path() {
+    let dir = TempDir::new().unwrap();
+    write_files(
+        dir.path(),
+        &[
+            (
+                ".ctl/ver.yaml",
+                indoc! {"
+                    packages:
+                      - name: demo
+                        path: Cargo.toml
+                    assets:
+                      linux-x64: {}
+                "},
+            ),
+            (
+                "Cargo.toml",
+                indoc! {r#"
+                    [workspace]
+                    resolver = "3"
+                    members = ["crates/*"]
+
+                    [workspace.package]
+                    version = "0.1.0"
+                    edition = "2024"
+                "#},
+            ),
+            (
+                "crates/core/Cargo.toml",
+                indoc! {r#"
+                    [package]
+                    name = "demo-core"
+                    version.workspace = true
+                    edition.workspace = true
+                "#},
+            ),
+            ("crates/core/src/lib.rs", "pub fn f() {}\n"),
+            (
+                "crates/cli/Cargo.toml",
+                indoc! {r#"
+                    [package]
+                    name = "demo"
+                    version.workspace = true
+                    edition.workspace = true
+
+                    [dependencies]
+                    demo-core = { path = "../core", version = "=0.1.0" }
+                "#},
+            ),
+            ("crates/cli/src/main.rs", "fn main() {}\n"),
+        ],
+    );
+
+    let poisoned_bin = TempDir::new().unwrap();
+    let fake_cargo = poisoned_bin.path().join("cargo");
+    fs::write(
+        &fake_cargo,
+        indoc! {"
+            #!/bin/sh
+            echo 'verctl status must not spawn cargo' >&2
+            exit 99
+        "},
+    )
+    .unwrap();
+    fs::set_permissions(&fake_cargo, Permissions::from_mode(0o755)).unwrap();
+
+    let output = common::verctl()
+        .current_dir(dir.path())
+        .env("PATH", poisoned_bin.path())
+        .args(["status", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "verctl status failed without cargo:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["assets"]["matrix"]["include"][0]["id"], "linux-x64");
 }
