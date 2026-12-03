@@ -1,5 +1,19 @@
 # Changelog
 
+## verctl 0.9.1
+
+### Changed
+
+- Build locked rustdoc JSON in `verctl semver` for both the current tree and the baseline release git tag (fetching missing tags on demand) and invoke `cargo-semver-checks` offline on the two files, removing unlocked dependency resolution and publish-age cooldown retries ([#492](https://github.com/victor-software-house/verctl/pull/492)).
+- Package stock crates.io uploads once with `cargo package` and upload them directly through Cargo's transport-agnostic `crates-io` (`0.41.3`) crate over `reqwest` (`PUT /api/v1/crates/new`).
+  Read real HTTP `429` status codes, `Retry-After` headers, `Warnings`, and `cargo_compat` errors directly, reusing the packaged `.crate` archive on rate-limit retries without re-packaging ([#486](https://github.com/victor-software-house/verctl/pull/486)).
+- Proactively pace crates.io `PublishNew` (5 / 10m) and `PublishUpdate` (30 / 1m) bursts using a local leaky bucket.
+  During `verctl release bootstrap`, register trusted publishing for created crates before every wait or fatal upload stop, and sync the bucket on pre-spent `429`s via `verctl_core::http_date::parse_prefix` ([#485](https://github.com/victor-software-house/verctl/pull/485)).
+
+### Fixed
+
+- Read Cargo workspace members, inherited versions, targets, features, and `target_directory` in-process via `cargo_toml`, `glob`, and `cargo-config2` instead of shelling out to `cargo metadata`, so `verctl status`, `verctl check`, and `verctl version` work on virtual Cargo workspaces with no `cargo` binary installed ([#497](https://github.com/victor-software-house/verctl/pull/497)).
+
 ## verctl 0.9.1-rc.2
 
 ### Fixed
