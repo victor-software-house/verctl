@@ -25,7 +25,7 @@ use verctl_registry::CratesIo;
 use crate::Writes;
 use crate::first_publish::{Row, State, TrustpubPolicy, select};
 use crate::publish::{
-    self, Allow, BootstrapWait, BurstHandling, Outcome, Scope, run_pending_with_burst,
+    self, Allow, BootstrapWait, BurstHandling, Outcome, PendingRun, Scope, run_pending_with_burst,
 };
 use crate::rate_limit::Bucket;
 use crate::registry_check::{Crate, crates_from_env};
@@ -112,17 +112,17 @@ pub fn run(
             }
             _ => BurstHandling::release_only(),
         };
-        run_pending_with_burst(
+        let inputs = PendingRun {
             config,
             config_path,
             root,
             mode,
-            &scope,
-            request.allow,
-            request.registry_token,
-            request.crates_io,
-            &mut burst,
-        )?
+            scope: &scope,
+            allow: request.allow,
+            registry_token: request.registry_token,
+            crates_io: request.crates_io,
+        };
+        run_pending_with_burst(&inputs, &mut burst)?
     };
     if run.created.is_empty() || !matches!(run.outcome, Outcome::Released | Outcome::DeferredToOidc)
     {

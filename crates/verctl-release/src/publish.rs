@@ -26,7 +26,7 @@ mod prepare;
 mod tags;
 mod upload;
 
-use assets::{asset_files, declared_assets, still_lacking, upload_declared_assets};
+use assets::{DeclaredAssets, asset_files, declared_assets, still_lacking, upload_declared_assets};
 #[cfg(test)]
 use assets::{assets_of, lacking};
 use bootstrap_defer::{complete_or_defer, stage_drafts_for_bootstrap};
@@ -381,6 +381,18 @@ pub struct Run {
 /// - A tag, or a published Release, is at a commit other than HEAD.
 /// - A declared tarball is neither on the draft nor in `scope.assets_dir`.
 /// - A draft, asset, publisher, or tag step fails.
+/// Shared inputs for [`run_pending_with_burst`].
+pub(crate) struct PendingRun<'a> {
+    pub(crate) config: &'a Config,
+    pub(crate) config_path: &'a Path,
+    pub(crate) root: &'a Path,
+    pub(crate) mode: Writes,
+    pub(crate) scope: &'a Scope,
+    pub(crate) allow: Allow,
+    pub(crate) registry_token: Option<&'a RegistryToken>,
+    pub(crate) crates_io: CratesIo<'a>,
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is one input of the release; a struct would be built once per call"
@@ -395,7 +407,7 @@ pub fn run_pending(
     registry_token: Option<&RegistryToken>,
     crates_io: CratesIo<'_>,
 ) -> Result<Run> {
-    run_pending_with_burst(
+    let inputs = PendingRun {
         config,
         config_path,
         root,
@@ -404,27 +416,26 @@ pub fn run_pending(
         allow,
         registry_token,
         crates_io,
-        &mut BurstHandling::release_only(),
-    )
+    };
+    run_pending_with_burst(&inputs, &mut BurstHandling::release_only())
 }
 
 /// Like [`run_pending`], with configurable handling for crates.io
 /// `429 Too Many Requests` burst limits during `release bootstrap`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "each argument is one input of the release; a struct would be built once per call"
-)]
 pub(crate) fn run_pending_with_burst(
-    config: &Config,
-    config_path: &Path,
-    root: &Path,
-    mode: Writes,
-    scope: &Scope,
-    allow: Allow,
-    registry_token: Option<&RegistryToken>,
-    crates_io: CratesIo<'_>,
+    inputs: &PendingRun<'_>,
     burst: &mut BurstHandling<'_>,
 ) -> Result<Run> {
+    let PendingRun {
+        config,
+        config_path,
+        root,
+        mode,
+        scope,
+        allow,
+        registry_token,
+        crates_io,
+    } = *inputs;
     let planned = plan(config, root)?;
     let declared = declared_assets(config, root, scope)?;
     full_history(root)?;
@@ -455,18 +466,32 @@ pub(crate) fn run_pending_with_burst(
         pending,
     };
     let prepared = read_release(config, root, &planned, scope, crates_io, mode, gate)?;
-    let (reads, staging) = match prepared {
+    let (reads, write_mode) = match prepared {
         Preparation::Stopped(run) => return Ok(*run),
-        Preparation::Ready(reads) => (*reads, false),
-        Preparation::StageForBootstrap(reads) => (*reads, true),
+        Preparation::Ready(reads) => (*reads, WriteMode::Release),
+        Preparation::StageForBootstrap(reads) => (*reads, WriteMode::StageForBootstrap),
     };
     if mode.is_dry_run() {
-        return Ok(if staging {
-            stage_dry_run(reads, &declared)
-        } else {
-            dry_run_of(reads, &declared)
+        return Ok(match write_mode {
+            WriteMode::StageForBootstrap => stage_dry_run(reads, &declared),
+            WriteMode::Release => dry_run_of(reads, &declared),
         });
     }
+    apply_release(inputs, reads, &declared, write_mode, burst)
+}
+
+enum WriteMode {
+    Release,
+    StageForBootstrap,
+}
+
+fn apply_release(
+    inputs: &PendingRun<'_>,
+    reads: ReleaseContext<'_>,
+    declared: &DeclaredAssets,
+    write_mode: WriteMode,
+    burst: &mut BurstHandling<'_>,
+) -> Result<Run> {
     let ReleaseContext {
         token,
         repo,
@@ -478,19 +503,34 @@ pub(crate) fn run_pending_with_burst(
         shortfalls,
         proof,
     } = reads;
-    let files = asset_files(&tags, &declared, scope.assets_dir.as_deref())?;
+    let files = asset_files(&tags, declared, inputs.scope.assets_dir.as_deref())?;
     let owed: Vec<Vec<String>> = tags
         .iter()
-        .map(|tag| still_lacking(tag, &declared, &files))
+        .map(|tag| still_lacking(tag, declared, &files))
         .collect();
     let drafts = tags
         .iter()
-        .map(|tag| tag.open(&token, &repo, &head, &declared))
+        .map(|tag| tag.open(&token, &repo, &head, declared))
         .collect::<Result<Vec<_>>>()?;
-    upload_declared_assets(&token, &repo, &tags, &drafts, &declared, &files)?;
-    if staging {
+    upload_declared_assets(&token, &repo, &tags, &drafts, declared, &files)?;
+    let session = bootstrap_defer::DraftSession {
+        token: &token,
+        repo: &repo,
+        head: &head,
+        tags: &tags,
+        declared,
+    };
+    if matches!(write_mode, WriteMode::StageForBootstrap) {
         return stage_drafts_for_bootstrap(
-            &token, &repo, drafts, &owed, already, allowed, shortfalls, &proof,
+            &session,
+            drafts,
+            &owed,
+            bootstrap_defer::StagedReport {
+                already,
+                allowed,
+                shortfalls,
+                proof: &proof,
+            },
         );
     }
     let Uploaded {
@@ -498,14 +538,18 @@ pub(crate) fn run_pending_with_burst(
         created,
         deferred,
         warnings: mut upload_warnings,
-    } = match run_uploads(uploads, registry_token, crates_io, &scope.new_crates, burst) {
+    } = match run_uploads(
+        uploads,
+        inputs.registry_token,
+        inputs.crates_io,
+        &inputs.scope.new_crates,
+        burst,
+    ) {
         Ok(uploaded) => uploaded,
         Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
     };
     let packages = already.into_iter().chain(lines).collect();
-    let (outcome, completion) = complete_or_defer(
-        &token, &repo, &head, &tags, &declared, drafts, &owed, &deferred,
-    )?;
+    let (outcome, completion) = complete_or_defer(&session, drafts, &owed, &deferred)?;
     upload_warnings.extend(completion.warnings);
     Ok(Run {
         outcome,

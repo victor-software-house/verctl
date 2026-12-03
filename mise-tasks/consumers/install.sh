@@ -36,10 +36,10 @@ for platform in $(printf '%s' "$PLATFORMS" | tr , ' '); do
 done
 echo "✔ mise.lock lists $PLATFORMS"
 
-version=$(mise exec -- verctl --version)
-case "$version" in
-  *"$VERSION"*) echo "✔ $version" ;;
-  *) fail "verctl --version printed '$version', not $VERSION" ;;
+printed_version=$(mise exec -- verctl --version)
+case "$printed_version" in
+  *"$VERSION"*) echo "✔ $printed_version" ;;
+  *) fail "verctl --version printed '$printed_version', not $VERSION" ;;
 esac
 
 if [ "$LIBC" = none ]; then

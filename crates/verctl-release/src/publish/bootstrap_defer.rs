@@ -45,28 +45,29 @@ pub(super) enum UploadAction {
     Publish,
 }
 
+/// Shared run-wide credentials and deferral inputs for [`upload_action`].
+pub(super) struct UploadPolicy<'a> {
+    pub(super) registry_token: Option<&'a RegistryToken>,
+    pub(super) crates_io: registry::CratesIo<'a>,
+    pub(super) new_crates: &'a NewCrates,
+}
+
 /// Inspect whether `upload` is already listed, must be deferred to OIDC CI
 /// because it targets an existing `trustpub_only` crate without an OIDC token
 /// (or transitively depends on a deferred workspace crate), or should be
 /// uploaded now.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "checks registry listing and transitive deferral using the per-upload context"
-)]
 pub(super) fn upload_action(
     upload: &Upload,
     coord: &str,
     slot: CrateSlot,
     env: Option<(&str, &str)>,
-    registry_token: Option<&RegistryToken>,
-    crates_io: registry::CratesIo<'_>,
-    new_crates: &NewCrates,
+    policy: &UploadPolicy<'_>,
     deferred: &[String],
 ) -> Result<UploadAction> {
     let already_listed = !matches!(&upload.check, registry::Check::Unchecked)
         && upload
             .check
-            .lists(crates_io.index, &upload.version, env.as_slice())
+            .lists(policy.crates_io.index, &upload.version, env.as_slice())
             .with_context(|| coord.to_owned())?;
     if already_listed {
         return Ok(UploadAction::AlreadyListed);
@@ -85,12 +86,33 @@ pub(super) fn upload_action(
         return Ok(UploadAction::DeferToOidc(name));
     }
     if matches!(slot, CrateSlot::Update)
-        && let Some(name) =
-            deferred_trustpub_only_crate(upload, registry_token, new_crates, crates_io.api)?
+        && let Some(name) = deferred_trustpub_only_crate(
+            upload,
+            policy.registry_token,
+            policy.new_crates,
+            policy.crates_io.api,
+        )?
     {
         return Ok(UploadAction::DeferToOidc(name));
     }
     Ok(UploadAction::Publish)
+}
+
+/// Shared GitHub Release context for draft staging and tag finalization.
+pub(super) struct DraftSession<'a> {
+    pub(super) token: &'a str,
+    pub(super) repo: &'a github::Repo,
+    pub(super) head: &'a str,
+    pub(super) tags: &'a [TagRelease],
+    pub(super) declared: &'a DeclaredAssets,
+}
+
+/// Report fields collected before staging drafts for bootstrap.
+pub(super) struct StagedReport<'a> {
+    pub(super) already: Vec<Row>,
+    pub(super) allowed: Vec<Exemption>,
+    pub(super) shortfalls: Vec<pending::Shortfall>,
+    pub(super) proof: &'a Proof,
 }
 
 /// Collect each Release URL and any missing-asset warnings without publishing
@@ -119,31 +141,25 @@ fn collect_drafts(
 /// Report the staged draft Releases without publishing any crate or creating
 /// any tag, so the operator can run `verctl release bootstrap` locally and
 /// finalize the exact same mutable draft into the one immutable Release.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "collects the release context fields into the final staged Run report"
-)]
 pub(super) fn stage_drafts_for_bootstrap(
-    token: &str,
-    repo: &github::Repo,
+    session: &DraftSession<'_>,
     drafts: Vec<ReleaseHandle>,
     owed: &[Vec<String>],
-    already: Vec<Row>,
-    allowed: Vec<Exemption>,
-    shortfalls: Vec<pending::Shortfall>,
-    proof: &Proof,
+    report: StagedReport<'_>,
 ) -> Result<Run> {
-    let (releases, warnings) = collect_drafts(token, repo, drafts, owed)?;
-    let awaiting_bootstrap = proof.missing_crates();
-    let proof_rows = proof.rows_after(&awaiting_bootstrap, &awaiting_bootstrap);
+    let (releases, warnings) = collect_drafts(session.token, session.repo, drafts, owed)?;
+    let awaiting_bootstrap = report.proof.missing_crates();
+    let proof_rows = report
+        .proof
+        .rows_after(&awaiting_bootstrap, &awaiting_bootstrap);
     Ok(Run {
         outcome: Outcome::AwaitingBootstrap,
         published: Summary {
-            packages: already,
+            packages: report.already,
             releases,
         },
-        allowed,
-        shortfalls,
+        allowed: report.allowed,
+        shortfalls: report.shortfalls,
         warnings,
         proof: proof_rows,
         checked: None,
@@ -155,16 +171,8 @@ pub(super) fn stage_drafts_for_bootstrap(
 /// Finalize Releases into tags when nothing was deferred, or leave draft
 /// Releases open with `Outcome::DeferredToOidc` when existing `trustpub_only`
 /// crates wait on OIDC CI.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "forwards release context to finish_releases or draft deferral"
-)]
 pub(super) fn complete_or_defer(
-    token: &str,
-    repo: &github::Repo,
-    head: &str,
-    tags: &[TagRelease],
-    declared: &DeclaredAssets,
+    session: &DraftSession<'_>,
     drafts: Vec<ReleaseHandle>,
     owed: &[Vec<String>],
     deferred: &[String],
@@ -172,12 +180,20 @@ pub(super) fn complete_or_defer(
     if deferred.is_empty() {
         Ok((
             Outcome::Released,
-            finish_releases(token, repo, head, tags, declared, drafts, owed)?,
+            finish_releases(
+                session.token,
+                session.repo,
+                session.head,
+                session.tags,
+                session.declared,
+                drafts,
+                owed,
+            )?,
         ))
     } else {
         Ok((
             Outcome::DeferredToOidc,
-            leave_drafts_for_oidc(token, repo, drafts, owed, deferred)?,
+            leave_drafts_for_oidc(session.token, session.repo, drafts, owed, deferred)?,
         ))
     }
 }
