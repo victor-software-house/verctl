@@ -5,7 +5,7 @@ use std::path::Path;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
 use ctl_core::flags;
-use ctl_core::format::FormatName;
+use ctl_core::format::{FormatName, Formats};
 use semver::Version;
 use verctl_core::config::Attest;
 use verctl_registry::CRATES_IO_API;
@@ -672,82 +672,73 @@ fn assert_no_short_collisions(command: &clap::Command, inherited: &BTreeSet<char
 
 #[test]
 fn hand_typed_short_flags_parse_without_collisions() {
-    let root = Cli::command();
+    let root = Formats::builtin().augment(Cli::command());
     root.clone().debug_assert();
     assert_no_short_collisions(&root, &BTreeSet::new());
 
-    match parse(&["verctl", "status", "-v", "libfoo", "-s", "-N"])
+    let Command::Status(args) = parse(&["verctl", "status", "-v", "libfoo", "-s", "-N"])
         .expect("status short flags")
         .command
-    {
-        Command::Status(args) => {
-            assert_eq!(args.vendored.as_deref(), Some("libfoo"));
-            assert!(args.skip_assets);
-            assert!(args.new_crates);
-        }
-        other => panic!("expected status, got {other:?}"),
-    }
+    else {
+        panic!("expected status command");
+    };
+    assert_eq!(args.vendored.as_deref(), Some("libfoo"));
+    assert!(args.skip_assets);
+    assert!(args.new_crates);
 
     assert!(version_from(&["-p"]).open_pr());
     assert!(!version_from(&["-p", "-P"]).open_pr());
 
-    match parse(&[
+    let Command::Release(args) = parse(&[
         "verctl", "release", "-s", "-r", "-a", "dist", "-N", "-W", "-B",
     ])
     .expect("release short flags")
     .command
-    {
-        Command::Release(args) => {
-            assert!(args.skip_assets);
-            assert!(args.releases_only);
-            assert_eq!(args.assets_dir.as_deref(), Some(Path::new("dist")));
-            assert!(args.new_crates);
-            assert!(args.allow.allow_workflow_change);
-            assert!(args.allow.allow_off_default_branch);
-        }
-        other => panic!("expected release, got {other:?}"),
-    }
+    else {
+        panic!("expected release command");
+    };
+    assert!(args.skip_assets);
+    assert!(args.releases_only);
+    assert_eq!(args.assets_dir.as_deref(), Some(Path::new("dist")));
+    assert!(args.new_crates);
+    assert!(args.allow.allow_workflow_change);
+    assert!(args.allow.allow_off_default_branch);
 
-    match parse(&["verctl", "release", "asset", "linux-x64", "-v", "libfoo"])
-        .expect("release asset short flags")
-        .command
-    {
-        Command::Release(args) => match args.step {
-            Some(ReleaseStep::Asset(asset)) => {
-                assert_eq!(asset.vendored.as_deref(), Some("libfoo"));
-            }
-            other => panic!("expected asset step, got {other:?}"),
-        },
-        other => panic!("expected release, got {other:?}"),
-    }
+    let Command::Release(args) =
+        parse(&["verctl", "release", "asset", "linux-x64", "-v", "libfoo"])
+            .expect("release asset short flags")
+            .command
+    else {
+        panic!("expected release command");
+    };
+    let Some(ReleaseStep::Asset(asset)) = args.step else {
+        panic!("expected asset step");
+    };
+    assert_eq!(asset.vendored.as_deref(), Some("libfoo"));
 
-    match parse(&["verctl", "release", "bootstrap", "-T", "-s", "-N"])
+    let Command::Release(args) = parse(&["verctl", "release", "bootstrap", "-T", "-s", "-N"])
         .expect("release bootstrap short flags")
         .command
-    {
-        Command::Release(args) => match args.step {
-            Some(ReleaseStep::Bootstrap(bootstrap)) => {
-                assert!(bootstrap.allow_token_publish);
-                assert!(bootstrap.options.skip_assets);
-                assert!(bootstrap.options.new_crates);
-            }
-            other => panic!("expected bootstrap step, got {other:?}"),
-        },
-        other => panic!("expected release, got {other:?}"),
-    }
+    else {
+        panic!("expected release command");
+    };
+    let Some(ReleaseStep::Bootstrap(bootstrap)) = args.step else {
+        panic!("expected bootstrap step");
+    };
+    assert!(bootstrap.allow_token_publish);
+    assert!(bootstrap.options.skip_assets);
+    assert!(bootstrap.options.new_crates);
 
-    match parse(&["verctl", "release", "trust", "-T"])
+    let Command::Release(args) = parse(&["verctl", "release", "trust", "-T"])
         .expect("release trust short flags")
         .command
-    {
-        Command::Release(args) => match args.step {
-            Some(ReleaseStep::Trust(trust)) => {
-                assert!(trust.allow_token_publish);
-            }
-            other => panic!("expected trust step, got {other:?}"),
-        },
-        other => panic!("expected release, got {other:?}"),
-    }
+    else {
+        panic!("expected release command");
+    };
+    let Some(ReleaseStep::Trust(trust)) = args.step else {
+        panic!("expected trust step");
+    };
+    assert!(trust.allow_token_publish);
 }
 
 #[test]
