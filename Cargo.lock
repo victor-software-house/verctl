@@ -461,9 +461,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-core"
-version = "0.8.0-rc.3"
+version = "0.8.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3ea7500fd098d491ea7d742ac0b23e3309a67307654a60cfe8e25e793552eff"
+checksum = "4bbab000f9c95fd218f810a66b600b56354761f82430210cbebe77d54765bfac"
 dependencies = [
  "anyhow",
  "clap",
@@ -483,9 +483,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-input"
-version = "0.8.0-rc.3"
+version = "0.8.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "76fde08fa5f09409d6d9cb7bf90ae78fa8e0af6a176ad759b1aa920d03434bf1"
+checksum = "32ce8f1bdbcac23a92ba2746d3ab9a25cdd0db77bd5f8fef91b70ebf4035027d"
 dependencies = [
  "document-features",
  "garde",
@@ -495,18 +495,18 @@ dependencies = [
 
 [[package]]
 name = "ctl-layout"
-version = "0.8.0-rc.3"
+version = "0.8.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a95efff2409c41fc0a1d414f4731c2073c3f64f110dc206ef065e0c8b7817f2"
+checksum = "074212f5132c281fea0d90eab32d57e2a26d00fc8abfc0eb48fc6e0510197cec"
 dependencies = [
  "ctl-text",
 ]
 
 [[package]]
 name = "ctl-term"
-version = "0.8.0-rc.3"
+version = "0.8.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5374d90c0b5523867b69fe957a380749f51ccd8c9d200bd5c1604e2525e4152"
+checksum = "ba591ce50b82f0958875c6e9d7f7fb6e5a386c4a364a98d36baef0548c8e1873"
 dependencies = [
  "anstyle",
  "ctl-text",
@@ -515,9 +515,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-text"
-version = "0.8.0-rc.3"
+version = "0.8.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aec34bb817b3c50dd74b40a0a136ca00524b01db9c5b36ec3d56f8fc57c7de96"
+checksum = "92301b80a7723f0b670c40224d374f48051dd0a95166ed32eb4be12fcd5b6095"
 dependencies = [
  "anstyle",
  "unicode-bidi",
