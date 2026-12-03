@@ -803,6 +803,7 @@ async fn a_rate_limit_on_the_second_crate_leaves_the_draft_and_no_tag() {
         panic!("one PATCH, the stop record: {updates:?}");
     };
     assert!(update.get("draft").is_none(), "{update}");
+    assert_eq!(update["tag_name"], TAG, "{update}");
     let body = update["body"].as_str().unwrap();
     let record = body
         .lines()

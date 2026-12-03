@@ -14,7 +14,10 @@ use octocrab::params::repos::Reference;
 use octocrab::repos::releases::MakeLatest;
 
 mod asset_upload;
+mod drafts;
+
 pub use asset_upload::asset_content_type;
+use drafts::{finalize, open_draft_with, publish_draft_with};
 use reqwest::header::HeaderValue;
 use reqwest::redirect::Policy;
 use tokio::runtime::Builder;
@@ -506,7 +509,28 @@ pub fn read_release(
 ) -> Result<ExistingRelease> {
     block(async {
         let crab = client(token)?;
-        read_release_with(&crab, repo, tag, head, list).await
+        read_release_with(&crab, repo, tag, None, head, list).await
+    })
+}
+
+/// Like [`read_release`], also matching an untagged draft Release
+/// (`untagged-*`) whose title equals `name` so reruns reuse or replace drafts
+/// whose tag GitHub cleared.
+///
+/// # Errors
+///
+/// Returns an error under the same conditions as [`read_release`].
+pub fn read_release_for(
+    token: &str,
+    repo: &Repo,
+    tag: &str,
+    name: &str,
+    head: &str,
+    list: &ReleaseList,
+) -> Result<ExistingRelease> {
+    block(async {
+        let crab = client(token)?;
+        read_release_with(&crab, repo, tag, Some(name), head, list).await
     })
 }
 
@@ -514,6 +538,7 @@ async fn read_release_with(
     crab: &Octocrab,
     repo: &Repo,
     tag: &str,
+    title: Option<&str>,
     head: &str,
     list: &ReleaseList,
 ) -> Result<ExistingRelease> {
@@ -524,7 +549,7 @@ async fn read_release_with(
             "tag {tag} names {named}, not HEAD {head}"
         );
     }
-    let Some(release) = find_release(crab, repo, tag, list).await? else {
+    let Some(release) = find_release_for(crab, repo, tag, title, Some(head), list).await? else {
         return Ok(ExistingRelease::DraftState(DraftState::Missing));
     };
     let at_head = named.is_some() || release.target_commitish.eq_ignore_ascii_case(head);
@@ -569,49 +594,6 @@ pub fn open_draft(
         let crab = client(token)?;
         open_draft_with(&crab, repo, release, found).await
     })
-}
-
-async fn open_draft_with(
-    crab: &Octocrab,
-    repo: &Repo,
-    release: &NewRelease<'_>,
-    found: &DraftState,
-) -> Result<u64> {
-    let NewRelease {
-        tag,
-        name,
-        body,
-        sha,
-        stage,
-        assets: _,
-    } = *release;
-    let repos = crab.repos(&repo.owner, &repo.name);
-    let releases = repos.releases();
-    match found {
-        DraftState::AtHead(draft) => return Ok(draft.id),
-        DraftState::Stale(draft) => releases.delete(draft.id).await.with_context(|| {
-            format!(
-                "delete the draft release {tag} at {target}",
-                target = draft.target_commitish
-            )
-        })?,
-        DraftState::Missing => {}
-    }
-    let create = releases
-        .create(tag)
-        .name(name)
-        .body(body)
-        .draft(true)
-        .target_commitish(sha);
-    let create = match stage {
-        Stage::Stable => create,
-        Stage::Candidate => create.prerelease(true).make_latest(MakeLatest::False),
-    };
-    let created = create
-        .send()
-        .await
-        .map_err(|error| release_error(error, tag, sha))?;
-    Ok(created.id.into_inner())
 }
 
 /// The HTML URL of the Release `id`, draft or published, which the report of
@@ -661,28 +643,8 @@ pub fn publish_draft(
     })
 }
 
-async fn publish_draft_with(
-    crab: &Octocrab,
-    repo: &Repo,
-    release: &NewRelease<'_>,
-    id: u64,
-) -> Result<String> {
-    let draft: ReleaseRecord = crab
-        .get(
-            format!(
-                "/repos/{owner}/{name}/releases/{id}",
-                owner = repo.owner,
-                name = repo.name
-            ),
-            None::<&()>,
-        )
-        .await
-        .with_context(|| format!("read the draft release {}", release.tag))?;
-    finalize(crab, repo, release, &draft).await
-}
-
-/// Write `body` as the notes of draft `id` of `tag`, and nothing else, so
-/// the draft keeps its state: a failed run records why it stopped there.
+/// Write `body` as the notes of draft `id` of `tag`, preserving `tag_name`
+/// while leaving `draft` unset so the draft keeps both its state and its tag.
 ///
 /// # Errors
 ///
@@ -691,65 +653,8 @@ async fn publish_draft_with(
 pub fn write_draft_body(token: &str, repo: &Repo, tag: &str, id: u64, body: &str) -> Result<()> {
     block(async {
         let crab = client(token)?;
-        crab.repos(&repo.owner, &repo.name)
-            .releases()
-            .update(id)
-            .body(body)
-            .send()
-            .await
-            .with_context(|| format!("write the stop record into the draft release {tag}"))?;
-        Ok(())
+        drafts::write_draft_body_with(&crab, repo, tag, id, body).await
     })
-}
-
-/// Publish `draft` once every asset `release` declares is `uploaded` on it,
-/// and return its URL.
-///
-/// The update sends the title and notes this run has, `target_commitish`,
-/// and the settings its stage sets, so a draft someone edited reads as this
-/// run would have written it.
-/// A candidate stays a prerelease and never becomes the latest.
-/// A stable one sends `make_latest: legacy`, so GitHub decides by date and
-/// version, and an older version published late does not take the latest from
-/// a newer one ([update a release]).
-///
-/// [update a release]: https://docs.github.com/en/rest/releases/releases#update-a-release
-async fn finalize(
-    crab: &Octocrab,
-    repo: &Repo,
-    release: &NewRelease<'_>,
-    draft: &ReleaseRecord,
-) -> Result<String> {
-    let uploaded = draft.uploaded();
-    let missing: Vec<&str> = release
-        .assets
-        .iter()
-        .map(String::as_str)
-        .filter(|name| !uploaded.contains(name))
-        .collect();
-    ensure!(
-        missing.is_empty(),
-        "the draft release {tag} lacks {missing}, so it stays a draft; rerun release with them in --assets-dir, or with --skip-assets to publish it without them",
-        tag = draft.tag_name,
-        missing = missing.join(", ")
-    );
-    let repos = crab.repos(&repo.owner, &repo.name);
-    let releases = repos.releases();
-    let update = releases
-        .update(draft.id)
-        .name(release.name)
-        .body(release.body)
-        .target_commitish(release.sha)
-        .draft(false);
-    let update = match release.stage {
-        Stage::Stable => update.make_latest(MakeLatest::Legacy),
-        Stage::Candidate => update.prerelease(true).make_latest(MakeLatest::False),
-    };
-    let published = update
-        .send()
-        .await
-        .with_context(|| format!("publish the draft release {}", draft.tag_name))?;
-    Ok(published.html_url.to_string())
 }
 
 /// Prove that `tag` names `head`, reading it again after each of `delays`
@@ -1069,7 +974,7 @@ async fn download_asset(http: &reqwest::Client, token: &str, url: &str) -> Resul
 ///
 /// An Actions `GITHUB_TOKEN` can never carry `workflows`, so releasing an
 /// older version commit fails once a later commit changes a workflow.
-fn release_error(error: octocrab::Error, tag: &str, sha: &str) -> anyhow::Error {
+pub(crate) fn release_error(error: octocrab::Error, tag: &str, sha: &str) -> anyhow::Error {
     let forbidden = matches!(
         &error,
         octocrab::Error::GitHub { source, backtrace: _ } if source.status_code.as_u16() == 403
@@ -1320,13 +1225,15 @@ fn is_not_found(error: &octocrab::Error) -> bool {
 pub struct ReleaseRecord {
     id: u64,
     html_url: String,
-    tag_name: String,
+    pub(crate) tag_name: String,
+    #[serde(default)]
+    pub(crate) name: Option<String>,
     /// The commit or branch the tag is created at when the Release is
     /// published. GitHub reports it for every Release. A server that does not
     /// report it names no commit, so a draft without it is stale.
     #[serde(default)]
-    target_commitish: String,
-    draft: bool,
+    pub(crate) target_commitish: String,
+    pub(crate) draft: bool,
     /// Reported by GitHub for every Release. A server that does not report
     /// it keeps the Release mutable.
     #[serde(default)]
@@ -1401,19 +1308,21 @@ pub struct ReleaseList {
 }
 
 impl ReleaseList {
-    /// The newest Release the list contains for `tag`, reading the list first
-    /// when no lookup has yet.
-    async fn find(&self, crab: &Octocrab, repo: &Repo, tag: &str) -> Result<Option<ReleaseRecord>> {
+    async fn find_for(
+        &self,
+        crab: &Octocrab,
+        repo: &Repo,
+        tag: &str,
+        title: Option<&str>,
+        head: Option<&str>,
+    ) -> Result<Option<ReleaseRecord>> {
         let listed = if let Some(listed) = self.listed.get() {
             listed
         } else {
             let read = list_releases(crab, repo).await?;
             self.listed.get_or_init(|| read)
         };
-        Ok(listed
-            .iter()
-            .find(|release| release.tag_name == tag)
-            .cloned())
+        Ok(drafts::select_release(listed, tag, title, head))
     }
 }
 
@@ -1462,6 +1371,17 @@ async fn find_release(
     tag: &str,
     list: &ReleaseList,
 ) -> Result<Option<ReleaseRecord>> {
+    find_release_for(crab, repo, tag, None, None, list).await
+}
+
+async fn find_release_for(
+    crab: &Octocrab,
+    repo: &Repo,
+    tag: &str,
+    title: Option<&str>,
+    head: Option<&str>,
+    list: &ReleaseList,
+) -> Result<Option<ReleaseRecord>> {
     let published: Result<ReleaseRecord, _> = crab
         .get(
             format!(
@@ -1477,7 +1397,7 @@ async fn find_release(
         Err(error) if is_not_found(&error) => {}
         Err(error) => return Err(lookup_failed(error, format!("get release {tag}"))),
     }
-    list.find(crab, repo, tag).await
+    list.find_for(crab, repo, tag, title, head).await
 }
 
 /// Attach `tarball` to the release for `tag`.
@@ -2130,7 +2050,10 @@ mod tests {
     fn publish_draft() -> wiremock::MockBuilder {
         Mock::given(method("PATCH"))
             .and(path(format!("/repos/{OWNER}/{NAME}/releases/1")))
-            .and(body_partial_json(serde_json::json!({ "draft": false })))
+            .and(body_partial_json(serde_json::json!({
+                "tag_name": TAG,
+                "draft": false
+            })))
     }
 
     fn create_at_published_sha() -> Mock {
@@ -2479,10 +2402,53 @@ mod tests {
             &crab(&server.uri()),
             &repo(),
             TAG,
+            None,
             PUBLISHED,
             &ReleaseList::default(),
         )
         .await
+    }
+
+    #[tokio::test]
+    async fn an_untagged_draft_matching_the_title_at_head_is_reused_and_published_with_tag() {
+        let server = MockServer::start().await;
+        missing_tag().mount(&server).await;
+        missing_release().mount(&server).await;
+        let mut untagged = draft_json(&[("app.pkg", "uploaded")]);
+        untagged["tag_name"] = "untagged-def8eb8b707145e629b3".into();
+        untagged["name"] = "demo 0.4.0".into();
+        listed_releases(serde_json::json!([untagged.clone()]))
+            .mount(&server)
+            .await;
+        let super::ExistingRelease::DraftState(super::DraftState::AtHead(draft)) =
+            super::read_release_with(
+                &crab(&server.uri()),
+                &repo(),
+                TAG,
+                Some("demo 0.4.0"),
+                PUBLISHED,
+                &ReleaseList::default(),
+            )
+            .await
+            .unwrap()
+        else {
+            panic!("expected untagged draft at HEAD to be reused");
+        };
+        assert_eq!(draft.id(), 1);
+        Mock::given(method("GET"))
+            .and(path(format!("/repos/{OWNER}/{NAME}/releases/1")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(untagged))
+            .mount(&server)
+            .await;
+        publish_draft()
+            .respond_with(ResponseTemplate::new(200).set_body_json(release_json(PUBLISHED)))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let declared = ["app.pkg".to_owned()];
+        super::publish_draft_with(&crab(&server.uri()), &repo(), &with_assets(&declared), 1)
+            .await
+            .unwrap();
     }
 
     /// A tag on another commit fails before any write, whatever its Release:

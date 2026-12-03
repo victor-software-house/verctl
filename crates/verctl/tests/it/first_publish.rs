@@ -921,6 +921,7 @@ async fn new_run_plans_a_new_standalone_package() {
     assert_eq!(draft["tag_name"], "v0.0.0", "{draft}");
     assert_eq!(draft["draft"], true, "{draft}");
     let published = body_of(&world.github, "PATCH", "/repos/acme/demo/releases/1").await;
+    assert_eq!(published["tag_name"], "v0.0.0", "{published}");
     assert_eq!(published["draft"], false, "{published}");
     assert_eq!(count(&world.github, "POST").await, 1);
 }
