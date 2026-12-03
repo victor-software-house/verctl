@@ -12,7 +12,7 @@ use verctl_registry::CratesIo;
 use super::assets::TagRelease;
 use super::dry_run::{at_head, nothing_to_release, proof_failed};
 use super::tags::zero_tags;
-use super::{Allow, Check, Entry, Exemption, Outcome, Plan, Row, Run, Scope};
+use super::{Allow, Check, Entry, Exemption, Plan, Row, Run, Scope};
 use crate::publisher::Upload;
 use crate::registry_check::{self, Proof};
 use crate::{Writes, forge, pending, publisher, release};

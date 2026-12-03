@@ -26,9 +26,9 @@ mod prepare;
 mod tags;
 mod upload;
 
-#[cfg(test)]
-use assets::lacking;
 use assets::{asset_files, declared_assets, still_lacking, upload_declared_assets};
+#[cfg(test)]
+use assets::{assets_of, lacking};
 use bootstrap_defer::{complete_or_defer, stage_drafts_for_bootstrap};
 pub(crate) use burst::{BootstrapWait, BurstHandling};
 #[cfg(test)]

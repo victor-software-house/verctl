@@ -11,9 +11,9 @@
 //! ships other files lists its own `files`. PR CI never reads this list.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::env;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use std::{env, fs};
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
