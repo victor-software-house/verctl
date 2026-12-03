@@ -675,9 +675,10 @@ The package must also be linked to the publishing repository with Write access u
 
 ### Which `verctl` finalizes a release
 
-In `release.yml`, the `plan` job resolves `verctl` from the current default branch's mise pin and passes that exact version (`packslip:victor-software-house/verctl@<version>`) to every `assets` and `publish` job.
-Releases run from `HEAD` rather than checking out an older historical commit, so a retry after a tooling fix always finalizes with the newer pinned binary.
-In a hand-written workflow that checks out an older release commit by SHA, pin the finalizing `verctl` version from the workflow itself instead of reading the mise pin from the older commit.
+In `release.yml`, the `plan` job resolves `verctl` from the mise pin at the checked-out commit and, unless `verctl-artifact` is set, passes that exact version (`packslip:victor-software-house/verctl@<version>`) to every `assets` and `publish` job.
+Re-running the same workflow run keeps that run's original commit and pin.
+To finalize with a tooling fix, update the pin on the default branch and trigger a new run (`push` or `workflow_dispatch`) from the updated branch.
+In a hand-written workflow that checks out an older release commit by SHA, pin the finalizing `verctl` binary from the workflow itself instead of reading the mise pin from the older commit.
 
 ## Operator documents
 
