@@ -312,15 +312,12 @@ pub(crate) fn rewrite_npm_req(old_req: &str, new_version: &Version) -> Option<St
 }
 
 fn split_simple_op(req: &str) -> (&str, &str) {
-    if let Some(rest) = req.strip_prefix('^') {
-        ("^", rest.trim_start())
-    } else if let Some(rest) = req.strip_prefix('~') {
-        ("~", rest.trim_start())
-    } else if let Some(rest) = req.strip_prefix('=') {
-        ("=", rest.trim_start())
-    } else {
-        ("", req)
+    for prefix in ["^", "~", "="] {
+        if let Some(rest) = req.strip_prefix(prefix) {
+            return (prefix, rest.trim_start());
+        }
     }
+    ("", req)
 }
 
 fn format_preserved(op: &str, rest: &str, new_version: &Version, fallback_op: &str) -> String {
