@@ -48,24 +48,33 @@ fn percent_encode_query(value: &str) -> String {
 }
 
 /// Uploads `body` as release asset `name` on `release_id`, setting
-/// `Content-Type` from [`asset_content_type`].
+/// `Content-Type` from [`asset_content_type`]. Uses `upload_url` directly when
+/// present to avoid a redundant Release lookup, falling back to fetching the
+/// Release only when `upload_url` is empty.
 pub(crate) async fn post_release_asset(
     crab: &Octocrab,
     repo: &Repo,
     release_id: u64,
+    upload_url: &str,
     name: &str,
     body: bytes::Bytes,
 ) -> Result<octocrab::Result<Asset>> {
-    let release = match crab
-        .repos(&repo.owner, &repo.name)
-        .releases()
-        .get(release_id)
-        .await
-    {
-        Ok(release) => release,
-        Err(error) => return Ok(Err(error)),
+    let fetched;
+    let template = if upload_url.is_empty() {
+        fetched = match crab
+            .repos(&repo.owner, &repo.name)
+            .releases()
+            .get(release_id)
+            .await
+        {
+            Ok(release) => release.upload_url,
+            Err(error) => return Ok(Err(error)),
+        };
+        fetched.as_str()
+    } else {
+        upload_url
     };
-    let base = release.upload_url.replace("{?name,label}", "");
+    let base = template.replace("{?name,label}", "");
     let uri = format!("{base}?name={}", percent_encode_query(name));
     let request = Request::builder()
         .method(Method::POST)
@@ -83,4 +92,16 @@ pub(crate) async fn post_release_asset(
         Err(error) => return Ok(Err(error)),
     };
     Ok(Asset::from_response(response).await)
+}
+
+/// GitHub's 422 for an upload whose name the release already has, from
+/// [upload a release asset].
+///
+/// [upload a release asset]: https://docs.github.com/en/rest/releases/assets#upload-a-release-asset
+pub(crate) fn is_already_exists(error: &octocrab::Error) -> bool {
+    matches!(error, octocrab::Error::GitHub { source, backtrace: _ }
+    if source.status_code.as_u16() == 422
+        && source.errors.iter().flatten().any(|detail| {
+            detail.get("code").and_then(serde_json::Value::as_str) == Some("already_exists")
+        }))
 }

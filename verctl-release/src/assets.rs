@@ -342,7 +342,7 @@ struct GithubMatrix {
 /// Returns an error when the matrix cannot be encoded as JSON, or when the
 /// file at `path` cannot be opened or written.
 pub fn write_github_output(plan: &AssetsPlan, path: &Path) -> Result<()> {
-    let include = plan
+    let include: Vec<GithubRow> = plan
         .matrix
         .include
         .iter()
@@ -352,6 +352,7 @@ pub fn write_github_output(plan: &AssetsPlan, path: &Path) -> Result<()> {
             labels: row.labels.clone(),
         })
         .collect();
+    let has_assets = !include.is_empty();
     let manifest = plan
         .packslip
         .as_ref()
@@ -369,7 +370,7 @@ pub fn write_github_output(plan: &AssetsPlan, path: &Path) -> Result<()> {
     write_matrix_output(
         path,
         MatrixOutput {
-            has_assets: plan.has_assets,
+            has_assets,
             tag: &plan.tag,
             include,
             extra: &extra,
@@ -1815,7 +1816,14 @@ mod tests {
         let out = root.path().join("out");
         fs::create_dir_all(&out).unwrap();
         let bin = out.join("verctl");
-        fs::write(&bin, b"#!/bin/sh\necho zip\n").unwrap();
+        fs::write(
+            &bin,
+            indoc::indoc! {"
+                #!/bin/sh
+                echo zip
+            "},
+        )
+        .unwrap();
         fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
 
         let planned = plan(&config, root.path()).unwrap();
@@ -1845,8 +1853,24 @@ mod tests {
         let out = root.path().join("out");
         super::write_github_output(&planned, &out).unwrap();
         let text = fs::read_to_string(&out).unwrap();
+        assert!(text.contains("has_assets=true\n"), "{text}");
         assert!(text.contains("\"linux-x64\""), "{text}");
         assert!(!text.contains("\"macos-pkg\""), "{text}");
+
+        let external_only = with(indoc::indoc! {"
+            assets:
+              macos-pkg:
+                format: raw
+                external: true
+                name: App.pkg
+        "})
+        .unwrap();
+        let ext_plan = plan(&external_only, root.path()).unwrap();
+        let ext_out = root.path().join("ext-out");
+        super::write_github_output(&ext_plan, &ext_out).unwrap();
+        let ext_text = fs::read_to_string(&ext_out).unwrap();
+        assert!(ext_text.contains("has_assets=false\n"), "{ext_text}");
+        assert!(ext_text.contains("matrix={\"include\":[]}\n"), "{ext_text}");
 
         let err = super::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
         let msg = format!("{err:#}");

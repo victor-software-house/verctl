@@ -864,7 +864,7 @@ async fn ensure_vendored_release_with(
         .await;
     match created {
         Ok(release) => Ok(release.html_url.to_string()),
-        Err(error) if is_already_exists(&error) => {
+        Err(error) if asset_upload::is_already_exists(&error) => {
             let release = releases
                 .get_by_tag(tag)
                 .await
@@ -1334,6 +1334,8 @@ pub struct ReleaseRecord {
     /// The notes. GitHub reports `null` for a Release with none.
     #[serde(default)]
     body: Option<String>,
+    #[serde(default)]
+    upload_url: String,
     assets: Vec<ForgeAsset>,
 }
 
@@ -1586,7 +1588,9 @@ async fn upload_release_asset_with(
     if release.uploaded().contains(&name) {
         return Ok(format!("already {name}"));
     }
-    let uploaded = asset_upload::post_release_asset(crab, repo, release.id, name, body).await?;
+    let uploaded =
+        asset_upload::post_release_asset(crab, repo, release.id, &release.upload_url, name, body)
+            .await?;
     match uploaded {
         Ok(asset) => Ok(asset.browser_download_url.to_string()),
         // Two runs can release the same commit, and both build every asset.
@@ -1594,7 +1598,7 @@ async fn upload_release_asset_with(
         // cannot separate a duplicate from a mismatch. The name carries the
         // version and the target, and the tag fixes the commit, so a complete
         // asset of that name is this asset.
-        Err(error) if is_already_exists(&error) => {
+        Err(error) if asset_upload::is_already_exists(&error) => {
             let mut delays = settle.iter();
             loop {
                 let release = upload_target(crab, repo, target).await?;
@@ -1621,20 +1625,6 @@ async fn upload_release_asset_with(
         }
         Err(error) => Err(error).context("upload release asset"),
     }
-}
-
-/// GitHub's 422 for an upload whose name the release already has, from
-/// [upload a release asset].
-/// The code is only in the error's body: octocrab displays a GitHub error as
-/// "GitHub", so its text never names it.
-///
-/// [upload a release asset]: https://docs.github.com/en/rest/releases/assets#upload-a-release-asset
-fn is_already_exists(error: &octocrab::Error) -> bool {
-    matches!(error, octocrab::Error::GitHub { source, backtrace: _ }
-    if source.status_code.as_u16() == 422
-        && source.errors.iter().flatten().any(|detail| {
-            detail.get("code").and_then(serde_json::Value::as_str) == Some("already_exists")
-        }))
 }
 
 /// Who opened a pull request, and where its head branch lives.
@@ -3192,21 +3182,13 @@ mod tests {
         }
     }
 
-    fn upload_target_json(assets: &serde_json::Value) -> Mock {
+    fn upload_target_json(uri: &str, assets: &serde_json::Value) -> Mock {
         let mut json = release_json("main");
         json["assets"] = assets.clone();
-        Mock::given(method("GET"))
-            .and(path(format!("/repos/{OWNER}/{NAME}/releases/tags/{TAG}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json))
-    }
-
-    /// The release octocrab reads before an upload, pointing uploads at `uri`.
-    fn release_by_id(uri: &str) -> Mock {
-        let mut json = release_json("main");
         json["upload_url"] =
             format!("{uri}/upload/repos/{OWNER}/{NAME}/releases/1/assets{{?name,label}}").into();
         Mock::given(method("GET"))
-            .and(path(format!("/repos/{OWNER}/{NAME}/releases/1")))
+            .and(path(format!("/repos/{OWNER}/{NAME}/releases/tags/{TAG}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(json))
     }
 
@@ -3241,12 +3223,14 @@ mod tests {
     #[tokio::test]
     async fn an_asset_another_run_uploaded_is_already_done() {
         let server = MockServer::start().await;
-        upload_target_json(&serde_json::json!([
-            { "name": "app_1.0.0_linux_x64.tar.gz", "state": "uploaded" }
-        ]))
+        upload_target_json(
+            &server.uri(),
+            &serde_json::json!([
+                { "name": "app_1.0.0_linux_x64.tar.gz", "state": "uploaded" }
+            ]),
+        )
         .mount(&server)
         .await;
-        release_by_id(&server.uri()).mount(&server).await;
         upload_refused(422, already_exists())
             .expect(0)
             .mount(&server)
@@ -3262,18 +3246,23 @@ mod tests {
         let server = MockServer::start().await;
         // The read before the upload and the first read after the refusal see
         // the other run still sending.
-        upload_target_json(&serde_json::json!([
-            { "name": "app_1.0.0_linux_x64.tar.gz", "state": "starter" }
-        ]))
+        upload_target_json(
+            &server.uri(),
+            &serde_json::json!([
+                { "name": "app_1.0.0_linux_x64.tar.gz", "state": "starter" }
+            ]),
+        )
         .up_to_n_times(2)
         .mount(&server)
         .await;
-        upload_target_json(&serde_json::json!([
-            { "name": "app_1.0.0_linux_x64.tar.gz", "state": "uploaded" }
-        ]))
+        upload_target_json(
+            &server.uri(),
+            &serde_json::json!([
+                { "name": "app_1.0.0_linux_x64.tar.gz", "state": "uploaded" }
+            ]),
+        )
         .mount(&server)
         .await;
-        release_by_id(&server.uri()).mount(&server).await;
         upload_refused(422, already_exists()).mount(&server).await;
         assert_eq!(
             upload(&server).await.unwrap(),
@@ -3284,12 +3273,14 @@ mod tests {
     #[tokio::test]
     async fn an_asset_whose_upload_broke_off_fails() {
         let server = MockServer::start().await;
-        upload_target_json(&serde_json::json!([
-            { "name": "app_1.0.0_linux_x64.tar.gz", "state": "starter" }
-        ]))
+        upload_target_json(
+            &server.uri(),
+            &serde_json::json!([
+                { "name": "app_1.0.0_linux_x64.tar.gz", "state": "starter" }
+            ]),
+        )
         .mount(&server)
         .await;
-        release_by_id(&server.uri()).mount(&server).await;
         upload_refused(422, already_exists()).mount(&server).await;
         let error = upload(&server).await.unwrap_err();
         assert!(format!("{error:#}").contains("\"starter\""), "{error:#}");
@@ -3298,10 +3289,9 @@ mod tests {
     #[tokio::test]
     async fn another_validation_failure_fails_the_upload() {
         let server = MockServer::start().await;
-        upload_target_json(&serde_json::json!([]))
+        upload_target_json(&server.uri(), &serde_json::json!([]))
             .mount(&server)
             .await;
-        release_by_id(&server.uri()).mount(&server).await;
         upload_refused(
             422,
             serde_json::json!({

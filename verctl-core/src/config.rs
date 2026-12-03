@@ -3947,7 +3947,7 @@ mod tests {
                         format: raw
                         file: ../App.pkg
                 "},
-                "..",
+                "must stay inside the repository",
             ),
             (
                 indoc! {r#"
@@ -3979,7 +3979,7 @@ mod tests {
                 "{:#}",
                 load(&format!("{PACKAGE}{snippet}")).expect_err(expected)
             );
-            assert!(error.contains(expected), "{snippet}\nerror: {error}");
+            assert!(error.contains(expected), "{snippet} | error: {error}");
         }
     }
 }

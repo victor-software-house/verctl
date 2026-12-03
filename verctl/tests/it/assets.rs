@@ -1135,7 +1135,14 @@ fn release_asset_stages_raw_file_rejects_symlinks_builds_zip_and_refuses_externa
     .expect("cargo");
     fs::create_dir_all(root.path().join("out")).expect("out");
     let binary = root.path().join("out/demo");
-    fs::write(&binary, "#!/bin/sh\necho ok\n").expect("bin");
+    fs::write(
+        &binary,
+        indoc! {"
+            #!/bin/sh
+            echo ok
+        "},
+    )
+    .expect("bin");
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).expect("chmod");
     fs::create_dir_all(root.path().join("build")).expect("build");
     fs::write(root.path().join("build/App.pkg"), b"raw-installer").expect("pkg");

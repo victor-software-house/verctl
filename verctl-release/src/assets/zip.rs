@@ -169,7 +169,6 @@ fn write_central_directory(
         out.write_all(&0_u16.to_le_bytes())?;
         out.write_all(&0_u16.to_le_bytes())?;
         out.write_all(&0_u16.to_le_bytes())?;
-        out.write_all(&0_u16.to_le_bytes())?;
         out.write_all(&record.external_attr.to_le_bytes())?;
         out.write_all(&record.local_offset.to_le_bytes())?;
         out.write_all(name_bytes)?;
@@ -231,6 +230,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use flate2::read::DeflateDecoder;
+    use indoc::indoc;
 
     use super::{UNIX_REGULAR_EXEC, UNIX_REGULAR_PLAIN, write_zip};
 
@@ -247,10 +247,14 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let bin = dir.path().join("demo");
         let doc = dir.path().join("share/README.txt");
+        let script = indoc! {"
+            #!/bin/sh
+            echo hi
+        "};
         fs::create_dir_all(doc.parent().unwrap()).unwrap();
-        fs::write(&bin, b"#!/bin/sh\necho hi\n").unwrap();
+        fs::write(&bin, script).unwrap();
         fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
-        fs::write(&doc, b"hello zip\n").unwrap();
+        fs::write(&doc, b"hello zip").unwrap();
         fs::set_permissions(&doc, fs::Permissions::from_mode(0o644)).unwrap();
 
         let archive = dir.path().join("demo.zip");
@@ -290,12 +294,12 @@ mod tests {
                 (
                     "demo".to_owned(),
                     UNIX_REGULAR_EXEC,
-                    b"#!/bin/sh\necho hi\n".to_vec()
+                    script.as_bytes().to_vec()
                 ),
                 (
                     "share/README.txt".to_owned(),
                     UNIX_REGULAR_PLAIN,
-                    b"hello zip\n".to_vec()
+                    b"hello zip".to_vec()
                 ),
             ]
         );
