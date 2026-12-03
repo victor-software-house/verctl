@@ -60,6 +60,10 @@ pub fn plan(config: &Config, fragments: &[Fragment], root: &Path) -> Result<Vec<
     plan_with_dependencies(config, fragments, root).map(|(entries, _)| entries)
 }
 
+/// Rewritten out-of-range workspace dependency requirements keyed by dependent
+/// package name.
+pub type DependentRewrites = BTreeMap<String, Vec<dependents::Rewrite>>;
+
 /// Like [`plan`], also returning each package's rewritten out-of-range
 /// workspace dependencies.
 ///
@@ -77,7 +81,7 @@ pub fn plan_with_dependencies(
     config: &Config,
     fragments: &[Fragment],
     root: &Path,
-) -> Result<(Vec<PlanEntry>, BTreeMap<String, Vec<dependents::Rewrite>>)> {
+) -> Result<(Vec<PlanEntry>, DependentRewrites)> {
     let mut by_name: BTreeMap<&str, Bump> = BTreeMap::new();
     for fragment in fragments {
         for package in &fragment.packages {
@@ -133,9 +137,7 @@ pub fn plan_with_dependencies(
 /// Deduplicated [`Dependency`] list per package for rendering changelog
 /// `Updated dependencies:` sections from [`plan_with_dependencies`] rewrites.
 #[must_use]
-pub fn changelog_dependencies(
-    rewrites: &BTreeMap<String, Vec<dependents::Rewrite>>,
-) -> BTreeMap<String, Vec<Dependency>> {
+pub fn changelog_dependencies(rewrites: &DependentRewrites) -> BTreeMap<String, Vec<Dependency>> {
     rewrites
         .iter()
         .map(|(pkg, list)| {
@@ -176,7 +178,7 @@ fn cascade_dependents(
     config: &Config,
     root: &Path,
     entries: &mut BTreeMap<String, PlanEntry>,
-) -> Result<BTreeMap<String, Vec<dependents::Rewrite>>> {
+) -> Result<DependentRewrites> {
     let mut all_rewrites = BTreeMap::new();
     let currents = config
         .packages
