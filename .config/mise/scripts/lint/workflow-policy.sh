@@ -91,5 +91,6 @@ set -- "$@" --namespace workflow_labels
 set -- "$@" --namespace workflow_permissions
 set -- "$@" --namespace workflow_pins
 set -- "$@" --namespace workflow_mise_env
+set -- "$@" --namespace workflow_scripts
 git ls-files -z ':(glob).github/workflows/*.yml' ':(glob).github/workflows/*.yaml' |
   xargs -0 conftest test "$@"

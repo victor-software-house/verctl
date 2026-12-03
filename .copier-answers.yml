@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier; edit with `copier update --data`.
-_commit: v0.0.186
+_commit: v0.0.187
 _src_path: https://github.com/victor-software-house/templates.git
 build_os: linux
 cargo_min_publish_age: 3 days
@@ -24,6 +24,10 @@ deny_bans:
     - verctl
     - ctl-core
     - clap_complete
+-   crate: crates-io
+    reason: crates.io upload protocol stays isolated in verctl-registry
+    wrappers:
+    - verctl-registry
 -   crate: reqwest
     reason: HTTP requests stay isolated in verctl-github and verctl-registry
     wrappers:
@@ -61,6 +65,7 @@ pieces:
 - lint_markdown
 - lint_toml
 - lint_typos
+- lint_shell
 - lint_prose
 - openspec
 - ci
@@ -123,4 +128,5 @@ workflow_policy:
 - permissions
 - pins
 - mise_env
+- scripts
 workflow_policy_namespaces: []

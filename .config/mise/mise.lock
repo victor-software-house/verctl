@@ -48,6 +48,29 @@ checksum_source = "mise-versions"
 url = "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.aarch64.tar.xz"
 url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/279056932"
 
+[[tools."aqua:mvdan/sh"]]
+version = "3.14.1"
+backend = "aqua:mvdan/sh"
+specifiers = ["3.14.1"]
+
+[tools."aqua:mvdan/sh"."platforms.linux-arm64"]
+checksum = "sha256:5f2db09dae91fca848f7adbdd014632e921a383863a2ad7e0450ad3aba0c6489"
+checksum_source = "mise-versions"
+url = "https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_arm64"
+url_api = "https://api.github.com/repos/mvdan/sh/releases/assets/547320869"
+
+[tools."aqua:mvdan/sh"."platforms.linux-x64"]
+checksum = "sha256:76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf"
+checksum_source = "mise-versions"
+url = "https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64"
+url_api = "https://api.github.com/repos/mvdan/sh/releases/assets/547320883"
+
+[tools."aqua:mvdan/sh"."platforms.macos-arm64"]
+checksum = "sha256:b7c872db63553ccffc7253aba3ed7d4885a27d83f1ba567b1138c6315a5847e5"
+checksum_source = "mise-versions"
+url = "https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_darwin_arm64"
+url_api = "https://api.github.com/repos/mvdan/sh/releases/assets/547320930"
+
 [[tools.conftest]]
 version = "0.71.1"
 backend = "aqua:open-policy-agent/conftest"
@@ -136,26 +159,26 @@ url = "https://github.com/victor-software-house/qctl/releases/download/v0.6.0/qc
 url_api = "https://api.github.com/repos/victor-software-house/qctl/releases/assets/671129358"
 
 [[tools."github:victor-software-house/verctl"]]
-version = "0.9.4"
+version = "0.9.5"
 backend = "github:victor-software-house/verctl"
-specifiers = ["0.9.4"]
+specifiers = ["0.9.5"]
 
 [tools."github:victor-software-house/verctl"."platforms.linux-arm64"]
-checksum = "sha256:0ab3cf7d6b4a369fd877e0b89be57870d1e8f012cb94f2d20fb08930fbab5dde"
-url = "https://github.com/victor-software-house/verctl/releases/download/v0.9.4/verctl_0.9.4_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/826614961"
+checksum = "sha256:808d2fa92287197d03f992ae89ec03e6957ceb1fd3ca9ec55e0f84d2ac08f528"
+url = "https://github.com/victor-software-house/verctl/releases/download/v0.9.5/verctl_0.9.5_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/829192786"
 provenance = "github-attestations"
 
 [tools."github:victor-software-house/verctl"."platforms.linux-x64"]
-checksum = "sha256:14b12bc19baf213211195ca590c8b2c54828112588a68dd2ecd6c2c20e1c0339"
-url = "https://github.com/victor-software-house/verctl/releases/download/v0.9.4/verctl_0.9.4_linux_x64.tar.gz"
-url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/826615086"
+checksum = "sha256:0a7e9b57003b12773e6471a289c2b9bac8e8e12ce06ebcb636d74588455dc467"
+url = "https://github.com/victor-software-house/verctl/releases/download/v0.9.5/verctl_0.9.5_linux_x64.tar.gz"
+url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/829192971"
 provenance = "github-attestations"
 
 [tools."github:victor-software-house/verctl"."platforms.macos-arm64"]
-checksum = "sha256:89655deffe576eb36e01508c9cba761cd57aa549a736746ed3a3760d6b16c0f6"
-url = "https://github.com/victor-software-house/verctl/releases/download/v0.9.4/verctl_0.9.4_macos_arm64.tar.gz"
-url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/826614875"
+checksum = "sha256:ec6b884832292c7aa1b5b157a2b0b1b434c0df27d9687d701e17830c8a67af46"
+url = "https://github.com/victor-software-house/verctl/releases/download/v0.9.5/verctl_0.9.5_macos_arm64.tar.gz"
+url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/829192694"
 provenance = "github-attestations"
 
 [[tools.jactionlint]]
