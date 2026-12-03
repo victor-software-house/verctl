@@ -85,15 +85,7 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let recovered = release::recovered_fragments(root, &args.dir, &plan, &fragments)?;
     let target = version_pr_target(args, &config, root)?;
     let token = target.as_ref().map(|(token, _)| token.as_str());
-    let bumps: Vec<VersionBump> = plan
-        .iter()
-        .map(|entry| VersionBump {
-            name: entry.name.clone(),
-            from: entry.from.clone(),
-            to: entry.to.clone(),
-            bump: entry.bump.as_str().to_owned(),
-        })
-        .collect();
+    let bumps = plan_bumps(&plan);
     let planned: Vec<(String, String)> = plan
         .iter()
         .map(|entry| (entry.name.clone(), entry.to.clone()))
@@ -182,6 +174,17 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         dry_run: false,
         bumps,
     })
+}
+
+fn plan_bumps(plan: &[prepare::PlanEntry]) -> Vec<VersionBump> {
+    plan.iter()
+        .map(|entry| VersionBump {
+            name: entry.name.clone(),
+            from: entry.from.clone(),
+            to: entry.to.clone(),
+            bump: entry.bump.as_str().to_owned(),
+        })
+        .collect()
 }
 
 /// What a section renders from: the fragments earlier candidates consumed,
