@@ -2041,8 +2041,7 @@ async fn release_uploads_external_raw_pkg_and_tarball_into_draft_and_publishes()
     let uploads: Vec<(String, String)> = received
         .iter()
         .filter(|req| {
-            req.method.to_string() == "POST"
-                && req.url.path() == "/upload/repos/acme/demo/releases/1/assets"
+            req.method == "POST" && req.url.path() == "/upload/repos/acme/demo/releases/1/assets"
         })
         .map(|req| {
             let name = req
