@@ -464,8 +464,11 @@ pub struct BootstrapArgs {
     /// crates.io lacks fails the release proof.
     #[arg(value_name = "CRATE")]
     pub crates: Vec<String>,
-    /// Keep API-token publishing enabled on crates.io instead of enforcing
-    /// `trustpub_only = true` after adding the trusted publisher entry.
+    /// Keep API-token publishing enabled on crates.io for this run instead of
+    /// enforcing `trustpub_only = true` after adding the trusted publisher
+    /// entry. `check registry` and `check trust` read `trusted_publishing_only`
+    /// from `.ctl/ver.yaml`, so pair this with `trusted_publishing_only: false`
+    /// to keep token publishing allowed permanently.
     #[arg(long)]
     pub allow_token_publish: bool,
     /// The options of a release.
@@ -489,8 +492,11 @@ pub struct TrustArgs {
     /// `POST` or `PATCH`.
     #[command(flatten)]
     pub dry: DryRunArgs,
-    /// Keep API-token publishing enabled on crates.io instead of enforcing
-    /// `trustpub_only = true`.
+    /// Keep API-token publishing enabled on crates.io for this run instead of
+    /// enforcing `trustpub_only = true`. `check registry` and `check trust`
+    /// read `trusted_publishing_only` from `.ctl/ver.yaml`, so pair this with
+    /// `trusted_publishing_only: false` to keep token publishing allowed
+    /// permanently.
     #[arg(long)]
     pub allow_token_publish: bool,
     /// The crates.io API root that `trust` reads entries from and adds them

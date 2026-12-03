@@ -1,6 +1,6 @@
 //! Presentation of `check registry` and `check trust` reports.
 
-use ctl_core::view::{Document, Table};
+use ctl_core::prelude::{Document, Table};
 use verctl::registry_check::{self, TrustpubOnly};
 use verctl::trust_check;
 

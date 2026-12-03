@@ -2006,4 +2006,11 @@ async fn bootstrap_only_touches_newly_created_member_and_respects_allow_token_pu
     assert_eq!(world.token_calls(), ["demo-cli r3gistry"]);
     assert_eq!(count(&world.api, "POST").await, 1);
     assert_eq!(count(&world.api, "PATCH").await, 0);
+    let notices = parsed["notices"].as_array().unwrap();
+    assert!(
+        notices.iter().any(|notice| notice
+            .as_str()
+            .is_some_and(|text| text.contains("demo-cli: --allow-token-publish skipped"))),
+        "{notices:?}"
+    );
 }

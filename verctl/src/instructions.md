@@ -709,6 +709,7 @@ A notice names `VERCTL_REGISTRY_TOKEN` when it is unset, and only a real run fai
 It lists each crate's trusted publisher entries and adds this repository's entry only when none names it, because crates.io accepts duplicates.  
 The entry names the `origin` repository, the workflow file `release_workflow` names, and no environment, so it is the entry `check trust` proves.  
 Once the entry is present, it sets crates.io `trustpub_only = true` unless `trusted_publishing_only: false` in `.ctl/ver.yaml` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out.
+`--allow-token-publish` skips enabling `trustpub_only` for that run only; pair it with `trusted_publishing_only: false` in `.ctl/ver.yaml` so `check registry` and `check trust` continue to pass.
 It reports `already set` when both match, `enforced` (`would enforce` under `--dry-run`) when the entry already existed and only `trustpub_only` changed, and never edits or deletes another entry.
 It needs `VERCTL_OWNER_TOKEN` before any request, a dry run included.  
 A crate crates.io lacks fails with the bootstrap that creates it, a crate that has 5 entries, the crates.io limit, fails naming the limit, and the other crates are still handled.  
