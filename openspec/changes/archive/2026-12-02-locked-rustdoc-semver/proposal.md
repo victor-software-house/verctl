@@ -30,4 +30,4 @@ That causes three compounding failures:
 - `verctl-release/src/semver_check.rs`: locked rustdoc JSON builder, manifest discovery, heuristic feature selection, and offline `cargo semver-checks` diff invocation; removes reactive retry logic.
 - `verctl-core/src/cooldown.rs`: remove unreleased `cooldown_rejected_versions` helper while keeping `0.9.0` public items intact.
 - `.ctl/operator/instructions.md.jinja`, `verctl/src/instructions.md`, `.ctl/templates/SKILL.md.jinja`, `skills/verctl/SKILL.md`, and `openspec/specs/semver-check/spec.md`: document locked rustdoc generation and tag-backed baselines.
-- Linked task: [`VER-168`](../../../tasks.yaml).
+- Linked task: [`VER-168`](../../../../tasks.yaml).

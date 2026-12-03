@@ -22,4 +22,4 @@ Because `verctl` pins its Rust/Cargo toolchain in `mise.toml`, an offline contra
 
 - `verctl/tests/it/`: new offline parity integration test module wired into `verctl/tests/it/main.rs`.
 - Runs automatically in `verify:test` on every PR and toolchain update with zero external network access.
-- Linked task: [`VER-163`](../../../tasks.yaml).
+- Linked task: [`VER-163`](../../../../tasks.yaml).

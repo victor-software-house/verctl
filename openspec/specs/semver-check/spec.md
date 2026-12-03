@@ -8,25 +8,27 @@ Which releases verctl checks for public API breaks, and which crates of a packag
 
 ### Requirement: A patch release is checked for API breaks
 
-`verctl semver` SHALL run `cargo semver-checks --release-type minor`
-against the crates.io baseline for each crates.io crate that meets both of
-these:
-
-- its package has no pending `minor` or `major` fragment;
-- its manifest major.minor equals the baseline's.
-
-`verctl semver` SHALL fail naming each crate whose check fails.
+`verctl semver` SHALL build rustdoc JSON for both the current tree and the
+baseline release git tag (from `tags.template`), using `--locked` whenever
+`Cargo.lock` exists and never setting `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`.
+It SHALL then run `cargo semver-checks --current-rustdoc <current> --baseline-rustdoc <baseline> --package <crate> --release-type minor`
+for each eligible 0.x patch crate, failing with every crate that breaks.
 
 #### Scenario: A break on a 0.0.z crate
 
-- **WHEN** `demo` is at 0.0.2 on crates.io and in its manifest, `.changeset/` contains only `demo: patch`, and the change removes a public function
-- **THEN** `verctl semver` runs `cargo semver-checks --manifest-path Cargo.toml --package demo --baseline-version 0.0.2 --release-type minor`
-- **AND** it exits non-zero and names `demo@0.0.2`
+- **WHEN** `demo` is at 0.0.2 on crates.io and tagged `v0.0.2`, `.changeset/` contains only `demo: patch`, and the change removes a public function
+- **THEN** `verctl semver` builds locked rustdoc JSON for `HEAD` and `v0.0.2`, runs `cargo semver-checks --current-rustdoc <current> --baseline-rustdoc <baseline> --package demo --release-type minor`
+- **AND** exits non-zero naming `demo@0.0.2`
 
 #### Scenario: An addition on a 0.y.z crate
 
-- **WHEN** `demo` is at 0.4.10 and a public function was added
+- **WHEN** `demo` is at 0.4.10 on crates.io and tagged `v0.4.10`, and a public function was added
 - **THEN** `verctl semver` reports `demo` as `passed`
+
+#### Scenario: Fresh baseline under publish-age cooldown needs no retry
+
+- **WHEN** `CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE` is set to `3 days`, `CARGO_TRUSTED_OWNERS` is unset, `demo` `0.9.0` was published 1 hour ago, and `Cargo.lock` locks all dependencies at both `HEAD` and `v0.9.0`
+- **THEN** `verctl semver` succeeds in one pass with no cooldown rejection and no retry
 
 ### Requirement: A minor release skips the check
 
@@ -111,30 +113,20 @@ On a Version PR, `verctl semver` SHALL also skip a crate one patch above its cra
 - **WHEN** `.changeset/` contains `demo: patch!` and `demo: minor`
 - **THEN** `verctl semver` reports `demo` as `skipped: minor fragment`
 
-### Requirement: A check blocked only by trusted crates runs a second time
+### Requirement: Baseline release tags are fetched on demand
 
-When `cargo semver-checks` fails and cargo names one or more requirements as too new for `min-publish-age`, `verctl semver` SHALL read the crates.io owners of each crate so named.
-When each has a user owner whose login `CARGO_TRUSTED_OWNERS` lists, `verctl semver` SHALL run the same command once more with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`.
-The second run SHALL decide the crate's row.
+When a baseline release tag is absent locally and the repository has an
+`origin` remote, `verctl semver` SHALL fetch that tag from `origin` without
+converting a full clone into a shallow clone.
+When the tag exists neither locally nor on `origin`, `verctl semver` SHALL fail
+naming the missing tag.
 
-#### Scenario: The baseline is a fresh release with a trusted owner
+#### Scenario: Shallow checkout fetches missing baseline tag
 
-- **WHEN** `CARGO_TRUSTED_OWNERS=any-victor`, `qctl` 0.7.0 was published 2 days ago with owner `any-victor`, and `cargo semver-checks --package qctl --baseline-version 0.7.0` fails with "failed to select a version for the requirement `qctl = "=0.7.0"`" and "version 0.7.0 is too new"
-- **THEN** `verctl semver` runs the command again with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`
-- **AND** reports `qctl` as `passed` when that run passes
+- **WHEN** a shallow checkout lacks `refs/tags/v0.9.0` locally and `origin` serves `v0.9.0`
+- **THEN** `verctl semver` fetches `refs/tags/v0.9.0`, extracts its tree, and completes the check
 
-### Requirement: A check blocked by an untrusted crate fails as before
+#### Scenario: Missing baseline tag fails clearly
 
-When any crate the cooldown rejected has no user owner that `CARGO_TRUSTED_OWNERS` lists, or the variable is unset or empty, `verctl semver` SHALL run no second check.
-Its error SHALL name each rejected crate and the reason no retry ran.
-
-#### Scenario: A third-party crate is too new
-
-- **WHEN** `CARGO_TRUSTED_OWNERS=any-victor`, the failure names `serde` as too new, and crates.io lists no owner `any-victor` for `serde`
-- **THEN** `verctl semver` runs no second check
-- **AND** exits non-zero, naming `serde` as rejected by the cooldown and not owned by a trusted login
-
-#### Scenario: No trusted owners are set
-
-- **WHEN** `CARGO_TRUSTED_OWNERS` is unset and the failure names `qctl` as too new
-- **THEN** `verctl semver` runs no second check, and its error names `CARGO_TRUSTED_OWNERS` as unset
+- **WHEN** `v0.9.0` exists neither locally nor on `origin`
+- **THEN** `verctl semver` exits non-zero and names `v0.9.0`

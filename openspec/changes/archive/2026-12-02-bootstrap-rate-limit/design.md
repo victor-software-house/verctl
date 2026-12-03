@@ -10,7 +10,7 @@
 No crates.io API endpoint exposes remaining bucket tokens, and no `X-RateLimit-*` headers are sent (`docs/API-DESIGN.md`).
 On `429 Too Many Requests`, `TooManyRequests::response` (`src/util/errors/json.rs`) sends both a `Retry-After` header and a JSON detail message formatted with `HTTP_DATE_FORMAT = "%a, %d %b %Y %T GMT"`.
 Because `rust-lang/cargo` (`crates/crates-io/lib.rs`, `Error::Api`) omits response headers from its `Display` output, `cargo publish` emits only the detail text on stderr.
-Direct HTTP upload reading the real `Retry-After` header is tracked separately in [`VER-162`](../crates-io-direct-upload/proposal.md).
+Direct HTTP upload reading the real `Retry-After` header is tracked separately in [`VER-162`](../2026-12-02-crates-io-direct-upload/proposal.md).
 
 ## Client-side leaky bucket (`verctl-release/src/rate_limit.rs`)
 

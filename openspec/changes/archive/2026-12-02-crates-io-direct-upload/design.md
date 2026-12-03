@@ -34,4 +34,4 @@ Selected pure-Rust `flate2` (`zlib-rs`) + `tar`: 371x faster on 2.3 MiB archives
 
 - Applies to stock crates.io uploads with an environment token (CI OIDC, `release --new`, `release bootstrap`).
 - Custom `publish: [...]` commands, non-crates.io registries, and tokenless local `~/.cargo/credentials.toml` runs keep subprocess execution.
-- Parity against pinned `cargo publish` is verified in [`VER-163`](../cargo-new-crate-parity/proposal.md).
+- Parity against pinned `cargo publish` is verified in [`VER-163`](../2026-12-02-cargo-new-crate-parity/proposal.md).

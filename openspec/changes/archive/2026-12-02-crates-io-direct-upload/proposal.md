@@ -26,4 +26,4 @@ Meanwhile, Cargo's official `crates-io` crate (`0.41.5`) is transport-agnostic (
 - `Cargo.toml`, `verctl-registry/Cargo.toml`: add `crates-io = "0.41.5"` (and `flate2`/`tar` only if benchmark favors pure Rust).
 - `verctl-registry/src/publish.rs`: `reqwest` `HttpClient` adapter, `.crate` metadata reader, `crates_io_publish`, and unit/wiremock tests.
 - `verctl-release/src/publish.rs`: stock crates.io upload path using `cargo package` + `verctl_registry::publish::crates_io_publish`, feeding real `Retry-After` into `rate_limit::Bucket::sync_empty`.
-- Linked task: [`VER-162`](../../../tasks.yaml). Parity and OpenAPI compliance follow in [`VER-163`](../../../tasks.yaml) and [`VER-164`](../../../tasks.yaml).
+- Linked task: [`VER-162`](../../../../tasks.yaml). Parity and OpenAPI compliance follow in [`VER-163`](../../../../tasks.yaml) and [`VER-164`](../../../../tasks.yaml).
