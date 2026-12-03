@@ -46,13 +46,13 @@ None.
 3. Callers: none change. A repository opts in by declaring `vendored`.
 
 [base]: https://github.com/victor-software-house/verctl/tree/39a26ee
-[assets]: ../../../../verctl-release/src/assets.rs
-[github]: ../../../../verctl-github/src/lib.rs
-[config]: ../../../../verctl-core/src/config.rs
-[cli]: ../../../../verctl/src/cli.rs
-[main]: ../../../../verctl/src/main.rs
-[presentation]: ../../../../verctl/src/presentation.rs
-[instructions]: ../../../../verctl/src/instructions.md
+[assets]: ../../../../crates/verctl-release/src/assets.rs
+[github]: ../../../../crates/verctl-github/src/lib.rs
+[config]: ../../../../crates/verctl-core/src/config.rs
+[cli]: ../../../../crates/verctl/src/cli.rs
+[main]: ../../../../crates/verctl/src/main.rs
+[presentation]: ../../../../crates/verctl/src/presentation.rs
+[instructions]: ../../../../crates/verctl/src/instructions.md
 [skill]: ../../../../skills/verctl/SKILL.md
 [readme]: ../../../../README.md
 [ver-080]: ../../../../tasks.yaml

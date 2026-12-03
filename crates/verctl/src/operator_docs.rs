@@ -13,11 +13,12 @@ use crate::{cli, forge, git, release, templates};
 const SKILL_TEMPLATE: &str = ".ctl/templates/SKILL.md.jinja";
 const INSTRUCTIONS_TEMPLATE: &str = ".ctl/operator/instructions.md.jinja";
 const SKILL: &str = "skills/verctl/SKILL.md";
-const INSTRUCTIONS: &str = "verctl/src/instructions.md";
+const INSTRUCTIONS: &str = "crates/verctl/src/instructions.md";
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
+        .and_then(Path::parent)
         .expect("workspace root")
         .to_path_buf()
 }

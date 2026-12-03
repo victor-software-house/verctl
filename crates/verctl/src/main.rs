@@ -32,7 +32,7 @@ use presentation::{
     VersionBump, VersionCheckReport, VersionReport,
 };
 
-const INSTRUCTIONS: &str = include_str!("instructions.md");
+mod assets;
 
 fn main() -> ExitCode {
     App::<Cli>::new("verctl")
@@ -51,7 +51,9 @@ fn main() -> ExitCode {
 fn execute(cli: Cli) -> Result<Report> {
     require_version(env!("CARGO_PKG_VERSION"), cli.min_version.as_ref())?;
     match cli.command {
-        Command::Instructions => Ok(Report::Instructions(InstructionsReport::new(INSTRUCTIONS))),
+        Command::Instructions => Ok(Report::Instructions(InstructionsReport::new(
+            assets::INSTRUCTIONS,
+        ))),
         Command::Status(args) => status_report(&args).map(Report::Status),
         Command::Check(args) => check_report(&args).map(Report::Check),
         Command::Version(args) => version_report(&args).map(Report::Version),

@@ -5,6 +5,7 @@
 
 /// Pure asset target naming and generated-file path validation rules.
 pub mod asset_rules;
+mod assets;
 /// The next version for a bump.
 pub mod bump;
 /// Changelog entries rendered from a release.
@@ -23,16 +24,12 @@ pub mod driver;
 pub mod env;
 /// Changeset fragments.
 pub mod fragment;
-/// A Go module's version on its `go.mod` module line.
-pub(crate) mod gomod;
 /// The IMF-fixdate a registry gives for a retry.
 pub mod http_date;
 /// Lockfile parsing for Version PR content checks.
 pub mod lockfile;
 /// Lookups outside the commit, and the error for one that could not run.
 pub mod lookup;
-/// A package's version on one marker line of any file.
-pub(crate) mod marker;
 /// Workspace member discovery via `cargo metadata --offline`.
 pub mod members;
 /// Whether a manifest opts its package out of publishing.

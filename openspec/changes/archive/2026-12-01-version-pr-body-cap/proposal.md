@@ -43,5 +43,5 @@ None.
    `release::PR_BODY_LIMIT` is a new public constant.
 
 [nishiki-run]: https://github.com/victor-software-house/nishiki/actions/runs/43146966330
-[release]: ../../../../verctl-release/src/release.rs
+[release]: ../../../../crates/verctl-release/src/release.rs
 [ver-126]: ../../../../tasks.yaml

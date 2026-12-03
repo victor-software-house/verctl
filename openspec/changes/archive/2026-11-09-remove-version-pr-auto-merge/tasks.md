@@ -36,4 +36,4 @@
 [39a26ee]: https://github.com/victor-software-house/verctl/commit/39a26eecef7a146c83b9b3b1f8f7429d6d3f56bd
 [caea7d3]: https://github.com/victor-software-house/verctl/commit/caea7d3
 [run-41494127104]: https://github.com/victor-software-house/verctl/actions/runs/41494127104
-[status-tests]: ../../../../verctl/tests/it/status.rs
+[status-tests]: ../../../../crates/verctl/tests/it/status.rs

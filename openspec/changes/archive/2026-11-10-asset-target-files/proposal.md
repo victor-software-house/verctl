@@ -33,9 +33,9 @@ None.
 3. Callers: none change.  
    A repository opts in when a target declares `files`.
 
-[assets]: ../../../../verctl-release/src/assets.rs
-[config]: ../../../../verctl-core/src/config.rs
-[instructions]: ../../../../verctl/src/instructions.md
+[assets]: ../../../../crates/verctl-release/src/assets.rs
+[config]: ../../../../crates/verctl-core/src/config.rs
+[instructions]: ../../../../crates/verctl/src/instructions.md
 [skill]: ../../../../skills/verctl/SKILL.md
 [readme]: ../../../../README.md
 [example]: ../../../../examples/ver.yaml
