@@ -121,6 +121,7 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let changelog =
         release::changelog_sections_with_dependencies(&plan, &shown, &origins, &dep_entries)?;
     prepare::apply_plan(&plan)?;
+    let extra_dependents = prepare::apply_unbumped_dependents(&config, root, &plan)?;
     // The tag names the merge commit, so a pin that lands after publish
     // never reaches the tree consumers fetch by ref. Rewrite them here,
     // where they ride the Version PR. Only the versions this release
@@ -147,6 +148,7 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     prepare::run_steps(&steps)?;
     let consume = file_names(&consumed);
     let mut paths: Vec<PathBuf> = plan.iter().map(|entry| entry.path.clone()).collect();
+    paths.extend(extra_dependents);
     paths.extend(pinned.iter().cloned());
     paths.extend(changelogs);
     paths.extend(consumed.iter().map(|fragment| fragment.path.clone()));

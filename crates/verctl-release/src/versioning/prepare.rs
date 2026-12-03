@@ -166,9 +166,13 @@ fn bumped_map(entries: &[PlanEntry]) -> BTreeMap<String, Version> {
         let Ok(version) = Version::parse(&entry.to) else {
             continue;
         };
-        map.insert(entry.name.clone(), version.clone());
-        if let Some(declared) = lockfile::declared_name(&entry.path) {
-            map.insert(declared, version);
+        match lockfile::declared_name(&entry.path) {
+            Some(declared) => {
+                map.insert(declared, version);
+            }
+            None => {
+                map.insert(entry.name.clone(), version);
+            }
         }
     }
     map
@@ -262,6 +266,39 @@ pub fn apply_plan(entries: &[PlanEntry]) -> Result<()> {
         fs::write(&entry.path, updated).with_context(|| entry.path.display().to_string())?;
     }
     Ok(())
+}
+
+/// Rewrite out-of-range workspace dependency requirements in declared
+/// manifests that were not bumped themselves (such as unreleased `0.0.0`
+/// dependents), returning each modified manifest path.
+///
+/// # Errors
+///
+/// Returns an error when a manifest cannot be read, parsed, or written.
+pub fn apply_unbumped_dependents(
+    config: &Config,
+    root: &Path,
+    entries: &[PlanEntry],
+) -> Result<Vec<PathBuf>> {
+    let bumped = bumped_map(entries);
+    if bumped.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bumped_names: BTreeSet<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+    let mut written = Vec::new();
+    for spec in &config.packages {
+        if spec.marker || bumped_names.contains(spec.name.as_str()) {
+            continue;
+        }
+        let current = spec.current(config, root)?;
+        let (updated, rewrites) = dependents::apply_rewrites(&current.path, &current.raw, &bumped)?;
+        if !rewrites.is_empty() {
+            fs::write(&current.path, updated)
+                .with_context(|| current.path.display().to_string())?;
+            written.push(current.path);
+        }
+    }
+    Ok(written)
 }
 
 /// A command the version step runs once the files it writes are written.

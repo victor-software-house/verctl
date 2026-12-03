@@ -304,3 +304,71 @@ fn version_dry_run_previews_dependent_patch_bump_and_changelog_without_writing()
         "dry run must not rewrite requirement: {app_toml}"
     );
 }
+
+#[test]
+fn unreleased_zero_dependent_rewrites_requirement_without_bumping_version() {
+    let root = setup_cargo_workspace();
+    write_file(
+        root.path(),
+        "crates/app/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "app"
+            version = "0.0.0"
+            edition = "2024"
+
+            [dependencies]
+            core = { path = "../core", version = "0.3" }
+        "#},
+    );
+    common::commit_all(root.path(), "set app to 0.0.0");
+    common::git(
+        root.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/demo.git",
+        ],
+    );
+    let base = common::git(root.path(), &["rev-parse", "HEAD"]);
+    common::git(
+        root.path(),
+        &["update-ref", "refs/remotes/origin/main", &base],
+    );
+    common::git(root.path(), &["checkout", "-b", "verctl/release/main"]);
+
+    let output = common::verctl()
+        .current_dir(root.path())
+        .arg("version")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let app_toml = fs::read_to_string(root.path().join("crates/app/Cargo.toml")).unwrap();
+    assert!(app_toml.contains(r#"version = "0.0.0""#), "{app_toml}");
+    assert!(
+        app_toml.contains(r#"core = { path = "../core", version = "0.4" }"#),
+        "{app_toml}"
+    );
+    assert!(
+        !root.path().join("crates/app/CHANGELOG.md").exists(),
+        "unreleased 0.0.0 dependent must not get a CHANGELOG"
+    );
+
+    common::commit_all(root.path(), "chore(release): version packages");
+    let check_out = common::verctl()
+        .current_dir(root.path())
+        .args(["check", "versions"])
+        .output()
+        .unwrap();
+    assert!(
+        check_out.status.success(),
+        "expected check versions to accept 0.0.0 dependent rewrite; stderr: {}",
+        String::from_utf8_lossy(&check_out.stderr)
+    );
+}

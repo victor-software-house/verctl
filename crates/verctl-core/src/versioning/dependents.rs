@@ -287,13 +287,12 @@ pub(crate) fn rewrite_npm_req(old_req: &str, new_version: &Version) -> Option<St
         && rest
             .split('.')
             .all(|part| !part.is_empty() && part.chars().all(|ch| ch.is_ascii_digit()));
-    let parse_input = if is_bare_partial {
-        format!("~{inner}")
+    let alternatives = if is_bare_partial {
+        vec![VersionReq::parse(&format!("~{inner}")).ok()?]
     } else {
-        inner.to_owned()
+        parse_npm_alternatives(inner)?
     };
-    let parsed = VersionReq::parse(&parse_input).ok()?;
-    if parsed.matches(new_version) {
+    if alternatives.iter().any(|req| req.matches(new_version)) {
         return None;
     }
     let candidate = format_preserved(op, rest, new_version, "^");
@@ -309,6 +308,23 @@ pub(crate) fn rewrite_npm_req(old_req: &str, new_version: &Version) -> Option<St
             format!("^{new_version}")
         };
     Some(format!("{ws_prefix}{final_inner}"))
+}
+
+fn parse_npm_alternatives(inner: &str) -> Option<Vec<VersionReq>> {
+    inner
+        .split("||")
+        .map(parse_npm_alternative)
+        .collect::<Option<Vec<_>>>()
+}
+
+fn parse_npm_alternative(raw: &str) -> Option<VersionReq> {
+    let trimmed = raw.trim();
+    if let Some((low, high)) = trimmed.split_once(" - ") {
+        let expr = format!(">={}, <={}", low.trim(), high.trim());
+        return VersionReq::parse(&expr).ok();
+    }
+    let normalized = trimmed.split_whitespace().collect::<Vec<_>>().join(", ");
+    VersionReq::parse(&normalized).ok()
 }
 
 fn split_simple_op(req: &str) -> (&str, &str) {
