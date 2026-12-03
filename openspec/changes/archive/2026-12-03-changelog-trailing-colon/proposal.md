@@ -8,8 +8,8 @@ This change implements `VER-106`.
 
 ## Changes
 
-- Strip a single trailing prose colon in `summary_body` (preserving double colons `::` and lone colons `:`) and expose `summary_ends_with_colon` in the changelog template context.
+- Keep `summary_body` unchanged for custom override templates, and expose `summary_ends_with_colon` and `summary_before_colon` in the changelog template context (preserving `::`, lone `:`, and `:shortcode:` tokens).
 - Treat a single trailing prose colon as terminal in `summary_has_terminal` so bare entries ending in `:` add no trailing period.
-- Render the closing `:` after the reference in `crates/verctl-core/src/assets/changelog.jinja` when `summary_ends_with_colon` is true.
-- Document `summary_ends_with_colon` and updated `summary_body` behavior in `.ctl/operator/instructions.md.jinja` and `crates/verctl/src/instructions.md`.
+- Render `summary_before_colon` and a closing `:` after the reference in `crates/verctl-core/src/assets/changelog.jinja` when `summary_ends_with_colon` is true.
+- Document `summary_ends_with_colon` and `summary_before_colon` in `.ctl/operator/instructions.md.jinja` and `crates/verctl/src/instructions.md`.
 - Add integration test cases in `crates/verctl/tests/it/changelog.rs`.

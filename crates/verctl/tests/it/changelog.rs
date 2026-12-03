@@ -279,6 +279,17 @@ fn release_template_varies_by_data() {
             authors: &[],
             expected: "- Drop std:: ([#12](https://github.com/org/repo/pull/12)).",
         },
+        ReleaseCase {
+            name: "emoji shortcode colon stays intact before a pr reference",
+            input: ReleaseInput {
+                summary: "Ship it :tada:".into(),
+                continuations: vec![],
+                pull_request: Some(internal_pr()),
+                commit: None,
+            },
+            authors: &[],
+            expected: "- Ship it :tada: ([#12](https://github.com/org/repo/pull/12)).",
+        },
     ];
 
     for ReleaseCase {

@@ -1,4 +1,4 @@
-- {% if pull_request or commit %}{{ summary_body | indent(2) }}{% else %}{{ summary | indent(2) }}{% endif -%}
+- {% if pull_request or commit %}{% if summary_ends_with_colon %}{{ summary_before_colon | indent(2) }}{% else %}{{ summary_body | indent(2) }}{% endif %}{% else %}{{ summary | indent(2) }}{% endif -%}
 {%- if pull_request -%}
 {{ " " }}([#{{ pull_request.number }}]({{ pull_request.url }})
 {%- if pull_request.external_author -%}
