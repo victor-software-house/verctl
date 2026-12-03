@@ -139,3 +139,46 @@ fn vendored_policy_preserves_in_root_relative_symlinks_and_rejects_escapes() {
     );
     assert!(!bad_archive.exists());
 }
+
+#[test]
+fn vendored_policy_rejects_chained_and_absolute_symlink_escapes() {
+    let outer = tempfile::TempDir::new().unwrap();
+    fs::write(outer.path().join("outside.txt"), b"secret").unwrap();
+    let root = outer.path().join("archive-root");
+    let lib_dir = root.join("lib");
+    fs::create_dir_all(&lib_dir).unwrap();
+    symlink(".", lib_dir.join("d")).unwrap();
+    symlink("d/../../outside.txt", lib_dir.join("e")).unwrap();
+
+    let chained = outer.path().join("chained.tar.gz");
+    let chained_err = write_tar_gz(
+        &chained,
+        &root,
+        &["lib".into()],
+        SymlinkPolicy::PreserveRelativeInRoot,
+    )
+    .unwrap_err();
+    assert!(
+        format!("{chained_err:#}").contains("outside archive root"),
+        "{chained_err:#}"
+    );
+    assert!(!chained.exists());
+
+    fs::remove_file(lib_dir.join("e")).unwrap();
+    fs::remove_file(lib_dir.join("d")).unwrap();
+    symlink(outer.path().join("outside.txt"), lib_dir.join("abs.so")).unwrap();
+
+    let abs = outer.path().join("abs.tar.gz");
+    let abs_err = write_tar_gz(
+        &abs,
+        &root,
+        &["lib".into()],
+        SymlinkPolicy::PreserveRelativeInRoot,
+    )
+    .unwrap_err();
+    assert!(
+        format!("{abs_err:#}").contains("outside archive root"),
+        "{abs_err:#}"
+    );
+    assert!(!abs.exists());
+}

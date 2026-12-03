@@ -38,6 +38,8 @@ pub(super) fn write_tar_gz(
     entries: &[String],
     symlinks: SymlinkPolicy,
 ) -> Result<()> {
+    let root_canon =
+        fs::canonicalize(dir).with_context(|| format!("canonicalize {}", dir.display()))?;
     let parent = archive.parent().context("tarball archive parent")?;
     let mut temp = NamedTempFile::new_in(parent)
         .with_context(|| format!("create temp tarball in {}", parent.display()))?;
@@ -47,7 +49,7 @@ pub(super) fn write_tar_gz(
         for entry in entries {
             let normalized = entry.trim_start_matches("./");
             let full = dir.join(normalized);
-            append_entry(&mut builder, &full, normalized, symlinks)?;
+            append_entry(&mut builder, &root_canon, &full, normalized, symlinks)?;
         }
         let encoder = builder.into_inner().context("finish tar archive")?;
         encoder.finish().context("finish gzip stream")?;
@@ -89,6 +91,7 @@ fn symlink_stays_in_root(archive_name: &str, target: &Path) -> bool {
 
 fn append_symlink<W: Write>(
     builder: &mut Builder<W>,
+    root_canon: &Path,
     path: &Path,
     archive_name: &str,
     symlinks: SymlinkPolicy,
@@ -101,6 +104,20 @@ fn append_symlink<W: Write>(
             if !symlink_stays_in_root(archive_name, &target) {
                 bail!(
                     "tar refuses symlink {} -> {} pointing outside archive root",
+                    path.display(),
+                    target.display()
+                );
+            }
+            let resolved = fs::canonicalize(path).with_context(|| {
+                format!(
+                    "tar refuses symlink {} -> {} whose target does not resolve inside archive root",
+                    path.display(),
+                    target.display()
+                )
+            })?;
+            if !resolved.starts_with(root_canon) {
+                bail!(
+                    "tar refuses symlink {} -> {} resolving outside archive root",
                     path.display(),
                     target.display()
                 );
@@ -122,13 +139,14 @@ fn append_symlink<W: Write>(
 
 fn append_entry<W: Write>(
     builder: &mut Builder<W>,
+    root_canon: &Path,
     path: &Path,
     archive_name: &str,
     symlinks: SymlinkPolicy,
 ) -> Result<()> {
     let meta = fs::symlink_metadata(path).with_context(|| format!("inspect {}", path.display()))?;
     if meta.file_type().is_symlink() {
-        return append_symlink(builder, path, archive_name, symlinks);
+        return append_symlink(builder, root_canon, path, archive_name, symlinks);
     }
     if meta.is_file() {
         let mode = if (meta.permissions().mode() & 0o111) != 0 {
@@ -179,7 +197,7 @@ fn append_entry<W: Write>(
                 .into_string()
                 .map_err(|raw| anyhow!("non-UTF-8 path {}", raw.display()))?;
             let next_archive = format!("{dir_name}{child_name}");
-            append_entry(builder, &child.path(), &next_archive, symlinks)?;
+            append_entry(builder, root_canon, &child.path(), &next_archive, symlinks)?;
         }
         return Ok(());
     }
