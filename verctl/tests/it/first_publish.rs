@@ -1117,9 +1117,10 @@ async fn dry_run_new_needs_no_registry_token() {
     assert!(printed(&real).contains("VERCTL_REGISTRY_TOKEN"));
 }
 
-/// `release bootstrap` is `release --new` then `release trust`: it creates the
-/// missing member with the registry token, publishes the release, and adds the
-/// entry of the crate it created and of no other.
+/// `release bootstrap` creates the missing member with the registry token and
+/// adds its trusted publisher entry. An existing member (`demo-core`) that
+/// already enforces `trustpub_only = true` is deferred to OIDC CI when no
+/// `VERCTL_TRUSTED_PUBLISHING_TOKEN` is set, leaving the draft Release open.
 #[tokio::test]
 async fn bootstrap_creates_a_crate_and_trusts_it() {
     let world = World::new().await;
@@ -1143,14 +1144,12 @@ async fn bootstrap_creates_a_crate_and_trusts_it() {
         &[],
     );
     let report = report(&output);
+    assert_eq!(report["outcome"], "deferred-to-oidc");
     assert_eq!(
         report["trust"],
         json!([{ "name": "demo-cli", "state": "added" }])
     );
-    assert_eq!(
-        world.token_calls(),
-        ["demo-cli r3gistry", "demo-core r3gistry"]
-    );
+    assert_eq!(world.token_calls(), ["demo-cli r3gistry"]);
     let created = report["packages"]
         .as_array()
         .unwrap()
@@ -1158,6 +1157,13 @@ async fn bootstrap_creates_a_crate_and_trusts_it() {
         .find(|package| package["name"] == "demo-cli")
         .unwrap();
     assert_eq!(created["note"], "created with the registry token");
+    let deferred = report["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|package| package["name"] == "demo-core")
+        .unwrap();
+    assert_eq!(deferred["note"], "deferred to OIDC (trustpub_only)");
     assert_eq!(
         proof_notices(&report, "registry", "demo-cli"),
         Vec::<&Value>::new()
@@ -1166,9 +1172,141 @@ async fn bootstrap_creates_a_crate_and_trusts_it() {
         proof_notices(&report, "trust", "demo-cli"),
         Vec::<&Value>::new()
     );
+    assert!(
+        report["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|notice| notice
+                .as_str()
+                .is_some_and(|text| text.contains("demo-core") && text.contains("OIDC"))),
+        "{}",
+        report["notices"]
+    );
+    assert_eq!(count(&world.api, "POST").await, 1);
+    assert_eq!(count(&world.api, "PATCH").await, 1);
+    assert_eq!(count(&world.github, "PATCH").await, 0);
+}
+
+/// When `VERCTL_TRUSTED_PUBLISHING_TOKEN` is also set (CI `publish-new`),
+/// `release bootstrap` publishes the existing `trustpub_only` member with the
+/// OIDC token, creates and trusts the missing member with the registry token,
+/// and finalizes the draft Release.
+#[tokio::test]
+async fn bootstrap_publishes_existing_trustpub_only_member_when_oidc_token_is_set() {
+    let world = World::new().await;
+    world.fake_cargo();
+    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
+    known_on_crates_io(&world, "demo-core", "0.7.0").await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
+    entries(
+        &world.api,
+        "demo-core",
+        vec![entry("acme", "demo", "release.yml", 1)],
+    )
+    .await;
+    entries(&world.api, "demo-cli", Vec::new()).await;
+    accepts(&world.api, "demo-cli").await;
+    new_release(&world, "v0.7.0", &head).await;
+    let output = bootstrap(
+        &world,
+        &[
+            BOTH[0],
+            BOTH[1],
+            ("VERCTL_TRUSTED_PUBLISHING_TOKEN", "trust3d"),
+            ("GITHUB_TOKEN", "gh-token"),
+        ],
+        &[],
+    );
+    let report = report(&output);
+    assert_eq!(
+        report["trust"],
+        json!([{ "name": "demo-cli", "state": "added" }])
+    );
+    assert_eq!(
+        world.token_calls(),
+        ["demo-cli r3gistry", "demo-core trust3d"]
+    );
     assert_eq!(count(&world.api, "POST").await, 1);
     assert_eq!(count(&world.api, "PATCH").await, 1);
     assert_eq!(count(&world.github, "PATCH").await, 1);
+}
+
+/// When an existing `trustpub_only` member (`demo-core`) is deferred during
+/// local token-only bootstrap, any workspace crate depending on it (`demo-mid`,
+/// even with `trustpub_only = false`) is deferred too, while an independent
+/// missing crate (`demo-leaf`) is still created and trusted.
+#[tokio::test]
+async fn bootstrap_defers_transitive_workspace_dependents() {
+    let world = World::new().await;
+    world.fake_cargo();
+    workspace(world.repo(), &["demo-core", "demo-mid", "demo-leaf"]);
+    common::write_config(
+        world.repo(),
+        indoc! {"
+            trusted_publishing_only: false
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "},
+    );
+    fs::write(
+        world.repo().join("demo-mid/Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo-mid"
+            version.workspace = true
+            edition.workspace = true
+
+            [dependencies]
+            demo-core = { path = "../demo-core", version = "=0.7.0" }
+        "#},
+    )
+    .unwrap();
+    let head = common::commit_all(world.repo(), "feat: link workspace dependency");
+    common::git(
+        world.repo(),
+        &["update-ref", "refs/remotes/origin/main", &head],
+    );
+    known_on_crates_io(&world, "demo-core", "0.7.0").await;
+    known_on_crates_io(&world, "demo-mid", "0.7.0").await;
+    allow_token_publishes(&world.api, "demo-mid").await;
+    pending_on_crates_io(&world, "demo-leaf", "0.7.0").await;
+    for name in ["demo-core", "demo-mid"] {
+        entries(
+            &world.api,
+            name,
+            vec![entry("acme", "demo", "release.yml", 1)],
+        )
+        .await;
+    }
+    entries(&world.api, "demo-leaf", Vec::new()).await;
+    accepts(&world.api, "demo-leaf").await;
+    new_release(&world, "v0.7.0", &head).await;
+
+    let output = bootstrap(
+        &world,
+        &[BOTH[0], BOTH[1], ("GITHUB_TOKEN", "gh-token")],
+        &[],
+    );
+    let parsed = report(&output);
+    assert_eq!(parsed["outcome"], "deferred-to-oidc");
+    assert_eq!(world.token_calls(), ["demo-leaf r3gistry"]);
+    assert_eq!(
+        parsed["trust"],
+        json!([{ "name": "demo-leaf", "state": "added" }])
+    );
+    for name in ["demo-core", "demo-mid"] {
+        let row = parsed["packages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|pkg| pkg["name"] == name)
+            .unwrap();
+        assert_eq!(row["note"], "deferred to OIDC (trustpub_only)", "{row}");
+    }
+    assert_eq!(count(&world.github, "PATCH").await, 0);
 }
 
 /// Two crates named in one run are both created, and both get their entry.

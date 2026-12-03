@@ -699,7 +699,7 @@ On a 429 it waits for the `Retry-After` header, seconds or an HTTP date, and sen
 `--dry-run` (`-n`) lists what would change and sends no `POST` or `PATCH`, and `--crates-io-api` (`VERCTL_CRATES_IO_API`) names the API it reads.
 
 `verctl release bootstrap [CRATE]...` runs `release --new`, then `release trust` for each crate that run created, including enabling `trustpub_only = true` unless `trusted_publishing_only: false` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out.
-It leaves already-published crates unchanged.
+When run locally without `VERCTL_TRUSTED_PUBLISHING_TOKEN`, any existing workspace crate that already enforces `trustpub_only = true` is deferred to OIDC CI and the draft Release stays unpublished until the release workflow reruns.
 It takes every option `release` takes, such as `--assets-dir` and `--allow-workflow-change`, which go after `bootstrap`.  
 With crate names, only those crates may be created, and another crate crates.io lacks fails the proof as it does without `--new`.  
 An unknown name fails before any request and lists the crates that exist.  

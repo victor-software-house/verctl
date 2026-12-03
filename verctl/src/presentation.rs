@@ -7,8 +7,10 @@ use verctl::{
 };
 
 mod registry;
+mod summary;
 
 use registry::{registry_details, registry_summary, trust_details, trust_summary};
+pub(super) use summary::write_release_summary;
 
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -728,7 +730,7 @@ impl Present for ReleaseReport {
                 let fields = self.skipped_rows(self.allowed_rows(fields));
                 return self.with_proof(Document::new().fields(fields));
             }
-            publish::Outcome::Released => {}
+            publish::Outcome::Released | publish::Outcome::DeferredToOidc => {}
         }
         if self.packages.is_empty() && self.releases.is_empty() {
             return with_warnings(
@@ -753,8 +755,14 @@ impl Present for ReleaseReport {
                 table.row(row)
             });
         let mut fields = Fields::new();
+        let release_label = if self.outcome == publish::Outcome::DeferredToOidc {
+            fields = fields.row("outcome", "deferred to OIDC");
+            "draft"
+        } else {
+            "release"
+        };
         for release in &self.releases {
-            fields = fields.row("release", release.clone());
+            fields = fields.row(release_label, release.clone());
         }
         if self.dry_run {
             fields = fields.row("dry-run", "nothing published");
