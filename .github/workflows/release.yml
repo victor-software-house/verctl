@@ -222,6 +222,18 @@ on:
           The key in the user name of a CI job's mirror login. It passes the
           mirror's edge rule and opens nothing alone.
         required: false
+    outputs:
+      released:
+        description: >-
+          true when the publish job finished releasing a version without staging
+          a first-publish bootstrap draft; false otherwise.
+        value: ${{ jobs.publish.outputs.released == 'true' }}
+      tag:
+        description: The release tag planned at HEAD.
+        value: ${{ jobs.plan.outputs.tag }}
+      version:
+        description: The first package version planned at HEAD.
+        value: ${{ jobs.plan.outputs.version }}
 
 permissions: {}
 
@@ -446,6 +458,7 @@ jobs:
       attestations: write # the build provenance of each tarball the packslip lists
     outputs:
       staged: ${{ steps.publish.outputs.staged }}
+      released: ${{ steps.publish.outcome == 'success' && steps.publish.outputs.staged != 'true' }}
     # One run releases the versions its commit has. A running publish is
     # never cancelled half way. GitHub keeps one pending job per group, so a
     # publish still waiting when a newer run's arrives is cancelled. Nothing is
@@ -528,7 +541,7 @@ jobs:
         if: needs.plan.outputs.packslip-attest == 'true' && needs.plan.outputs.declared != '' && needs.assets.result == 'success'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/assets/*.tar.gz
+          subject-path: ${{ runner.temp }}/assets/*
       # verctl downloads the tarballs the draft has and the directory lacks,
       # writes the release.toml with each target's packslip table, and runs
       # packslip create into ${{ runner.temp }}/assets/packslip.sigstore.json,

@@ -877,6 +877,11 @@ A command that fails fails `release asset` and writes no tarball.
 A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`.  
 `assets.<target>.tarball` names its own, with `{bin}`, `{version}`, `{os}`, and `{arch}`, ending in `.tar.gz`.  
 Two targets for one os and arch, such as a glibc and a musl build, each set one.  
+`assets.<target>.format` selects `tar.gz` (default), `zip`, or `raw`.  
+`assets.<target>.name` sets the uploaded file name for any format, with `{bin}`, `{version}`, `{os}`, `{arch}`, and `{id}`, and cannot be set beside `tarball`.  
+A `raw` target requires `file` inside the repository when `external` is `false`, rejects symlinks on source and destination, and copies atomically without `tar`.  
+An `external: true` target omits `runner`, stays in `declared` and Release completeness checks, and is omitted from the `assets` build matrix.  
+Upload requests set `Content-Type` from the asset filename suffix, and the reusable `release.yml` exposes `released`, `tag`, and `version` outputs.  
 Two targets that render the same name fail the load, naming both.
 
 ### Packslip

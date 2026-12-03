@@ -1,8 +1,8 @@
 name: verctl release
 description: >-
   After the Version PR merges, release HEAD's versions: create the draft
-  GitHub Release, upload the declared tarballs to it, publish the cargo and
-  bun packages, then publish the draft, which creates the tag. Requires
+  GitHub Release, upload the declared release assets to it, publish the cargo
+  and bun packages, then publish the draft, which creates the tag. Requires
   `verctl` on PATH.
 author: victor-software-house
 branding:
@@ -20,8 +20,8 @@ inputs:
     default: ""
   assets-dir:
     description: >-
-      Directory holding the declared tarballs the draft Release lacks, as the
-      asset jobs built them with `actions/asset`. Empty when no asset target
+      Directory containing the declared release assets the draft Release lacks,
+      from `actions/asset` or an external build job. Empty when no asset target
       is declared.
     required: false
     default: ""

@@ -604,8 +604,8 @@ async fn draft_to_publish(server: &MockServer, id: u64, head: &str, assets: &[&s
 /// takes a new draft (id 1), an upload of each of `assets` to it, and the
 /// update that publishes it, and serves the tag at `head` once the plan and
 /// the run have read it missing. Every `/__upload/{name}` answers 200.
-/// Each upload reads the draft by id twice, once for verctl and once for
-/// octocrab, before the read that publishes it sees the assets.
+/// Each upload reads the draft by id once before the read that publishes it
+/// sees the assets.
 async fn new_release(server: &MockServer, head: &str, assets: &[&str]) {
     let uri = server.uri();
     tag_after(server, TAG, head, 2).await;
@@ -641,7 +641,7 @@ async fn new_release(server: &MockServer, head: &str, assets: &[&str]) {
                 head,
                 &[],
             )))
-            .up_to_n_times(2 * u64::try_from(assets.len()).unwrap())
+            .up_to_n_times(u64::try_from(assets.len()).unwrap())
             .mount(server)
             .await;
         for name in assets {
@@ -2003,5 +2003,71 @@ async fn an_untracked_packslip_manifest_fails_the_load() {
     assert!(
         stderr.contains("packslip.manifest: packslip.toml"),
         "{stderr}"
+    );
+}
+
+/// `release --assets-dir` uploads both built tarballs and external raw assets
+/// with their inferred `Content-Type` headers into the draft and publishes it.
+#[tokio::test]
+async fn release_uploads_external_raw_pkg_and_tarball_into_draft_and_publishes() {
+    let root = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let entry = crate_entry(root.path(), &server.uri(), "core", Upload::Succeeds);
+    common::write_config(
+        root.path(),
+        &formatdoc! {"
+            packages:
+            {entry}assets:
+              linux-x64: {{}}
+              macos-pkg:
+                format: raw
+                external: true
+                name: App.pkg
+        "},
+    );
+    common::on_default_branch(root.path());
+    let head = common::git(root.path(), &["rev-parse", "HEAD"]);
+    new_release(&server, &head, &[TARBALL, "App.pkg"]).await;
+    let dir = tarballs(&[TARBALL, "App.pkg"]);
+
+    let output = release(
+        root.path(),
+        &server,
+        &["--assets-dir", dir.path().to_str().unwrap()],
+    );
+    assert!(output.status.success(), "{output:?}");
+
+    let received = server.received_requests().await.unwrap();
+    let uploads: Vec<(String, String)> = received
+        .iter()
+        .filter(|req| {
+            req.method == "POST" && req.url.path() == "/upload/repos/acme/demo/releases/1/assets"
+        })
+        .map(|req| {
+            let name = req
+                .url
+                .query_pairs()
+                .find(|(key, _)| key == "name")
+                .map_or_default(|(_, value)| value.into_owned());
+            let content_type = req
+                .headers
+                .get("content-type")
+                .and_then(|value| value.to_str().ok())
+                .map_or_default(str::to_owned);
+            (name, content_type)
+        })
+        .collect();
+    assert!(
+        uploads.contains(&(TARBALL.to_owned(), "application/gzip".to_owned())),
+        "{uploads:?}"
+    );
+    assert!(
+        uploads.contains(&("App.pkg".to_owned(), "application/octet-stream".to_owned())),
+        "{uploads:?}"
+    );
+    let seen = requests(&server).await;
+    assert!(
+        sent(&seen, "PATCH", "/repos/acme/demo/releases/1"),
+        "{seen:?}"
     );
 }

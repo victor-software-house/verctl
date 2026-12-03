@@ -1,0 +1,291 @@
+//! Target resolution and `format: raw` staging helpers for release assets.
+
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use tempfile::NamedTempFile;
+use verctl_core::asset_rules::{DeclaredTargets, KNOWN, asset_name, known_ids};
+use verctl_core::config::{AssetFormat, AssetTarget, Config};
+use verctl_core::runners;
+
+use super::{AssetsPlan, MatrixTarget, Pack, strings};
+
+/// Writes `content` to `relative`, a path of plain components, under `dir` as
+/// a new regular file, making the directories on the way, and refuses a path
+/// whose directory is a link, so the file cannot land outside `dir`.
+pub(super) fn write_new_file(dir: &Path, relative: &str, content: &str) -> Result<()> {
+    let mut at = dir.to_path_buf();
+    let mut parts = relative.split('/').peekable();
+    while let Some(part) = parts.next() {
+        at.push(part);
+        if parts.peek().is_none() {
+            break;
+        }
+        match fs::symlink_metadata(&at) {
+            Ok(meta) => anyhow::ensure!(
+                meta.is_dir(),
+                "{} is a link or a file, not a directory",
+                at.display()
+            ),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                fs::create_dir(&at).with_context(|| format!("create {}", at.display()))?;
+            }
+            Err(error) => return Err(error).with_context(|| at.display().to_string()),
+        }
+    }
+    match fs::symlink_metadata(&at) {
+        Ok(meta) if meta.is_file() => {
+            fs::remove_file(&at).with_context(|| format!("remove {}", at.display()))?;
+        }
+        Ok(_) => anyhow::bail!(
+            "{} is a link, a directory, or a device, not a regular file an earlier run left",
+            at.display()
+        ),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).with_context(|| at.display().to_string()),
+    }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&at)
+        .with_context(|| format!("create {}", at.display()))?;
+    file.write_all(content.as_bytes())
+        .with_context(|| format!("write {}", at.display()))
+}
+
+/// Copies `binary` as `bin`, mode `0755`, into a fresh directory under `root`
+/// and returns that directory.
+pub(super) fn stage_prebuilt(
+    plan: &AssetsPlan,
+    id: &str,
+    pack: &Pack,
+    binary: &Path,
+    root: &Path,
+) -> Result<PathBuf> {
+    anyhow::ensure!(
+        matches!(pack, Pack::Binary(_)),
+        "target {id:?} packs files under dir, and --prebuilt-self replaces only the one-binary pack"
+    );
+    anyhow::ensure!(
+        binary.is_file(),
+        "--prebuilt-self: {} is not a file",
+        binary.display()
+    );
+    let dir = root.join(format!(".verctl-prebuilt-{id}"));
+    if dir.exists() {
+        fs::remove_dir_all(&dir).with_context(|| format!("remove {}", dir.display()))?;
+    }
+    fs::create_dir(&dir).with_context(|| format!("create {}", dir.display()))?;
+    let staged = dir.join(&plan.bin);
+    fs::copy(binary, &staged).with_context(|| format!("stage {}", binary.display()))?;
+    fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))
+        .with_context(|| format!("chmod {}", staged.display()))?;
+    Ok(dir)
+}
+
+/// Verifies `src` and `dest` via `symlink_metadata` under the canonical
+/// repository root, keeps `src` in place when both share device and inode,
+/// and otherwise stages via a temporary file and atomic rename.
+pub(super) fn stage_raw(root: &Path, src: &Path, dest: &Path, key: &str) -> Result<()> {
+    let canonical_root =
+        fs::canonicalize(root).with_context(|| format!("canonicalize {}", root.display()))?;
+    let src_meta = match fs::symlink_metadata(src) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            bail!("{key}: {} is missing after the build", src.display());
+        }
+        Err(error) => {
+            return Err(error).with_context(|| format!("{key}: inspect {}", src.display()));
+        }
+    };
+    if src_meta.file_type().is_symlink() {
+        bail!(
+            "{key}: {} is a symlink; raw targets accept only a regular file",
+            src.display()
+        );
+    }
+    anyhow::ensure!(
+        src_meta.is_file(),
+        "{key}: {} is not a regular file",
+        src.display()
+    );
+    let canonical_src =
+        fs::canonicalize(src).with_context(|| format!("{key}: canonicalize {}", src.display()))?;
+    anyhow::ensure!(
+        canonical_src.starts_with(&canonical_root),
+        "{key}: {} resolves outside repository root {}",
+        src.display(),
+        canonical_root.display()
+    );
+    match fs::symlink_metadata(dest) {
+        Ok(dest_meta) => {
+            if dest_meta.file_type().is_symlink() {
+                bail!(
+                    "destination {} is a symlink; refusing to stage raw asset",
+                    dest.display()
+                );
+            }
+            anyhow::ensure!(
+                dest_meta.is_file(),
+                "destination {} is not a regular file; refusing to stage raw asset",
+                dest.display()
+            );
+            let canonical_dest = fs::canonicalize(dest)
+                .with_context(|| format!("canonicalize {}", dest.display()))?;
+            anyhow::ensure!(
+                canonical_dest.starts_with(&canonical_root),
+                "destination {} resolves outside repository root {}",
+                dest.display(),
+                canonical_root.display()
+            );
+            if src_meta.dev() == dest_meta.dev() && src_meta.ino() == dest_meta.ino() {
+                return Ok(());
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(error).with_context(|| format!("inspect {}", dest.display()));
+        }
+    }
+    let mut reader =
+        fs::File::open(&canonical_src).with_context(|| format!("{key}: open {}", src.display()))?;
+    let mut temp = NamedTempFile::new_in(&canonical_root)
+        .with_context(|| format!("create temp file in {}", canonical_root.display()))?;
+    io::copy(&mut reader, temp.as_file_mut())
+        .with_context(|| format!("copy {} to {}", src.display(), dest.display()))?;
+    temp.as_file_mut()
+        .flush()
+        .with_context(|| format!("flush staged {}", dest.display()))?;
+    let final_dest = canonical_root.join(dest.file_name().context("raw destination file name")?);
+    temp.persist(&final_dest)
+        .map_err(|error| error.error)
+        .with_context(|| format!("stage {}", final_dest.display()))?;
+    Ok(())
+}
+
+fn resolve_external_target(
+    id: &str,
+    spec: &AssetTarget,
+    known: Option<&DeclaredTargets>,
+    bin: &str,
+    version: &str,
+) -> Result<MatrixTarget> {
+    let os = spec.os.as_deref().or(known.map(|known| known.os));
+    let arch = spec.arch.as_deref().or(known.map(|known| known.arch));
+    let triple = spec.triple.as_deref().or(known.map(|known| known.triple));
+    let asset = asset_name(id, spec, bin, version, os, arch, triple).with_context(|| {
+        format!(
+            "external asset target {id:?} needs name, file, or os and arch for its placeholders"
+        )
+    })?;
+    Ok(MatrixTarget {
+        id: id.to_owned(),
+        machine: String::new(),
+        labels: Vec::new(),
+        os: os.unwrap_or_default().to_owned(),
+        arch: arch.unwrap_or_default().to_owned(),
+        triple: triple.unwrap_or_default().to_owned(),
+        asset,
+    })
+}
+
+fn resolve_raw_target(
+    config: &Config,
+    id: &str,
+    spec: &AssetTarget,
+    known: Option<&DeclaredTargets>,
+    bin: &str,
+    version: &str,
+) -> Result<MatrixTarget> {
+    let (machine, labels) = match (spec.runner.as_deref(), known) {
+        (Some(runner), _) => {
+            let machine = runners::one(config, "asset target", id, runner)?;
+            (machine.name, machine.labels)
+        }
+        (None, Some(known)) => (known.labels.join(", "), strings(known.labels)),
+        (None, None) => bail!(
+            "raw asset target {id:?} needs runner (or set external: true, or use {})",
+            known_ids()
+        ),
+    };
+    let os = spec.os.as_deref().or(known.map(|known| known.os));
+    let arch = spec.arch.as_deref().or(known.map(|known| known.arch));
+    let triple = spec.triple.as_deref().or(known.map(|known| known.triple));
+    let asset = asset_name(id, spec, bin, version, os, arch, triple).with_context(|| {
+        format!("raw asset target {id:?} references a placeholder whose platform field is unset")
+    })?;
+    Ok(MatrixTarget {
+        id: id.to_owned(),
+        machine,
+        labels,
+        os: os.unwrap_or_default().to_owned(),
+        arch: arch.unwrap_or_default().to_owned(),
+        triple: triple.unwrap_or_default().to_owned(),
+        asset,
+    })
+}
+
+pub(super) fn resolve_target(
+    config: &Config,
+    id: &str,
+    spec: &AssetTarget,
+    bin: &str,
+    version: &str,
+) -> Result<MatrixTarget> {
+    let known = KNOWN.iter().find(|known| known.id == id);
+    if spec.external {
+        return resolve_external_target(id, spec, known, bin, version);
+    }
+    if spec.format == AssetFormat::Raw {
+        return resolve_raw_target(config, id, spec, known, bin, version);
+    }
+    let Some(known) = known else {
+        let (Some(runner), Some(os), Some(arch), Some(triple)) = (
+            spec.runner.as_deref(),
+            spec.os.as_deref(),
+            spec.arch.as_deref(),
+            spec.triple.as_deref(),
+        ) else {
+            bail!(
+                "unknown asset target {id:?} needs runner, os, arch, triple (or use {})",
+                known_ids()
+            );
+        };
+        let machine = runners::one(config, "asset target", id, runner)?;
+        let asset = asset_name(id, spec, bin, version, Some(os), Some(arch), Some(triple))
+            .with_context(|| format!("asset target {id:?} cannot resolve an asset file name"))?;
+        return Ok(MatrixTarget {
+            id: id.to_owned(),
+            machine: machine.name,
+            labels: machine.labels,
+            os: os.to_owned(),
+            arch: arch.to_owned(),
+            triple: triple.to_owned(),
+            asset,
+        });
+    };
+    let (machine, labels) = match spec.runner.as_deref() {
+        Some(runner) => {
+            let machine = runners::one(config, "asset target", id, runner)?;
+            (machine.name, machine.labels)
+        }
+        None => (known.labels.join(", "), strings(known.labels)),
+    };
+    let os = spec.os.as_deref().unwrap_or(known.os);
+    let arch = spec.arch.as_deref().unwrap_or(known.arch);
+    let triple = spec.triple.as_deref().unwrap_or(known.triple);
+    let asset = asset_name(id, spec, bin, version, Some(os), Some(arch), Some(triple))
+        .with_context(|| format!("asset target {id:?} cannot resolve an asset file name"))?;
+    Ok(MatrixTarget {
+        id: id.to_owned(),
+        machine,
+        labels,
+        os: os.to_owned(),
+        arch: arch.to_owned(),
+        triple: triple.to_owned(),
+        asset,
+    })
+}

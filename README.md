@@ -354,6 +354,12 @@ assets:
     tarball: "{bin}_{version}_linux_x64_musl.tar.gz"
 ```
 
+Set `format` to `zip` or `raw` when a target ships a zip archive or one existing file such as an installer.  
+Use `name` to override the uploaded file name for any format, with `{bin}`, `{version}`, `{os}`, `{arch}`, and `{id}`.  
+A `raw` target sets `file` inside the repository and stages that file without `tar`.  
+Set `external: true` when a separate job builds and signs the asset: verctl omits it from the `assets` build matrix while keeping it in `declared` and Release completeness checks.  
+Release uploads set `Content-Type` from the asset filename suffix, and the reusable `release.yml` workflow exposes `released`, `tag`, and `version` outputs for downstream jobs.
+
 `packslip` is a mapping of three optional keys.  
 `manifest` names a committed [packslip release.toml](https://packslip.dev/docs/release-toml/): the executables and the resources, such as completions, a usage spec, and a skill, that ship beside them.  
 With `packslip` set, the Release that carries the tarballs also carries `packslip.sigstore.json`, which the reusable workflow signs with its own identity, so mise's `packslip:` backend installs, locks, and completes the tool.

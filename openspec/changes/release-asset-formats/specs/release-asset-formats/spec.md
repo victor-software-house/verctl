@@ -40,14 +40,20 @@ Two targets resolving to the same asset filename SHALL fail `Config::load`.
 
 ### Requirement: Raw targets stage one file without tar
 
-When `format` is `raw` and `external` is `false`, `assets.<id>.file` SHALL be required and stay inside the repository.
-`verctl release asset <id>` SHALL verify via `symlink_metadata` that `file` is a regular file under the canonical repository root and that `<root>/<name>` is absent or a regular file (never a symlink), then copy `file` there without `tar`.
-When every target is `raw`, a non-empty `assets.generated` SHALL fail `Config::load` naming `assets.generated`.
+When `format` is `raw` and `external` is `false`, `assets.<id>.file` SHALL be required inside the repository.
+`verctl release asset <id>` SHALL run `prepare` and `build` and reject symlinks for both `file` and `<root>/<name>` under the canonical root.
+It SHALL keep matching device/inode files in place and otherwise copy via a temporary file and `rename` without `tar`.
+When every target is `raw`, `assets.generated` SHALL fail `Config::load`.
 
 #### Scenario: Building a raw installer asset
 
 - **WHEN** `assets.macos-pkg` sets `format: raw`, `build: [mise, run, package]`, and `file: build/App.pkg`, and `mise run package` writes `build/App.pkg`
 - **THEN** `verctl release asset macos-pkg` copies `build/App.pkg` to `App.pkg` at the repository root without running `tar`
+
+#### Scenario: Keeping a raw installer asset in place
+
+- **WHEN** `assets.macos-pkg` sets `format: raw` and `file: App.pkg`, and `App.pkg` already sits at `<root>/App.pkg`
+- **THEN** `verctl release asset macos-pkg` detects the matching device and inode before writing and keeps `App.pkg` intact without truncating it
 
 #### Scenario: Missing raw file after build
 

@@ -1,11 +1,11 @@
 name: verctl asset
 description: >-
-  Build one declared native target's tarball and upload nothing. Hand the
-  tarball to the release job, whose `verctl release --assets-dir` uploads it
-  to the draft Release before any registry upload. The tarball is the
-  `asset` file name of the target's row in `verctl status --github-output`,
-  beside the config's root. Skip the job when no `[assets.NAME]` table is
-  declared.
+  Build or stage one declared target's release asset (`tar.gz`, `zip`, or `raw`)
+  and upload nothing. Hand the asset to the release job, whose
+  `verctl release --assets-dir` uploads it to the draft Release before any
+  registry upload. The file uses the `asset` name of the target's row in
+  `verctl status --github-output`, beside the config's root. Skip the job when
+  no `assets.<id>` target is declared.
 author: victor-software-house
 branding:
   icon: package

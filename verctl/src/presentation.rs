@@ -995,7 +995,7 @@ impl Present for AssetsReport {
         }
         let table = self.plan.matrix.include.iter().fold(
             Table::new(["target", "runs-on", "asset"]).token_column(0),
-            |table, row| table.row([row.id.clone(), row.labels.join(", "), row.asset.clone()]),
+            |table, row| table.row([row.id.clone(), self.plan.runs_on(row), row.asset.clone()]),
         );
         let mut fields = Fields::new().row("tag", self.plan.tag.clone());
         if let Some(path) = &self.tarball {

@@ -10,23 +10,23 @@
 //! and `files` when a tarball contains more than the binary. A target that
 //! ships other files lists its own `files`. PR CI never reads this list.
 
-use std::collections::BTreeMap;
-use std::fs::OpenOptions;
-use std::io::{self, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, fs};
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
-use verctl_core::asset_rules::{KNOWN, components, expand_one, known_ids, tarball_name};
-use verctl_core::config::{AssetTarget, Assets, Attest, Config, Generated};
+use verctl_core::asset_rules::{components, expand_one};
+use verctl_core::config::{AssetFormat, AssetTarget, Assets, Attest, Config, Generated};
 use verctl_core::{process, runners};
 use verctl_git as git;
 use verctl_github as github;
 
 use crate::{forge, release};
+
+mod staging;
+mod zip;
 
 /// Time limit for each build step of one target.
 pub const BUILD_TIMEOUT: Duration = Duration::from_mins(15);
@@ -88,12 +88,44 @@ pub struct AssetsPlan {
     /// How each target is prepared and built, by target id.
     #[serde(skip)]
     recipes: BTreeMap<String, Recipe>,
-    /// What each target's tarball contains, by target id.
+    /// What each target's asset contains, by target id.
     #[serde(skip)]
     packs: BTreeMap<String, Pack>,
-    /// The files written from a command's output into every tarball.
+    /// The output format of each target, by target id.
+    #[serde(skip)]
+    formats: BTreeMap<String, AssetFormat>,
+    /// Target ids built externally outside `verctl release asset`.
+    #[serde(skip)]
+    external: BTreeSet<String>,
+    /// The files written from a command's output into every archive.
     #[serde(skip)]
     generated: Vec<Generated>,
+}
+
+impl AssetsPlan {
+    /// Whether target `id` is built externally outside `verctl release asset`.
+    #[must_use]
+    pub fn is_external(&self, id: &str) -> bool {
+        self.external.contains(id)
+    }
+
+    /// The output format declared for target `id`, or `None` when `id` is
+    /// unknown.
+    #[must_use]
+    pub fn format_of(&self, id: &str) -> Option<AssetFormat> {
+        self.formats.get(id).copied()
+    }
+
+    /// Display label for a target's `runs-on` column (`"external"` for
+    /// external targets, otherwise the joined runner labels).
+    #[must_use]
+    pub fn runs_on(&self, row: &MatrixTarget) -> String {
+        if self.is_external(&row.id) {
+            "external".to_owned()
+        } else {
+            row.labels.join(", ")
+        }
+    }
 }
 
 /// The packslip a Release carries, as `packslip` declares it.
@@ -115,7 +147,7 @@ struct Recipe {
     build: Vec<String>,
 }
 
-/// What a target's tarball contains, with placeholders still in it.
+/// What a target's asset contains, with placeholders still in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Pack {
     /// The one built binary at this path, packed as `bin`.
@@ -128,6 +160,10 @@ enum Pack {
         /// which a missing path names.
         list: String,
     },
+    /// One existing file staged as-is without archiving.
+    Raw { file: String, key: String },
+    /// Built by an external job outside `verctl release asset`.
+    External,
 }
 
 const STOCK_PREPARE: &[&str] = &["rustup", "target", "add", "{triple}"];
@@ -175,10 +211,16 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
     let mut include = Vec::new();
     let mut packs = BTreeMap::new();
     let mut recipes = BTreeMap::new();
+    let mut formats = BTreeMap::new();
+    let mut external = BTreeSet::new();
     for (id, spec) in &assets.targets {
-        include.push(resolve_target(config, id, spec, &bin, &version)?);
+        include.push(staging::resolve_target(config, id, spec, &bin, &version)?);
         packs.insert(id.clone(), pack(&assets, id, spec));
         recipes.insert(id.clone(), recipe(&assets, spec));
+        formats.insert(id.clone(), spec.format);
+        if spec.external {
+            external.insert(id.clone());
+        }
     }
     Ok(AssetsPlan {
         bin,
@@ -195,6 +237,8 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         matrix: Matrix { include },
         recipes,
         packs,
+        formats,
+        external,
         generated: assets.generated,
     })
 }
@@ -235,9 +279,22 @@ fn recipe(assets: &Assets, spec: &AssetTarget) -> Recipe {
     Recipe { prepare, build }
 }
 
-/// What target `id` packs: its own `files` under `dir`, else the shared
-/// `files`, else the one `binary`.
+/// What target `id` packs or stages: external, raw file, its own `files` under
+/// `dir`, else the shared `files`, else the one `binary`.
 fn pack(assets: &Assets, id: &str, spec: &AssetTarget) -> Pack {
+    if spec.external {
+        return Pack::External;
+    }
+    if spec.format == AssetFormat::Raw {
+        let file = spec
+            .file
+            .as_ref()
+            .map_or_default(|path| path.display().to_string());
+        return Pack::Raw {
+            file,
+            key: format!("assets.{id}.file"),
+        };
+    }
     let Some(dir) = &assets.dir else {
         return Pack::Binary(
             assets
@@ -284,15 +341,17 @@ struct GithubMatrix {
 /// Returns an error when the matrix cannot be encoded as JSON, or when the
 /// file at `path` cannot be opened or written.
 pub fn write_github_output(plan: &AssetsPlan, path: &Path) -> Result<()> {
-    let include = plan
+    let include: Vec<GithubRow> = plan
         .matrix
         .include
         .iter()
+        .filter(|row| !plan.is_external(&row.id))
         .map(|row| GithubRow {
             id: row.id.clone(),
             labels: row.labels.clone(),
         })
         .collect();
+    let has_assets = !include.is_empty();
     let manifest = plan
         .packslip
         .as_ref()
@@ -310,7 +369,7 @@ pub fn write_github_output(plan: &AssetsPlan, path: &Path) -> Result<()> {
     write_matrix_output(
         path,
         MatrixOutput {
-            has_assets: plan.has_assets,
+            has_assets,
             tag: &plan.tag,
             include,
             extra: &extra,
@@ -408,6 +467,10 @@ pub fn own_build(plan: &AssetsPlan) -> Result<PathBuf> {
 ///   prebuilt binary replaces only the one-binary pack;
 /// - `prebuilt` is given and is not a file, or cannot be staged.
 pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) -> Result<PathBuf> {
+    anyhow::ensure!(
+        !plan.is_external(id),
+        "target {id:?} is external; build it in its own job and pass it to `verctl release --assets-dir`"
+    );
     let target = plan
         .matrix
         .include
@@ -418,17 +481,29 @@ pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) 
         .packs
         .get(id)
         .with_context(|| format!("target {id:?} is not in assets"))?;
+    let format = plan.formats.get(id).copied().unwrap_or_default();
+    let artifact = root.join(&target.asset);
+    if let Pack::Raw { file, key } = pack {
+        anyhow::ensure!(
+            prebuilt.is_none(),
+            "target {id:?} uses format: raw and does not support --prebuilt-self"
+        );
+        let ctx = target_ctx(plan, target);
+        run_recipe(plan, target, &ctx)?;
+        let src = root.join(expand_one(file, &ctx));
+        staging::stage_raw(root, &src, &artifact, key)?;
+        return Ok(artifact);
+    }
     let (dir, files, binary) = match prebuilt {
         Some(binary) => {
-            let dir = stage_prebuilt(plan, id, pack, binary, root)?;
+            let dir = staging::stage_prebuilt(plan, id, pack, binary, root)?;
             let staged = dir.join(&plan.bin);
             (dir, vec![plan.bin.clone()], staged)
         }
         None => compile(plan, target, pack, root)?,
     };
-    let tarball = root.join(&target.asset);
-    let packed =
-        generate(plan, target, &dir, &binary, files).and_then(|files| tar(&tarball, &dir, files));
+    let packed = generate(plan, target, &dir, &binary, files)
+        .and_then(|files| pack_archive(format, &artifact, &dir, files));
     if prebuilt.is_some() {
         let removed = fs::remove_dir_all(&dir).with_context(|| format!("remove {}", dir.display()));
         packed?;
@@ -436,7 +511,35 @@ pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) 
     } else {
         packed?;
     }
-    Ok(tarball)
+    Ok(artifact)
+}
+
+/// Writes `archive` from `dir` using the configured archive `format`.
+fn pack_archive(format: AssetFormat, archive: &Path, dir: &Path, files: Vec<String>) -> Result<()> {
+    match format {
+        AssetFormat::TarGz => tar(archive, dir, files),
+        AssetFormat::Zip => zip::write_zip(archive, dir, &files),
+        AssetFormat::Raw => bail!("raw format does not pack an archive"),
+    }
+}
+
+/// Runs the target's `prepare` and `build` commands.
+fn run_recipe(
+    plan: &AssetsPlan,
+    target: &MatrixTarget,
+    ctx: &BTreeMap<&str, String>,
+) -> Result<()> {
+    let recipe = plan
+        .recipes
+        .get(&target.id)
+        .with_context(|| format!("target {:?} is not in assets", target.id))?;
+    if !recipe.prepare.is_empty() {
+        let prepare = expand(&recipe.prepare, ctx);
+        process::run_inherit(&prepare, BUILD_TIMEOUT).context("assets.prepare")?;
+    }
+    let build = expand(&recipe.build, ctx);
+    process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
+    Ok(())
 }
 
 /// Writes `tarball` containing `files` from `dir`. A staged prebuilt directory
@@ -457,7 +560,7 @@ fn tar(tarball: &Path, dir: &Path, files: Vec<String>) -> Result<()> {
 }
 
 /// Runs the target's `prepare` and `build`, then returns the directory its
-/// tarball is cut from, the entries it contains, and the binary the build made.
+/// archive is cut from, the entries it contains, and the binary the build made.
 /// A target that packs `files` under `dir` has the binary at `dir/{bin}`.
 fn compile(
     plan: &AssetsPlan,
@@ -466,16 +569,7 @@ fn compile(
     root: &Path,
 ) -> Result<(PathBuf, Vec<String>, PathBuf)> {
     let ctx = target_ctx(plan, target);
-    let recipe = plan
-        .recipes
-        .get(&target.id)
-        .with_context(|| format!("target {:?} is not in assets", target.id))?;
-    if !recipe.prepare.is_empty() {
-        let prepare = expand(&recipe.prepare, &ctx);
-        process::run_inherit(&prepare, BUILD_TIMEOUT).context("assets.prepare")?;
-    }
-    let build = expand(&recipe.build, &ctx);
-    process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
+    run_recipe(plan, target, &ctx)?;
     match pack {
         Pack::Binary(binary) => {
             let binary = root.join(expand_one(binary, &ctx));
@@ -500,6 +594,9 @@ fn compile(
             }
             let binary = dir.join(&plan.bin);
             Ok((dir, files, binary))
+        }
+        Pack::Raw { file: _, key: _ } | Pack::External => {
+            bail!("target {:?} does not compile an archive pack", target.id)
         }
     }
 }
@@ -527,87 +624,11 @@ fn generate(
         }
         let content = process::run_limited(&expand(&entry.run, &ctx), &[], BUILD_TIMEOUT)
             .with_context(|| format!("assets.generated {relative}"))?;
-        write_new_file(dir, &relative, &content)
+        staging::write_new_file(dir, &relative, &content)
             .with_context(|| format!("assets.generated {relative}"))?;
         files.push(relative);
     }
     Ok(files)
-}
-
-/// Writes `content` to `relative`, a path of plain components, under `dir` as
-/// a new regular file, making the directories on the way, and refuses a path
-/// whose directory is a link, so the file cannot land outside `dir`.
-///
-/// A regular file already at the path, left by an earlier run in the same
-/// tree, is removed first. Anything else there fails the write.
-fn write_new_file(dir: &Path, relative: &str, content: &str) -> Result<()> {
-    let mut at = dir.to_path_buf();
-    let mut parts = relative.split('/').peekable();
-    while let Some(part) = parts.next() {
-        at.push(part);
-        if parts.peek().is_none() {
-            break;
-        }
-        match fs::symlink_metadata(&at) {
-            Ok(meta) => anyhow::ensure!(
-                meta.is_dir(),
-                "{} is a link or a file, not a directory",
-                at.display()
-            ),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                fs::create_dir(&at).with_context(|| format!("create {}", at.display()))?;
-            }
-            Err(error) => return Err(error).with_context(|| at.display().to_string()),
-        }
-    }
-    match fs::symlink_metadata(&at) {
-        Ok(meta) if meta.is_file() => {
-            fs::remove_file(&at).with_context(|| format!("remove {}", at.display()))?;
-        }
-        Ok(_) => anyhow::bail!(
-            "{} is a link, a directory, or a device, not a regular file an earlier run left",
-            at.display()
-        ),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error).with_context(|| at.display().to_string()),
-    }
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&at)
-        .with_context(|| format!("create {}", at.display()))?;
-    file.write_all(content.as_bytes())
-        .with_context(|| format!("write {}", at.display()))
-}
-
-/// Copies `binary` as `bin`, mode `0755`, into a fresh directory under `root`
-/// and returns that directory.
-fn stage_prebuilt(
-    plan: &AssetsPlan,
-    id: &str,
-    pack: &Pack,
-    binary: &Path,
-    root: &Path,
-) -> Result<PathBuf> {
-    anyhow::ensure!(
-        matches!(pack, Pack::Binary(_)),
-        "target {id:?} packs files under dir, and --prebuilt-self replaces only the one-binary pack"
-    );
-    anyhow::ensure!(
-        binary.is_file(),
-        "--prebuilt-self: {} is not a file",
-        binary.display()
-    );
-    let dir = root.join(format!(".verctl-prebuilt-{id}"));
-    if dir.exists() {
-        fs::remove_dir_all(&dir).with_context(|| format!("remove {}", dir.display()))?;
-    }
-    fs::create_dir(&dir).with_context(|| format!("create {}", dir.display()))?;
-    let staged = dir.join(&plan.bin);
-    fs::copy(binary, &staged).with_context(|| format!("stage {}", binary.display()))?;
-    fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))
-        .with_context(|| format!("chmod {}", staged.display()))?;
-    Ok(dir)
 }
 
 /// One target of a vendored set: its platform name, the machine that builds
@@ -833,61 +854,6 @@ fn checksum_line(digest: &str, name: &str) -> String {
     format!("{digest}  {name}\n")
 }
 
-fn resolve_target(
-    config: &Config,
-    id: &str,
-    spec: &AssetTarget,
-    bin: &str,
-    version: &str,
-) -> Result<MatrixTarget> {
-    let known = KNOWN.iter().find(|known| known.id == id);
-    // A target outside the built-in set describes a platform verctl has no
-    // defaults for, so it must describe all of it. A partial record would
-    // reach `cargo build --target ""`.
-    let Some(known) = known else {
-        let (Some(runner), Some(os), Some(arch), Some(triple)) = (
-            spec.runner.as_deref(),
-            spec.os.as_deref(),
-            spec.arch.as_deref(),
-            spec.triple.as_deref(),
-        ) else {
-            bail!(
-                "unknown asset target {id:?} needs runner, os, arch, triple (or use {})",
-                known_ids()
-            );
-        };
-        let machine = runners::one(config, "asset target", id, runner)?;
-        return Ok(MatrixTarget {
-            id: id.to_owned(),
-            machine: machine.name,
-            labels: machine.labels,
-            os: os.to_owned(),
-            arch: arch.to_owned(),
-            triple: triple.to_owned(),
-            asset: tarball_name(spec.tarball.as_deref(), bin, version, os, arch),
-        });
-    };
-    let (machine, labels) = match spec.runner.as_deref() {
-        Some(runner) => {
-            let machine = runners::one(config, "asset target", id, runner)?;
-            (machine.name, machine.labels)
-        }
-        None => (known.labels.join(", "), strings(known.labels)),
-    };
-    let os = spec.os.as_deref().unwrap_or(known.os);
-    let arch = spec.arch.as_deref().unwrap_or(known.arch);
-    let triple = spec.triple.as_deref().unwrap_or(known.triple);
-    Ok(MatrixTarget {
-        id: id.to_owned(),
-        machine,
-        labels,
-        os: os.to_owned(),
-        arch: arch.to_owned(),
-        triple: triple.to_owned(),
-        asset: tarball_name(spec.tarball.as_deref(), bin, version, os, arch),
-    })
-}
-
 fn strings(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| (*part).to_owned()).collect()
 }
@@ -910,6 +876,7 @@ fn expand(parts: &[String], ctx: &BTreeMap<&str, String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::{Path, PathBuf};
     use std::process::Command;
     use std::{env, fs};
@@ -1752,5 +1719,161 @@ mod tests {
         let text = format!("{error:#}");
         assert!(text.contains("assets.generated[0].path"), "{text}");
         assert!(text.contains("\"LICENSE\""), "{text}");
+    }
+
+    #[test]
+    fn raw_target_stages_file_without_tar_and_keeps_in_place_file_intact() {
+        let config = with(indoc::indoc! {r#"
+            assets:
+              macos-pkg:
+                runner: big
+                format: raw
+                build: ["true"]
+                file: build/App.pkg
+        "#})
+        .unwrap();
+        let root = tempfile::TempDir::new().unwrap();
+        write_cargo(root.path(), "1.2.3");
+        fs::create_dir_all(root.path().join("build")).unwrap();
+        fs::write(root.path().join("build/App.pkg"), b"pkg-payload").unwrap();
+
+        let planned = plan(&config, root.path()).unwrap();
+        let staged = super::build(&planned, "macos-pkg", root.path(), None).unwrap();
+        assert_eq!(staged, root.path().join("App.pkg"));
+        assert_eq!(fs::read(&staged).unwrap(), b"pkg-payload");
+
+        let in_place = with(indoc::indoc! {r#"
+            assets:
+              macos-pkg:
+                runner: big
+                format: raw
+                build: ["true"]
+                file: App.pkg
+        "#})
+        .unwrap();
+        let in_place_plan = plan(&in_place, root.path()).unwrap();
+        let kept = super::build(&in_place_plan, "macos-pkg", root.path(), None).unwrap();
+        assert_eq!(kept, root.path().join("App.pkg"));
+        assert_eq!(fs::read(&kept).unwrap(), b"pkg-payload");
+    }
+
+    #[test]
+    fn raw_target_rejects_missing_file_and_source_or_destination_symlinks() {
+        let config = with(indoc::indoc! {r#"
+            assets:
+              macos-pkg:
+                runner: big
+                format: raw
+                build: ["true"]
+                file: build/App.pkg
+        "#})
+        .unwrap();
+        let root = tempfile::TempDir::new().unwrap();
+        write_cargo(root.path(), "1.2.3");
+        let planned = plan(&config, root.path()).unwrap();
+
+        let missing = super::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
+        let missing_text = format!("{missing:#}");
+        assert!(
+            missing_text.contains("assets.macos-pkg.file"),
+            "{missing_text}"
+        );
+        assert!(missing_text.contains("App.pkg"), "{missing_text}");
+
+        let outside = tempfile::TempDir::new().unwrap();
+        let secret = outside.path().join("secret.pkg");
+        fs::write(&secret, b"outside").unwrap();
+        fs::create_dir_all(root.path().join("build")).unwrap();
+        symlink(&secret, root.path().join("build/App.pkg")).unwrap();
+
+        let src_link = super::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
+        let src_text = format!("{src_link:#}");
+        assert!(src_text.contains("symlink"), "{src_text}");
+
+        fs::remove_file(root.path().join("build/App.pkg")).unwrap();
+        fs::write(root.path().join("build/App.pkg"), b"legit").unwrap();
+        symlink(&secret, root.path().join("App.pkg")).unwrap();
+
+        let dest_link = super::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
+        let dest_text = format!("{dest_link:#}");
+        assert!(dest_text.contains("symlink"), "{dest_text}");
+        assert_eq!(fs::read(&secret).unwrap(), b"outside");
+    }
+
+    #[test]
+    fn zip_target_packs_zip_archive_with_executable_bits() {
+        let config = with(indoc::indoc! {r#"
+            assets:
+              build: ["true"]
+              binary: out/{bin}
+              darwin-arm64:
+                format: zip
+        "#})
+        .unwrap();
+        let root = tempfile::TempDir::new().unwrap();
+        write_cargo(root.path(), "1.2.3");
+        let out = root.path().join("out");
+        fs::create_dir_all(&out).unwrap();
+        let bin = out.join("verctl");
+        fs::write(
+            &bin,
+            indoc::indoc! {"
+                #!/bin/sh
+                echo zip
+            "},
+        )
+        .unwrap();
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let planned = plan(&config, root.path()).unwrap();
+        let archive = super::build(&planned, "darwin-arm64", root.path(), None).unwrap();
+        assert_eq!(archive, root.path().join("verctl_1.2.3_macos_arm64.zip"));
+        let bytes = fs::read(&archive).unwrap();
+        assert_eq!(&bytes[..4], b"PK\x03\x04");
+    }
+
+    #[test]
+    fn external_target_omits_matrix_row_and_refuses_release_asset_build() {
+        let config = with(indoc::indoc! {"
+            assets:
+              linux-x64: {}
+              macos-pkg:
+                format: raw
+                external: true
+                name: App.pkg
+        "})
+        .unwrap();
+        let root = tempfile::TempDir::new().unwrap();
+        write_cargo(root.path(), "1.2.3");
+        let planned = plan(&config, root.path()).unwrap();
+        assert!(planned.is_external("macos-pkg"));
+        assert!(!planned.is_external("linux-x64"));
+
+        let out = root.path().join("out");
+        super::write_github_output(&planned, &out).unwrap();
+        let text = fs::read_to_string(&out).unwrap();
+        assert!(text.contains("has_assets=true\n"), "{text}");
+        assert!(text.contains("\"linux-x64\""), "{text}");
+        assert!(!text.contains("\"macos-pkg\""), "{text}");
+
+        let external_only = with(indoc::indoc! {"
+            assets:
+              macos-pkg:
+                format: raw
+                external: true
+                name: App.pkg
+        "})
+        .unwrap();
+        let ext_plan = plan(&external_only, root.path()).unwrap();
+        let ext_out = root.path().join("ext-out");
+        super::write_github_output(&ext_plan, &ext_out).unwrap();
+        let ext_text = fs::read_to_string(&ext_out).unwrap();
+        assert!(ext_text.contains("has_assets=false\n"), "{ext_text}");
+        assert!(ext_text.contains("matrix={\"include\":[]}\n"), "{ext_text}");
+
+        let err = super::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("external"), "{msg}");
+        assert!(msg.contains("--assets-dir"), "{msg}");
     }
 }

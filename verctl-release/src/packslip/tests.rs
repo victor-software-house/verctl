@@ -713,3 +713,70 @@ fn a_tarball_the_directory_lacks_needs_a_token_before_any_download() {
     assert!(message.contains("app_1.2.0_linux_x64.tar.gz"), "{message}");
     assert_eq!(fs::read_dir(root.path()).expect("dir").count(), 0);
 }
+
+#[cfg(unix)]
+#[test]
+fn signs_mixed_pkg_zip_and_tar_gz_assets_cleanly() {
+    let root = TempDir::new().expect("tmp");
+    let assets = root.path().join("assets");
+    let temp = root.path().join("temp");
+    fs::create_dir_all(&assets).expect("assets");
+    fs::create_dir_all(&temp).expect("temp");
+    fs::write(assets.join("App.pkg"), "pkg").expect("pkg");
+    fs::write(assets.join("app_1.2.0_macos_arm64.zip"), "zip").expect("zip");
+    fs::write(assets.join("app_1.2.0_linux_x64.tar.gz"), "tgz").expect("tgz");
+    let packslip = stub(&root.path().join("bin"));
+    fs::write(
+        root.path().join("bin/report.json"),
+        json!({
+            "artifacts": [
+                { "name": "App.pkg" },
+                { "name": "app_1.2.0_macos_arm64.zip" },
+                { "name": "app_1.2.0_linux_x64.tar.gz" },
+            ]
+        })
+        .to_string(),
+    )
+    .expect("report");
+
+    let items = [
+        Declared {
+            id: "macos-pkg".to_owned(),
+            name: "App.pkg".to_owned(),
+            table: ArtifactTable::default(),
+        },
+        Declared {
+            id: "darwin-arm64".to_owned(),
+            name: "app_1.2.0_macos_arm64.zip".to_owned(),
+            table: ArtifactTable::default(),
+        },
+        declared("app_1.2.0_linux_x64.tar.gz"),
+    ];
+    let signed = run(
+        &request(&assets, &items),
+        &context(&packslip, &temp, Some(KEY_TEXT)),
+    )
+    .expect("sign mixed formats");
+
+    let names: Vec<&str> = signed.artifacts.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "App.pkg",
+            "app_1.2.0_macos_arm64.zip",
+            "app_1.2.0_linux_x64.tar.gz"
+        ]
+    );
+    assert!(assets.join("packslip.sigstore.json").is_file());
+    let release_toml =
+        fs::read_to_string(root.path().join("bin/record/release.toml")).expect("release.toml");
+    assert!(release_toml.contains("App.pkg"), "{release_toml}");
+    assert!(
+        release_toml.contains("app_1.2.0_macos_arm64.zip"),
+        "{release_toml}"
+    );
+    assert!(
+        release_toml.contains("app_1.2.0_linux_x64.tar.gz"),
+        "{release_toml}"
+    );
+}
