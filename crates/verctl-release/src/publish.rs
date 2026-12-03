@@ -1674,7 +1674,8 @@ impl TagRelease {
         } else {
             github::Stage::Stable
         };
-        let found = github::read_release(token, repo, &plan.tag, head, release_list)?;
+        let found =
+            github::read_release_for(token, repo, &plan.tag, &plan.title, head, release_list)?;
         Ok(Self {
             plan: plan.clone(),
             notes,
