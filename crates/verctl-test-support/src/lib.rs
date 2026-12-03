@@ -5,8 +5,12 @@ use std::path::Path;
 use std::process::Command;
 
 /// Run `git` with `args` in `dir`, and return its trimmed stdout. The run uses
-/// a fixed identity and no user or system configuration. A failure panics with
-/// stderr.
+/// a fixed identity and no user or system configuration.
+///
+/// # Panics
+///
+/// Panics if `git` fails to spawn, exits with a non-zero status, or prints
+/// non-UTF-8 stdout.
 #[expect(
     clippy::expect_used,
     reason = "test fixture helper panics fast if git fails to spawn or prints non-UTF-8"
