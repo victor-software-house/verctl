@@ -222,11 +222,11 @@ fn worktree_entry(
     let mut data = Vec::new();
     Read::read_to_end(&mut clean, &mut data)
         .with_context(|| format!("filter {}", rel.display()))?;
-    Ok((file_kind(&meta), data))
+    Ok((blob_entry_mode(&meta), data))
 }
 
 #[cfg(unix)]
-fn file_kind(meta: &Metadata) -> EntryKind {
+fn blob_entry_mode(meta: &Metadata) -> EntryKind {
     use std::os::unix::fs::PermissionsExt;
     if meta.permissions().mode() & 0o111 == 0 {
         EntryKind::Blob
@@ -236,7 +236,7 @@ fn file_kind(meta: &Metadata) -> EntryKind {
 }
 
 #[cfg(not(unix))]
-fn file_kind(_meta: &Metadata) -> EntryKind {
+fn blob_entry_mode(_meta: &Metadata) -> EntryKind {
     EntryKind::Blob
 }
 

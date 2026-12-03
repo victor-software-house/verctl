@@ -220,7 +220,7 @@ impl Context {
     /// # Errors
     ///
     /// Returns an error, before any request to GitHub, when [`KEY`] contains
-    /// only whitespace, since a blank secret would silently sign keyless, or
+    /// only whitespace, since a blank secret would quietly sign keyless, or
     /// when no packslip executable is on `PATH`. It also returns one when
     /// [`KEY`] is set and `pubkey` is not, since the bundle could not be
     /// verified, when the packslip is signed keyless and

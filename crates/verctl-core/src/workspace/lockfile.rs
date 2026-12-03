@@ -701,14 +701,14 @@ fn from_jsonc(value: jsonc_parser::JsonValue<'_>) -> Value {
 fn to_json_table(table: &toml_edit::Table) -> Map<String, Value> {
     table
         .iter()
-        .filter_map(|(key, item)| to_json_item(item).map(|value| (key.to_owned(), value)))
+        .filter_map(|(key, item)| item_as_json(item).map(|value| (key.to_owned(), value)))
         .collect()
 }
 
-fn to_json_item(item: &toml_edit::Item) -> Option<Value> {
+fn item_as_json(item: &toml_edit::Item) -> Option<Value> {
     match item {
         toml_edit::Item::None => None,
-        toml_edit::Item::Value(value) => Some(to_json_value(value)),
+        toml_edit::Item::Value(value) => Some(scalar_as_json(value)),
         toml_edit::Item::Table(table) => Some(Value::Object(to_json_table(table))),
         toml_edit::Item::ArrayOfTables(tables) => Some(Value::Array(
             tables
@@ -719,18 +719,18 @@ fn to_json_item(item: &toml_edit::Item) -> Option<Value> {
     }
 }
 
-fn to_json_value(value: &toml_edit::Value) -> Value {
+fn scalar_as_json(value: &toml_edit::Value) -> Value {
     match value {
         toml_edit::Value::String(text) => Value::String(text.value().clone()),
         toml_edit::Value::Integer(number) => Value::from(*number.value()),
         toml_edit::Value::Float(number) => Value::from(*number.value()),
         toml_edit::Value::Boolean(flag) => Value::Bool(*flag.value()),
         toml_edit::Value::Datetime(when) => Value::String(when.value().to_string()),
-        toml_edit::Value::Array(items) => Value::Array(items.iter().map(to_json_value).collect()),
+        toml_edit::Value::Array(items) => Value::Array(items.iter().map(scalar_as_json).collect()),
         toml_edit::Value::InlineTable(table) => Value::Object(
             table
                 .iter()
-                .map(|(key, value)| (key.to_owned(), to_json_value(value)))
+                .map(|(key, value)| (key.to_owned(), scalar_as_json(value)))
                 .collect(),
         ),
     }

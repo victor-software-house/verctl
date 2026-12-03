@@ -1713,7 +1713,7 @@ async fn a_missing_bundle_leaves_the_draft_and_warns() {
 /// and the plan names the manifest and the attestation mode the signing step
 /// reads.
 #[tokio::test]
-async fn a_draft_without_its_bundle_is_planned_with_the_signing_values() {
+async fn a_draft_without_its_bundle_is_planned_with_signing_fields() {
     let root = TempDir::new().unwrap();
     let server = MockServer::start().await;
     let head = crates_with_a_packslip(root.path(), &server.uri(), &[("core", Upload::Listed)]);

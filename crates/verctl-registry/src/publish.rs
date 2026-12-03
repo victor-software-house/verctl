@@ -466,7 +466,7 @@ fn collect_badges(document: &DocumentMut) -> BTreeMap<String, BTreeMap<String, S
         };
         let mut attrs = BTreeMap::new();
         for (key, value) in inner.iter() {
-            if let Some(rendered) = badge_value(value) {
+            if let Some(rendered) = badge_string(value) {
                 attrs.insert(key.to_owned(), rendered);
             }
         }
@@ -475,7 +475,7 @@ fn collect_badges(document: &DocumentMut) -> BTreeMap<String, BTreeMap<String, S
     badges
 }
 
-fn badge_value(item: &Item) -> Option<String> {
+fn badge_string(item: &Item) -> Option<String> {
     match item.as_value()? {
         Value::String(s) => Some(s.value().clone()),
         Value::Integer(n) => Some(n.value().to_string()),

@@ -140,7 +140,7 @@ fn workspace_from_metadata(metadata: Metadata) -> Result<WorkspaceMetadata> {
                 .into_iter()
                 .map(|target| WorkspaceTarget {
                     name: target.name,
-                    kind: target.kind,
+                    kind: target.target_modes,
                 })
                 .collect(),
         })
@@ -429,14 +429,14 @@ fn load_package_with_paths(
     );
     collect_deps(
         &manifest.build_dependencies,
-        Some(DependencyKind::Build),
+        Some(DependencyScope::Build),
         member_dir,
         &mut dependencies,
         &mut path_deps,
     );
     collect_deps(
         &manifest.dev_dependencies,
-        Some(DependencyKind::Dev),
+        Some(DependencyScope::Dev),
         member_dir,
         &mut dependencies,
         &mut path_deps,
@@ -451,14 +451,14 @@ fn load_package_with_paths(
         );
         collect_deps(
             &target.build_dependencies,
-            Some(DependencyKind::Build),
+            Some(DependencyScope::Build),
             member_dir,
             &mut dependencies,
             &mut path_deps,
         );
         collect_deps(
             &target.dev_dependencies,
-            Some(DependencyKind::Dev),
+            Some(DependencyScope::Dev),
             member_dir,
             &mut dependencies,
             &mut path_deps,
@@ -519,7 +519,7 @@ fn explicit_version_without_publish_key(raw: &str) -> bool {
 
 fn collect_deps(
     table: &BTreeMap<String, TomlDependency>,
-    kind: Option<DependencyKind>,
+    scope: Option<DependencyScope>,
     member_dir: &Path,
     out: &mut Vec<Dependency>,
     path_deps: &mut Vec<PathBuf>,
@@ -539,7 +539,7 @@ fn collect_deps(
             }
             TomlDependency::Inherited(_) => "*".to_owned(),
         };
-        out.push(Dependency { name, req, kind });
+        out.push(Dependency { name, req, scope });
     }
 }
 
@@ -579,20 +579,20 @@ fn extract_targets(manifest: &Manifest, package_name: &str) -> Vec<Target> {
             .name
             .clone()
             .unwrap_or_else(|| package_name.replace('-', "_"));
-        let kind = if lib.proc_macro {
+        let target_modes = if lib.proc_macro {
             vec!["proc-macro".to_owned()]
         } else if !lib.crate_type.is_empty() {
             lib.crate_type.clone()
         } else {
             vec!["lib".to_owned()]
         };
-        targets.push(Target { name, kind });
+        targets.push(Target { name, target_modes });
     }
     for bin in &manifest.bin {
         let name = bin.name.clone().unwrap_or_else(|| package_name.to_owned());
         targets.push(Target {
             name,
-            kind: vec!["bin".to_owned()],
+            target_modes: vec!["bin".to_owned()],
         });
     }
     targets
@@ -641,21 +641,23 @@ struct Package {
 #[derive(Deserialize)]
 struct Target {
     name: String,
-    kind: Vec<String>,
+    #[serde(rename = "kind")]
+    target_modes: Vec<String>,
 }
 
 #[derive(Deserialize)]
 struct Dependency {
     name: String,
     req: String,
-    kind: Option<DependencyKind>,
+    #[serde(rename = "kind")]
+    scope: Option<DependencyScope>,
 }
 
-/// Cargo's dependency kinds besides normal, which `cargo metadata` writes as
+/// Cargo's dependency scopes besides normal, which `cargo metadata` writes as
 /// `null`.
 #[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
-enum DependencyKind {
+enum DependencyScope {
     Dev,
     Build,
 }
@@ -664,9 +666,9 @@ impl Dependency {
     /// Whether `cargo publish` keeps this dependency, so its crate must be on
     /// the registry first. A path-only dependency has the requirement `*`.
     fn orders_publish(&self) -> bool {
-        match self.kind {
-            None | Some(DependencyKind::Build) => true,
-            Some(DependencyKind::Dev) => self.req != "*",
+        match self.scope {
+            None | Some(DependencyScope::Build) => true,
+            Some(DependencyScope::Dev) => self.req != "*",
         }
     }
 }

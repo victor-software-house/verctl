@@ -57,7 +57,7 @@ fn decode_publish_frame(frame: &[u8]) -> (Value, &[u8]) {
 }
 
 /// Sort the `deps` array canonically so map iteration order cannot cause false
-/// diffs while every individual dependency field is compared verbatim.
+/// diffs while every individual dependency field is compared directly.
 fn normalize_deps(value: &mut Value) {
     if let Some(deps) = value.get_mut("deps").and_then(Value::as_array_mut) {
         deps.sort_by(|a, b| {

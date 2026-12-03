@@ -82,11 +82,11 @@ impl NewCrates {
 #[derive(Clone, PartialEq, Eq)]
 pub struct RegistryToken {
     variable: String,
-    value: String,
-    /// The token that creates a crate, when `value` is another: the
+    token: String,
+    /// The token that creates a crate, when `token` is another: the
     /// registry-token secret next to a trusted-publishing token.
     creation: Option<String>,
-    /// Whether `value` came from [`TRUSTED`] (an OIDC trusted-publishing token)
+    /// Whether `token` came from [`TRUSTED`] (an OIDC trusted-publishing token)
     /// rather than [`SECRET`] (a static API token).
     has_trusted_publishing: bool,
 }
@@ -127,17 +127,17 @@ impl RegistryToken {
         trusted: Option<String>,
         variable: &str,
     ) -> Result<Option<Self>> {
-        let (value, has_trusted_publishing) = match (secret, trusted) {
+        let (token, has_trusted_publishing) = match (secret, trusted) {
             (Some(_), Some(_)) => bail!(
                 "{SECRET} and {TRUSTED} are both set: pass either the registry-token secret or crates-io-trusted-publishing"
             ),
-            (Some(value), None) => (value, false),
-            (None, Some(value)) => (value, true),
+            (Some(token), None) => (token, false),
+            (None, Some(token)) => (token, true),
             (None, None) => return Ok(None),
         };
         Ok(Some(Self {
             variable: variable.to_owned(),
-            value,
+            token,
             creation: None,
             has_trusted_publishing,
         }))
@@ -176,15 +176,15 @@ impl RegistryToken {
             );
         };
         Ok(match trusted {
-            Some(value) => Self {
+            Some(token) => Self {
                 variable: variable.to_owned(),
-                value,
+                token,
                 creation: Some(secret),
                 has_trusted_publishing: true,
             },
             None => Self {
                 variable: variable.to_owned(),
-                value: secret,
+                token: secret,
                 creation: None,
                 has_trusted_publishing: false,
             },
@@ -202,7 +202,7 @@ impl RegistryToken {
     /// The one variable the publisher runs with: its name and the token.
     #[must_use]
     pub fn env(&self) -> (&str, &str) {
-        (&self.variable, &self.value)
+        (&self.variable, &self.token)
     }
 
     /// [`Self::env`] for an upload that creates its crate: the registry token,

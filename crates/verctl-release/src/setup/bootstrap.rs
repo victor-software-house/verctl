@@ -47,7 +47,7 @@ pub struct Request<'a> {
     pub registry_token: Option<&'a RegistryToken>,
     /// The crates.io index and API, and the owner's token for the entries.
     pub crates_io: CratesIo<'a>,
-    /// Whether to enforce `trustpub_only = true` on newly created crates.
+    /// Whether to enforce `trustpub_only = true` on created crates.
     pub trustpub_policy: TrustpubPolicy,
 }
 

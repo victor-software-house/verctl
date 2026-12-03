@@ -259,7 +259,7 @@ pub fn registry_with_gate(
     };
     let (gate, post_tag_members) = gate::check_for_registry(config, config_path, root, settings)?;
     if matches!(gate, Gate::Open) && !post_tag_members.is_empty() {
-        downgrade_unbootstrappable_workspace_members(&mut report, &post_tag_members);
+        downgrade_post_tag_workspace_members(&mut report, &post_tag_members);
     }
     Ok(Report {
         gate: Some(gate),
@@ -267,10 +267,7 @@ pub fn registry_with_gate(
     })
 }
 
-fn downgrade_unbootstrappable_workspace_members(
-    report: &mut Report,
-    post_tag_members: &BTreeSet<String>,
-) {
+fn downgrade_post_tag_workspace_members(report: &mut Report, post_tag_members: &BTreeSet<String>) {
     for row in &mut report.crates {
         if row.origin == Origin::DefaultBranch && post_tag_members.contains(&row.name) {
             row.origin = Origin::PostTagMember;

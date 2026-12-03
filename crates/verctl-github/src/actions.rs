@@ -84,7 +84,7 @@ pub fn branch_rule_types(token: &str, repo: &Repo, branch: &str) -> Result<Vec<S
     #[derive(serde::Deserialize)]
     struct Rule {
         #[serde(rename = "type")]
-        kind: String,
+        rule_name: String,
     }
     block(async {
         let crab = client(token)?;
@@ -99,7 +99,7 @@ pub fn branch_rule_types(token: &str, repo: &Repo, branch: &str) -> Result<Vec<S
             )
             .await
             .with_context(|| format!("read the rules of {branch}"))?;
-        Ok(rules.into_iter().map(|rule| rule.kind).collect())
+        Ok(rules.into_iter().map(|rule| rule.rule_name).collect())
     })
 }
 
@@ -120,7 +120,8 @@ pub fn fetch_oidc_token(
 ) -> Result<String> {
     #[derive(serde::Deserialize)]
     struct Issued {
-        value: String,
+        #[serde(rename = "value")]
+        jwt: String,
     }
     block(async {
         let http = reqwest::Client::builder()
@@ -145,6 +146,6 @@ pub fn fetch_oidc_token(
         let issued: Issued = serde_json::from_slice(&body)
             .ok()
             .with_context(|| format!("the answer of {url_env_name} has no OIDC token"))?;
-        Ok(issued.value)
+        Ok(issued.jwt)
     })
 }

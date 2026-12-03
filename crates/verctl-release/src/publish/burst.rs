@@ -49,7 +49,7 @@ pub(crate) enum BurstHandling<'a> {
 }
 
 /// Context `release bootstrap` uses to pace bursts and register trusted
-/// publishing for newly created crates before waiting or stopping.
+/// publishing for created crates before waiting or stopping.
 #[derive(Debug)]
 pub(crate) struct BootstrapWait<'a> {
     pub(crate) api: &'a str,
@@ -115,7 +115,7 @@ impl BurstHandling<'_> {
         }
     }
 
-    /// Flush any newly created crates that have not yet received a trusted
+    /// Flush any created crates that have not yet received a trusted
     /// publisher entry.
     pub(super) fn flush_created(&mut self, pending_trust: &mut Vec<String>) -> usize {
         match self {

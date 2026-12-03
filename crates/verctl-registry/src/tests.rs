@@ -400,7 +400,7 @@ async fn endless_new_pages_stop_at_the_cap() {
 }
 
 /// A 400 on a later page is not the token's refusal but a failed read:
-/// it fails naming the URL, and drops no entry silently.
+/// it fails naming the URL and drops no entry quietly.
 #[tokio::test]
 async fn a_400_on_a_later_page_fails_naming_it() {
     let server = MockServer::start().await;
