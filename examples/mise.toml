@@ -6,11 +6,14 @@ lockfile = true
 
 # This file is served: `.ctl/templates/mise.toml.jinja` renders it onto the
 # Version PR commit, which is the commit the tag names, so the tag carries an
-# example that installs itself. A verb added after the release you copy is not
-# in that tarball yet: pin the release that carries the verb you copied.
-[tools]
-"packslip:victor-software-house/verctl" = "0.9.5"
-
+# example that installs itself.
+#
+# Wire one pin only: the `?ref=` tag below.
+# The served `ver` task carries its own `#MISE tools` pin at the same version,
+# wins on `PATH`, and `mise lock` records that tool in `mise.lock` from this
+# include alone.
+# A `[tools]` entry here can only drift out of sync with the task.
+# Pin the release that carries the verbs your workflows invoke.
 [task_config]
 includes = [
   "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v0.9.5",

@@ -90,7 +90,8 @@ name: Release
 #
 # assets and publish install the verctl plan checked with
 # `mise install --locked`, from the run's own lock, through mise's packslip
-# backend, so the caller pins packslip:victor-software-house/verctl.
+# backend, locked from the served `ver` task's `?ref=` include (no duplicate
+# `[tools]` entry needed).
 
 on:
   workflow_call:

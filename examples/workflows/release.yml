@@ -1,5 +1,5 @@
-# Consumer caller. Pin packslip:victor-software-house/verctl in your mise config
-# and serve the `ver` task; every input is optional and defaults to verctl's.
+# Consumer caller. Include the pinned `ver` task in your mise config
+# (see examples/mise.toml); every input is optional and defaults to verctl's.
 name: Release
 
 on:

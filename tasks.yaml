@@ -112,18 +112,6 @@ queue:
     notes:
       - "2026-08-19, raised on PR #44 and deliberately not acted on there. `templates.source` defaults to `.ctl/templates`, verctl renders every tracked `*.jinja` under it, and `.ctl/` is shared — so once a second ctl CLI serves files, verctl would render its templates too: an unknown name fails the whole Version PR, and one that only reads `versions[…]` gets written to the other tool's target. Nothing collides today, because no other ctl CLI renders anything, which is why this is a row and not a fix. Scoping the directory to `.ctl/templates/ver/` is the obvious answer and is exactly what VER-025 ruled out (\"shared rather than namespaced, because a template already declares its own target\"), so it is Victor's to reverse, not this row's to assume. The other shape is a template declaring its owning tool, which keeps the directory shared and pays for it with one more export."
 
-  - id: VER-030
-    title: The example catalog teaches one pin, not two
-    scope: verctl
-    outcome: A repo copying examples/mise.toml wires the ?ref= tag and nothing else, so no second version site can disagree with the served task.
-    blocked_by: []
-    acceptance:
-      - examples/mise.toml declares no [tools] entry for verctl; the ?ref= include is the whole pin.
-      - mise install --locked still works for a consumer that copies it, with no lockfile row for a tool it no longer names.
-      - The template that renders it says why one pin is the rule, so the next reader does not add the second back.
-    notes:
-      - "2026-08-20, noticed while proving VER-027 at the tag: a clean directory holding only `git show v0.1.1:examples/mise.toml` installs and runs `mise run ver` — but it cannot prove the task's own pin won, because the example's `[tools]` entry names the same version. qctl already settled this as a rule and wrote it into its AGENTS.md: a consumer wires one pin, the `?ref=` tag, because the served task carries its own `#MISE tools` version and wins on PATH, so a `[tools]` entry can only disagree with it — and it needs a lockfile row to survive `mise install --locked`, which is the failure ctl-core#9 hit. qctl queued the same removal for its own example as QCTL-018. This repo's example still teaches two, and it is the example everyone copies, so it teaches the wrong thing twice over. Removing it also makes the pin provable: with no surrounding entry, a consumer that runs the task is running what the task named."
-
   - id: VER-034
     title: Publish declares its own before and after, the way prepare does
     scope: verctl
@@ -786,6 +774,17 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-030
+    title: The example catalog teaches one pin, not two
+    scope: verctl
+    outcome: A repo copying examples/mise.toml wires the ?ref= tag and nothing else, so no second version site can disagree with the served task.
+    notes:
+      - "2026-08-20, noticed while proving VER-027 at the tag: a clean directory holding only `git show v0.1.1:examples/mise.toml` installs and runs `mise run ver` — but it cannot prove the task's own pin won, because the example's `[tools]` entry names the same version. qctl already settled this as a rule and wrote it into its AGENTS.md: a consumer wires one pin, the `?ref=` tag, because the served task carries its own `#MISE tools` version and wins on PATH, so a `[tools]` entry can only disagree with it — and it needs a lockfile row to survive `mise install --locked`, which is the failure ctl-core#9 hit. qctl queued the same removal for its own example as QCTL-018. This repo's example still teaches two, and it is the example everyone copies, so it teaches the wrong thing twice over. Removing it also makes the pin provable: with no surrounding entry, a consumer that runs the task is running what the task named."
+    completed: 2026-12-03T19:04:55
+    evidence:
+      - examples/mise.toml and .ctl/templates/mise.toml.jinja declare only the ?ref= task include pin with rationale comment; verctl check served and example_mise_toml_declares_only_the_task_include_pin verify single-pin contract
+    disposition: completed
+
   - id: VER-089
     title: No duplicate crate versions
     scope: verctl
@@ -812,7 +811,7 @@ archive:
       - 2026-11-10, three 0.8.0 fragments were reworded to end their first paragraph in a full stop, as a stopgap until this ships as a patch.
     completed: 2026-12-03T18:54:08
     evidence:
-      - 'changelog_trailing_colon: summary_body strips trailing prose colon, changelog.jinja places PR and commit links before the colon without a trailing period, operator instructions and integration tests updated'
+      - 'changelog_trailing_colon: summary_before_colon strips trailing prose colon, changelog.jinja places PR and commit links before the colon without a trailing period, operator instructions and integration tests updated'
     disposition: completed
 
   - id: VER-171
