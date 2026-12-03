@@ -188,7 +188,6 @@ pub struct PackageSpec {
     /// for cargo. A list replaces the whole upload command, and the registry
     /// check goes with it unless `query` is set. When omitted, the publisher
     /// runs with its defaults.
-    #[serde(default)]
     pub publish: Option<Publish>,
     /// Fills the publisher's `{registry}` placeholder and is named in the plan.
     /// Empty means none.
@@ -202,7 +201,6 @@ pub struct PackageSpec {
     /// Lets this package leave `0.0.0` with a `minor` fragment, so its first
     /// release is `0.1.0`. When omitted, a package at `0.0.0` takes only
     /// `patch` and first releases `0.0.1`. Inert once the package has released.
-    #[serde(default)]
     pub first_minor: bool,
     /// The tag of the candidate versions this package releases, such as `rc`:
     /// `verctl version` writes `<base>-<tag>.<count>` while it is set. When
@@ -217,7 +215,6 @@ pub struct PackageSpec {
     /// When unset, a file is read by its stock or named driver, and a stray
     /// marker line in it means nothing. It takes no `driver` or driver fields,
     /// and with no publisher the package releases on GitHub only.
-    #[serde(default)]
     pub marker: bool,
     /// The crates.io logins this package's crates must list as owners, which
     /// `check registry` proves. It replaces the top-level `owners` for this
