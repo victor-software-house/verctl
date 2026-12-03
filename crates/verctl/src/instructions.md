@@ -319,8 +319,8 @@ Context: `summary` is a fragment's first paragraph, and the link and period foll
 The stock template indents every line after the first two spaces under the bullet.  
 So a second paragraph, a list, or a code fence stays in the entry.
 
-The rest are `pull_request`, `commit`, `summary_has_terminal`, `dependencies`, and `summary_body`.  
-`summary_body` is the summary without one trailing period, for an entry that ends with a reference.
+The rest are `pull_request`, `commit`, `summary_has_terminal`, `summary_ends_with_colon`, `summary_before_colon`, `dependencies`, and `summary_body`.  
+`summary_body` is the summary without one trailing period, and `summary_before_colon` strips a single trailing prose colon when `summary_ends_with_colon` is true, for an entry that ends with a reference.
 
 ## Release workflow
 

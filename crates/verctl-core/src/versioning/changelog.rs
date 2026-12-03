@@ -67,14 +67,41 @@ impl ReleaseInput {
     }
 }
 
-/// Whether the summary already ends in `.`, `!`, or `?`.
+/// Whether the summary ends with a single prose colon.
+///
+/// A lone `:`, a double colon (`::`), or a `:shortcode:` token stays intact
+/// instead of being treated as an introductory colon.
+fn summary_ends_with_colon(summary: &str) -> bool {
+    let summary = summary.trim_end();
+    if summary.len() <= 1 || !summary.ends_with(':') || summary.ends_with("::") {
+        return false;
+    }
+    let last = summary
+        .rsplit(char::is_whitespace)
+        .next()
+        .unwrap_or(summary);
+    !(last.len() > 2 && last.starts_with(':'))
+}
+
+/// The summary text before its trailing prose colon, trimmed of trailing space.
+fn summary_before_colon(summary: &str) -> &str {
+    let summary = summary.trim_end();
+    if summary_ends_with_colon(summary) {
+        summary.strip_suffix(':').unwrap_or(summary).trim_end()
+    } else {
+        summary_body(summary)
+    }
+}
+
+/// Whether the summary already ends in `.`, `!`, `?`, or a single prose `:`.
 #[must_use]
 pub fn summary_has_terminal(summary: &str) -> bool {
-    summary
-        .trim_end()
-        .chars()
-        .next_back()
-        .is_some_and(|ch| matches!(ch, '.' | '!' | '?'))
+    summary_ends_with_colon(summary)
+        || summary
+            .trim_end()
+            .chars()
+            .next_back()
+            .is_some_and(|ch| matches!(ch, '.' | '!' | '?'))
 }
 
 /// The summary a reference follows, with one trailing period removed.
@@ -119,7 +146,9 @@ pub fn render_release_template(template: &str, input: &ReleaseInput) -> Result<S
             pull_request => input.pull_request,
             commit => input.commit,
             summary_body => summary_body(&input.summary),
+            summary_before_colon => summary_before_colon(&input.summary),
             summary_has_terminal => summary_has_terminal(&input.summary),
+            summary_ends_with_colon => summary_ends_with_colon(&input.summary),
         })
         .context("render changelog")?;
     Ok(rendered)
