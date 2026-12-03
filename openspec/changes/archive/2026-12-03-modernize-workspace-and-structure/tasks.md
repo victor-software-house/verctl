@@ -23,7 +23,7 @@
 
 ## 4. Phase 4: Terminology cleanup and default template alignment
 
-- [ ] 4.1 Audit and clean up non-standard phrasing across comments, internal identifiers, and user messages while preserving CLI/JSON compatibility.
+- [x] 4.1 Audit and clean up non-standard phrasing across comments, internal identifiers, and user messages while preserving CLI/JSON compatibility.
   Verify: PR CI `verify:test`, `verify:doc`, and `lint:prose` pass.
-- [ ] 4.2 Restore default Rust rule answers in `.copier-answers.yml` (`rust_no_escaped_quote: true`, `rust_placeholder_names: true`, `rust_inline_test_max_lines: 40`, `rust_embedded_text_max_lines: 20`, `rust_asset_modules: ["**/src/assets.rs"]`), align any reusable rules in the template repository, and archive `VER-166` and `VER-171`.
+- [x] 4.2 Restore default Rust rule answers in `.copier-answers.yml` (`rust_no_escaped_quote: true`, `rust_placeholder_names: true`, `rust_inline_test_max_lines: 40`, `rust_embedded_text_max_lines: 20`, `rust_asset_modules: ["**/src/assets.rs"]`), align any reusable rules in the template repository, and archive `VER-166` and `VER-171`.
   Verify: PR CI `template / Template`, `lint:patterns`, `check:structure`, and full `verify` pass.

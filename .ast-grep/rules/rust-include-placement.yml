@@ -9,8 +9,6 @@ note: >-
   and read them from there. OUT_DIR generated code and test fixtures stay.
 ignores:
   - "**/src/assets.rs"
-  - "verctl-core/src/changelog.rs"
-  - "verctl/src/main.rs"
   - "**/tests.rs"
   - "**/tests/**"
   - "**/benches/**"

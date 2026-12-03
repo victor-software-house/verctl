@@ -22,9 +22,7 @@ default = ["extra"]
 extra = ["dep:alpha", "alpha?/extra"]
 
 [dependencies]
-alpha = { version = "1.2", optional = true, default-features = false, features = [
-  "extra"
-], registry = "mock" }
+alpha = { version = "1.2", optional = true, default-features = false, features = ["extra"], registry = "mock" }
 renamed = { package = "beta", version = "=0.9.0", registry = "mock" }
 
 [dev-dependencies]

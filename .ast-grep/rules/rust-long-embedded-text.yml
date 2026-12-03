@@ -2,7 +2,7 @@
 id: long-embedded-text
 language: rust
 severity: error
-message: Embedded string literal exceeds 60 lines
+message: Embedded string literal exceeds 20 lines
 note: >-
   Move embedded scripts, templates, and documents into files under src/assets/
   included from an asset module, or into fixture files under tests/fixtures/.
@@ -23,8 +23,8 @@ rule:
                 field: macro
                 regex: 'assert_.*snapshot$'
     - any:
-        - regex: '(?s)^r#*"\r?\n(?:[^\n]*\n){61,}'
+        - regex: '(?s)^r#*"\r?\n(?:[^\n]*\n){21,}'
         - all:
             - not:
                 regex: '^r#*"\r?\n'
-            - regex: '(?s)(?:[^\n]*\n){60,}[^\n"]'
+            - regex: '(?s)(?:[^\n]*\n){20,}[^\n"]'
