@@ -301,8 +301,9 @@ pub fn apply_unbumped_dependents(
     Ok(written)
 }
 
-/// Append lockfile owner steps for any manifest in `manifests` whose owner is
-/// not already present in `steps`.
+/// Insert lockfile owner steps for any manifest in `manifests` whose owner is
+/// not already present in `steps`, keeping lockfile refreshes ahead of
+/// repository-declared `after` hooks.
 pub fn append_owner_steps(steps: &mut Vec<Step>, manifests: &[PathBuf]) {
     for manifest in manifests {
         let Some(owner) = detect::owner(manifest) else {
@@ -312,11 +313,18 @@ pub fn append_owner_steps(steps: &mut Vec<Step>, manifests: &[PathBuf]) {
             .iter()
             .any(|ran| ran.argv == owner.argv && ran.dir == owner.dir)
         {
-            steps.push(Step {
-                argv: owner.argv,
-                dir: owner.dir,
-                lockfile: owner.lockfile,
-            });
+            let at = steps
+                .iter()
+                .position(|step| step.lockfile.is_none())
+                .unwrap_or(steps.len());
+            steps.insert(
+                at,
+                Step {
+                    argv: owner.argv,
+                    dir: owner.dir,
+                    lockfile: owner.lockfile,
+                },
+            );
         }
     }
 }
