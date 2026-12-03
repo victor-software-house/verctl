@@ -194,19 +194,6 @@ queue:
       - '2026-11-09, the 9 left are forced upstream: base64 (octocrab and gix-transport 0.22, reqwest 0.23), getrandom (octocrab and ring 0.2, gix and tempfile 0.4), hashbrown (dashmap, clru, indexmap), itertools, nom, unicode-width, and winnow (usage-lib under ctl-core, and toml_edit itself), syn (2 and 3 across proc macros), windows-sys (ring 0.17 holds 0.52). Cargo.lock also lists bitflags, cpufeatures, and defmt twice, but cargo tree --target all finds no path to defmt, bitflags 1, or cpufeatures 0.3: they sit behind features no build enables (defmt 0.3 is a shim over defmt 1, which holds bitflags 1), so cargo-deny reports none of them and the skip list needs none.'
       - 2026-11-09, usage-lib 7.3.0 is out while ctl-core pins 6.1.1; moving ctl-core may clear itertools, nom, unicode-width, or winnow, and is the ctl-core owner's call.
 
-  - id: VER-106
-    title: verctl places a fragment's PR link after a trailing colon
-    scope: src/changelog.rs, templates/changelog.jinja
-    outcome: >-
-      A changelog entry whose first paragraph ends in a colon reads as a full
-      sentence with its link.
-    blocked_by: []
-    acceptance:
-      - An entry whose first paragraph ends in a colon renders its pull request or commit link before the colon, or at the end of the first sentence, never after the colon.
-      - A test renders such a fragment and asserts where the link lands.
-    notes:
-      - 2026-11-10, three 0.8.0 fragments were reworded to end their first paragraph in a full stop, as a stopgap until this ships as a patch.
-
   - id: VER-137
     title: Give every hand-typed verctl flag a short form
     scope: cli
@@ -815,6 +802,19 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-106
+    title: verctl places a fragment's PR link after a trailing colon
+    scope: src/changelog.rs, templates/changelog.jinja
+    outcome: >-
+      A changelog entry whose first paragraph ends in a colon reads as a full
+      sentence with its link.
+    notes:
+      - 2026-11-10, three 0.8.0 fragments were reworded to end their first paragraph in a full stop, as a stopgap until this ships as a patch.
+    completed: 2026-12-03T18:54:08
+    evidence:
+      - 'changelog_trailing_colon: summary_body strips trailing prose colon, changelog.jinja places PR and commit links before the colon without a trailing period, operator instructions and integration tests updated'
+    disposition: completed
+
   - id: VER-171
     title: Retire template v0.0.175 ast-grep suppressions and structure baselines
     scope: >-

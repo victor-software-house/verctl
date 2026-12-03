@@ -4,9 +4,9 @@
 {%- if pull_request.external_author -%}
 {{ " " }}by [@{{ pull_request.user }}]({{ pull_request.user_url }})
 {%- endif -%}
-).
+){% if summary_ends_with_colon %}:{% else %}.{% endif %}
 {%- elif commit -%}
-{{ " " }}([`{{ commit.short }}`]({{ commit.url }})).
+{{ " " }}([`{{ commit.short }}`]({{ commit.url }})){% if summary_ends_with_colon %}:{% else %}.{% endif %}
 {%- elif not summary_has_terminal -%}
 .
 {%- endif %}

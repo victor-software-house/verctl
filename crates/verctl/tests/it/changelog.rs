@@ -230,6 +230,55 @@ fn release_template_varies_by_data() {
             authors: &[],
             expected: "- Restore mise.toml ([#12](https://github.com/org/repo/pull/12)).",
         },
+        ReleaseCase {
+            name: "pr lands before a trailing colon with list continuation",
+            input: ReleaseInput {
+                summary: "Fix two bugs:".into(),
+                continuations: vec![String::new(), "- First bug.".into(), "- Second bug.".into()],
+                pull_request: Some(internal_pr()),
+                commit: None,
+            },
+            authors: &[],
+            expected: indoc! {"
+                - Fix two bugs ([#12](https://github.com/org/repo/pull/12)):
+
+                  - First bug.
+                  - Second bug."
+            },
+        },
+        ReleaseCase {
+            name: "commit lands before a trailing colon",
+            input: ReleaseInput {
+                summary: "Fix two bugs:".into(),
+                continuations: vec![],
+                pull_request: None,
+                commit: Some(commit()),
+            },
+            authors: &[],
+            expected: "- Fix two bugs ([`96fb0bc`](https://github.com/org/repo/commit/96fb0bc)):",
+        },
+        ReleaseCase {
+            name: "bare summary ending in a colon adds no trailing period",
+            input: ReleaseInput {
+                summary: "Fix two bugs:".into(),
+                continuations: vec![],
+                pull_request: None,
+                commit: None,
+            },
+            authors: &[],
+            expected: "- Fix two bugs:",
+        },
+        ReleaseCase {
+            name: "double colon stays intact before a pr reference",
+            input: ReleaseInput {
+                summary: "Drop std::".into(),
+                continuations: vec![],
+                pull_request: Some(internal_pr()),
+                commit: None,
+            },
+            authors: &[],
+            expected: "- Drop std:: ([#12](https://github.com/org/repo/pull/12)).",
+        },
     ];
 
     for ReleaseCase {
