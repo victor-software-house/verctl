@@ -54,6 +54,8 @@ pub fn verify(spec: &Value) -> Result<()> {
     let mut problems = Vec::new();
     check_owners(spec, &mut problems);
     check_versions(spec, &mut problems);
+    check_crate_get(spec, &mut problems);
+    check_crate_patch(spec, &mut problems);
     check_trusted_publishing_list(spec, &mut problems);
     check_trusted_publishing_create(spec, &mut problems);
     check_trusted_publishing_delete(spec, &mut problems);
@@ -250,6 +252,40 @@ fn check_trusted_publishing_create(spec: &Value, problems: &mut Vec<String>) {
     }
 }
 
+fn check_crate_get(spec: &Value, problems: &mut Vec<String>) {
+    let path = "/api/v1/crates/{name}";
+    let Some(schema) = response_schema(spec, path, "get", "200") else {
+        problems.push(format!("missing GET {path} 200 JSON response schema"));
+        return;
+    };
+    let has_trustpub = property(spec, schema, "crate")
+        .and_then(|krate| property(spec, krate, "trustpub_only"))
+        .is_some();
+    if !has_trustpub {
+        problems.push(format!("GET {path} 200 missing `crate.trustpub_only`"));
+    }
+}
+
+fn check_crate_patch(spec: &Value, problems: &mut Vec<String>) {
+    let path = "/api/v1/crates/{name}";
+    let has_req = request_schema(spec, path, "patch")
+        .and_then(|schema| property(spec, schema, "crate"))
+        .and_then(|krate| property(spec, krate, "trustpub_only"))
+        .is_some();
+    if !has_req {
+        problems.push(format!(
+            "PATCH {path} request body missing `crate.trustpub_only`"
+        ));
+    }
+    let has_resp = response_schema(spec, path, "patch", "200")
+        .and_then(|schema| property(spec, schema, "crate"))
+        .and_then(|krate| property(spec, krate, "trustpub_only"))
+        .is_some();
+    if !has_resp {
+        problems.push(format!("PATCH {path} 200 missing `crate.trustpub_only`"));
+    }
+}
+
 fn check_trusted_publishing_delete(spec: &Value, problems: &mut Vec<String>) {
     let path = "/api/v1/trusted_publishing/github_configs/{id}";
     let has_204 = spec
@@ -284,66 +320,15 @@ fn check_api_error_response(spec: &Value, problems: &mut Vec<String>) {
 
 #[cfg(test)]
 mod tests {
-    use indoc::indoc;
     use serde_json::{Value, json};
 
     use super::{CRATES_IO_OPENAPI_URL, fetch_and_verify, verify};
 
     fn sample_spec() -> Value {
-        serde_json::from_str(indoc! {r##"
-            {
-              "paths": {
-                "/api/v1/crates/{name}/owners": {
-                  "get": { "responses": { "200": { "content": { "application/json": { "schema": {
-                    "properties": { "users": { "type": "array", "items": { "$ref": "#/components/schemas/Owner" } } }
-                  } } } } } }
-                },
-                "/api/v1/crates/{name}/versions": {
-                  "get": { "responses": { "200": { "content": { "application/json": { "schema": {
-                    "properties": { "versions": { "type": "array", "items": { "$ref": "#/components/schemas/Version" } } }
-                  } } } } } }
-                },
-                "/api/v1/trusted_publishing/github_configs": {
-                  "get": {
-                    "parameters": [{ "name": "crate", "in": "query" }],
-                    "responses": { "200": { "content": { "application/json": { "schema": {
-                      "properties": { "github_configs": { "type": "array", "items": { "$ref": "#/components/schemas/GitHubConfig" } } }
-                    } } } } }
-                  },
-                  "post": {
-                    "requestBody": { "content": { "application/json": { "schema": {
-                      "properties": { "github_config": { "properties": {
-                        "crate": { "type": "string" },
-                        "repository_owner": { "type": "string" },
-                        "repository_name": { "type": "string" },
-                        "workflow_filename": { "type": "string" },
-                        "environment": { "type": ["string", "null"] }
-                      } } }
-                    } } } }
-                  }
-                },
-                "/api/v1/trusted_publishing/github_configs/{id}": {
-                  "delete": {
-                    "responses": { "204": {} }
-                  }
-                }
-              },
-              "components": {
-                "schemas": {
-                  "Owner": { "oneOf": [{ "properties": { "login": { "type": "string" }, "kind": { "type": "string", "enum": ["user"] } } }] },
-                  "Version": { "properties": { "num": { "type": "string" }, "trustpub_data": { "type": ["object", "null"] } } },
-                  "GitHubConfig": { "properties": {
-                    "id": { "type": "integer" },
-                    "repository_owner": { "type": "string" },
-                    "repository_name": { "type": "string" },
-                    "workflow_filename": { "type": "string" },
-                    "environment": { "type": ["string", "null"] }
-                  } },
-                  "ApiErrorResponse": { "properties": { "errors": { "type": "array", "items": { "properties": { "detail": { "type": "string" } } } } } }
-                }
-              }
-            }
-        "##})
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/crates_io_openapi_sample.json"
+        )))
         .unwrap()
     }
 

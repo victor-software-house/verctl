@@ -149,11 +149,11 @@ The replay runs no lockfile owner and no `prepare.after` command.
 Any other pull request fails when it adds a CHANGELOG section for a version.  
 It also fails when it changes whether a package publishes without a fragment that bumps it above `none`.
 
-`check registry` needs no token for its crate proofs: each crates.io crate the default branch has exists and lists every login `owners` names.  
+`check registry` needs no token for its crate proofs: each crates.io crate the default branch has exists, lists every login `owners` names, and enforces crates.io `trustpub_only` unless `trusted_publishing_only: false` opts out.
 It reports the newest version's trusted publishing as evidence.  
 A crate only the pull request adds passes with a notice to run `verctl release bootstrap` once it lands, unless it is a standalone package at a version other than `0.0.0`, which fails.  
 `check trust` needs an owner's token in `VERCTL_OWNER_TOKEN`.  
-It proves that a trusted publisher entry names the repository and `release_workflow` (`release.yml` when omitted).
+It proves that a trusted publisher entry names the repository and `release_workflow` (`release.yml` when omitted), and that crates.io enforces `trustpub_only` unless `trusted_publishing_only: false` opts out.
 
 `check registry` also runs the release gate: on a `pull_request`, `pull_request_target`, or `merge_group` event it fails, naming each `<name>@<version>`, while a version the default branch has is not fully released, and it then needs `GITHUB_TOKEN`.  
 It first waits for a `release_workflow` run at the default branch's tip, up to `--release-wait <SECONDS>` (`VERCTL_RELEASE_WAIT`, 1800).  
@@ -169,8 +169,8 @@ crates.io's trusted publishing cannot create a crate, so two operations do it, a
 `release --stage-missing` (`VERCTL_STAGE_MISSING`, set by `release.yml` when `publish-new` is false) stages declared assets onto the mutable draft Release at HEAD when missing crates are the only proof failures.  
 It publishes no crates and creates no tag, writes a job summary to `$GITHUB_STEP_SUMMARY` and `staged=true` to `--github-output`, and exits zero with `awaiting-bootstrap`.  
 It is the release: its proofs, its draft Release, and the tag the draft's publish creates, so a workspace member gets no tag of its own.  
-`release trust [CRATE]...` lists each crate's entries and adds this repository's only when none matches, with `VERCTL_OWNER_TOKEN`, and never edits another.  
-`release bootstrap [CRATE]...` runs `release --new`, then `release trust` for each crate that run created.  
+`release trust [CRATE]...` lists each crate's entries, adds this repository's only when none matches, and enables crates.io `trustpub_only` unless `trusted_publishing_only: false` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out, with `VERCTL_OWNER_TOKEN`, and never edits another entry.
+`release bootstrap [CRATE]...` runs `release --new`, then `release trust` for each crate that run created, enabling `trustpub_only` on those new crates alone unless opted out.
 Stock crates.io uploads with a registry token package once via `cargo package` and upload directly over HTTP (`PUT <api>/crates/new`), reading real `Retry-After` headers without re-packaging on retry.  
 It paces crates.io `PublishNew` (5 / 10m) and `PublishUpdate` (30 / 1m) bursts proactively, registers trusted publishing for created crates before any wait or fatal error, and syncs on pre-spent `429`s.  
 It takes every option `release` takes, with the options after `bootstrap`, and it needs `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN`, both checked before any write.  

@@ -28,6 +28,12 @@ pub mod openapi_contract;
 /// Direct crates.io package upload (`PUT <api>/crates/new`) via `crates-io`
 /// and `reqwest`.
 pub mod publish;
+mod trustpub_only;
+
+pub use trustpub_only::{
+    PublishAccess, TrustpubOnlyOutcome, crates_io_delete_github_configs_for_workflow,
+    crates_io_set_trustpub_only, crates_io_trustpub_only,
+};
 
 /// The root URL of the crates.io sparse index.
 ///
@@ -618,7 +624,7 @@ pub enum TrustedPublishers {
 /// crates.io pages them by the default page size, and a crate has a handful,
 /// so more pages than this means its paging is broken and the run stops
 /// instead of reading on.
-const MAX_TRUSTED_PUBLISHER_PAGES: usize = 100;
+pub(crate) const MAX_TRUSTED_PUBLISHER_PAGES: usize = 100;
 
 /// The GitHub trusted publisher entries of `name`, from the crates.io API
 /// under `base`.
@@ -702,105 +708,6 @@ pub fn crates_io_github_configs(base: &str, name: &str, token: &str) -> Result<T
             "crates.io offered more than {MAX_TRUSTED_PUBLISHER_PAGES} pages of the trusted publishers of {name}, the last at {url}"
         );
     }
-}
-
-/// Delete every GitHub trusted publisher entry of `name` matching `repository`
-/// and `workflow`, returning how many entries were deleted.
-///
-/// # Errors
-///
-/// Returns an error when listing or deleting any matching entry fails.
-pub fn crates_io_delete_github_configs_for_workflow(
-    base: &str,
-    name: &str,
-    token: &str,
-    repository: &Repo,
-    workflow: &str,
-) -> Result<usize> {
-    #[derive(serde::Deserialize)]
-    struct StoredPage {
-        github_configs: Vec<StoredEntry>,
-        meta: GithubConfigsMeta,
-    }
-    #[derive(serde::Deserialize)]
-    struct StoredEntry {
-        id: i64,
-        repository_owner: String,
-        repository_name: String,
-        workflow_filename: String,
-    }
-    ensure!(
-        !name.is_empty() && name.is_ascii(),
-        "{name:?} is not a crates.io crate name"
-    );
-    let path = format!(
-        "{}/trusted_publishing/github_configs",
-        base.trim_end_matches('/')
-    );
-    let mut url = format!("{path}?crate={name}");
-    let mut read = HashSet::from([url.clone()]);
-    let mut seen = 0usize;
-    let mut ids = Vec::new();
-    loop {
-        let body = match block(answer(&url, Some(token)))? {
-            QueryReply::Body(body) => body,
-            QueryReply::NotFound => bail!("GET {url}: {}", StatusCode::NOT_FOUND),
-            QueryReply::BadRequest(body) => {
-                bail!("GET {url}: {}: {}", StatusCode::BAD_REQUEST, refusal(&body))
-            }
-        };
-        let page: StoredPage = serde_json::from_str(&body)
-            .with_context(|| format!("crates.io trusted publishers of {name}"))?;
-        if page.github_configs.is_empty() {
-            break;
-        }
-        seen += page.github_configs.len();
-        for entry in page.github_configs {
-            if entry
-                .repository_owner
-                .eq_ignore_ascii_case(&repository.owner)
-                && entry.repository_name.eq_ignore_ascii_case(&repository.name)
-                && entry.workflow_filename == workflow
-            {
-                ids.push(entry.id);
-            }
-        }
-        let Some(next) = page.meta.next_page.filter(|_| seen < page.meta.total) else {
-            break;
-        };
-        url = format!("{path}{next}");
-        ensure!(
-            read.insert(url.clone()),
-            "crates.io repeated page {url} of the trusted publishers of {name}"
-        );
-        ensure!(
-            read.len() <= MAX_TRUSTED_PUBLISHER_PAGES,
-            "crates.io offered more than {MAX_TRUSTED_PUBLISHER_PAGES} pages of the trusted publishers of {name}, the last at {url}"
-        );
-    }
-    for id in &ids {
-        let delete_url = format!("{path}/{id}");
-        block(delete(&delete_url, token))?;
-    }
-    Ok(ids.len())
-}
-
-async fn delete(url: &str, token: &str) -> Result<()> {
-    let response = client()?
-        .delete(url)
-        .header(AUTHORIZATION, sensitive(token)?)
-        .send()
-        .await
-        .map_err(|error| unanswered(error, url))?;
-    let status = response.status();
-    if status.is_success() || status == StatusCode::NOT_FOUND {
-        return Ok(());
-    }
-    let text = response
-        .text()
-        .await
-        .map_err(|error| unanswered(error, url))?;
-    bail!("DELETE {url}: {status}: {}", reason(&text))
 }
 
 /// What crates.io answered to a request to add a trusted publisher entry.
@@ -965,7 +872,7 @@ async fn post(url: &str, token: &str, body: &str) -> Result<HttpOutcome> {
 /// each non-blank `detail`, trimmed, joined by `; `. A body of another shape is
 /// its own reason, trimmed, and an empty one reads as the status, so the
 /// message never names an empty reason.
-fn refusal(body: &str) -> String {
+pub(crate) fn refusal(body: &str) -> String {
     let reason = reason(body);
     if reason.is_empty() {
         StatusCode::BAD_REQUEST.to_string()
@@ -976,7 +883,7 @@ fn refusal(body: &str) -> String {
 
 /// The reason in a crates.io error response, as [`refusal`] reads it, or an
 /// empty string when the response gives none.
-fn reason(body: &str) -> String {
+pub(crate) fn reason(body: &str) -> String {
     serde_json::from_str::<ApiErrors>(body).map_or_else(
         |_| body.trim().to_owned(),
         |parsed| {
@@ -1037,11 +944,11 @@ struct GithubConfigs {
 
 /// The paging part of the entries response.
 #[derive(serde::Deserialize)]
-struct GithubConfigsMeta {
+pub(crate) struct GithubConfigsMeta {
     /// The query string of the next page, or `None` on the last.
-    next_page: Option<String>,
+    pub(crate) next_page: Option<String>,
     /// How many entries the crate has over every page.
-    total: usize,
+    pub(crate) total: usize,
 }
 
 /// A crates.io error response.
@@ -1065,7 +972,7 @@ struct IndexRecord {
 }
 
 /// What the server at a URL answered.
-enum QueryReply {
+pub(crate) enum QueryReply {
     /// 200, with its body.
     Body(String),
     /// 404, which the index and the API both answer for a crate they do not
@@ -1091,7 +998,7 @@ async fn fetch(url: &str, token: Option<&str>) -> Result<Option<String>> {
 /// its `Authorization` header, the raw token as cargo sends it, marked
 /// sensitive so no debug output shows it. Any status but 200, 400, and 404 is
 /// an error, a [`lookup::Unavailable`] when the server gave no answer.
-async fn answer(url: &str, token: Option<&str>) -> Result<QueryReply> {
+pub(crate) async fn answer(url: &str, token: Option<&str>) -> Result<QueryReply> {
     let mut request = client()?.get(url);
     if let Some(token) = token {
         request = request.header(AUTHORIZATION, sensitive(token)?);
@@ -1130,7 +1037,7 @@ async fn answer(url: &str, token: Option<&str>) -> Result<QueryReply> {
 }
 
 /// The HTTP client every crates.io request uses.
-fn client() -> Result<reqwest::Client> {
+pub(crate) fn client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .user_agent(user_agent())
         .timeout(INDEX_TIMEOUT)
@@ -1140,7 +1047,7 @@ fn client() -> Result<reqwest::Client> {
 
 /// `token` as an `Authorization` value, the raw token as cargo sends it,
 /// marked sensitive so no debug output shows it.
-fn sensitive(token: &str) -> Result<HeaderValue> {
+pub(crate) fn sensitive(token: &str) -> Result<HeaderValue> {
     let mut value = HeaderValue::from_str(token)
         .context("the crates.io token contains a character an HTTP header cannot carry")?;
     value.set_sensitive(true);
@@ -1151,7 +1058,7 @@ fn sensitive(token: &str) -> Result<HeaderValue> {
 /// the index gave no answer. The request could not connect, which covers DNS,
 /// or it timed out. Or the body broke off while it was read: a reset, or a
 /// timeout reqwest 0.13 reports as a body error.
-fn unanswered(error: reqwest::Error, url: &str) -> anyhow::Error {
+pub(crate) fn unanswered(error: reqwest::Error, url: &str) -> anyhow::Error {
     let no_answer = error.is_connect() || error.is_timeout() || error.is_body();
     let error = anyhow::Error::new(error).context(format!("GET {url}"));
     if no_answer {
@@ -1231,7 +1138,7 @@ pub fn wait_listed(
     bail!("{coord}: the publisher exited zero, but the registry does not list {version}")
 }
 
-fn block<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
+pub(crate) fn block<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
     Builder::new_current_thread()
         .enable_all()
         .build()

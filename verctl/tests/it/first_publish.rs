@@ -273,13 +273,15 @@ impl Respond for After {
 }
 
 /// `name` at `version` on crates.io from the start, in both the API and the
-/// index.
+/// index, with `trustpub_only: true` by default (override with
+/// [`allow_token_publishes`]).
 async fn live_on_crates_io(world: &World, name: &str, version: &str) {
     fs::write(world.marker(name), "").unwrap();
-    pending_on_crates_io(world, name, version).await;
+    known_on_crates_io(world, name, version).await;
 }
 
-/// `name` at `version` on crates.io once the stand-in `cargo` publishes it.
+/// `name` at `version` on crates.io once the stand-in `cargo` publishes it,
+/// starting with `trustpub_only: false` as crates.io initializes new crates.
 async fn pending_on_crates_io(world: &World, name: &str, version: &str) {
     let owners = json!({
         "users": [{
@@ -298,13 +300,23 @@ async fn pending_on_crates_io(world: &World, name: &str, version: &str) {
         })
         .mount(&world.api)
         .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/crates/{name}")))
+        .respond_with(After {
+            marker: world.marker(name),
+            body: ResponseTemplate::new(200)
+                .set_body_json(json!({ "crate": { "trustpub_only": false } })),
+        })
+        .with_priority(10)
+        .mount(&world.api)
+        .await;
     index_after_publish(world, name, version).await;
     newest_version(world, name, version).await;
 }
 
 /// `name` is on crates.io, with another version or none listed: its owners
-/// answer from the start, and `version` appears in the index once the
-/// stand-in `cargo` publishes it.
+/// and crate metadata (`trustpub_only: true`) answer from the start, and
+/// `version` appears in the index once the stand-in `cargo` publishes it.
 async fn known_on_crates_io(world: &World, name: &str, version: &str) {
     let owners = json!({
         "users": [{
@@ -320,8 +332,43 @@ async fn known_on_crates_io(world: &World, name: &str, version: &str) {
         .respond_with(ResponseTemplate::new(200).set_body_json(owners))
         .mount(&world.api)
         .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/crates/{name}")))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "crate": { "trustpub_only": true } })),
+        )
+        .with_priority(10)
+        .mount(&world.api)
+        .await;
     index_after_publish(world, name, version).await;
     newest_version(world, name, version).await;
+}
+
+/// Override crates.io's `GET /crates/{name}` to report `trustpub_only: false`.
+async fn allow_token_publishes(server: &MockServer, name: &str) {
+    Mock::given(method("GET"))
+        .and(path(format!("/crates/{name}")))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "crate": { "trustpub_only": false } })),
+        )
+        .with_priority(1)
+        .mount(server)
+        .await;
+}
+
+/// crates.io accepts `PATCH /crates/{name}` enabling `trustpub_only: true`
+/// with the owner token.
+async fn accepts_trustpub_only(server: &MockServer, name: &str) {
+    Mock::given(method("PATCH"))
+        .and(path(format!("/crates/{name}")))
+        .and(header("authorization", OWNER_TOKEN))
+        .and(body_json(json!({ "crate": { "trustpub_only": true } })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "crate": { "trustpub_only": true } })),
+        )
+        .mount(server)
+        .await;
 }
 
 /// The index lists `version` of `name` once its marker exists.
@@ -350,10 +397,15 @@ async fn newest_version(world: &World, name: &str, version: &str) {
         .await;
 }
 
-/// `name` is not on crates.io: its owners are a 404 for good.
+/// `name` is not on crates.io: its metadata and owners are 404 for good.
 async fn absent(world: &World, name: &str) {
     Mock::given(method("GET"))
         .and(path(format!("/crates/{name}/owners")))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&world.api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/crates/{name}")))
         .respond_with(ResponseTemplate::new(404))
         .mount(&world.api)
         .await;
@@ -403,7 +455,8 @@ async fn entries(server: &MockServer, name: &str, entries: Vec<Value>) {
         .await;
 }
 
-/// crates.io takes the entry for `name`, and only that exact body.
+/// crates.io takes the entry for `name`, and only that exact body, plus
+/// `PATCH /crates/{name}` enabling `trustpub_only`.
 async fn accepts(server: &MockServer, name: &str) {
     Mock::given(method("POST"))
         .and(path("/trusted_publishing/github_configs"))
@@ -414,6 +467,7 @@ async fn accepts(server: &MockServer, name: &str) {
         })))
         .mount(server)
         .await;
+    accepts_trustpub_only(server, name).await;
 }
 
 /// verctl with no host `CI` or `GITHUB_*` variable, so each run sees only
@@ -1113,6 +1167,7 @@ async fn bootstrap_creates_a_crate_and_trusts_it() {
         Vec::<&Value>::new()
     );
     assert_eq!(count(&world.api, "POST").await, 1);
+    assert_eq!(count(&world.api, "PATCH").await, 1);
     assert_eq!(count(&world.github, "PATCH").await, 1);
 }
 
@@ -1428,6 +1483,13 @@ async fn stage_missing_still_fails_when_an_owner_proof_fails() {
         })))
         .mount(&world.api)
         .await;
+    Mock::given(method("GET"))
+        .and(path("/crates/demo-core"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "crate": { "trustpub_only": true } })),
+        )
+        .mount(&world.api)
+        .await;
     fs::write(world.marker("demo-core"), "").unwrap();
     index_after_publish(&world, "demo-core", "0.6.0").await;
     newest_version(&world, "demo-core", "0.6.0").await;
@@ -1529,6 +1591,14 @@ async fn bootstrap_trusts_a_crate_the_index_already_lists() {
                 "name": null,
             }]
         })))
+        .mount(&world.api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/crates/demo-core"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "crate": { "trustpub_only": false } })),
+        )
         .mount(&world.api)
         .await;
     pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
@@ -1771,4 +1841,169 @@ async fn bootstrap_trusts_created_crates_even_when_a_later_upload_fails() {
         1,
         "demo-core must still be trusted before exiting on demo-cli failure"
     );
+    assert_eq!(count(&world.api, "PATCH").await, 1);
+}
+
+/// When a crate already has this repository's trusted publisher entry but
+/// `trustpub_only` is still false, `release trust --dry-run` reports
+/// `would-enforce` without writing, and `release trust` sends only
+/// `PATCH /crates/{name}` (0 `POST`) and reports `enforced`.
+#[tokio::test]
+async fn trust_enforces_trustpub_only_when_entry_already_exists() {
+    let world = World::new().await;
+    standalone(world.repo(), &[("demo", "0.1.0")]);
+    live_on_crates_io(&world, "demo", "0.1.0").await;
+    allow_token_publishes(&world.api, "demo").await;
+    entries(
+        &world.api,
+        "demo",
+        vec![entry("acme", "demo", "release.yml", 1)],
+    )
+    .await;
+    accepts_trustpub_only(&world.api, "demo").await;
+
+    let preview = trust(
+        &world,
+        &[("VERCTL_OWNER_TOKEN", OWNER_TOKEN)],
+        &["--dry-run"],
+    );
+    assert_eq!(
+        rows(&preview),
+        [json!({ "name": "demo", "state": "would-enforce" })]
+    );
+    assert_eq!(count(&world.api, "POST").await, 0);
+    assert_eq!(count(&world.api, "PATCH").await, 0);
+
+    let applied = trust(&world, &[("VERCTL_OWNER_TOKEN", OWNER_TOKEN)], &[]);
+    assert_eq!(
+        rows(&applied),
+        [json!({ "name": "demo", "state": "enforced" })]
+    );
+    assert_eq!(count(&world.api, "POST").await, 0);
+    assert_eq!(count(&world.api, "PATCH").await, 1);
+}
+
+/// When a crate lacks both the entry and `trustpub_only`, `release trust`
+/// creates the GitHub trusted publisher config (`POST`) strictly before
+/// enabling `trustpub_only` (`PATCH`), so a failed `POST` never locks the
+/// crate out.
+#[tokio::test]
+async fn trust_adds_entry_before_enforcing_trustpub_only() {
+    let world = World::new().await;
+    standalone(world.repo(), &[("demo", "0.1.0")]);
+    live_on_crates_io(&world, "demo", "0.1.0").await;
+    allow_token_publishes(&world.api, "demo").await;
+    entries(&world.api, "demo", Vec::new()).await;
+    accepts(&world.api, "demo").await;
+
+    let output = trust(&world, &[("VERCTL_OWNER_TOKEN", OWNER_TOKEN)], &[]);
+    assert_eq!(rows(&output), [json!({ "name": "demo", "state": "added" })]);
+    let writes: Vec<(String, String)> = received(&world.api)
+        .await
+        .into_iter()
+        .filter(|(method, _)| method == "POST" || method == "PATCH")
+        .collect();
+    assert_eq!(
+        writes,
+        [
+            (
+                "POST".to_owned(),
+                "/trusted_publishing/github_configs".to_owned(),
+            ),
+            ("PATCH".to_owned(), "/crates/demo".to_owned()),
+        ]
+    );
+}
+
+/// `--allow-token-publish`, `VERCTL_ALLOW_TOKEN_PUBLISH=true`, and
+/// `trusted_publishing_only: false` in `.ctl/ver.yaml` all leave
+/// `trustpub_only` unchanged.
+#[tokio::test]
+async fn trust_opt_outs_skip_enforcing_trustpub_only() {
+    let world = World::new().await;
+    standalone(world.repo(), &[("demo", "0.1.0")]);
+    live_on_crates_io(&world, "demo", "0.1.0").await;
+    allow_token_publishes(&world.api, "demo").await;
+    entries(
+        &world.api,
+        "demo",
+        vec![entry("acme", "demo", "release.yml", 1)],
+    )
+    .await;
+
+    let by_flag = trust(
+        &world,
+        &[("VERCTL_OWNER_TOKEN", OWNER_TOKEN)],
+        &["--allow-token-publish"],
+    );
+    assert_eq!(
+        rows(&by_flag),
+        [json!({ "name": "demo", "state": "already-set" })]
+    );
+
+    let by_env = trust(
+        &world,
+        &[
+            ("VERCTL_OWNER_TOKEN", OWNER_TOKEN),
+            ("VERCTL_ALLOW_TOKEN_PUBLISH", "true"),
+        ],
+        &[],
+    );
+    assert_eq!(
+        rows(&by_env),
+        [json!({ "name": "demo", "state": "already-set" })]
+    );
+
+    common::write_config(
+        world.repo(),
+        indoc! {"
+            trusted_publishing_only: false
+            packages:
+              - name: demo
+                path: demo/Cargo.toml
+        "},
+    );
+    let by_config = trust(&world, &[("VERCTL_OWNER_TOKEN", OWNER_TOKEN)], &[]);
+    assert_eq!(
+        rows(&by_config),
+        [json!({ "name": "demo", "state": "already-set" })]
+    );
+    assert_eq!(count(&world.api, "PATCH").await, 0);
+}
+
+/// Adding a new workspace member (`demo-cli`) alongside an already-live member
+/// (`demo-core`) that enforces `trustpub_only = true`: `release bootstrap`
+/// publishes and patches only `demo-cli`, never uploading or patching
+/// `demo-core`. With `--allow-token-publish`, it skips the `PATCH`.
+#[tokio::test]
+async fn bootstrap_only_touches_newly_created_member_and_respects_allow_token_publish() {
+    let world = World::new().await;
+    world.fake_cargo();
+    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
+    live_on_crates_io(&world, "demo-core", "0.7.0").await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
+    entries(
+        &world.api,
+        "demo-core",
+        vec![entry("acme", "demo", "release.yml", 1)],
+    )
+    .await;
+    entries(&world.api, "demo-cli", Vec::new()).await;
+    accepts(&world.api, "demo-cli").await;
+    new_release(&world, "v0.7.0", &head).await;
+
+    let output = bootstrap(
+        &world,
+        &[BOTH[0], BOTH[1], ("GITHUB_TOKEN", "gh-token")],
+        &["--allow-token-publish"],
+    );
+    let parsed = report(&output);
+    assert_eq!(
+        parsed["trust"],
+        json!([{ "name": "demo-cli", "state": "added" }])
+    );
+    assert_eq!(world.token_calls(), ["demo-cli r3gistry"]);
+    assert_eq!(count(&world.api, "POST").await, 1);
+    assert_eq!(count(&world.api, "PATCH").await, 0);
 }

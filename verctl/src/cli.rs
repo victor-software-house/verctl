@@ -9,6 +9,8 @@ use ctl_core::format::Formats;
 use ctl_core::{ColorLong, DryRunArgs, EnvPrefix, FormatArgs, Surface, flags, parser};
 use semver::Version;
 use verctl_core::config::{self, Attest};
+use verctl_release::Writes;
+use verctl_release::first_publish::TrustpubPolicy;
 
 /// Stack-agnostic version PRs from Changesets-format fragments.
 ///
@@ -360,13 +362,15 @@ pub enum ReleaseStep {
     /// `ver` task installs it.
     Packslip(PackslipArgs),
     /// `release --new` for the crates named, or every crate crates.io lacks,
-    /// then `release trust` for each crate that run created. It takes every
-    /// option `release` takes, and needs `VERCTL_REGISTRY_TOKEN` and
+    /// then `release trust` for each crate that run created (also enabling
+    /// crates.io `trustpub_only` unless opted out). It takes every option
+    /// `release` takes, and needs `VERCTL_REGISTRY_TOKEN` and
     /// `VERCTL_OWNER_TOKEN`. `--dry-run` needs neither.
     Bootstrap(BootstrapArgs),
     /// Add this repository's trusted publisher entry to each crate that has
-    /// none, and leave every other entry alone. `--dry-run` lists what it
-    /// would add.
+    /// none, require trusted-publishing-only uploads (`trustpub_only`) unless
+    /// opted out, and leave every other entry alone. `--dry-run` lists what
+    /// it would change.
     Trust(TrustArgs),
 }
 
@@ -460,6 +464,10 @@ pub struct BootstrapArgs {
     /// crates.io lacks fails the release proof.
     #[arg(value_name = "CRATE")]
     pub crates: Vec<String>,
+    /// Keep API-token publishing enabled on crates.io instead of enforcing
+    /// `trustpub_only = true` after adding the trusted publisher entry.
+    #[arg(long)]
+    pub allow_token_publish: bool,
     /// The options of a release.
     #[command(flatten)]
     pub options: ReleaseOptions,
@@ -477,15 +485,32 @@ pub struct TrustArgs {
     /// to .ctl/ver.yaml in the current directory.
     #[arg(short = 'c', long, value_hint = clap::ValueHint::FilePath)]
     pub config: Option<PathBuf>,
-    /// The shared `--dry-run` flag: list the entries that would be added, and
-    /// send no `POST`.
+    /// The shared `--dry-run` flag: list what would change, and send no
+    /// `POST` or `PATCH`.
     #[command(flatten)]
     pub dry: DryRunArgs,
+    /// Keep API-token publishing enabled on crates.io instead of enforcing
+    /// `trustpub_only = true`.
+    #[arg(long)]
+    pub allow_token_publish: bool,
     /// The crates.io API root that `trust` reads entries from and adds them
     /// to. Point it at crates.io's staging instance,
     /// `https://staging.crates.io/api/v1`, to prove a staging run.
     #[arg(long, value_name = "URL", default_value = verctl_registry::CRATES_IO_API)]
     pub crates_io_api: String,
+}
+
+impl BootstrapArgs {
+    /// Whether `release bootstrap` should enforce crates.io `trustpub_only`
+    /// on newly created crates.
+    #[must_use]
+    pub const fn trustpub_policy(&self) -> TrustpubPolicy {
+        if self.allow_token_publish {
+            TrustpubPolicy::Skip
+        } else {
+            TrustpubPolicy::Enforce
+        }
+    }
 }
 
 impl TrustArgs {
@@ -494,6 +519,26 @@ impl TrustArgs {
     #[must_use]
     pub fn dry_run_under(&self, release: &ReleaseArgs) -> bool {
         self.dry.dry_run || release.dry_run()
+    }
+
+    /// Whether `release trust` applies writes or only previews them.
+    #[must_use]
+    pub fn writes_under(&self, release: &ReleaseArgs) -> Writes {
+        if self.dry_run_under(release) {
+            Writes::DryRun
+        } else {
+            Writes::Apply
+        }
+    }
+
+    /// Whether `release trust` should enforce crates.io `trustpub_only`.
+    #[must_use]
+    pub const fn trustpub_policy(&self) -> TrustpubPolicy {
+        if self.allow_token_publish {
+            TrustpubPolicy::Skip
+        } else {
+            TrustpubPolicy::Enforce
+        }
     }
 
     /// The config named after `trust`, or else the one named before it.
@@ -508,6 +553,16 @@ impl ReleaseOptions {
     #[must_use]
     pub fn dry_run(&self) -> bool {
         self.dry.dry_run
+    }
+
+    /// Whether this release applies writes or only previews them.
+    #[must_use]
+    pub fn writes(&self) -> Writes {
+        if self.dry_run() {
+            Writes::DryRun
+        } else {
+            Writes::Apply
+        }
     }
 }
 

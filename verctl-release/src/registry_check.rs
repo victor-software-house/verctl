@@ -40,11 +40,17 @@ use verctl_core::config::{Config, ReleaseCheck};
 use verctl_core::registry_token::{NewCrates, OWNER};
 use verctl_git as git;
 use verctl_github::Repo;
-use verctl_registry::{self as registry, Check, GithubConfig, TrustedUpload};
+use verctl_registry::{self as registry, Check, GithubConfig, PublishAccess};
 
+use crate::first_publish::TrustpubPolicy;
 use crate::gate::{self, Gate};
 use crate::publisher::Upload;
 use crate::{forge, publish, publisher, trust_check};
+
+mod trustpub;
+
+pub(crate) use trustpub::trustpub_only_fix;
+pub use trustpub::{Evidence, TrustpubOnly};
 
 /// Where a crate originates relative to the default branch and its last
 /// tagged release.
@@ -82,6 +88,9 @@ pub struct Crate {
     /// Whether the crate is its package's only upload, as opposed to a member
     /// of a workspace package, whose version its group shares.
     pub standalone: bool,
+    /// Whether `.ctl/ver.yaml` requires crates.io `trustpub_only = true` for
+    /// this crate (default `true`).
+    pub trusted_publishing_only: bool,
 }
 
 /// Every crate an `Upload` of `config` sends to crates.io, in upload order:
@@ -115,8 +124,15 @@ pub fn crates(config: &Config, root: &Path, candidates: &[String]) -> Result<Vec
             continue;
         }
         let standalone = publisher::workspace_members(config, spec, root)?.is_none();
+        let trusted_publishing_only = config.trusted_publishing_only_of(spec);
         for (name, upload) in on_crates_io {
-            found.push((name, upload, standalone, config.owners_of(spec)));
+            found.push((
+                name,
+                upload,
+                standalone,
+                config.owners_of(spec),
+                trusted_publishing_only,
+            ));
         }
     }
     if found.is_empty() {
@@ -125,20 +141,23 @@ pub fn crates(config: &Config, root: &Path, candidates: &[String]) -> Result<Vec
     let tip = git::default_tip(root, candidates)?;
     found
         .into_iter()
-        .map(|(name, upload, standalone, owners)| {
-            let origin = if on_default_branch(root, &tip, &upload.manifest, &name)? {
-                Origin::DefaultBranch
-            } else {
-                Origin::PullRequest
-            };
-            Ok(Crate {
-                origin,
-                name,
-                owners: owners.map(<[String]>::to_vec),
-                version: upload.version,
-                standalone,
-            })
-        })
+        .map(
+            |(name, upload, standalone, owners, trusted_publishing_only)| {
+                let origin = if on_default_branch(root, &tip, &upload.manifest, &name)? {
+                    Origin::DefaultBranch
+                } else {
+                    Origin::PullRequest
+                };
+                Ok(Crate {
+                    origin,
+                    name,
+                    owners: owners.map(<[String]>::to_vec),
+                    version: upload.version,
+                    standalone,
+                    trusted_publishing_only,
+                })
+            },
+        )
         .collect()
 }
 
@@ -296,6 +315,13 @@ pub fn prove_registry(
                         .cloned()
                         .collect()
                 });
+                let access = registry::crates_io_trustpub_only(api, &listed.name)?
+                    .unwrap_or(PublishAccess::AllowTokens);
+                let policy = if listed.trusted_publishing_only {
+                    TrustpubPolicy::Enforce
+                } else {
+                    TrustpubPolicy::Skip
+                };
                 State::Present {
                     expected: listed.owners.clone(),
                     owners: found,
@@ -304,6 +330,7 @@ pub fn prove_registry(
                         registry::crates_io_newest_trust(api, &listed.name)?,
                         &slug,
                     ),
+                    trustpub_only: TrustpubOnly::classify(access, policy),
                 }
             }
         };
@@ -459,14 +486,14 @@ impl Proof {
                 crates,
                 repository: _,
                 workflow: _,
-            } => crates.iter().all(|row| {
-                matches!(
-                    row.state,
-                    trust_check::State::Missing
-                        | trust_check::State::New
-                        | trust_check::State::Creates
-                        | trust_check::State::Trusted
-                )
+            } => crates.iter().all(|row| match row.state {
+                trust_check::State::Missing
+                | trust_check::State::New
+                | trust_check::State::Creates
+                | trust_check::State::Trusted => true,
+                trust_check::State::AllowsTokens
+                | trust_check::State::Untrusted { entries: _ }
+                | trust_check::State::Refused { detail: _ } => false,
             }),
         });
         registry_clean && trust_clean
@@ -643,7 +670,7 @@ impl Report {
     /// change.
     #[must_use]
     pub fn crate_failures(&self) -> Vec<String> {
-        self.crates.iter().filter_map(Row::failure).collect()
+        self.crates.iter().flat_map(Row::failures).collect()
     }
 
     /// [`Self::crate_failures`], then one message per pending release the
@@ -681,36 +708,45 @@ pub struct Row {
 }
 
 impl Row {
-    /// Why this crate failed, or `None` when it passed.
+    /// Every failed proof of this crate, in order, empty when it passed.
     #[must_use]
-    pub fn failure(&self) -> Option<String> {
+    pub fn failures(&self) -> Vec<String> {
         match &self.state {
-            State::Missing => Some(bootstrap_fix(&self.name)),
-            State::NotAtZero { version } => Some(zero_fix(&self.name, version)),
+            State::Missing => vec![bootstrap_fix(&self.name)],
+            State::NotAtZero { version } => vec![zero_fix(&self.name, version)],
             State::Present {
                 owners,
                 lacking,
                 expected: _,
                 trusted: _,
-            } if !lacking.is_empty() => Some(format!(
-                "{name}: lacks owner {lacking} on crates.io, which lists {found}; add it with `cargo owner --add`, or change owners in .ctl/ver.yaml",
-                name = self.name,
-                lacking = lacking.join(", "),
-                found = if owners.is_empty() {
-                    "no user owner".to_owned()
-                } else {
-                    owners.join(", ")
-                },
-            )),
-            State::New
-            | State::Creates
-            | State::Present {
-                owners: _,
-                expected: _,
-                lacking: _,
-                trusted: _,
-            } => None,
+                trustpub_only,
+            } => {
+                let mut problems = Vec::new();
+                if !lacking.is_empty() {
+                    problems.push(format!(
+                        "{name}: lacks owner {lacking} on crates.io, which lists {found}; add it with `cargo owner --add`, or change owners in .ctl/ver.yaml",
+                        name = self.name,
+                        lacking = lacking.join(", "),
+                        found = if owners.is_empty() {
+                            "no user owner".to_owned()
+                        } else {
+                            owners.join(", ")
+                        },
+                    ));
+                }
+                if *trustpub_only == TrustpubOnly::Unprotected {
+                    problems.push(trustpub_only_fix(&self.name));
+                }
+                problems
+            }
+            State::New | State::Creates => Vec::new(),
         }
+    }
+
+    /// Why this crate failed, or `None` when it passed.
+    #[must_use]
+    pub fn failure(&self) -> Option<String> {
+        self.failures().into_iter().next()
     }
 
     /// What passed without being proven, or `None`.
@@ -727,6 +763,7 @@ impl Row {
                 owners: _,
                 lacking: _,
                 trusted: _,
+                trustpub_only: _,
             } => Some(format!(
                 "{name}: owner proof skipped; set owners in .ctl/ver.yaml to prove them",
                 name = self.name
@@ -738,6 +775,7 @@ impl Row {
                 expected: _,
                 lacking: _,
                 trusted: _,
+                trustpub_only: _,
             } => None,
         }
     }
@@ -778,62 +816,9 @@ pub enum State {
         lacking: Vec<String>,
         /// How the newest version reached crates.io, as evidence only.
         trusted: Evidence,
+        /// Whether crates.io restricts uploads to Trusted Publishing only.
+        trustpub_only: TrustpubOnly,
     },
-}
-
-/// How a crate's newest version reached crates.io, against the repository
-/// the check runs in. It never fails the check.
-///
-/// Not `#[non_exhaustive]`, for the reason [`State`] gives.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "via", rename_all = "kebab-case")]
-pub enum Evidence {
-    /// Trusted publishing from this repository.
-    ThisRepository {
-        /// The `owner/name` crates.io recorded.
-        repository: String,
-    },
-    /// Trusted publishing from another GitHub repository.
-    OtherRepository {
-        /// The `owner/name` crates.io recorded.
-        repository: String,
-    },
-    /// Trusted publishing from a GitLab project.
-    #[serde(rename = "gitlab")]
-    GitLab {
-        /// The project path crates.io recorded.
-        project_path: String,
-    },
-    /// Not through trusted publishing.
-    Untrusted,
-}
-
-impl Evidence {
-    /// `upload` against `slug`, compared without case as GitHub compares
-    /// names.
-    fn of(upload: TrustedUpload, slug: &str) -> Self {
-        match upload {
-            TrustedUpload::GitHub { repository } if repository.eq_ignore_ascii_case(slug) => {
-                Self::ThisRepository { repository }
-            }
-            TrustedUpload::GitHub { repository } => Self::OtherRepository { repository },
-            TrustedUpload::GitLab { project_path } => Self::GitLab { project_path },
-            TrustedUpload::Untrusted => Self::Untrusted,
-        }
-    }
-
-    /// The evidence in a few words: `trusted from <repository>`, `gitlab`,
-    /// or `not trusted`.
-    #[must_use]
-    pub fn label(&self) -> String {
-        match self {
-            Self::ThisRepository { repository } | Self::OtherRepository { repository } => {
-                format!("trusted from {repository}")
-            }
-            Self::GitLab { project_path: _ } => "gitlab".to_owned(),
-            Self::Untrusted => "not trusted".to_owned(),
-        }
-    }
 }
 
 #[cfg(test)]

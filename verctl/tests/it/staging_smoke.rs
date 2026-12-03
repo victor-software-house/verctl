@@ -14,9 +14,10 @@ use indoc::formatdoc;
 use tempfile::TempDir;
 use verctl::registry::publish::{PublishOutcome, crates_io_publish, read_new_crate};
 use verctl::registry::{
-    Check, CreateOutcome, LISTING_DELAYS, crates_io_add_github_config,
-    crates_io_delete_github_configs_for_workflow, crates_io_github_configs, crates_io_user_owners,
-    wait_listed,
+    Check, CreateOutcome, LISTING_DELAYS, PublishAccess, TrustpubOnlyOutcome,
+    crates_io_add_github_config, crates_io_delete_github_configs_for_workflow,
+    crates_io_github_configs, crates_io_set_trustpub_only, crates_io_trustpub_only,
+    crates_io_user_owners, wait_listed,
 };
 use verctl_core::repo::Repo;
 
@@ -62,6 +63,14 @@ fn live_staging_crates_io_publish_index_and_trust_smoke() {
 
     let dir = TempDir::new().unwrap();
     write_smoke_crate(dir.path(), &version);
+
+    let reset =
+        crates_io_set_trustpub_only(STAGING_API, SMOKE_CRATE, &token, PublishAccess::AllowTokens)
+            .unwrap();
+    assert!(
+        matches!(reset, TrustpubOnlyOutcome::Updated),
+        "staging.crates.io refused pre-publish AllowTokens reset: {reset:?}"
+    );
 
     let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let packed = Command::new(&cargo)
@@ -137,6 +146,14 @@ fn live_staging_crates_io_publish_index_and_trust_smoke() {
         format!("{listed:?}").contains("staging-smoke.yml"),
         "expected staging-smoke.yml in staging trusted publisher configs: {listed:?}"
     );
+    let enforced =
+        crates_io_set_trustpub_only(STAGING_API, SMOKE_CRATE, &token, PublishAccess::TrustedOnly)
+            .unwrap();
+    let seen_enforced = crates_io_trustpub_only(STAGING_API, SMOKE_CRATE).unwrap();
+    let restored =
+        crates_io_set_trustpub_only(STAGING_API, SMOKE_CRATE, &token, PublishAccess::AllowTokens)
+            .unwrap();
+    let seen_restored = crates_io_trustpub_only(STAGING_API, SMOKE_CRATE).unwrap();
     let removed = crates_io_delete_github_configs_for_workflow(
         STAGING_API,
         SMOKE_CRATE,
@@ -145,5 +162,23 @@ fn live_staging_crates_io_publish_index_and_trust_smoke() {
         "staging-smoke.yml",
     )
     .unwrap();
+    assert!(
+        matches!(enforced, TrustpubOnlyOutcome::Updated),
+        "staging.crates.io did not enable trustpub_only: {enforced:?}"
+    );
+    assert_eq!(
+        seen_enforced,
+        Some(PublishAccess::TrustedOnly),
+        "expected trustpub_only=true after PATCH on staging.crates.io"
+    );
+    assert!(
+        matches!(restored, TrustpubOnlyOutcome::Updated),
+        "staging.crates.io did not reset trustpub_only for future smoke runs: {restored:?}"
+    );
+    assert_eq!(
+        seen_restored,
+        Some(PublishAccess::AllowTokens),
+        "expected trustpub_only=false after reset on staging.crates.io"
+    );
     assert_eq!(removed, 1, "expected cleanup to remove the smoke entry");
 }

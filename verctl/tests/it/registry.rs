@@ -16,7 +16,7 @@ use tempfile::TempDir;
 use tokio::task;
 use verctl::config::{self, Config};
 use verctl::github::{self, Repo};
-use verctl::registry_check::{self, Crate, Evidence, Origin, Report, State};
+use verctl::registry_check::{self, Crate, Evidence, Origin, Report, State, TrustpubOnly};
 use verctl::registry_token::{NewCrates, OWNER};
 use verctl::{trust_check, versions};
 use wiremock::matchers::{header, method, path, query_param};
@@ -127,7 +127,8 @@ fn crates_of(root: &Path) -> Vec<Crate> {
     registry_check::crates(&config, root, &versions::stock_candidates()).unwrap()
 }
 
-/// crates.io lists `logins` as the user owners of `name`.
+/// crates.io lists `logins` as the user owners of `name` and defaults its
+/// `trustpub_only` setting to `true` (override with [`allow_token_publishes`]).
 async fn owned_by(server: &MockServer, name: &str, logins: &[&str]) {
     let users: Vec<Value> = logins
         .iter()
@@ -145,6 +146,27 @@ async fn owned_by(server: &MockServer, name: &str, logins: &[&str]) {
     Mock::given(method("GET"))
         .and(path(format!("/crates/{name}/owners")))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "users": users })))
+        .mount(server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/crates/{name}")))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "crate": { "trustpub_only": true } })),
+        )
+        .with_priority(10)
+        .mount(server)
+        .await;
+}
+
+/// Override crates.io's `GET /crates/{name}` to report `trustpub_only: false`.
+async fn allow_token_publishes(server: &MockServer, name: &str) {
+    Mock::given(method("GET"))
+        .and(path(format!("/crates/{name}")))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "crate": { "trustpub_only": false } })),
+        )
+        .with_priority(1)
         .mount(server)
         .await;
 }
@@ -275,8 +297,19 @@ async fn every_crate_is_ready() {
                 owners: _,
                 expected: _,
                 lacking: _,
+                trustpub_only: TrustpubOnly::Enforced,
             } => trusted,
-            State::Missing | State::New | State::Creates | State::NotAtZero { version: _ } => {
+            State::Present {
+                trustpub_only: TrustpubOnly::Unprotected | TrustpubOnly::Allowed,
+                owners: _,
+                expected: _,
+                lacking: _,
+                trusted: _,
+            }
+            | State::Missing
+            | State::New
+            | State::Creates
+            | State::NotAtZero { version: _ } => {
                 panic!("{row:?}")
             }
         })
@@ -667,4 +700,108 @@ async fn trust_with_no_token_sends_no_request() {
         "{requests:?}"
     );
     assert!(requests.is_empty(), "{requests:?}");
+}
+
+/// `check registry` fails when crates.io reports `trustpub_only: false` while
+/// `.ctl/ver.yaml` requires trusted publishing only (the default).
+#[tokio::test]
+async fn registry_fails_when_trustpub_only_is_disabled() {
+    let repo = repository("owners: [any-victor]", &["demo"], &[]);
+    let server = MockServer::start().await;
+    owned_by(&server, "demo", &["any-victor"]).await;
+    allow_token_publishes(&server, "demo").await;
+    newest(&server, "demo", Value::Null).await;
+    let report = registry(&server, crates_of(repo.path())).await;
+    let failures = report.failures();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(
+        failures[0].contains("verctl release trust demo"),
+        "{failures:?}"
+    );
+    assert!(
+        failures[0].contains("trusted_publishing_only: false"),
+        "{failures:?}"
+    );
+    assert!(
+        matches!(
+            &report.crates[0].state,
+            State::Present {
+                trustpub_only: TrustpubOnly::Unprotected,
+                owners: _,
+                expected: _,
+                lacking: _,
+                trusted: _,
+            }
+        ),
+        "{:?}",
+        report.crates[0]
+    );
+}
+
+/// `trusted_publishing_only: false` (top-level or per-package) allows a crate
+/// with `trustpub_only: false` on crates.io to pass both `check registry` and
+/// `check trust`.
+#[tokio::test]
+async fn trusted_publishing_only_false_allows_token_publishes() {
+    let repo = repository(
+        indoc! {"
+            owners: [any-victor]
+            trusted_publishing_only: false
+        "},
+        &["demo"],
+        &[],
+    );
+    let config = Config::load(&repo.path().join(config::FILE)).unwrap();
+    let server = MockServer::start().await;
+    owned_by(&server, "demo", &["any-victor"]).await;
+    allow_token_publishes(&server, "demo").await;
+    newest(&server, "demo", Value::Null).await;
+    entries(&server, "demo", &["release.yml"]).await;
+
+    let reg = registry(&server, crates_of(repo.path())).await;
+    assert_eq!(reg.failures(), Vec::<String>::new());
+    assert!(matches!(
+        &reg.crates[0].state,
+        State::Present {
+            trustpub_only: TrustpubOnly::Allowed,
+            owners: _,
+            expected: _,
+            lacking: _,
+            trusted: _,
+        }
+    ));
+
+    let tr = trust(&server, crates_of(repo.path()), &config.release_workflow).await;
+    assert_eq!(tr.failures(), Vec::<String>::new());
+}
+
+/// `check trust` also fails when the GitHub trusted publisher entry is present
+/// but crates.io still reports `trustpub_only: false` under default settings.
+#[tokio::test]
+async fn trust_fails_when_trustpub_only_is_disabled() {
+    let repo = repository("owners: [any-victor]", &["demo", "demo-core"], &[]);
+    let config = Config::load(&repo.path().join(config::FILE)).unwrap();
+    let server = MockServer::start().await;
+    owned_by(&server, "demo", &["any-victor"]).await;
+    owned_by(&server, "demo-core", &["any-victor"]).await;
+    allow_token_publishes(&server, "demo").await;
+    entries(&server, "demo", &["release.yml"]).await;
+    entries(&server, "demo-core", &["release.yml"]).await;
+    let report = trust(&server, crates_of(repo.path()), &config.release_workflow).await;
+    let trust_check::Report::Set {
+        crates,
+        repository: _,
+        workflow: _,
+    } = &report
+    else {
+        panic!("{report:?}");
+    };
+    assert_eq!(crates[0].state, trust_check::State::AllowsTokens);
+    assert_eq!(crates[1].state, trust_check::State::Trusted);
+    let failures = report.failures();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(
+        failures[0].contains("verctl release trust demo"),
+        "{failures:?}"
+    );
 }

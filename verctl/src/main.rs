@@ -714,19 +714,19 @@ fn bootstrap_report(step: &BootstrapArgs, before: &ReleaseArgs) -> Result<Releas
         allow: allow_of(&options),
         registry_token: registry_token.as_ref(),
         crates_io: crates_io_of(&options, owner_token.as_deref()),
-    };
-    let mode = if options.dry_run() {
-        Writes::DryRun
-    } else {
-        Writes::Apply
+        trustpub_policy: step.trustpub_policy(),
     };
     let (run, trust) = bootstrap::run(&config, &options.config, root, &request)?;
-    Ok(release_report_of(run, mode, token_notice, trust))
+    Ok(release_report_of(
+        run,
+        options.writes(),
+        token_notice,
+        trust,
+    ))
 }
 
-/// `release trust`: add this repository's trusted publisher entry to each
-/// crate that lacks one. It needs `VERCTL_OWNER_TOKEN`, dry run included,
-/// because the list of entries needs it.
+/// `release trust`: register trusted publishing and enforce `trustpub_only`
+/// unless opted out. Needs `VERCTL_OWNER_TOKEN`, dry run included.
 fn trust_report(args: &TrustArgs, release: &ReleaseArgs) -> Result<CratesReport> {
     let path = args.config_under(release);
     let config = forge::load_config(path)?;
@@ -737,12 +737,8 @@ fn trust_report(args: &TrustArgs, release: &ReleaseArgs) -> Result<CratesReport>
         api: &args.crates_io_api,
         owner_token: owner_token.as_deref(),
     };
-    let mode = if args.dry_run_under(release) {
-        Writes::DryRun
-    } else {
-        Writes::Apply
-    };
-    let request = trust::Request::new(&args.crates, mode, crates_io);
+    let request = trust::Request::new(&args.crates, args.writes_under(release), crates_io)
+        .with_policy(args.trustpub_policy());
     Ok(CratesReport {
         crates: trust::run(&config, root, &request)?,
     })
