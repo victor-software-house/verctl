@@ -42,7 +42,7 @@ jobs:
   # It installs its tools through the release mirror with a session token.
   template:
     if: ${{ !github.event.pull_request.draft }}
-    uses: victor-software-house/actions/.github/workflows/template-check.yml@d8e25a453a3a66cf46c0a494dba619508ce5db50 # main, 2026-12-01
+    uses: victor-software-house/actions/.github/workflows/template-check.yml@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
     permissions:
       contents: read
       # The mise action exchanges it for the mirror's session token.
@@ -64,11 +64,12 @@ jobs:
         .github/workflows/ci.yml
         .github/workflows/secrets.yml
         .github/workflows/template.yml
+        .ast-grep/**
+        sgconfig.yml
         .lefthook/**
         .miserc.toml
         .oxfmtrc.json
         .rumdl.toml
-        .taplo.toml
         .typos.toml
         .ctl/hakkiri.yaml
         Cargo.toml
@@ -87,6 +88,7 @@ jobs:
         rust-toolchain.toml
         rustfmt.toml
         stylex.plugin.ts
+        tombi.toml
         tsconfig.json
         tsdown.config.ts
     secrets:

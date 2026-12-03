@@ -48,7 +48,8 @@ pre-push:
     toml:
       glob: "*.toml"
       env: *hookenv
-      run: mise run format:toml {push_files}
+      # Quoted: ":::" contains ": ", which YAML reads as a mapping.
+      run: "mise run lint:toml {push_files} ::: format:toml {push_files}"
     # typos and hakkiri pick their own files from the push: .typos.toml and the
     # ProseStyle settings choose, code comments included.
     typos:
@@ -66,6 +67,17 @@ pre-push:
       glob: [".github/*", ".github/**/*"]
       env: *hookenv
       run: "mise run lint:workflows ::: lint:workflow-policy"
+    mise-layout:
+      glob:
+        - "mise.toml"
+        - "mise.*.toml"
+        - ".config/mise/conf.d/*.toml"
+        - ".mise/conf.d/*.toml"
+        - "mise/conf.d/*.toml"
+        - "mise-tasks/*"
+        - "mise-tasks/**/*"
+      env: *hookenv
+      run: mise run lint:mise-layout
     deny:
       glob: ["Cargo.toml", "*/Cargo.toml", "Cargo.lock", "*/Cargo.lock", "deny.toml"]
       env: *hookenv

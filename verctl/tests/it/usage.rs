@@ -50,6 +50,7 @@ fn template_mount_is_ctl_core() {
     let directives = ctl_core::mount_directives("ver");
     assert!(
         template.contains(&directives),
+        // ast-grep-ignore: no-escaped-newline
         "template must carry ctl_core::mount_directives(\"ver\"):\n{directives}\n\n{template}"
     );
 }
@@ -143,6 +144,7 @@ fn usage_spec_lists_no_renamed_verb() {
             !spec
                 .lines()
                 .any(|line| line.trim_start().starts_with(&format!("cmd {removed} "))),
+            // ast-grep-ignore: no-escaped-newline
             "cmd {removed}:\n{spec}"
         );
     }

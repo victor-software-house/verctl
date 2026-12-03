@@ -27,6 +27,7 @@ const CONFIG: &str = indoc! {"
 "};
 
 fn manifest(version: &str) -> String {
+    // ast-grep-ignore: no-escaped-newline
     format!("[package]\nname = \"demo\"\nversion = \"{version}\"\n")
 }
 

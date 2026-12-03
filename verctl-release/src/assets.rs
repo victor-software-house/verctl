@@ -1008,6 +1008,7 @@ mod tests {
 
     #[test]
     fn a_built_in_target_needs_only_its_name() {
+        // ast-grep-ignore: no-escaped-newline
         let config = with("assets:\n  linux-x64: {}\n").unwrap();
         let plan = planned(&config, "1.2.3").unwrap();
         assert!(plan.has_assets);
@@ -1086,6 +1087,7 @@ mod tests {
 
     #[test]
     fn an_unknown_target_alone_names_the_built_ins() {
+        // ast-grep-ignore: no-escaped-newline
         let config = with("assets:\n  windows-x64: {}\n").unwrap();
         let err = planned(&config, "0.0.1").unwrap_err();
         let text = format!("{err:#}");
@@ -1634,7 +1636,9 @@ mod tests {
         let out = dir.path().join("out");
         super::write_github_output(&plan, &out).unwrap();
         let text = fs::read_to_string(&out).unwrap();
+        // ast-grep-ignore: no-escaped-newline
         assert!(text.contains("\npackslip=\n"), "{text}");
+        // ast-grep-ignore: no-escaped-newline
         assert!(text.contains("\npackslip-attest=link\n"), "{text}");
     }
 

@@ -2,7 +2,9 @@ use anyhow::{Context, Result};
 use minijinja::{Environment, context};
 use serde::Serialize;
 
+// ast-grep-ignore: include-parent-path
 const RELEASE_TEMPLATE: &str = include_str!("../templates/changelog.jinja");
+// ast-grep-ignore: include-parent-path
 const DEPENDENCY_TEMPLATE: &str = include_str!("../templates/dependency-changelog.jinja");
 
 /// A pull request an entry links to.

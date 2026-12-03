@@ -1,6 +1,7 @@
 #!/bin/sh
 #MISE description="Install and lock a verctl release with mise in an empty project"
 # The project is empty, so only the release decides what mise installs.
+# allow-nested-mise: fixture probe installs and executes the release in an empty directory.
 #
 # VERSION is the release version.
 # PLATFORMS is the comma-separated mise platforms of every declared target.
