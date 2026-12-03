@@ -211,7 +211,7 @@ fn collect_files(path: &Path, archive_name: &str, out: &mut Vec<(String, PathBuf
             let child_name = child
                 .file_name()
                 .into_string()
-                .map_err(|raw| anyhow!("non-UTF-8 path {raw:?}"))?;
+                .map_err(|raw| anyhow!("non-UTF-8 path {}", raw.display()))?;
             let next_archive = format!("{archive_name}/{child_name}");
             collect_files(&child.path(), &next_archive, out)?;
         }

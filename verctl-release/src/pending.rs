@@ -1947,7 +1947,7 @@ mod tests {
         );
         assert!(!ext_only_state.complete);
         let ext_pending = group_with(vec![ext_only_state], &external);
-        assert!(ext_pending.assets.is_empty());
+        assert_eq!(ext_pending.assets, [] as [AssetJob; 0]);
         assert_eq!(ext_pending.commits[0].declared, ["App.pkg"]);
     }
 

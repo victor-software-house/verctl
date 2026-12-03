@@ -2049,14 +2049,12 @@ async fn release_uploads_external_raw_pkg_and_tarball_into_draft_and_publishes()
                 .url
                 .query_pairs()
                 .find(|(key, _)| key == "name")
-                .map(|(_, value)| value.into_owned())
-                .unwrap_or_default();
+                .map_or_default(|(_, value)| value.into_owned());
             let content_type = req
                 .headers
                 .get("content-type")
                 .and_then(|value| value.to_str().ok())
-                .unwrap_or_default()
-                .to_owned();
+                .map_or_default(str::to_owned);
             (name, content_type)
         })
         .collect();

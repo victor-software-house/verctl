@@ -3873,7 +3873,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_asset_format_and_target_combinations_fail_load() {
+    fn invalid_asset_format_and_name_combinations_fail_load() {
         for (snippet, expected) in [
             (
                 indoc! {"
@@ -3919,6 +3919,18 @@ mod tests {
                 "},
                 "assets.macos-pkg.name",
             ),
+        ] {
+            let error = format!(
+                "{:#}",
+                load(&format!("{PACKAGE}{snippet}")).expect_err(expected)
+            );
+            assert!(error.contains(expected), "{snippet} | error: {error}");
+        }
+    }
+
+    #[test]
+    fn invalid_raw_file_and_generated_combinations_fail_load() {
+        for (snippet, expected) in [
             (
                 indoc! {"
                     assets:
