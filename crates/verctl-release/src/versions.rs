@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
+use ctl_core::formatdoc;
 use serde::Serialize;
 use verctl_core::config::Config;
 use verctl_git as git;
@@ -205,12 +206,16 @@ pub fn report(root: &Path, config: &Config, inputs: &content::Inputs) -> Result<
     let skip = Skip::from_env(root)?;
     match skip {
         Skip::VersionBranch => notices.extend(content::check(root, config, inputs, &candidates)?),
-        Skip::None if !problems.is_empty() => bail!(
-            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-            "this pull request makes {count} change(s) only the Version PR may make:\n{list}",
-            count = problems.len(),
-            list = problems.join("\n"),
-        ),
+        Skip::None if !problems.is_empty() => {
+            let count = problems.len();
+            let list = problems.join("\n");
+            bail!(
+                "{}",
+                formatdoc! {"
+                    this pull request makes {count} change(s) only the Version PR may make:
+                    {list}"}
+            );
+        }
         Skip::None | Skip::Ci | Skip::MergeQueue => {}
     }
     Ok(match skip.label() {

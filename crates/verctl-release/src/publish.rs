@@ -914,11 +914,13 @@ fn read_release<'a>(
     let stage_for_bootstrap =
         !failures.is_empty() && scope.stage_missing && proof.only_missing_crates();
     if !failures.is_empty() && !stage_for_bootstrap {
+        let joined = failures.join("\n");
         ensure!(
             mode.is_dry_run(),
-            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-            "the release proof failed, and nothing was published:\n{}",
-            failures.join("\n")
+            "{}",
+            formatdoc! {"
+                the release proof failed, and nothing was published:
+                {joined}"}
         );
         let run = proof_failed(planned, pending, allowed, &proof);
         return Ok(Preparation::Stopped(Box::new(run)));
@@ -2823,8 +2825,13 @@ mod tests {
             let names: Vec<&str> = lines.iter().map(|line| line.name.as_str()).collect();
             assert_eq!(names, ["ctl-text", "ctl-layout"]);
             assert_eq!(created, Vec::<String>::new());
-            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-            assert_eq!(runs(dir.path()), "ctl-text:unset\nctl-layout:allow\n");
+            assert_eq!(
+                runs(dir.path()),
+                indoc! {"
+                    ctl-text:unset
+                    ctl-layout:allow
+                "}
+            );
         }
 
         #[test]

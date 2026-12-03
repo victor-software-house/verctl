@@ -27,8 +27,11 @@ const CONFIG: &str = indoc! {"
 "};
 
 fn manifest(version: &str) -> String {
-    // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-    format!("[package]\nname = \"demo\"\nversion = \"{version}\"\n")
+    formatdoc! {r#"
+        [package]
+        name = "demo"
+        version = "{version}"
+    "#}
 }
 
 /// A repository whose first commit sets `demo` to 1.0.0 and whose second sets

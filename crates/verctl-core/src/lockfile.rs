@@ -378,19 +378,20 @@ impl Lockfile {
     }
 }
 
-/// `Cargo.lock`: `[[package]]` tables. A member has no `source`, and neither
-/// has a path dependency outside the workspace, so both read as members here.
-/// The content check explains a member's move only by a version the plan
-/// moves, so a path dependency that moves still fails there. A
-/// dependency reference is `name`, `name version`, or `name version
-/// (source)`; a reference to a member drops its version.
-fn parse_cargo(text: &str) -> Result<Lockfile> {
-    let doc: toml_edit::DocumentMut = text.parse().context("parse Cargo.lock")?;
+/// Shared TOML `[[package]]` lockfile parser used by `Cargo.lock` and
+/// `uv.lock`.
+fn parse_toml_lock(
+    text: &str,
+    label: &str,
+    is_member: impl Fn(&Value) -> bool,
+    scrub_deps: impl Fn(&mut Map<String, Value>, &BTreeSet<String>),
+) -> Result<Lockfile> {
+    let doc: toml_edit::DocumentMut = text.parse().with_context(|| format!("parse {label}"))?;
     let mut top = to_json_table(doc.as_table());
     let packages = take_array(&mut top, "package");
     let members: BTreeSet<String> = packages
         .iter()
-        .filter(|package| package.get("source").is_none())
+        .filter(|package| is_member(package))
         .filter_map(|package| package.get("name").and_then(Value::as_str))
         .map(str::to_owned)
         .collect();
@@ -399,23 +400,14 @@ fn parse_cargo(text: &str) -> Result<Lockfile> {
         entries: BTreeMap::new(),
     };
     for package in packages {
+        let member = is_member(&package);
         let Value::Object(mut fields) = package else {
-            bail!("Cargo.lock: a [[package]] is not a table");
+            bail!("{label}: a [[package]] is not a table");
         };
-        let name = take_string(&mut fields, "name").context("Cargo.lock: a package has no name")?;
+        let name = take_string(&mut fields, "name")
+            .with_context(|| format!("{label}: a package has no name"))?;
         let version = take_string(&mut fields, "version");
-        let member = !fields.contains_key("source");
-        if let Some(Value::Array(dependencies)) = fields.get_mut("dependencies") {
-            for dependency in dependencies.iter_mut() {
-                if let Value::String(reference) = dependency
-                    && !reference.contains('(')
-                    && let Some(target) = reference.split_whitespace().next()
-                    && members.contains(target)
-                {
-                    *reference = target.to_owned();
-                }
-            }
-        }
+        scrub_deps(&mut fields, &members);
         let key = if member {
             format!("member {name}")
         } else {
@@ -437,59 +429,53 @@ fn parse_cargo(text: &str) -> Result<Lockfile> {
     Ok(lock)
 }
 
+/// `Cargo.lock`: `[[package]]` tables. A member has no `source`, and neither
+/// has a path dependency outside the workspace, so both read as members here.
+/// The content check explains a member's move only by a version the plan
+/// moves, so a path dependency that moves still fails there. A
+/// dependency reference is `name`, `name version`, or `name version
+/// (source)`; a reference to a member drops its version.
+fn parse_cargo(text: &str) -> Result<Lockfile> {
+    parse_toml_lock(
+        text,
+        "Cargo.lock",
+        |package| package.get("source").is_none(),
+        |fields, members| {
+            if let Some(Value::Array(dependencies)) = fields.get_mut("dependencies") {
+                for dependency in dependencies.iter_mut() {
+                    if let Value::String(reference) = dependency
+                        && !reference.contains('(')
+                        && let Some(target) = reference.split_whitespace().next()
+                        && members.contains(target)
+                    {
+                        *reference = target.to_owned();
+                    }
+                }
+            }
+        },
+    )
+}
+
 /// `uv.lock`: `[[package]]` tables. A member's `source` is `editable` or
 /// `virtual`. A dependency is an inline table; a reference to a member drops
 /// its `version`.
 fn parse_uv(text: &str) -> Result<Lockfile> {
-    let doc: toml_edit::DocumentMut = text.parse().context("parse uv.lock")?;
-    let mut top = to_json_table(doc.as_table());
-    let packages = take_array(&mut top, "package");
-    let is_member = |package: &Value| {
-        package.get("source").is_some_and(|source| {
-            source.get("editable").is_some() || source.get("virtual").is_some()
-        })
-    };
-    let members: BTreeSet<String> = packages
-        .iter()
-        .filter(|package| is_member(package))
-        .filter_map(|package| package.get("name").and_then(Value::as_str))
-        .map(str::to_owned)
-        .collect();
-    let mut lock = Lockfile {
-        header: canonical(&Value::Object(top)),
-        entries: BTreeMap::new(),
-    };
-    for package in packages {
-        let member = is_member(&package);
-        let Value::Object(mut fields) = package else {
-            bail!("uv.lock: a [[package]] is not a table");
-        };
-        let name = take_string(&mut fields, "name").context("uv.lock: a package has no name")?;
-        let version = take_string(&mut fields, "version");
-        for list in ["dependencies", "dev-dependencies", "optional-dependencies"] {
-            if let Some(value) = fields.get_mut(list) {
-                drop_member_versions(value, &members);
+    parse_toml_lock(
+        text,
+        "uv.lock",
+        |package| {
+            package.get("source").is_some_and(|source| {
+                source.get("editable").is_some() || source.get("virtual").is_some()
+            })
+        },
+        |fields, members| {
+            for list in ["dependencies", "dev-dependencies", "optional-dependencies"] {
+                if let Some(value) = fields.get_mut(list) {
+                    drop_member_versions(value, members);
+                }
             }
-        }
-        let key = if member {
-            format!("member {name}")
-        } else {
-            format!(
-                "{name} {} {}",
-                version.as_deref().unwrap_or_default(),
-                fields.get("source").map_or_default(canonical)
-            )
-        };
-        let entry = Entry {
-            label: name.clone(),
-            name,
-            version,
-            member,
-            rest: canonical(&Value::Object(fields)),
-        };
-        lock.insert(key, entry)?;
-    }
-    Ok(lock)
+        },
+    )
 }
 
 /// Drop `version` from each `{ name = ... }` reference to a member, at any

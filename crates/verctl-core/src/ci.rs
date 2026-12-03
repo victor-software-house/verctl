@@ -149,8 +149,11 @@ mod tests {
 
     #[test]
     fn a_job_with_no_runners_takes_the_default_machine() {
-        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-        let planned = plan(&with("ci:\n  verify: {}\n")).unwrap();
+        let planned = plan(&with(indoc::indoc! {"
+            ci:
+              verify: {}
+        "}))
+        .unwrap();
         assert_eq!(planned.matrix.include[0].labels, ["ubuntu-26.04"]);
         assert_eq!(planned.matrix.include[0].name, "verify");
     }

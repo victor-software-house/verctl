@@ -766,6 +766,16 @@ impl VersionArgs {
     pub fn dry_run(&self) -> bool {
         self.dry.dry_run
     }
+
+    /// Whether `version` applies writes or only previews them.
+    #[must_use]
+    pub fn writes(&self) -> Writes {
+        if self.dry_run() {
+            Writes::DryRun
+        } else {
+            Writes::Apply
+        }
+    }
 }
 
 #[cfg(test)]

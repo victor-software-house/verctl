@@ -13,7 +13,6 @@
 "crates/verctl-release/src/pending.rs" = 1113
 "crates/verctl-release/src/publish.rs" = 2263
 "crates/verctl-release/src/registry_check.rs" = 838
-"crates/verctl-release/src/release.rs" = 864
 "crates/verctl/src/main.rs" = 1093
 "crates/verctl/src/presentation.rs" = 1088
 

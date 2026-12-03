@@ -5,6 +5,7 @@ members = [
   "crates/verctl-github",
   "crates/verctl-registry",
   "crates/verctl-release",
+  "crates/verctl-test-support",
   "crates/verctl",
 ]
 default-members = ["crates/verctl"]
@@ -23,6 +24,7 @@ verctl-git = { path = "crates/verctl-git", version = "=0.9.4" }
 verctl-github = { path = "crates/verctl-github", version = "=0.9.4" }
 verctl-registry = { path = "crates/verctl-registry", version = "=0.9.4" }
 verctl-release = { path = "crates/verctl-release", version = "=0.9.4" }
+verctl-test-support = { path = "crates/verctl-test-support" }
 
 anyhow = "1.0.100"
 # The payload of the OIDC token `release packslip` reads the signing workflow

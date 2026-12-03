@@ -190,11 +190,13 @@ fn check_served(root: &Path, config: &Config) -> Result<()> {
     if problems.is_empty() {
         return Ok(());
     }
+    let count = problems.len();
+    let list = problems.join("\n");
     bail!(
-        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-        "{count} served file(s) differ from the versions on HEAD; run `verctl render` to write them:\n{list}",
-        count = problems.len(),
-        list = problems.join("\n"),
+        "{}",
+        formatdoc! {"
+            {count} served file(s) differ from the versions on HEAD; run `verctl render` to write them:
+            {list}"}
     );
 }
 
@@ -272,11 +274,7 @@ fn empty_version_report(
 
 fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let dry_run = args.dry_run();
-    let mode = if dry_run {
-        Writes::DryRun
-    } else {
-        Writes::Apply
-    };
+    let mode = args.writes();
     let config = forge::load_config(&args.config)?;
     let fragments = fragment::load_dir(&args.dir)?;
     let root = &config::root_of(&args.config);
@@ -564,11 +562,7 @@ fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
     } else {
         NewCrates::Off
     };
-    let mode = if args.dry_run() {
-        Writes::DryRun
-    } else {
-        Writes::Apply
-    };
+    let mode = args.writes();
     let owner_token = registry_token::owner_token();
     let run = publish::run_pending(
         &config,

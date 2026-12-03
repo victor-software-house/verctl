@@ -36,6 +36,7 @@ use minijinja::value::Value;
 use minijinja::{Environment, State, UndefinedBehavior, context};
 use serde::Deserialize;
 use verctl_core::config::{Pin, Templates};
+use verctl_core::pins;
 use verctl_git as git;
 
 /// What a template declares about the file it serves. The declarations are
@@ -402,20 +403,7 @@ fn present(dir: &Path, suffix: &str) -> Result<Vec<PathBuf>> {
 /// A target a template may write: inside the repository, not through a
 /// symlink, and not escaping upward.
 fn ensure_inside(root: &Path, target: &Path) -> Result<()> {
-    if target.is_absolute()
-        || target
-            .components()
-            .any(|part| matches!(part, Component::ParentDir))
-    {
-        bail!("target must stay inside the repo: {}", target.display());
-    }
-    let path = root.join(target);
-    if let Ok(meta) = fs::symlink_metadata(&path)
-        && meta.file_type().is_symlink()
-    {
-        bail!("target must not be a symlink: {}", path.display());
-    }
-    Ok(())
+    pins::ensure_inside_repo(root, target, "target")
 }
 
 #[cfg(test)]
@@ -843,8 +831,10 @@ mod tests {
         let root = repo(&[
             (
                 ".ctl/templates/readme.jinja",
-                // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-                "{%- set name = \"README.md\" -%}\nRun verctl@{{ versions[\"verctl\"] }}.\n",
+                indoc! {r#"
+                    {%- set name = "README.md" -%}
+                    Run verctl@{{ versions["verctl"] }}.
+                "#},
             ),
             ("README.md", "Run verctl@0.0.1.\n"),
             (TEMPLATE_PATH, TEMPLATE),

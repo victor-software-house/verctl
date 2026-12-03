@@ -128,7 +128,10 @@ fn an_input_document_fills_status_as_its_flags_do() {
     assert_eq!(from_document, from_flags);
     assert_eq!(
         String::from_utf8(from_document).expect("utf-8"),
-        include_str!("../testdata/input/status.json")
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/testdata/input/status.json"
+        ))
     );
 }
 
@@ -1451,8 +1454,10 @@ fn rules(recorded: &str) -> ResponseTemplate {
 async fn status_names_the_merge_queue_enforcement() {
     let printed = status_for_rules(
         Some("test"),
-        // ast-grep-ignore: include-parent-path (TODO(`VER-171`))
-        rules(include_str!("../testdata/rules/merge-queue.json")),
+        rules(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/testdata/rules/merge-queue.json"
+        ))),
     )
     .await;
     assert_eq!(
@@ -1471,8 +1476,10 @@ async fn status_names_the_merge_queue_enforcement() {
 async fn status_names_the_rulesets_without_a_queue_enforcement() {
     let printed = status_for_rules(
         Some("test"),
-        // ast-grep-ignore: include-parent-path (TODO(`VER-171`))
-        rules(include_str!("../testdata/rules/rulesets.json")),
+        rules(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/testdata/rules/rulesets.json"
+        ))),
     )
     .await;
     assert_eq!(
@@ -1492,8 +1499,10 @@ async fn status_names_the_rulesets_without_a_queue_enforcement() {
 async fn status_names_the_neither_enforcement() {
     let printed = status_for_rules(
         Some("test"),
-        // ast-grep-ignore: include-parent-path (TODO(`VER-171`))
-        rules(include_str!("../testdata/rules/none.json")),
+        rules(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/testdata/rules/none.json"
+        ))),
     )
     .await;
     assert_eq!(
@@ -1515,8 +1524,10 @@ async fn status_names_the_neither_enforcement() {
 async fn status_names_the_neither_enforcement_without_required_checks() {
     let printed = status_for_rules(
         Some("test"),
-        // ast-grep-ignore: include-parent-path (TODO(`VER-171`))
-        rules(include_str!("../testdata/rules/no-checks.json")),
+        rules(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/testdata/rules/no-checks.json"
+        ))),
     )
     .await;
     assert_eq!(
@@ -1537,8 +1548,10 @@ async fn status_names_the_neither_enforcement_without_required_checks() {
 async fn status_names_the_neither_enforcement_for_a_queue_without_checks() {
     let printed = status_for_rules(
         Some("test"),
-        // ast-grep-ignore: include-parent-path (TODO(`VER-171`))
-        rules(include_str!("../testdata/rules/queue-only.json")),
+        rules(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/testdata/rules/queue-only.json"
+        ))),
     )
     .await;
     assert_eq!(
@@ -1559,8 +1572,10 @@ async fn status_names_the_neither_enforcement_for_a_queue_without_checks() {
 async fn status_shows_an_unknown_enforcement_without_a_token() {
     let printed = status_for_rules(
         None,
-        // ast-grep-ignore: include-parent-path (TODO(`VER-171`))
-        rules(include_str!("../testdata/rules/merge-queue.json")),
+        rules(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/testdata/rules/merge-queue.json"
+        ))),
     )
     .await;
     assert_eq!(

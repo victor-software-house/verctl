@@ -108,13 +108,18 @@ fn append_symlink<W: Write>(
                     target.display()
                 );
             }
-            let resolved = fs::canonicalize(path).with_context(|| {
-                format!(
-                    "tar refuses symlink {} -> {} whose target does not resolve inside archive root",
+            let resolved = match fs::canonicalize(path) {
+                Ok(resolved) => resolved,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => bail!(
+                    "tar refuses dangling symlink {} -> {}: target is missing or excluded",
                     path.display(),
                     target.display()
-                )
-            })?;
+                ),
+                Err(error) => {
+                    return Err(error)
+                        .with_context(|| format!("resolve symlink {}", path.display()));
+                }
+            };
             if !resolved.starts_with(root_canon) {
                 bail!(
                     "tar refuses symlink {} -> {} resolving outside archive root",

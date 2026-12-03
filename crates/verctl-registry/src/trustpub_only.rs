@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::StatusCode;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use verctl_core::repo::Repo;
 
@@ -154,6 +155,84 @@ async fn patch_crate(
     bail!("PATCH {url}: {status}: {}", reason(&text))
 }
 
+/// Outcome of paging `/trusted_publishing/github_configs?crate=<name>`.
+pub(crate) enum ConfigPages<T> {
+    Listed(Vec<T>),
+    Refused(String),
+}
+
+/// How to handle an HTTP 400 response on the first page of
+/// `/trusted_publishing/github_configs`.
+#[derive(Clone, Copy)]
+pub(crate) enum FirstPageBadRequest {
+    ReturnRefused,
+    Fail,
+}
+
+/// Paginate `/trusted_publishing/github_configs?crate=<name>`, stopping on an
+/// empty page or once `meta.total` entries are read, guarding against repeated
+/// pages and exceeding [`MAX_TRUSTED_PUBLISHER_PAGES`].
+pub(crate) fn list_github_config_pages<T: DeserializeOwned>(
+    base: &str,
+    name: &str,
+    token: &str,
+    on_first_400: FirstPageBadRequest,
+) -> Result<ConfigPages<T>> {
+    #[derive(Deserialize)]
+    struct Page<U> {
+        github_configs: Vec<U>,
+        meta: GithubConfigsMeta,
+    }
+    ensure!(
+        !name.is_empty() && name.is_ascii(),
+        "{name:?} is not a crates.io crate name"
+    );
+    let path = format!(
+        "{}/trusted_publishing/github_configs",
+        base.trim_end_matches('/')
+    );
+    let mut url = format!("{path}?crate={name}");
+    let mut read = HashSet::from([url.clone()]);
+    let mut entries = Vec::new();
+    loop {
+        let body = match block(answer(&url, Some(token)))? {
+            QueryReply::Body(body) => body,
+            QueryReply::NotFound => bail!("GET {url}: {}", StatusCode::NOT_FOUND),
+            QueryReply::BadRequest(body)
+                if read.len() == 1
+                    && matches!(on_first_400, FirstPageBadRequest::ReturnRefused) =>
+            {
+                return Ok(ConfigPages::Refused(refusal(&body)));
+            }
+            QueryReply::BadRequest(body) => {
+                bail!("GET {url}: {}: {}", StatusCode::BAD_REQUEST, refusal(&body))
+            }
+        };
+        let page: Page<T> = serde_json::from_str(&body)
+            .with_context(|| format!("crates.io trusted publishers of {name}"))?;
+        if page.github_configs.is_empty() {
+            return Ok(ConfigPages::Listed(entries));
+        }
+        entries.extend(page.github_configs);
+        let Some(next) = page
+            .meta
+            .next_page
+            .filter(|_| entries.len() < page.meta.total)
+        else {
+            return Ok(ConfigPages::Listed(entries));
+        };
+        url = format!("{path}{next}");
+        ensure!(
+            read.insert(url.clone()),
+            "crates.io repeated page {url} of the trusted publishers of {name}"
+        );
+        ensure!(
+            read.len() <= MAX_TRUSTED_PUBLISHER_PAGES,
+            "crates.io offered more than {MAX_TRUSTED_PUBLISHER_PAGES} pages of the trusted publishers of {name}, the last at {url}"
+        );
+    }
+}
+
 /// Delete every GitHub trusted publisher entry of `name` matching `repository`
 /// and `workflow`, returning how many entries were deleted.
 ///
@@ -168,66 +247,38 @@ pub fn crates_io_delete_github_configs_for_workflow(
     workflow: &str,
 ) -> Result<usize> {
     #[derive(Deserialize)]
-    struct StoredPage {
-        github_configs: Vec<StoredEntry>,
-        meta: GithubConfigsMeta,
-    }
-    #[derive(Deserialize)]
     struct StoredEntry {
         id: i64,
         repository_owner: String,
         repository_name: String,
         workflow_filename: String,
     }
-    ensure!(
-        !name.is_empty() && name.is_ascii(),
-        "{name:?} is not a crates.io crate name"
-    );
+    let entries = match list_github_config_pages::<StoredEntry>(
+        base,
+        name,
+        token,
+        FirstPageBadRequest::Fail,
+    )? {
+        ConfigPages::Listed(entries) => entries,
+        ConfigPages::Refused(detail) => {
+            bail!("crates.io refused trusted publishers of {name}: {detail}")
+        }
+    };
     let path = format!(
         "{}/trusted_publishing/github_configs",
         base.trim_end_matches('/')
     );
-    let mut url = format!("{path}?crate={name}");
-    let mut read = HashSet::from([url.clone()]);
-    let mut seen = 0usize;
-    let mut ids = Vec::new();
-    loop {
-        let body = match block(answer(&url, Some(token)))? {
-            QueryReply::Body(body) => body,
-            QueryReply::NotFound => bail!("GET {url}: {}", StatusCode::NOT_FOUND),
-            QueryReply::BadRequest(body) => {
-                bail!("GET {url}: {}: {}", StatusCode::BAD_REQUEST, refusal(&body))
-            }
-        };
-        let page: StoredPage = serde_json::from_str(&body)
-            .with_context(|| format!("crates.io trusted publishers of {name}"))?;
-        if page.github_configs.is_empty() {
-            break;
-        }
-        seen += page.github_configs.len();
-        for entry in page.github_configs {
-            if entry
+    let ids: Vec<i64> = entries
+        .into_iter()
+        .filter(|entry| {
+            entry
                 .repository_owner
                 .eq_ignore_ascii_case(&repository.owner)
                 && entry.repository_name.eq_ignore_ascii_case(&repository.name)
                 && entry.workflow_filename == workflow
-            {
-                ids.push(entry.id);
-            }
-        }
-        let Some(next) = page.meta.next_page.filter(|_| seen < page.meta.total) else {
-            break;
-        };
-        url = format!("{path}{next}");
-        ensure!(
-            read.insert(url.clone()),
-            "crates.io repeated page {url} of the trusted publishers of {name}"
-        );
-        ensure!(
-            read.len() <= MAX_TRUSTED_PUBLISHER_PAGES,
-            "crates.io offered more than {MAX_TRUSTED_PUBLISHER_PAGES} pages of the trusted publishers of {name}, the last at {url}"
-        );
-    }
+        })
+        .map(|entry| entry.id)
+        .collect();
     for id in &ids {
         let delete_url = format!("{path}/{id}");
         block(delete(&delete_url, token))?;

@@ -60,4 +60,4 @@ impl Writes {
 }
 
 #[cfg(test)]
-pub(crate) mod test_git;
+pub(crate) use verctl_test_support as test_git;

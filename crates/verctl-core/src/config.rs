@@ -18,13 +18,12 @@ use crate::publisher_spec::{self as publisher, PublisherSpec, RELEASE_ONLY};
 use crate::{asset_rules as assets, detect};
 
 mod artifact_table;
+mod deserialize;
 pub use artifact_table::ArtifactTable;
 
 /// A driver's read or write step: a mise task or an argv.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
-// ast-grep-ignore: serde-buffered-input (TODO(`VER-171`))
 pub enum CommandField {
     /// A `mise run` task name.
     Mise(String),
@@ -166,9 +165,8 @@ impl DriverSpec {
 
 /// One released package: its manifest, how that manifest contains the version,
 /// and how it is published.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
-// ast-grep-ignore: serde-buffered-input (TODO(`VER-171`))
 pub struct PackageSpec {
     /// The name fragments, tags, and the changelog use for the package.
     pub name: String,
@@ -190,7 +188,6 @@ pub struct PackageSpec {
     /// for cargo. A list replaces the whole upload command, and the registry
     /// check goes with it unless `query` is set. When omitted, the publisher
     /// runs with its defaults.
-    #[serde(default)]
     pub publish: Option<Publish>,
     /// Fills the publisher's `{registry}` placeholder and is named in the plan.
     /// Empty means none.
@@ -204,7 +201,6 @@ pub struct PackageSpec {
     /// Lets this package leave `0.0.0` with a `minor` fragment, so its first
     /// release is `0.1.0`. When omitted, a package at `0.0.0` takes only
     /// `patch` and first releases `0.0.1`. Inert once the package has released.
-    #[serde(default)]
     pub first_minor: bool,
     /// The tag of the candidate versions this package releases, such as `rc`:
     /// `verctl version` writes `<base>-<tag>.<count>` while it is set. When
@@ -219,7 +215,6 @@ pub struct PackageSpec {
     /// When unset, a file is read by its stock or named driver, and a stray
     /// marker line in it means nothing. It takes no `driver` or driver fields,
     /// and with no publisher the package releases on GitHub only.
-    #[serde(default)]
     pub marker: bool,
     /// The crates.io logins this package's crates must list as owners, which
     /// `check registry` proves. It replaces the top-level `owners` for this
@@ -230,17 +225,10 @@ pub struct PackageSpec {
     /// when set; omit to inherit it.
     pub trusted_publishing_only: Option<bool>,
     /// Inline driver fields. They override the named driver's.
-    #[serde(flatten)]
     pub spec: DriverSpec,
-    /// Every key under the package that no field above reads. A struct that
-    /// flattens another cannot deny unknown fields, so this map collects them
-    /// and `no_unknown_package_keys` refuses the load when it contains one.
-    #[serde(flatten)]
-    #[expect(
-        clippy::zero_sized_map_values,
-        reason = "the keys are all that is read, and serde has no set to flatten into"
-    )]
-    unknown: BTreeMap<String, IgnoredAny>,
+    /// Every key under the package that no field above reads, checked by
+    /// `no_unknown_package_keys`.
+    unknown: BTreeSet<String>,
 }
 
 /// The tag of a candidate version: lowercase ASCII letters.
@@ -476,11 +464,10 @@ pub struct Job {
 /// `files` when a release needs more than its binary, such as a second
 /// executable, a service unit, or a licence. A target that ships other files
 /// lists its own `files`, which replace the shared list for that target.
-#[derive(Debug, Clone, Deserialize, Default, Validate)]
+#[derive(Debug, Clone, Default, Validate)]
 #[garde(context(Config))]
 #[garde(allow_unvalidated)]
 #[non_exhaustive]
-// ast-grep-ignore: serde-buffered-input (TODO(`VER-171`))
 pub struct Assets {
     /// The binary name. Defaults to the first package's name.
     pub bin: Option<String>,
@@ -496,29 +483,23 @@ pub struct Assets {
     /// The directory `files` are packed from, relative to the directory
     /// containing `.ctl/`, with the same placeholders as `binary`. Omit, with
     /// `files`, to pack the one `binary`.
-    #[serde(default)]
     #[garde(custom(dir_comes_with_files), inner(custom(inside_the_repo)))]
     pub dir: Option<PathBuf>,
     /// Paths under `dir` packed into the tarball of every target that lists
     /// none of its own, with the same placeholders. Each keeps its place under
     /// `dir`. A directory is packed whole. Omit, with `dir`, to pack the one
     /// `binary`, or when every target lists its own.
-    #[serde(default)]
     #[garde(custom(files_come_with_dir), inner(custom(inside_the_repo)))]
     pub files: Vec<PathBuf>,
     /// Files written from a command's output and packed into the tarball of
     /// every target beside the binary, such as a usage spec or a man page the
     /// built binary prints. Omit when the tarball contains nothing generated.
-    #[serde(default)]
     #[garde(dive, custom(generated_paths_are_sound))]
     pub generated: Vec<Generated>,
     /// Every remaining sub-mapping: `assets.linux-x64` and friends. A typo'd
-    /// recipe key lands here and fails as an unknown target, loudly. The
-    /// map is flattened, so garde names a target's field
-    /// `assets.targets.<id>`, though the file has no `targets` key.
+    /// recipe key lands here and fails as an unknown target, loudly.
     /// [`Config::load`] declares this field to ctl-core as flattened,
     /// so a problem names `assets.<id>` and lands on that key's line.
-    #[serde(flatten)]
     #[garde(dive, custom(asset_targets_are_sound))]
     pub targets: BTreeMap<String, AssetTarget>,
 }
@@ -1448,7 +1429,7 @@ fn none_is_not_a_publisher(
 fn no_unknown_package_keys(packages: &[PackageSpec], _: &Config) -> garde::Result {
     for package in packages {
         if !package.unknown.is_empty() {
-            let keys: Vec<&str> = package.unknown.keys().map(String::as_str).collect();
+            let keys: Vec<&str> = package.unknown.iter().map(String::as_str).collect();
             return Err(garde::Error::new(format!(
                 "package {:?} has {} verctl does not read: {}; check the spelling",
                 package.name,
@@ -3511,8 +3492,12 @@ mod tests {
         for (line, key) in [
             ("publsher: none", "publsher"),
             ("foramt: toml", "foramt"),
-            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
-            ("keys: [package.version]\n    kes: [x]", "kes"),
+            (
+                indoc! {"
+                    keys: [package.version]
+                        kes: [x]"},
+                "kes",
+            ),
         ] {
             let error = load(&formatdoc! {"
                 packages:
