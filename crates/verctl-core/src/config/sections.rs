@@ -440,11 +440,11 @@ pub struct PublishHooks {
     /// argv run once after versions are proved on HEAD and before the first
     /// publisher upload. A non-zero exit stops the run with nothing published.
     /// Omit to run no pre-publish hook.
-    #[garde(custom(non_empty_hook_argv))]
+    #[garde(inner(custom(non_empty_hook_argv)))]
     pub before: Option<Vec<String>>,
     /// argv run once after every package in the release has published. Omit to
     /// run no post-publish hook.
-    #[garde(custom(non_empty_hook_argv))]
+    #[garde(inner(custom(non_empty_hook_argv)))]
     pub after: Option<Vec<String>>,
 }
 

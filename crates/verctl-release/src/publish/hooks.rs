@@ -126,34 +126,42 @@ fn run_hook(
     .with_context(|| format!("publish.{} hook failed", phase.label()))
 }
 
-/// Record a `publish.after` failure into the first draft Release whose tag
-/// covers a released package so `status` reports the failure and the tag stays
-/// unpublished for retry.
+/// Record a `publish.after` failure into every remaining draft Release so
+/// `status` reports why each draft stopped and every tag stays unpublished for
+/// retry.
 fn record_after_failure(
     session: &DraftSession<'_>,
     drafts: &[ReleaseHandle],
     packages: &[HookPackage],
     error: anyhow::Error,
 ) -> anyhow::Error {
-    let Some(first) = packages.first() else {
-        return error;
-    };
-    let Some((tag, ReleaseHandle::Draft(id))) = session.tags.iter().zip(drafts).find(|(tag, _)| {
-        tag.plan
-            .packages
-            .iter()
-            .any(|entry| entry.name == first.name)
-    }) else {
-        return error;
-    };
     let detail = format!("{error:#}");
     let summary = detail.lines().next().unwrap_or("publish.after hook failed");
-    let record = stop::Stop::new(&first.name, &first.version, summary, None);
-    let written = stop::write(&tag.notes, &record).and_then(|body| {
-        github::write_draft_body(session.token, session.repo, &tag.plan.tag, *id, &body)
-    });
-    match written {
-        Ok(()) => error,
-        Err(failed) => error.context(format!("publish.after failed, and {failed:#}")),
+    let mut write_errors = Vec::new();
+    for (tag, handle) in session.tags.iter().zip(drafts) {
+        let ReleaseHandle::Draft(id) = handle else {
+            continue;
+        };
+        let Some(package) = tag.plan.packages.first() else {
+            continue;
+        };
+        let version = packages
+            .iter()
+            .find(|listed| listed.name == package.name)
+            .map_or(package.version.as_str(), |listed| listed.version.as_str());
+        let record = stop::Stop::new(&package.name, version, summary, None);
+        if let Err(failed) = stop::write(&tag.notes, &record).and_then(|body| {
+            github::write_draft_body(session.token, session.repo, &tag.plan.tag, *id, &body)
+        }) {
+            write_errors.push(format!("{}: {failed:#}", tag.plan.tag));
+        }
+    }
+    if write_errors.is_empty() {
+        error
+    } else {
+        error.context(format!(
+            "publish.after failed, and recording stop failed on {}",
+            write_errors.join("; ")
+        ))
     }
 }

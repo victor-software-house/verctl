@@ -2,7 +2,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 use std::{env, fs};
 
 use indoc::{formatdoc, indoc};
@@ -215,9 +215,8 @@ fn hook_config(before: &Path, after: &Path, publisher: &Path) -> String {
     }
 }
 
-#[test]
-fn publish_before_and_after_run_in_order_with_resolved_packages_and_no_tokens() {
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+#[tokio::test]
+async fn publish_before_and_after_run_in_order_with_resolved_packages_and_no_tokens() {
     let tools = TempDir::new().unwrap();
     let log = tools.path().join("events.log");
     let before_json = tools.path().join("before.json");
@@ -254,11 +253,8 @@ fn publish_before_and_after_run_in_order_with_resolved_packages_and_no_tokens() 
     );
 
     let (root, head) = plant_repo(&hook_config(&before, &after, &publisher));
-    let server = runtime.block_on(async {
-        let server = MockServer::start().await;
-        mount_empty_release(&server, &head).await;
-        server
-    });
+    let server = MockServer::start().await;
+    mount_empty_release(&server, &head).await;
 
     let output = run_release(root.path(), &server, &[]);
     assert!(
@@ -300,9 +296,8 @@ fn publish_before_and_after_run_in_order_with_resolved_packages_and_no_tokens() 
     assert_eq!(after_payload, expected);
 }
 
-#[test]
-fn publish_before_failure_stops_before_uploads_and_creates_no_release() {
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+#[tokio::test]
+async fn publish_before_failure_stops_before_uploads_and_creates_no_release() {
     let tools = TempDir::new().unwrap();
     let log = tools.path().join("events.log");
     let before = tools.path().join("before.sh");
@@ -333,25 +328,21 @@ fn publish_before_failure_stops_before_uploads_and_creates_no_release() {
     );
 
     let (root, head) = plant_repo(&hook_config(&before, &after, &publisher));
-    let server = runtime.block_on(async {
-        let server = MockServer::start().await;
-        mount_empty_release(&server, &head).await;
-        server
-    });
+    let server = MockServer::start().await;
+    mount_empty_release(&server, &head).await;
 
     let output = run_release(root.path(), &server, &[]);
     assert!(!output.status.success(), "expected publish.before failure");
     assert_eq!(fs::read_to_string(&log).unwrap().trim(), "before");
-    let requests = runtime.block_on(async { server.received_requests().await.unwrap() });
+    let requests = server.received_requests().await.unwrap();
     assert!(
         !requests.iter().any(|req| req.method.as_str() == "POST"),
         "publish.before failure must create no draft Release"
     );
 }
 
-#[test]
-fn publish_after_failure_leaves_draft_unpublished_without_tag() {
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+#[tokio::test]
+async fn publish_after_failure_leaves_draft_unpublished_without_tag() {
     let tools = TempDir::new().unwrap();
     let log = tools.path().join("events.log");
     let before = tools.path().join("before.sh");
@@ -382,15 +373,12 @@ fn publish_after_failure_leaves_draft_unpublished_without_tag() {
     );
 
     let (root, head) = plant_repo(&hook_config(&before, &after, &publisher));
-    let server = runtime.block_on(async {
-        let server = MockServer::start().await;
-        mount_empty_release(&server, &head).await;
-        server
-    });
+    let server = MockServer::start().await;
+    mount_empty_release(&server, &head).await;
 
     let output = run_release(root.path(), &server, &[]);
     assert!(!output.status.success(), "expected publish.after failure");
-    let requests = runtime.block_on(async { server.received_requests().await.unwrap() });
+    let requests = server.received_requests().await.unwrap();
     let patches: Vec<Value> = requests
         .iter()
         .filter(|req| req.method.as_str() == "PATCH")
@@ -406,9 +394,8 @@ fn publish_after_failure_leaves_draft_unpublished_without_tag() {
     assert!(body.contains("verctl:stop"), "{body}");
 }
 
-#[test]
-fn dry_run_skips_publish_before_and_after_hooks() {
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+#[tokio::test]
+async fn dry_run_skips_publish_before_and_after_hooks() {
     let tools = TempDir::new().unwrap();
     let log = tools.path().join("events.log");
     let before = tools.path().join("before.sh");
@@ -440,11 +427,8 @@ fn dry_run_skips_publish_before_and_after_hooks() {
     );
 
     let (root, head) = plant_repo(&hook_config(&before, &after, &publisher));
-    let server = runtime.block_on(async {
-        let server = MockServer::start().await;
-        mount_empty_release(&server, &head).await;
-        server
-    });
+    let server = MockServer::start().await;
+    mount_empty_release(&server, &head).await;
 
     let output = run_release(root.path(), &server, &["--dry-run"]);
     assert!(
