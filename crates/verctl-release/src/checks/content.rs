@@ -233,10 +233,14 @@ impl Replay {
         let cargo = cargo_manifests(&plan, scratch, workdir)?;
         let before = cargo_versions(&cargo)?;
         prepare::apply_plan(&plan)?;
+        let extra_dependents = prepare::apply_unbumped_dependents(&config, &replay_root, &plan)?;
         let after = cargo_versions(&cargo)?;
         let mut written = BTreeSet::new();
         for entry in &plan {
             written.insert(relative(&entry.path, scratch)?);
+        }
+        for path in extra_dependents {
+            written.insert(relative(&path, scratch)?);
         }
         for path in pins::write(&replay_root, &config.pins, &planned)? {
             written.insert(relative(&path, scratch)?);

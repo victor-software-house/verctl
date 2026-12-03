@@ -4,12 +4,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use semver::Version;
+use verctl_core::changelog::Dependency;
 use verctl_core::config::Config;
 use verctl_core::detect::Owner;
 use verctl_core::driver::Driver;
 use verctl_core::fragment::{Bump, Fragment};
 use verctl_core::lockfile::{self, Kind, Lockfile, Member};
-use verctl_core::{bump, detect, process};
+use verctl_core::{bump, dependents, detect, process};
 
 /// One package's planned version change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +57,31 @@ pub struct PlanEntry {
 /// - its current version cannot be read, or
 /// - [`verctl_core::bump::apply_with`] refuses the bump.
 pub fn plan(config: &Config, fragments: &[Fragment], root: &Path) -> Result<Vec<PlanEntry>> {
+    plan_with_dependencies(config, fragments, root).map(|(entries, _)| entries)
+}
+
+/// Rewritten out-of-range workspace dependency requirements keyed by dependent
+/// package name.
+pub type DependentRewrites = BTreeMap<String, Vec<dependents::Rewrite>>;
+
+/// Like [`plan`], also returning each package's rewritten out-of-range
+/// workspace dependencies.
+///
+/// Any declared package whose manifest has a dependency requirement that no
+/// longer admits a bumped workspace package's new version gets that
+/// requirement rewritten.
+/// It is also bumped by a patch unless already bumped, and participates in the
+/// same fixed-point cascade for transitive dependents.
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`plan`], or when a manifest's
+/// dependency requirements cannot be parsed.
+pub fn plan_with_dependencies(
+    config: &Config,
+    fragments: &[Fragment],
+    root: &Path,
+) -> Result<(Vec<PlanEntry>, DependentRewrites)> {
     let mut by_name: BTreeMap<&str, Bump> = BTreeMap::new();
     for fragment in fragments {
         for package in &fragment.packages {
@@ -67,14 +94,13 @@ pub fn plan(config: &Config, fragments: &[Fragment], root: &Path) -> Result<Vec<
     for spec in &config.packages {
         by_name.entry(spec.name.as_str()).or_insert(Bump::None);
     }
-    let mut plan = Vec::new();
+    let mut entries: BTreeMap<String, PlanEntry> = BTreeMap::new();
     for (name, bump) in by_name {
         let spec = config.find(name)?;
         let current = spec.current(config, root)?;
         if bump == Bump::None
             && (bump::unreleased(&current.version)
-                || !semver::Version::parse(&current.version)
-                    .is_ok_and(|version| !version.pre.is_empty()))
+                || !Version::parse(&current.version).is_ok_and(|version| !version.pre.is_empty()))
         {
             continue;
         }
@@ -92,19 +118,136 @@ pub fn plan(config: &Config, fragments: &[Fragment], root: &Path) -> Result<Vec<
             .driver
             .accepts(&current.raw, &to)
             .with_context(|| format!("package {name}: {}", current.path.display()))?;
-        plan.push(PlanEntry {
-            name: name.to_owned(),
-            from: current.version,
-            to,
-            bump,
-            path: current.path,
-            driver: current.driver,
-        });
+        entries.insert(
+            name.to_owned(),
+            PlanEntry {
+                name: name.to_owned(),
+                from: current.version,
+                to,
+                bump,
+                path: current.path,
+                driver: current.driver,
+            },
+        );
     }
-    Ok(plan)
+    let rewrites = cascade_dependents(config, root, &mut entries)?;
+    Ok((entries.into_values().collect(), rewrites))
 }
 
-/// Write each new version.
+/// Deduplicated [`Dependency`] list per package for rendering changelog
+/// `Updated dependencies:` sections from [`plan_with_dependencies`] rewrites.
+#[must_use]
+pub fn changelog_dependencies(rewrites: &DependentRewrites) -> BTreeMap<String, Vec<Dependency>> {
+    rewrites
+        .iter()
+        .map(|(pkg, list)| {
+            let mut seen = BTreeSet::new();
+            let mut deps = Vec::new();
+            for rewrite in list {
+                let key = (rewrite.name.as_str(), rewrite.new_version.as_str());
+                if seen.insert(key) {
+                    deps.push(Dependency {
+                        name: rewrite.name.clone(),
+                        new_version: rewrite.new_version.clone(),
+                    });
+                }
+            }
+            (pkg.clone(), deps)
+        })
+        .collect()
+}
+
+fn bumped_map(entries: &[PlanEntry]) -> BTreeMap<String, Version> {
+    let mut map = BTreeMap::new();
+    for entry in entries {
+        if entry.from == entry.to {
+            continue;
+        }
+        let Ok(version) = Version::parse(&entry.to) else {
+            continue;
+        };
+        match lockfile::declared_name(&entry.path) {
+            Some(declared) => {
+                map.insert(declared, version);
+            }
+            None => {
+                map.insert(entry.name.clone(), version);
+            }
+        }
+    }
+    map
+}
+
+fn cascade_dependents(
+    config: &Config,
+    root: &Path,
+    entries: &mut BTreeMap<String, PlanEntry>,
+) -> Result<DependentRewrites> {
+    let mut all_rewrites = BTreeMap::new();
+    let currents = config
+        .packages
+        .iter()
+        .filter(|spec| !spec.marker)
+        .map(|spec| Ok((spec, spec.current(config, root)?)))
+        .collect::<Result<Vec<_>>>()?;
+    let max_passes = config.packages.len().saturating_add(1);
+    for _ in 0..max_passes {
+        let entry_list: Vec<PlanEntry> = entries.values().cloned().collect();
+        let bumped = bumped_map(&entry_list);
+        if bumped.is_empty() {
+            break;
+        }
+        let mut changed = false;
+        for (spec, current) in &currents {
+            let rewrites = dependents::plan_rewrites(&current.path, &current.raw, &bumped)?;
+            if rewrites.is_empty() {
+                continue;
+            }
+            if !entries.contains_key(&spec.name) {
+                if bump::unreleased(&current.version) {
+                    continue;
+                }
+                let first = if spec.first_minor {
+                    bump::FirstRelease::Minor
+                } else {
+                    bump::FirstRelease::Patch
+                };
+                let to = bump::apply_with(
+                    &current.version,
+                    Bump::Patch,
+                    first,
+                    spec.prerelease.as_ref(),
+                )
+                .with_context(|| format!("package {}", spec.name))?;
+                if to != current.version {
+                    current.driver.accepts(&current.raw, &to).with_context(|| {
+                        format!("package {}: {}", spec.name, current.path.display())
+                    })?;
+                    entries.insert(
+                        spec.name.clone(),
+                        PlanEntry {
+                            name: spec.name.clone(),
+                            from: current.version.clone(),
+                            to,
+                            bump: Bump::Patch,
+                            path: current.path.clone(),
+                            driver: current.driver.clone(),
+                        },
+                    );
+                    changed = true;
+                }
+            }
+            all_rewrites.insert(spec.name.clone(), rewrites);
+        }
+        if !changed {
+            break;
+        }
+    }
+    Ok(all_rewrites)
+}
+
+/// Write each new version and any out-of-range workspace dependency
+/// requirements.
 ///
 /// # Errors
 ///
@@ -112,15 +255,78 @@ pub fn plan(config: &Config, fragments: &[Fragment], root: &Path) -> Result<Vec<
 /// driver cannot write the new version. Manifests written before the failing
 /// entry stay changed.
 pub fn apply_plan(entries: &[PlanEntry]) -> Result<()> {
+    let bumped = bumped_map(entries);
     for entry in entries {
         if entry.from == entry.to {
             continue;
         }
         let raw = entry.driver.source(&entry.path)?;
         let updated = entry.driver.write(&raw, &entry.to)?;
+        let (updated, _) = dependents::apply_rewrites(&entry.path, &updated, &bumped)?;
         fs::write(&entry.path, updated).with_context(|| entry.path.display().to_string())?;
     }
     Ok(())
+}
+
+/// Rewrite out-of-range workspace dependency requirements in declared
+/// manifests that were not bumped themselves (such as unreleased `0.0.0`
+/// dependents), returning each modified manifest path.
+///
+/// # Errors
+///
+/// Returns an error when a manifest cannot be read, parsed, or written.
+pub fn apply_unbumped_dependents(
+    config: &Config,
+    root: &Path,
+    entries: &[PlanEntry],
+) -> Result<Vec<PathBuf>> {
+    let bumped = bumped_map(entries);
+    if bumped.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bumped_names: BTreeSet<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+    let mut written = Vec::new();
+    for spec in &config.packages {
+        if spec.marker || bumped_names.contains(spec.name.as_str()) {
+            continue;
+        }
+        let current = spec.current(config, root)?;
+        let (updated, rewrites) = dependents::apply_rewrites(&current.path, &current.raw, &bumped)?;
+        if !rewrites.is_empty() {
+            fs::write(&current.path, updated)
+                .with_context(|| current.path.display().to_string())?;
+            written.push(current.path);
+        }
+    }
+    Ok(written)
+}
+
+/// Insert lockfile owner steps for any manifest in `manifests` whose owner is
+/// not already present in `steps`, keeping lockfile refreshes ahead of
+/// repository-declared `after` hooks.
+pub fn append_owner_steps(steps: &mut Vec<Step>, manifests: &[PathBuf]) {
+    for manifest in manifests {
+        let Some(owner) = detect::owner(manifest) else {
+            continue;
+        };
+        if !steps
+            .iter()
+            .any(|ran| ran.argv == owner.argv && ran.dir == owner.dir)
+        {
+            let at = steps
+                .iter()
+                .position(|step| step.lockfile.is_none())
+                .unwrap_or(steps.len());
+            steps.insert(
+                at,
+                Step {
+                    argv: owner.argv,
+                    dir: owner.dir,
+                    lockfile: owner.lockfile,
+                },
+            );
+        }
+    }
 }
 
 /// A command the version step runs once the files it writes are written.

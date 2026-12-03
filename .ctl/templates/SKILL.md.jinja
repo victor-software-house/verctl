@@ -58,7 +58,9 @@ dir: other/.changeset
 
 1. A pull request that changes behaviour adds a fragment.
 2. Each push to the default branch runs the release workflow.  
-   It releases every incomplete version HEAD has, from HEAD, then opens or updates the Version PR.
+   It releases every incomplete version HEAD has, from HEAD, then opens or updates the Version PR.  
+   `version` also rewrites any explicit workspace dependency requirement in a declared `Cargo.toml` or `package.json` that a bump leaves out of range.  
+   It patch-bumps that dependent and records `- Updated dependencies:` in its changelog.
 3. A person merges the Version PR, and verctl never merges it.
 4. The push that merges it releases the new versions.
 

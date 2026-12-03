@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -5,7 +6,7 @@ use std::{fs, iter, slice};
 
 use anyhow::{Context, Result, ensure};
 use ctl_core::{formatdoc, writedoc};
-use verctl_core::changelog::{self, ReleaseInput};
+use verctl_core::changelog::{self, Dependency, ReleaseInput};
 use verctl_core::config::Config;
 pub use verctl_core::env::{
     VERSION_BRANCH_PREFIX, env_token, is_version_branch, resolve_token, version_branch,
@@ -136,6 +137,22 @@ pub fn changelog_sections_with(
     fragments: &[Fragment],
     origins: &FragmentOrigin,
 ) -> Result<String> {
+    changelog_sections_with_dependencies(plan, fragments, origins, &BTreeMap::new())
+}
+
+/// Like [`changelog_sections_with`], also appending an `Updated dependencies:`
+/// entry for each package in `dependencies`.
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`changelog_sections_with`], or
+/// when rendering the dependency changelog template fails.
+pub fn changelog_sections_with_dependencies(
+    plan: &[PlanEntry],
+    fragments: &[Fragment],
+    origins: &FragmentOrigin,
+    dependencies: &BTreeMap<String, Vec<Dependency>>,
+) -> Result<String> {
     let mut sections = String::new();
     for entry in plan {
         let mut entries: Vec<Entry> = Vec::new();
@@ -154,7 +171,7 @@ pub fn changelog_sections_with(
                 .position(|line| line.trim().is_empty())
                 .unwrap_or(lines.len());
             let (paragraph, rest) = lines.split_at(paragraph_end);
-            let line = changelog::render_release(&ReleaseInput {
+            let mut line = changelog::render_release(&ReleaseInput {
                 summary: paragraph.join("\n"),
                 continuations: rest.iter().map(|line| (*line).to_owned()).collect(),
                 pull_request: match origin {
@@ -166,13 +183,25 @@ pub fn changelog_sections_with(
                     Some(Origin::PullRequest(_)) | None => None,
                 },
             })?;
-            let mut line = line;
             if !line.ends_with('\n') {
                 line.push('\n');
             }
             entries.push(Entry {
                 group: fragment.group,
                 breaking: named.breaking,
+                line,
+            });
+        }
+        if let Some(deps) = dependencies.get(&entry.name)
+            && !deps.is_empty()
+        {
+            let mut line = changelog::render_dependencies(deps)?;
+            if !line.ends_with('\n') {
+                line.push('\n');
+            }
+            entries.push(Entry {
+                group: None,
+                breaking: false,
                 line,
             });
         }
@@ -286,11 +315,33 @@ pub fn write_changelogs_with(
     fragments: &[Fragment],
     origins: &FragmentOrigin,
 ) -> Result<Vec<PathBuf>> {
+    write_changelogs_with_dependencies(config, root, plan, fragments, origins, &BTreeMap::new())
+}
+
+/// Like [`write_changelogs_with`], also rendering `Updated dependencies:`
+/// entries from `dependencies`.
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`write_changelogs_with`].
+pub fn write_changelogs_with_dependencies(
+    config: &Config,
+    root: &Path,
+    plan: &[PlanEntry],
+    fragments: &[Fragment],
+    origins: &FragmentOrigin,
+    dependencies: &BTreeMap<String, Vec<Dependency>>,
+) -> Result<Vec<PathBuf>> {
     let mut written = Vec::new();
     for entry in plan {
         let spec = config.find(&entry.name)?;
         let path = spec.changelog_path(root);
-        let section = changelog_sections_with(slice::from_ref(entry), fragments, origins)?;
+        let section = changelog_sections_with_dependencies(
+            slice::from_ref(entry),
+            fragments,
+            origins,
+            dependencies,
+        )?;
         if section.is_empty() {
             continue;
         }

@@ -1,8 +1,10 @@
+use std::collections::BTreeMap;
 use std::env;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use ctl_core::formatdoc;
+use verctl::changelog::Dependency;
 use verctl::cli::{self, VersionArgs};
 use verctl::config::{self, Config};
 use verctl::{Writes, forge, fragment, git, github, pins, prepare, release, templates};
@@ -75,26 +77,16 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let config = forge::load_config(&args.config)?;
     let fragments = fragment::load_dir(&args.dir)?;
     let root = &config::root_of(&args.config);
-    let plan = prepare::plan(&config, &fragments, root)?;
+    let (plan, dep_rewrites) = prepare::plan_with_dependencies(&config, &fragments, root)?;
+    let dep_entries = prepare::changelog_dependencies(&dep_rewrites);
     if plan.is_empty() && release::contributing_fragments(&plan, &fragments).is_empty() {
         return empty_version_report(args, &config, root, mode);
     }
     let recovered = release::recovered_fragments(root, &args.dir, &plan, &fragments)?;
     let target = version_pr_target(args, &config, root)?;
     let token = target.as_ref().map(|(token, _)| token.as_str());
-    let bumps: Vec<VersionBump> = plan
-        .iter()
-        .map(|entry| VersionBump {
-            name: entry.name.clone(),
-            from: entry.from.clone(),
-            to: entry.to.clone(),
-            bump: entry.bump.as_str().to_owned(),
-        })
-        .collect();
-    let planned: Vec<(String, String)> = plan
-        .iter()
-        .map(|entry| (entry.name.clone(), entry.to.clone()))
-        .collect();
+    let bumps = plan_bumps(&plan);
+    let planned = plan_pairs(&plan);
     let served = versions_for_templates(root, &config, &planned)?;
     // Before a manifest moves: a stale pin must not leave
     // versions bumped with no changelog, no follow-up, and fragments
@@ -110,21 +102,24 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let cwd = env::current_dir()
         .and_then(|dir| dir.canonicalize())
         .context("the working directory")?;
-    let steps = prepare::steps(&plan, config.prepare.after.as_deref(), &cwd);
-    let after: Vec<String> = steps.iter().map(prepare::Step::command).collect();
+    let mut steps = prepare::steps(&plan, config.prepare.after.as_deref(), &cwd);
     if dry_run {
         let preview = Preview {
             bumps,
             pinned,
-            after,
+            after: step_commands(&steps),
             open_pr: args.open_pr(),
         };
-        return preview_report(root, &plan, &fragments, &recovered, preview);
+        return preview_report(root, &plan, &fragments, &recovered, &dep_entries, preview);
     }
     let origins = release::origins_with(root, token, &config.changelog, &fragments, &recovered)?;
     let shown = shown_fragments(&recovered, &fragments);
-    let changelog = release::changelog_sections_with(&plan, &shown, &origins)?;
+    let changelog =
+        release::changelog_sections_with_dependencies(&plan, &shown, &origins, &dep_entries)?;
     prepare::apply_plan(&plan)?;
+    let extra_dependents = prepare::apply_unbumped_dependents(&config, root, &plan)?;
+    prepare::append_owner_steps(&mut steps, &extra_dependents);
+    let after = step_commands(&steps);
     // The tag names the merge commit, so a pin that lands after publish
     // never reaches the tree consumers fetch by ref. Rewrite them here,
     // where they ride the Version PR. Only the versions this release
@@ -140,10 +135,18 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         Some(&cli::operator_surface()),
     )?);
     let consumed = release::contributing_fragments(&plan, &fragments);
-    let changelogs = release::write_changelogs_with(&config, root, &plan, &shown, &origins)?;
+    let changelogs = release::write_changelogs_with_dependencies(
+        &config,
+        root,
+        &plan,
+        &shown,
+        &origins,
+        &dep_entries,
+    )?;
     prepare::run_steps(&steps)?;
     let consume = file_names(&consumed);
     let mut paths: Vec<PathBuf> = plan.iter().map(|entry| entry.path.clone()).collect();
+    paths.extend(extra_dependents);
     paths.extend(pinned.iter().cloned());
     paths.extend(changelogs);
     paths.extend(consumed.iter().map(|fragment| fragment.path.clone()));
@@ -171,6 +174,27 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         dry_run: false,
         bumps,
     })
+}
+
+fn plan_bumps(plan: &[prepare::PlanEntry]) -> Vec<VersionBump> {
+    plan.iter()
+        .map(|entry| VersionBump {
+            name: entry.name.clone(),
+            from: entry.from.clone(),
+            to: entry.to.clone(),
+            bump: entry.bump.as_str().to_owned(),
+        })
+        .collect()
+}
+
+fn plan_pairs(plan: &[prepare::PlanEntry]) -> Vec<(String, String)> {
+    plan.iter()
+        .map(|entry| (entry.name.clone(), entry.to.clone()))
+        .collect()
+}
+
+fn step_commands(steps: &[prepare::Step]) -> Vec<String> {
+    steps.iter().map(prepare::Step::command).collect()
 }
 
 /// What a section renders from: the fragments earlier candidates consumed,
@@ -221,6 +245,7 @@ fn preview_report(
     plan: &[prepare::PlanEntry],
     fragments: &[fragment::Fragment],
     recovered: &[release::RecoveredFragment],
+    dep_entries: &BTreeMap<String, Vec<Dependency>>,
     preview: Preview,
 ) -> Result<VersionReport> {
     let Preview {
@@ -236,8 +261,12 @@ fn preview_report(
         fragments,
         recovered,
     )?;
-    let changelog =
-        release::changelog_sections_with(plan, &shown_fragments(recovered, fragments), &origins)?;
+    let changelog = release::changelog_sections_with_dependencies(
+        plan,
+        &shown_fragments(recovered, fragments),
+        &origins,
+        dep_entries,
+    )?;
     let consume = if open_pr {
         fragments
             .iter()

@@ -67,21 +67,6 @@ queue:
     notes:
       - 2026-11-10, split from release-state-machine (VER-011) along the boundaries of its work, because each change stays within the templates specs:budget word budgets.
 
-  - id: VER-105
-    title: Rewrite a dependent requirement the version step no longer admits
-    scope: verctl version, check
-    outcome: >-
-      A workspace dependent whose requirement no longer admits a bumped version gets
-      the new requirement, a patch bump, and a CHANGELOG line, and check accepts that
-      rewrite on a Version PR.
-    blocked_by: []
-    acceptance:
-      - '`verctl version` rewrites each workspace dependent whose requirement no longer admits the new version, bumps that dependent by `patch`, and names the dependency update in its CHANGELOG section.'
-      - When `app` depends on workspace crate `core` with `version = "0.3"` and `core` gets a `minor` fragment at `0.3.2`, `verctl version` sets `core` to `0.4.0`, rewrites the requirement in `app` to `0.4`, bumps `app` by `patch`, and the `app` CHANGELOG section names the dependency update.
-      - The version-content check accepts a dependent requirement the version step rewrites; until then it refuses a requirement change no pin explains.
-    notes:
-      - '2026-11-10, moved out of version-pr-content (VER-095): it widens what the version step writes, so it can ship after 0.8.0 without a break, and pins cover the exact internal requirements in the repositories that use them today.'
-
   - id: VER-021
     title: Every config file we own has a JSON Schema, at a URL an IDE can fetch
     scope: verctl
@@ -735,6 +720,20 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-105
+    title: Rewrite a dependent requirement the version step no longer admits
+    scope: verctl version, check
+    outcome: >-
+      A workspace dependent whose requirement no longer admits a bumped version gets
+      the new requirement, a patch bump, and a CHANGELOG line, and check accepts that
+      rewrite on a Version PR.
+    notes:
+      - '2026-11-10, moved out of version-pr-content (VER-095): it widens what the version step writes, so it can ship after 0.8.0 without a break, and pins cover the exact internal requirements in the repositories that use them today.'
+    completed: 2026-12-03T19:37:52
+    evidence:
+      - verctl_core::dependents rewrites out-of-range Cargo.toml and package.json workspace requirements preserving operator and precision; prepare::plan_with_dependencies and apply_plan cascade patch bumps and rewrites; release renders Updated dependencies sections; content::Replay accepts them; verified by dependents unit and integration tests
+    disposition: completed
+
   - id: VER-034
     title: Publish declares its own before and after, the way prepare does
     scope: verctl
