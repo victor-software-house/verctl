@@ -1713,7 +1713,7 @@ async fn a_missing_bundle_leaves_the_draft_and_warns() {
 /// and the plan names the manifest and the attestation mode the signing step
 /// reads.
 #[tokio::test]
-async fn a_draft_without_its_bundle_is_planned_with_the_signing_values() {
+async fn a_draft_without_its_bundle_is_planned_with_signing_fields() {
     let root = TempDir::new().unwrap();
     let server = MockServer::start().await;
     let head = crates_with_a_packslip(root.path(), &server.uri(), &[("core", Upload::Listed)]);
@@ -1738,7 +1738,7 @@ async fn a_draft_without_its_bundle_is_planned_with_the_signing_values() {
         "version=0.4.0".to_owned(),
         format!("tag={TAG}"),
         format!("commit={head}"),
-        "assets={\"include\":[]}".to_owned(),
+        r#"assets={"include":[]}"#.to_owned(),
     ] {
         assert!(written.contains(&expected), "{expected}: {written}");
     }
@@ -1780,7 +1780,7 @@ const PACKSLIP_STUB: &str = indoc! {r#"
 fn two_target_packslip(root: &Path) {
     common::write_config(
         root,
-        indoc! {"
+        indoc! {r#"
             packages:
               - name: demo
                 path: Cargo.toml
@@ -1788,9 +1788,9 @@ fn two_target_packslip(root: &Path) {
             assets:
               darwin-arm64:
                 packslip:
-                  requires: { os_min: \"11.0\" }
+                  requires: { os_min: "11.0" }
               linux-x64: {}
-        "},
+        "#},
     );
     fs::write(root.join("Cargo.toml"), manifest("1.2.0")).unwrap();
     fs::write(root.join("packslip.toml"), "bin = [\"demo\"]\n").unwrap();

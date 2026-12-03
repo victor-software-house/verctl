@@ -141,7 +141,7 @@ pub struct Tags {
     #[serde(default = "Tags::default_template")]
     #[garde(
         custom(cannot_be_empty(
-            "it is the shape of every release tag, like \"v{version}\" or \"{name}@{version}\""
+            r#"it is the shape of every release tag, like "v{version}" or "{name}@{version}""#
         )),
         custom(tag_template_placeholders)
     )]
@@ -209,7 +209,7 @@ pub struct Templates {
     /// What marks a source file as a template of its target.
     #[serde(default = "Templates::default_suffix")]
     #[garde(custom(cannot_be_empty(
-        "it is what marks a file in the source tree as a template, like \".jinja\""
+        r#"it is what marks a file in the source tree as a template, like ".jinja""#
     )))]
     pub suffix: String,
 }

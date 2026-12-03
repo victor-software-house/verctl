@@ -14,7 +14,7 @@ fn a_private_package_json_opts_out() {
     fs::write(&manifest, r#"{"name": "web", "private": true}"#).expect("write");
     assert_eq!(
         opt_out(&manifest, dir.path()).expect("json"),
-        Some("package.json sets \"private\": true")
+        Some(r#"package.json sets "private": true"#)
     );
     fs::write(&manifest, r#"{"name": "web"}"#).expect("write");
     assert_eq!(opt_out(&manifest, dir.path()).expect("json"), None);

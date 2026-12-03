@@ -830,8 +830,8 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
         written.contains("declared=demo-linux-x64.tar.gz,App.pkg"),
         "{written}"
     );
-    assert!(written.contains("\"linux-x64\""), "{written}");
-    assert!(!written.contains("\"macos-pkg\""), "{written}");
+    assert!(written.contains(r#""linux-x64""#), "{written}");
+    assert!(!written.contains(r#""macos-pkg""#), "{written}");
 
     // Only external missing on a published immutable Release: shortfall
     // names App.pkg.

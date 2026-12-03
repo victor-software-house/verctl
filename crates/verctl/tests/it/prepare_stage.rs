@@ -406,7 +406,7 @@ fn a_broken_pin_fails_before_any_manifest_moves() {
     assert!(
         fs::read_to_string(root.path().join("Cargo.toml"))
             .unwrap()
-            .contains("version = \"1.0.0\""),
+            .contains(r#"version = "1.0.0""#),
         "the manifest must not move when a pin cannot be rewritten"
     );
     assert!(

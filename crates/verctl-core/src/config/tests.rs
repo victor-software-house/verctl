@@ -193,7 +193,7 @@ fn a_prerelease_is_lowercase_letters() {
         let spec = config.find("demo").expect("demo");
         assert_eq!(spec.prerelease.as_ref().map(Prerelease::as_str), Some(tag));
     }
-    for tag in ["rc1", "RC", "rc.1", "1", "x", "latest", "\"\""] {
+    for tag in ["rc1", "RC", "rc.1", "1", "x", "latest", r#""""#] {
         let error = load(&formatdoc! {"
             packages:
               - name: demo
@@ -203,7 +203,7 @@ fn a_prerelease_is_lowercase_letters() {
         .expect_err(tag);
         let message = format!("{error:#}");
         assert!(
-            message.contains("package \"demo\" has prerelease")
+            message.contains(r#"package "demo" has prerelease"#)
                 && message.contains("lowercase ASCII letters"),
             "{tag}: {message}"
         );
@@ -474,22 +474,22 @@ fn a_pattern_marks_where_the_version_starts_and_ends() {
         (
             "verctl@{version}.",
             false,
-            Some(format!("\".\" after {{version}} {only}")),
+            Some(format!(r#""." after {{version}} {only}"#)),
         ),
         (
             "v{version}-",
             false,
-            Some(format!("\"-\" after {{version}} {only}")),
+            Some(format!(r#""-" after {{version}} {only}"#)),
         ),
         (
             "v{version}+",
             false,
-            Some(format!("\"+\" after {{version}} {only}")),
+            Some(format!(r#""+" after {{version}} {only}"#)),
         ),
         (
             "-{version}",
             false,
-            Some(format!("\"-\" before {{version}} {only}")),
+            Some(format!(r#""-" before {{version}} {only}"#)),
         ),
         (
             "{version}.1",
@@ -499,12 +499,12 @@ fn a_pattern_marks_where_the_version_starts_and_ends() {
         (
             "{version}.1",
             true,
-            Some(format!("\".1\" after {{version}} {only}")),
+            Some(format!(r#"".1" after {{version}} {only}"#)),
         ),
         (
             "version: {version}-",
             true,
-            Some(format!("\"-\" after {{version}} {only}")),
+            Some(format!(r#""-" after {{version}} {only}"#)),
         ),
     ];
     assert_bounds(cases);
@@ -521,27 +521,27 @@ fn a_digit_next_to_the_version_leaves_the_side_open() {
         (
             "v{version}.5x",
             false,
-            Some(format!("\".5x\" after {{version}} {near}")),
+            Some(format!(r#"".5x" after {{version}} {near}"#)),
         ),
         (
             "v{version}1x",
             false,
-            Some(format!("\"1x\" after {{version}} {near}")),
+            Some(format!(r#""1x" after {{version}} {near}"#)),
         ),
         (
             "x1.{version}-linux",
             false,
-            Some(format!("\"x1.\" before {{version}} {near}")),
+            Some(format!(r#""x1." before {{version}} {near}"#)),
         ),
         (
             "x1{version}-linux",
             false,
-            Some(format!("\"x1\" before {{version}} {near}")),
+            Some(format!(r#""x1" before {{version}} {near}"#)),
         ),
         (
             "{version}.1x",
             true,
-            Some(format!("\".1x\" after {{version}} {near}")),
+            Some(format!(r#"".1x" after {{version}} {near}"#)),
         ),
     ]);
 }
@@ -809,25 +809,25 @@ fn a_vendored_set_rejects_what_it_cannot_publish() {
         ),
         (
             "archive in another format",
-            vendored("archive: \"{id}.zip\""),
+            vendored(r#"archive: "{id}.zip""#),
             "must end in .tar.gz",
         ),
         (
             "archive in a directory",
-            vendored("archive: \"dist/{id}.tar.gz\""),
+            vendored(r#"archive: "dist/{id}.tar.gz""#),
             "must be one file name",
         ),
         (
             "archive with a typo",
-            vendored("archive: \"{ids}.tar.gz\""),
+            vendored(r#"archive: "{ids}.tar.gz""#),
             "that is not {name}, {version}, {id}",
         ),
         (
             "tag that varies by target",
-            vendored("tag: \"lib-{id}\""),
+            vendored(r#"tag: "lib-{id}""#),
             "that is not {name}, {version}",
         ),
-        ("empty tag", vendored("tag: \"\""), "cannot be empty"),
+        ("empty tag", vendored(r#"tag: """#), "cannot be empty"),
         (
             "notes outside the repo",
             vendored("notes: ../notes.md"),
@@ -836,7 +836,7 @@ fn a_vendored_set_rejects_what_it_cannot_publish() {
         ("unknown key", vendored("bin: lib"), "bin"),
         (
             "empty version",
-            base.replace("version: 1.4.0", "version: \"\""),
+            base.replace("version: 1.4.0", r#"version: """#),
             "cannot be empty",
         ),
         (
@@ -861,7 +861,7 @@ fn a_vendored_set_rejects_what_it_cannot_publish() {
         ),
         (
             "target key with a parent step",
-            base.replace("linux-x64:", "\"..\":"),
+            base.replace("linux-x64:", r#""..":"#),
             "must be one plain name",
         ),
         (
@@ -871,13 +871,13 @@ fn a_vendored_set_rejects_what_it_cannot_publish() {
         ),
         (
             "set name with a path separator",
-            base.replace("  lib:", "  \"../lib\":"),
+            base.replace("  lib:", r#"  "../lib":"#),
             "must be one plain name",
         ),
         (
             "undeclared machine",
             base.replace("runner: linux", "runner: big"),
-            "\"big\" is not declared in runners (declared: linux)",
+            r#""big" is not declared in runners (declared: linux)"#,
         ),
     ];
     for (scenario, body, expected) in cases {
@@ -1189,7 +1189,7 @@ fn an_unknown_key_under_a_package_fails() {
         .unwrap_err();
         let error = format!("{error:#}");
         assert!(error.contains(key), "{line}: {error}");
-        assert!(error.contains("\"demo\""), "{line}: {error}");
+        assert!(error.contains(r#""demo""#), "{line}: {error}");
     }
     load(indoc! {"
         packages:
@@ -1441,7 +1441,7 @@ fn release_workflow_is_a_workflow_file_name() {
             "release.toml",
             "name a workflow file, ending in .yml or .yaml",
         ),
-        ("\"\"", "be a file name under .github/workflows/"),
+        (r#""""#, "be a file name under .github/workflows/"),
     ] {
         let error = load(&formatdoc! {"
             {PACKAGE}release_workflow: {name}

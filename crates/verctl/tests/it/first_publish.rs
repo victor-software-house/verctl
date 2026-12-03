@@ -221,7 +221,7 @@ fn workspace(root: &Path, members: &[&str]) {
     .unwrap();
     let listed = members
         .iter()
-        .map(|name| format!("\"{name}\""))
+        .map(|name| format!(r#""{name}""#))
         .collect::<Vec<_>>()
         .join(", ");
     fs::write(
@@ -1335,10 +1335,7 @@ async fn bootstrap_creates_two_named_crates_in_one_run() {
         .map(|row| format!("{} {}", row["name"], row["state"]))
         .collect();
     trusted.sort();
-    assert_eq!(
-        trusted,
-        ["\"demo-cli\" \"added\"", "\"demo-core\" \"added\""]
-    );
+    assert_eq!(trusted, [r#""demo-cli" "added""#, r#""demo-core" "added""#]);
     assert_eq!(count(&world.api, "POST").await, 2);
 }
 
@@ -1758,10 +1755,7 @@ async fn bootstrap_trusts_a_crate_the_index_already_lists() {
         .map(|row| format!("{} {}", row["name"], row["state"]))
         .collect();
     trusted.sort();
-    assert_eq!(
-        trusted,
-        ["\"demo-cli\" \"added\"", "\"demo-core\" \"added\""]
-    );
+    assert_eq!(trusted, [r#""demo-cli" "added""#, r#""demo-core" "added""#]);
     assert_eq!(world.token_calls(), ["demo-cli r3gistry"]);
     assert_eq!(count(&world.api, "POST").await, 2);
 }
@@ -1921,10 +1915,7 @@ async fn bootstrap_trusts_created_batch_and_resumes_after_rate_limit() {
         .map(|row| format!("{} {}", row["name"], row["state"]))
         .collect();
     trusted.sort();
-    assert_eq!(
-        trusted,
-        ["\"demo-cli\" \"added\"", "\"demo-core\" \"added\""]
-    );
+    assert_eq!(trusted, [r#""demo-cli" "added""#, r#""demo-core" "added""#]);
     assert_eq!(
         world.cargo_calls().len(),
         2,

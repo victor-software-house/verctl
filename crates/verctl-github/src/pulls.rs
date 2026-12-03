@@ -249,7 +249,7 @@ pub(crate) async fn pull_author_with(
     struct User {
         login: String,
         #[serde(rename = "type")]
-        kind: String,
+        account_class: String,
     }
     #[derive(serde::Deserialize)]
     struct HeadRepo {
@@ -272,7 +272,7 @@ pub(crate) async fn pull_author_with(
     let own = format!("{}/{}", repo.owner, repo.name);
     Ok(PullAuthor {
         login: pull.user.login,
-        kind: pull.user.kind,
+        kind: pull.user.account_class,
         from_fork: pull
             .head
             .repo

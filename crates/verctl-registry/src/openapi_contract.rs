@@ -130,7 +130,7 @@ fn property<'a>(spec: &'a Value, schema: &'a Value, name: &str) -> Option<&'a Va
     resolve(spec, prop)
 }
 
-fn array_items<'a>(spec: &'a Value, schema: &'a Value) -> Option<&'a Value> {
+fn array_element_schema<'a>(spec: &'a Value, schema: &'a Value) -> Option<&'a Value> {
     let items = resolve(spec, schema)?.get("items")?;
     resolve(spec, items)
 }
@@ -141,7 +141,8 @@ fn check_owners(spec: &Value, problems: &mut Vec<String>) {
         problems.push(format!("missing GET {path} 200 JSON schema"));
         return;
     };
-    let Some(items) = property(spec, schema, "users").and_then(|u| array_items(spec, u)) else {
+    let Some(items) = property(spec, schema, "users").and_then(|u| array_element_schema(spec, u))
+    else {
         problems.push(format!("GET {path} 200 missing `users[]` schema"));
         return;
     };
@@ -171,7 +172,9 @@ fn check_versions(spec: &Value, problems: &mut Vec<String>) {
         problems.push(format!("missing GET {path} 200 JSON schema"));
         return;
     };
-    let Some(items) = property(spec, schema, "versions").and_then(|v| array_items(spec, v)) else {
+    let Some(items) =
+        property(spec, schema, "versions").and_then(|v| array_element_schema(spec, v))
+    else {
         problems.push(format!("GET {path} 200 missing `versions[]` schema"));
         return;
     };
@@ -208,7 +211,8 @@ fn check_trusted_publishing_list(spec: &Value, problems: &mut Vec<String>) {
         problems.push(format!("missing GET {path} 200 JSON schema"));
         return;
     };
-    let Some(items) = property(spec, schema, "github_configs").and_then(|c| array_items(spec, c))
+    let Some(items) =
+        property(spec, schema, "github_configs").and_then(|c| array_element_schema(spec, c))
     else {
         problems.push(format!("GET {path} 200 missing `github_configs[]` schema"));
         return;
@@ -311,7 +315,7 @@ fn check_api_error_response(spec: &Value, problems: &mut Vec<String>) {
         return;
     };
     let has_detail = property(spec, schema, "errors")
-        .and_then(|errors| array_items(spec, errors))
+        .and_then(|errors| array_element_schema(spec, errors))
         .and_then(|item| property(spec, item, "detail"))
         .is_some();
     if !has_detail {

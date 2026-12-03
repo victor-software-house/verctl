@@ -516,7 +516,7 @@ fn prepare_cli_writes_cargo() {
         String::from_utf8_lossy(&output.stderr)
     );
     let cargo = fs::read_to_string(root.path().join("Cargo.toml")).expect("read");
-    assert!(cargo.contains("version = \"1.0.1\""), "{cargo}");
+    assert!(cargo.contains(r#"version = "1.0.1""#), "{cargo}");
 }
 
 #[test]
@@ -544,7 +544,7 @@ fn prepare_dry_run_writes_nothing() {
     assert!(!stdout.contains("consume"), "{stdout}");
     assert!(stdout.contains('│') || stdout.contains('|'), "{stdout}");
     let cargo = fs::read_to_string(root.path().join("Cargo.toml")).expect("read");
-    assert!(cargo.contains("version = \"1.0.0\""), "{cargo}");
+    assert!(cargo.contains(r#"version = "1.0.0""#), "{cargo}");
     assert!(root.path().join(".changeset/bump.md").exists());
     assert!(!root.path().join("CHANGELOG.md").exists());
 }
@@ -569,7 +569,7 @@ fn prepare_pr_preview_needs_no_auth_and_writes_nothing() {
     assert!(stdout.contains("consume"), "{stdout}");
     assert!(stdout.contains("verctl/release/"), "{stdout}");
     let cargo = fs::read_to_string(root.path().join("Cargo.toml")).expect("read");
-    assert!(cargo.contains("version = \"1.0.0\""), "{cargo}");
+    assert!(cargo.contains(r#"version = "1.0.0""#), "{cargo}");
     assert!(root.path().join(".changeset/bump.md").exists());
 }
 
@@ -587,7 +587,7 @@ fn prepare_no_pr_still_writes() {
         String::from_utf8_lossy(&output.stderr)
     );
     let cargo = fs::read_to_string(root.path().join("Cargo.toml")).expect("read");
-    assert!(cargo.contains("version = \"1.0.1\""), "{cargo}");
+    assert!(cargo.contains(r#"version = "1.0.1""#), "{cargo}");
 }
 
 #[test]
@@ -701,7 +701,7 @@ fn prepare_refuses_auto_merge() {
     assert!(!output.status.success(), "{stderr}");
     assert!(stderr.contains("--auto-merge"), "{stderr}");
     let cargo = fs::read_to_string(root.path().join("Cargo.toml")).expect("read");
-    assert!(cargo.contains("version = \"1.0.0\""), "{cargo}");
+    assert!(cargo.contains(r#"version = "1.0.0""#), "{cargo}");
     assert!(root.path().join(".changeset/bump.md").exists());
 }
 

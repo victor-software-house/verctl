@@ -12,7 +12,7 @@ use verctl_core::members::parse_workspace_metadata;
 use verctl_git::FetchDefault;
 
 use super::{
-    BreakingMark, CrateBuildInfo, Decision, LockfileMode, Row, SemverRunner, Target,
+    BreakingMark, CrateBuildSpec, Decision, LockfileMode, Row, SemverRunner, Target,
     cargo_doc_argv, checkable, diff_argv, has_library, heuristic_features,
     locate_baseline_manifest, marked_breaking, pending_bump, released_mark, resolve_rustdoc_build,
     rustdoc_json_path, sanitize_tag, skip_reason, workspace_from_cargo,
@@ -433,7 +433,7 @@ fn locate_baseline_manifest_finds_moved_crate_in_workspace_or_subdir() {
 
 #[test]
 fn cargo_doc_and_diff_argv_build_expected_commands() {
-    let info = CrateBuildInfo {
+    let info = CrateBuildSpec {
         name: "demo-core".to_owned(),
         manifest_path: PathBuf::from("/w/demo-core/Cargo.toml"),
         lib_json_stem: "demo_core".to_owned(),

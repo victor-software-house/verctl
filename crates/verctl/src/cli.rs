@@ -508,7 +508,7 @@ pub struct TrustArgs {
 
 impl BootstrapArgs {
     /// Whether `release bootstrap` should enforce crates.io `trustpub_only`
-    /// on newly created crates.
+    /// on created crates.
     #[must_use]
     pub const fn trustpub_policy(&self) -> TrustpubPolicy {
         if self.allow_token_publish {

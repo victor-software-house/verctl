@@ -152,7 +152,7 @@ pub fn crates_io_user_owners(base: &str, name: &str) -> Result<Option<Vec<String
         owners
             .users
             .into_iter()
-            .filter(|owner| owner.kind == "user")
+            .filter(|owner| owner.owner_class == "user")
             .map(|owner| owner.login)
             .collect(),
     ))
@@ -206,7 +206,7 @@ pub fn crates_io_newest_trust(base: &str, name: &str) -> Result<TrustedUpload> {
         .versions
         .into_iter()
         .next()
-        .and_then(|version| version.trustpub_data)
+        .and_then(|version| version.trustpub)
     {
         Some(data) => match data.provider.as_str() {
             "github" => Ok(TrustedUpload::GitHub {
@@ -240,27 +240,28 @@ struct Owners {
 struct Owner {
     login: String,
     /// `user` or `team`.
-    kind: String,
+    #[serde(rename = "kind")]
+    owner_class: String,
 }
 
 /// The crates.io versions response, newest first under `sort=date`.
 #[derive(serde::Deserialize)]
 struct Versions {
-    versions: Vec<VersionData>,
+    versions: Vec<VersionRecord>,
 }
 
 /// One version in the versions response.
 #[derive(serde::Deserialize)]
-struct VersionData {
+struct VersionRecord {
     /// `null` for a version not published through trusted publishing.
-    #[serde(default)]
-    trustpub_data: Option<TrustpubData>,
+    #[serde(default, rename = "trustpub_data")]
+    trustpub: Option<TrustpubRecord>,
 }
 
 /// A version's `trustpub_data`, deserialized directly without serde tag
 /// buffering.
 #[derive(serde::Deserialize)]
-struct TrustpubData {
+struct TrustpubRecord {
     provider: String,
     #[serde(default)]
     repository: Option<String>,

@@ -86,8 +86,8 @@ fn cargo_workspace_keeps_comments() {
     let next = driver.write(raw, "0.0.22").expect("write");
     assert!(next.contains("# keep me"), "{next}");
     assert!(next.contains("# pin"), "{next}");
-    assert!(next.contains("edition = \"2024\""), "{next}");
-    assert!(!next.contains("members = [\"other\"]"), "{next}");
+    assert!(next.contains(r#"edition = "2024""#), "{next}");
+    assert!(!next.contains(r#"members = ["other"]"#), "{next}");
     assert_eq!(driver.read(&next).expect("read"), "0.0.22");
 }
 
@@ -101,7 +101,7 @@ fn cargo_package_table() {
     let driver = Driver::cargo().expect("cargo");
     let next = driver.write(raw, "1.0.1").expect("write");
     assert_eq!(driver.read(&next).expect("read"), "1.0.1");
-    assert!(next.contains("name = \"demo\""));
+    assert!(next.contains(r#"name = "demo""#));
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn prepare_applies_max_bump_across_fragments() {
     let steps = prepare::steps(&plan, None, root.path());
     assert!(steps.is_empty(), "{steps:?}");
     let after = fs::read_to_string(root.path().join("Cargo.toml")).expect("read");
-    assert!(after.contains("version = \"1.3.0\""));
+    assert!(after.contains(r#"version = "1.3.0""#));
 }
 
 #[test]
@@ -465,9 +465,9 @@ fn json_write_follows_the_full_key_path() {
         after: None,
     };
     let next = driver.write(raw, "2.1.0").expect("write");
-    assert!(next.contains("\"version\": \"2.1.0\""), "{next}");
-    assert_eq!(next.matches("\"2.0.0\"").count(), 1, "{next}");
-    assert_eq!(next.matches("\"2.1.0\"").count(), 1, "{next}");
+    assert!(next.contains(r#""version": "2.1.0""#), "{next}");
+    assert_eq!(next.matches(r#""2.0.0""#).count(), 1, "{next}");
+    assert_eq!(next.matches(r#""2.1.0""#).count(), 1, "{next}");
     assert_eq!(driver.read(&next).expect("read"), "2.1.0");
 }
 

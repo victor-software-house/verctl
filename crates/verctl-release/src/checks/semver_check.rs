@@ -185,12 +185,12 @@ struct WorkspaceMetadata {
     workspace_root: PathBuf,
     target_directory: PathBuf,
     lockfile: LockfileMode,
-    packages: BTreeMap<String, CrateBuildInfo>,
+    packages: BTreeMap<String, CrateBuildSpec>,
 }
 
 /// What `cargo doc` needs to generate rustdoc JSON for one library crate.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct CrateBuildInfo {
+struct CrateBuildSpec {
     name: String,
     manifest_path: PathBuf,
     lib_json_stem: String,
@@ -266,7 +266,7 @@ fn resolve_crate(
     manifest: &Path,
     crate_name: &str,
     cache: &mut Vec<WorkspaceMetadata>,
-) -> Result<(PathBuf, LockfileMode, CrateBuildInfo)> {
+) -> Result<(PathBuf, LockfileMode, CrateBuildSpec)> {
     let canonical = manifest
         .canonicalize()
         .unwrap_or_else(|_| manifest.to_path_buf());
@@ -389,7 +389,7 @@ fn workspace_from_cargo(metadata: CargoWorkspace) -> WorkspaceMetadata {
         let features = heuristic_features(pkg.features.keys().map(String::as_str));
         packages.insert(
             pkg.name.clone(),
-            CrateBuildInfo {
+            CrateBuildSpec {
                 name: pkg.name,
                 manifest_path: pkg.manifest_path,
                 lib_json_stem: lib_target.name.replace('-', "_"),
@@ -490,7 +490,7 @@ fn resolve_rustdoc_build(cwd: &Path, options: ResolveOptions) -> Result<RustdocB
 }
 
 fn build_rustdoc_json(
-    info: &CrateBuildInfo,
+    info: &CrateBuildSpec,
     lockfile: LockfileMode,
     target_dir: &Path,
 ) -> Result<PathBuf> {
@@ -524,7 +524,7 @@ fn build_rustdoc_json(
     Ok(json_path)
 }
 
-fn cargo_doc_argv(info: &CrateBuildInfo, lockfile: LockfileMode, target_dir: &Path) -> Vec<String> {
+fn cargo_doc_argv(info: &CrateBuildSpec, lockfile: LockfileMode, target_dir: &Path) -> Vec<String> {
     let mut argv = process::argv(&[
         "cargo",
         "doc",

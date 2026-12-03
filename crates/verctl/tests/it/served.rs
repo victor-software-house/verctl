@@ -193,7 +193,7 @@ fn a_file_with_two_owners_is_refused_before_any_write() {
         );
         assert!(message.contains("package demo"), "{verb:?}: {message}");
     }
-    assert!(read(&root, "Cargo.toml").contains("version = \"0.1.0\""));
+    assert!(read(&root, "Cargo.toml").contains(r#"version = "0.1.0""#));
     assert_eq!(read(&root, "tools.toml"), "demo@0.1.0\n");
 }
 
@@ -219,5 +219,5 @@ fn a_prerelease_pin_moves_with_the_version() {
     let output = verctl(&root, &["version"]);
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(read(&root, "tools.toml"), "demo@0.1.1\n");
-    assert!(read(&root, "Cargo.toml").contains("version = \"0.1.1\""));
+    assert!(read(&root, "Cargo.toml").contains(r#"version = "0.1.1""#));
 }

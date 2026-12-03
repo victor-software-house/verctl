@@ -61,13 +61,13 @@ fn toml_table(
 ) -> Result<toml_edit::Table, String> {
     let mut converted = toml_edit::Table::new();
     for (key, value) in table {
-        let value = toml_value(value).map_err(|reason| format!("{key}: {reason}"))?;
+        let value = to_toml_scalar(value).map_err(|reason| format!("{key}: {reason}"))?;
         converted.insert(key, toml_edit::Item::Value(value));
     }
     Ok(converted)
 }
 
-fn toml_value(value: &serde_json::Value) -> Result<toml_edit::Value, String> {
+fn to_toml_scalar(value: &serde_json::Value) -> Result<toml_edit::Value, String> {
     match value {
         serde_json::Value::Null => Err("null has no TOML form: delete the key".to_owned()),
         serde_json::Value::Bool(flag) => Ok((*flag).into()),
@@ -80,14 +80,14 @@ fn toml_value(value: &serde_json::Value) -> Result<toml_edit::Value, String> {
         serde_json::Value::Array(items) => {
             let mut array = toml_edit::Array::new();
             for item in items {
-                array.push(toml_value(item)?);
+                array.push(to_toml_scalar(item)?);
             }
             Ok(array.into())
         }
         serde_json::Value::Object(entries) => {
             let mut inline = toml_edit::InlineTable::new();
             for (key, entry) in entries {
-                let entry = toml_value(entry).map_err(|reason| format!("{key}: {reason}"))?;
+                let entry = to_toml_scalar(entry).map_err(|reason| format!("{key}: {reason}"))?;
                 inline.insert(key.as_str(), entry);
             }
             Ok(inline.into())

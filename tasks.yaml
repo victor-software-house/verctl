@@ -263,44 +263,6 @@ queue:
     notes:
       - '2026-11-30, it waits on the ctl-core release whose binaries print a man page.'
 
-  - id: VER-166
-    title: Audit and modernize verctl workspace layout, module structure, fixtures, terminology, and template rules
-    scope: workspace layout, crate directories, module splits, prod/test split, fixtures and insta snapshots, terminology, templates defaults
-    outcome: >-
-      verctl follows modern Rust workspace conventions: deliberate crate placement
-      (crates/ vs root), single-responsibility nested modules instead of 1k+ line
-      monoliths or flat 20-file directories, clear prod-vs-test placement rules,
-      clean fixture and insta snapshot conventions, clean industry-standard
-      terminology across source and user messages, and configurable non-lax
-      defaults enforced through shared templates.
-    blocked_by: []
-    acceptance:
-      - Audit crate placement, 1k+ LoC files (publish.rs, config.rs, pending.rs, verctl-registry/src/lib.rs), flat directories, inline vs dedicated tests, fixtures and insta snapshot conventions, and recurring Rust-codebase patterns.
-      - Deduplicate repeated helpers and code blocks flagged by IDE inspections (test_git.rs across crates, verctl/src/main.rs, verctl-core/src/lockfile.rs, verctl-registry/src/lib.rs, verctl-release/src/templates.rs, and verctl-release/src/publisher.rs), and replace system tar in verctl-release/src/assets.rs with pure-Rust flate2 and tar.
-      - Audit and sanitize non-standard or made-up phrasing across source code, comments, and user-facing messages.
-      - Record agreed rules in OpenSpec, reflect them as customizable non-lax defaults enforced through shared templates, and refactor verctl to match with zero regressions.
-    plan: openspec/changes/modernize-workspace-and-structure/proposal.md
-
-  - id: VER-171
-    title: Retire template v0.0.175 ast-grep suppressions and structure baselines
-    scope: >-
-      verctl-core, verctl-git, verctl-github, verctl-registry, verctl-release,
-      verctl, .copier-answers.yml, structure-baseline.toml
-    outcome: >-
-      Every ast-grep suppression, structure baseline entry, and relaxed Copier
-      threshold added in pull request 501 is retired, and verctl enforces the default
-      template v0.0.175 Rust rules with no baseline overrides.
-    blocked_by: []
-    acceptance:
-      - Every TODO(VER-171) ast-grep-ignore directive added in pull request 501 (42 no-escaped-newline, 13 include-parent-path, 4 serde-buffered-input) is resolved and removed.
-      - structure-baseline.toml contains no [files] or [directories] entries, with all 11 baselined files at 800 non-test lines or fewer and both verctl-core/src and verctl-release/src at 12 files or fewer.
-      - '.copier-answers.yml restores template defaults: rust_no_escaped_quote: true, rust_placeholder_names: true, rust_inline_test_max_lines: 40, rust_embedded_text_max_lines: 20, and rust_asset_modules: ["**/src/assets.rs"].'
-    notes:
-      - 2026-12-03, tracks all baselines and suppressions added during the template v0.0.175 rollout in pull request 501 (commit ee03c70).
-      - 2026-12-03, 59 ast-grep-ignore comments across 27 Rust files (42 no-escaped-newline, 13 include-parent-path, 4 serde-buffered-input), each annotated with TODO(VER-171).
-      - 2026-12-03, structure-baseline.toml tracks 11 files over 800 non-test lines (verctl-core/src/config.rs 2349, verctl-git/src/lib.rs 2261, verctl-github/src/lib.rs 1910, verctl-registry/src/lib.rs 1241, verctl-release/src/assets.rs 909, verctl-release/src/pending.rs 1113, verctl-release/src/publish.rs 2263, verctl-release/src/registry_check.rs 838, verctl-release/src/release.rs 864, verctl/src/main.rs 1093, verctl/src/presentation.rs 1088) and 2 directories over 12 files (verctl-core/src 25, verctl-release/src 21).
-      - '2026-12-03, Copier baseline overrides in .copier-answers.yml: rust_no_escaped_quote=false, rust_placeholder_names=false, rust_inline_test_max_lines=1900 (default 40), rust_embedded_text_max_lines=60 (default 20), and extra rust_asset_modules entries verctl-core/src/changelog.rs and verctl/src/main.rs. Coordinates with VER-166.'
-
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
@@ -853,6 +815,41 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-171
+    title: Retire template v0.0.175 ast-grep suppressions and structure baselines
+    scope: >-
+      verctl-core, verctl-git, verctl-github, verctl-registry, verctl-release,
+      verctl, .copier-answers.yml, structure-baseline.toml
+    outcome: >-
+      Every ast-grep suppression, structure baseline entry, and relaxed Copier
+      threshold added in pull request 501 is retired, and verctl enforces the default
+      template v0.0.175 Rust rules with no baseline overrides.
+    notes:
+      - 2026-12-03, tracks all baselines and suppressions added during the template v0.0.175 rollout in pull request 501 (commit ee03c70).
+      - 2026-12-03, 59 ast-grep-ignore comments across 27 Rust files (42 no-escaped-newline, 13 include-parent-path, 4 serde-buffered-input), each annotated with TODO(VER-171).
+      - 2026-12-03, structure-baseline.toml tracks 11 files over 800 non-test lines (verctl-core/src/config.rs 2349, verctl-git/src/lib.rs 2261, verctl-github/src/lib.rs 1910, verctl-registry/src/lib.rs 1241, verctl-release/src/assets.rs 909, verctl-release/src/pending.rs 1113, verctl-release/src/publish.rs 2263, verctl-release/src/registry_check.rs 838, verctl-release/src/release.rs 864, verctl/src/main.rs 1093, verctl/src/presentation.rs 1088) and 2 directories over 12 files (verctl-core/src 25, verctl-release/src 21).
+      - '2026-12-03, Copier baseline overrides in .copier-answers.yml: rust_no_escaped_quote=false, rust_placeholder_names=false, rust_inline_test_max_lines=1900 (default 40), rust_embedded_text_max_lines=60 (default 20), and extra rust_asset_modules entries verctl-core/src/changelog.rs and verctl/src/main.rs. Coordinates with VER-166.'
+    completed: 2026-12-03T10:17:18
+    evidence:
+      - Retired all 59 TODO(VER-171) ast-grep-ignore suppressions, all 11 file entries and 2 directory entries in structure-baseline.toml, and every relaxed Copier threshold in .copier-answers.yml at template v0.0.186.
+    disposition: completed
+
+  - id: VER-166
+    title: Audit and modernize verctl workspace layout, module structure, fixtures, terminology, and template rules
+    scope: workspace layout, crate directories, module splits, prod/test split, fixtures and insta snapshots, terminology, templates defaults
+    outcome: >-
+      verctl follows modern Rust workspace conventions: deliberate crate placement
+      (crates/ vs root), single-responsibility nested modules instead of 1k+ line
+      monoliths or flat 20-file directories, clear prod-vs-test placement rules,
+      clean fixture and insta snapshot conventions, clean industry-standard
+      terminology across source and user messages, and configurable non-lax
+      defaults enforced through shared templates.
+    plan: openspec/changes/archive/2026-12-03-modernize-workspace-and-structure/proposal.md
+    completed: 2026-12-03T10:17:18
+    evidence:
+      - 'Completed across PRs #513, #514, #518, #519, #520, and Phase 4 (with templates v0.0.186): moved all workspace crates under crates/, replaced tar subprocesses with flate2+tar, retired all 59 VER-171 suppressions, outlined all 32 inline test modules and 10 fixtures, split all 11 monoliths and grouped verctl-core/verctl-release to retire structure-baseline.toml, replaced private placeholder names and sanitized prose, and restored default Copier Rust rules at v0.0.186.'
+    disposition: completed
+
   - id: VER-167
     title: Enable crates.io trustpub_only by default in release trust and bootstrap
     scope: verctl-registry, verctl-release/src/trust.rs, verctl-release/src/bootstrap.rs, verctl-release/src/registry_check.rs
