@@ -843,7 +843,7 @@ mod tests {
         let root = repo(&[
             (
                 ".ctl/templates/readme.jinja",
-                // ast-grep-ignore: no-escaped-newline
+                // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
                 "{%- set name = \"README.md\" -%}\nRun verctl@{{ versions[\"verctl\"] }}.\n",
             ),
             ("README.md", "Run verctl@0.0.1.\n"),

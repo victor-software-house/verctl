@@ -203,7 +203,7 @@ fn write_parity_workspace(root: &Path) {
     fs::write(member.join("build.rs"), "fn main() {}\n").unwrap();
     fs::write(
         member.join("README.md"),
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
         "# parity-demo\n\nFixture README.\n",
     )
     .unwrap();
@@ -288,7 +288,7 @@ async fn verctl_new_crate_matches_pinned_cargo_publish_field_for_field() {
         .unwrap();
     assert!(
         output.status.success(),
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
         "cargo publish failed:\nstdout: {}\nstderr: {}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
@@ -637,7 +637,7 @@ fn verctl_status_on_virtual_workspace_needs_no_cargo_on_path() {
         .unwrap();
     assert!(
         output.status.success(),
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
         "verctl status failed without cargo:\nstdout: {}\nstderr: {}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)

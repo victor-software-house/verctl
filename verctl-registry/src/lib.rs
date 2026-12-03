@@ -1022,7 +1022,7 @@ struct VersionData {
 /// A version's `trustpub_data`, tagged by its `provider`.
 #[derive(serde::Deserialize)]
 #[serde(tag = "provider", rename_all = "lowercase")]
-// ast-grep-ignore: serde-buffered-input
+// ast-grep-ignore: serde-buffered-input (TODO(`VER-171`))
 enum TrustpubData {
     Github { repository: String },
     Gitlab { project_path: String },

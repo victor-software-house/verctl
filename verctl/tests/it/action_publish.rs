@@ -5,11 +5,11 @@
 
 use ctl_core::input::Input;
 
-// ast-grep-ignore: include-parent-path
+// ast-grep-ignore: include-parent-path (TODO(`VER-171`))
 const ACTION: &str = include_str!("../../../actions/publish/action.yml");
-// ast-grep-ignore: include-parent-path
+// ast-grep-ignore: include-parent-path (TODO(`VER-171`))
 const VERSION_PR: &str = include_str!("../../../actions/version-pr/action.yml");
-// ast-grep-ignore: include-parent-path
+// ast-grep-ignore: include-parent-path (TODO(`VER-171`))
 const ASSET: &str = include_str!("../../../actions/asset/action.yml");
 
 #[test]

@@ -1211,7 +1211,7 @@ mod tests {
     #[test]
     fn a_tool_pin_needs_the_table_it_names() {
         let root = TempDir::new().unwrap();
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
         let before = "[tools]\nleftover = \"1\"\n";
         let path = write_file(&root, "mise.release.toml", before);
         let err = write(

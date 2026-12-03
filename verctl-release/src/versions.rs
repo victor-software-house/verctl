@@ -206,7 +206,7 @@ pub fn report(root: &Path, config: &Config, inputs: &content::Inputs) -> Result<
     match skip {
         Skip::VersionBranch => notices.extend(content::check(root, config, inputs, &candidates)?),
         Skip::None if !problems.is_empty() => bail!(
-            // ast-grep-ignore: no-escaped-newline
+            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
             "this pull request makes {count} change(s) only the Version PR may make:\n{list}",
             count = problems.len(),
             list = problems.join("\n"),

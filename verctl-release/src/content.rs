@@ -130,7 +130,7 @@ pub fn check(
         return Ok(Vec::new());
     }
     bail!(
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
         "the Version PR differs from what the version step writes at the merge-base in {count} place(s); run `verctl version --pr` to rewrite it:\n{list}",
         count = problems.len(),
         list = problems.join("\n"),

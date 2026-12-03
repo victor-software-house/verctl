@@ -191,7 +191,7 @@ fn check_served(root: &Path, config: &Config) -> Result<()> {
         return Ok(());
     }
     bail!(
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
         "{count} served file(s) differ from the versions on HEAD; run `verctl render` to write them:\n{list}",
         count = problems.len(),
         list = problems.join("\n"),

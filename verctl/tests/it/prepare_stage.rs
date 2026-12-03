@@ -25,7 +25,7 @@ fn write_min(root: &Path, extra: &str) {
     common::write_config(
         root,
         &format!(
-            // ast-grep-ignore: no-escaped-newline
+            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
             "{}\n{extra}",
             indoc! {"
                 packages:
@@ -495,7 +495,7 @@ fn locked_crate(root: &Path, extra: &str) {
     common::write_config(
         root,
         &format!(
-            // ast-grep-ignore: no-escaped-newline
+            // ast-grep-ignore: no-escaped-newline (TODO(`VER-171`))
             "{}\n{extra}",
             indoc! {"
                 packages:
