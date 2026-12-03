@@ -42,7 +42,7 @@ Queue row: [VER-170][ver-170].
   Evidence (2026-12-03 UTC): merged in [PR 505][pr-505] and versioned in [PR 506][pr-506]; `verify / Verify` passed in [run 47041152013][run-505].
 
 [asset-action]: ../../../../actions/asset/action.yml
-[asset-rules]: ../../../../crates/verctl-core/src/asset_rules.rs
+[asset-rules]: ../../../../crates/verctl-core/src/rules/asset_rules.rs
 [assets]: ../../../../crates/verctl-release/src/assets.rs
 [config]: ../../../../crates/verctl-core/src/config.rs
 [github]: ../../../../crates/verctl-github/src/lib.rs

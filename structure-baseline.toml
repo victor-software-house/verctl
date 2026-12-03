@@ -5,10 +5,6 @@
 # `mise run check:structure -- --write-baseline`.
 
 [files]
-"crates/verctl-core/src/config.rs" = 2349
-"crates/verctl-git/src/lib.rs" = 2261
-"crates/verctl-github/src/lib.rs" = 1910
-"crates/verctl-registry/src/lib.rs" = 1241
 "crates/verctl-release/src/assets.rs" = 909
 "crates/verctl-release/src/pending.rs" = 1113
 "crates/verctl-release/src/publish.rs" = 2263
@@ -17,5 +13,4 @@
 "crates/verctl/src/presentation.rs" = 1088
 
 [directories]
-"crates/verctl-core/src" = 24
 "crates/verctl-release/src" = 21
