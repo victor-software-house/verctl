@@ -13,6 +13,7 @@ use crate::release_state::{
 };
 use crate::{asset_upload, block, client, is_not_found};
 
+/// Where a Release stands: the stable one, or a candidate before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
     /// A stable version: GitHub's defaults apply, so the Release becomes the

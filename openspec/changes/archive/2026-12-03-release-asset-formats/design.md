@@ -121,7 +121,7 @@ GitHub's upload API accepts all of these and stores them on each asset record.
 - All `ctl-bundle-contract` surfaces move in the same implementation slice: `verctl-core`, `verctl-github`, `verctl-release`, `verctl`, `.github/workflows/release.yml`, `actions/`, `src/instructions.md`, `skills/verctl/SKILL.md`, `README.md`, `AGENTS.md`, rustdoc, and a `.changeset/` fragment.
 
 [agents]: ../../../../AGENTS.md
-[asset-rules]: ../../../../crates/verctl-core/src/asset_rules.rs
+[asset-rules]: ../../../../crates/verctl-core/src/rules/asset_rules.rs
 [config]: ../../../../crates/verctl-core/src/config.rs
 [github]: ../../../../crates/verctl-github/src/lib.rs
 [packslip]: ../../../../crates/verctl-release/src/packslip.rs

@@ -61,7 +61,7 @@ Nothing is removed, and no caller must change.
 4. Release: a patch. Every change is an addition.
    It ships in 0.8.1, which releases stable. verctl then sets `prerelease: rc`, so 0.8.2 reaches its callers first as `0.8.2-rc.1` (operator, 2026-11-11).
 
-[bump]: ../../../../crates/verctl-core/src/bump.rs
+[bump]: ../../../../crates/verctl-core/src/versioning/bump.rs
 [rsm]: ../../release-state-machine/proposal.md
 [cargo-pre]: https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#pre-releases
 [mise-pre]: https://mise.jdx.dev/configuration/settings.html#prereleases
