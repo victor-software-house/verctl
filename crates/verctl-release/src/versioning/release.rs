@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -6,23 +5,24 @@ use std::{fs, iter, slice};
 
 use anyhow::{Context, Result, ensure};
 use ctl_core::{formatdoc, writedoc};
-use verctl_core::changelog::{self, Commit, PullRequest, ReleaseInput};
-use verctl_core::config::{Changelog, Config, Proposal};
+use verctl_core::changelog::{self, ReleaseInput};
+use verctl_core::config::Config;
 pub use verctl_core::env::{
     VERSION_BRANCH_PREFIX, env_token, is_version_branch, resolve_token, version_branch,
 };
-use verctl_core::fragment;
 use verctl_core::fragment::{Bump, Fragment, Group};
-use verctl_git as git;
-use verctl_git::pull_request_number;
-use verctl_github as github;
 
-use crate::forge;
 use crate::prepare::PlanEntry;
 
 mod body;
+mod pr;
 
 pub use body::{PR_BODY_LIMIT, pr_body};
+use pr::Origin;
+pub use pr::{
+    FragmentOrigin, PrAction, RecoveredFragment, VersionPr, close_stale_pr, credits,
+    open_or_update_pr, origins, origins_with, recovered_fragments,
+};
 
 /// Every package's version in the released tree.
 /// Each version is the one in the manifests now, with this release's bumps
@@ -103,213 +103,6 @@ where
             .with_context(|| format!("delete {}", fragment.path.display()))?;
     }
     Ok(())
-}
-
-/// Where each fragment came from: the pull request that merged it, or the
-/// commit that added it.
-/// Empty unless `origin` is a GitHub remote.
-/// The links point to the repository the fragments were committed to, and a
-/// checkout without that remote renders the same bare entries everywhere.
-#[derive(Debug, Clone, Default)]
-pub struct FragmentOrigin {
-    by_path: BTreeMap<PathBuf, Origin>,
-}
-
-#[derive(Debug, Clone)]
-enum Origin {
-    PullRequest(PullRequest),
-    Commit(Commit),
-}
-
-/// Resolve each committed fragment to the commit that added it, and that
-/// commit to the pull request its subject names (`… (#N)`, GitHub's squash
-/// subject).
-/// With a token, the pull request author is credited when [`credits`] allows
-/// it.
-/// A failed lookup credits no one, so a maintainer is never named by
-/// accident.
-///
-/// # Errors
-///
-/// Returns an error when the history walk that finds the commit adding a
-/// fragment fails, as [`git::added_by`] describes. A missing GitHub `origin`
-/// is not an error and yields empty origins.
-pub fn origins(
-    root: &Path,
-    token: Option<&str>,
-    changelog: &Changelog,
-    fragments: &[Fragment],
-) -> Result<FragmentOrigin> {
-    origins_with(root, token, changelog, fragments, &[])
-}
-
-/// [`origins`] for the pending `fragments` and for the `recovered` ones an
-/// earlier candidate consumed. A recovered fragment is gone from HEAD, so its
-/// origin is found from the commit that last had it ([`git::added_by_from`]).
-///
-/// # Errors
-///
-/// Returns an error under the conditions of [`origins`], and when a recovered
-/// fragment's commit is not in the repository.
-pub fn origins_with(
-    root: &Path,
-    token: Option<&str>,
-    changelog: &Changelog,
-    fragments: &[Fragment],
-    recovered: &[RecoveredFragment],
-) -> Result<FragmentOrigin> {
-    let Ok(repo) = git::origin_url(root).and_then(|url| github::parse_remote(&url)) else {
-        return Ok(FragmentOrigin::default());
-    };
-    let base = format!("https://github.com/{}/{}", repo.owner, repo.name);
-    let mut authors: BTreeMap<u64, Option<String>> = BTreeMap::new();
-    let mut by_path = BTreeMap::new();
-    let pending = fragments.iter().map(|fragment| (fragment, None));
-    let earlier = recovered.iter().map(|recovered| {
-        (
-            &recovered.fragment,
-            Some((recovered.file.as_path(), recovered.parent.as_str())),
-        )
-    });
-    for (fragment, source) in pending.chain(earlier) {
-        let added = match source {
-            None => git::added_by(root, &fragment.path)?,
-            Some((file, start)) => git::added_by_from(root, file, start)?,
-        };
-        let Some(added) = added else {
-            continue;
-        };
-        let origin = if let Some(number) = pull_request_number(&added.subject) {
-            let credited = authors
-                .entry(number)
-                .or_insert_with(|| {
-                    token
-                        .and_then(|token| github::pull_author(token, &repo, number).ok())
-                        .filter(|author| credits(changelog, author))
-                        .map(|author| author.login)
-                })
-                .clone();
-            Origin::PullRequest(PullRequest {
-                number,
-                url: format!("{base}/pull/{number}"),
-                user_url: credited
-                    .as_ref()
-                    .map(|login| format!("https://github.com/{login}")),
-                external_author: credited.is_some(),
-                user: credited,
-            })
-        } else {
-            Origin::Commit(Commit {
-                short: added.sha.get(..7).unwrap_or(&added.sha).to_owned(),
-                url: format!("{base}/commit/{}", added.sha),
-            })
-        };
-        by_path.insert(fragment.path.clone(), origin);
-    }
-    Ok(FragmentOrigin { by_path })
-}
-
-/// A fragment an earlier candidate's Version PR consumed, read back from
-/// history for one package's section.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct RecoveredFragment {
-    /// The fragment, reduced to the one package whose section it feeds, so it
-    /// adds nothing to another package's section.
-    ///
-    /// Its `path` is the file followed by `@` and the commit that had it,
-    /// such as `.changeset/fix.md@1a2b3c4d5e6f`. A pending fragment may reuse
-    /// the file name, and the origins of the two are looked up by path, so the
-    /// commit keeps them apart.
-    pub fragment: Fragment,
-    /// The file, where the working tree had it.
-    pub file: PathBuf,
-    /// Full hex SHA of a commit that still contains the file.
-    pub parent: String,
-}
-
-/// The fragments earlier candidates consumed, for each plan entry whose
-/// section must list them, oldest first.
-///
-/// Two entries need them:
-///
-/// - A stable version after candidates. Its section covers every change the
-///   candidates carried, beside the fragments pending now.
-/// - An entry no pending fragment names: the first candidate under a new tag.
-///   Its section covers what the earlier candidates carried.
-///
-/// Every other entry renders from the pending fragments alone. A file in
-/// `dir` that is not a fragment, such as `README.md`, is skipped.
-///
-/// # Errors
-///
-/// Returns an error when the history walk fails, as
-/// [`git::candidate_deletions`] describes, including a shallow clone that
-/// ends before the last stable release. It returns one too when a recovered
-/// file is not a valid fragment.
-pub fn recovered_fragments(
-    root: &Path,
-    dir: &Path,
-    plan: &[PlanEntry],
-    pending: &[Fragment],
-) -> Result<Vec<RecoveredFragment>> {
-    let mut recovered = Vec::new();
-    for entry in plan {
-        let named = pending.iter().any(|fragment| {
-            fragment
-                .packages
-                .iter()
-                .any(|package| package.name == entry.name)
-        });
-        let after_candidates = prerelease(&entry.from) && !prerelease(&entry.to);
-        if named && !after_candidates {
-            continue;
-        }
-        let read = |raw: &str| {
-            entry
-                .driver
-                .read(raw)
-                .ok()
-                .map(|version| version.trim().to_owned())
-        };
-        let deleted = git::candidate_deletions(root, &entry.path, &read, dir)
-            .with_context(|| format!("package {}", entry.name))?;
-        for file in deleted.into_iter().rev() {
-            if !fragment::is_fragment_path(&file.path) {
-                continue;
-            }
-            let mut fragment = fragment::parse_str(&file.text, file.path.clone())
-                .with_context(|| format!("a fragment candidate {} consumed", file.parent))?;
-            fragment
-                .packages
-                .retain(|package| package.name == entry.name);
-            if fragment.packages.is_empty() {
-                continue;
-            }
-            let short = file.parent.get(..12).unwrap_or(&file.parent);
-            fragment.path = PathBuf::from(format!("{}@{short}", file.path.display()));
-            recovered.push(RecoveredFragment {
-                fragment,
-                file: file.path,
-                parent: file.parent,
-            });
-        }
-    }
-    Ok(recovered)
-}
-
-/// Whether `version` is semver with a prerelease.
-fn prerelease(version: &str) -> bool {
-    semver::Version::parse(version).is_ok_and(|version| !version.pre.is_empty())
-}
-
-/// Release notes credit no maintainer: a byline needs a login outside
-/// `changelog.internal_authors`, a person rather than a bot, and a pull request
-/// from a fork. The fork test only narrows the list; it never credits a listed
-/// login.
-#[must_use]
-pub fn credits(changelog: &Changelog, author: &github::PullAuthor) -> bool {
-    author.kind == "User" && author.from_fork && !changelog.is_internal(&author.login)
 }
 
 /// [`changelog_sections_with`] with no references.
@@ -633,118 +426,6 @@ pub fn prepend_changelog(path: &Path, section: &str) -> Result<()> {
         .with_context(|| path.display().to_string()),
         Err(error) => Err(error).with_context(|| path.display().to_string()),
     }
-}
-
-/// What the Version PR is called and which branch it targets.
-///
-/// Resolved before `version` writes anything, so a run that cannot resolve its
-/// base fails and leaves the tree as it was.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VersionPr {
-    /// `proposal.title`; unset or empty means
-    /// [`Proposal::DEFAULT_TITLE`](verctl_core::config::Proposal::DEFAULT_TITLE).
-    pub title: String,
-    /// `proposal.commit_message`; unset or empty means the title.
-    pub message: String,
-    /// The branch resolved by [`crate::forge::base_branch`].
-    pub base: String,
-}
-
-impl VersionPr {
-    /// Take the title and message from `proposal` and resolve the base.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when no base branch can be resolved, as
-    /// [`crate::forge::base_branch`] describes.
-    pub fn new(proposal: &Proposal, root: &Path) -> Result<Self> {
-        Ok(Self {
-            title: proposal.title().to_owned(),
-            message: proposal.commit_message().to_owned(),
-            base: forge::base_branch(root)?,
-        })
-    }
-}
-
-/// The Version PR `open_or_update_pr` opened or updated.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct PrAction {
-    /// The PR number.
-    pub number: u64,
-    /// The PR's web URL.
-    pub url: String,
-}
-
-/// Push the Version PR branch and open the PR, or update the open one. `None`
-/// when nothing changed.
-///
-/// # Errors
-///
-/// Returns an error when:
-///
-/// - The GitHub repository cannot be resolved.
-/// - The branch cannot be committed or pushed (see
-///   [`git::commit_branch_and_push`]).
-/// - Looking up, updating, or creating the pull request fails.
-///
-/// A failure after the push leaves the branch pushed.
-pub fn open_or_update_pr(
-    root: &Path,
-    token: &str,
-    pr: &VersionPr,
-    paths: &[PathBuf],
-    changelog: &str,
-) -> Result<Option<PrAction>> {
-    let repo = forge::repo(root)?;
-    let branch = version_branch(&pr.base);
-    match git::commit_branch_and_push(root, &branch, &pr.message, token, &repo, paths)? {
-        git::PushOutcome::Empty => return Ok(None),
-        git::PushOutcome::Pushed => {}
-    }
-    let body = pr_body(changelog);
-    if let Some(existing) = github::existing_pr(token, &repo, &branch)? {
-        let url = github::update_pr(token, &repo, existing.number, &pr.title, &body)?;
-        return Ok(Some(PrAction {
-            number: existing.number,
-            url,
-        }));
-    }
-    let created = github::create_pr(token, &repo, &pr.title, &branch, &pr.base, &body)?;
-    Ok(Some(PrAction {
-        number: created.number,
-        url: created.url,
-    }))
-}
-
-/// Closes an open `verctl/release/<base>` pull request when no pending
-/// fragments remain, posting a comment that names the release commit (`HEAD`).
-///
-/// Returns `Ok(None)` when no Version PR is open for `pr.base`.
-///
-/// # Errors
-///
-/// Returns an error when the repository remote, `HEAD` commit, pull-request
-/// lookup, comment, or close request fails.
-pub fn close_stale_pr(root: &Path, token: &str, pr: &VersionPr) -> Result<Option<PrAction>> {
-    let repo = forge::repo(root)?;
-    let branch = version_branch(&pr.base);
-    let Some(existing) = github::existing_pr(token, &repo, &branch)? else {
-        return Ok(None);
-    };
-    if !git::head_contains_commit(root, &existing.base_sha)? {
-        return Ok(None);
-    }
-    let head = git::head_sha(root)?;
-    let comment = format!(
-        "Closing this Version PR: no pending fragments remain on `{base}` at {head}.",
-        base = pr.base,
-    );
-    let url = github::close_pr(token, &repo, existing.number, &comment)?;
-    Ok(Some(PrAction {
-        number: existing.number,
-        url,
-    }))
 }
 
 #[cfg(test)]

@@ -1,4 +1,7 @@
 use indoc::indoc;
+use verctl_core::config::Changelog;
+use verctl_git::pull_request_number;
+use verctl_github as github;
 
 use super::*;
 
