@@ -51,7 +51,7 @@ pub struct ReleaseOptions {
     pub dry: DryRunArgs,
     /// Leave declared assets out of the completeness check, for a workflow
     /// that builds none.
-    #[arg(long)]
+    #[arg(short = 's', long)]
     pub skip_assets: bool,
     /// The file names of the assets the release workflow's plan expects at
     /// this version commit, comma separated. `release` then declares exactly
@@ -62,14 +62,14 @@ pub struct ReleaseOptions {
     /// Create and publish tags and Releases only. `release` runs no publisher,
     /// and refuses a package whose version the registry does not list, so a
     /// job that has no registry credential cannot upload.
-    #[arg(long)]
+    #[arg(short = 'r', long)]
     pub releases_only: bool,
     /// The directory containing the tarballs `release asset` built. `release`
     /// uploads each declared one its draft, or its mutable published Release,
     /// lacks before any registry upload, and fails before it writes anything
     /// when one is missing. Without it, the Release must already contain every
     /// declared asset.
-    #[arg(long, value_name = "DIR", value_hint = clap::ValueHint::DirPath)]
+    #[arg(short = 'a', long, value_name = "DIR", value_hint = clap::ValueHint::DirPath)]
     pub assets_dir: Option<PathBuf>,
     /// The proofs `release` may go past.
     #[command(flatten)]
@@ -77,7 +77,7 @@ pub struct ReleaseOptions {
     /// Create each crate crates.io lacks with `VERCTL_REGISTRY_TOKEN`, which
     /// is then required. Trusted publishing, `VERCTL_TRUSTED_PUBLISHING_TOKEN`,
     /// still publishes every other crate, and both may be set.
-    #[arg(long = "new")]
+    #[arg(short = 'N', long = "new")]
     pub new_crates: bool,
     /// When the only release-proof failures are crates missing from crates.io,
     /// stage declared assets onto the mutable draft Release at HEAD without
@@ -284,11 +284,11 @@ pub enum ReleaseStep {
 pub struct AllowArgs {
     /// Release even when `.github/workflows/` at HEAD differs from the
     /// default branch's tip. The report lists it under `allowed`.
-    #[arg(long)]
+    #[arg(short = 'W', long)]
     pub allow_workflow_change: bool,
     /// Release from a commit the default branch does not contain. The report
     /// lists it under `allowed`.
-    #[arg(long)]
+    #[arg(short = 'B', long)]
     pub allow_off_default_branch: bool,
 }
 
@@ -311,7 +311,7 @@ pub struct AssetArgs {
     /// Build and upload this set under `vendored` instead of `assets`. With
     /// it, the upload creates the set's Release when it is missing and adds a
     /// `.sha256` beside the archive.
-    #[arg(long)]
+    #[arg(short = 'v', long)]
     pub vendored: Option<String>,
     /// Pack this running verctl as the binary, with neither `prepare` nor
     /// `build`, when the target's triple is the one this verctl was compiled
@@ -372,7 +372,7 @@ pub struct BootstrapArgs {
     /// entry. `check registry` and `check trust` read `trusted_publishing_only`
     /// from `.ctl/ver.yaml`, so pair this with `trusted_publishing_only: false`
     /// to keep token publishing allowed permanently.
-    #[arg(long)]
+    #[arg(short = 'T', long)]
     pub allow_token_publish: bool,
     /// The options of a release.
     #[command(flatten)]
@@ -400,7 +400,7 @@ pub struct TrustArgs {
     /// read `trusted_publishing_only` from `.ctl/ver.yaml`, so pair this with
     /// `trusted_publishing_only: false` to keep token publishing allowed
     /// permanently.
-    #[arg(long)]
+    #[arg(short = 'T', long)]
     pub allow_token_publish: bool,
     /// The crates.io API root that `trust` reads entries from and adds them
     /// to. Point it at crates.io's staging instance,

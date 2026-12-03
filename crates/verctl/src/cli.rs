@@ -142,11 +142,11 @@ pub struct StatusArgs {
     #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
     pub config: PathBuf,
     /// Plan this set under `vendored` instead of the packages' `assets`.
-    #[arg(long)]
+    #[arg(short = 'v', long)]
     pub vendored: Option<String>,
     /// Leave declared assets out of the completeness check, for a workflow
     /// that builds none.
-    #[arg(long)]
+    #[arg(short = 's', long)]
     pub skip_assets: bool,
     /// Fetch the full history and write the release workflow's plan to this
     /// file: `has_assets`, `tag`, `matrix`, `commits`, `pending`, and
@@ -161,7 +161,7 @@ pub struct StatusArgs {
     pub crates_io_index: String,
     /// Plan a standalone package at `0.0.0` that crates.io lacks, as
     /// `release --new` creates it.
-    #[arg(long = "new")]
+    #[arg(short = 'N', long = "new")]
     pub new_crates: bool,
 }
 
@@ -265,10 +265,10 @@ pub struct VersionArgs {
     pub dry: DryRunArgs,
     /// Open or update the Version PR. Uses `GITHUB_TOKEN` / `GH_TOKEN` (not
     /// `gh`).
-    #[arg(long, overrides_with = "no_pr")]
+    #[arg(short = 'p', long, overrides_with = "no_pr")]
     pub pr: bool,
     /// Write files only. This is the default. Opposite of --pr.
-    #[arg(long, overrides_with = "pr")]
+    #[arg(short = 'P', long, overrides_with = "pr")]
     pub no_pr: bool,
 }
 

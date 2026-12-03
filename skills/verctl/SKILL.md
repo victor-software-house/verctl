@@ -42,6 +42,7 @@ The `--` in `#USAGE mount` is mise's completion bootstrap.
 
 Every long option also reads `VERCTL_<LONG>` (`VERCTL_CONFIG`, `VERCTL_DRY_RUN`, `VERCTL_FORMAT`).  
 A flag wins over its variable, an empty variable is unset, and `--help` names each one.  
+Hand-typed flags carry short forms (`-c`, `-d`, `-n`, `-f`, `-q`, `-a`, `-p`/`-P`, `-v`, `-s`, `-N`, `-r`, `-W`, `-B`, `-T`); CI-only options stay long-only.  
 A workflow or action sets them in `env:` and runs the bare verb; never rebuild argv in a shell.  
 `--min-version <VERSION>` on any command fails before it runs when this verctl is older, in semver order, where a candidate orders below its stable release.
 
