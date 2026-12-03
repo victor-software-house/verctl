@@ -28,14 +28,14 @@ fn crab(uri: &str) -> Octocrab {
         .unwrap()
 }
 
-fn record(id: u64, tag_name: &str, name: Option<&str>, target: &str, draft: bool) -> ReleaseRecord {
+fn draft_record(id: u64, tag_name: &str, name: Option<&str>, target: &str) -> ReleaseRecord {
     serde_json::from_value(serde_json::json!({
         "id": id,
         "html_url": format!("https://github.com/{OWNER}/{NAME}/releases/tag/{tag_name}"),
         "tag_name": tag_name,
         "name": name,
         "target_commitish": target,
-        "draft": draft,
+        "draft": true,
         "assets": [],
     }))
     .unwrap()
@@ -44,8 +44,8 @@ fn record(id: u64, tag_name: &str, name: Option<&str>, target: &str, draft: bool
 #[test]
 fn select_release_prefers_draft_at_head_over_stale_duplicate() {
     let listed = vec![
-        record(1, TAG, Some(TITLE), STALE, true),
-        record(2, TAG, Some(TITLE), HEAD, true),
+        draft_record(1, TAG, Some(TITLE), STALE),
+        draft_record(2, TAG, Some(TITLE), HEAD),
     ];
     let picked = select_release(&listed, TAG, Some(TITLE), Some(HEAD)).unwrap();
     assert_eq!(picked.id(), 2);
@@ -54,15 +54,14 @@ fn select_release_prefers_draft_at_head_over_stale_duplicate() {
 #[test]
 fn select_release_falls_back_to_untagged_draft_matching_title() {
     let listed = vec![
-        record(
+        draft_record(
             1,
             "untagged-11111111111111111111",
             Some("other 1.0.0"),
             HEAD,
-            true,
         ),
-        record(2, "untagged-22222222222222222222", Some(TITLE), STALE, true),
-        record(3, "untagged-33333333333333333333", Some(TITLE), HEAD, true),
+        draft_record(2, "untagged-22222222222222222222", Some(TITLE), STALE),
+        draft_record(3, "untagged-33333333333333333333", Some(TITLE), HEAD),
     ];
     let picked = select_release(&listed, TAG, Some(TITLE), Some(HEAD)).unwrap();
     assert_eq!(picked.id(), 3);
@@ -70,12 +69,11 @@ fn select_release_falls_back_to_untagged_draft_matching_title() {
 
 #[test]
 fn select_release_ignores_untagged_draft_when_title_differs_or_omitted() {
-    let listed = vec![record(
+    let listed = vec![draft_record(
         1,
         "untagged-11111111111111111111",
         Some(TITLE),
         HEAD,
-        true,
     )];
     assert!(select_release(&listed, TAG, None, Some(HEAD)).is_none());
     assert!(select_release(&listed, TAG, Some("demo 0.2.0-rc.2"), Some(HEAD)).is_none());

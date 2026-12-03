@@ -2516,13 +2516,16 @@ mod tests {
 
     #[tokio::test]
     async fn release_state_for_reads_stop_record_and_assets_from_an_untagged_draft() {
+        use indoc::indoc;
+        use verctl_core::stop::{Record, Stop};
+
         let server = MockServer::start().await;
         missing_tag().mount(&server).await;
         missing_release().mount(&server).await;
         let mut untagged = draft_json(&[("app.pkg", "uploaded")]);
         untagged["tag_name"] = "untagged-def8eb8b707145e629b3".into();
         untagged["name"] = "demo 0.4.0".into();
-        untagged["body"] = indoc::indoc! {r#"
+        untagged["body"] = indoc! {r#"
             notes
 
             <!-- verctl:stop {"package":"app","version":"0.4.0","cause":"429 Too Many Requests"} -->
@@ -2545,12 +2548,7 @@ mod tests {
         assert_eq!(state.assets, ["app.pkg"]);
         assert_eq!(
             state.stop,
-            verctl_core::stop::Record::Read(verctl_core::stop::Stop::new(
-                "app",
-                "0.4.0",
-                "429 Too Many Requests",
-                None,
-            ))
+            Record::Read(Stop::new("app", "0.4.0", "429 Too Many Requests", None))
         );
     }
 
