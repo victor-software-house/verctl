@@ -650,6 +650,35 @@ Before its draft, `release` runs the checks `release_checks` names, `[registry, 
 `release --dry-run` makes every read the release makes and writes nothing, so it needs `GITHUB_TOKEN` and fails where the release would.  
 `--crates-io-api` and `--crates-io-index` point a run at another crates.io, such as its staging instance.
 
+## First publish notes
+
+Four details come up often when a repository publishes through verctl for the first time.
+
+### `--access` and restricted registries
+
+The stock `bun` publisher sets `default_argv` to `["--access", "public"]`, which verctl appends only when no non-empty `registry` resolves for the package.
+When a package sets `registry: github` (or another non-empty registry URL), verctl passes `--registry` (or `--config` when a `bunfig.toml` exists) and never appends `--access public`, so a restricted package cannot be published as public by accident.
+If a restricted package relies on `bunfig.toml` alone without setting `registry` in `.ctl/ver.yaml`, either set `registry` on the package or clear `publishers.bun.default_argv` (`[]`) so `--access public` is not appended.
+
+### `GITHUB_TOKEN` locally
+
+`verctl` reads `GITHUB_TOKEN` (or `GH_TOKEN`) directly from the environment and never calls the `gh` CLI or reads a `gh auth` session.
+Signing in with `gh auth login` does not supply a token to `verctl`.
+Before running `release`, `release --dry-run`, or `version --pr` locally, export a token explicitly, for example `export GITHUB_TOKEN="$(gh auth token)"`.
+`release` requires the token before creating the draft Release and before any registry upload, so a missing token fails upfront instead of after publishing.
+
+### `permission_denied: write_package` on GitHub Packages
+
+On GitHub Packages, `permission_denied: write_package` is a package-settings problem rather than a bad workflow token.
+Granting `packages: write` in the workflow is not enough for an existing package.
+The package must also be linked to the publishing repository with Write access under its Actions access settings in the GitHub UI, because no public REST API sets that link on an existing package.
+
+### Which `verctl` finalizes a release
+
+In `release.yml`, the `plan` job resolves `verctl` from the current default branch's mise pin and passes that exact version (`packslip:victor-software-house/verctl@<version>`) to every `assets` and `publish` job.
+Releases run from `HEAD` rather than checking out an older historical commit, so a retry after a tooling fix always finalizes with the newer pinned binary.
+In a hand-written workflow that checks out an older release commit by SHA, pin the finalizing `verctl` version from the workflow itself instead of reading the mise pin from the older commit.
+
 ## Operator documents
 
 Clap remains the command grammar.  
