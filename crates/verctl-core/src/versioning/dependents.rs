@@ -214,7 +214,7 @@ fn rewrite_npm_section(
     rewrites: &mut Vec<Rewrite>,
 ) {
     for prop in deps.properties() {
-        let Ok(name) = prop.name().and_then(|name| name.decoded_value()) else {
+        let Some(name) = prop.name().and_then(|name| name.decoded_value().ok()) else {
             continue;
         };
         let Some(new_version) = bumped.get(&name) else {
@@ -281,17 +281,33 @@ pub(crate) fn rewrite_npm_req(old_req: &str, new_version: &Version) -> Option<St
     if let Ok(exact) = Version::parse(inner) {
         return (exact != *new_version).then(|| format!("{ws_prefix}{new_version}"));
     }
-    let parsed = VersionReq::parse(inner).ok()?;
+    let (op, rest) = split_simple_op(inner);
+    let is_bare_partial = op.is_empty()
+        && !rest.is_empty()
+        && rest
+            .split('.')
+            .all(|part| !part.is_empty() && part.chars().all(|ch| ch.is_ascii_digit()));
+    let parse_input = if is_bare_partial {
+        format!("~{inner}")
+    } else {
+        inner.to_owned()
+    };
+    let parsed = VersionReq::parse(&parse_input).ok()?;
     if parsed.matches(new_version) {
         return None;
     }
-    let (op, rest) = split_simple_op(inner);
     let candidate = format_preserved(op, rest, new_version, "^");
-    let final_inner = if VersionReq::parse(&candidate).is_ok_and(|req| req.matches(new_version)) {
-        candidate
+    let check_candidate = if is_bare_partial {
+        format!("~{candidate}")
     } else {
-        format!("^{new_version}")
+        candidate.clone()
     };
+    let final_inner =
+        if VersionReq::parse(&check_candidate).is_ok_and(|req| req.matches(new_version)) {
+            candidate
+        } else {
+            format!("^{new_version}")
+        };
     Some(format!("{ws_prefix}{final_inner}"))
 }
 

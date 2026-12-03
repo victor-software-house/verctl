@@ -60,6 +60,12 @@ fn npm_requirement_rewrites_skip_dynamic_protocols_and_preserve_workspace_prefix
         Some("1.2.1".into())
     );
     assert_eq!(rewrite_npm_req("1.2.0", &ver("1.2.0")), None);
+    assert_eq!(rewrite_npm_req("1.2", &ver("1.3.0")), Some("1.3".into()));
+    assert_eq!(rewrite_npm_req("workspace:1.2", &ver("1.2.5")), None);
+    assert_eq!(
+        rewrite_npm_req("workspace:1.2", &ver("1.3.0")),
+        Some("workspace:1.3".into())
+    );
 }
 
 #[test]

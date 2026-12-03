@@ -178,6 +178,12 @@ fn cascade_dependents(
     entries: &mut BTreeMap<String, PlanEntry>,
 ) -> Result<BTreeMap<String, Vec<dependents::Rewrite>>> {
     let mut all_rewrites = BTreeMap::new();
+    let currents = config
+        .packages
+        .iter()
+        .filter(|spec| !spec.marker)
+        .map(|spec| Ok((spec, spec.current(config, root)?)))
+        .collect::<Result<Vec<_>>>()?;
     let max_passes = config.packages.len().saturating_add(1);
     for _ in 0..max_passes {
         let entry_list: Vec<PlanEntry> = entries.values().cloned().collect();
@@ -186,11 +192,7 @@ fn cascade_dependents(
             break;
         }
         let mut changed = false;
-        for spec in &config.packages {
-            if spec.marker {
-                continue;
-            }
-            let current = spec.current(config, root)?;
+        for (spec, current) in &currents {
             let rewrites = dependents::plan_rewrites(&current.path, &current.raw, &bumped)?;
             if rewrites.is_empty() {
                 continue;
@@ -219,11 +221,11 @@ fn cascade_dependents(
                         spec.name.clone(),
                         PlanEntry {
                             name: spec.name.clone(),
-                            from: current.version,
+                            from: current.version.clone(),
                             to,
                             bump: Bump::Patch,
-                            path: current.path,
-                            driver: current.driver,
+                            path: current.path.clone(),
+                            driver: current.driver.clone(),
                         },
                     );
                     changed = true;
