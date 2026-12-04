@@ -23,23 +23,26 @@ An `assets.<id>` target SHALL accept `macos_signing` with values `none` (default
 
 ### Requirement: Archive asset builds sign and notarize macOS executables with no ad-hoc fallback
 
-For `tar.gz` or `zip` targets with `macos_signing: app`, `verctl release asset <id>` SHALL fail fast if notary env vars are unset when `sign` is omitted.
-It SHALL sign with `Developer ID Application` (`--options runtime --timestamp`), run `xcrun notarytool submit --wait --output-format json` and fail unless `status == "Accepted"` (printing `notarytool log <id>` on failure), and always run `codesign --verify --strict` after built-in or custom `sign`.
+For `tar.gz` or `zip` targets with `macos_signing: app`, `verctl release asset <id>` SHALL fail fast if notary env vars are unset.
+It SHALL sign with `Developer ID Application` (`--options runtime --timestamp`) or run `sign` when set, then always run `xcrun notarytool submit --wait --output-format json` (`status == "Accepted"`, printing `notarytool log <id>` on failure) and `codesign --verify --strict` before packing.
 
 #### Scenario: Missing notary credentials abort before packing
 
 - **WHEN** `verctl release asset darwin-arm64` runs with `macos_signing: app` while `NOTARY_KEY_PATH` is unset
 - **THEN** the command exits non-zero naming `NOTARY_KEY_PATH` and writes no archive
 
-#### Scenario: Custom sign override replaces built-in signing but still verifies
+#### Scenario: Custom sign override replaces signing while notarization and verification still run
 
 - **WHEN** `assets.darwin-arm64` sets `macos_signing: app` and `sign: [mise, run, macos:sign-binary, "{binary}"]`
-- **THEN** `verctl release asset darwin-arm64` runs that argv with `{binary}` expanded and still runs `codesign --verify --strict` before packing
+- **THEN** `verctl release asset darwin-arm64` runs that argv with `{binary}` expanded, then still runs `notarytool submit` (`status == "Accepted"`) and `codesign --verify --strict` before packing
 
 ### Requirement: Raw macOS assets always verify signature and Gatekeeper status before staging
 
-After any `sign` step, `verctl release asset <id>` SHALL always verify signed raw macOS assets by extension regardless of `app` vs `installer` mode: `.pkg` via `pkgutil`, `spctl --type install`, and `stapler validate`; `.app.zip` via `ditto -x -k`, `codesign --verify --strict --deep`, `spctl --type execute`, and `stapler validate`; `.mobileconfig` via `security cms -D`.
-`Config::load` SHALL reject other raw extensions under non-`none` `macos_signing`.
+After any `sign` step, `verctl release asset <id>` SHALL verify signed raw assets by extension regardless of `app` vs `installer` mode.
+`.pkg` files SHALL pass `pkgutil`, `spctl --type install`, and `stapler validate`.
+`.app.zip` files SHALL unpack via `ditto -x -k` and pass `codesign --verify --strict --deep`, `spctl --type execute`, and `stapler validate`.
+`.mobileconfig` files SHALL pass `security cms -D`.
+`Config::load` SHALL reject other raw extensions when signed.
 
 #### Scenario: Staging rejects an unstapled package
 

@@ -27,11 +27,9 @@ Add three fields to `AssetTarget` in [`crates/verctl-core/src/config/assets.rs`]
 
 1. **Archive targets (`format: tar.gz` or `zip`) with `macos_signing: app`:**
    - After `build` and before archive packing:
-     - When `sign` is omitted, `verctl release asset` checks `NOTARY_KEY_PATH`, `NOTARY_KEY_ID`, and `NOTARY_ISSUER_ID`, failing before signing if any is missing with no ad-hoc `-` fallback.
-     - It signs each executable with `codesign --force --options runtime --timestamp --sign "Developer ID Application" <path>`.
-     - It creates a temp zip via `ditto -c -k --keepParent` and runs `xcrun notarytool submit <zip> --key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait --output-format json`.
-       It parses the JSON output, fails unless `status` is `"Accepted"` (printing `xcrun notarytool log <id>` on failure), and removes the temp zip.
-     - When `sign` is set, `verctl` runs that argv in place of built-in signing and notarization.
+     - `verctl release asset` checks `NOTARY_KEY_PATH`, `NOTARY_KEY_ID`, and `NOTARY_ISSUER_ID`, failing before signing if any is missing with no ad-hoc `-` fallback.
+     - When `sign` is omitted, it signs each executable with `codesign --force --options runtime --timestamp --sign "Developer ID Application" <path>`; when `sign` is set, it runs that argv instead (for example to pass custom `--entitlements`).
+     - In both paths, `verctl` always creates a temp zip via `ditto -c -k --keepParent`, runs `xcrun notarytool submit <zip> --key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait --output-format json`, fails unless `status` is `"Accepted"` (printing `xcrun notarytool log <id>` on failure), and removes the temp zip.
      - In both paths, `verctl` always runs `codesign --verify --strict --verbose=2 <path>` and checks that `codesign -dv` reports `runtime` and no ad-hoc signature before packing.
    - **Disable:** omit `macos_signing` or set `macos_signing: none`.
 2. **Raw targets (`format: raw`) with `macos_signing: installer` or `app`:**
@@ -40,7 +38,7 @@ Add three fields to `AssetTarget` in [`crates/verctl-core/src/config/assets.rs`]
    - Verification always runs after any `sign` step and before staging, dispatched by raw file extension regardless of `app` vs `installer` mode:
      - Any raw file ending in `.pkg` runs `pkgutil --check-signature <file>`, `spctl --assess -vv --type install <file>`, and `xcrun stapler validate <file>`.
      - Any raw file ending in `.app.zip` unpacks via `ditto -x -k` into a temp dir and runs `codesign --verify --strict --deep`, `spctl --assess -vv --type execute`, and `xcrun stapler validate` on the `.app` bundle.
-     - Any raw file ending in `.mobileconfig` runs `security cms -D -i <file>` to confirm a valid signed CMS envelope.
+     - Any raw file ending in `.mobileconfig` runs `security cms -D -i <file>` to confirm a valid signed Cryptographic Message Syntax envelope.
      - `Config::load` rejects any other `raw` file extension under non-`none` `macos_signing` so no signed raw asset can skip verification.
 
 ### Alternatives considered
