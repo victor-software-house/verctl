@@ -150,7 +150,13 @@ struct CommitBucket {
 /// completeness checks while being omitted from `pending.assets`.
 #[cfg(test)]
 pub(super) fn group(states: Vec<PackageState>) -> Plan {
-    group_with(states, &BTreeSet::new(), &BTreeMap::new(), &BTreeMap::new())
+    group_with(
+        states,
+        &BTreeSet::new(),
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        None,
+    )
 }
 
 pub(super) fn group_with(
@@ -158,6 +164,7 @@ pub(super) fn group_with(
     external: &BTreeSet<String>,
     macos_signing: &BTreeMap<String, MacosSigning>,
     outputs: &BTreeMap<String, Vec<String>>,
+    root_prefix: Option<&str>,
 ) -> Plan {
     let mut by_commit: BTreeMap<String, CommitBucket> = BTreeMap::new();
     let mut shortfalls = Vec::new();
@@ -201,7 +208,10 @@ pub(super) fn group_with(
                     let files = target_outputs(&target, outputs);
                     let asset_paths = files
                         .iter()
-                        .map(|name| format!("**/{name}"))
+                        .map(|name| {
+                            root_prefix
+                                .map_or_else(|| name.clone(), |prefix| format!("{prefix}/{name}"))
+                        })
                         .collect::<Vec<_>>()
                         .join(&newline);
                     AssetJob {

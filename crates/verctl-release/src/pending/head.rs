@@ -1,6 +1,7 @@
 //! HEAD declared-assets resolution for `pending`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::env;
 use std::path::Path;
 
 use anyhow::Result;
@@ -20,6 +21,9 @@ pub(super) struct HeadAssets {
     pub(super) macos_signing: BTreeMap<String, MacosSigning>,
     /// All resolved uploaded asset file names per target id.
     pub(super) outputs: BTreeMap<String, Vec<String>>,
+    /// Relative config root prefix for anchored workflow asset paths, or `None`
+    /// when assets stage directly at the checkout root.
+    pub(super) root_prefix: Option<String>,
     /// The packslip bundle, when HEAD sets `packslip`.
     pub(super) bundle: Option<&'static str>,
     /// The tag of that Release.
@@ -41,6 +45,7 @@ pub(super) fn resolve(
             external: BTreeSet::new(),
             macos_signing: BTreeMap::new(),
             outputs: BTreeMap::new(),
+            root_prefix: None,
             bundle: None,
             tag: String::new(),
         });
@@ -52,6 +57,7 @@ pub(super) fn resolve(
             external: BTreeSet::new(),
             macos_signing: BTreeMap::new(),
             outputs: BTreeMap::new(),
+            root_prefix: None,
             bundle: None,
             tag: String::new(),
         });
@@ -78,7 +84,7 @@ pub(super) fn resolve(
         .collect();
     let mut outputs: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut targets = Vec::new();
-    for target in plan.matrix.include {
+    for target in &plan.matrix.include {
         let matched: Vec<String> = plan
             .outputs_of(&target.id)
             .iter()
@@ -87,7 +93,7 @@ pub(super) fn resolve(
             .collect();
         if !matched.is_empty() {
             outputs.insert(target.id.clone(), matched);
-            targets.push(target);
+            targets.push(target.clone());
         }
     }
     Ok(HeadAssets {
@@ -95,7 +101,24 @@ pub(super) fn resolve(
         external,
         macos_signing,
         outputs,
+        root_prefix: staged_prefix(root),
         bundle,
         tag: plan.tag,
     })
+}
+
+/// Relative prefix from the checkout root to `root` when `root` is a
+/// subdirectory, or `None` when staged assets land directly at the checkout
+/// root.
+fn staged_prefix(root: &Path) -> Option<String> {
+    let relative = if root.is_absolute() {
+        env::current_dir()
+            .ok()
+            .and_then(|cwd| root.strip_prefix(cwd).ok().map(Path::to_path_buf))?
+    } else {
+        root.to_path_buf()
+    };
+    let cleaned = relative.strip_prefix(".").unwrap_or(&relative);
+    let text = cleaned.to_str()?.trim_matches('/');
+    (!text.is_empty()).then(|| text.to_owned())
 }

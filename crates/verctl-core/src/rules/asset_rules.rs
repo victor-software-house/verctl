@@ -542,17 +542,17 @@ pub fn triple<'a>(id: &str, spec: &'a AssetTarget) -> Option<&'a str> {
 /// with that name, or `None` when every output has its own.
 #[must_use]
 pub fn asset_name_clash(assets: &Assets, bin: &str) -> Option<(String, String, String)> {
-    let mut named: BTreeMap<String, &str> = BTreeMap::new();
+    let mut seen: BTreeMap<String, &str> = BTreeMap::new();
     for (id, spec) in &assets.targets {
         let known = KNOWN.iter().find(|known| known.id == id);
         let os = spec.os.as_deref().or(known.map(|known| known.os));
         let arch = spec.arch.as_deref().or(known.map(|known| known.arch));
         let triple = spec.triple.as_deref().or(known.map(|known| known.triple));
-        let Some(names) = asset_names(id, spec, bin, "{version}", os, arch, triple) else {
+        let Some(resolved) = asset_names(id, spec, bin, "{version}", os, arch, triple) else {
             continue;
         };
-        for name in names {
-            if let Some(first) = named.insert(name.clone(), id) {
+        for name in resolved {
+            if let Some(first) = seen.insert(name.clone(), id) {
                 return Some((first.to_owned(), id.clone(), name));
             }
         }

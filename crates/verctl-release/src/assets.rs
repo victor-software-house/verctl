@@ -124,6 +124,11 @@ pub struct AssetsPlan {
     /// standalone `assets.attest`).
     #[serde(skip)]
     attest: Option<Attest>,
+    /// Primary Cargo package name (first entry in `packages`), used to pass
+    /// `-p <package>` when stock Cargo builds run `cargo rustc` for
+    /// `info_plist`.
+    #[serde(skip)]
+    package: String,
     /// The files written from a command's output into every archive.
     #[serde(skip)]
     generated: Vec<Generated>,
@@ -321,6 +326,7 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         signs,
         outputs,
         attest,
+        package: package.name.clone(),
         generated: assets.generated,
     })
 }
@@ -637,12 +643,29 @@ fn run_recipe(
         let prepare = expand(&recipe.prepare, &ctx);
         process::run_inherit(&prepare, BUILD_TIMEOUT).context("assets.prepare")?;
     }
-    let build = if let Some(abs_plist) = info_plist.as_deref().filter(|_| !recipe.custom_build) {
-        macos_signing::cargo_rustc_info_plist_argv(&target.triple, &plan.bin, abs_plist)?
+    if let Some(abs_plist) = info_plist.as_deref().filter(|_| !recipe.custom_build) {
+        if matches!(
+            plan.packs.get(&target.id),
+            Some(Pack::Files {
+                dir: _,
+                files: _,
+                list: _,
+            })
+        ) {
+            let stock = expand(&recipe.build, &ctx);
+            process::run_inherit(&stock, BUILD_TIMEOUT).context("assets.build")?;
+        }
+        let build = macos_signing::cargo_rustc_info_plist_argv(
+            &plan.package,
+            &target.triple,
+            &plan.bin,
+            abs_plist,
+        )?;
+        process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
     } else {
-        expand(&recipe.build, &ctx)
-    };
-    process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
+        let build = expand(&recipe.build, &ctx);
+        process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
+    }
     Ok(())
 }
 

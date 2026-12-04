@@ -139,7 +139,8 @@ pub(super) fn every_tarball_is_its_own(assets: &Option<Assets>, config: &Config)
 /// conflict with `packslip.attest` when both are set.
 #[expect(
     clippy::ref_option,
-    reason = "garde passes the field as it is declared"
+    clippy::trivially_copy_pass_by_ref,
+    reason = "garde passes custom validators a reference to the field as declared"
 )]
 pub(super) fn assets_attest_is_sound(attest: &Option<Attest>, config: &Config) -> garde::Result {
     let Some(mode) = attest else {

@@ -361,7 +361,7 @@ fn only_a_missing_asset_keeps_the_commit_pending() {
             tag: "v0.4.6".into(),
             asset: "demo-darwin-arm64.tar.gz".into(),
             assets: vec!["demo-darwin-arm64.tar.gz".into()],
-            asset_paths: "**/demo-darwin-arm64.tar.gz".into(),
+            asset_paths: "demo-darwin-arm64.tar.gz".into(),
             macos_signing: MacosSigning::None,
         }]
     );
@@ -824,7 +824,13 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
         None,
     );
     assert!(!state.complete);
-    let pending = group_with(vec![state], &external, &BTreeMap::new(), &BTreeMap::new());
+    let pending = group_with(
+        vec![state],
+        &external,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        None,
+    );
     assert_eq!(pending.assets.len(), 1);
     assert_eq!(pending.assets[0].id, "linux-x64");
     write_github_output(&pending, &path).unwrap();
@@ -870,6 +876,7 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
         &external,
         &BTreeMap::new(),
         &BTreeMap::new(),
+        None,
     );
     assert_eq!(ext_pending.assets, Vec::<AssetJob>::new());
     assert_eq!(ext_pending.commits[0].declared, ["App.pkg"]);
@@ -898,7 +905,13 @@ fn pending_github_output_emits_per_target_macos_signing_modes() {
         "v0.4.6",
         None,
     );
-    let pending = group_with(vec![state], &BTreeSet::new(), &signing, &BTreeMap::new());
+    let pending = group_with(
+        vec![state],
+        &BTreeSet::new(),
+        &signing,
+        &BTreeMap::new(),
+        None,
+    );
     write_github_output(&pending, &path).unwrap();
     let written = fs::read_to_string(&path).unwrap();
     let assets_line = written
@@ -962,7 +975,7 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
         None,
     );
     assert!(!state.complete);
-    let pending = group_with(vec![state], &BTreeSet::new(), &signing, &outputs);
+    let pending = group_with(vec![state], &BTreeSet::new(), &signing, &outputs, None);
     assert_eq!(pending.assets.len(), 1);
     assert_eq!(
         pending.assets[0].assets,
@@ -971,9 +984,35 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
     assert_eq!(
         pending.assets[0].asset_paths,
         indoc! {"
-            **/app.pkg
-            **/App.app.zip
-            **/app.mobileconfig
+            app.pkg
+            App.app.zip
+            app.mobileconfig
+        "}
+        .trim_end()
+    );
+    let nested_state = state_of_with(
+        &entry("demo", "0.4.6"),
+        at("bbb", 0),
+        Registry::Listed,
+        &draft(&[]),
+        &[bundle.clone()],
+        &outputs,
+        "v0.4.6",
+        None,
+    );
+    let nested = group_with(
+        vec![nested_state],
+        &BTreeSet::new(),
+        &signing,
+        &outputs,
+        Some("apps/cli"),
+    );
+    assert_eq!(
+        nested.assets[0].asset_paths,
+        indoc! {"
+            apps/cli/app.pkg
+            apps/cli/App.app.zip
+            apps/cli/app.mobileconfig
         "}
         .trim_end()
     );

@@ -184,8 +184,8 @@ pub struct AssetJob {
     /// Every asset file name staged by this target (one entry for archive and
     /// single-file raw targets, multiple for multi-file `raw` `outputs`).
     pub assets: Vec<String>,
-    /// Newline-separated `**/<name>` globs matching every staged file of this
-    /// target, ready for `actions/upload-artifact` and
+    /// Newline-separated root-anchored paths matching every staged file of
+    /// this target, ready for `actions/upload-artifact` and
     /// `actions/attest-build-provenance`.
     pub asset_paths: String,
     /// macOS Developer ID signing mode for this target (`none`, `app`, or
@@ -286,6 +286,7 @@ pub fn pending(
         external,
         macos_signing,
         outputs,
+        root_prefix,
         bundle,
         tag: assets_tag,
     } = head::resolve(config, root, assets, declared_assets)?;
@@ -362,7 +363,13 @@ pub fn pending(
     Ok(Plan {
         partials,
         post_tag_members,
-        ..group_with(states, &external, &macos_signing, &outputs)
+        ..group_with(
+            states,
+            &external,
+            &macos_signing,
+            &outputs,
+            root_prefix.as_deref(),
+        )
     })
 }
 

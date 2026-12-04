@@ -81,6 +81,7 @@ impl NotaryCredentials {
 /// binary's Mach-O `__TEXT,__info_plist` section without overriding
 /// `.cargo/config.toml` or environment rustflags.
 pub(super) fn cargo_rustc_info_plist_argv(
+    package: &str,
     triple: &str,
     bin: &str,
     abs_plist: &Path,
@@ -94,6 +95,8 @@ pub(super) fn cargo_rustc_info_plist_argv(
         "--locked",
         "--target",
         triple,
+        "-p",
+        package,
         "--bin",
         bin,
         "--",
