@@ -1,6 +1,6 @@
 # Design: native macOS Developer ID signing and notarization in release assets
 
-This design covers [VER-172][tasks] and builds on [`release-asset-formats`][release-asset-formats] and [`.github/workflows/release.yml`][release-yml].
+This design covers [VER-173][tasks] and builds on [`release-asset-formats`][release-asset-formats] and [`.github/workflows/release.yml`][release-yml].
 
 ## 1. Declarative schema in `.ctl/ver.yaml`
 

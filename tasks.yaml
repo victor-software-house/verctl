@@ -168,7 +168,7 @@ queue:
     notes:
       - '2026-11-30, it waits on the ctl-core release whose binaries print a man page.'
 
-  - id: VER-172
+  - id: VER-173
     title: Native macOS Developer ID signing and notarization in release assets
     scope: release
     outcome: >-

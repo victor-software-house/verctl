@@ -1,6 +1,6 @@
 # Tasks: native macOS Developer ID signing and notarization in release assets
 
-Tracked as [VER-172][tasks].
+Tracked as [VER-173][tasks].
 Compile, format, lint, and test tasks run on CI or the build host, not on the authoring Mac.
 
 ## 1. Config schema and plan matrix (`verctl-core`, `verctl-release`)
