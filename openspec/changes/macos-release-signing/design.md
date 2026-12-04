@@ -38,7 +38,8 @@ Add three fields to `AssetTarget` in [`crates/verctl-core/src/config/assets.rs`]
    - Verification always runs after any `sign` step and before staging, dispatched by raw file extension regardless of `app` vs `installer` mode:
      - Any raw file ending in `.pkg` runs `pkgutil --check-signature <file>`, `spctl --assess -vv --type install <file>`, and `xcrun stapler validate <file>`.
      - Any raw file ending in `.app.zip` unpacks via `ditto -x -k` into a temp dir and runs `codesign --verify --strict --deep`, `spctl --assess -vv --type execute`, and `xcrun stapler validate` on the `.app` bundle.
-     - Any raw file ending in `.mobileconfig` runs `security cms -D -i <file>` to confirm a valid signed Cryptographic Message Syntax envelope.
+     - Any raw `.mobileconfig` runs `security cms -D -i <file>` and checks the signer chain against the system trust store (such as `openssl smime -verify -inform DER`).
+       The signer Team ID must match our Developer ID identity, rejecting self-signed or untrusted signers.
      - `Config::load` rejects any other `raw` file extension under non-`none` `macos_signing` so no signed raw asset can skip verification.
 
 ### Alternatives considered

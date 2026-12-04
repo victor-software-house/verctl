@@ -41,8 +41,7 @@ It SHALL sign with `Developer ID Application` (`--options runtime --timestamp`) 
 After any `sign` step, `verctl release asset <id>` SHALL verify signed raw assets by extension regardless of `app` vs `installer` mode.
 `.pkg` files SHALL pass `pkgutil`, `spctl --type install`, and `stapler validate`.
 `.app.zip` files SHALL unpack via `ditto -x -k` and pass `codesign --verify --strict --deep`, `spctl --type execute`, and `stapler validate`.
-`.mobileconfig` files SHALL pass `security cms -D`.
-`Config::load` SHALL reject other raw extensions when signed.
+`.mobileconfig` files SHALL pass `security cms -D` and trusted signer-chain verification matching the configured Developer ID Team ID.
 
 #### Scenario: Staging rejects an unstapled package
 
@@ -53,6 +52,10 @@ After any `sign` step, `verctl release asset <id>` SHALL verify signed raw asset
 
 - **WHEN** `assets.macos-app` sets `os: darwin`, `arch: arm64`, `format: raw`, `macos_signing: app`, `file: build/App.app.zip`, and a custom `sign` argv that leaves the `.app` unsigned
 - **THEN** `verctl release asset macos-app` fails on `codesign --verify --strict --deep` without staging `App.app.zip`
+
+### Requirement: Signed raw assets require a supported extension
+
+`Config::load` SHALL reject any `format: raw` target with non-`none` `macos_signing` whose file extension is not `.pkg`, `.app.zip`, or `.mobileconfig`.
 
 #### Scenario: Unsupported raw extension under macos_signing is rejected
 
