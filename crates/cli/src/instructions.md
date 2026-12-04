@@ -291,7 +291,7 @@ Do not infer bumps from `feat:` / `fix:` commit subjects.
 ### Templates
 
 Render through minijinja (Jinja2) files.  
-Defaults live in `crates/verctl-core/src/assets/` (`changelog.jinja`, `dependency-changelog.jinja`).
+Defaults live in `crates/core/src/assets/` (`changelog.jinja`, `dependency-changelog.jinja`).
 Repos may override the paths.
 
 ### Links and credits

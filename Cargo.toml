@@ -1,14 +1,14 @@
 [workspace]
 members = [
-  "crates/verctl-core",
-  "crates/verctl-git",
-  "crates/verctl-github",
-  "crates/verctl-registry",
-  "crates/verctl-release",
-  "crates/verctl-test-support",
-  "crates/verctl",
+  "crates/core",
+  "crates/git",
+  "crates/github",
+  "crates/registry",
+  "crates/release",
+  "crates/test-support",
+  "crates/cli",
 ]
-default-members = ["crates/verctl"]
+default-members = ["crates/cli"]
 resolver = "3"
 
 [workspace.package]
@@ -19,12 +19,12 @@ license = "MIT"
 repository = "https://github.com/victor-software-house/verctl"
 
 [workspace.dependencies]
-verctl-core = { path = "crates/verctl-core", version = "=0.10.0-rc.1" }
-verctl-git = { path = "crates/verctl-git", version = "=0.10.0-rc.1" }
-verctl-github = { path = "crates/verctl-github", version = "=0.10.0-rc.1" }
-verctl-registry = { path = "crates/verctl-registry", version = "=0.10.0-rc.1" }
-verctl-release = { path = "crates/verctl-release", version = "=0.10.0-rc.1" }
-verctl-test-support = { path = "crates/verctl-test-support" }
+verctl-core = { path = "crates/core", version = "=0.10.0-rc.1" }
+verctl-git = { path = "crates/git", version = "=0.10.0-rc.1" }
+verctl-github = { path = "crates/github", version = "=0.10.0-rc.1" }
+verctl-registry = { path = "crates/registry", version = "=0.10.0-rc.1" }
+verctl-release = { path = "crates/release", version = "=0.10.0-rc.1" }
+verctl-test-support = { path = "crates/test-support" }
 
 anyhow = "1.0.100"
 # The payload of the OIDC token `release packslip` reads the signing workflow

@@ -4,7 +4,7 @@ This design covers [VER-173][tasks] and builds on [`release-asset-formats`][rele
 
 ## 1. Declarative schema in `.ctl/ver.yaml`
 
-Add three fields to `AssetTarget` in [`crates/verctl-core/src/config/assets.rs`][config-assets]:
+Add three fields to `AssetTarget` in [`crates/core/src/config/assets.rs`][config-assets]:
 
 1. **`macos_signing: MacosSigning`** (`#[serde(default)]` = `MacosSigning::None`):
    - `none`: default when omitted; leaves signing disabled and preserves existing behavior for all existing configs.
@@ -76,5 +76,5 @@ Add three fields to `AssetTarget` in [`crates/verctl-core/src/config/assets.rs`]
 
 [tasks]: ../../../tasks.yaml
 [release-asset-formats]: ../../../openspec/specs/release-asset-formats/spec.md
-[config-assets]: ../../../crates/verctl-core/src/config/assets.rs
+[config-assets]: ../../../crates/core/src/config/assets.rs
 [release-yml]: ../../../.github/workflows/release.yml

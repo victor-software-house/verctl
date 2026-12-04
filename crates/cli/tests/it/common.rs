@@ -124,7 +124,7 @@ pub(crate) fn on_default_branch(dir: &Path) {
     git(dir, &["update-ref", "refs/remotes/origin/main", &head]);
 }
 
-/// The workspace root directory (two levels above `crates/verctl`).
+/// The workspace root directory (two levels above `crates/cli`).
 pub(crate) fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()

@@ -90,8 +90,8 @@ Remove the key, and the next Version PR writes `0.8.2`, whose CHANGELOG section 
 
 Rendered with [minijinja](https://crates.io/crates/minijinja) 2.x from these defaults (override either path):
 
-- [`crates/verctl-core/src/assets/changelog.jinja`](crates/verctl-core/src/assets/changelog.jinja)
-- [`crates/verctl-core/src/assets/dependency-changelog.jinja`](crates/verctl-core/src/assets/dependency-changelog.jinja)
+- [`crates/core/src/assets/changelog.jinja`](crates/core/src/assets/changelog.jinja)
+- [`crates/core/src/assets/dependency-changelog.jinja`](crates/core/src/assets/dependency-changelog.jinja)
 
 Default release line:
 

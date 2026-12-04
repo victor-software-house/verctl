@@ -13,7 +13,7 @@ All six workspace crates (`verctl-core`, `verctl-git`, `verctl-github`, `verctl-
 #### Scenario: Workspace builds, packages, and checks served files from `crates/`
 
 - **WHEN** `mise run verify`, `cargo package --workspace`, and `verctl check` run in CI
-- **THEN** every workspace crate resolves under `crates/`, `operator_docs` reads `crates/verctl/src/instructions.md`, and `.ctl/ver.yaml` pin patterns match `path = "crates/verctl-*"` in root `Cargo.toml`.
+- **THEN** every workspace crate resolves under `crates/`, `operator_docs` reads `crates/cli/src/instructions.md`, and `.ctl/ver.yaml` pin patterns match `path = "crates/verctl-*"` in root `Cargo.toml`.
 
 ### Requirement: Release `.tar.gz` assets pack in-process without a `tar` subprocess
 
