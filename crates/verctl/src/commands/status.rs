@@ -72,8 +72,7 @@ pub(crate) fn status_report(args: &StatusArgs) -> Result<StatusReport> {
     if args.vendored.is_none()
         && let Some(path) = &args.github_output
     {
-        let crates_io = publish::has_crates_io_uploads(&config, root)?;
-        write_workflow_metadata(path, crates_io)?;
+        write_workflow_metadata(path, &config, root)?;
     }
     let enforcement = if args.vendored.is_some() {
         gate::Enforcement::Unknown {
@@ -121,7 +120,8 @@ pub(crate) fn status_report(args: &StatusArgs) -> Result<StatusReport> {
 
 /// Appends `verctl-version` and `crates-io` to `path` for the release
 /// workflow's later jobs.
-fn write_workflow_metadata(path: &Path, crates_io: bool) -> Result<()> {
+fn write_workflow_metadata(path: &Path, config: &Config, root: &Path) -> Result<()> {
+    let crates_io = publish::has_crates_io_uploads(config, root)?;
     github::write_output(
         path,
         &formatdoc! {"
