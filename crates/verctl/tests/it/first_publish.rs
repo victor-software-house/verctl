@@ -2299,3 +2299,45 @@ async fn a_listed_zero_workspace_without_a_tag_is_planned() {
     assert_eq!(draft["tag_name"], "v0.0.0", "{draft}");
     assert_eq!(count(&world.github, "PATCH").await, 1);
 }
+
+/// A `0.0.0` Cargo workspace where one member is already listed at `0.0.0` and
+/// another is still missing stays out of plain `release` and out of
+/// `bootstrap` naming only the listed member, and joins once `--new` allows
+/// the missing member.
+#[tokio::test]
+async fn partially_listed_zero_workspace_requires_new_for_missing_members() {
+    let world = World::new().await;
+    world.fake_cargo();
+    zero_workspace(world.repo(), &["demo-core", "demo-cli"], "");
+    let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
+    live_on_crates_io(&world, "demo-core", "0.0.0").await;
+    pending_on_crates_io(&world, "demo-cli", "0.0.0").await;
+    new_release(&world, "v0.0.0", &head).await;
+
+    let plain = release(&world, &[("GITHUB_TOKEN", "gh-token")], &[]);
+    let plain_report = report(&plain);
+    assert_eq!(
+        plain_report["outcome"], "nothing-to-release",
+        "{plain_report}"
+    );
+    assert_eq!(world.cargo_calls(), Vec::<String>::new());
+
+    let partial = bootstrap(
+        &world,
+        &[("GITHUB_TOKEN", "gh-token")],
+        &["--dry-run", "demo-core"],
+    );
+    let partial_report = report(&partial);
+    assert_eq!(
+        partial_report["outcome"], "nothing-to-release",
+        "{partial_report}"
+    );
+
+    let resume = bootstrap(
+        &world,
+        &[("GITHUB_TOKEN", "gh-token")],
+        &["--dry-run", "demo-cli"],
+    );
+    let resume_report = report(&resume);
+    assert_eq!(resume_report["releases"], json!(["would create v0.0.0"]));
+}

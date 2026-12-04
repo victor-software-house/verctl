@@ -466,10 +466,9 @@ pub(crate) fn version_in(driver: &Driver, raw: &str) -> Option<String> {
 
 /// Whether a package at `0.0.0` joins the plan.
 ///
-/// Every upload must target crates.io (standalone or Cargo workspace), and no
-/// crate may already exist on crates.io without `0.0.0`. The package joins
-/// when the index at `index` already lists `0.0.0` for at least one crate, or
-/// when `new_crates` allows at least one missing crate.
+/// Every upload must target crates.io (standalone or Cargo workspace), no
+/// crate may already exist on crates.io without `0.0.0`, and every crate
+/// missing from crates.io must be allowed by `new_crates`.
 pub(crate) fn zero_planned(
     config: &Config,
     root: &Path,
@@ -485,23 +484,17 @@ pub(crate) fn zero_planned(
     if uploads.is_empty() {
         return Ok(false);
     }
-    let mut any_listed = false;
-    let mut any_allowed = false;
     for upload in &uploads {
         let Check::CratesIo { name } = &upload.check else {
             return Ok(false);
         };
         match registry::crates_io_listing(index, name, &upload.version)? {
-            registry::IndexStatus::Listed => any_listed = true,
-            registry::IndexStatus::NoCrate => {
-                if new_crates.allows(name) {
-                    any_allowed = true;
-                }
-            }
-            registry::IndexStatus::Unlisted => return Ok(false),
+            registry::IndexStatus::Listed => {}
+            registry::IndexStatus::NoCrate if new_crates.allows(name) => {}
+            registry::IndexStatus::NoCrate | registry::IndexStatus::Unlisted => return Ok(false),
         }
     }
-    Ok(any_listed || any_allowed)
+    Ok(true)
 }
 
 /// The tag and title `release` creates for `entry`, a package at `0.0.0` that

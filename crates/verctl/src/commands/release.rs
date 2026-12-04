@@ -184,7 +184,7 @@ pub(crate) fn trust_report(args: &TrustArgs, release: &ReleaseArgs) -> Result<Cr
     let request = trust::Request::new(&args.crates, args.writes_under(release), crates_io)
         .with_policy(args.trustpub_policy());
     Ok(CratesReport {
-        crates: trust::run(&config, root, &request)?,
+        crates: trust::run_at(&config, path, root, &request)?,
     })
 }
 

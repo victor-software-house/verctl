@@ -46,7 +46,7 @@ use verctl_registry::{self as registry, Check, PublishAccess};
 use crate::first_publish::TrustpubPolicy;
 use crate::gate::{self, Gate};
 use crate::publisher::Upload;
-use crate::{forge, publish, publisher, trust_check};
+use crate::{forge, pending, publish, publisher, trust_check};
 
 mod proof;
 mod trustpub;
@@ -262,7 +262,7 @@ fn on_default_branch(root: &Path, tip: &str, manifest: &Path, name: &str) -> Res
     let document = raw
         .parse::<DocumentMut>()
         .with_context(|| format!("{} at the default branch {tip}", manifest.display()))?;
-    Ok(crate::pending::publishable_package_name(&document).as_deref() == Some(name))
+    Ok(pending::publishable_package_name(&document).as_deref() == Some(name))
 }
 
 /// The crates of `config` against the default branch, fetched first as
