@@ -3,7 +3,7 @@
 A workspace read verctl at v0.1.1 for its twelve packages, each with its own version.  
 Its maintainers measured verctl against the release tooling they already had.  
 They then wrote up what stood between them and deleting that tooling.  
-This file keeps their report, because the ledger rows it produced cite it: [`VER-032` through `VER-039`][ledger].
+This file keeps their report, because the tasks it produced cite it: tag pinning, dependency publish order, publish hooks, release commit proofs, failing skipped checks, documentation gaps, atomic tag creation, and per-package tag templates.
 
 The reporter is not named here, and their internal details are not reproduced.  
 What remains is the argument, which is what the rows are for.
@@ -63,13 +63,13 @@ The question of where a Release puts a tag therefore never comes up.
 Only the **tags** need an atomic step.  
 A Release is derived state that a tag and a changelog section can rebuild, and a tag is what consumers resolve.
 
-Filed as the tag-name row [`VER-039`][ledger] and the whole-set row [`VER-038`][ledger].
+Filed as the tag-template task and the atomic tag-set task.
 
-`VER-039` ships `tags.template`, with the default `v{version}`.  
-A `{name}` in the template gives one tag and one Release per package.  
-It fills each Release body from that package's own CHANGELOG section.  
-verctl refuses a template without `{name}` when versions differ, so it never guesses the first package.  
-The atomic tag push on the git side stays with `VER-038`.
+The tag-template task ships `tags.template`, with the default `v{version}`.
+A `{name}` in the template gives one tag and one Release per package.
+It fills each Release body from that package's own CHANGELOG section.
+verctl refuses a template without `{name}` when versions differ, so it never guesses the first package.
+The atomic tag push on the git side stays with the atomic tag-set task.
 
 ## 2. Publish must follow the dependency graph
 
@@ -80,7 +80,7 @@ The consumer's pinned version then does not resolve.
 They also ask verctl to print the resolved order.  
 In their words, a silent topological sort is a thing nobody debugs until it is wrong.
 
-Filed as the dependency-order row [`VER-033`][ledger].
+Filed as the dependency publish-order task.
 
 ## 3. Before and after steps for publish
 
@@ -106,7 +106,7 @@ It also means a retry can pass while nothing downstream was verified.
 Neither check belongs in verctl, because both are specific to their stack.  
 What they cannot do is wire the checks in: `prepare` has `after`, and publish has no equivalent.
 
-Filed as the before-and-after row [`VER-034`][ledger].
+Filed as the publish hooks task.
 
 ## 4. The commit a release publishes from should be proved
 
@@ -127,7 +127,7 @@ They warn about one detail of building that flag.
 Bind a dispatch input to a step-level `env:` and quote it, and never interpolate it into a `run:` string.  
 Over REST, dispatch inputs arrive as strings and are not coerced to booleans, and the job has write permissions.
 
-Filed as the commit-proof row [`VER-035`][ledger].
+Filed as the release commit-proof task.
 
 ## 5. A check that cannot run must not pass
 
@@ -139,7 +139,7 @@ A typo then shortens the command line instead of failing, and the error appears 
 Each is defensible alone.  
 Together, they let the check pass by not running, in exactly the CI shapes where it matters most.
 
-Filed as the cannot-run row [`VER-036`][ledger].
+Filed as the strict-check task.
 
 ## 6. Questions the README does not answer
 
@@ -156,7 +156,7 @@ Four questions each cost them time:
    A retry then lacks any later fix to that code.  
    Build and publish from the release commit, and finalize with the current tooling.
 
-Filed as the README row [`VER-037`][ledger].
+Filed as the README documentation task.
 
 ## Praise worth keeping
 
@@ -171,5 +171,3 @@ The `occurrences` vocabulary (`once`, `many`, `never`, `{exactly: N}`) is better
 verctl decides how many jobs run, and the workflow decides where a fixed job runs.  
 They called that split a good line.  
 Passing labels through unchanged is what let them keep their own runner labels.
-
-[ledger]: ../tasks.yaml
