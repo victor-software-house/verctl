@@ -205,6 +205,38 @@ pub fn assert_only_allowed(
     );
 }
 
+/// Dirty working-tree file paths under `root`, relative to `root`, using `/`
+/// separators (modified, staged, deleted, or untracked; directories skipped).
+///
+/// Returns an empty set when `root` is not inside a git repository.
+///
+/// # Errors
+///
+/// Returns an error when `git status` cannot be computed.
+pub fn dirty_paths(root: &Path) -> Result<BTreeSet<String>> {
+    let Ok(repo) = discover(root) else {
+        return Ok(BTreeSet::new());
+    };
+    let dirty = status_paths(&repo, Vec::new(), IgnoredFiles::Skip).context("git status")?;
+    let workdir = repo.workdir().unwrap_or(root);
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let workdir = workdir
+        .canonicalize()
+        .unwrap_or_else(|_| workdir.to_path_buf());
+    let mut out = BTreeSet::new();
+    for rel in dirty {
+        let abs = workdir.join(&rel);
+        if abs.is_dir() {
+            continue;
+        }
+        let Ok(under_root) = abs.strip_prefix(&root) else {
+            continue;
+        };
+        out.insert(under_root.to_string_lossy().replace('\\', "/"));
+    }
+    Ok(out)
+}
+
 /// The paths `git status` reports, one entry per path, sorted.
 ///
 /// With [`IgnoredFiles::Skip`]: staged, modified, deleted, and untracked files,

@@ -10,7 +10,8 @@ use serde::de::{self, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 use super::{
-    AssetTarget, Assets, CommandField, DriverSpec, Generated, PackageSpec, Prerelease, Publish,
+    AssetTarget, Assets, AttachPoints, CommandField, DriverSpec, Generated, PackageSpec,
+    Prerelease, Publish,
 };
 
 struct CommandFieldVisitor;
@@ -84,6 +85,9 @@ impl<'de> Visitor<'de> for PackageSpecVisitor {
         let mut marker: Option<bool> = None;
         let mut owners: Option<Option<Vec<String>>> = None;
         let mut trusted_publishing_only: Option<Option<bool>> = None;
+        let mut ecosystem: Option<Option<String>> = None;
+        let mut lockfile: Option<Option<String>> = None;
+        let mut at: Option<AttachPoints> = None;
         let mut format: Option<Option<String>> = None;
         let mut keys: Option<Option<Vec<String>>> = None;
         let mut read: Option<Option<CommandField>> = None;
@@ -111,6 +115,9 @@ impl<'de> Visitor<'de> for PackageSpecVisitor {
                     "trusted_publishing_only",
                     map.next_value()?,
                 )?,
+                "ecosystem" => assign_once(&mut ecosystem, "ecosystem", map.next_value()?)?,
+                "lockfile" => assign_once(&mut lockfile, "lockfile", map.next_value()?)?,
+                "at" => assign_once(&mut at, "at", map.next_value()?)?,
                 "format" => assign_once(&mut format, "format", map.next_value()?)?,
                 "keys" => assign_once(&mut keys, "keys", map.next_value()?)?,
                 "read" => assign_once(&mut read, "read", map.next_value()?)?,
@@ -138,6 +145,9 @@ impl<'de> Visitor<'de> for PackageSpecVisitor {
             marker: marker.unwrap_or(false),
             owners: owners.flatten(),
             trusted_publishing_only: trusted_publishing_only.flatten(),
+            ecosystem: ecosystem.flatten(),
+            lockfile: lockfile.flatten(),
+            at: at.unwrap_or_default(),
             spec: DriverSpec {
                 format: format.flatten(),
                 keys: keys.flatten(),

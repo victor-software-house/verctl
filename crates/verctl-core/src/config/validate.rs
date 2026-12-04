@@ -321,10 +321,11 @@ pub(super) fn python_names_its_publisher(
         if package.path.file_name() == Some(OsStr::new("pyproject.toml"))
             && package.publisher.is_none()
             && package.publish_command().is_none()
+            && package.effective_publish_step(config).is_none()
             && !config.publishers.contains_key(&package.name)
         {
             return Err(garde::Error::new(format!(
-                "package {:?} needs a publisher: verctl has no stock Python publisher; set publisher to a publishers entry, or to none to release on GitHub only",
+                "package {:?} needs a publisher: verctl has no stock Python publisher; set publisher to a publishers entry, an ecosystem with publish, or none to release on GitHub only",
                 package.name
             )));
         }

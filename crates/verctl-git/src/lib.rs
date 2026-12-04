@@ -40,8 +40,8 @@ pub use remote::{
 #[cfg(test)]
 use remote::{prove_default_history, workflows_differ_at};
 pub use status::{
-    IgnoredFiles, assert_only_allowed, is_ignored, is_repository, matches_stage, tracked,
-    workdir_covering,
+    IgnoredFiles, assert_only_allowed, dirty_paths, is_ignored, is_repository, matches_stage,
+    tracked, workdir_covering,
 };
 
 /// The checked-out branch, or `None` for a detached HEAD or no repository.

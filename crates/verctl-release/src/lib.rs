@@ -16,6 +16,8 @@ pub mod publish;
 pub mod publisher;
 mod rate_limit;
 mod setup;
+/// Execution engine for declarative steps (`steps`, `at`, `ecosystems`).
+pub mod steps;
 mod versioning;
 
 pub use checks::{

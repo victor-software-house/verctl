@@ -1278,17 +1278,18 @@ fn publish_reads_options_or_a_whole_command() {
 }
 
 #[test]
-fn publish_of_another_shape_names_both() {
+fn publish_of_another_shape_names_all_shapes() {
     let error = load(indoc! {"
         packages:
           - name: demo
             path: Cargo.toml
-            publish: fast
+            publish: 42
     "})
     .unwrap_err();
     assert!(
-        format!("{error:#}")
-            .contains("a mapping of publisher options, or a list that is the whole upload command"),
+        format!("{error:#}").contains(
+            "a mapping of publisher options, a list that is the whole upload command, or a step name from steps"
+        ),
         "{error:#}"
     );
 }
@@ -1703,4 +1704,201 @@ fn trusted_publishing_only_defaults_true_and_supports_overrides() {
     assert!(!overridden.trusted_publishing_only);
     assert!(!overridden.trusted_publishing_only_of(&overridden.packages[0]));
     assert!(overridden.trusted_publishing_only_of(&overridden.packages[1]));
+}
+
+#[test]
+fn steps_and_attach_points_parse_and_resolve() {
+    let cfg = load(indoc! {"
+        steps:
+          version-file:
+            task: version:write-file
+            writes: [src/version.rs]
+          smoke:
+            run: [bun, run, smoke]
+          announce:
+            task: release:announce
+            check: [bun, run, announce:sent]
+        at:
+          version: [version-file]
+          verify: [smoke]
+          released: [announce]
+        packages:
+          - name: demo
+            path: Cargo.toml
+    "})
+    .unwrap();
+    assert_eq!(
+        cfg.steps["version-file"].argv(),
+        vec!["mise", "run", "--raw", "version:write-file"]
+    );
+    assert_eq!(cfg.steps["smoke"].argv(), vec!["bun", "run", "smoke"]);
+    assert_eq!(cfg.at.released, vec!["announce"]);
+}
+
+#[test]
+fn ecosystems_and_publish_step_override_parse() {
+    let cfg = load(indoc! {"
+        steps:
+          demo-publish: { task: release:demo }
+          uv-lock: { run: [uv, lock], writes: [uv.lock] }
+          pypi-publish: { run: [uv, publish] }
+        ecosystems:
+          uv-python:
+            lockfile: uv-lock
+            publish: pypi-publish
+        packages:
+          - name: demo
+            path: Cargo.toml
+            publish: demo-publish
+          - name: pytool
+            path: pyproject.toml
+            ecosystem: uv-python
+    "})
+    .unwrap();
+    assert_eq!(cfg.packages[0].publish_step(), Some("demo-publish"));
+    assert_eq!(cfg.packages[1].lockfile_step(&cfg), Some("uv-lock"));
+    assert_eq!(
+        cfg.packages[1].effective_publish_step(&cfg),
+        Some("pypi-publish")
+    );
+}
+
+#[test]
+fn explicit_publisher_overrides_ecosystem_publish_step() {
+    let cfg = load(indoc! {"
+        steps:
+          eco-publish: { run: [echo, eco] }
+        ecosystems:
+          custom:
+            publish: eco-publish
+        packages:
+          - name: demo
+            path: Cargo.toml
+            ecosystem: custom
+            publisher: cargo
+    "})
+    .unwrap();
+    assert_eq!(cfg.packages[0].effective_publish_step(&cfg), None);
+}
+
+#[test]
+fn release_only_ecosystem_rejects_publish_options() {
+    let error = format!(
+        "{:#}",
+        load(indoc! {"
+            steps:
+              uv-lock: { run: [uv, lock], writes: [uv.lock] }
+            ecosystems:
+              lock-only:
+                lockfile: uv-lock
+            packages:
+              - name: demo
+                path: VERSION
+                ecosystem: lock-only
+                publish:
+                  verify: false
+        "})
+        .expect_err("release-only ecosystem must reject publish options")
+    );
+    assert!(error.contains("publish"), "{error}");
+}
+
+#[test]
+fn invalid_steps_at_and_ecosystems_are_refused() {
+    for (snippet, expected) in [
+        (
+            indoc! {"
+                steps:
+                  both:
+                    task: a
+                    run: [b]
+                at:
+                  verify: [both]
+            "},
+            "set either task or run, not both",
+        ),
+        (
+            indoc! {"
+                steps:
+                  neither: {}
+                at:
+                  verify: [neither]
+            "},
+            "must set either task or run",
+        ),
+        (
+            indoc! {"
+                steps:
+                  unused:
+                    run: [true]
+            "},
+            "nothing references it",
+        ),
+        (
+            indoc! {"
+                steps:
+                  announce:
+                    run: [echo, hi]
+                at:
+                  released: [announce]
+            "},
+            "declares no check",
+        ),
+        (
+            indoc! {"
+                steps:
+                  dirty:
+                    run: [true]
+                    writes: [out.txt]
+                at:
+                  verify: [dirty]
+            "},
+            "verify steps may change nothing",
+        ),
+        (
+            indoc! {"
+                at:
+                  version: [missing]
+            "},
+            "not declared under steps",
+        ),
+        (
+            indoc! {"
+                steps:
+                  ok:
+                    run: [true]
+                at:
+                  verify: [ok, ok]
+            "},
+            "twice",
+        ),
+        (
+            indoc! {"
+                steps:
+                  ok:
+                    run: [true]
+                ecosystems:
+                  cargo:
+                    publish: ok
+            "},
+            "built-in ecosystem",
+        ),
+        (
+            indoc! {"
+                steps:
+                  ok:
+                    run: [true]
+                ecosystems:
+                  unused-eco:
+                    publish: ok
+            "},
+            "no package selects it",
+        ),
+    ] {
+        let error = format!(
+            "{:#}",
+            load(&format!("{PACKAGE}{snippet}")).expect_err(expected)
+        );
+        assert!(error.contains(expected), "{snippet} | error: {error}");
+    }
 }

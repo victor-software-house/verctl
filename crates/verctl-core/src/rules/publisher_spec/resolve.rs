@@ -3,7 +3,7 @@ use std::path::Path;
 use anyhow::{Result, ensure};
 
 use super::PublisherSpec;
-use crate::config::{Config, PackageSpec, Prerelease, PublishOptions};
+use crate::config::{Config, EcosystemSpec, PackageSpec, Prerelease, PublishOptions, StepSpec};
 use crate::{members, opt_out};
 
 /// The stock bun query. `bun pm view` is an alias of `bun info`, which prints
@@ -133,8 +133,21 @@ impl Publisher {
     fn declared(config: &Config, spec: &PackageSpec) -> Result<Self, String> {
         let name = publisher_name(config, spec);
         if name == RELEASE_ONLY {
+            if let Some(options) = spec.publish_options().filter(|options| !options.is_empty()) {
+                return Err(no_options(&spec.name, name, options));
+            }
             return Ok(Self::ReleaseOnly);
         }
+        if spec.publisher.is_none()
+            && let Some(eco_name) = spec.ecosystem.as_deref()
+            && let Some(eco) = config.ecosystems.get(eco_name)
+        {
+            return Self::declared_from_ecosystem(config, spec, eco_name, eco);
+        }
+        let step_argv = spec
+            .publish_step()
+            .and_then(|step| config.steps.get(step))
+            .map(StepSpec::argv);
         let over = config.publishers.get(name);
         let stock = PublisherSpec::stock(name);
         let built_in = stock.is_some();
@@ -144,7 +157,7 @@ impl Publisher {
             (Some(stock), None) => stock,
             (None, Some(over)) => over.clone(),
             (None, None) => {
-                if spec.publish_command().is_none() {
+                if spec.publish_command().is_none() && step_argv.is_none() {
                     return Err(format!(
                         "package {:?} has no publisher (set publisher / publishers.{name} / argv)",
                         spec.name
@@ -158,6 +171,8 @@ impl Publisher {
         }
         if let Some(argv) = spec.publish_command() {
             recipe.argv = Some(argv.to_vec());
+        } else if let Some(argv) = step_argv {
+            recipe.argv = Some(argv);
         }
         let written = spec.publish_options().filter(|options| !options.is_empty());
         if built_in && !entry_replaces && spec.publish_command().is_none() {
@@ -185,6 +200,39 @@ impl Publisher {
         Ok(Self::Command {
             name: name.to_owned(),
             recipe,
+        })
+    }
+
+    fn declared_from_ecosystem(
+        config: &Config,
+        spec: &PackageSpec,
+        eco_name: &str,
+        eco: &EcosystemSpec,
+    ) -> Result<Self, String> {
+        if let Some(options) = spec.publish_options().filter(|options| !options.is_empty()) {
+            return Err(no_options(&spec.name, eco_name, options));
+        }
+        let argv = spec.publish_command().map(<[String]>::to_vec).or_else(|| {
+            spec.effective_publish_step(config)
+                .and_then(|step| config.steps.get(step))
+                .map(StepSpec::argv)
+        });
+        let Some(argv) = argv else {
+            return Ok(Self::ReleaseOnly);
+        };
+        let query = eco
+            .registry
+            .as_deref()
+            .and_then(|step| config.steps.get(step))
+            .map(StepSpec::argv);
+        Ok(Self::Command {
+            name: eco_name.to_owned(),
+            recipe: PublisherSpec {
+                noun: spec.noun.clone(),
+                argv: Some(argv),
+                query,
+                ..PublisherSpec::default()
+            },
         })
     }
 
@@ -264,6 +312,9 @@ impl Publisher {
         let Self::Cargo { recipe, options } = self else {
             return Ok(None);
         };
+        if spec.publish_step().is_some() {
+            return Ok(None);
+        }
         let declares_query = spec.query.is_some()
             || config
                 .publishers
@@ -413,6 +464,23 @@ fn resolve_tagged(
         Publisher::Bun { recipe } => ("bun", recipe, None),
         Publisher::Command { name, recipe } => (name.as_str(), recipe, None),
     };
+    if spec.publish_command().is_none()
+        && let Some(step_name) = spec.effective_publish_step(config)
+        && let Some(step) = config.steps.get(step_name)
+    {
+        let argv = step.argv();
+        ensure!(
+            !argv.is_empty(),
+            "package {:?}: step {step_name:?} renders an empty command",
+            spec.name
+        );
+        let noun = spec
+            .noun
+            .clone()
+            .or_else(|| recipe.noun.clone())
+            .unwrap_or_else(|| "package".into());
+        return Ok((format!("step {step_name}"), noun, argv));
+    }
     let manifest = root.join(&spec.path);
     let (noun, mut argv) = recipe.render(name, &manifest, spec.registry.as_deref())?;
     ensure!(
@@ -455,14 +523,26 @@ pub fn publisher_name<'a>(config: &Config, spec: &'a PackageSpec) -> &'a str {
     if let Some(name) = spec.publisher.as_deref() {
         return name;
     }
+    if let Some(ecosystem) = spec.ecosystem.as_deref() {
+        if config.ecosystems.contains_key(ecosystem) {
+            if spec.effective_publish_step(config).is_some() || spec.publish_command().is_some() {
+                return ecosystem;
+            }
+            return RELEASE_ONLY;
+        }
+        if matches!(ecosystem, "cargo" | "bun") {
+            return ecosystem;
+        }
+    }
     let file_name = spec.path.file_name().and_then(|name| name.to_str());
     if !spec.marker
         && let Some(stock) = file_name.and_then(stock_publisher_for_file)
     {
         return stock;
     }
-    let names_its_own =
-        spec.publish_command().is_some() || config.publishers.contains_key(&spec.name);
+    let names_its_own = spec.publish_command().is_some()
+        || spec.publish_step().is_some()
+        || config.publishers.contains_key(&spec.name);
     if !names_its_own && (spec.marker || file_name.is_some_and(releases_on_github_only)) {
         return RELEASE_ONLY;
     }
