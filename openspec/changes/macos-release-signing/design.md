@@ -16,7 +16,7 @@ Add three fields to `AssetTarget` in [`crates/verctl-core/src/config/assets.rs`]
    - Validation at `Config::load`: fails when `macos_signing` is `none`, or when `format` is `raw` (where the bundle owns its `Contents/Info.plist`).
 3. **`sign: Option<Vec<String>>`** (non-empty argv when set, placeholders `{binary}`, `{file}`, `{version}`, `{id}`, `{os}`, `{arch}`, `{triple}`):
    - For archive targets (`tar.gz`, `zip`), overrides only signing (for example custom `--entitlements`); `verctl` still runs `notarytool` and verification.
-     For `raw` targets, runs post-build signing and stapling before `verctl` runs extension verification.
+     For `raw` targets, `verctl` does not run `notarytool`, so `sign` (or `build`) signs, notarizes, and staples before `verctl` runs extension verification (stapling does not apply to `.mobileconfig`).
    - Validation at `Config::load`: fails when `macos_signing` is `none`.
 
 ### Alternatives considered
