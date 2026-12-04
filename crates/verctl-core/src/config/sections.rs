@@ -3,6 +3,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail, ensure};
+use ctl_core::input::CONFIG_DIR;
 use ctl_core::validate::{cannot_be_empty, inside_the_repo};
 use garde::Validate;
 use serde::de::{IgnoredAny, MapAccess, Visitor};
@@ -99,7 +100,7 @@ impl TryFrom<String> for ReleaseCheck {
 
 /// The directory every ctl CLI shares, so a repo root gains one entry however
 /// many of them it uses. verctl owns the files it names here and nothing else.
-pub const DIR: &str = ctl_core::input::CONFIG_DIR;
+pub const DIR: &str = CONFIG_DIR;
 
 /// The config file stem inside [`DIR`] (`ver.{toml,yaml,yml,jsonc,json}`).
 pub const STEM: &str = "ver";

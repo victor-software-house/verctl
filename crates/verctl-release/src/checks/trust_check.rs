@@ -13,6 +13,7 @@ use verctl_core::registry_token::{NewCrates, OWNER};
 use verctl_github::Repo;
 use verctl_registry::{self as registry, GithubConfig, PublishAccess, TrustedPublishers};
 
+use crate::forge;
 use crate::registry_check::{
     Crate, Origin, bootstrap_fix, bootstrap_notice, crates_from_env, names, slug, trustpub_only_fix,
 };
@@ -27,13 +28,7 @@ use crate::registry_check::{
 /// Returns an error under the conditions of [`crate::registry_check::registry`]
 /// and [`prove`].
 pub fn check(config: &Config, root: &Path, api: &str, token: Option<&str>) -> Result<Report> {
-    check_at(
-        config,
-        &crate::forge::default_config_path(root),
-        root,
-        api,
-        token,
-    )
+    check_at(config, &forge::default_config_path(root)?, root, api, token)
 }
 
 /// Like [`check`], reading `config_path` at the default branch's tip when

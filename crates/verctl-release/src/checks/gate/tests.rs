@@ -16,7 +16,10 @@ fn release_plumbing_paths_are_admitted_and_package_files_are_refused() {
     let allowed = [
         ".github/workflows/release.yml",
         ".config/ver.toml",
+        ".config/ver.yaml",
+        ".config/packslip.toml",
         ".config/templates/ver.jinja",
+        ".config/operator/instructions.md.jinja",
         ".ctl/hakkiri.yaml",
         ".config/mise/conf.d/rust.toml",
         "mise.toml",
@@ -44,6 +47,9 @@ fn release_plumbing_paths_are_admitted_and_package_files_are_refused() {
         "verctl-core/src/lib.rs",
         "package.json",
         "VERSION",
+        ".config/other.toml",
+        ".config/other/tool.toml",
+        ".config/ver.d/extra.toml",
     ];
     let rejected_changed: Vec<String> = rejected.iter().map(|path| (*path).to_owned()).collect();
     assert_eq!(

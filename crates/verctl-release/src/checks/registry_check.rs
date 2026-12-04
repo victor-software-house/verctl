@@ -113,7 +113,7 @@ pub struct Crate {
 /// when the default branch does not resolve, or when a manifest or config
 /// cannot be read in the working tree or parsed at the default branch's tip.
 pub fn crates(config: &Config, root: &Path, candidates: &[String]) -> Result<Vec<Crate>> {
-    crates_at(config, &forge::default_config_path(root), root, candidates)
+    crates_at(config, &forge::default_config_path(root)?, root, candidates)
 }
 
 /// Like [`crates`], checking `config_path` at the default branch's tip to
@@ -300,7 +300,7 @@ pub(crate) fn crates_from_env(
 /// when the default branch cannot be fetched, or when the repository does not
 /// resolve.
 pub fn registry(config: &Config, root: &Path, api: &str) -> Result<Report> {
-    match crates_from_env(config, &forge::default_config_path(root), root)? {
+    match crates_from_env(config, &forge::default_config_path(root)?, root)? {
         (crates, Some(repository)) => prove_registry(&crates, api, &repository, &NewCrates::Off),
         (_, None) => Ok(Report {
             crates: Vec::new(),
@@ -457,7 +457,7 @@ pub fn prove(
 ) -> Result<Proof> {
     prove_at(
         config,
-        &forge::default_config_path(root),
+        &forge::default_config_path(root)?,
         root,
         api,
         checks,

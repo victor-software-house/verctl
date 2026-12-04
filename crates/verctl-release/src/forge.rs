@@ -67,17 +67,18 @@ pub fn load_config(path: &Path) -> Result<Config> {
 /// Resolve the declarations path under `root`, falling back to
 /// `root.join(config::FILE)` when no declarations file exists yet (for
 /// synthetic in-memory callers).
-#[must_use]
-pub(crate) fn default_config_path(root: &Path) -> PathBuf {
-    config::discover(root)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| root.join(config::FILE))
+///
+/// # Errors
+///
+/// Returns an error if multiple `.config/ver.<ext>` files exist under `root`.
+pub(crate) fn default_config_path(root: &Path) -> Result<PathBuf> {
+    Ok(config::discover(root)?.unwrap_or_else(|| root.join(config::FILE)))
 }
 
 /// Candidate paths to inspect at a historical git revision for `config_path`:
-/// `config_path` first, followed by sibling `.config/ver.<ext>` paths when
-/// `config_path` is a standard `.config/ver.<ext>` file.
+/// `config_path` first, followed by sibling `.config/ver.<ext>` paths and the
+/// pre-migration `.ctl/ver.yaml` path when `config_path` is a standard
+/// `.config/ver.<ext>` file.
 pub(crate) fn config_candidates(config_path: &Path) -> Vec<PathBuf> {
     let mut candidates = vec![config_path.to_path_buf()];
     let Some(dir) = config_path.parent() else {
@@ -96,6 +97,9 @@ pub(crate) fn config_candidates(config_path: &Path) -> Vec<PathBuf> {
                     }
                 }
             }
+        }
+        if let Some(repo_root) = dir.parent() {
+            candidates.push(repo_root.join(".ctl/ver.yaml"));
         }
     }
     candidates
@@ -125,4 +129,43 @@ pub(crate) fn config_input_at(
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use tempfile::tempdir;
+
+    use super::{config_candidates, default_config_path};
+
+    #[test]
+    fn config_candidates_includes_siblings_and_legacy_path() {
+        let rel = config_candidates(Path::new(".config/ver.toml"));
+        assert_eq!(rel.first(), Some(&PathBuf::from(".config/ver.toml")));
+        assert!(rel.contains(&PathBuf::from(".config/ver.yaml")));
+        assert_eq!(rel.last(), Some(&PathBuf::from(".ctl/ver.yaml")));
+
+        let abs = config_candidates(Path::new("/repo/.config/ver.toml"));
+        assert_eq!(abs.first(), Some(&PathBuf::from("/repo/.config/ver.toml")));
+        assert!(abs.contains(&PathBuf::from("/repo/.config/ver.yaml")));
+        assert_eq!(abs.last(), Some(&PathBuf::from("/repo/.ctl/ver.yaml")));
+    }
+
+    #[test]
+    fn default_config_path_propagates_duplicate_stem_error() {
+        let dir = tempdir().expect("tempdir");
+        let cfg = dir.path().join(".config");
+        fs::create_dir_all(&cfg).expect("mkdir .config");
+        fs::write(cfg.join("ver.toml"), "").expect("write toml");
+        fs::write(cfg.join("ver.yaml"), "").expect("write yaml");
+
+        let err = default_config_path(dir.path()).expect_err("duplicate stems must fail");
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("ver.toml") && msg.contains("ver.yaml"),
+            "{msg}"
+        );
+    }
 }

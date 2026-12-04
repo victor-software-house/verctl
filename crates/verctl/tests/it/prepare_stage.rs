@@ -268,8 +268,9 @@ fn a_pin_naming_no_configured_package_is_refused() {
         "an undeclared pin package must fail config validation"
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("ghost"), "{stderr}");
-    assert!(stderr.contains("not a declared package"), "{stderr}");
+    let normalized = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(normalized.contains("ghost"), "{stderr}");
+    assert!(normalized.contains("not a declared package"), "{stderr}");
     assert_eq!(
         fs::read_to_string(root.path().join("pinned.toml")).unwrap(),
         body,

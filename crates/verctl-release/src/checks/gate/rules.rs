@@ -96,13 +96,22 @@ pub(super) fn is_release_plumbing(path: &str) -> bool {
         || path.starts_with(".github/workflow-policy/")
         || path == ".github/actionlint.yaml"
         || path.starts_with(".ctl/")
-        || path.starts_with(".config/")
+        || path.starts_with(".config/mise/")
+        || path.starts_with(".config/templates/")
+        || path.starts_with(".config/operator/")
+        || is_config_declarations_file(path)
+        || path == ".config/packslip.toml"
         || path.starts_with("mise-tasks/")
         || path.starts_with("tasks/")
         || path.starts_with("actions/")
         || path == ".copier-answers.yml"
         || path == ".miserc.toml"
         || is_root_mise_file(path)
+}
+
+fn is_config_declarations_file(path: &str) -> bool {
+    path.strip_prefix(".config/ver.")
+        .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
 }
 
 fn is_root_mise_file(path: &str) -> bool {

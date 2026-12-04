@@ -1,3 +1,5 @@
+use std::fs;
+
 use indoc::{formatdoc, indoc};
 
 use super::*;
@@ -2239,23 +2241,12 @@ fn all_supported_config_formats_parse_identically() {
     let toml_body = indoc! {r#"
         owners = ["alice"]
         release_workflow = "ship.yml"
-
-        [[packages]]
-        name = "demo"
-        path = "Cargo.toml"
-
+        packages = [{ name = "demo", path = "Cargo.toml" }]
+        pins = [{ file = "README.md", patterns = ["readme"], package = "demo" }]
         [patterns.readme]
-        before = "version = \""
-        after = "\""
-
-        [[pins]]
-        file = "README.md"
-        patterns = ["readme"]
-        package = "demo"
-
+        match = 'version = "{version}"'
         [assets.darwin-arm64]
         [assets.linux-x64-musl]
-
         [packslip]
         attest = "link"
     "#};
@@ -2267,8 +2258,7 @@ fn all_supported_config_formats_parse_identically() {
             path: Cargo.toml
         patterns:
           readme:
-            before: 'version = "'
-            after: '"'
+            match: 'version = "{version}"'
         pins:
           - file: README.md
             patterns: [readme]
@@ -2285,7 +2275,7 @@ fn all_supported_config_formats_parse_identically() {
           "owners": ["alice"],
           "release_workflow": "ship.yml",
           "packages": [{ "name": "demo", "path": "Cargo.toml" }],
-          "patterns": { "readme": { "before": "version = \"", "after": "\"" } },
+          "patterns": { "readme": { "match": "version = \"{version}\"" } },
           "pins": [{ "file": "README.md", "patterns": ["readme"], "package": "demo" }],
           "assets": { "darwin-arm64": {}, "linux-x64-musl": {} },
           "packslip": { "attest": "link" },
@@ -2296,7 +2286,7 @@ fn all_supported_config_formats_parse_identically() {
           "owners": ["alice"],
           "release_workflow": "ship.yml",
           "packages": [{ "name": "demo", "path": "Cargo.toml" }],
-          "patterns": { "readme": { "before": "version = \"", "after": "\"" } },
+          "patterns": { "readme": { "match": "version = \"{version}\"" } },
           "pins": [{ "file": "README.md", "patterns": ["readme"], "package": "demo" }],
           "assets": { "darwin-arm64": {}, "linux-x64-musl": {} },
           "packslip": { "attest": "link" }
@@ -2313,9 +2303,9 @@ fn all_supported_config_formats_parse_identically() {
     ] {
         let dir = tempfile::tempdir().expect("tempdir");
         let cfg_dir = dir.path().join(DIR);
-        std::fs::create_dir_all(&cfg_dir).expect("mkdir .config");
+        fs::create_dir_all(&cfg_dir).expect("mkdir .config");
         let file = cfg_dir.join(format!("{STEM}.{ext}"));
-        std::fs::write(&file, body).expect("write config");
+        fs::write(&file, body).expect("write config");
         let resolved = resolve_in(dir.path(), None).expect("resolve discovered config");
         assert_eq!(resolved, file);
         let parsed = Config::load(&resolved).expect("load config");
@@ -2339,9 +2329,9 @@ fn config_discovery_rejects_duplicate_stems_and_reports_missing_toml() {
     assert!(missing.contains("ver.toml"), "{missing}");
 
     let cfg_dir = dir.path().join(DIR);
-    std::fs::create_dir_all(&cfg_dir).expect("mkdir .config");
-    std::fs::write(cfg_dir.join("ver.toml"), "").expect("write toml");
-    std::fs::write(cfg_dir.join("ver.yaml"), "").expect("write yaml");
+    fs::create_dir_all(&cfg_dir).expect("mkdir .config");
+    fs::write(cfg_dir.join("ver.toml"), "").expect("write toml");
+    fs::write(cfg_dir.join("ver.yaml"), "").expect("write yaml");
 
     let dup = format!("{:#}", resolve_in(dir.path(), None).expect_err("duplicate"));
     assert!(
@@ -2354,7 +2344,7 @@ fn config_discovery_rejects_duplicate_stems_and_reports_missing_toml() {
 fn config_load_rejects_unsupported_extension() {
     let dir = tempfile::tempdir().expect("tempdir");
     let bad = dir.path().join("ver.txt");
-    std::fs::write(&bad, "packages = []").expect("write txt");
+    fs::write(&bad, "packages = []").expect("write txt");
     let error = format!("{:#}", Config::load(&bad).expect_err("unsupported ext"));
     assert!(error.contains("ver.txt"), "{error}");
 }

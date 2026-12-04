@@ -19,6 +19,7 @@ use verctl_core::fragment::{self, Bump};
 use verctl_git::{self as git, MergeBase};
 
 use crate::content::{self, Inputs, Scratch};
+use crate::forge;
 use crate::publisher::{self, Publisher};
 
 /// Each change against `base` that only the Version PR may make. One is a
@@ -172,7 +173,7 @@ impl RenamedChangelogs {
         }
         let mut by_package = BTreeMap::new();
         if let Ok(config_rel) = content::inside(base.workdir(), &inputs.config) {
-            for candidate in crate::forge::config_candidates(&config_rel) {
+            for candidate in forge::config_candidates(&config_rel) {
                 let Some(raw) = base.base_bytes(&candidate.to_string_lossy())? else {
                     continue;
                 };

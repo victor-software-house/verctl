@@ -18,9 +18,9 @@ use verctl_registry::{
     TrustpubOnlyOutcome,
 };
 
-use crate::Writes;
 use crate::first_publish::{Row, State, TrustpubPolicy, select};
 use crate::registry_check::{crates_from_env, names, slug};
+use crate::{Writes, forge};
 
 /// How many trusted publisher entries crates.io allows one crate.
 const LIMIT: usize = 5;
@@ -75,16 +75,11 @@ impl<'a> Request<'a> {
 /// the repository does not resolve, or `request.names` contains a crate the
 /// repository does not upload.
 pub fn run(config: &Config, root: &Path, request: &Request<'_>) -> Result<Vec<Row>> {
-    run_at(
-        config,
-        &crate::forge::default_config_path(root),
-        root,
-        request,
-    )
+    run_at(config, &forge::default_config_path(root)?, root, request)
 }
 
 /// Like [`run`], classifying crates against `config_path` at the default
-/// branch's tip instead of assuming `.ctl/ver.yaml`.
+/// branch's tip instead of discovering `.config/ver.<ext>` under `root`.
 ///
 /// # Errors
 ///

@@ -9,6 +9,7 @@ use verctl_core::config;
 
 use super::state::target_outputs;
 use crate::assets::MatrixTarget;
+use crate::forge;
 
 #[cfg(test)]
 pub(super) fn checked_targets(
@@ -87,7 +88,7 @@ fn declared_config_at(root: &Path, path: &Path, sha: &str) -> Result<Option<Decl
     let path = path
         .canonicalize()
         .with_context(|| format!("resolve {}", path.display()))?;
-    let Some((found, input)) = crate::forge::config_input_at(root, &path, sha)? else {
+    let Some((found, input)) = forge::config_input_at(root, &path, sha)? else {
         return Ok(None);
     };
     let declared: DeclaredTargets = input
