@@ -76,7 +76,7 @@ pub(crate) fn cargo_packages_at(
     Ok(names)
 }
 
-fn publishable_package_name(document: &DocumentMut) -> Option<String> {
+pub(crate) fn publishable_package_name(document: &DocumentMut) -> Option<String> {
     let package = document.get("package")?.as_table_like()?;
     if let Some(publish) = package.get("publish") {
         if publish.as_bool() == Some(false) {

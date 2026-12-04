@@ -74,7 +74,7 @@ pub fn run(
     if !request.dry_run {
         require_tokens(request)?;
     }
-    let (crates, repository) = crates_from_env(config, root)?;
+    let (crates, repository) = crates_from_env(config, config_path, root)?;
     select(&crates, request.names)?;
     let scope = Scope {
         new_crates: if request.names.is_empty() {

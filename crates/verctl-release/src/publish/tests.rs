@@ -114,6 +114,23 @@ mod declared {
         assert_eq!(assets_of(&declared, "v1.2.0"), Vec::<String>::new());
     }
 
+    #[test]
+    fn zero_version_declares_no_assets() {
+        let dir = tempfile::TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("Cargo.toml"),
+            indoc! {r#"
+                [package]
+                name = "demo"
+                version = "0.0.0"
+            "#},
+        )
+        .unwrap();
+        let config = Config::parse(TARGETS).unwrap();
+        let declared = declared_assets(&config, dir.path(), &Scope::default()).unwrap();
+        assert_eq!(declared, None);
+    }
+
     /// The error for a run that declares `name` through
     /// `--declared-assets`.
     fn refused(name: &str) -> String {

@@ -205,8 +205,9 @@ pub struct Scope {
     pub assets_dir: Option<PathBuf>,
     /// The crates the run may create with the registry token when crates.io
     /// lacks them, where trusted publishing publishes the rest. The release
-    /// proof passes such a crate with a notice, and a standalone package at
-    /// `0.0.0` that crates.io lacks joins the plan.
+    /// proof passes such a crate with a notice, and a crates.io package at
+    /// `0.0.0` (standalone or Cargo workspace) that crates.io lacks joins the
+    /// plan.
     pub new_crates: NewCrates,
     /// When the only release-proof failures are crates missing from crates.io,
     /// stage declared assets onto the mutable draft Release at HEAD without
@@ -351,10 +352,11 @@ pub(crate) struct PendingRun<'a> {
 /// With `scope.skip_assets`, declared assets do not count toward completeness.
 /// `scope.declared_assets` names the assets the run declares, and
 /// `scope.releases_only` keeps every publisher from starting.
-/// A package at `0.0.0` needs no changelog section, and is released only as
-/// [`pending::pending`] describes: a standalone crate that crates.io lists
-/// without a tag, or, with `scope.new_crates`, one that crates.io lacks. Its
-/// tag renders over that package alone (`zero_tags`).
+/// A package at `0.0.0` needs no changelog section or declared binary assets.
+/// It is released only as [`pending::pending`] describes: a crates.io package
+/// (standalone or Cargo workspace) listed at `0.0.0` without a tag, or, with
+/// `scope.new_crates`, one crates.io lacks. Its tag renders over that package
+/// alone (`zero_tags`).
 /// A dry run takes this path through every read and stops before the first
 /// write: no draft, asset upload, registry upload or tag step.
 /// It needs a GitHub token for those reads and no registry or owner token.
@@ -468,7 +470,7 @@ pub(crate) fn run_pending_with_burst(
         release_list,
         pending,
     };
-    let prepared = read_release(config, root, &planned, scope, crates_io, mode, gate)?;
+    let prepared = read_release(inputs, &planned, gate)?;
     let (reads, write_mode) = match prepared {
         Preparation::Stopped(run) => return Ok(*run),
         Preparation::Ready(reads) => (*reads, WriteMode::Release),

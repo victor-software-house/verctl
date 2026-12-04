@@ -139,8 +139,8 @@ It is never the first fragment's bump.
 
 `release` and `status` leave a package at `0.0.0` out before any lookup.  
 So a repo can adopt the release workflow before its first release.  
-A standalone crates.io package at `0.0.0` joins the plan in two cases ([First publish](#first-publish)): crates.io lists that version and its tag is missing, or `--new` allows the crate and crates.io lacks it.  
-A workspace member releases with its group and is unaffected.
+A crates.io package at `0.0.0` (standalone or Cargo workspace) joins the plan in two cases ([First publish](#first-publish)): crates.io lists `0.0.0` for a crate with no tag, or `--new` allows a missing crate.  
+No binary assets are owed at `0.0.0`.
 
 `version` and `check` refuse a `minor` or `major` fragment on a package at `0.0.0`, including its pre-releases and builds, naming the package.  
 To open at `0.1.0` on purpose, the operator sets `first_minor: true` on that package in `.ctl/ver.yaml`.
@@ -206,10 +206,10 @@ It also reports whether the crate's newest version came through trusted publishi
 That report is evidence and never fails the check.  
 A rerun repeats every request.
 
-The existence proof applies to each crate the default branch's tip has, found as `check versions` finds that branch.  
+The existence proof applies to each crate the default branch's tip already publishes under `.ctl/ver.yaml`, found as `check versions` finds that branch.  
 A crate the default branch has and crates.io lacks fails, naming `verctl release bootstrap <name>` as the fix.
 
-A crate only the checked commit adds passes while crates.io lacks it.  
+A crate only the checked commit adds, enables publishing on, or brings under a new `.ctl/ver.yaml` passes while crates.io lacks it.  
 Its notice names `verctl release bootstrap` as the step once it lands.  
 When crates.io has that name, the owner proof applies to it as to any crate.
 
@@ -376,7 +376,7 @@ A crate's first publish maps the token and turns `crates-io-trusted-publishing` 
 `publish-new: true` runs `release --new`, which creates each crate crates.io lacks with the `registry-token` secret, while trusted publishing still publishes every other crate, so the two combine.  
 It defaults to `false`, and trusted publishing stays the default.  
 When the secret is empty, `verctl release --new` fails naming `registry-token` before any upload, and the workflow mints no trusted-publishing token.  
-The plan job reads the input too, so a standalone package at `0.0.0` that crates.io lacks is planned.
+The plan job reads the input too, so a crates.io package at `0.0.0` (standalone or Cargo workspace) that crates.io lacks is planned.
 
 ### Permissions and the ver task
 
@@ -711,9 +711,10 @@ With `--new`, `registry` and `trust` pass that crate with a notice, and the rele
 The `0.0.0` rule still fails a standalone package off `0.0.0`.  
 No command takes a version to publish.
 
-A standalone package at `0.0.0` that crates.io lacks, or that it lists with no tag, is planned like any other incomplete version, so the draft Release publishes last and creates its tag.  
+A crates.io package at `0.0.0` (standalone or Cargo workspace) that crates.io lacks, or lists with no tag, is planned like any other incomplete version.  
+No binary assets are owed at `0.0.0`, and the draft Release publishes last and creates its tag.  
 `status --new` (`VERCTL_NEW`) plans the same, for the workflow's plan job.  
-`release --dry-run --new` plans what the run plans, reading the crates.io listing of each standalone package at `0.0.0`, and needs `GITHUB_TOKEN` and no registry token.  
+`release --dry-run --new` plans what the run plans, reading the crates.io listing of each crates.io package at `0.0.0`, and needs `GITHUB_TOKEN` and no registry token.  
 A notice names `VERCTL_REGISTRY_TOKEN` when it is unset, and only a real run fails without it.
 
 `verctl release trust [CRATE]...` takes one or more crates, or every crate when none is named.  

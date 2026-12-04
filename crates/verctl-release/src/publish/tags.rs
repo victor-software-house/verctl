@@ -6,7 +6,7 @@ use verctl_core::config::{Config, NAME_PLACEHOLDER};
 
 use super::{Entry, TagPlan};
 
-/// The tag plans of the standalone packages at `0.0.0` that a run plans.
+/// The tag plans of the packages at `0.0.0` that a run plans.
 ///
 /// [`super::plan`] leaves such a package out of its tags, so a new package
 /// beside a released one does not break a shared `v{version}` tag. Each

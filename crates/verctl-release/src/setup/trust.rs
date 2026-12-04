@@ -10,7 +10,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use verctl_core::config::Config;
+use verctl_core::config::{self, Config};
 use verctl_core::registry_token::OWNER;
 use verctl_github::Repo;
 use verctl_registry::{
@@ -75,12 +75,27 @@ impl<'a> Request<'a> {
 /// the repository does not resolve, or `request.names` contains a crate the
 /// repository does not upload.
 pub fn run(config: &Config, root: &Path, request: &Request<'_>) -> Result<Vec<Row>> {
+    run_at(config, &root.join(config::FILE), root, request)
+}
+
+/// Like [`run`], classifying crates against `config_path` at the default
+/// branch's tip instead of assuming `.ctl/ver.yaml`.
+///
+/// # Errors
+///
+/// Returns the same errors as [`run`].
+pub fn run_at(
+    config: &Config,
+    config_path: &Path,
+    root: &Path,
+    request: &Request<'_>,
+) -> Result<Vec<Row>> {
     let token = request.crates_io.owner_token.with_context(|| {
         format!(
             "release trust needs an owner's crates.io token with the trusted-publishing scope: set {OWNER}"
         )
     })?;
-    let (crates, repository) = crates_from_env(config, root)?;
+    let (crates, repository) = crates_from_env(config, config_path, root)?;
     let selected = select(&crates, request.names)?;
     let Some(repository) = repository else {
         return Ok(Vec::new());

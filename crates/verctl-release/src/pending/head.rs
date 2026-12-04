@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::Result;
+use verctl_core::bump;
 use verctl_core::config::Config;
 
 use super::Assets;
@@ -39,6 +40,14 @@ pub(super) fn resolve(
         });
     }
     let plan = assets::plan(config, root)?;
+    if bump::unreleased(&plan.version) {
+        return Ok(HeadAssets {
+            targets: Vec::new(),
+            external: BTreeSet::new(),
+            bundle: None,
+            tag: String::new(),
+        });
+    }
     let named =
         |name: &str| declared_assets.is_empty() || declared_assets.iter().any(|d| d == name);
     let bundle = plan
