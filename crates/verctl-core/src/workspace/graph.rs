@@ -329,8 +329,7 @@ fn js_workspace_manifests(root: &Path, root_pkg: &Path) -> Result<Vec<PathBuf>> 
         Some(Value::Object(obj)) => obj
             .get("packages")
             .and_then(Value::as_array)
-            .map(|items| items.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default(),
+            .map_or_default(|items| items.iter().filter_map(Value::as_str).collect()),
         Some(Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)) | None => {
             return Ok(Vec::new());
         }
