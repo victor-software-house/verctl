@@ -91,6 +91,7 @@ pub(crate) fn git_path(root: &Path, rel: &Path, workdir: Option<&Path>) -> Optio
 pub struct MergeBase {
     repo: gix::Repository,
     workdir: PathBuf,
+    base_sha: String,
     files: BTreeMap<String, (gix::ObjectId, EntryKind)>,
     changed: BTreeSet<String>,
 }
@@ -116,7 +117,7 @@ impl MergeBase {
         let Some(upstream) = default_upstream_commit(&repo, candidates)? else {
             return Ok(None);
         };
-        let (files, head_files) = {
+        let (base_sha, files, head_files) = {
             let head = repo
                 .head_commit()
                 .context("cannot compare the Version PR (need HEAD)")?;
@@ -125,6 +126,7 @@ impl MergeBase {
                 .context(NEED_FULL_FETCH)?
                 .context(NEED_FULL_FETCH)?;
             (
+                base.to_string(),
                 files_of(&repo.find_commit(base)?.tree()?)?,
                 files_of(&head.tree()?)?,
             )
@@ -149,6 +151,7 @@ impl MergeBase {
         let mut merge_base = Self {
             repo,
             workdir,
+            base_sha,
             files,
             changed: BTreeSet::new(),
         };
@@ -185,6 +188,12 @@ impl MergeBase {
     #[must_use]
     pub fn workdir(&self) -> &Path {
         &self.workdir
+    }
+
+    /// Full hex SHA of the merge-base commit.
+    #[must_use]
+    pub fn base_sha(&self) -> &str {
+        &self.base_sha
     }
 
     /// Each path, relative to the working tree's root, that differs from the

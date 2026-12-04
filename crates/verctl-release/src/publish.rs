@@ -12,6 +12,7 @@ use serde::Serialize;
 use verctl_core::config::Config;
 use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_core::{bump, graph};
+use verctl_git as git;
 use verctl_github as github;
 use verctl_registry::CratesIo;
 
@@ -44,7 +45,7 @@ use hooks::{maybe_run_after, maybe_run_before};
 pub use prepare::full_history;
 use prepare::{Gate, Preparation, ReleaseContext, prove_version_commit, read_release};
 pub use tags::tags_for;
-pub(crate) use tags::zero_tags;
+pub(crate) use tags::{tags_for_in, zero_tags};
 #[cfg(test)]
 use upload::publish_checked;
 use upload::{Uploaded, record_stop, run_uploads};
@@ -147,7 +148,9 @@ pub fn plan(config: &Config, root: &Path) -> Result<Plan> {
     let tags = if released.is_empty() && !packages.is_empty() {
         Vec::new()
     } else {
-        tags_for(config, &released)?
+        let workdir = git::workdir_covering(root);
+        let roots = workdir.as_deref().map(|repo| (root, repo));
+        tags_for_in(config, &released, roots)?
     };
     Ok(Plan { packages, tags })
 }

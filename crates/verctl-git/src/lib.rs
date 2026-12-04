@@ -29,7 +29,7 @@ pub use commit::{PushOutcome, commit_branch_and_push};
 use commit::{absolute_workdir, push, workdir_rel, write_commit_on_branch};
 pub use history::{
     AddedBy, Deleted, VersionCommit, added_by, added_by_from, candidate_deletions,
-    pull_request_number, tagged_commit, tagged_commit_from,
+    candidate_deletions_from, pull_request_number, tagged_commit, tagged_commit_from,
 };
 pub use merge_base::{MergeBase, file_at, files_named_at, files_on_merge_base, read_optional};
 pub use remote::{

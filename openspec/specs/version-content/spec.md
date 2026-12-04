@@ -69,13 +69,25 @@ workspace with `cargo metadata --no-deps --offline`, and only for a planned
 A Version PR SHALL fail unless every changed manifest version equals the plan
 of the fragments present at the merge-base and absent at HEAD.
 It SHALL fail unless every planned bump is applied.
-It SHALL also fail unless each changed package's CHANGELOG
-carries the new version's section above the merge-base text.
 
 #### Scenario: The Version PR at the first CI run
 
 - **WHEN** the pull request was opened by `verctl version --pr` and carries no label
 - **THEN** `verctl check` exits zero
+
+### Requirement: A Version PR renders each new CHANGELOG section
+
+Each changed package's CHANGELOG on a Version PR SHALL match the new version's
+section rendered offline from the consumed fragments, recovered candidate
+fragments, commit and PR origins, and dependent rewrites above the merge-base
+text.
+Offline replay SHALL tolerate only external-author credits inside matching PR
+links whose login is not in `changelog.internal_authors`.
+
+#### Scenario: A Version PR edits the new CHANGELOG section
+
+- **WHEN** the Version PR alters a bullet or adds an extra bullet in the new version's CHANGELOG section
+- **THEN** `verctl check` exits non-zero and names `CHANGELOG.md` and the differing line
 
 ### Requirement: A Version PR changes a manifest only where the version step does
 

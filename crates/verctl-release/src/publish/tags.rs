@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::slice;
 
 use anyhow::{Result, bail, ensure};
@@ -16,10 +17,14 @@ use super::{Entry, TagPlan};
 /// # Errors
 ///
 /// Returns an error when [`tags_for`] rejects a package.
-pub(crate) fn zero_tags(config: &Config, entries: &[&Entry]) -> Result<Vec<TagPlan>> {
+pub(crate) fn zero_tags(
+    config: &Config,
+    entries: &[&Entry],
+    roots: Option<(&Path, &Path)>,
+) -> Result<Vec<TagPlan>> {
     let mut plans: Vec<TagPlan> = Vec::new();
     for entry in entries {
-        for plan in tags_for(config, slice::from_ref(*entry))? {
+        for plan in tags_for_in(config, slice::from_ref(*entry), roots)? {
             match plans.iter_mut().find(|known| known.tag == plan.tag) {
                 Some(known) => known.packages.extend(plan.packages),
                 None => plans.push(plan),
@@ -31,19 +36,33 @@ pub(crate) fn zero_tags(config: &Config, entries: &[&Entry]) -> Result<Vec<TagPl
 
 /// Render `[tags].template` over the packages that will ship.
 ///
-/// A template without `{name}` names one tag for the whole release and refuses
-/// when the packages do not share one version. A template with `{name}` names
-/// one tag per package and refuses when two packages would render the same tag.
+/// A template without `{name}` names one tag per Go submodule prefix (and one
+/// shared tag for every other package) and refuses when packages sharing a tag
+/// do not share one version. A template with `{name}` names one tag per
+/// package and refuses when two packages would render the same tag. A nested
+/// `go.mod` package gets its directory prefix (`<dir>/vX.Y.Z`) when the
+/// template does not use `{name}` and the rendered tag does not already start
+/// with `<dir>/`.
 ///
 /// # Errors
 ///
 /// Returns an error when:
 ///
 /// - `packages` is empty.
-/// - A template without `{name}` meets more than one version.
-/// - A template with `{name}` renders the same tag for two packages.
+/// - Packages sharing a tag without `{name}` have more than one version.
+/// - Two tags render the same tag string.
 /// - The template cannot be rendered.
 pub fn tags_for(config: &Config, packages: &[Entry]) -> Result<Vec<TagPlan>> {
+    tags_for_in(config, packages, None)
+}
+
+/// Like [`tags_for`], resolving nested Go module directories relative to the
+/// repository root when `roots` supplies `(config_root, repo_root)`.
+pub(crate) fn tags_for_in(
+    config: &Config,
+    packages: &[Entry],
+    roots: Option<(&Path, &Path)>,
+) -> Result<Vec<TagPlan>> {
     ensure!(
         !packages.is_empty(),
         "the config declares no packages to publish"
@@ -51,10 +70,52 @@ pub fn tags_for(config: &Config, packages: &[Entry]) -> Result<Vec<TagPlan>> {
     if config.tags.uses_name() {
         return per_package_tags(config, packages);
     }
-    one_shared_tag(config, packages)
+    shared_tags(config, packages, roots)
 }
 
-fn one_shared_tag(config: &Config, packages: &[Entry]) -> Result<Vec<TagPlan>> {
+fn go_prefix_for(config: &Config, name: &str, roots: Option<(&Path, &Path)>) -> Option<String> {
+    let spec = config.packages.iter().find(|spec| spec.name == name)?;
+    roots.map_or_else(
+        || spec.go_submodule_prefix(),
+        |(config_root, repo_root)| spec.go_submodule_prefix_in(config_root, repo_root),
+    )
+}
+
+fn shared_tags(
+    config: &Config,
+    packages: &[Entry],
+    roots: Option<(&Path, &Path)>,
+) -> Result<Vec<TagPlan>> {
+    let mut groups: Vec<(Option<String>, Vec<Entry>)> = Vec::new();
+    for entry in packages {
+        let prefix = go_prefix_for(config, &entry.name, roots);
+        if let Some((_, group)) = groups.iter_mut().find(|(known, _)| *known == prefix) {
+            group.push(entry.clone());
+        } else {
+            groups.push((prefix, vec![entry.clone()]));
+        }
+    }
+    let template = &config.tags.template;
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    let mut plans = Vec::with_capacity(groups.len());
+    for (prefix, group) in groups {
+        let plan = one_shared_tag(config, &group, prefix.as_deref())?;
+        let first_name = plan
+            .packages
+            .first()
+            .map_or_else(String::new, |entry| entry.name.clone());
+        if let Some(earlier) = seen.insert(plan.tag.clone(), first_name.clone()) {
+            bail!(
+                "tags.template {template:?} renders the same tag {:?} for {earlier} and {first_name}",
+                plan.tag
+            );
+        }
+        plans.push(plan);
+    }
+    Ok(plans)
+}
+
+fn one_shared_tag(config: &Config, packages: &[Entry], prefix: Option<&str>) -> Result<TagPlan> {
     let template = &config.tags.template;
     let mut by_version: BTreeMap<&str, Vec<&Entry>> = BTreeMap::new();
     for entry in packages {
@@ -74,16 +135,16 @@ fn one_shared_tag(config: &Config, packages: &[Entry]) -> Result<Vec<TagPlan>> {
         );
     }
     let version = packages[0].version.as_str();
-    let tag = config.tags.render(version, None)?;
+    let tag = config.tags.render_with_prefix(version, None, prefix)?;
     let title = packages.first().map_or_else(
         || tag.clone(),
         |entry| format!("{} {}", entry.name, entry.version),
     );
-    Ok(vec![TagPlan {
+    Ok(TagPlan {
         tag,
         title,
         packages: packages.to_vec(),
-    }])
+    })
 }
 
 fn per_package_tags(config: &Config, packages: &[Entry]) -> Result<Vec<TagPlan>> {
