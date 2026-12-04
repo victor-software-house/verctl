@@ -364,6 +364,28 @@ impl Step {
 /// same directory runs once.
 #[must_use]
 pub fn steps(entries: &[PlanEntry], prepare_after: Option<&[String]>, cwd: &Path) -> Vec<Step> {
+    steps_filtered(entries, prepare_after, cwd, &BTreeSet::new())
+}
+
+/// Like [`steps`], skipping the inferred lockfile owner for any package that
+/// declares a Lockfile step override (directly or via its ecosystem).
+#[must_use]
+pub fn steps_for_config(config: &Config, entries: &[PlanEntry], cwd: &Path) -> Vec<Step> {
+    let overridden: BTreeSet<&str> = config
+        .packages
+        .iter()
+        .filter(|spec| spec.lockfile_step(config).is_some())
+        .map(|spec| spec.name.as_str())
+        .collect();
+    steps_filtered(entries, config.prepare.after.as_deref(), cwd, &overridden)
+}
+
+fn steps_filtered(
+    entries: &[PlanEntry],
+    prepare_after: Option<&[String]>,
+    cwd: &Path,
+    overridden: &BTreeSet<&str>,
+) -> Vec<Step> {
     let mut steps: Vec<Step> = Vec::new();
     let mut push = |step: Step| {
         if !steps
@@ -374,7 +396,7 @@ pub fn steps(entries: &[PlanEntry], prepare_after: Option<&[String]>, cwd: &Path
         }
     };
     for entry in entries {
-        if entry.from == entry.to {
+        if entry.from == entry.to || overridden.contains(entry.name.as_str()) {
             continue;
         }
         let Some(after) = entry.driver.after() else {

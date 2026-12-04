@@ -7,6 +7,7 @@ use ctl_core::formatdoc;
 use verctl::changelog::Dependency;
 use verctl::cli::{self, VersionArgs};
 use verctl::config::{self, Config};
+use verctl::steps::{self, StepPlan, StepPlanPackage, StepTarget, WritePolicy};
 use verctl::{Writes, forge, fragment, git, github, pins, prepare, release, templates};
 
 use crate::presentation::{VersionBump, VersionReport};
@@ -102,12 +103,15 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let cwd = env::current_dir()
         .and_then(|dir| dir.canonicalize())
         .context("the working directory")?;
-    let mut steps = prepare::steps(&plan, config.prepare.after.as_deref(), &cwd);
+    let mut steps = prepare::steps_for_config(&config, &plan, &cwd);
+    let declared_commands = declared_version_commands(&config, &plan)?;
     if dry_run {
+        let mut after = step_commands(&steps);
+        after.extend(declared_commands);
         let preview = Preview {
             bumps,
             pinned,
-            after: step_commands(&steps),
+            after,
             open_pr: args.open_pr(),
         };
         return preview_report(root, &plan, &fragments, &recovered, &dep_entries, preview);
@@ -116,41 +120,114 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let shown = shown_fragments(&recovered, &fragments);
     let changelog =
         release::changelog_sections_with_dependencies(&plan, &shown, &origins, &dep_entries)?;
-    prepare::apply_plan(&plan)?;
-    let extra_dependents = prepare::apply_unbumped_dependents(&config, root, &plan)?;
-    prepare::append_owner_steps(&mut steps, &extra_dependents);
-    let after = step_commands(&steps);
-    // The tag names the merge commit, so a pin that lands after publish
-    // never reaches the tree consumers fetch by ref. Rewrite them here,
-    // where they ride the Version PR. Only the versions this release
-    // names: a pin on a package no fragment bumped stays where it is.
-    let mut pinned = pins::write(root, &config.pins, &planned)?;
-    // Served files are rendered from the templates beside them, on the same
-    // commit, and staged from here: a repo never lists them in stage.
+    let consumed = release::contributing_fragments(&plan, &fragments);
+    let applied = apply_version_writes(VersionWriteInput {
+        config: &config,
+        root,
+        plan: &plan,
+        planned: &planned,
+        served: &served,
+        shown: &shown,
+        origins: &origins,
+        dep_entries: &dep_entries,
+        steps,
+        declared_commands,
+        consumed: &consumed,
+    })?;
+    release::consume_fragments(consumed)?;
+    let mut pr = None;
+    if let Some((token, version_pr)) = &target {
+        let opened =
+            release::open_or_update_pr(root, token, version_pr, &applied.paths, &changelog)?;
+        pr = opened.map(|opened| opened.url);
+    }
+    Ok(VersionReport {
+        changelog,
+        consume: applied.consume,
+        pins: display_paths(applied.pinned),
+        pr,
+        closed_pr: None,
+        after: applied.after,
+        dry_run: false,
+        bumps,
+    })
+}
+
+struct VersionWriteInput<'a> {
+    config: &'a Config,
+    root: &'a Path,
+    plan: &'a [prepare::PlanEntry],
+    planned: &'a [(String, String)],
+    served: &'a [(String, String)],
+    shown: &'a [fragment::Fragment],
+    origins: &'a release::FragmentOrigin,
+    dep_entries: &'a BTreeMap<String, Vec<Dependency>>,
+    steps: Vec<prepare::Step>,
+    declared_commands: Vec<String>,
+    consumed: &'a [&'a fragment::Fragment],
+}
+
+struct AppliedVersion {
+    pinned: Vec<PathBuf>,
+    paths: Vec<PathBuf>,
+    consume: Vec<String>,
+    after: Vec<String>,
+}
+
+fn apply_version_writes(input: VersionWriteInput<'_>) -> Result<AppliedVersion> {
+    let VersionWriteInput {
+        config,
+        root,
+        plan,
+        planned,
+        served,
+        shown,
+        origins,
+        dep_entries,
+        mut steps,
+        declared_commands,
+        consumed,
+    } = input;
+    prepare::apply_plan(plan)?;
+    let extra_dependents = prepare::apply_unbumped_dependents(config, root, plan)?;
+    let non_overridden_dependents: Vec<PathBuf> = extra_dependents
+        .iter()
+        .filter(|path| !is_lockfile_overridden(config, root, path))
+        .cloned()
+        .collect();
+    prepare::append_owner_steps(&mut steps, &non_overridden_dependents);
+    let (owner_steps, legacy_after): (Vec<prepare::Step>, Vec<prepare::Step>) =
+        steps.into_iter().partition(|step| step.lockfile.is_some());
+    let mut after = step_commands(&owner_steps);
+    after.extend(declared_commands);
+    after.extend(step_commands(&legacy_after));
+    prepare::run_steps(&owner_steps)?;
+    let step_written = run_declared_version_steps(config, root, plan)?;
+    let mut pinned = pins::write(root, &config.pins, planned)?;
     pinned.extend(templates::write(
         root,
         &config.templates,
         &config.pins,
-        &served,
+        served,
         Some(&cli::operator_surface()),
     )?);
-    let consumed = release::contributing_fragments(&plan, &fragments);
     let changelogs = release::write_changelogs_with_dependencies(
-        &config,
+        config,
         root,
-        &plan,
-        &shown,
-        &origins,
-        &dep_entries,
+        plan,
+        shown,
+        origins,
+        dep_entries,
     )?;
-    prepare::run_steps(&steps)?;
-    let consume = file_names(&consumed);
+    prepare::run_steps(&legacy_after)?;
+    let consume = file_names(consumed);
     let mut paths: Vec<PathBuf> = plan.iter().map(|entry| entry.path.clone()).collect();
     paths.extend(extra_dependents);
     paths.extend(pinned.iter().cloned());
     paths.extend(changelogs);
     paths.extend(consumed.iter().map(|fragment| fragment.path.clone()));
-    paths.extend(steps.iter().filter_map(|step| step.lockfile.clone()));
+    paths.extend(owner_steps.iter().filter_map(|step| step.lockfile.clone()));
+    paths.extend(step_written);
     let ignored = if config.prepare.stage_ignored {
         git::IgnoredFiles::Include
     } else {
@@ -158,22 +235,141 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     };
     let staged = git::assert_only_allowed(root, &paths, &config.prepare.stage, ignored)?;
     paths.extend(staged);
-    release::consume_fragments(consumed)?;
-    let mut pr = None;
-    if let Some((token, version_pr)) = &target {
-        let opened = release::open_or_update_pr(root, token, version_pr, &paths, &changelog)?;
-        pr = opened.map(|opened| opened.url);
-    }
-    Ok(VersionReport {
-        changelog,
+    Ok(AppliedVersion {
+        pinned,
+        paths,
         consume,
-        pins: display_paths(pinned),
-        pr,
-        closed_pr: None,
         after,
-        dry_run: false,
-        bumps,
     })
+}
+
+fn is_lockfile_overridden(config: &Config, root: &Path, manifest: &Path) -> bool {
+    config
+        .packages
+        .iter()
+        .any(|spec| root.join(&spec.path) == manifest && spec.lockfile_step(config).is_some())
+}
+
+fn declared_version_commands(config: &Config, plan: &[prepare::PlanEntry]) -> Result<Vec<String>> {
+    let mut commands = Vec::new();
+    for entry in plan {
+        let spec = config.find(&entry.name)?;
+        if let Some(step_name) = spec.lockfile_step(config) {
+            let step = config
+                .steps
+                .get(step_name)
+                .with_context(|| format!("missing step {step_name:?}"))?;
+            commands.push(step.command());
+        }
+        for step_name in &spec.at.version {
+            let step = config
+                .steps
+                .get(step_name)
+                .with_context(|| format!("missing step {step_name:?}"))?;
+            commands.push(step.command());
+        }
+    }
+    for step_name in &config.at.version {
+        let step = config
+            .steps
+            .get(step_name)
+            .with_context(|| format!("missing step {step_name:?}"))?;
+        commands.push(step.command());
+    }
+    Ok(commands)
+}
+
+/// Execute declared Lockfile steps (verifying parsed lockfile agreement) and
+/// `version` steps (per-package then run-wide) before served files render.
+fn run_declared_version_steps(
+    config: &Config,
+    root: &Path,
+    plan: &[prepare::PlanEntry],
+) -> Result<Vec<PathBuf>> {
+    let has_any = !config.at.version.is_empty()
+        || plan.iter().any(|entry| {
+            config.find(&entry.name).ok().is_some_and(|spec| {
+                spec.lockfile_step(config).is_some() || !spec.at.version.is_empty()
+            })
+        });
+    if !has_any {
+        return Ok(Vec::new());
+    }
+    let packages: Vec<StepPlanPackage> = plan
+        .iter()
+        .map(|entry| {
+            let rel = entry
+                .path
+                .strip_prefix(root)
+                .unwrap_or(&entry.path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let mut item = StepPlanPackage::new(&entry.name, &entry.to, rel);
+            item.previous_version = Some(entry.from.clone());
+            item
+        })
+        .collect();
+    let plan_file = steps::write_plan_file(&StepPlan::new(packages))?;
+    let mut written = Vec::new();
+    for entry in plan {
+        let spec = config.find(&entry.name)?;
+        let mut target = StepTarget::new(&entry.name, &entry.to);
+        target.previous_version = Some(&entry.from);
+        if let Some(step_name) = spec.lockfile_step(config) {
+            let step = config
+                .steps
+                .get(step_name)
+                .with_context(|| format!("missing step {step_name:?}"))?;
+            let changed = steps::run_step(
+                root,
+                step_name,
+                step,
+                plan_file.path(),
+                Some(&target),
+                WritePolicy::Enforced,
+            )?;
+            steps::verify_lockfile_step(
+                root,
+                step_name,
+                step,
+                &entry.name,
+                &entry.path,
+                &entry.to,
+            )?;
+            written.extend(changed.into_iter().map(|rel| root.join(rel)));
+        }
+        for step_name in &spec.at.version {
+            let step = config
+                .steps
+                .get(step_name)
+                .with_context(|| format!("missing step {step_name:?}"))?;
+            let changed = steps::run_step(
+                root,
+                step_name,
+                step,
+                plan_file.path(),
+                Some(&target),
+                WritePolicy::Enforced,
+            )?;
+            written.extend(changed.into_iter().map(|rel| root.join(rel)));
+        }
+    }
+    for step_name in &config.at.version {
+        let step = config
+            .steps
+            .get(step_name)
+            .with_context(|| format!("missing step {step_name:?}"))?;
+        let changed = steps::run_step(
+            root,
+            step_name,
+            step,
+            plan_file.path(),
+            None,
+            WritePolicy::Enforced,
+        )?;
+        written.extend(changed.into_iter().map(|rel| root.join(rel)));
+    }
+    Ok(written)
 }
 
 fn plan_bumps(plan: &[prepare::PlanEntry]) -> Vec<VersionBump> {

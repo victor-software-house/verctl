@@ -32,5 +32,6 @@ mod release;
 mod served;
 mod staging_smoke;
 mod status;
+mod steps;
 mod usage;
 mod versions;

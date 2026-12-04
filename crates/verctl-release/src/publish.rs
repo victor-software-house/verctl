@@ -16,6 +16,7 @@ use verctl_github as github;
 use verctl_registry::CratesIo;
 
 use crate::registry_check::{Proof, ProofRow};
+use crate::steps::StepRow;
 use crate::{Writes, pending, publisher, release};
 
 mod assets;
@@ -24,6 +25,7 @@ mod burst;
 mod dry_run;
 mod hooks;
 mod prepare;
+mod steps;
 mod tags;
 mod upload;
 
@@ -312,6 +314,8 @@ pub struct Run {
     /// The crates missing from crates.io that caused this run to stage the
     /// draft Release and stop with [`Outcome::AwaitingBootstrap`].
     pub awaiting_bootstrap: Vec<String>,
+    /// Lifecycle steps evaluated during this release (`verify` and `released`).
+    pub steps: Vec<StepRow>,
 }
 
 /// Shared inputs for [`run_pending_with_burst`].
@@ -505,6 +509,7 @@ fn apply_release(
         uploads,
         already,
         hook_packages,
+        step_plan,
         tags,
         allowed,
         shortfalls,
@@ -515,7 +520,11 @@ fn apply_release(
         .iter()
         .map(|tag| still_lacking(tag, declared, &files))
         .collect();
+    let mut executed_steps = Vec::new();
     if matches!(write_mode, WriteMode::Release) {
+        if let Some(plan) = step_plan.as_ref() {
+            executed_steps.extend(plan.run_verify(inputs.config, inputs.root)?);
+        }
         maybe_run_before(inputs, &uploads, &hook_packages)?;
     }
     let drafts = tags
@@ -548,13 +557,7 @@ fn apply_release(
         created,
         deferred,
         warnings: mut upload_warnings,
-    } = match run_uploads(
-        uploads,
-        inputs.registry_token,
-        inputs.crates_io,
-        &inputs.scope.new_crates,
-        burst,
-    ) {
+    } = match run_uploads(inputs, uploads, step_plan.as_ref(), burst) {
         Ok(uploaded) => uploaded,
         Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
     };
@@ -562,6 +565,11 @@ fn apply_release(
     let packages = already.into_iter().chain(lines).collect();
     let (outcome, completion) = complete_or_defer(&session, drafts, &owed, &deferred)?;
     upload_warnings.extend(completion.warnings);
+    if outcome == Outcome::Released
+        && let Some(plan) = step_plan.as_ref()
+    {
+        executed_steps.extend(plan.run_released(inputs.config, inputs.root)?);
+    }
     Ok(Run {
         outcome,
         published: Summary {
@@ -575,6 +583,7 @@ fn apply_release(
         checked: Some(proof),
         created,
         awaiting_bootstrap: Vec::new(),
+        steps: executed_steps,
     })
 }
 

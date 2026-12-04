@@ -60,14 +60,14 @@ pub(super) fn upload_action(
     upload: &Upload,
     coord: &str,
     slot: CrateSlot,
-    env: Option<(&str, &str)>,
+    query_env: &[(&str, &str)],
     policy: &UploadPolicy<'_>,
     deferred: &[String],
 ) -> Result<UploadAction> {
     let already_listed = !matches!(&upload.check, registry::Check::Unchecked)
         && upload
             .check
-            .lists(policy.crates_io.index, &upload.version, env.as_slice())
+            .lists(policy.crates_io.index, &upload.version, query_env)
             .with_context(|| coord.to_owned())?;
     if already_listed {
         return Ok(UploadAction::AlreadyListed);
@@ -165,6 +165,7 @@ pub(super) fn stage_drafts_for_bootstrap(
         checked: None,
         created: Vec::new(),
         awaiting_bootstrap,
+        steps: Vec::new(),
     })
 }
 

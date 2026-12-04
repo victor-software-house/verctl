@@ -19,6 +19,7 @@ fn release_report(outcome: publish::Outcome) -> Report {
         proof: Vec::new(),
         trust: Vec::new(),
         awaiting_bootstrap: Vec::new(),
+        steps: Vec::new(),
     })
 }
 
@@ -39,6 +40,7 @@ fn an_allowed_proof_is_on_the_record_in_both_shapes() {
         proof: Vec::new(),
         trust: Vec::new(),
         awaiting_bootstrap: Vec::new(),
+        steps: Vec::new(),
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
         .width(120)
@@ -292,6 +294,7 @@ fn release_urls_stay_whole_at_the_fallback_width() {
         proof: Vec::new(),
         trust: Vec::new(),
         awaiting_bootstrap: Vec::new(),
+        steps: Vec::new(),
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
         .width(80)
@@ -316,6 +319,7 @@ fn releases_without_packages_have_no_empty_table() {
         proof: Vec::new(),
         trust: Vec::new(),
         awaiting_bootstrap: Vec::new(),
+        steps: Vec::new(),
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
         .width(80)
@@ -341,6 +345,7 @@ fn awaiting_bootstrap_renders_draft_crates_and_succeeds() {
         proof: Vec::new(),
         trust: Vec::new(),
         awaiting_bootstrap: vec!["demo-core".into(), "demo-cli".into()],
+        steps: Vec::new(),
     });
     assert_eq!(report.outcome(), Outcome::Success);
     let pretty = View::new(&format::PRETTY, ColorMode::Never)

@@ -22,6 +22,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use verctl_core::config::StepSpec;
+use verctl_core::lockfile::{self, Kind, Lockfile, Member};
 use verctl_core::process::{self, ExitFailure};
 use verctl_git as git;
 
@@ -329,6 +330,64 @@ pub fn run_released_step(
     }
     run_step(root, name, step, plan_path, target, WritePolicy::Unchecked)?;
     Ok(StepOutcome::Ran)
+}
+
+/// Verify that every parsed lockfile listed in `step.writes` matches
+/// `target_version` for `package` after a Lockfile step exits zero.
+///
+/// # Errors
+///
+/// Returns an error naming the lockfile when it cannot be read or parsed, or
+/// when a workspace member entry matching `package` still records a different
+/// version than `target_version`.
+pub fn verify_lockfile_step(
+    root: &Path,
+    name: &str,
+    step: &StepSpec,
+    package: &str,
+    manifest: &Path,
+    target_version: &str,
+) -> Result<()> {
+    let manifest_canonical = manifest
+        .canonicalize()
+        .unwrap_or_else(|_| manifest.to_path_buf());
+    let mut names = BTreeSet::from([package.to_owned()]);
+    names.extend(lockfile::declared_name(&manifest_canonical));
+    let member = Member::new(manifest_canonical, names);
+    for write in &step.writes {
+        let lock_path = root.join(write);
+        let Some(Kind::Parsed(format)) = lockfile::kind(&lock_path) else {
+            continue;
+        };
+        if !lock_path.is_file() {
+            continue;
+        }
+        let text = fs::read_to_string(&lock_path)
+            .with_context(|| format!("read lockfile {write} after step {name:?}"))?;
+        let parsed = Lockfile::parse(format, &text)
+            .with_context(|| format!("parse lockfile {write} after step {name:?}"))?;
+        let lock_dir = lock_path
+            .parent()
+            .unwrap_or(root)
+            .canonicalize()
+            .unwrap_or_else(|_| lock_path.parent().unwrap_or(root).to_path_buf());
+        for entry in parsed.members() {
+            if !member.records(format, &lock_dir, &entry.name, &entry.label) {
+                continue;
+            }
+            if !entry.follows_version(format) {
+                continue;
+            }
+            if entry.version.as_deref() != Some(target_version) {
+                let actual = entry.version.as_deref().unwrap_or("no version");
+                bail!(
+                    "lockfile step {name:?} exited zero, but {write} still records `{}` at {actual} instead of {target_version}",
+                    entry.label
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Fingerprint of dirty working-tree files under `root`: `Some(sha256)` for

@@ -1,6 +1,6 @@
 use ctl_core::prelude::{Document, Fields, Outcome, Present, Table};
 use serde::Serialize;
-use verctl::{assets, first_publish, packslip, publish, registry_check};
+use verctl::{assets, first_publish, packslip, publish, registry_check, steps};
 
 use super::{with_findings, with_warnings};
 
@@ -27,6 +27,9 @@ pub(crate) struct ReleaseReport {
     /// draft Release to await first-publish bootstrap.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) awaiting_bootstrap: Vec<String>,
+    /// Lifecycle steps evaluated during this release (`verify` and `released`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) steps: Vec<steps::StepRow>,
 }
 
 impl ReleaseReport {
@@ -79,6 +82,16 @@ impl ReleaseReport {
             )
         })
     }
+    /// One `step` row per evaluated lifecycle step (`<name>: <ran|already>`).
+    fn step_rows(&self, fields: Fields) -> Fields {
+        self.steps.iter().fold(fields, |fields, row| {
+            let value = match &row.package {
+                Some(package) => format!("{package}/{}: {}", row.name, row.outcome.label()),
+                None => format!("{}: {}", row.name, row.outcome.label()),
+            };
+            fields.row("step", value)
+        })
+    }
 }
 
 impl Present for ReleaseReport {
@@ -86,9 +99,9 @@ impl Present for ReleaseReport {
         match self.outcome {
             publish::Outcome::NothingToRelease => {
                 return with_warnings(
-                    Document::new().fields(
+                    Document::new().fields(self.step_rows(
                         self.allowed_rows(Fields::new().row("outcome", "nothing to release")),
-                    ),
+                    )),
                     &self.notices,
                 );
             }
@@ -144,7 +157,7 @@ impl Present for ReleaseReport {
         if self.dry_run {
             fields = fields.row("dry-run", "nothing published");
         }
-        let fields = self.skipped_rows(self.allowed_rows(fields));
+        let fields = self.step_rows(self.skipped_rows(self.allowed_rows(fields)));
         let mut document = Document::new();
         if !self.packages.is_empty() {
             document = document.table(table);

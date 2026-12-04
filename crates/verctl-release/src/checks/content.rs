@@ -291,13 +291,37 @@ impl Replay {
                 }
             }
         }
+        let mut stage = config.prepare.stage.clone();
+        stage.extend(declared_step_writes(&config));
         Ok(Self {
             written,
-            stage: config.prepare.stage,
+            stage,
             moved,
             problems,
         })
     }
+}
+
+/// Every `writes` path declared on steps attached to `version` or to a
+/// package's Lockfile block at the merge-base.
+fn declared_step_writes(config: &Config) -> Vec<String> {
+    let mut step_names = BTreeSet::new();
+    for name in &config.at.version {
+        step_names.insert(name.as_str());
+    }
+    for package in &config.packages {
+        for name in &package.at.version {
+            step_names.insert(name.as_str());
+        }
+        if let Some(name) = package.lockfile_step(config) {
+            step_names.insert(name);
+        }
+    }
+    step_names
+        .into_iter()
+        .filter_map(|name| config.steps.get(name))
+        .flat_map(|step| step.writes.iter().cloned())
+        .collect()
 }
 
 /// Each planned `Cargo.toml` in the scratch tree whose working tree copy has

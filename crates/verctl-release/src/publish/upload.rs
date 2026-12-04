@@ -5,7 +5,7 @@ use std::{env, thread};
 
 use anyhow::{Context, Result};
 use verctl_core::cooldown::COOLDOWN_OFF;
-use verctl_core::registry_token::{NewCrates, RegistryToken};
+use verctl_core::registry_token::NewCrates;
 use verctl_core::{members, process, stop};
 use verctl_github as github;
 use verctl_registry::publish::{
@@ -19,8 +19,10 @@ use super::burst::{
     BurstHandling, CrateSlot, RATE_LIMIT, RateLimit, RateLimited, UploadStep, already_published,
     rate_limited,
 };
-use super::{Entry, PUBLISH_TIMEOUT, Row};
+use super::steps::ReleaseStepPlan;
+use super::{Entry, PUBLISH_TIMEOUT, PendingRun, Row};
 use crate::publisher::Upload;
+use crate::steps;
 
 /// An upload that failed: the package it belongs to, the stop its draft
 /// records, and the error the run returns.
@@ -53,18 +55,20 @@ pub(super) struct Uploaded {
 /// an index that already lists a crate whose owners crates.io still lacks
 /// leaves it created, and in need of its entry.
 pub(super) fn run_uploads(
+    inputs: &PendingRun<'_>,
     uploads: Vec<(&Entry, Vec<Upload>)>,
-    registry_token: Option<&RegistryToken>,
-    crates_io: CratesIo<'_>,
-    new_crates: &NewCrates,
+    step_plan: Option<&ReleaseStepPlan>,
     burst: &mut BurstHandling<'_>,
 ) -> Result<Uploaded, UploadFailure> {
+    let registry_token = inputs.registry_token;
+    let crates_io = inputs.crates_io;
+    let new_crates = &inputs.scope.new_crates;
     let mut packages = Vec::new();
-    let mut created = Vec::new();
-    let mut deferred = Vec::new();
     let mut runner = UploadRunner {
         crates_io,
         burst,
+        created: Vec::new(),
+        deferred: Vec::new(),
         pending_trust: Vec::new(),
         warnings: Vec::new(),
     };
@@ -78,78 +82,57 @@ pub(super) fn run_uploads(
             packages.push(Row::from(entry));
             continue;
         }
+        let is_step_publish = inputs
+            .config
+            .find(&entry.name)
+            .ok()
+            .is_some_and(|spec| spec.effective_publish_step(inputs.config).is_some());
+        let step_dir = is_step_publish.then_some(inputs.root);
+        let plan_str = step_plan.map(|plan| plan.plan_path().to_string_lossy().into_owned());
         for upload in uploads {
-            let creating = creates(&upload, new_crates, crates_io.api).map_err(|error| {
-                runner.flush_created();
-                stopped(entry, &upload, error)
-            })?;
-            let slot = if creating {
-                CrateSlot::New
-            } else {
-                CrateSlot::Update
-            };
-            let env = registry_token.map(|token| {
-                if creating {
-                    token.creation_env()
-                } else {
-                    token.env()
-                }
-            });
-            let is_crates_io = matches!(&upload.check, registry::Check::CratesIo { name: _ });
-            let coord = format!("{}@{}", upload.name, upload.version);
-            let action =
-                upload_action(&upload, &coord, slot, env, &policy, &deferred).map_err(|error| {
-                    runner.flush_created();
-                    stopped(entry, &upload, error)
-                })?;
-            let note = match action {
-                UploadAction::AlreadyListed => Some("already".to_owned()),
-                UploadAction::DeferToOidc(name) => {
-                    deferred.push(name);
-                    Some(DEFERRED_OIDC.to_owned())
-                }
-                UploadAction::Publish => {
-                    if is_crates_io {
-                        runner.before_publish(&coord, slot);
-                    }
-                    let uploaded = runner.upload_one(entry, &upload, &coord, env, slot)?;
-                    if is_crates_io && uploaded.is_none() {
-                        runner.burst.record_published(slot);
-                    }
-                    uploaded
-                }
-            };
-            if let (true, registry::Check::CratesIo { name }) = (creating, &upload.check) {
-                created.push(name.clone());
-                runner.pending_trust.push(name.clone());
-            }
-            let note = match note {
-                None if creating => Some(CREATED.to_owned()),
-                note => note,
-            };
-            packages.push(Row {
-                name: upload.name,
-                version: upload.version,
-                via: entry.label.clone(),
-                note,
-            });
+            let step_target = is_step_publish
+                .then(|| step_plan.map(|plan| plan.target(&entry.name, &upload.version)))
+                .flatten();
+            let extra_env = step_env(plan_str.as_deref(), step_target.as_ref());
+            let row = runner.handle_upload(entry, upload, &policy, &extra_env, step_dir)?;
+            packages.push(row);
         }
     }
     runner.flush_created();
     Ok(Uploaded {
         packages,
-        created,
-        deferred,
+        created: runner.created,
+        deferred: runner.deferred,
         warnings: runner.warnings,
     })
+}
+
+fn step_env<'a>(
+    plan_path: Option<&'a str>,
+    target: Option<&'a steps::StepTarget<'a>>,
+) -> Vec<(&'static str, &'a str)> {
+    match (plan_path, target) {
+        (Some(path), Some(target)) => steps::build_env(path, Some(target)),
+        _ => Vec::new(),
+    }
 }
 
 /// Shared mutable state for one sequence of package uploads.
 struct UploadRunner<'a, 'b> {
     crates_io: CratesIo<'a>,
     burst: &'a mut BurstHandling<'b>,
+    created: Vec<String>,
+    deferred: Vec<String>,
     pending_trust: Vec<String>,
     warnings: Vec<String>,
+}
+
+/// Per-upload environment overrides and working directory for subprocess
+/// uploads (registry token plus `VERCTL_*` variables for step-based publishes).
+struct UploadEnv<'a> {
+    token: Option<(&'a str, &'a str)>,
+    extra: &'a [(&'static str, &'a str)],
+    dir: Option<&'a Path>,
 }
 
 impl UploadRunner<'_, '_> {
@@ -162,6 +145,78 @@ impl UploadRunner<'_, '_> {
             .before_publish(coord, slot, &mut self.pending_trust);
     }
 
+    fn handle_upload(
+        &mut self,
+        entry: &Entry,
+        upload: Upload,
+        policy: &UploadPolicy<'_>,
+        extra_env: &[(&'static str, &str)],
+        step_dir: Option<&Path>,
+    ) -> Result<Row, UploadFailure> {
+        let creating =
+            creates(&upload, policy.new_crates, self.crates_io.api).map_err(|error| {
+                self.flush_created();
+                stopped(entry, &upload, error)
+            })?;
+        let slot = if creating {
+            CrateSlot::New
+        } else {
+            CrateSlot::Update
+        };
+        let env = policy.registry_token.map(|token| {
+            if creating {
+                token.creation_env()
+            } else {
+                token.env()
+            }
+        });
+        let mut query_env: Vec<(&str, &str)> = env.into_iter().collect();
+        query_env.extend_from_slice(extra_env);
+        let is_crates_io = matches!(&upload.check, registry::Check::CratesIo { name: _ });
+        let coord = format!("{}@{}", upload.name, upload.version);
+        let action = upload_action(&upload, &coord, slot, &query_env, policy, &self.deferred)
+            .map_err(|error| {
+                self.flush_created();
+                stopped(entry, &upload, error)
+            })?;
+        let note = match action {
+            UploadAction::AlreadyListed => Some("already".to_owned()),
+            UploadAction::DeferToOidc(name) => {
+                self.deferred.push(name);
+                Some(DEFERRED_OIDC.to_owned())
+            }
+            UploadAction::Publish => {
+                if is_crates_io {
+                    self.before_publish(&coord, slot);
+                }
+                let upload_env = UploadEnv {
+                    token: env,
+                    extra: extra_env,
+                    dir: step_dir,
+                };
+                let uploaded = self.upload_one(entry, &upload, &coord, &upload_env, slot)?;
+                if is_crates_io && uploaded.is_none() {
+                    self.burst.record_published(slot);
+                }
+                uploaded
+            }
+        };
+        if let (true, registry::Check::CratesIo { name }) = (creating, &upload.check) {
+            self.created.push(name.clone());
+            self.pending_trust.push(name.clone());
+        }
+        let note = match note {
+            None if creating => Some(CREATED.to_owned()),
+            note => note,
+        };
+        Ok(Row {
+            name: upload.name,
+            version: upload.version,
+            via: entry.label.clone(),
+            note,
+        })
+    }
+
     /// Package once and upload directly via `crates-io` + `reqwest` for stock
     /// crates.io uploads with a registry token, or fall back to subprocess
     /// execution for custom publishers and tokenless local runs.
@@ -170,10 +225,10 @@ impl UploadRunner<'_, '_> {
         entry: &Entry,
         upload: &Upload,
         coord: &str,
-        env: Option<(&str, &str)>,
+        upload_env: &UploadEnv<'_>,
         slot: CrateSlot,
     ) -> Result<Option<String>, UploadFailure> {
-        if let Some(token) = direct_upload_token(upload, env) {
+        if let Some(token) = direct_upload_token(upload, upload_env.token) {
             let packaged = package_for_crates_io(upload).map_err(|error| {
                 self.flush_created();
                 stopped(entry, upload, error)
@@ -211,7 +266,7 @@ impl UploadRunner<'_, '_> {
             };
             match publish_checked_with_listing(
                 upload,
-                env,
+                upload_env,
                 self.crates_io.index,
                 &registry::LISTING_DELAYS,
                 listing,
@@ -455,12 +510,17 @@ pub(super) fn publish_checked(
     index: &str,
     delays: &[Duration],
 ) -> Result<Option<String>> {
-    publish_checked_with_listing(upload, env, index, delays, ListingCheck::CheckFirst)
+    let upload_env = UploadEnv {
+        token: env,
+        extra: &[],
+        dir: None,
+    };
+    publish_checked_with_listing(upload, &upload_env, index, delays, ListingCheck::CheckFirst)
 }
 
 fn publish_checked_with_listing(
     upload: &Upload,
-    env: Option<(&str, &str)>,
+    upload_env: &UploadEnv<'_>,
     index: &str,
     delays: &[Duration],
     listing: ListingCheck,
@@ -468,30 +528,32 @@ fn publish_checked_with_listing(
     let already = || Some("already".to_owned());
     let check = &upload.check;
     let coord = format!("{}@{}", upload.name, upload.version);
-    let env = env.as_slice();
+    let mut query_env: Vec<(&str, &str)> = upload_env.token.into_iter().collect();
+    query_env.extend_from_slice(upload_env.extra);
     if listing == ListingCheck::CheckFirst
         && !matches!(check, registry::Check::Unchecked)
         && check
-            .lists(index, &upload.version, env)
+            .lists(index, &upload.version, &query_env)
             .with_context(|| coord.clone())?
     {
         return Ok(already());
     }
-    let mut publish_env: Vec<(&str, &str)> = env.to_vec();
+    let mut publish_env = query_env.clone();
     if allows_sibling_cooldown(upload) {
         publish_env.push(COOLDOWN_OFF);
     }
-    let published = process::run_inherit_env(&upload.argv, &publish_env, PUBLISH_TIMEOUT);
+    let published =
+        process::run_inherit_in_env(&upload.argv, upload_env.dir, &publish_env, PUBLISH_TIMEOUT);
     let Err(error) = published else {
         if !matches!(check, registry::Check::Unchecked) {
-            registry::wait_listed(check, index, &coord, &upload.version, env, delays)?;
+            registry::wait_listed(check, index, &coord, &upload.version, &query_env, delays)?;
         }
         return Ok(None);
     };
     let message = format!("{error:#}");
     if already_published(&message) {
         if !matches!(check, registry::Check::Unchecked) {
-            registry::wait_listed(check, index, &coord, &upload.version, env, delays)
+            registry::wait_listed(check, index, &coord, &upload.version, &query_env, delays)
                 .with_context(|| message.clone())?;
         }
         return Ok(already());
