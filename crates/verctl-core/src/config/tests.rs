@@ -1278,17 +1278,18 @@ fn publish_reads_options_or_a_whole_command() {
 }
 
 #[test]
-fn publish_of_another_shape_names_both() {
+fn publish_of_another_shape_names_all_shapes() {
     let error = load(indoc! {"
         packages:
           - name: demo
             path: Cargo.toml
-            publish: fast
+            publish: 42
     "})
     .unwrap_err();
     assert!(
-        format!("{error:#}")
-            .contains("a mapping of publisher options, or a list that is the whole upload command"),
+        format!("{error:#}").contains(
+            "a mapping of publisher options, a list that is the whole upload command, or a step name from steps"
+        ),
         "{error:#}"
     );
 }
