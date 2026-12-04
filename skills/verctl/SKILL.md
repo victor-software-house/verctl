@@ -277,6 +277,8 @@ A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `da
 `assets.<target>.format` selects `tar.gz` (default), `zip`, or `raw`, and `assets.<target>.name` overrides the uploaded file name for any format.  
 A `raw` target sets `file` inside the repository and stages it without `tar` after rejecting symlinks.  
 Setting `external: true` keeps a target in `declared` and Release completeness checks while omitting it from the `assets` build matrix.  
+Setting `macos_signing: app` or `installer` on a macOS target enables Developer ID signing, notarization, and Gatekeeper verification in `release asset`.  
+Optional `info_plist` embeds an `Info.plist`, and optional `sign` overrides the signing argv.  
 Two targets that render one name fail the load.
 
 `packslip` is a mapping of `manifest`, `attest`, and `pubkey`, and each key is optional.  

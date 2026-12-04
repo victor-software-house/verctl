@@ -20,8 +20,8 @@ mod validate_steps;
 
 pub use artifact_table::ArtifactTable;
 pub use assets::{
-    AssetFormat, AssetTarget, Assets, Attest, Generated, Job, Packslip, Runner, Vendored,
-    VendoredTarget, read_packslip_manifest,
+    AssetFormat, AssetTarget, Assets, Attest, Generated, Job, MacosSigning, Packslip, Runner,
+    Vendored, VendoredTarget, read_packslip_manifest,
 };
 pub use package::{
     CommandField, Current, DriverSpec, PackageSpec, Prerelease, Publish, PublishOptions,

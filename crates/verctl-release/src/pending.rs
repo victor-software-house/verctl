@@ -22,7 +22,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use serde::Serialize;
-use verctl_core::config::{Config, PackageSpec};
+use verctl_core::config::{Config, MacosSigning, PackageSpec};
 use verctl_core::driver::Driver;
 use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_core::{bump, stop};
@@ -178,6 +178,9 @@ pub struct AssetJob {
     /// The tarball's file name, which `release asset` writes beside the
     /// config's root, so a job can hand the file on without parsing output.
     pub asset: String,
+    /// macOS Developer ID signing mode for this target (`none`, `app`, or
+    /// `installer`).
+    pub macos_signing: MacosSigning,
 }
 
 /// Whether declared release assets count toward completeness.
@@ -271,6 +274,7 @@ pub fn pending(
     let HeadAssets {
         targets,
         external,
+        macos_signing,
         bundle,
         tag: assets_tag,
     } = head::resolve(config, root, assets, declared_assets)?;
@@ -347,7 +351,7 @@ pub fn pending(
     Ok(Plan {
         partials,
         post_tag_members,
-        ..group_with(states, &external)
+        ..group_with(states, &external, &macos_signing)
     })
 }
 

@@ -3,6 +3,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use serde::Serialize;
+use verctl_core::config::MacosSigning;
 use verctl_git::VersionCommit;
 use verctl_github::{self as github, ReleaseState};
 
@@ -117,10 +118,14 @@ struct CommitBucket {
 /// completeness checks while being omitted from `pending.assets`.
 #[cfg(test)]
 pub(super) fn group(states: Vec<PackageState>) -> Plan {
-    group_with(states, &BTreeSet::new())
+    group_with(states, &BTreeSet::new(), &BTreeMap::new())
 }
 
-pub(super) fn group_with(states: Vec<PackageState>, external: &BTreeSet<String>) -> Plan {
+pub(super) fn group_with(
+    states: Vec<PackageState>,
+    external: &BTreeSet<String>,
+    macos_signing: &BTreeMap<String, MacosSigning>,
+) -> Plan {
     let mut by_commit: BTreeMap<String, CommitBucket> = BTreeMap::new();
     let mut shortfalls = Vec::new();
     for mut state in states {
@@ -154,12 +159,19 @@ pub(super) fn group_with(states: Vec<PackageState>, external: &BTreeSet<String>)
             at.missing
                 .into_iter()
                 .filter(|(target, _)| !external.contains(&target.id))
-                .map(|(target, tag)| AssetJob {
-                    commit: sha.clone(),
-                    id: target.id,
-                    labels: target.labels,
-                    tag,
-                    asset: target.asset,
+                .map(|(target, tag)| {
+                    let signing = macos_signing
+                        .get(&target.id)
+                        .copied()
+                        .unwrap_or(MacosSigning::None);
+                    AssetJob {
+                        commit: sha.clone(),
+                        id: target.id,
+                        labels: target.labels,
+                        tag,
+                        asset: target.asset,
+                        macos_signing: signing,
+                    }
                 }),
         );
         pending.commits.push(Commit {

@@ -31,6 +31,30 @@ pub fn filter(argv: &[String], stdin: &str, env: &[(&str, &str)]) -> Result<Stri
     filter_limited(argv, stdin, env, DEFAULT_TIMEOUT, DEFAULT_OUTPUT_LIMIT)
 }
 
+/// The captured stdout and stderr of a child command that exited successfully.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CapturedOutput {
+    /// Standard output decoded as UTF-8.
+    pub stdout: String,
+    /// Standard error decoded as UTF-8.
+    pub stderr: String,
+}
+
+/// Run an argv with no stdin, capturing both stdout and stderr.
+///
+/// # Errors
+///
+/// Returns an error in the same cases as [`filter_limited`], called with the
+/// given `timeout` and the default output limit.
+pub fn run_captured(
+    argv: &[String],
+    env: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<CapturedOutput> {
+    capture_streams(argv, "", env, None, timeout, DEFAULT_OUTPUT_LIMIT)
+}
+
 /// Run an argv with no stdin. Used by `release`.
 ///
 /// # Errors
@@ -317,6 +341,17 @@ fn capture(
     timeout: Duration,
     output_limit: usize,
 ) -> Result<String> {
+    Ok(capture_streams(argv, stdin, env, dir, timeout, output_limit)?.stdout)
+}
+
+fn capture_streams(
+    argv: &[String],
+    stdin: &str,
+    env: &[(&str, &str)],
+    dir: Option<&Path>,
+    timeout: Duration,
+    output_limit: usize,
+) -> Result<CapturedOutput> {
     ensure!(!argv.is_empty(), "driver argv is empty");
     let mut expr = command(argv, env);
     if let Some(dir) = dir {
@@ -390,7 +425,9 @@ fn capture(
         }
         .into());
     }
-    String::from_utf8(stdout).context("driver stdout is not UTF-8")
+    let stdout = String::from_utf8(stdout).context("driver stdout is not UTF-8")?;
+    let stderr = String::from_utf8_lossy(&stderr).into_owned();
+    Ok(CapturedOutput { stdout, stderr })
 }
 
 struct ChildGuard {

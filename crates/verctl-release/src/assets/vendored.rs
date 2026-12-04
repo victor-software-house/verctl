@@ -128,6 +128,7 @@ pub fn write_vendored_github_output(plan: &VendoredPlan, path: &Path) -> Result<
         .map(|target| GithubRow {
             id: target.id.clone(),
             labels: target.labels.clone(),
+            macos_signing: None,
         })
         .collect();
     write_matrix_output(

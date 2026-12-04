@@ -18,11 +18,14 @@ use std::{env, fs};
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use verctl_core::asset_rules::{components, expand_one};
-use verctl_core::config::{AssetFormat, AssetTarget, Assets, Attest, Config, Generated};
+use verctl_core::config::{
+    AssetFormat, AssetTarget, Assets, Attest, Config, Generated, MacosSigning,
+};
 use verctl_core::{process, runners};
 use verctl_git as git;
 use verctl_github as github;
 
+mod macos_signing;
 mod staging;
 mod tarball;
 mod vendored;
@@ -104,6 +107,15 @@ pub struct AssetsPlan {
     /// Target ids built externally outside `verctl release asset`.
     #[serde(skip)]
     external: BTreeSet<String>,
+    /// macOS signing mode declared for each target, by target id.
+    #[serde(skip)]
+    macos_signing: BTreeMap<String, MacosSigning>,
+    /// Optional `Info.plist` path declared for each target, by target id.
+    #[serde(skip)]
+    info_plists: BTreeMap<String, PathBuf>,
+    /// Optional custom `sign` argv declared for each target, by target id.
+    #[serde(skip)]
+    signs: BTreeMap<String, Vec<String>>,
     /// The files written from a command's output into every archive.
     #[serde(skip)]
     generated: Vec<Generated>,
@@ -121,6 +133,16 @@ impl AssetsPlan {
     #[must_use]
     pub fn format_of(&self, id: &str) -> Option<AssetFormat> {
         self.formats.get(id).copied()
+    }
+
+    /// The macOS signing mode declared for target `id`, defaulting to
+    /// [`MacosSigning::None`].
+    #[must_use]
+    pub fn macos_signing_of(&self, id: &str) -> MacosSigning {
+        self.macos_signing
+            .get(id)
+            .copied()
+            .unwrap_or(MacosSigning::None)
     }
 
     /// Display label for a target's `runs-on` column (`"external"` for
@@ -152,6 +174,7 @@ pub struct PackslipPlan {
 struct Recipe {
     prepare: Vec<String>,
     build: Vec<String>,
+    custom_build: bool,
 }
 
 /// What a target's asset contains, with placeholders still in it.
@@ -220,11 +243,21 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
     let mut recipes = BTreeMap::new();
     let mut formats = BTreeMap::new();
     let mut external = BTreeSet::new();
+    let mut macos_signing = BTreeMap::new();
+    let mut info_plists = BTreeMap::new();
+    let mut signs = BTreeMap::new();
     for (id, spec) in &assets.targets {
         include.push(staging::resolve_target(config, id, spec, &bin, &version)?);
         packs.insert(id.clone(), pack(&assets, id, spec));
         recipes.insert(id.clone(), recipe(&assets, spec));
         formats.insert(id.clone(), spec.format);
+        macos_signing.insert(id.clone(), spec.macos_signing);
+        if let Some(plist) = &spec.info_plist {
+            info_plists.insert(id.clone(), plist.clone());
+        }
+        if let Some(sign) = &spec.sign {
+            signs.insert(id.clone(), sign.clone());
+        }
         if spec.external {
             external.insert(id.clone());
         }
@@ -246,6 +279,9 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         packs,
         formats,
         external,
+        macos_signing,
+        info_plists,
+        signs,
         generated: assets.generated,
     })
 }
@@ -281,7 +317,11 @@ fn recipe(assets: &Assets, spec: &AssetTarget) -> Recipe {
         .clone()
         .or_else(|| assets.build.clone())
         .unwrap_or_else(|| strings(STOCK_BUILD));
-    Recipe { prepare, build }
+    Recipe {
+        prepare,
+        build,
+        custom_build,
+    }
 }
 
 /// What target `id` packs or stages: external, raw file, its own `files` under
@@ -322,12 +362,15 @@ fn pack(assets: &Assets, id: &str, spec: &AssetTarget) -> Pack {
     }
 }
 
-/// The matrix GitHub sees: the job name and the machine's labels, nothing else.
-/// `os`, `arch`, and `triple` stay on this side of the boundary.
+/// The matrix GitHub sees: the job name, machine labels, and macOS signing
+/// mode, nothing else. `os`, `arch`, and `triple` stay on this side of the
+/// boundary.
 #[derive(Serialize)]
 pub(super) struct GithubRow {
     pub(super) id: String,
     pub(super) labels: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) macos_signing: Option<MacosSigning>,
 }
 
 #[derive(Serialize)]
@@ -354,6 +397,7 @@ pub fn write_github_output(plan: &AssetsPlan, path: &Path) -> Result<()> {
         .map(|row| GithubRow {
             id: row.id.clone(),
             labels: row.labels.clone(),
+            macos_signing: Some(plan.macos_signing_of(&row.id)),
         })
         .collect();
     let has_assets = !include.is_empty();
@@ -494,8 +538,11 @@ pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) 
             "target {id:?} uses format: raw and does not support --prebuilt-self"
         );
         let ctx = target_ctx(plan, target);
-        run_recipe(plan, target, &ctx)?;
+        run_recipe(plan, target, root, &ctx)?;
         let src = root.join(expand_one(file, &ctx));
+        if plan.macos_signing_of(id).is_enabled() {
+            macos_signing::sign_and_verify_raw(&src, plan.signs.get(id).map(Vec::as_slice), &ctx)?;
+        }
         staging::stage_raw(root, &src, &artifact, key)?;
         return Ok(artifact);
     }
@@ -507,7 +554,8 @@ pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) 
         }
         None => compile(plan, target, pack, root)?,
     };
-    let packed = generate(plan, target, &dir, &binary, files)
+    let packed = sign_archive_if_enabled(plan, target, &dir, &files, &binary)
+        .and_then(|()| generate(plan, target, &dir, &binary, files))
         .and_then(|files| pack_archive(format, &artifact, &dir, &files));
     if prebuilt.is_some() {
         let removed = fs::remove_dir_all(&dir).with_context(|| format!("remove {}", dir.display()));
@@ -517,6 +565,36 @@ pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) 
         packed?;
     }
     Ok(artifact)
+}
+
+fn sign_archive_if_enabled(
+    plan: &AssetsPlan,
+    target: &MatrixTarget,
+    dir: &Path,
+    files: &[String],
+    binary: &Path,
+) -> Result<()> {
+    if !plan.macos_signing_of(&target.id).is_enabled() {
+        return Ok(());
+    }
+    let binaries = if matches!(
+        plan.packs.get(&target.id),
+        Some(Pack::Files {
+            dir: _,
+            files: _,
+            list: _
+        })
+    ) {
+        macos_signing::collect_executables(dir, files)?
+    } else {
+        vec![binary.to_path_buf()]
+    };
+    let ctx = target_ctx(plan, target);
+    macos_signing::sign_and_notarize_archive(
+        &binaries,
+        plan.signs.get(&target.id).map(Vec::as_slice),
+        &ctx,
+    )
 }
 
 /// Writes `archive` from `dir` using the configured archive `format`.
@@ -534,17 +612,43 @@ fn pack_archive(format: AssetFormat, archive: &Path, dir: &Path, files: &[String
 fn run_recipe(
     plan: &AssetsPlan,
     target: &MatrixTarget,
+    root: &Path,
     ctx: &BTreeMap<&str, String>,
 ) -> Result<()> {
     let recipe = plan
         .recipes
         .get(&target.id)
         .with_context(|| format!("target {:?} is not in assets", target.id))?;
+    let mut ctx = ctx.clone();
+    let info_plist = match plan.info_plists.get(&target.id) {
+        Some(rel) => {
+            let full = root.join(rel);
+            anyhow::ensure!(
+                full.is_file(),
+                "assets.{}.info_plist: {} is not a file",
+                target.id,
+                full.display()
+            );
+            let abs = fs::canonicalize(&full)
+                .with_context(|| format!("canonicalize {}", full.display()))?;
+            let text = abs
+                .to_str()
+                .with_context(|| format!("info_plist path {} is not valid UTF-8", abs.display()))?
+                .to_owned();
+            ctx.insert("info_plist", text);
+            Some(abs)
+        }
+        None => None,
+    };
     if !recipe.prepare.is_empty() {
-        let prepare = expand(&recipe.prepare, ctx);
+        let prepare = expand(&recipe.prepare, &ctx);
         process::run_inherit(&prepare, BUILD_TIMEOUT).context("assets.prepare")?;
     }
-    let build = expand(&recipe.build, ctx);
+    let build = if let Some(abs_plist) = info_plist.as_deref().filter(|_| !recipe.custom_build) {
+        macos_signing::cargo_rustc_info_plist_argv(&target.triple, &plan.bin, abs_plist)?
+    } else {
+        expand(&recipe.build, &ctx)
+    };
     process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
     Ok(())
 }
@@ -559,7 +663,7 @@ fn compile(
     root: &Path,
 ) -> Result<(PathBuf, Vec<String>, PathBuf)> {
     let ctx = target_ctx(plan, target);
-    run_recipe(plan, target, &ctx)?;
+    run_recipe(plan, target, root, &ctx)?;
     match pack {
         Pack::Binary(binary) => {
             let binary = root.join(expand_one(binary, &ctx));

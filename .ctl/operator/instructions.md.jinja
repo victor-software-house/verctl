@@ -881,6 +881,9 @@ Two targets for one os and arch, such as a glibc and a musl build, each set one.
 `assets.<target>.name` sets the uploaded file name for any format, with `{bin}`, `{version}`, `{os}`, `{arch}`, and `{id}`, and cannot be set beside `tarball`.  
 A `raw` target requires `file` inside the repository when `external` is `false`, rejects symlinks on source and destination, and copies atomically without `tar`.  
 An `external: true` target omits `runner`, stays in `declared` and Release completeness checks, and is omitted from the `assets` build matrix.  
+A macOS target may set `macos_signing` (`none`, `app`, or `installer`), optional `info_plist`, and optional `sign` argv.  
+Archive targets sign with Developer ID Application, notarize via `xcrun notarytool`, and verify hardened runtime with no ad-hoc fallback.  
+Signed `raw` targets verify `.pkg`, `.app.zip`, or `.mobileconfig` files before staging.  
 Upload requests set `Content-Type` from the asset filename suffix, and the reusable `release.yml` exposes `released`, `tag`, and `version` outputs.  
 Two targets that render the same name fail the load, naming both.
 
