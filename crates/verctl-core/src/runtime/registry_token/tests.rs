@@ -58,9 +58,9 @@ fn both_tokens_still_fail_without_new() {
     RegistryToken::resolve(Some("secr3t".into()), Some("trust3d".into()), "X").unwrap_err();
 }
 
-/// `--new` without the registry token fails naming the variable and the
-/// workflow secret, whether or not a trusted token is set, and never
-/// names a token's value.
+/// `--new` without the registry token fails naming the variable and local
+/// bootstrap, whether or not a trusted token is set, and never names a token's
+/// value.
 #[test]
 fn new_needs_the_registry_token() {
     for trusted in [None, Some("trust3d".to_owned())] {
@@ -68,9 +68,35 @@ fn new_needs_the_registry_token() {
             .expect_err("no registry token");
         let message = format!("{error:#}");
         assert!(message.contains(SECRET), "{message}");
-        assert!(message.contains("`registry-token`"), "{message}");
+        assert!(message.contains("verctl release bootstrap"), "{message}");
         assert!(!message.contains("trust3d"), "{message}");
     }
+}
+
+#[test]
+fn uses_static_secret_tracks_secret_presence() {
+    let trusted_only = RegistryToken::resolve(None, Some("trust3d".into()), "CARGO_REGISTRY_TOKEN")
+        .expect("trusted")
+        .expect("set");
+    assert!(!trusted_only.uses_static_secret());
+
+    let secret_only = RegistryToken::resolve(Some("secr3t".into()), None, "CARGO_REGISTRY_TOKEN")
+        .expect("secret")
+        .expect("set");
+    assert!(secret_only.uses_static_secret());
+
+    let new_with_trusted = RegistryToken::resolve_new(
+        Some("secr3t".into()),
+        Some("trust3d".into()),
+        "CARGO_REGISTRY_TOKEN",
+    )
+    .expect("new with trusted");
+    assert!(new_with_trusted.uses_static_secret());
+
+    let new_secret_only =
+        RegistryToken::resolve_new(Some("secr3t".into()), None, "CARGO_REGISTRY_TOKEN")
+            .expect("new secret only");
+    assert!(new_secret_only.uses_static_secret());
 }
 
 #[test]

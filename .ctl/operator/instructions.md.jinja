@@ -317,12 +317,12 @@ Last it opens or updates the Version PR.
 
 Every input is optional and defaults to verctl's:
 
-- `version-pr`, `publish`, `assets`, `publish-new`, `config`, and `runner`;
+- `version-pr`, `publish`, `assets`, `config`, and `runner`;
 - `mise-version` and `mise-env`;
-- `registry-token-env`, `crates-io-trusted-publishing`, and `environment`;
+- `registry-token-env`, `crates-io-trusted-publishing`, `allow-static-registry-token`, and `environment`;
 - `verctl-artifact`, for verctl's own release only: each job runs a verctl build from the calling run, and each asset job packs it with `--prebuilt-self` for a target of its compiled triple, and compiles every other target.
 
-The secrets are `app-client-id`, `app-private-key`, and `registry-token`.
+The secrets are `app-client-id`, `app-private-key`, and `registry-token` (non-crates.io only, gated behind `allow-static-registry-token: true`).
 
 The plan job first requires verctl 0.8.6-rc.14 or later, through `verctl status --min-version`.  
 The caller's pin chooses verctl apart from the workflow ref, so move both together.
@@ -340,24 +340,20 @@ mise installs a task's own tools when propose runs that task.
 
 ### Registry tokens in the workflow
 
-`crates-io-trusted-publishing: true` replaces the `registry-token` secret with a trusted-publishing token for crates.io.  
-Each crate lists the caller's repository and workflow file as its trusted publisher.
+`crates-io-trusted-publishing` defaults to `true`, and `release.yml` enables crates.io OIDC trusted publishing automatically whenever `plan` writes `crates-io=true`.
+Each crate lists the caller's repository and workflow file as its trusted publisher; non-crates.io repositories write `crates-io=false` and skip the crates.io OIDC step automatically.
 
-`environment` names a GitHub environment for the publish job, the only job that reads a registry token.  
-So the token can live only in an environment that admits the default branch.  
+`environment` names a GitHub environment for the publish job, the only job that reads a registry token.
+So a non-crates.io static token can live only in an environment that admits the default branch.
 Empty runs it in no environment.
 
-The caller maps the token's stored name, such as `CARGO_REGISTRY_TOKEN`, to the `registry-token` secret.  
-Only the publish job receives the environment's value.  
-The workflow reads no secret by a computed name, so a caller never passes `secrets: inherit`.  
+For non-crates.io registries that do not support OIDC trusted publishing, set `allow-static-registry-token: true` (default `false`) and map the token's stored name to the `registry-token` secret.
+Only the publish job receives the environment's value.
+The workflow reads no secret by a computed name, so a caller never passes `secrets: inherit`.
 `registry-token-env` names only the variable the publisher reads the token from.
 
-A crate's first publish maps the token and turns `crates-io-trusted-publishing` off for that release, because verctl refuses both tokens, unless `publish-new` is set.
-
-`publish-new: true` runs `release --new`, which creates each crate crates.io lacks with the `registry-token` secret, while trusted publishing still publishes every other crate, so the two combine.  
-It defaults to `false`, and trusted publishing stays the default.  
-When the secret is empty, `verctl release --new` fails naming `registry-token` before any upload, and the workflow mints no trusted-publishing token.  
-The plan job reads the input too, so a crates.io package at `0.0.0` (standalone or Cargo workspace) that crates.io lacks is planned.
+`release.yml` refuses `secrets.registry-token` whenever `plan` reports `crates-io=true` or when `allow-static-registry-token` is `false`.
+New crates are never created from CI: `release.yml` always runs `publish` with `VERCTL_STAGE_MISSING: "true"`, staging built assets onto the mutable draft Release until an operator runs `verctl release bootstrap` locally.
 
 ### Permissions and the ver task
 
@@ -680,14 +676,14 @@ The reusable `release.yml` takes the `allow-workflow-change` and `allow-off-defa
 crates.io's trusted publishing cannot create a crate, and an entry can only be added to a crate that exists.  
 Two operations cover that, and `release bootstrap` is their shorthand.
 
-`verctl release --new` (`VERCTL_NEW`) lets a release create each crate crates.io lacks, with the registry token, at the version the default branch has.  
-It runs locally and in CI, and everything else is the release: its proofs, its draft Release, and the tag the draft's publish creates, so a workspace member gets no tag of its own.  
-It needs `VERCTL_REGISTRY_TOKEN`, checked before any write, and fails naming it and the `registry-token` secret otherwise.  
-Both tokens may be set: an upload of a crate crates.io lacks uses the registry token, and every other upload uses `VERCTL_TRUSTED_PUBLISHING_TOKEN` when it is set.  
-Without `--new` or `--stage-missing`, a crate crates.io lacks fails the release proof.  
-With `--stage-missing` (`VERCTL_STAGE_MISSING`), when missing crates are the only proof failures, `release` opens or reuses the mutable draft Release at HEAD and uploads any missing declared assets into it.  
-It publishes no crates and creates no tag, writes a GitHub Actions job summary when `GITHUB_STEP_SUMMARY` is set, writes `staged=true` to `--github-output`, and exits zero with `awaiting-bootstrap`.  
-`release.yml` sets `VERCTL_STAGE_MISSING` when `publish-new` is false and skips `propose` while `staged` is true, so a single local `verctl release bootstrap` creates the missing crates, registers trusted publishing, and publishes that exact draft into the immutable Release and tag.  
+`verctl release --new` (`VERCTL_NEW`) lets a local release create each crate crates.io lacks, with the registry token, at the version the default branch has.
+It runs locally only (`CI` and `GITHUB_ACTIONS` are refused), and everything else is the release: its proofs, its draft Release, and the tag the draft's publish creates, so a workspace member gets no tag of its own.
+It needs `VERCTL_REGISTRY_TOKEN`, checked before any write, and fails naming it otherwise.
+Both tokens may be set locally: an upload of a crate crates.io lacks uses the registry token, and every other upload uses `VERCTL_TRUSTED_PUBLISHING_TOKEN` when it is set.
+Without `--new` or `--stage-missing`, a crate crates.io lacks fails the release proof.
+With `--stage-missing` (`VERCTL_STAGE_MISSING`), when missing crates are the only proof failures, `release` opens or reuses the mutable draft Release at HEAD and uploads any missing declared assets into it.
+It publishes no crates and creates no tag, writes a GitHub Actions job summary when `GITHUB_STEP_SUMMARY` is set, writes `staged=true` to `--github-output`, and exits zero with `awaiting-bootstrap`.
+`release.yml` always sets `VERCTL_STAGE_MISSING: "true"` and skips `propose` while `staged` is true, so a single local `verctl release bootstrap` creates the missing crates, registers trusted publishing, and publishes that exact draft into the immutable Release and tag.
 With `--new`, `registry` and `trust` pass that crate with a notice, and the release report notes each crate the run created.  
 The `0.0.0` rule still fails a standalone package off `0.0.0`.  
 No command takes a version to publish.
@@ -727,14 +723,14 @@ Plain `release` stops on a reactive `429`, records the retry time in its draft R
 ### Registry tokens
 
 `release` reads the registry token from `VERCTL_REGISTRY_TOKEN` or `VERCTL_TRUSTED_PUBLISHING_TOKEN`, which no flag takes.  
-It fails when both are set, unless `--new` is set.  
+It fails when both are set, unless `--new` is set locally, and refuses `VERCTL_REGISTRY_TOKEN` for crates.io uploads whenever `CI` or `GITHUB_ACTIONS` indicates CI.
 It runs each publisher, and the registry `query` that checks it, with the token under `--registry-token-env`.  
 That option (`VERCTL_REGISTRY_TOKEN_ENV`) defaults to `CARGO_REGISTRY_TOKEN`, and a value that is not a variable name is a usage error.
 
 No other command it starts sees either token variable, or the owner's token in `VERCTL_OWNER_TOKEN`.  
 No command it starts sees `GITHUB_TOKEN` or `GH_TOKEN`, so a publisher, a build script, and `assets.prepare` and `assets.build` run without the job's contents token.  
 A publisher that reads `GITHUB_TOKEN` gets the registry token there when `--registry-token-env` is `GITHUB_TOKEN`.  
-The publish step of `release.yml` sets the three from the `registry-token` secret, `crates-io-trusted-publishing`, and `registry-token-env`.
+The publish step of `release.yml` mints `VERCTL_TRUSTED_PUBLISHING_TOKEN` automatically when `plan` writes `crates-io=true` and forwards `VERCTL_REGISTRY_TOKEN` only when `allow-static-registry-token: true` is set on a non-crates.io repository.
 
 ### Default branch and git auth
 

@@ -989,7 +989,7 @@ async fn new_needs_the_registry_token() {
         assert!(!output.status.success(), "{}", printed(&output));
         let text = printed(&output);
         assert!(text.contains("VERCTL_REGISTRY_TOKEN"), "{text}");
-        assert!(text.contains("`registry-token`"), "{text}");
+        assert!(text.contains("verctl release bootstrap"), "{text}");
     }
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(received(&world.api).await, no_requests());
@@ -1433,8 +1433,10 @@ async fn bootstrap_dry_run_needs_no_crates_io_token_and_lists_both_steps() {
     assert_only_reads(&world.github).await;
 }
 
-/// `--bootstrap` is no option of `release`, and the reusable workflow takes
-/// `publish-new` and no `bootstrap` input: the old name is not kept.
+/// `--bootstrap` is no option of `release`, and the reusable workflow removes
+/// `publish-new`, auto-enables crates.io OIDC from `plan`, stages missing
+/// crates unconditionally, and gates static `registry-token` behind an
+/// explicit opt-in input.
 #[tokio::test]
 async fn the_bootstrap_flag_and_input_are_gone() {
     let world = World::new().await;
@@ -1448,11 +1450,25 @@ async fn the_bootstrap_flag_and_input_are_gone() {
     )
     .unwrap();
     assert!(
-        workflow.lines().any(|line| line == "      publish-new:"),
+        !workflow.lines().any(|line| line == "      publish-new:"),
         "{workflow}"
     );
-    assert!(workflow.contains("VERCTL_NEW: ${{ inputs.publish-new }}"));
-    assert!(workflow.contains("VERCTL_STAGE_MISSING: ${{ !inputs.publish-new }}"));
+    assert!(!workflow.contains("VERCTL_NEW:"));
+    assert!(workflow.contains(r#"VERCTL_STAGE_MISSING: "true""#));
+    assert!(
+        workflow
+            .lines()
+            .any(|line| line == "      allow-static-registry-token:"),
+        "{workflow}"
+    );
+    assert!(workflow.contains(
+        "if: inputs.crates-io-trusted-publishing && needs.plan.outputs.crates-io == 'true'"
+    ));
+    assert!(workflow.contains("Refuse static registry-token for crates.io in CI"));
+    assert!(workflow.contains("Require explicit opt-in for static registry-token"));
+    assert!(workflow.contains(
+        "VERCTL_REGISTRY_TOKEN: ${{ inputs.allow-static-registry-token && secrets.registry-token || '' }}"
+    ));
     assert!(!workflow.lines().any(|line| line == "      bootstrap:"));
     assert!(!workflow.contains("VERCTL_BOOTSTRAP"));
 }
@@ -2340,4 +2356,156 @@ async fn partially_listed_zero_workspace_requires_new_for_missing_members() {
     );
     let resume_report = report(&resume);
     assert_eq!(resume_report["releases"], json!(["would create v0.0.0"]));
+}
+
+/// Plain `verctl release` in CI refuses `VERCTL_REGISTRY_TOKEN` when the
+/// configuration uploads to crates.io, before making any GitHub, crates.io, or
+/// cargo call.
+#[tokio::test]
+async fn ci_refuses_static_registry_token_for_crates_io_before_upload() {
+    let world = World::new().await;
+    world.fake_cargo();
+    standalone(world.repo(), &[("demo", "0.1.0")]);
+    for ci_env in [("CI", "true"), ("GITHUB_ACTIONS", "true")] {
+        let output = release(
+            &world,
+            &[
+                ci_env,
+                ("GITHUB_TOKEN", "gh-token"),
+                ("VERCTL_REGISTRY_TOKEN", "r3gistry"),
+            ],
+            &[],
+        );
+        assert!(!output.status.success(), "{}", printed(&output));
+        let text = printed(&output);
+        assert!(text.contains("VERCTL_REGISTRY_TOKEN"), "{text}");
+        assert!(text.contains("VERCTL_TRUSTED_PUBLISHING_TOKEN"), "{text}");
+        assert!(!text.contains("r3gistry"), "{text}");
+    }
+    assert_eq!(world.cargo_calls(), Vec::<String>::new());
+    assert_eq!(received(&world.api).await, no_requests());
+    assert_eq!(received(&world.github).await, no_requests());
+}
+
+/// `verctl release --new` and `verctl release bootstrap` refuse to run in CI
+/// (with or without `--dry-run` or tokens) before making any network or cargo
+/// call.
+#[tokio::test]
+async fn ci_refuses_new_and_bootstrap_before_upload() {
+    let world = World::new().await;
+    world.fake_cargo();
+    standalone(world.repo(), &[("demo", "0.0.0")]);
+    for ci_env in [("CI", "true"), ("GITHUB_ACTIONS", "true")] {
+        for args in [&["--new"][..], &["--new", "--dry-run"][..]] {
+            let output = release(
+                &world,
+                &[
+                    ci_env,
+                    ("GITHUB_TOKEN", "gh-token"),
+                    ("VERCTL_REGISTRY_TOKEN", "r3gistry"),
+                ],
+                args,
+            );
+            assert!(!output.status.success(), "{}", printed(&output));
+            let text = printed(&output);
+            assert!(text.contains("verctl release bootstrap"), "{text}");
+            assert!(!text.contains("r3gistry"), "{text}");
+        }
+        for args in [&[][..], &["--dry-run"][..]] {
+            let output = bootstrap(
+                &world,
+                &[
+                    ci_env,
+                    ("GITHUB_TOKEN", "gh-token"),
+                    ("VERCTL_REGISTRY_TOKEN", "r3gistry"),
+                    ("VERCTL_OWNER_TOKEN", OWNER_TOKEN),
+                ],
+                args,
+            );
+            assert!(!output.status.success(), "{}", printed(&output));
+            let text = printed(&output);
+            assert!(text.contains("verctl release bootstrap"), "{text}");
+            assert!(!text.contains("r3gistry"), "{text}");
+        }
+    }
+    assert_eq!(world.cargo_calls(), Vec::<String>::new());
+    assert_eq!(received(&world.api).await, no_requests());
+    assert_eq!(received(&world.github).await, no_requests());
+}
+
+/// Non-crates.io repositories (such as custom registries with `query:`) may
+/// still pass `VERCTL_REGISTRY_TOKEN` in CI when explicitly opted in.
+#[tokio::test]
+async fn ci_allows_static_registry_token_for_non_crates_io_registry() {
+    let world = World::new().await;
+    common::write_config(
+        world.repo(),
+        indoc! {r#"
+            packages:
+              - name: demo
+                path: Cargo.toml
+                query: ["sh", "-c", 'test "$REGISTRY_TOKEN" = t0ken && echo 0.1.0']
+        "#},
+    );
+    fs::write(
+        world.repo().join("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.1.0"
+        "#},
+    )
+    .unwrap();
+    fs::write(
+        world.repo().join("CHANGELOG.md"),
+        indoc! {"
+            # Changelog
+
+            ## demo 0.1.0
+
+            - First.
+        "},
+    )
+    .unwrap();
+    common::on_default_branch(world.repo());
+    let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/git/ref/tags/v0.1.0"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "ref": "refs/tags/v0.1.0",
+            "node_id": "R",
+            "url": "https://api.github.com/repos/acme/demo/git/refs/tags/v0.1.0",
+            "object": {
+                "type": "commit",
+                "sha": head,
+                "url": format!("https://api.github.com/repos/acme/demo/git/commits/{head}")
+            }
+        })))
+        .mount(&world.github)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/releases/tags/v0.1.0"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": 1,
+            "html_url": "https://github.com/acme/demo/releases/tag/v0.1.0",
+            "tag_name": "v0.1.0",
+            "draft": false,
+            "assets": []
+        })))
+        .mount(&world.github)
+        .await;
+
+    let output = release(
+        &world,
+        &[
+            ("CI", "true"),
+            ("GITHUB_ACTIONS", "true"),
+            ("GITHUB_TOKEN", "gh-token"),
+            ("VERCTL_REGISTRY_TOKEN", "t0ken"),
+        ],
+        &["--registry-token-env", "REGISTRY_TOKEN"],
+    );
+    assert!(output.status.success(), "{}", printed(&output));
+    let parsed = report(&output);
+    assert_eq!(parsed["outcome"], "nothing-to-release", "{parsed}");
 }

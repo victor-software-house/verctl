@@ -551,20 +551,20 @@ The tarballs go on the draft first, so it works with GitHub immutable Releases, 
 `--skip-assets` declares no asset, and publishes a draft found without its assets.  
 A hand-written workflow builds each tarball with `actions/asset`, hands them to its release job, and runs `actions/publish` there with `assets-dir`.
 
-A registry token stored in a GitHub environment that admits only the default branch is out of reach of every other branch.  
-Pass `environment: <name>`, and map the token by its stored name: `registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}`.  
+crates.io releases in CI use OIDC trusted publishing automatically whenever `plan` writes `crates-io=true`, and never use a static `registry-token` secret.
+New crates are created locally with `verctl release bootstrap`; CI stages built assets into the mutable draft Release with `VERCTL_STAGE_MISSING: "true"` and exits zero awaiting bootstrap.
+
+For a non-crates.io registry without OIDC, store its static token in a GitHub environment that admits only the default branch, opt in with `allow-static-registry-token: true`, pass `environment: <name>`, and map the secret as `registry-token: ${{ secrets.PRIVATE_REGISTRY_TOKEN }}`.
 Only the `publish` job runs in the environment, and it receives the environment's value.
 
-The workflow reads no secret by a computed name, so a caller never passes `secrets: inherit`.  
-The App secrets stay in the same `secrets:` map.  
-`registry-token-env` names only the variable the publisher reads the token from (`CARGO_REGISTRY_TOKEN` by default).  
-A crate's first publish maps the token and turns `crates-io-trusted-publishing` off for that one release, because verctl refuses both tokens.  
-With `publish-new: true` the two combine: the `registry-token` secret creates each crate crates.io lacks, and trusted publishing publishes the rest.  
-`publish-new` defaults to `false`, and a run without the secret fails before any upload, naming `registry-token`.
+The workflow reads no secret by a computed name, so a caller never passes `secrets: inherit`.
+The App secrets stay in the same `secrets:` map.
+`registry-token-env` names only the variable the publisher reads the token from (`CARGO_REGISTRY_TOKEN` by default).
+`release.yml` fails before any upload if `secrets.registry-token` is set on a crates.io repository or without `allow-static-registry-token: true`.
 
-The publish step sets `VERCTL_REGISTRY_TOKEN` from the secret and `VERCTL_TRUSTED_PUBLISHING_TOKEN` from trusted publishing.  
-`verctl release` fails when both are set, unless `--new` is set.  
-It gives the token to each publisher and its registry `query` under `--registry-token-env` (`VERCTL_REGISTRY_TOKEN_ENV`).  
+The publish step sets `VERCTL_TRUSTED_PUBLISHING_TOKEN` from OIDC when `crates-io=true` and forwards `VERCTL_REGISTRY_TOKEN` only when `allow-static-registry-token: true`.
+`verctl release` refuses `VERCTL_REGISTRY_TOKEN` for crates.io uploads in CI and refuses `--new` and `bootstrap` in CI.
+It fails when both tokens are set unless `--new` runs locally, and gives the active token to each publisher and its registry `query` under `--registry-token-env` (`VERCTL_REGISTRY_TOKEN_ENV`).
 No other command it starts gets either variable, or `VERCTL_OWNER_TOKEN`.
 
 To migrate from `version-pr.yml` and `publish.yml`, do it in one pull request:
@@ -610,7 +610,7 @@ It also fails when it changes whether a package publishes without a fragment tha
 verctl never merges the Version PR or enables auto-merge on it: a release starts only when a person merges it.
 
 Mise owns tools.  
-Publish uses the `registry-token` secret and the workflow's `GITHUB_TOKEN`, with no personal access token.  
+Publish uses crates.io OIDC trusted publishing (or an explicit `allow-static-registry-token: true` secret for non-crates.io registries) and the workflow's `GITHUB_TOKEN`, with no personal access token.
 The publisher reads the token as `CARGO_REGISTRY_TOKEN` for crates.io.
 
 A package with `publisher: none` is released on GitHub only: `release` creates its tag and Release, and `release asset` its tarballs, with no registry upload.  

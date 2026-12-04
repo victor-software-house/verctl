@@ -110,16 +110,6 @@ on:
           matrix and leaves assets out of the completeness check.
         type: boolean
         default: true
-      publish-new:
-        description: >-
-          Create each crate crates.io lacks with the registry-token secret,
-          which this input then requires, where trusted publishing publishes
-          every other crate. A standalone package at 0.0.0 that crates.io
-          lacks joins the plan, and the draft Release's publish creates its
-          tag. Trusted publishing stays the default. crates-io-trusted-publishing
-          and publish-new combine.
-        type: boolean
-        default: false
       allow-workflow-change:
         description: >-
           Publish from a commit whose .github/workflows/ differs from the
@@ -173,20 +163,25 @@ on:
         default: CARGO_REGISTRY_TOKEN
       crates-io-trusted-publishing:
         description: >-
-          Publish to crates.io with a token from trusted publishing, handed
-          to the publisher as registry-token-env, in place of the
-          registry-token secret. Each crate lists the caller's workflow file
-          as its trusted publisher.
+          Enable crates.io OIDC trusted publishing when plan detects crates.io
+          packages (automatic by default). Set false only to skip minting a
+          crates.io OIDC token. Each crate lists the caller's workflow file as
+          its trusted publisher.
+        type: boolean
+        default: true
+      allow-static-registry-token:
+        description: >-
+          Explicit opt-in to pass secrets.registry-token to the publish job for
+          non-crates.io registries that do not support OIDC trusted publishing.
+          Forbidden for crates.io packages; defaults to false.
         type: boolean
         default: false
       environment:
         description: >-
           GitHub environment the publish job runs in, the only job that
-          reads a registry token, so the token can live only in an
-          environment that admits the default branch. The caller maps the
-          token's stored name, such as CARGO_REGISTRY_TOKEN, to the
-          registry-token secret, and both jobs receive the environment's
-          value. Empty runs them in no environment.
+          reads a registry token, so a non-crates.io static token can live only
+          in an environment that admits the default branch. Empty runs it in no
+          environment.
         type: string
         default: ""
       assets-environment:
@@ -237,9 +232,10 @@ on:
         required: false
       registry-token:
         description: >-
-          Registry token, handed to the publisher as registry-token-env.
-          A token stored in an environment is mapped here by its stored name.
-          Without it, the publisher uses whatever credential its config finds.
+          Static registry token for non-crates.io registries without OIDC
+          trusted publishing, handed to the publisher as registry-token-env
+          only when allow-static-registry-token is true. Forbidden for
+          crates.io packages.
         required: false
       release-mirror-url:
         description: >-
@@ -328,6 +324,8 @@ jobs:
       # later job installs and runs it, whatever its checked-out commit pins.
       # With verctl-artifact, each job runs that build and ignores this output.
       verctl-version: ${{ steps.plan.outputs.verctl-version }}
+      # Whether any declared package uploads to crates.io ("true" or "false").
+      crates-io: ${{ steps.plan.outputs.crates-io }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -366,9 +364,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           MINIMUM: 0.8.6-rc.14
           VERCTL_SKIP_ASSETS: ${{ !inputs.assets }}
-          # A standalone package at 0.0.0 that crates.io lacks is planned only
-          # when the publish job will create it.
-          VERCTL_NEW: ${{ inputs.publish-new }}
         run: mise run ver status --min-version "${MINIMUM}" --github-output "$GITHUB_OUTPUT"
       # The later jobs install the planned verctl by its packslip name from the
       # run's lock. Installing it here fails a caller whose lock lacks that
@@ -635,15 +630,31 @@ jobs:
           VERCTL_ATTEST: ${{ needs.plan.outputs.packslip-attest }}
           VERCTL_ASSETS_DIR: ${{ runner.temp }}/assets
         run: mise run ver release packslip
+      # Older verctl binaries do not report crates-io in status --github-output,
+      # which publish relies on to enforce crates.io OIDC and static token rules.
+      - name: Require a verctl that reports crates-io
+        if: needs.plan.outputs.crates-io == ''
+        env:
+          VERCTL_VERSION: ${{ needs.plan.outputs.verctl-version }}
+        run: |
+          echo "::error::the caller pins verctl $VERCTL_VERSION, which does not report crates-io in status --github-output: pin a newer verctl alongside this workflow ref"
+          exit 1
+      - name: Refuse static registry-token for crates.io in CI
+        if: env.REGISTRY_TOKEN_SET == 'true' && needs.plan.outputs.crates-io == 'true'
+        run: |
+          echo "::error::secrets.registry-token is forbidden in CI for crates.io packages: use OIDC trusted publishing in CI and run verctl release bootstrap locally for new crates"
+          exit 1
+      - name: Require explicit opt-in for static registry-token
+        if: env.REGISTRY_TOKEN_SET == 'true' && needs.plan.outputs.crates-io != 'true' && !inputs.allow-static-registry-token
+        run: |
+          echo "::error::secrets.registry-token requires allow-static-registry-token: true (for non-crates.io registries without OIDC)"
+          exit 1
       # crates.io matches the token's repository and the caller's workflow
       # file against the crate's trusted publishers, and the action's post
-      # step revokes the token when the job ends. publish-new creates a crate
-      # with the registry-token secret, so without that secret no token is
-      # minted, and verctl release --new fails naming the secret before any
-      # upload.
+      # step revokes the token when the job ends.
       - name: Get a crates.io token by trusted publishing
         id: crates-io
-        if: inputs.crates-io-trusted-publishing && (!inputs.publish-new || env.REGISTRY_TOKEN_SET == 'true')
+        if: inputs.crates-io-trusted-publishing && needs.plan.outputs.crates-io == 'true'
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Publish
         id: publish
@@ -659,21 +670,15 @@ jobs:
           VERCTL_ASSETS_DIR: ${{ (needs.assets.result == 'success' || inputs.external-assets-artifact != '' || needs.plan.outputs.packslip-attest != '') && format('{0}/assets', runner.temp) || '' }}
           VERCTL_ALLOW_WORKFLOW_CHANGE: ${{ inputs.allow-workflow-change }}
           VERCTL_ALLOW_OFF_DEFAULT_BRANCH: ${{ inputs.allow-off-default-branch }}
-          # The token is read only under its declared name. A caller whose
-          # token lives in an environment maps the stored name to
-          # registry-token, and this job, running in that environment,
-          # receives the environment's value. verctl refuses both tokens
-          # at once unless publish-new is set, checks registry-token-env, and
-          # hands one token to each publisher under that name alone: the
-          # registry token for a crate it creates, the trusted one for the
-          # rest.
-          VERCTL_REGISTRY_TOKEN: ${{ secrets.registry-token }}
+          # crates.io uploads in CI use OIDC trusted publishing only. A static
+          # registry-token secret is forwarded only for non-crates.io registries
+          # when the caller explicitly sets `allow-static-registry-token: true`.
+          VERCTL_REGISTRY_TOKEN: ${{ inputs.allow-static-registry-token && secrets.registry-token || '' }}
           VERCTL_TRUSTED_PUBLISHING_TOKEN: ${{ steps.crates-io.outputs.token }}
           VERCTL_REGISTRY_TOKEN_ENV: ${{ inputs.registry-token-env }}
-          VERCTL_NEW: ${{ inputs.publish-new }}
-          # Without publish-new, stage built assets into the mutable draft
-          # Release when crates await first-publish bootstrap instead of failing.
-          VERCTL_STAGE_MISSING: ${{ !inputs.publish-new }}
+          # Stage built assets into the mutable draft Release when missing
+          # crates await local `verctl release bootstrap` instead of failing.
+          VERCTL_STAGE_MISSING: "true"
         # This runs the plan's verctl. The served task of this commit may pin
         # an older verctl that predates this workflow. VERCTL_TOOL is empty
         # with verctl-artifact, and this run's build runs from PATH.

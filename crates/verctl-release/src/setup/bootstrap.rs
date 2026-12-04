@@ -71,6 +71,7 @@ pub fn run(
     root: &Path,
     request: &Request<'_>,
 ) -> Result<(publish::Run, Vec<Row>)> {
+    registry_token::refuse_ci_new_crates()?;
     if !request.dry_run {
         require_tokens(request)?;
     }

@@ -10,11 +10,11 @@ use std::time::Duration;
 use anyhow::Result;
 use serde::Serialize;
 use verctl_core::config::Config;
-use verctl_core::registry_token::{NewCrates, RegistryToken};
+use verctl_core::registry_token::{self, NewCrates, RegistryToken};
 use verctl_core::{bump, graph};
 use verctl_git as git;
 use verctl_github as github;
-use verctl_registry::CratesIo;
+use verctl_registry::{self as registry, CratesIo};
 
 use crate::registry_check::{Proof, ProofRow};
 use crate::steps::StepRow;
@@ -434,6 +434,42 @@ pub fn run_pending(
     run_pending_with_burst(&inputs, &mut BurstHandling::release_only())
 }
 
+/// Whether any package declared in `config` uploads to crates.io.
+///
+/// Used by `status --github-output` so the reusable release workflow enables
+/// crates.io OIDC trusted publishing automatically when the repository
+/// publishes crates and skips it otherwise, and by `release` to refuse static
+/// crates.io API tokens in CI.
+///
+/// # Errors
+///
+/// Returns an error when the publish plan or a package's uploads cannot be
+/// resolved.
+pub fn has_crates_io_uploads(config: &Config, root: &Path) -> Result<bool> {
+    if config.packages.is_empty() {
+        return Ok(false);
+    }
+    let planned = plan(config, root)?;
+    planned_has_crates_io(config, root, &planned)
+}
+
+fn planned_has_crates_io(config: &Config, root: &Path, planned: &Plan) -> Result<bool> {
+    for entry in &planned.packages {
+        if entry.argv.is_empty() {
+            continue;
+        }
+        let spec = config.find(&entry.name)?;
+        let uploads = publisher::uploads(config, spec, root, entry)?;
+        if uploads
+            .iter()
+            .any(|upload| matches!(upload.check, registry::Check::CratesIo { name: _ }))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Like [`run_pending`], with configurable handling for crates.io
 /// `429 Too Many Requests` burst limits during `release bootstrap`.
 pub(crate) fn run_pending_with_burst(
@@ -450,7 +486,13 @@ pub(crate) fn run_pending_with_burst(
         registry_token,
         crates_io,
     } = *inputs;
+    if scope.new_crates.is_on() {
+        registry_token::refuse_ci_new_crates()?;
+    }
     let planned = plan(config, root)?;
+    if !scope.releases_only && planned_has_crates_io(config, root, &planned)? {
+        registry_token::refuse_ci_static_crates_io_token(registry_token)?;
+    }
     let declared = declared_assets(config, root, scope)?;
     full_history(root)?;
     let allowed = prove_version_commit(config, root, &planned, allow)?;

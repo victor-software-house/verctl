@@ -167,6 +167,21 @@ queue:
       - 'format: raw targets accept multiple output files from one build without running duplicate signing or archive matrix jobs.'
     plan: openspec/changes/external-and-multi-file-raw-assets/proposal.md
 
+  - id: VER-175
+    title: Harden CI publishing to OIDC-only for crates.io and opt-in static tokens
+    scope: verctl release, status, and reusable release.yml
+    outcome: >-
+      CI publishes crates.io packages through automatic OIDC trusted publishing only,
+      refuses static crates.io tokens and crate creation in CI, and gates
+      non-crates.io static registry tokens behind an explicit opt-in input.
+    blocked_by: []
+    acceptance:
+      - status --github-output writes crates-io=true or crates-io=false, and release.yml enables crates.io OIDC automatically whenever plan reports crates-io=true.
+      - 'release.yml removes publish-new, always stages missing crates with VERCTL_STAGE_MISSING=true, and gates non-crates.io registry-token behind allow-static-registry-token: true (default false).'
+      - verctl release refuses VERCTL_REGISTRY_TOKEN for crates.io and refuses --new and bootstrap when running in CI, while still allowing local bootstrap and non-crates.io static tokens in CI.
+      - Operator docs, README, example workflow, OpenSpec specs, and integration tests match the hardened CI contract and pass CI.
+    plan: openspec/changes/harden-oidc-ci/proposal.md
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all

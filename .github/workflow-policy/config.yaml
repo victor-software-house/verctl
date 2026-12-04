@@ -31,6 +31,21 @@ workflow_policy:
       job: publish
       step: "Require a verctl that signs the packslip"
       reason: reusable workflow guard executing in a caller repository that does not carry verctl's own mise tasks
+    - rule: scripts
+      file: release.yml
+      job: publish
+      step: "Require a verctl that reports crates-io"
+      reason: reusable workflow guard executing in a caller repository that does not carry verctl's own mise tasks
+    - rule: scripts
+      file: release.yml
+      job: publish
+      step: "Refuse static registry-token for crates.io in CI"
+      reason: reusable workflow guard executing in a caller repository that does not carry verctl's own mise tasks
+    - rule: scripts
+      file: release.yml
+      job: publish
+      step: "Require explicit opt-in for static registry-token"
+      reason: reusable workflow guard executing in a caller repository that does not carry verctl's own mise tasks
   # exceptions:
   #   - rule: permissions
   #     file: release.yml

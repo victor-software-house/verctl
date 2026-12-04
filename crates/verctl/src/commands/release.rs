@@ -77,6 +77,9 @@ pub(crate) fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
     if args.new_crates && args.stage_missing {
         bail!("--new and --stage-missing cannot be used together");
     }
+    if args.new_crates {
+        registry_token::refuse_ci_new_crates()?;
+    }
     let (registry_token, token_notice) = if args.new_crates {
         require_new_token(args)?
     } else {
@@ -142,6 +145,7 @@ pub(crate) fn bootstrap_report(
     step: &BootstrapArgs,
     before: &ReleaseArgs,
 ) -> Result<ReleaseReport> {
+    registry_token::refuse_ci_new_crates()?;
     let after = SubcommandOverrides::read(&env::args_os().collect::<Vec<_>>())?;
     let options = step.options.clone().under(&before.options, &after);
     let (registry_token, token_notice) = optional_new_token(&options);
