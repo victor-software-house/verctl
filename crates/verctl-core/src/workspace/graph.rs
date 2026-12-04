@@ -187,6 +187,9 @@ fn collect_cargo_nodes(config: &Config, root: &Path, out: &mut Vec<Node>) -> Res
         })
         .collect();
     for manifest in spec_by_manifest.keys() {
+        if seen.contains(manifest) {
+            continue;
+        }
         let cargo_list = members::cargo_nodes(manifest)?;
         for item in cargo_list {
             let canonical = item
