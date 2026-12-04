@@ -877,7 +877,8 @@ It replaces `{bin}`, `{version}`, `{id}`, `{os}`, `{arch}`, and `{triple}` in th
 A target that ships other files, such as a tool built only on Linux, lists its own `files` under `assets.<target>`.  
 They replace `assets.files` for that target, and `release asset` checks and packs exactly that list.
 
-A target that needs another toolchain, such as a musl build, sets its own `prepare` and `build` under `assets.<target>`.  
+A musl target (triple ending in `-musl`) installs `musl-tools` when `musl-gcc` is absent from `PATH` and sets `CC_<triple>=musl-gcc` during stock Rust builds when neither `prepare` nor `build` is overridden.  
+A target that needs another toolchain sets its own `prepare` and `build` under `assets.<target>`.  
 Each replaces the shared `assets.prepare` or `assets.build` for that target alone, with the same placeholders.  
 A target without one takes the shared value, or the stock rust recipe when none is set.  
 A target's own `build` drops the stock `prepare`, as the shared `build` does.
@@ -893,9 +894,9 @@ A command that fails fails `release asset` and writes no tarball.
 
 ### Tarball names
 
-A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`.  
+A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`, or `{bin}_{version}_{os}_{arch}_musl.tar.gz` when `triple` ends in `-musl`.  
 `assets.<target>.tarball` names its own, with `{bin}`, `{version}`, `{os}`, and `{arch}`, ending in `.tar.gz`.  
-Two targets for one os and arch, such as a glibc and a musl build, each set one.  
+Two custom targets for one os and arch each set one.  
 `assets.<target>.format` selects `tar.gz` (default), `zip`, or `raw`.  
 `assets.<target>.name` sets the uploaded file name for any format, with `{bin}`, `{version}`, `{os}`, `{arch}`, and `{id}`, and cannot be set beside `tarball`.  
 A `raw` target requires `file` or `outputs` inside the repository when `external` is `false`, rejects symlinks on source and destination, and copies each file atomically without `tar`.  
@@ -1100,7 +1101,7 @@ A name resolves against `runners` or fails; only labels reach `runs-on`.
 Omit `ci` for one `verify` on `ubuntu-26.04`.  
 PR CI stays unary by default: compiling a PR on two hosts wastes time.
 
-A built-in target (`darwin-arm64`, `linux-x64`) fills in `runner`, `os`, `arch`, and `triple`; any other name must state all four.  
+A built-in target (`darwin-arm64`, `linux-x64`, `linux-arm64`, `linux-x64-musl`, `linux-arm64-musl`) fills in `runner`, `os`, `arch`, and `triple`; any other name must state all four.  
 `verctl ci` writes the matrix for a `plan` job, since `runs-on` exists before the job does.
 
 The release workflow's `plan`, `publish`, and `propose` jobs run on its `runner` input, a JSON label list that defaults to `["ubuntu-26.04"]`.  

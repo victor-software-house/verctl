@@ -263,7 +263,8 @@ An `assets` tarball contains the one `binary`.
 Set `assets.dir` and `assets.files` instead when it contains more (a second executable, a service unit, a licence).  
 `release asset` packs `tar czf <asset> -C <dir> <files>` with `{triple}` and the other placeholders replaced.  
 A target that ships other files, such as a tool built only on Linux, lists its own `files`, which replace `assets.files` for that target.
-A target that needs another toolchain, such as a musl build, sets its own `prepare` and `build`, which replace the shared ones for that target alone.
+Built-in targets (`darwin-arm64`, `linux-x64`, `linux-arm64`, `linux-x64-musl`, `linux-arm64-musl`) fill in `runner`, `os`, `arch`, and `triple`; a musl triple also installs `musl-tools` when `musl-gcc` is absent from `PATH` and sets `CC_<triple>=musl-gcc` during stock Rust builds.
+A target that needs another toolchain sets its own `prepare` and `build`, which replace the shared ones for that target alone.
 `release asset --prebuilt-self` (`VERCTL_PREBUILT_SELF`) packs the running verctl as `bin` for a target of the triple it was compiled for, and builds every other target.
 It refuses a release of another version than its own, and a target that packs `files`.
 `assets.generated` entries write files from a command's output into every tarball: `path` under the tarball's directory, and `run` with `{binary}` for the built or staged binary.
@@ -272,8 +273,8 @@ A failing command fails `release asset`.
 
 ### Tarball names and the packslip
 
-A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`.  
-`assets.<target>.tarball` names its own, so a glibc and a musl build of one os and arch do not share a name.  
+A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`, or `{bin}_{version}_{os}_{arch}_musl.tar.gz` when `triple` ends in `-musl`.  
+`assets.<target>.tarball` names its own when two custom targets share one os and arch.  
 `assets.<target>.format` selects `tar.gz` (default), `zip`, or `raw`, and `assets.<target>.name` overrides the uploaded file name for any format.  
 A `raw` target sets `file` (or `outputs` for multiple files from one build) inside the repository and stages each file without `tar` after rejecting symlinks.  
 Setting `external: true` keeps a target in `declared` and Release completeness checks while omitting it from the `assets` build matrix, and `.github/workflows/release.yml` accepts `external-assets-artifact` and exposes `pending`.  

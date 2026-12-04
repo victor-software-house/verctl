@@ -309,8 +309,21 @@ fn target_macos_signing_problem(id: &str, spec: &AssetTarget) -> Option<String> 
 /// The default tarball name template when a target sets none.
 pub const DEFAULT_TARBALL: &str = "{bin}_{version}_{os}_{arch}.tar.gz";
 
+/// The default tarball name template for musl targets when a target sets none.
+pub const DEFAULT_MUSL_TARBALL: &str = "{bin}_{version}_{os}_{arch}_musl.tar.gz";
+
 /// The default zip archive name template when a `format: zip` target sets none.
 pub const DEFAULT_ZIP: &str = "{bin}_{version}_{os}_{arch}.zip";
+
+/// The default zip archive name template for musl targets when a `format: zip`
+/// target sets none.
+pub const DEFAULT_MUSL_ZIP: &str = "{bin}_{version}_{os}_{arch}_musl.zip";
+
+/// Whether `triple` targets musl libc.
+#[must_use]
+pub fn is_musl_triple(triple: &str) -> bool {
+    triple.ends_with("-musl")
+}
 
 /// The placeholders an `assets.generated` path may use.
 pub const GENERATED_PLACEHOLDERS: [&str; 5] = ["{bin}", "{id}", "{os}", "{arch}", "{triple}"];
@@ -346,6 +359,27 @@ pub const KNOWN: &[DeclaredTargets] = &[
         os: "linux",
         arch: "x64",
         triple: "x86_64-unknown-linux-gnu",
+    },
+    DeclaredTargets {
+        id: "linux-arm64",
+        labels: &["ubuntu-26.04-arm"],
+        os: "linux",
+        arch: "arm64",
+        triple: "aarch64-unknown-linux-gnu",
+    },
+    DeclaredTargets {
+        id: "linux-x64-musl",
+        labels: &["ubuntu-26.04"],
+        os: "linux",
+        arch: "x64",
+        triple: "x86_64-unknown-linux-musl",
+    },
+    DeclaredTargets {
+        id: "linux-arm64-musl",
+        labels: &["ubuntu-26.04-arm"],
+        os: "linux",
+        arch: "arm64",
+        triple: "aarch64-unknown-linux-musl",
     },
 ];
 
@@ -504,8 +538,14 @@ pub fn asset_name(
             let (Some(os), Some(arch)) = (mapped_os, arch) else {
                 return None;
             };
-            let default_template =
-                if spec.format == AssetFormat::Zip { DEFAULT_ZIP } else { DEFAULT_TARBALL };
+            let musl = triple.is_some_and(is_musl_triple);
+            let default_template = match (spec.format, musl) {
+                (AssetFormat::Zip, true) => DEFAULT_MUSL_ZIP,
+                (AssetFormat::Zip, false) => DEFAULT_ZIP,
+                (AssetFormat::TarGz, true) => DEFAULT_MUSL_TARBALL,
+                (AssetFormat::TarGz, false) => DEFAULT_TARBALL,
+                (AssetFormat::Raw, _) => return None,
+            };
             Some(
                 default_template
                     .replace("{bin}", bin)

@@ -169,7 +169,7 @@ fn a_user_defined_target_needs_the_whole_record() {
 fn a_partial_unknown_target_no_longer_builds_an_empty_triple() {
     let config = with(indoc::indoc! {"
         assets:
-          linux-arm64:
+          freebsd-x64:
             runner: arm
     "})
     .unwrap();
@@ -190,7 +190,103 @@ fn an_unknown_target_alone_names_the_built_ins() {
     let err = planned(&config, "0.0.1").unwrap_err();
     let text = format!("{err:#}");
     assert!(text.contains("runner, os, arch, triple"), "{text}");
-    assert!(text.contains("darwin-arm64, linux-x64"), "{text}");
+    assert!(
+        text.contains("darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl"),
+        "{text}"
+    );
+}
+
+#[test]
+fn built_in_linux_arm64_and_musl_targets_need_no_extra_fields() {
+    let config = with(indoc::indoc! {"
+        assets:
+          bin: verctl
+          darwin-arm64: {}
+          linux-x64: {}
+          linux-arm64: {}
+          linux-x64-musl: {}
+          linux-arm64-musl: {}
+    "})
+    .unwrap();
+    let plan = planned(&config, "1.2.3").unwrap();
+    let rows: Vec<(&str, Vec<&str>, &str, &str)> = plan
+        .matrix
+        .include
+        .iter()
+        .map(|row| {
+            (
+                row.id.as_str(),
+                row.labels.iter().map(String::as_str).collect(),
+                row.triple.as_str(),
+                row.asset.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            (
+                "darwin-arm64",
+                vec!["xcode-27"],
+                "aarch64-apple-darwin",
+                "verctl_1.2.3_macos_arm64.tar.gz",
+            ),
+            (
+                "linux-arm64",
+                vec!["ubuntu-26.04-arm"],
+                "aarch64-unknown-linux-gnu",
+                "verctl_1.2.3_linux_arm64.tar.gz",
+            ),
+            (
+                "linux-arm64-musl",
+                vec!["ubuntu-26.04-arm"],
+                "aarch64-unknown-linux-musl",
+                "verctl_1.2.3_linux_arm64_musl.tar.gz",
+            ),
+            (
+                "linux-x64",
+                vec!["ubuntu-26.04"],
+                "x86_64-unknown-linux-gnu",
+                "verctl_1.2.3_linux_x64.tar.gz",
+            ),
+            (
+                "linux-x64-musl",
+                vec!["ubuntu-26.04"],
+                "x86_64-unknown-linux-musl",
+                "verctl_1.2.3_linux_x64_musl.tar.gz",
+            ),
+        ]
+    );
+}
+
+#[test]
+fn built_in_musl_zip_uses_musl_zip_default() {
+    let config = with(indoc::indoc! {"
+        assets:
+          bin: verctl
+          linux-x64-musl:
+            format: zip
+    "})
+    .unwrap();
+    let plan = planned(&config, "1.2.3").unwrap();
+    assert_eq!(
+        plan.matrix.include[0].asset,
+        "verctl_1.2.3_linux_x64_musl.zip"
+    );
+}
+
+#[test]
+fn musl_cc_env_sets_cc_variable_for_musl_triples() {
+    assert_eq!(
+        super::musl::cc_env("x86_64-unknown-linux-musl"),
+        Some(("CC_x86_64_unknown_linux_musl".to_owned(), "musl-gcc"))
+    );
+    assert_eq!(
+        super::musl::cc_env("aarch64-unknown-linux-musl"),
+        Some(("CC_aarch64_unknown_linux_musl".to_owned(), "musl-gcc"))
+    );
+    assert_eq!(super::musl::cc_env("x86_64-unknown-linux-gnu"), None);
+    assert_eq!(super::musl::cc_env("aarch64-apple-darwin"), None);
 }
 
 #[test]
@@ -518,16 +614,16 @@ fn two_targets_with_one_tarball_name_fail_the_load_naming_both() {
     let error = with(indoc::indoc! {r"
         assets:
           linux-x64: {}
-          linux-x64-musl:
+          linux-x64-alt:
             runner: big
             os: linux
             arch: x64
-            triple: x86_64-unknown-linux-musl
+            triple: x86_64-unknown-linux-gnu
     "})
     .expect_err("the default name is shared");
     let text = format!("{error:#}");
     assert!(text.contains("assets.linux-x64"), "{text}");
-    assert!(text.contains("assets.linux-x64-musl"), "{text}");
+    assert!(text.contains("assets.linux-x64-alt"), "{text}");
     assert!(text.contains("verctl_{version}_linux_x64.tar.gz"), "{text}");
 }
 
