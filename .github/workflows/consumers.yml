@@ -69,7 +69,7 @@ jobs:
       - name: Set up mise
         uses: victor-software-house/actions/mise@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
         with:
-          version: 2026.11.16
+          version: 2026.12.2
           install_args: jq
           cache: false
       - name: Resolve the release
@@ -140,7 +140,7 @@ jobs:
       - name: Install mise in the container
         if: matrix.container
         env:
-          MISE_VERSION: 2026.11.16
+          MISE_VERSION: 2026.12.2
         run: sh mise-tasks/consumers/bootstrap.sh
       - name: Trust the checkout in the container
         if: matrix.container
@@ -154,7 +154,7 @@ jobs:
         if: ${{ !matrix.container }}
         uses: victor-software-house/actions/mise@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
         with:
-          version: 2026.11.16
+          version: 2026.12.2
           install: false
           cache: false
       - name: Install the shells

@@ -7,8 +7,8 @@ The evidence below comes from one run of `mise run verify` and the workflow lint
 
 - [x] 1.1 `packslip` parses as a tracked path, and its bundle joins the declared assets of the Release that carries the tarballs.
   Verify: the `config` and `pending` packslip tests pass in CI, including the untracked and omitted cases.
-  - 2026-11-29 (UTC), box run: [`tests/drafts.rs`](../../../../crates/verctl/tests/it/drafts.rs) `an_untracked_packslip_manifest_fails_the_load`, and `a_packslip_without_a_target_fails_the_load` and `a_packslip_adds_its_manifest_to_the_github_output` in [`src/assets.rs`](../../../../crates/verctl-release/src/assets.rs), pass.
-    The `pending` tests in [`src/pending.rs`](../../../../crates/verctl-release/src/pending.rs) cover a draft without its bundle, a published Release with and without it, an immutable one, and a packslip added after a release.
+  - 2026-11-29 (UTC), box run: [`tests/drafts.rs`](../../../../crates/cli/tests/it/drafts.rs) `an_untracked_packslip_manifest_fails_the_load`, and `a_packslip_without_a_target_fails_the_load` and `a_packslip_adds_its_manifest_to_the_github_output` in [`src/assets.rs`](../../../../crates/release/src/assets.rs), pass.
+    The `pending` tests in [`src/pending.rs`](../../../../crates/release/src/pending.rs) cover a draft without its bundle, a published Release with and without it, an immutable one, and a packslip added after a release.
 - [x] 1.2 An asset target's `tarball` template renders, the default name is unchanged, and two targets with one name fail the load.
   Verify: the `assets` name tests pass in CI, and the existing asset snapshots are unchanged.
   - 2026-11-29 (UTC), box run: `a_tarball_template_gives_each_target_its_own_name`, `two_targets_with_one_tarball_name_fail_the_load_naming_both` and `a_tarball_template_is_a_plain_tar_gz_name_with_known_placeholders` pass, and no existing snapshot changed.
@@ -21,7 +21,7 @@ The evidence below comes from one run of `mise run verify` and the workflow lint
 
 - [x] 2.1 `status --github-output` outputs `uploaded`, the declared tarballs already uploaded to the draft, empty with no draft.
   Verify: the `pending` uploaded tests pass in CI against a mocked API.
-  - 2026-11-29 (UTC), box run: `a_draft_without_its_bundle_is_planned_with_its_tarballs_uploaded` in [`tests/drafts.rs`](../../../../crates/verctl/tests/it/drafts.rs) reads `uploaded` from a mocked draft, and `with_no_release_nothing_is_uploaded` in `src/pending.rs` covers no Release.
+  - 2026-11-29 (UTC), box run: `a_draft_without_its_bundle_is_planned_with_its_tarballs_uploaded` in [`tests/drafts.rs`](../../../../crates/cli/tests/it/drafts.rs) reads `uploaded` from a mocked draft, and `with_no_release_nothing_is_uploaded` in `src/pending.rs` covers no Release.
 - [x] 2.2 `verctl release` uploads `packslip.sigstore.json` and keeps the draft until it is uploaded.
   Verify: the `publish` bundle tests pass in CI.
   - 2026-11-29 (UTC), box run: `the_bundle_is_uploaded_with_the_tarball_and_the_draft_published` and `a_missing_bundle_leaves_the_draft_and_warns` in `tests/drafts.rs` pass.
@@ -69,7 +69,7 @@ The evidence below comes from one run of `mise run verify` and the workflow lint
 
 - [x] 5.1 The operator instructions, the skill, the README and `examples/ver.yaml` describe `packslip` and `tarball`.
   Verify: `cargo test operator_docs` passes in CI.
-  - 2026-11-29 (UTC), box run: `operator_docs` passes against the re-rendered [skill](../../../../skills/verctl/SKILL.md) and [instructions](../../../../crates/verctl/src/instructions.md).
+  - 2026-11-29 (UTC), box run: `operator_docs` passes against the re-rendered [skill](../../../../skills/verctl/SKILL.md) and [instructions](../../../../crates/cli/src/instructions.md).
 - [ ] 5.2 The workflow header, the README, the operator instructions, the skill and `examples/workflows/release.yml` describe `packslip-key`, `release sign`, the `mise lock` a caller runs, `pubkey` and `allow_unlogged`.
   Verify: `cargo test operator_docs` passes in CI.
   The templates and the committed renders were edited by hand with the same text, so CI is the first check of the match.

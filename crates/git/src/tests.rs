@@ -1664,8 +1664,8 @@ fn head_off_default_history_fails() {
     fs::write(dir.path().join("extra.txt"), "x\n").unwrap();
     let head = commit_all(dir.path(), "ahead");
     let off = super::prove_default_history(dir.path(), &stock())
-        .unwrap()
-        .unwrap();
+        .expect("prove default history")
+        .expect("expected off-default-branch mismatch");
     assert!(off.contains("not an ancestor"), "{off}");
     assert!(off.contains(&head), "{off}");
     assert!(off.contains(&first), "{off}");
@@ -1702,7 +1702,9 @@ fn a_workflow_changed_since_the_release_commit_differs() {
     add_origin(dir.path());
     track(dir.path(), "main", &tip);
     git(dir.path(), &["update-ref", "--no-deref", "HEAD", &release]);
-    let differs = super::workflows_differ(dir.path()).unwrap().unwrap();
+    let differs = super::workflows_differ(dir.path())
+        .expect("check workflows")
+        .expect("expected workflow difference");
     assert!(differs.contains(".github/workflows/"), "{differs}");
     assert!(differs.contains(&release), "{differs}");
     assert!(differs.contains(&tip), "{differs}");
@@ -1743,17 +1745,17 @@ fn the_workflows_compared_are_those_of_the_run_commit() {
     );
 
     let at_head = super::workflows_differ_at(dir.path(), Some(&"0".repeat(40)))
-        .unwrap()
-        .unwrap();
+        .expect("check workflows at unknown sha")
+        .expect("expected workflow difference at HEAD");
     assert!(at_head.contains(&format!("at HEAD {release}")), "{at_head}");
     let unset = super::workflows_differ_at(dir.path(), None)
-        .unwrap()
-        .unwrap();
+        .expect("check workflows without sha")
+        .expect("expected workflow difference at HEAD");
     assert!(unset.contains(&format!("at HEAD {release}")), "{unset}");
 
     let at_run = super::workflows_differ_at(dir.path(), Some(&release))
-        .unwrap()
-        .unwrap();
+        .expect("check workflows at release sha")
+        .expect("expected workflow difference at GITHUB_SHA");
     assert!(
         at_run.contains(&format!("at GITHUB_SHA {release}")),
         "{at_run}"

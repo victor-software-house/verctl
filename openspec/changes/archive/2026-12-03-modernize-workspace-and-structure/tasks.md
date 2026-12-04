@@ -4,9 +4,9 @@
 
 - [x] 1.1 Move all 6 workspace crates under `crates/`, update `Cargo.toml`, `.ctl/ver.yaml`, `structure-baseline.toml`, `operator_docs.rs`, `tests/it/common.rs`, `tests/it/cargo_parity.rs`, `tests/it/action_publish.rs`, `README.md`, and `AGENTS.md`.
   Verify: `mise run check:structure`, `mise run lint:patterns`, `mise run check:repo`, and PR CI (`verify:lint`, `verify:test`, `verify:doc`, `verify:features`, `Package check`).
-- [x] 1.2 Move production `include_str!` assets into `crates/verctl-core/src/assets.rs` and `crates/verctl/src/assets.rs`, retiring 5 `TODO(VER-171)` `include-parent-path` suppressions and the extra `rust_asset_modules` paths.
+- [x] 1.2 Move production `include_str!` assets into `crates/core/src/assets.rs` and `crates/cli/src/assets.rs`, retiring 5 `TODO(VER-171)` `include-parent-path` suppressions and the extra `rust_asset_modules` paths.
   Verify: `mise run lint:patterns` and PR CI `verify:test` (`operator_docs`).
-- [x] 1.3 Replace system `tar czf` subprocesses in `crates/verctl-release/src/assets.rs` with pure-Rust `flate2` + `tar` in `crates/verctl-release/src/assets/tarball.rs`, adding unit tests for executable bits, nested paths, and symlink rejection.
+- [x] 1.3 Replace system `tar czf` subprocesses in `crates/release/src/assets.rs` with pure-Rust `flate2` + `tar` in `crates/release/src/assets/tarball.rs`, adding unit tests for executable bits, nested paths, and symlink rejection.
   Verify: PR CI `verify:test` passes `assets` unit and integration tests with zero `tar` subprocess calls in production code.
 
 ## 2. Phase 2: Deduplication, fixtures, and retiring `TODO(VER-171)` suppressions
@@ -18,7 +18,7 @@
 
 ## 3. Phase 3: Monolith splits and retiring `structure-baseline.toml`
 
-- [x] 3.1 Split all 11 baselined files over 800 non-test lines into cohesive submodules and group `crates/verctl-core/src` and `crates/verctl-release/src` to 12 files or fewer per directory, retiring `structure-baseline.toml`.
+- [x] 3.1 Split all 11 baselined files over 800 non-test lines into cohesive submodules and group `crates/core/src` and `crates/release/src` to 12 files or fewer per directory, retiring `structure-baseline.toml`.
   Verify: `mise run check:structure` passes with no `structure-baseline.toml` entries and PR CI is green.
 
 ## 4. Phase 4: Terminology cleanup and default template alignment

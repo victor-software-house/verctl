@@ -22,4 +22,4 @@ A new Cargo workspace starting at `0.0.0` hits two separate blocks when adopting
 3. Classify a crate as `Origin::DefaultBranch` in `registry_check` only when the default branch's tip already published it under `.ctl/ver.yaml`.
    The tip must contain the config file, declare that package with a publisher other than `none`, and carry a publishable Cargo manifest (`publish` neither `false` nor `[]`).
 4. Add unit and integration tests covering `0.0.0` workspace bootstrap, asset skipping at `0.0.0`, and pull requests introducing `.ctl/ver.yaml` or enabling publishing on existing crates.
-5. Update `.ctl/operator/instructions.md.jinja`, `crates/verctl/src/instructions.md`, `.ctl/templates/SKILL.md.jinja`, and `skills/verctl/SKILL.md` to match the widened `0.0.0` and `check registry` rules.
+5. Update `.ctl/operator/instructions.md.jinja`, `crates/cli/src/instructions.md`, `.ctl/templates/SKILL.md.jinja`, and `skills/verctl/SKILL.md` to match the widened `0.0.0` and `check registry` rules.

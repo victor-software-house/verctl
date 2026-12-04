@@ -42,13 +42,13 @@ Queue row: [VER-170][ver-170].
   Evidence (2026-12-03 UTC): merged in [PR 505][pr-505] and versioned in [PR 506][pr-506]; `verify / Verify` passed in [run 47041152013][run-505].
 
 [asset-action]: ../../../../actions/asset/action.yml
-[asset-rules]: ../../../../crates/verctl-core/src/rules/asset_rules.rs
-[assets]: ../../../../crates/verctl-release/src/assets.rs
-[config]: ../../../../crates/verctl-core/src/config.rs
-[github]: ../../../../crates/verctl-github/src/lib.rs
-[instructions]: ../../../../crates/verctl/src/instructions.md
-[packslip]: ../../../../crates/verctl-release/src/packslip.rs
-[packslip-tests]: ../../../../crates/verctl-release/src/packslip/tests.rs
+[asset-rules]: ../../../../crates/core/src/rules/asset_rules.rs
+[assets]: ../../../../crates/release/src/assets.rs
+[config]: ../../../../crates/core/src/config.rs
+[github]: ../../../../crates/github/src/lib.rs
+[instructions]: ../../../../crates/cli/src/instructions.md
+[packslip]: ../../../../crates/release/src/packslip.rs
+[packslip-tests]: ../../../../crates/release/src/packslip/tests.rs
 [pr-505]: https://github.com/victor-software-house/verctl/pull/505
 [pr-506]: https://github.com/victor-software-house/verctl/pull/506
 [publish-action]: ../../../../actions/publish/action.yml

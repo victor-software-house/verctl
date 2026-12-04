@@ -246,8 +246,8 @@ async fn registry(server: &MockServer, crates: Vec<Crate>) -> Report {
         registry_check::prove_registry(&crates, &api, &acme_demo(), &NewCrates::Off)
     })
     .await
-    .unwrap()
-    .unwrap()
+    .expect("join blocking registry check")
+    .expect("prove_registry result")
 }
 
 /// `trust` with the token `t0ken` over `crates` against `server`, naming
@@ -266,8 +266,8 @@ async fn trust(server: &MockServer, crates: Vec<Crate>, workflow: &str) -> trust
         )
     })
     .await
-    .unwrap()
-    .unwrap()
+    .expect("join blocking trust check")
+    .expect("trust_check::prove result")
 }
 
 /// Every crate is ready: each exists and lists `any-victor`. The newest
@@ -683,8 +683,8 @@ async fn trust_with_no_token_sends_no_request() {
     let root = repo.path().to_path_buf();
     let report = task::spawn_blocking(move || trust_check::check(&config, &root, &api, None))
         .await
-        .unwrap()
-        .unwrap();
+        .expect("join blocking trust check")
+        .expect("trust_check::check result");
     assert_eq!(report, trust_check::Report::Unset { variable: OWNER });
     let failures = report.failures();
     assert_eq!(failures.len(), 1);
