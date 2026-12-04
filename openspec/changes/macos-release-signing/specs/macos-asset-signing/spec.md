@@ -38,9 +38,8 @@ It SHALL sign with `Developer ID Application` (`--options runtime --timestamp`),
 
 ### Requirement: Raw macOS assets always verify signature and Gatekeeper status before staging
 
-After any `sign` step, `verctl release asset <id>` SHALL always verify raw macOS assets before staging them.
-For `.pkg` targets (`macos_signing: installer`), it SHALL run `pkgutil --check-signature`, `spctl --assess -vv --type install`, and `xcrun stapler validate`.
-For `.app.zip` targets (`macos_signing: app`), it SHALL unpack into a temp dir and run `codesign --verify --strict --deep` and `spctl --assess -vv --type execute` on the `.app`.
+After any `sign` step, `verctl release asset <id>` SHALL always verify signed raw macOS assets by extension regardless of `app` vs `installer` mode: `.pkg` via `pkgutil`, `spctl --type install`, and `stapler validate`; `.app.zip` via `ditto -x -k`, `codesign --verify --strict --deep`, `spctl --type execute`, and `stapler validate`; `.mobileconfig` via `security cms -D`.
+`Config::load` SHALL reject other raw extensions under non-`none` `macos_signing`.
 
 #### Scenario: Staging rejects an unstapled package
 
@@ -51,3 +50,8 @@ For `.app.zip` targets (`macos_signing: app`), it SHALL unpack into a temp dir a
 
 - **WHEN** `assets.macos-app` sets `os: darwin`, `arch: arm64`, `format: raw`, `macos_signing: app`, `file: build/App.app.zip`, and a custom `sign` argv that leaves the `.app` unsigned
 - **THEN** `verctl release asset macos-app` fails on `codesign --verify --strict --deep` without staging `App.app.zip`
+
+#### Scenario: Unsupported raw extension under macos_signing is rejected
+
+- **WHEN** `assets.macos-bin` sets `os: darwin`, `arch: arm64`, `format: raw`, `macos_signing: app`, and `file: build/tool.dmg`
+- **THEN** `Config::load` fails naming `assets.macos-bin.file` as unsupported for signed raw verification

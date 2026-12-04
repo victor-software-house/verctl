@@ -37,10 +37,11 @@ Add three fields to `AssetTarget` in [`crates/verctl-core/src/config/assets.rs`]
 2. **Raw targets (`format: raw`) with `macos_signing: installer` or `app`:**
    - `build` produces the `.pkg` installer, `.app.zip`, or `.mobileconfig`.
    - When `sign` is set, `verctl release asset` runs `sign` after `build`.
-   - Verification always runs after any `sign` step and before staging:
-     - For `.pkg` files (`macos_signing: installer`), `verctl` runs `pkgutil --check-signature <file>`, `spctl --assess -vv --type install <file>`, and `xcrun stapler validate <file>`.
-     - For `.app.zip` files (`macos_signing: app`), `verctl` unpacks into a temp dir and runs `codesign --verify --strict --deep` and `spctl --assess -vv --type execute` on the `.app` bundle.
-     - Non-`.pkg` and non-`.app.zip` raw files (such as `.mobileconfig`) skip `pkgutil` and `stapler` checks automatically.
+   - Verification always runs after any `sign` step and before staging, dispatched by raw file extension regardless of `app` vs `installer` mode:
+     - Any raw file ending in `.pkg` runs `pkgutil --check-signature <file>`, `spctl --assess -vv --type install <file>`, and `xcrun stapler validate <file>`.
+     - Any raw file ending in `.app.zip` unpacks via `ditto -x -k` into a temp dir and runs `codesign --verify --strict --deep`, `spctl --assess -vv --type execute`, and `xcrun stapler validate` on the `.app` bundle.
+     - Any raw file ending in `.mobileconfig` runs `security cms -D -i <file>` to confirm a valid signed CMS envelope.
+     - `Config::load` rejects any other `raw` file extension under non-`none` `macos_signing` so no signed raw asset can skip verification.
 
 ### Alternatives considered
 
