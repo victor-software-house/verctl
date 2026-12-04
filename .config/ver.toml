@@ -1,0 +1,118 @@
+# This repo's own package. A .changeset fragment plus
+# `mise run ver version --pr` opens the Version PR.
+
+# examples/mise.toml and skills/verctl/SKILL.md are served from
+# .config/templates/, so they need no pin. mise.release.toml pins no verctl
+# either: verctl's own release runs the build its run compiled, from
+# RUNNER_TEMP/verctl-build, so it has no version to move.
+#
+# examples/ver.yaml shows the shape a repo that pins by hand would write.
+
+# `check registry` fails a crate whose crates.io owners lack this login.
+owners = ["any-victor"]
+
+# The caller workflow crates.io matches a trusted publisher entry against.
+release_workflow = "self-release.yml"
+
+[prepare]
+after = ["cargo", "update", "--workspace"]
+stage = ["Cargo.lock"]
+
+[[packages]]
+name = "verctl"
+path = "Cargo.toml"
+prerelease = "rc"
+
+# The required verify job runs `cargo package` on every pull request and
+# merge-queue entry, so the commit a release publishes was already packed
+# and built. The upload skips cargo's second build of it.
+[packages.publish]
+verify = false
+
+# The workspace crates release together at one version, and root Cargo.toml
+# pins each internal crate to that exact version. `version` rewrites each pin
+# onto the Version PR commit so `cargo package --workspace` packs cleanly.
+[patterns.verctl-core-requirement]
+match = 'verctl-core = { path = "crates/verctl-core", version = "={version}" }'
+occurrences = "once"
+whole_line = true
+
+[patterns.verctl-git-requirement]
+match = 'verctl-git = { path = "crates/verctl-git", version = "={version}" }'
+occurrences = "once"
+whole_line = true
+
+[patterns.verctl-github-requirement]
+match = 'verctl-github = { path = "crates/verctl-github", version = "={version}" }'
+occurrences = "once"
+whole_line = true
+
+[patterns.verctl-registry-requirement]
+match = 'verctl-registry = { path = "crates/verctl-registry", version = "={version}" }'
+occurrences = "once"
+whole_line = true
+
+[patterns.verctl-release-requirement]
+match = 'verctl-release = { path = "crates/verctl-release", version = "={version}" }'
+occurrences = "once"
+whole_line = true
+
+[[pins]]
+file = "Cargo.toml"
+package = "verctl"
+patterns = [
+  "verctl-core-requirement",
+  "verctl-git-requirement",
+  "verctl-github-requirement",
+  "verctl-registry-requirement",
+  "verctl-release-requirement",
+]
+
+# The committed packslip manifest: the verctl executable, its completions, its
+# skill and its usage spec. The release signs it into packslip.sigstore.json, so
+# mise's packslip backend installs, locks and completes verctl. attest is the
+# default, `true`, and is written out so the mode is read here.
+[packslip]
+manifest = ".config/packslip.toml"
+attest = true
+
+# One key per host binary; the name is the job, the tarball, and the platform.
+# Omit for a library. darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, and
+# linux-arm64-musl are built-in records, so `runner`, `os`, `arch`, `triple`,
+# and the `_musl` tarball names come from verctl on free hosted runners.
+#
+# The glibc targets pack the verctl this run built, and the musl targets
+# compile through the stock recipe after release.yml sets up musl-tools.
+#
+# `ci` is deliberately absent. This repo is public, so the default, one
+# `verify` job on ubuntu-26.04, is exactly what it needs.
+#
+# Every tarball also contains the usage spec the built verctl prints, which
+# the cli-spec resource of .config/packslip.toml installs as a file.
+[[assets.generated]]
+path = "share/usage/{bin}.kdl"
+run = ["{binary}", "--usage-spec"]
+
+# Host minimums, read from the binaries CI built for v0.8.6-rc.16: macOS
+# minos from otool -l, and the highest GLIBC_ symbol version from objdump -T.
+# The musl builds load no shared library, so they set none.
+[assets.darwin-arm64.packslip]
+requires = { os_min = "11.0" }
+
+[assets.linux-x64.packslip]
+requires = { glibc_min = "2.39" }
+
+[assets.linux-arm64.packslip]
+requires = { glibc_min = "2.39" }
+
+[assets.linux-x64-musl]
+
+[assets.linux-arm64-musl]
+
+# Maintainers and Apps a changelog never credits (verctl 0.4.0).
+[changelog]
+internal_authors = [
+  "any-victor",
+  "github-actions[bot]",
+  "vsh-changeset-version[bot]",
+]

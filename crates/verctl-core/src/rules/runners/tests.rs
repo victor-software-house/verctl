@@ -12,7 +12,7 @@ fn load(yaml: &str) -> Config {
 /// Shape only. The rules below are the ones `declared` owns, so a fixture
 /// that breaks one must reach it rather than stopping at the boundary.
 fn raw(yaml: &str) -> Config {
-    Input::new(".ctl/ver.yaml", yaml).parse().expect("parse")
+    Input::new(".config/ver.yaml", yaml).parse().expect("parse")
 }
 
 const REGISTRY: &str = indoc::indoc! {"
@@ -196,7 +196,7 @@ fn a_bare_label_list_is_not_a_machine() {
     "})
     .unwrap_err();
     assert!(
-        format!("{err:#}").contains(".ctl/ver.yaml:5:10: expected a mapping, found a sequence"),
+        format!("{err:#}").contains(".config/ver.yaml:5:10: expected a mapping, found a sequence"),
         "{err:#}"
     );
 }

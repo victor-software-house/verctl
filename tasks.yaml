@@ -117,19 +117,6 @@ queue:
       - 'Decided 2026-11-13 (operator): the mode follows the run, and a flag only overrides it.'
       - '2026-12-04, pair with ctl-core CTC-085 so verctl also adopts shared GITHUB_OUTPUT writing and automatic top-level App failure ::error:: annotations when GITHUB_ACTIONS=true.'
 
-  - id: VER-157
-    title: Read the declarations file in every format ctl-core reads
-    scope: config loading, docs
-    outcome: >-
-      A repository writes its declarations as .ctl/ver.yaml, .ctl/ver.toml,
-      .ctl/ver.json or .ctl/ver.jsonc, and verctl reads each the same way.
-    blocked_by: []
-    acceptance:
-      - verctl finds the file through ctl-core's lookup, which refuses two files for one name.
-      - The same declarations in each format load to the same Config, proven by one test per format.
-    notes:
-      - '2026-11-30, the operator asked that every ctl CLI accept YAML, TOML, JSON and JSONC for its .ctl file. It waits on the ctl-core release that adds the lookup and the JSONC format.'
-
   - id: VER-158
     title: Ship verctl's man page inside its tarballs
     scope: .ctl/packslip.toml, .ctl/ver.yaml
@@ -570,6 +557,19 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-157
+    title: Read the declarations file in every format ctl-core reads
+    scope: config loading, docs
+    outcome: >-
+      A repository writes its declarations as .ctl/ver.yaml, .ctl/ver.toml,
+      .ctl/ver.json or .ctl/ver.jsonc, and verctl reads each the same way.
+    notes:
+      - '2026-11-30, the operator asked that every ctl CLI accept YAML, TOML, JSON and JSONC for its .ctl file. It waits on the ctl-core release that adds the lookup and the JSONC format.'
+    completed: 2026-12-04T17:54:23
+    evidence:
+      - Config::load, config::discover/resolve_in, CLI commands, and historical revision readers use ctl-core 0.8.0-rc.7 multi-format discovery under .config/ver.{toml,yaml,yml,jsonc,json} with unit and CLI integration tests for all five extensions and duplicate-stem refusal.
+    disposition: completed
+
   - id: VER-115
     title: Treat a renamed CHANGELOG as unchanged sections
     scope: versions

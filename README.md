@@ -73,7 +73,7 @@ Once one does, the section gets `### Added`, `### Changed`, and `### Fixed` head
 A new package starts at `0.0.0`, and its first fragment is a `patch`, so its first release is `0.0.1`.  
 Moving to `0.1.0` or `1.0.0` is a separate operator decision.  
 `version` and `check` refuse a `minor` or `major` fragment on a package at `0.0.0`, including its pre-releases and builds.  
-To open at `0.1.0` on purpose, set `first_minor: true` on the package in `.ctl/ver.yaml`.
+To open at `0.1.0` on purpose, set `first_minor: true` on the package in `.config/ver.toml`.
 
 `release` and `status` leave a package at `0.0.0` out, so a repo can adopt the release workflow before its first release.  
 A standalone crates.io package at `0.0.0` joins the plan when crates.io lists that version and its tag is missing, or when `--new` allows the crate and crates.io lacks it.  
@@ -129,8 +129,9 @@ The version is the only content of a `VERSION` file, and a missing one reads as 
 `marker: true` versions any file on its one `# version: X.Y.Z` line.  
 Each `pyproject.toml` package names its `publisher`, or `none`: verctl has no stock Python publisher.
 
-A repo's declarations live in one file, `.ctl/ver.yaml`.  
-`.ctl/` is the directory every ctl CLI shares, so a repo root gains one entry however many of them it uses.
+A repo's declarations live in `.config/ver.toml`, or another supported format with the same stem (`.config/ver.yaml`, `.config/ver.yml`, `.config/ver.jsonc`, `.config/ver.json`).  
+verctl discovers the single `ver.*` file in `.config/` when `-c` is omitted and fails when two formats exist side by side.  
+`.config/` is the directory every ctl CLI shares, so a repo root gains one entry however many of them it uses.
 
 ```yaml
 drivers:
@@ -364,7 +365,7 @@ With `packslip` set, the Release that carries the tarballs also carries `packsli
 
 ```yaml
 packslip:
-  manifest: .ctl/packslip.toml
+  manifest: .config/packslip.toml
   attest: true
   pubkey: <release.pub line>
 ```
@@ -372,7 +373,7 @@ packslip:
 The load fails when git does not track the manifest or it is not a TOML table.  
 verctl does not read its keys: packslip validates the file when it signs.  
 Without `manifest`, the packslip lists `assets.bin` and no resource.  
-The older form `packslip: .ctl/packslip.toml` is refused with the mapping to write.  
+The older form `packslip: .config/packslip.toml` is refused with the mapping to write.  
 Until the bundle is uploaded the Release is incomplete, so a draft without it stays a draft and a rerun finishes it.  
 `verctl status --github-output` writes `packslip` (the manifest path, empty when none), `packslip-attest` (the mode, empty when `packslip` is unset), `version`, `commit`, and `verctl-version` (the version of the verctl that ran).
 
@@ -442,7 +443,7 @@ Signing needs two things on the caller's side:
 
 `verctl release packslip` reads the key text from `VERCTL_PACKSLIP_KEY` alone and writes it to a `0600` file in a temporary directory that it removes when it returns.  
 A key of only whitespace fails the run, because it would sign keyless.  
-A key without `packslip.pubkey` in `.ctl/ver.yaml` fails the run before any request to GitHub, because packslip cannot derive the public key from the secret one.
+A key without `packslip.pubkey` in `.config/ver.toml` fails the run before any request to GitHub, because packslip cannot derive the public key from the secret one.
 
 ```yaml
 jobs:
@@ -668,7 +669,7 @@ After a lockfile step exits zero, verctl parses any declared lockfile it reads (
 `released` steps run after finalization and require `check`; when `check` exits zero, verctl reports `<step>: already` and skips the step.
 
 Packages publish in workspace dependency order based on counting dependencies (Cargo normal, build, target-specific, and versioned dev-dependencies; Bun `dependencies`, `optionalDependencies`, and `peerDependencies`).
-A publishing package cannot depend on a non-publishing workspace package, Cargo cycles fail at load, and Bun cycles keep their `.ctl/ver.yaml` order.
+A publishing package cannot depend on a non-publishing workspace package, Cargo cycles fail at load, and Bun cycles keep their `.config/ver.toml` order.
 
 ## First publish notes
 
@@ -678,7 +679,7 @@ Four details come up often when a repository publishes through verctl for the fi
 
 The stock `bun` publisher sets `default_argv` to `["--access", "public"]`, which verctl appends only when no non-empty `registry` resolves for the package.
 When a package sets `registry: github` (or another non-empty registry URL), verctl passes `--registry` (or `--config` when a `bunfig.toml` exists) and never appends `--access public`, so a restricted package cannot be published as public by accident.
-If a restricted package relies on `bunfig.toml` alone without setting `registry` in `.ctl/ver.yaml`, either set `registry` on the package or clear `publishers.bun.default_argv` (`[]`) so `--access public` is not appended.
+If a restricted package relies on `bunfig.toml` alone without setting `registry` in `.config/ver.toml`, either set `registry` on the package or clear `publishers.bun.default_argv` (`[]`) so `--access public` is not appended.
 
 ### `GITHUB_TOKEN` locally
 

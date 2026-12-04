@@ -15,8 +15,8 @@ use std::{env, fs};
 use indoc::{formatdoc, indoc};
 use tempfile::TempDir;
 use verctl::config::Config;
+use verctl::git;
 use verctl::versions::{self, Skip};
-use verctl::{config, git};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -98,7 +98,7 @@ fn version_pr() -> TempDir {
 }
 
 fn load(root: &Path) -> Config {
-    Config::load(&root.join(config::FILE)).unwrap()
+    Config::load(&root.join(common::TEST_CONFIG_FILE)).unwrap()
 }
 
 /// The check of a pull request into `main`: its base is the default branch.
@@ -236,7 +236,7 @@ fn ci_is_exempt() {
 fn new_package_not_on_default_is_ok() {
     let dir = repo_with_origin_main("1.0.0");
     fs::write(
-        dir.path().join(config::FILE),
+        dir.path().join(common::TEST_CONFIG_FILE),
         indoc! {"
             packages:
               - name: demo
@@ -422,7 +422,12 @@ fn nested_config_maps_onto_the_git_tree() {
     .unwrap();
     let err = versions::require_with(
         &dir.path().join("crates/demo"),
-        &Config::load(&dir.path().join("crates/demo").join(config::FILE)).unwrap(),
+        &Config::load(
+            &dir.path()
+                .join("crates/demo")
+                .join(common::TEST_CONFIG_FILE),
+        )
+        .unwrap(),
         Skip::None,
         &versions::stock_candidates(),
         &versions::stock_candidates(),

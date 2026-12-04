@@ -19,6 +19,7 @@ use verctl_core::fragment::{self, Bump};
 use verctl_git::{self as git, MergeBase};
 
 use crate::content::{self, Inputs, Scratch};
+use crate::forge;
 use crate::publisher::{self, Publisher};
 
 /// Each change against `base` that only the Version PR may make. One is a
@@ -171,31 +172,37 @@ impl RenamedChangelogs {
             }
         }
         let mut by_package = BTreeMap::new();
-        if let Ok(config_rel) = content::inside(base.workdir(), &inputs.config)
-            && let Some(raw) = base.base_bytes(&config_rel.to_string_lossy())?
-            && let Ok(before) = Config::parse(&String::from_utf8_lossy(&raw))
-        {
-            for spec in &before.packages {
-                let old_path = spec.changelog_path(root);
-                let Ok(old_workdir_rel) = content::relative(&old_path, base.workdir()) else {
+        if let Ok(config_rel) = content::inside(base.workdir(), &inputs.config) {
+            for candidate in forge::config_candidates(&config_rel) {
+                let Some(raw) = base.base_bytes(&candidate.to_string_lossy())? else {
                     continue;
                 };
-                if base.worktree_bytes(&old_workdir_rel)?.is_some() {
-                    continue;
+                if let Ok(before) = Config::parse_as(&candidate, &String::from_utf8_lossy(&raw)) {
+                    for spec in &before.packages {
+                        let old_path = spec.changelog_path(root);
+                        let Ok(old_workdir_rel) = content::relative(&old_path, base.workdir())
+                        else {
+                            continue;
+                        };
+                        if base.worktree_bytes(&old_workdir_rel)?.is_some() {
+                            continue;
+                        }
+                        let Some(old_bytes) = base.base_bytes(&old_workdir_rel)? else {
+                            continue;
+                        };
+                        let mut versions = section_versions(&String::from_utf8_lossy(&old_bytes));
+                        if let Ok(old_root_rel) = old_path.strip_prefix(root)
+                            && let Some(Some(rel_text)) =
+                                git::files_on_merge_base(root, &[old_root_rel], release_candidates)?
+                                    .into_iter()
+                                    .next()
+                        {
+                            versions.extend(section_versions(&rel_text));
+                        }
+                        by_package.insert(spec.name.clone(), versions);
+                    }
+                    break;
                 }
-                let Some(old_bytes) = base.base_bytes(&old_workdir_rel)? else {
-                    continue;
-                };
-                let mut versions = section_versions(&String::from_utf8_lossy(&old_bytes));
-                if let Ok(old_root_rel) = old_path.strip_prefix(root)
-                    && let Some(Some(rel_text)) =
-                        git::files_on_merge_base(root, &[old_root_rel], release_candidates)?
-                            .into_iter()
-                            .next()
-                {
-                    versions.extend(section_versions(&rel_text));
-                }
-                by_package.insert(spec.name.clone(), versions);
             }
         }
         Ok(Self {

@@ -378,7 +378,7 @@ fn a_config_after_asset_wins_over_one_before_it() {
             "asset",
             "linux-x64",
             "-c",
-            ".ctl/ver.yaml",
+            ".config/ver.yaml",
             "--dry-run",
             "--format",
             "json",
@@ -957,7 +957,7 @@ fn packslip_root() -> TempDir {
             packages:
               - name: app
                 path: Cargo.toml
-            packslip: { manifest: .ctl/packslip.toml }
+            packslip: { manifest: .config/packslip.toml }
             assets:
               linux-x64: {}
         "},
@@ -971,7 +971,11 @@ fn packslip_root() -> TempDir {
         "#},
     )
     .expect("cargo");
-    fs::write(root.path().join(".ctl/packslip.toml"), "bin = [\"app\"]\n").expect("manifest");
+    fs::write(
+        root.path().join(".config/packslip.toml"),
+        "bin = [\"app\"]\n",
+    )
+    .expect("manifest");
     common::init(root.path());
     common::commit_all(root.path(), "chore: packslip");
     root

@@ -43,7 +43,7 @@ impl TrustpubOnly {
 #[must_use]
 pub(crate) fn trustpub_only_fix(name: &str) -> String {
     format!(
-        "{name}: accepts API-token publishes on crates.io (`trustpub_only` is false); run `verctl release trust {name}` to require trusted publishing only, or set `trusted_publishing_only: false` in .ctl/ver.yaml"
+        "{name}: accepts API-token publishes on crates.io (`trustpub_only` is false); run `verctl release trust {name}` to require trusted publishing only, or set `trusted_publishing_only = false` in .config/ver.toml"
     )
 }
 

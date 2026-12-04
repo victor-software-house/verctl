@@ -222,7 +222,7 @@ fn a_registry_report_shows_every_crate_and_fails_on_one() {
             └───────────┴─────────────┴────────────┴────────────────────────┘
 
             error · demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners
-            in .ctl/ver.yaml
+            in .config/ver.toml
         "}
     );
     let json = View::new(&format::JSON, ColorMode::Never)

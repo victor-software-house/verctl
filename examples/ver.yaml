@@ -1,4 +1,5 @@
-# A complete .ctl/ver.yaml. Every section here is live, not commented out, so
+# A complete .config/ver.yaml (verctl also reads .config/ver.toml, .yml,
+# .jsonc, and .json). Every section here is live, not commented out, so
 # `tests/examples.rs` parses this exact file and plans from it, so the examples
 # cannot drift from the schema without failing the build. Copy it and delete
 # what you do not need; only `packages` is required.
@@ -156,7 +157,7 @@ assets:
 # release.pub that `packslip keygen` wrote, which a release signed with a key
 # needs to verify its bundle.
 # packslip:
-#   manifest: .ctl/packslip.toml
+#   manifest: .config/packslip.toml
 #   attest: true
 #   pubkey: <release.pub line>
 
@@ -197,7 +198,7 @@ ci:
 # follows the convention writes no `templates` section at all. Each template
 # declares its own target (see docs/served-files.md).
 templates:
-  source: .ctl/templates
+  source: .config/templates
   suffix: .jinja
 
 # A version spelling, named once here and listed by every file that carries it,

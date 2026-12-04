@@ -39,8 +39,9 @@ use crate::presentation::{
 /// fails it too, since the workflow must not plan from a guess.
 pub(crate) fn status_report(args: &StatusArgs) -> Result<StatusReport> {
     let fragments = fragment::load_dir(&args.dir)?;
-    let config = forge::load_config(&args.config)?;
-    let root = &config::root_of(&args.config);
+    let config_path = config::resolve(args.config.as_deref())?;
+    let config = forge::load_config(&config_path)?;
+    let root = &config::root_of(&config_path);
     let assets = if let Some(name) = &args.vendored {
         let planned = assets::plan_vendored(&config, name)?;
         if let Some(path) = &args.github_output {
@@ -66,7 +67,7 @@ pub(crate) fn status_report(args: &StatusArgs) -> Result<StatusReport> {
     } = if args.vendored.is_some() {
         Unreleased::unchecked(Unchecked::vendored())
     } else {
-        unreleased_state(args, &config, root)?
+        unreleased_state(args, &config, &config_path, root)?
     };
     if args.vendored.is_none()
         && let Some(path) = &args.github_output
@@ -157,7 +158,12 @@ impl Unreleased {
 }
 
 /// The incomplete releases at HEAD, or why they were not checked.
-fn unreleased_state(args: &StatusArgs, config: &Config, root: &Path) -> Result<Unreleased> {
+fn unreleased_state(
+    args: &StatusArgs,
+    config: &Config,
+    config_path: &Path,
+    root: &Path,
+) -> Result<Unreleased> {
     let token = match &args.github_output {
         Some(_) => {
             publish::full_history(root)?;
@@ -171,7 +177,7 @@ fn unreleased_state(args: &StatusArgs, config: &Config, root: &Path) -> Result<U
         Some(token) => {
             match pending::pending(
                 config,
-                &args.config,
+                config_path,
                 root,
                 &token,
                 assets,

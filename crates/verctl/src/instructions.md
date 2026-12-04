@@ -86,7 +86,7 @@ dir: other/.changeset
 
 ## Configuration
 
-`.ctl/ver.yaml` contains the configuration, and one section covers each top-level key:
+`.config/ver.toml` (or `.config/ver.{yaml,yml,jsonc,json}`, discovered automatically when `-c` is omitted) contains the configuration, and one section covers each top-level key:
 
 | Key | Section |
 |:--|:--|
@@ -143,7 +143,7 @@ A crates.io package at `0.0.0` (standalone or Cargo workspace) joins the plan in
 No binary assets are owed at `0.0.0`.
 
 `version` and `check` refuse a `minor` or `major` fragment on a package at `0.0.0`, including its pre-releases and builds, naming the package.  
-To open at `0.1.0` on purpose, the operator sets `first_minor: true` on that package in `.ctl/ver.yaml`.
+To open at `0.1.0` on purpose, the operator sets `first_minor: true` on that package in `.config/ver.toml`.
 The key does nothing once the package has released.
 
 A crate crates.io lacks first publishes through `verctl release --new` ([First publish](#first-publish)), at the version the default branch has.  
@@ -186,7 +186,7 @@ Bare `check` runs `fragments` and `served`, which need only the checkout, with n
 `--all` (`-a`) runs every check, including any named beside it.  
 An unknown name exits 2 and lists the known ones.
 
-`check fragments` plans the pending fragments against `.ctl/ver.yaml` the way `version` does.  
+`check fragments` plans the pending fragments against `.config/ver.toml` the way `version` does.  
 A repo that runs it in its verify task therefore fails the pull request that adds such a fragment.
 
 `check served` renders every template and rewrites every `pins` entry in memory, at the versions the manifests contain.  
@@ -201,15 +201,15 @@ A file that a template renders and a `pins` entry also names has two owners.
 ### Registry and trust checks
 
 `check registry` needs the network, and no token for its crate proofs.  
-For each crate the repository publishes to crates.io, it proves that the crate exists, that its owners include every login `owners` lists, and that crates.io enforces `trustpub_only` unless `trusted_publishing_only: false` opts out.
+For each crate the repository publishes to crates.io, it proves that the crate exists, that its owners include every login `owners` lists, and that crates.io enforces `trustpub_only` unless `trusted_publishing_only = false` opts out.
 It also reports whether the crate's newest version came through trusted publishing from this repository.  
 That report is evidence and never fails the check.  
 A rerun repeats every request.
 
-The existence proof applies to each crate the default branch's tip already publishes under `.ctl/ver.yaml`, found as `check versions` finds that branch.  
+The existence proof applies to each crate the default branch's tip already publishes under `.config/ver.toml`, found as `check versions` finds that branch.  
 A crate the default branch has and crates.io lacks fails, naming `verctl release bootstrap <name>` as the fix.
 
-A crate only the checked commit adds, enables publishing on, or brings under a new `.ctl/ver.yaml` passes while crates.io lacks it.  
+A crate only the checked commit adds, enables publishing on, or brings under a new `.config/ver.toml` passes while crates.io lacks it.  
 Its notice names `verctl release bootstrap` as the step once it lands.  
 When crates.io has that name, the owner proof applies to it as to any crate.
 
@@ -219,7 +219,7 @@ A workspace member is exempt.
 The release proof runs `registry`, so it inherits the rule.
 
 `check trust` reads an owner's crates.io token with the `trusted-publishing` scope from `VERCTL_OWNER_TOKEN`, because crates.io serves trusted publisher entries to owners alone.  
-It fails each crate with no entry naming this repository and the workflow file `release_workflow` names, and fails each crate whose crates.io `trustpub_only` setting is false unless `trusted_publishing_only: false` opts out.
+It fails each crate with no entry naming this repository and the workflow file `release_workflow` names, and fails each crate whose crates.io `trustpub_only` setting is false unless `trusted_publishing_only = false` opts out.
 Without the token it fails, naming the variable, and sends no request.
 
 The top-level `owners` lists the crates.io logins every package's crates must have as owners, and a package's own `owners` replaces it for that package.  
@@ -228,7 +228,7 @@ An empty list or a login listed twice fails the load.
 
 The top-level `trusted_publishing_only` defaults to `true`, and a package's own `trusted_publishing_only` overrides it for that package.
 When enabled, `check registry` and `check trust` fail any existing crate on crates.io whose `trustpub_only` flag is false, and `release trust` and `release bootstrap` enable `trustpub_only` after ensuring the trusted publisher entry exists.
-Set `trusted_publishing_only: false` on the repository or package to keep API-token publishing allowed.
+Set `trusted_publishing_only = false` on the repository or package to keep API-token publishing allowed.
 
 `release_workflow` names the file under `.github/workflows/` whose run publishes, `release.yml` when omitted.  
 crates.io matches an entry against the calling workflow that the OIDC token names.  
@@ -255,7 +255,7 @@ While one runs it reads again every 30 seconds, and it searches for the pending 
 `--release-wait <SECONDS>` (`VERCTL_RELEASE_WAIT`, 1800 when omitted) bounds the wait, and past it the check fails naming the run's URL and the limit.  
 `--crates-io-index <URL>` (`VERCTL_CRATES_IO_INDEX`) names the sparse index the search reads, crates.io itself when omitted.
 
-A pull request labelled `verctl: repair-release` passes the release gate when every file it changes since the default branch's merge-base is release/CI plumbing (`.github/workflows/`, `.ctl/`, `.config/mise/`, `mise*.toml`, `mise*.lock`, `mise-tasks/`, `tasks/`, `actions/`, `.copier-answers.yml`).  
+A pull request labelled `verctl: repair-release` passes the release gate when every file it changes since the default branch's merge-base is release/CI plumbing (`.github/workflows/`, `.config/`, `.ctl/`, `mise*.toml`, `mise*.lock`, `mise-tasks/`, `tasks/`, `actions/`, `.copier-answers.yml`).  
 Any fragment, manifest, changelog, lockfile, or source file edit fails under `verctl: repair-release`.  
 A pull request labelled `verctl: bypass-gate` bypasses the release gate, for a release that can never complete.  
 The label bypasses the gate alone: every other `registry` proof still applies.  
@@ -302,7 +302,7 @@ Links use the `origin` remote.
 A checkout without a GitHub `origin` writes bare entries.
 
 Release notes credit no maintainer.  
-List maintainers and the Apps that open pull requests in `changelog.internal_authors` in `.ctl/ver.yaml`.  
+List maintainers and the Apps that open pull requests in `changelog.internal_authors` in `.config/ver.toml`.  
 With a token, an entry credits its pull request author only when all three apply:
 
 - the login is not listed;
@@ -467,7 +467,7 @@ A longer changelog is cut:
 The PR targets `GITHUB_REF_NAME`, else `VERCTL_DEFAULT_BRANCH`, else the branch `origin/HEAD` names.  
 With none of them, `--pr` fails rather than guess `main`.
 
-`proposal.title` and `proposal.commit_message` in `.ctl/ver.yaml` set the title and commit message.  
+`proposal.title` and `proposal.commit_message` in `.config/ver.toml` set the title and commit message.  
 Unset or empty, the title is `chore(release): version packages` and the message is the title.  
 The Version PR gets no label.
 
@@ -571,7 +571,7 @@ A release tag on a commit that has no file at the package's path, such as one ma
 A tag on a commit HEAD does not contain, or at another version, fails.
 
 A release is complete when the registry lists the version, its tag and published Release exist, and the Release has every declared asset.  
-verctl checks a release for an asset target only when `.ctl/ver.yaml` declares it both at HEAD and at the release's commit: the commit its tag names, or HEAD.  
+verctl checks a release for an asset target only when `.config/ver.toml` declares it both at HEAD and at the release's commit: the commit its tag names, or HEAD.  
 A target added later never reopens a release.  
 `--skip-assets` (`VERCTL_SKIP_ASSETS`) leaves assets out.
 
@@ -716,8 +716,8 @@ A notice names `VERCTL_REGISTRY_TOKEN` when it is unset, and only a real run fai
 `verctl release trust [CRATE]...` takes one or more crates, or every crate when none is named.  
 It lists each crate's trusted publisher entries and adds this repository's entry only when none names it, because crates.io accepts duplicates.  
 The entry names the `origin` repository, the workflow file `release_workflow` names, and no environment, so it is the entry `check trust` proves.  
-Once the entry is present, it sets crates.io `trustpub_only = true` unless `trusted_publishing_only: false` in `.ctl/ver.yaml` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out.
-`--allow-token-publish` skips enabling `trustpub_only` for that run only; pair it with `trusted_publishing_only: false` in `.ctl/ver.yaml` so `check registry` and `check trust` continue to pass.
+Once the entry is present, it sets crates.io `trustpub_only = true` unless `trusted_publishing_only = false` in `.config/ver.toml` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out.
+`--allow-token-publish` skips enabling `trustpub_only` for that run only; pair it with `trusted_publishing_only = false` in `.config/ver.toml` so `check registry` and `check trust` continue to pass.
 It reports `already set` when both match, `enforced` (`would enforce` under `--dry-run`) when the entry already existed and only `trustpub_only` changed, and never edits or deletes another entry.
 It needs `VERCTL_OWNER_TOKEN` before any request, a dry run included.  
 A crate crates.io lacks fails with the bootstrap that creates it, a crate that has 5 entries, the crates.io limit, fails naming the limit, and the other crates are still handled.  
@@ -725,7 +725,7 @@ The run exits non-zero when any row failed.
 On a 429 it waits for the `Retry-After` header, seconds or an HTTP date, and sends the request again, at most 10 times.  
 `--dry-run` (`-n`) lists what would change and sends no `POST` or `PATCH`, and `--crates-io-api` (`VERCTL_CRATES_IO_API`) names the API it reads.
 
-`verctl release bootstrap [CRATE]...` runs `release --new`, then `release trust` for each crate that run created, including enabling `trustpub_only = true` unless `trusted_publishing_only: false` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out.
+`verctl release bootstrap [CRATE]...` runs `release --new`, then `release trust` for each crate that run created, including enabling `trustpub_only = true` unless `trusted_publishing_only = false` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out.
 When run locally without `VERCTL_TRUSTED_PUBLISHING_TOKEN`, any existing workspace crate that already enforces `trustpub_only = true` is deferred to OIDC CI and the draft Release stays unpublished until the release workflow reruns.
 It takes every option `release` takes, such as `--assets-dir` and `--allow-workflow-change`, which go after `bootstrap`.  
 With crate names, only those crates may be created, and another crate crates.io lacks fails the proof as it does without `--new`.  
@@ -907,7 +907,7 @@ Two targets that render the same name fail the load, naming both.
 
 ### Packslip
 
-`packslip` in `.ctl/ver.yaml` is a mapping of `manifest`, `attest`, and `pubkey`, and each key is optional.  
+`packslip` in `.config/ver.toml` is a mapping of `manifest`, `attest`, and `pubkey`, and each key is optional.  
 `packslip: <path>` is refused with the mapping to write: `packslip: { manifest: <path> }`.
 
 `manifest` is the path of a committed packslip `release.toml`: the executables and the resources, such as completions, a usage spec, and a skill, that ship beside them.  
@@ -1058,7 +1058,7 @@ Under `whole_line: true`, the line start or end bounds the side, unless the lite
 
 The character next to `{version}` must not be a digit, or a `.` with a digit beyond it: `v{version}.5x` would read `v1.2.3.5x` as 1.2.3.
 
-Loading `.ctl/ver.yaml` refuses a pattern with an open side, naming it and the side.
+Loading `.config/ver.toml` refuses a pattern with an open side, naming it and the side.
 `{version}` matches a version verctl writes, stable or a candidate `<tag>.<count>`, so `0.8.2-rc.1` moves to `0.8.2-rc.2` or to `0.8.2` whole.  
 A version verctl never writes, such as `1.2.3-linux` or `1.0.0+build.5`, matches nothing, so the pin fails instead of dropping part of it.
 
@@ -1068,7 +1068,7 @@ One that starts with a digit and is not a whole version, such as `?ref=v1.2.3_lo
 ### Served templates
 
 Prefer a template over a pin.  
-A served file under `.ctl/templates/` declares its own target in top-level `{%- set … -%}` exports.  
+A served file under `.config/templates/` declares its own target in top-level `{%- set … -%}` exports.  
 It is rendered onto the Version PR commit, so it cannot drift.  
 A `pins` entry admits a file is hand-authored.
 
@@ -1102,7 +1102,7 @@ A built-in target (`darwin-arm64`, `linux-x64`, `linux-arm64`, `linux-x64-musl`,
 `verctl ci` writes the matrix for a `plan` job, since `runs-on` exists before the job does.
 
 The release workflow's `plan`, `publish`, and `propose` jobs run on its `runner` input, a JSON label list that defaults to `["ubuntu-26.04"]`.  
-It is never a `.ctl/ver.yaml` key, and there is no `release` runner section.
+It is never a `.config/ver.toml` key, and there is no `release` runner section.
 
 ## Docs and semver
 
@@ -1144,7 +1144,7 @@ Every step receives `VERCTL_PLAN`, and package-scoped steps also receive `VERCTL
 `released` steps require `check` and report `<step>: already` when `check` exits zero.
 
 Workspace packages publish in dependency order.
-A publishing package cannot depend on a non-publishing workspace package, Cargo cycles fail at load, and Bun cycles publish in their `.ctl/ver.yaml` order.
+A publishing package cannot depend on a non-publishing workspace package, Cargo cycles fail at load, and Bun cycles publish in their `.config/ver.toml` order.
 
 ## Stop conditions
 

@@ -9,7 +9,7 @@ use verctl::bump::{FirstRelease, apply, apply_with};
 use verctl::config::{Config, Prerelease};
 use verctl::driver::{CommandSpec, Driver, Format};
 use verctl::fragment::{Bump, parse_str};
-use verctl::{config, prepare};
+use verctl::prepare;
 
 use crate::common;
 
@@ -149,7 +149,7 @@ fn prepare_fails_closed_on_unknown_package() {
         "#},
     )
     .expect("cargo");
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -185,7 +185,7 @@ fn prepare_applies_max_bump_across_fragments() {
         "#},
     )
     .expect("cargo");
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let patch = parse_str(
         indoc! {"
             ---
@@ -246,7 +246,7 @@ fn declared_toml_keys_are_the_same_as_cargo() {
         "#},
     )
     .expect("cargo");
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -285,7 +285,7 @@ fn detects_bun_from_lockfile() {
     )
     .expect("pkg");
     fs::write(root.path().join("bun.lock"), "{}\n").expect("lock");
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -322,7 +322,7 @@ fn a_cargo_lock_asks_for_the_narrowest_refresh() {
     )
     .expect("manifest");
     fs::write(root.path().join("Cargo.lock"), "version = 4\n").expect("lock");
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -360,7 +360,7 @@ fn no_cargo_lock_asks_for_nothing() {
         "#},
     )
     .expect("manifest");
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -395,7 +395,7 @@ fn detects_pnpm_from_lockfile() {
     )
     .expect("pkg");
     fs::write(root.path().join("pnpm-lock.yaml"), "lockfileVersion: '9'\n").expect("lock");
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -431,7 +431,7 @@ fn package_after_overrides_detection() {
     )
     .expect("pkg");
     fs::write(root.path().join("bun.lock"), "{}\n").expect("lock");
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -620,7 +620,7 @@ fn pyproject_changes_only_the_version() {
     );
     fs::write(root.path().join("pyproject.toml"), raw).expect("pyproject");
     fs::write(root.path().join("uv.lock"), "version = 1\n").expect("lock");
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -668,7 +668,7 @@ fn a_dynamic_python_version_fails_the_plan() {
         "#},
     )
     .expect("pyproject");
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -702,7 +702,7 @@ fn bump_go_module(module: &str, bump: &str) -> anyhow::Result<(Vec<prepare::Plan
         "},
     );
     fs::write(root.path().join("go.mod"), module).expect("go.mod");
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let fragment = formatdoc! {"
         ---
         demo: {bump}
@@ -786,7 +786,7 @@ fn bump_version_file(raw: Option<&str>) -> anyhow::Result<(Vec<prepare::PlanEntr
     if let Some(raw) = raw {
         fs::write(root.path().join("VERSION"), raw).expect("VERSION");
     }
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -850,7 +850,7 @@ fn a_version_file_in_a_missing_directory_fails() {
                 path: actions/setup/VERSION
         "},
     );
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -891,7 +891,7 @@ fn a_marker_line_versions_a_single_file() {
     "};
     fs::create_dir_all(root.path().join(".github/workflows")).expect("dir");
     fs::write(root.path().join(".github/workflows/ci.yml"), workflow).expect("workflow");
-    let config = Config::load(&root.path().join(config::FILE)).expect("load");
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---

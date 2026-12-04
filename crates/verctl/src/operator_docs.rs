@@ -10,8 +10,8 @@ use minijinja::{Value, context};
 
 use crate::{cli, forge, git, release, templates};
 
-const SKILL_TEMPLATE: &str = ".ctl/templates/SKILL.md.jinja";
-const INSTRUCTIONS_TEMPLATE: &str = ".ctl/operator/instructions.md.jinja";
+const SKILL_TEMPLATE: &str = ".config/templates/SKILL.md.jinja";
+const INSTRUCTIONS_TEMPLATE: &str = ".config/operator/instructions.md.jinja";
 const SKILL: &str = "skills/verctl/SKILL.md";
 const INSTRUCTIONS: &str = "crates/verctl/src/instructions.md";
 
@@ -83,8 +83,8 @@ fn every_served_template_renders() {
         git::is_repository(&root),
         "templates::plan discovers sources from the git index"
     );
-    let config = forge::load_config(&root.join(".ctl/ver.yaml"))
-        .unwrap_or_else(|error| panic!("load .ctl/ver.yaml: {error:#}"));
+    let config = forge::load_config(&root.join(".config/ver.toml"))
+        .unwrap_or_else(|error| panic!("load .config/ver.toml: {error:#}"));
     let versions = release::served_versions(&root, &config, &[]);
     let served = templates::plan(
         &root,

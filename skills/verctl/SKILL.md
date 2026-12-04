@@ -84,8 +84,9 @@ dir: other/.changeset
 
 ## Configuration
 
-A repo declares everything in `.ctl/ver.yaml`, the one file verctl reads.  
-`.ctl/` is shared with the other ctl CLIs, and templates live in `.ctl/templates/`.  
+A repo declares everything in `.config/ver.toml`, or another supported format with the same stem (`.config/ver.yaml`, `.config/ver.yml`, `.config/ver.jsonc`, `.config/ver.json`).  
+verctl discovers the single `ver.*` file in `.config/` when `-c` is omitted and fails when two formats exist side by side.  
+`.config/` is shared with the other ctl CLIs, and templates live in `.config/templates/`.  
 There is no `verctl.toml`.
 
 ## Fragments
@@ -105,7 +106,7 @@ Its first fragment is a `patch`, so its first release is `0.0.1`.
 Moving to `0.1.0` or `1.0.0` is a separate operator decision, never the first fragment's bump.
 
 `version` and `check` refuse a `minor` or `major` fragment on a `0.0.0` package.  
-Only the operator sets a package's `first_minor: true` in `.ctl/ver.yaml`, which opens the package at `0.1.0`.  
+Only the operator sets a package's `first_minor: true` in `.config/ver.toml`, which opens the package at `0.1.0`.  
 `release` and `status` leave a package at `0.0.0` out, so a repo can adopt the release workflow before its first release.  
 A crates.io package (standalone or Cargo workspace) at `0.0.0` joins the plan when crates.io lists `0.0.0` with no tag or when `--new` creates it, with no binary assets owed.  
 A crate crates.io lacks first publishes through `verctl release --new`, which publishes a standalone package or a `0.0.0` workspace at `0.0.0`.  
@@ -113,7 +114,7 @@ A crate crates.io lacks first publishes through `verctl release --new`, which pu
 
 ### Release candidates
 
-Only the operator sets a package's `prerelease: <tag>` in `.ctl/ver.yaml`, such as `prerelease: rc`.
+Only the operator sets a package's `prerelease: <tag>` in `.config/ver.toml`, such as `prerelease: rc`.
 While it is set, each Version PR writes a candidate such as `0.8.2-rc.1`, published and released so that only a consumer who names it receives it.
 Removing the key makes the next Version PR write the stable version, whose section lists every candidate's changes.
 `verctl instructions` contains the version rules and what each publisher does with a candidate.
@@ -136,7 +137,7 @@ verctl never merges the Version PR or enables auto-merge on it: a release starts
 `version --pr` opens the Version PR against `GITHUB_REF_NAME`, else `VERCTL_DEFAULT_BRANCH`, else the branch `origin/HEAD` names.  
 It fails before writing anything when none is set; it never guesses `main`.
 
-`proposal.title` and `proposal.commit_message` in `.ctl/ver.yaml` set the title and commit message.  
+`proposal.title` and `proposal.commit_message` in `.config/ver.toml` set the title and commit message.  
 Unset or empty, the title is `chore(release): version packages` and the message is the title.  
 The Version PR gets no label.
 
@@ -153,11 +154,11 @@ The replay runs no lockfile owner and no `prepare.after` command.
 Any other pull request fails when it adds a CHANGELOG section for a version.  
 It also fails when it changes whether a package publishes without a fragment that bumps it above `none`.
 
-`check registry` needs no token for its crate proofs: each crates.io crate the default branch already publishes under `.ctl/ver.yaml` exists, lists every login `owners` names, and enforces crates.io `trustpub_only` unless `trusted_publishing_only: false` opts out.
+`check registry` needs no token for its crate proofs: each crates.io crate the default branch already publishes under `.config/ver.toml` exists, lists every login `owners` names, and enforces crates.io `trustpub_only` unless `trusted_publishing_only = false` opts out.
 It reports the newest version's trusted publishing as evidence.  
-A crate only the pull request adds, enables publishing on, or brings under a new `.ctl/ver.yaml` passes with a notice to run `verctl release bootstrap` once it lands, unless it is a standalone package at a version other than `0.0.0`, which fails.  
+A crate only the pull request adds, enables publishing on, or brings under a new `.config/ver.toml` passes with a notice to run `verctl release bootstrap` once it lands, unless it is a standalone package at a version other than `0.0.0`, which fails.  
 `check trust` needs an owner's token in `VERCTL_OWNER_TOKEN`.  
-It proves that a trusted publisher entry names the repository and `release_workflow` (`release.yml` when omitted), and that crates.io enforces `trustpub_only` unless `trusted_publishing_only: false` opts out.
+It proves that a trusted publisher entry names the repository and `release_workflow` (`release.yml` when omitted), and that crates.io enforces `trustpub_only` unless `trusted_publishing_only = false` opts out.
 
 `check registry` also runs the release gate: on a `pull_request`, `pull_request_target`, or `merge_group` event it fails, naming each `<name>@<version>`, while a version the default branch has is not fully released, and it then needs `GITHUB_TOKEN`.  
 It first waits for a `release_workflow` run at the default branch's tip, up to `--release-wait <SECONDS>` (`VERCTL_RELEASE_WAIT`, 1800).  
@@ -173,7 +174,7 @@ crates.io's trusted publishing cannot create a crate, so two operations do it lo
 `release --stage-missing` (`VERCTL_STAGE_MISSING`, always set to `"true"` by `release.yml`) stages declared assets onto the mutable draft Release at HEAD when missing crates are the only proof failures.
 It publishes no crates and creates no tag, writes a job summary to `$GITHUB_STEP_SUMMARY` and `staged=true` to `--github-output`, and exits zero with `awaiting-bootstrap`.  
 It is the release: its proofs, its draft Release, and the tag the draft's publish creates, so a workspace member gets no tag of its own.  
-`release trust [CRATE]...` lists each crate's entries, adds this repository's only when none matches, and enables crates.io `trustpub_only` unless `trusted_publishing_only: false` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out, with `VERCTL_OWNER_TOKEN`, and never edits another entry.
+`release trust [CRATE]...` lists each crate's entries, adds this repository's only when none matches, and enables crates.io `trustpub_only` unless `trusted_publishing_only = false` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out, with `VERCTL_OWNER_TOKEN`, and never edits another entry.
 `release bootstrap [CRATE]...` runs `release --new`, then `release trust` for each crate that run created, enabling `trustpub_only` on those new crates alone unless opted out; without `VERCTL_TRUSTED_PUBLISHING_TOKEN`, existing `trustpub_only` workspace crates and draft finalization are deferred to OIDC CI.
 Stock crates.io uploads with a registry token package once via `cargo package` and upload directly over HTTP (`PUT <api>/crates/new`), reading real `Retry-After` headers without re-packaging on retry.  
 It paces crates.io `PublishNew` (5 / 10m) and `PublishUpdate` (30 / 1m) bursts proactively, registers trusted publishing for created crates before any wait or fatal error, and syncs on pre-spent `429`s.  
@@ -385,7 +386,7 @@ Only `labels` reach `runs-on`; a name resolves against `runners` or fails.
 
 verctl decides how many jobs there are; the workflow file decides where a fixed job runs.  
 The release workflow's `plan`, `publish`, and `propose` jobs run on its `runner` input, a JSON label list that defaults to `["ubuntu-26.04"]`.  
-It is never a `.ctl/ver.yaml` key, and there is no `release` runner section.
+It is never a `.config/ver.toml` key, and there is no `release` runner section.
 
 ## Docs and semver
 
@@ -404,7 +405,7 @@ Attach them at `version`, `verify`, or `released` via `at` or `packages[].at`, o
 `verify` steps run before any release side effect and may modify nothing.
 `released` steps require `check` and report `<step>: already` when `check` exits zero.
 
-Workspace packages publish in dependency order; non-publishing dependencies and Cargo cycles fail at load, while Bun cycles keep `.ctl/ver.yaml` order.
+Workspace packages publish in dependency order; non-publishing dependencies and Cargo cycles fail at load, while Bun cycles keep `.config/ver.toml` order.
 
 ## Stop conditions
 

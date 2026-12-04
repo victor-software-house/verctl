@@ -75,9 +75,10 @@ fn empty_version_report(
 pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let dry_run = args.dry_run();
     let mode = args.writes();
-    let config = forge::load_config(&args.config)?;
+    let config_path = config::resolve(args.config.as_deref())?;
+    let config = forge::load_config(&config_path)?;
     let fragments = fragment::load_dir(&args.dir)?;
-    let root = &config::root_of(&args.config);
+    let root = &config::root_of(&config_path);
     let (plan, dep_rewrites) = prepare::plan_with_dependencies(&config, &fragments, root)?;
     let dep_entries = prepare::changelog_dependencies(&dep_rewrites);
     if plan.is_empty() && release::contributing_fragments(&plan, &fragments).is_empty() {

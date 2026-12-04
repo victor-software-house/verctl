@@ -11,13 +11,15 @@ use std::{env, fs};
 
 use indoc::indoc;
 use tempfile::TempDir;
-use verctl::config;
 
-/// Write a repo's declarations where verctl looks for them. Return the path, so
-/// a test can pass it to `-c` or `Config::load` without spelling the layout
-/// again.
+/// Default YAML fixture path written by [`write_config`].
+pub(crate) const TEST_CONFIG_FILE: &str = ".config/ver.yaml";
+
+/// Write a repo's YAML declarations where verctl discovers them. Return the
+/// path, so a test can pass it to `-c` or `Config::load` without spelling the
+/// layout again.
 pub(crate) fn write_config(root: &Path, yaml: &str) -> PathBuf {
-    let path = root.join(config::FILE);
+    let path = root.join(TEST_CONFIG_FILE);
     fs::create_dir_all(path.parent().expect("parent")).expect("dir");
     fs::write(&path, yaml).expect("cfg");
     path

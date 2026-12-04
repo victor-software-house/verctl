@@ -185,7 +185,7 @@ fn warn_skipped_trustpub_only(
             .is_some_and(|listed| listed.trusted_publishing_only);
         if config_requires {
             warnings.push(format!(
-                "{name}: --allow-token-publish skipped enabling trustpub_only while .ctl/ver.yaml requires trusted_publishing_only; set `trusted_publishing_only: false` in .ctl/ver.yaml or run `verctl release trust {name}` before the next check"
+                "{name}: --allow-token-publish skipped enabling trustpub_only while .config/ver.toml requires trusted_publishing_only; set `trusted_publishing_only = false` in .config/ver.toml or run `verctl release trust {name}` before the next check"
             ));
         }
     }

@@ -17,10 +17,11 @@ use crate::presentation::{
 };
 
 pub(crate) fn semver_report(args: &SemverArgs) -> Result<SemverReport> {
-    let config = forge::load_config(&args.config)?;
+    let config_path = config::resolve(args.config.as_deref())?;
+    let config = forge::load_config(&config_path)?;
     let fragments = fragment::load_dir(&args.dir)?;
     Ok(SemverReport {
-        crates: semver_check::run(&config, &config::root_of(&args.config), &fragments)?,
+        crates: semver_check::run(&config, &config::root_of(&config_path), &fragments)?,
     })
 }
 
@@ -28,19 +29,24 @@ pub(crate) fn semver_report(args: &SemverArgs) -> Result<SemverReport> {
 /// finish fails the run with its own error, and the checks after it do not
 /// run.
 pub(crate) fn check_report(args: &CheckArgs) -> Result<CheckReport> {
-    let config = forge::load_config(&args.config)?;
-    let root = &config::root_of(&args.config);
+    let config_path = config::resolve(args.config.as_deref())?;
+    let config = forge::load_config(&config_path)?;
+    let root = &config::root_of(&config_path);
     let checks = args
         .selected()
         .into_iter()
         .map(|check| match check {
             Check::Fragments => check_fragments(args, &config, root),
             Check::Served => check_served(root, &config).map(|()| CheckResult::Served),
-            Check::Versions => check_versions(args, &config, root).map(CheckResult::Versions),
-            Check::Registry => check_registry(args, &config, root).map(CheckResult::Registry),
+            Check::Versions => {
+                check_versions(args, &config, &config_path, root).map(CheckResult::Versions)
+            }
+            Check::Registry => {
+                check_registry(args, &config, &config_path, root).map(CheckResult::Registry)
+            }
             Check::Trust => trust_check::check_at(
                 &config,
-                &args.config,
+                &config_path,
                 root,
                 &args.crates_io_api,
                 registry_token::owner_token().as_deref(),
@@ -56,13 +62,14 @@ pub(crate) fn check_report(args: &CheckArgs) -> Result<CheckReport> {
 fn check_registry(
     args: &CheckArgs,
     config: &Config,
+    config_path: &Path,
     root: &Path,
 ) -> Result<registry_check::Report> {
     let settings = gate::Settings::new(
         &args.crates_io_index,
         Duration::from_secs(args.release_wait),
     );
-    registry_check::registry_with_gate(config, &args.config, root, &args.crates_io_api, &settings)
+    registry_check::registry_with_gate(config, config_path, root, &args.crates_io_api, &settings)
 }
 
 /// Fragments that parse and that `version` would accept. Every package they
@@ -126,8 +133,13 @@ fn check_served(root: &Path, config: &Config) -> Result<()> {
 
 /// Each declared manifest version against the merge-base of HEAD and the
 /// default branch.
-fn check_versions(args: &CheckArgs, config: &Config, root: &Path) -> Result<VersionCheckReport> {
-    let inputs = Inputs::new(&args.config, &args.dir).with_surface(cli::operator_surface());
+fn check_versions(
+    args: &CheckArgs,
+    config: &Config,
+    config_path: &Path,
+    root: &Path,
+) -> Result<VersionCheckReport> {
+    let inputs = Inputs::new(config_path, &args.dir).with_surface(cli::operator_surface());
     let report = versions::report(root, config, &inputs)?;
     Ok(VersionCheckReport {
         skip: report.skip,
@@ -141,8 +153,9 @@ fn check_versions(args: &CheckArgs, config: &Config, root: &Path) -> Result<Vers
 /// written. A pin that does not match, a template that fails, or a file both
 /// claim therefore leaves every file unchanged.
 pub(crate) fn render_report(args: &RenderArgs) -> Result<RenderReport> {
-    let config = forge::load_config(&args.config)?;
-    let root = &config::root_of(&args.config);
+    let config_path = config::resolve(args.config.as_deref())?;
+    let config = forge::load_config(&config_path)?;
+    let root = &config::root_of(&config_path);
     let versions = pins::current_versions(root, &config)?;
     let served = versions_for_templates(root, &config, &[])?;
     let mut files = pins::plan(root, &config.pins, &versions)?;
@@ -169,7 +182,8 @@ pub(crate) fn render_report(args: &RenderArgs) -> Result<RenderReport> {
 }
 
 pub(crate) fn ci_report(args: &CiArgs) -> Result<CiReport> {
-    let config = forge::load_config(&args.config)?;
+    let config_path = config::resolve(args.config.as_deref())?;
+    let config = forge::load_config(&config_path)?;
     let planned = ci::plan(&config)?;
     if let Some(path) = &args.github_output {
         ci::write_github_output(&planned, path)?;

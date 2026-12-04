@@ -1760,7 +1760,7 @@ async fn bootstrap_runs_through_the_served_ver_task_with_options_before_the_verb
             &fs::read_to_string(
                 common::repo_root()
                     .as_path()
-                    .join(".ctl/templates/ver.jinja"),
+                    .join(".config/templates/ver.jinja"),
             )
             .unwrap(),
             minijinja::context! { versions => minijinja::context! { verctl => "0.0.0" } },
