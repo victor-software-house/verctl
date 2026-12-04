@@ -696,7 +696,8 @@ fn two_templates_targeting_one_file_are_refused() {
 }
 
 /// A template declaring another CLI as `owner` is skipped by verctl even when
-/// it uses variables verctl does not supply or targets a path verctl renders.
+/// it uses variables verctl does not supply, carries non-verctl export shapes,
+/// or targets a path verctl renders.
 #[test]
 fn a_template_owned_by_another_cli_is_skipped() {
     let foreign_template = indoc! {r#"
@@ -704,6 +705,13 @@ fn a_template_owned_by_another_cli_is_skipped() {
         {%- set path = "tasks/ver" -%}
         {%- set name = "ver" -%}
         {{ qctl_only_variable }}
+    "#};
+    let foreign_schema = indoc! {r#"
+        {%- set owner = "qctl" -%}
+        {%- set path = 5 -%}
+        {%- set name = "nested/name" -%}
+        {%- set executable = "0755" -%}
+        static body
     "#};
     let explicit_verctl = indoc! {r#"
         {%- set owner = "verctl" -%}
@@ -713,7 +721,8 @@ fn a_template_owned_by_another_cli_is_skipped() {
     "#};
     let root = repo(&[
         (".ctl/templates/a-foreign.jinja", foreign_template),
-        (".ctl/templates/b-owned.jinja", explicit_verctl),
+        (".ctl/templates/b-foreign-schema.jinja", foreign_schema),
+        (".ctl/templates/c-owned.jinja", explicit_verctl),
         (SERVED, BEFORE),
     ]);
     let written = write(

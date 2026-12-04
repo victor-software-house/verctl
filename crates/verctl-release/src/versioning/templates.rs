@@ -250,6 +250,9 @@ fn render(
             }
         };
         let body = captured.output().to_owned();
+        if has_foreign_owner(captured.state()) {
+            continue;
+        }
         let declared = Declared::parse(&template, config, captured.state())?;
         if declared.owner != OWNER {
             continue;
@@ -286,7 +289,14 @@ fn is_foreign_template(name: &str, source: &str) -> bool {
     let Ok(captured) = compiled.render_captured(context! {}) else {
         return false;
     };
-    let Some(owner) = captured.state().lookup("owner") else {
+    has_foreign_owner(captured.state())
+}
+
+/// Whether an evaluated template state declares a non-empty string `owner`
+/// other than [`OWNER`]. Checking this before [`Declared::parse`] lets
+/// foreign templates carry their own export schema without failing verctl.
+fn has_foreign_owner(state: &State<'_, '_>) -> bool {
+    let Some(owner) = state.lookup("owner") else {
         return false;
     };
     owner
