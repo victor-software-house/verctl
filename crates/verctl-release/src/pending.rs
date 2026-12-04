@@ -191,6 +191,9 @@ pub struct AssetJob {
     /// macOS Developer ID signing mode for this target (`none`, `app`, or
     /// `installer`).
     pub macos_signing: MacosSigning,
+    /// Rust target triple for this job (for example,
+    /// `x86_64-unknown-linux-musl`), or empty for a custom target.
+    pub triple: String,
 }
 
 /// Whether declared release assets count toward completeness.

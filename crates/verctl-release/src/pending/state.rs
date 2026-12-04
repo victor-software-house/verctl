@@ -223,6 +223,7 @@ pub(super) fn group_with(
                         assets: files,
                         asset_paths,
                         macos_signing: signing,
+                        triple: target.triple,
                     }
                 }),
         );
@@ -241,8 +242,9 @@ struct AssetMatrix<'a> {
 }
 
 /// Append `commits` (a JSON list of HEAD, or empty), `pending`, `assets` (a
-/// job matrix of commit, target id, and labels), `declared`, and `commit` to
-/// the step output file `path`.
+/// job matrix of commit, target id, labels, staged asset paths, macOS signing
+/// mode, and target triple), `declared`, and `commit` to the step output file
+/// `path`.
 /// `declared` is the comma-separated file names of the assets HEAD's Release
 /// is expected to contain, the packslip bundle included, empty when there are
 /// none or nothing is pending, so a leg declares the same set the plan

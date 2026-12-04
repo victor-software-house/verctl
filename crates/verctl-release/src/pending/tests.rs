@@ -363,6 +363,7 @@ fn only_a_missing_asset_keeps_the_commit_pending() {
             assets: vec!["demo-darwin-arm64.tar.gz".into()],
             asset_paths: "demo-darwin-arm64.tar.gz".into(),
             macos_signing: MacosSigning::None,
+            triple: "triple".into(),
         }]
     );
 }
@@ -937,6 +938,63 @@ fn pending_github_output_emits_per_target_macos_signing_modes() {
             ("darwin-arm64".to_owned(), "app".to_owned()),
             ("linux-x64".to_owned(), "none".to_owned()),
             ("macos-pkg".to_owned(), "installer".to_owned()),
+        ])
+    );
+}
+
+#[test]
+fn pending_github_output_emits_target_triples() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("output");
+    let declared = [
+        MatrixTarget {
+            triple: "x86_64-unknown-linux-musl".to_owned(),
+            ..target("linux-x64-musl")
+        },
+        MatrixTarget {
+            triple: "aarch64-unknown-linux-musl".to_owned(),
+            ..target("linux-arm64-musl")
+        },
+        MatrixTarget {
+            triple: "aarch64-apple-darwin".to_owned(),
+            ..target("darwin-arm64")
+        },
+        MatrixTarget {
+            triple: String::new(),
+            ..target("custom-raw")
+        },
+    ];
+    let state = state_of(
+        &entry("demo", "0.10.0-rc.1"),
+        at("bbb", 0),
+        Registry::Missing,
+        &ReleaseState::default(),
+        &declared,
+        "v0.10.0-rc.1",
+        None,
+    );
+    let pending = group(vec![state]);
+    write_github_output(&pending, &path).unwrap();
+    let written = fs::read_to_string(&path).unwrap();
+    let assets_line = written
+        .lines()
+        .find(|line| line.starts_with("assets="))
+        .unwrap();
+    let json: serde_json::Value =
+        serde_json::from_str(assets_line.trim_start_matches("assets=")).unwrap();
+    let triples: BTreeMap<&str, &str> = json["include"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row["id"].as_str().unwrap(), row["triple"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        triples,
+        BTreeMap::from([
+            ("custom-raw", ""),
+            ("darwin-arm64", "aarch64-apple-darwin"),
+            ("linux-arm64-musl", "aarch64-unknown-linux-musl"),
+            ("linux-x64-musl", "x86_64-unknown-linux-musl"),
         ])
     );
 }
