@@ -90,11 +90,8 @@ pub(crate) fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
     if !args.releases_only && publish::has_crates_io_uploads(&config, root)? {
         registry_token::refuse_ci_static_crates_io_token(registry_token.as_ref())?;
     }
-    if !args.new_crates && !args.releases_only {
-        registry_token::refuse_ci_unopted_static_token(
-            registry_token.as_ref(),
-            args.allow_static_registry_token,
-        )?;
+    if !args.new_crates && !args.releases_only && !args.allow_static_registry_token {
+        registry_token::refuse_ci_unopted_static_token(registry_token.as_ref())?;
     }
     let new_crates = if args.new_crates { NewCrates::Every } else { NewCrates::Off };
     let mode = args.writes();
