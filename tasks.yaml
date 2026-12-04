@@ -168,6 +168,20 @@ queue:
     notes:
       - '2026-11-30, it waits on the ctl-core release whose binaries print a man page.'
 
+  - id: VER-172
+    title: Native macOS Developer ID signing and notarization in release assets
+    scope: release
+    outcome: >-
+      verctl declares macOS Developer ID signing per asset target, loads CI signing
+      credentials in release.yml, and signs and notarizes macOS arm64 binaries and
+      bundles with no ad-hoc fallback.
+    blocked_by: []
+    acceptance:
+      - Config::load validates assets.<id>.macos_signing (none, app, installer), info_plist, and sign overrides, rejecting non-macOS targets.
+      - verctl release asset signs and notarizes tar.gz and zip macOS executables with Developer ID Application and verifies raw .pkg installers with pkgutil, spctl, and stapler.
+      - release.yml invokes victor-software-house/actions/macos-signing in the configured assets environment for signed macOS targets and removes the temporary keychain on exit.
+    plan: openspec/changes/macos-release-signing/proposal.md
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
