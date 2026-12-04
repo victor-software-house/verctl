@@ -25,6 +25,7 @@ pub(super) fn nothing_to_release(
         checked: None,
         created: Vec::new(),
         awaiting_bootstrap: Vec::new(),
+        steps: Vec::new(),
     }
 }
 
@@ -63,6 +64,7 @@ pub(super) fn proof_failed(
         checked: None,
         created: proof.created(),
         awaiting_bootstrap: Vec::new(),
+        steps: Vec::new(),
     }
 }
 
@@ -78,6 +80,7 @@ pub(super) fn dry_run_of(reads: ReleaseContext<'_>, declared: &DeclaredAssets) -
         uploads,
         already,
         hook_packages: _,
+        step_plan: _,
         tags,
         allowed,
         shortfalls,
@@ -125,6 +128,7 @@ pub(super) fn dry_run_of(reads: ReleaseContext<'_>, declared: &DeclaredAssets) -
         checked: None,
         created: proof.created(),
         awaiting_bootstrap: Vec::new(),
+        steps: Vec::new(),
     }
 }
 

@@ -10,7 +10,7 @@ Two gaps remain for `arm64` macOS 27+ releases:
 2. **Duplicated signing workflows:** [`.github/workflows/release.yml`][release-yml] runs `assets` jobs with no [`victor-software-house/actions/macos-signing`][actions-macos-signing] step or signing environment.
    macOS repos still have to keep custom release workflows outside `verctl`.
 
-Queue row: [VER-172][tasks].
+Queue row: [VER-173][tasks].
 
 ## Changes
 

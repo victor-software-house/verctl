@@ -2,8 +2,9 @@
 //! requirements during `verctl version` and verifying them in `verctl check
 //! versions` (`VER-105`).
 
-use std::fs;
 use std::path::Path;
+use std::process::Output;
+use std::{env, fs};
 
 use indoc::indoc;
 use tempfile::TempDir;
@@ -149,11 +150,7 @@ fn version_content_check_accepts_rewritten_dependent_and_refuses_unexplained_edi
     );
     common::commit_all(root.path(), "chore(release): version packages");
 
-    let check_ok = common::verctl()
-        .current_dir(root.path())
-        .args(["check", "versions"])
-        .output()
-        .unwrap();
+    let check_ok = run_check_versions(root.path());
     assert!(
         check_ok.status.success(),
         "expected check versions to accept rewritten dependent; stderr: {}",
@@ -166,11 +163,7 @@ fn version_content_check_accepts_rewritten_dependent_and_refuses_unexplained_edi
         .replace(r#"version = "0.4""#, r#"version = "0.9""#);
     fs::write(&app_path, tampered).unwrap();
 
-    let check_bad = common::verctl()
-        .current_dir(root.path())
-        .args(["check", "versions"])
-        .output()
-        .unwrap();
+    let check_bad = run_check_versions(root.path());
     assert!(
         !check_bad.status.success(),
         "expected check versions to reject tampered dependent requirement"
@@ -361,14 +354,27 @@ fn unreleased_zero_dependent_rewrites_requirement_without_bumping_version() {
     );
 
     common::commit_all(root.path(), "chore(release): version packages");
-    let check_out = common::verctl()
-        .current_dir(root.path())
-        .args(["check", "versions"])
-        .output()
-        .unwrap();
+    let check_out = run_check_versions(root.path());
     assert!(
         check_out.status.success(),
         "expected check versions to accept 0.0.0 dependent rewrite; stderr: {}",
         String::from_utf8_lossy(&check_out.stderr)
     );
+}
+
+fn run_check_versions(root: &Path) -> Output {
+    let mut command = common::verctl();
+    for (key, _) in env::vars_os() {
+        if key
+            .to_str()
+            .is_some_and(|key| key == "CI" || key.starts_with("GITHUB_"))
+        {
+            command.env_remove(key);
+        }
+    }
+    command
+        .current_dir(root)
+        .args(["check", "versions"])
+        .output()
+        .unwrap()
 }

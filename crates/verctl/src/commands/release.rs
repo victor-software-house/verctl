@@ -134,6 +134,7 @@ fn release_report_of(
         proof: run.proof,
         trust,
         awaiting_bootstrap: run.awaiting_bootstrap,
+        steps: run.steps,
     }
 }
 

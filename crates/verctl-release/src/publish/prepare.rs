@@ -12,6 +12,7 @@ use verctl_registry::CratesIo;
 use super::assets::TagRelease;
 use super::dry_run::{at_head, nothing_to_release, proof_failed};
 use super::hooks::{HookPackage, build_packages};
+use super::steps::ReleaseStepPlan;
 use super::tags::zero_tags;
 use super::{Allow, Check, Entry, Exemption, PendingRun, Plan, Row, Run, Scope};
 use crate::publisher::Upload;
@@ -35,6 +36,7 @@ pub(super) struct ReleaseContext<'a> {
     pub(super) uploads: Vec<(&'a Entry, Vec<Upload>)>,
     pub(super) already: Vec<Row>,
     pub(super) hook_packages: Vec<HookPackage>,
+    pub(super) step_plan: Option<ReleaseStepPlan>,
     pub(super) tags: Vec<TagRelease>,
     pub(super) allowed: Vec<Exemption>,
     pub(super) shortfalls: Vec<pending::Shortfall>,
@@ -80,7 +82,13 @@ pub(super) fn read_release<'a>(
         pending,
     } = gate;
     if pending.is_empty() {
-        let run = nothing_to_release(allowed, pending.shortfalls);
+        let mut run = nothing_to_release(allowed, pending.shortfalls);
+        if !mode.is_dry_run()
+            && let Ok(head) = git::head_sha(root)
+            && let Some(step_plan) = ReleaseStepPlan::for_rerun(config, planned, &head)?
+        {
+            run.steps = step_plan.run_released(config, root)?;
+        }
         return Ok(Preparation::Stopped(Box::new(run)));
     }
     let proof = release_proof(config, config_path, root, crates_io, &scope.new_crates)?;
@@ -119,6 +127,7 @@ pub(super) fn read_release<'a>(
         })
         .map(|tag| TagRelease::read(config, root, &token, &repo, tag, &head, &release_list))
         .collect::<Result<Vec<_>>>()?;
+    let step_plan = ReleaseStepPlan::create(config, &selected, &tags, &head)?;
     let context = Box::new(ReleaseContext {
         token,
         repo,
@@ -126,6 +135,7 @@ pub(super) fn read_release<'a>(
         uploads,
         already,
         hook_packages,
+        step_plan,
         tags,
         allowed,
         shortfalls: pending.shortfalls,
