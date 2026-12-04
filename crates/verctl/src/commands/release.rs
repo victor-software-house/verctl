@@ -77,6 +77,9 @@ pub(crate) fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
     if args.new_crates && args.stage_missing {
         bail!("--new and --stage-missing cannot be used together");
     }
+    if args.new_crates {
+        registry_token::refuse_ci_new_crates()?;
+    }
     let (registry_token, token_notice) = if args.new_crates {
         require_new_token(args)?
     } else {
@@ -85,6 +88,12 @@ pub(crate) fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
     let config_path = config::resolve(args.config.as_deref())?;
     let config = forge::load_config(&config_path)?;
     let root = &config::root_of(&config_path);
+    if !args.releases_only && publish::has_crates_io_uploads(&config, root)? {
+        registry_token::refuse_ci_static_crates_io_token(registry_token.as_ref())?;
+    }
+    if !args.new_crates && !args.releases_only && !args.allow_static_registry_token {
+        registry_token::refuse_ci_unopted_static_token(registry_token.as_ref())?;
+    }
     let new_crates = if args.new_crates { NewCrates::Every } else { NewCrates::Off };
     let mode = args.writes();
     let owner_token = registry_token::owner_token();
@@ -143,6 +152,7 @@ pub(crate) fn bootstrap_report(
     step: &BootstrapArgs,
     before: &ReleaseArgs,
 ) -> Result<ReleaseReport> {
+    registry_token::refuse_ci_new_crates()?;
     let after = SubcommandOverrides::read(&env::args_os().collect::<Vec<_>>())?;
     let options = step.options.clone().under(&before.options, &after);
     let (registry_token, token_notice) = optional_new_token(&options);

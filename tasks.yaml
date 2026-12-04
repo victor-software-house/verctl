@@ -115,6 +115,7 @@ queue:
     notes:
       - Blocked on ctl-core CTC-036, live regions and progress, which owns streams and the live region.
       - 'Decided 2026-11-13 (operator): the mode follows the run, and a flag only overrides it.'
+      - '2026-12-04, pair with ctl-core CTC-085 so verctl also adopts shared GITHUB_OUTPUT writing and automatic top-level App failure ::error:: annotations when GITHUB_ACTIONS=true.'
 
   - id: VER-158
     title: Ship verctl's man page inside its tarballs
@@ -177,6 +178,37 @@ queue:
     notes:
       - 2026-12-04, VER-166 moved crates under crates/ and extracted 11 long literals but left roughly 1,100 imperative fs::write, fs::create_dir_all, TempDir::new, and commit_all calls across 45 test files (256 in crates/verctl-git/src/tests.rs alone) with zero insta snapshots or ctl_core::fixture::Suite adoption.
       - 2026-12-04, Replace all legacy imperative test setup across the workspace in one coordinated effort rather than piecemeal edits, covering verctl-git, verctl-core, verctl-github, verctl-registry, verctl-release, and verctl integration tests.
+
+  - id: VER-176
+    title: Harden CI publishing to OIDC-only for crates.io and opt-in static tokens
+    scope: verctl release, status, and reusable release.yml
+    outcome: >-
+      CI publishes crates.io packages through automatic OIDC trusted publishing only,
+      refuses static crates.io tokens and crate creation in CI, and gates
+      non-crates.io static registry tokens behind an explicit opt-in input.
+    blocked_by: []
+    acceptance:
+      - status --github-output writes crates-io=true or crates-io=false, and release.yml enables crates.io OIDC automatically whenever plan reports crates-io=true.
+      - 'release.yml removes publish-new, always stages missing crates with VERCTL_STAGE_MISSING=true, and gates non-crates.io registry-token behind allow-static-registry-token: true (default false).'
+      - verctl release refuses VERCTL_REGISTRY_TOKEN for crates.io and refuses --new and bootstrap when running in CI, while still allowing local bootstrap and non-crates.io static tokens in CI.
+      - Operator docs, README, example workflow, OpenSpec specs, and integration tests match the hardened CI contract and pass CI.
+    plan: openspec/changes/harden-oidc-ci/proposal.md
+
+  - id: VER-177
+    title: >-
+      Replace raw YAML string-scraping in workflow and action tests with OPA/Rego and
+      jactionlint
+    scope: crates/verctl/tests/it, policy
+    outcome: >-
+      Workflow and composite action invariants are enforced structurally in policy/
+      (OPA/Rego) and jactionlint rather than substring assertions over raw YAML files in
+      Rust integration tests
+    blocked_by: []
+    acceptance:
+      - crates/verctl/tests/it/action_publish.rs and any remaining workflow tests stop reading raw action or workflow YAML files for substring checks
+      - Equivalent structural invariants live under policy/ with conftest unit tests and pass CI
+    notes:
+      - 2026-12-04, follow-up to VER-176 (which moved release.yml assertions out of first_publish.rs into policy/github_workflows.rego).
 
 horizon:
   - id: VER-038

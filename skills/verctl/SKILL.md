@@ -169,9 +169,9 @@ Anywhere else the pending release is a notice, and `release` runs `registry` wit
 
 ## First publish
 
-crates.io's trusted publishing cannot create a crate, so two operations do it, and `release bootstrap` is their shorthand.  
-`release --new` (the workflow input `publish-new`) lets a release create each crate crates.io lacks, with `VERCTL_REGISTRY_TOKEN`, which it requires, and every other upload uses the trusted-publishing token when both are set.  
-`release --stage-missing` (`VERCTL_STAGE_MISSING`, set by `release.yml` when `publish-new` is false) stages declared assets onto the mutable draft Release at HEAD when missing crates are the only proof failures.  
+crates.io's trusted publishing cannot create a crate, so two operations do it locally, and `release bootstrap` is their shorthand.
+`release --new` lets a local release create each crate crates.io lacks, with `VERCTL_REGISTRY_TOKEN`, which it requires, and every other upload uses the trusted-publishing token when both are set; CI refuses `--new` and `bootstrap`.
+`release --stage-missing` (`VERCTL_STAGE_MISSING`, always set to `"true"` by `release.yml`) stages declared assets onto the mutable draft Release at HEAD when missing crates are the only proof failures.
 It publishes no crates and creates no tag, writes a job summary to `$GITHUB_STEP_SUMMARY` and `staged=true` to `--github-output`, and exits zero with `awaiting-bootstrap`.  
 It is the release: its proofs, its draft Release, and the tag the draft's publish creates, so a workspace member gets no tag of its own.  
 `release trust [CRATE]...` lists each crate's entries, adds this repository's only when none matches, and enables crates.io `trustpub_only` unless `trusted_publishing_only = false` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out, with `VERCTL_OWNER_TOKEN`, and never edits another entry.
@@ -193,7 +193,7 @@ No command takes a version to publish.
 It needs `GITHUB_TOKEN` or `GH_TOKEN`.  
 Without one, or when a lookup cannot run, it reports `unreleased` as not checked.
 
-`status --github-output <file>` fetches the history and writes the `commits`, `pending`, `assets`, `declared`, `commit`, `has_assets`, `tag`, `matrix`, `version`, `packslip`, `packslip-attest`, and `verctl-version` outputs.
+`status --github-output <file>` fetches the history and writes the `commits`, `pending`, `assets`, `declared`, `commit`, `has_assets`, `tag`, `matrix`, `version`, `packslip`, `packslip-attest`, `verctl-version`, and `crates-io` outputs.
 
 `release` reports `nothing to release` when every release is complete.  
 A version HEAD's manifests do not contain stays unreleased.  
@@ -228,10 +228,11 @@ GitHub git HTTPS uses `x-access-token`, never Bearer, and never puts the token i
 ### Registry tokens and checks
 
 `release` reads the registry token from `VERCTL_REGISTRY_TOKEN` or `VERCTL_TRUSTED_PUBLISHING_TOKEN`, never from a flag.  
-It fails when both are set, unless `--new` is set.  
+It fails when both are set, unless `--new` is set locally.
+In CI, `release` refuses `VERCTL_REGISTRY_TOKEN` for crates.io uploads and refuses `VERCTL_REGISTRY_TOKEN` for non-crates.io registries unless `--allow-static-registry-token` (`VERCTL_ALLOW_STATIC_REGISTRY_TOKEN=true`) is set.
 Only the publisher and its registry `query` get the token, under `--registry-token-env` (`VERCTL_REGISTRY_TOKEN_ENV`, default `CARGO_REGISTRY_TOKEN`).  
 No command verctl starts sees `GITHUB_TOKEN` or `GH_TOKEN`.  
-`release.yml` sets all three in its publish step.
+`release.yml` enables crates.io OIDC automatically from `plan` (continuing on error so all-new crates can still stage) and passes `allow-static-registry-token` and `secrets.registry-token` to `verctl release`.
 
 `release` checks the registry before and after each publisher.  
 For a stock cargo package that publishes to crates.io, it reads the crates.io sparse index.  

@@ -1,4 +1,4 @@
-use super::github_server_url_from;
+use super::{github_server_url_from, in_ci_from};
 
 #[test]
 fn github_server_url_defaults_to_github_com() {
@@ -18,4 +18,20 @@ fn github_server_url_trims_whitespace_and_trailing_slashes() {
         github_server_url_from(Some("  https://github.example.com///  ")),
         "https://github.example.com"
     );
+}
+
+#[test]
+fn in_ci_detects_ci_and_github_actions_values() {
+    assert!(!in_ci_from(None, None));
+    assert!(!in_ci_from(Some(""), Some("")));
+    assert!(!in_ci_from(Some("   "), Some("false")));
+    assert!(!in_ci_from(Some("false"), None));
+    assert!(!in_ci_from(Some("FALSE"), Some("0")));
+    assert!(!in_ci_from(Some("0"), None));
+
+    assert!(in_ci_from(Some("true"), None));
+    assert!(in_ci_from(Some("1"), None));
+    assert!(in_ci_from(None, Some("true")));
+    assert!(in_ci_from(Some("false"), Some("TRUE")));
+    assert!(in_ci_from(Some("0"), Some(" true ")));
 }

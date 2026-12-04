@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use anyhow::Result;
+use ctl_core::formatdoc;
 use verctl::cli::StatusArgs;
 use verctl::config::{self, Config};
 use verctl::fragment::{self, Bump};
@@ -71,7 +72,7 @@ pub(crate) fn status_report(args: &StatusArgs) -> Result<StatusReport> {
     if args.vendored.is_none()
         && let Some(path) = &args.github_output
     {
-        write_verctl_version(path)?;
+        write_workflow_metadata(path, &config, root)?;
     }
     let enforcement = if args.vendored.is_some() {
         gate::Enforcement::Unknown {
@@ -117,12 +118,16 @@ pub(crate) fn status_report(args: &StatusArgs) -> Result<StatusReport> {
     })
 }
 
-/// Appends `verctl-version`, this verctl's version, to `path` for the
-/// release workflow's later jobs.
-fn write_verctl_version(path: &Path) -> Result<()> {
+/// Appends `verctl-version` and `crates-io` to `path` for the release
+/// workflow's later jobs.
+fn write_workflow_metadata(path: &Path, config: &Config, root: &Path) -> Result<()> {
+    let crates_io = publish::has_crates_io_uploads(config, root)?;
     github::write_output(
         path,
-        &format!("verctl-version={}\n", env!("CARGO_PKG_VERSION")),
+        &formatdoc! {"
+            verctl-version={version}
+            crates-io={crates_io}
+        ", version = env!("CARGO_PKG_VERSION")},
     )
 }
 

@@ -158,5 +158,32 @@ pub fn github_server_url_from(value: Option<&str>) -> String {
         .to_owned()
 }
 
+/// Whether the process is running inside a CI environment, determined from
+/// `GITHUB_ACTIONS` and `CI`.
+#[must_use]
+pub fn in_ci() -> bool {
+    in_ci_from(
+        env::var("CI").ok().as_deref(),
+        env::var("GITHUB_ACTIONS").ok().as_deref(),
+    )
+}
+
+/// Resolve CI presence from explicit `CI` and `GITHUB_ACTIONS` values.
+///
+/// Returns `true` when `GITHUB_ACTIONS` is `"true"` (case-insensitive) or
+/// when `CI` is non-empty and not `"false"` or `"0"`.
+#[must_use]
+pub fn in_ci_from(ci: Option<&str>, github_actions: Option<&str>) -> bool {
+    if github_actions
+        .map(str::trim)
+        .is_some_and(|value| value.eq_ignore_ascii_case("true"))
+    {
+        return true;
+    }
+    ci.map(str::trim).is_some_and(|value| {
+        !value.is_empty() && !value.eq_ignore_ascii_case("false") && value != "0"
+    })
+}
+
 #[cfg(test)]
 mod tests;

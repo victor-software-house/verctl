@@ -1130,6 +1130,7 @@ fn a_config_with_no_packages_has_no_package_assets_to_plan() {
             declared=
             commit=
             verctl-version={version}
+            crates-io=false
         "#, version = env!("CARGO_PKG_VERSION")}
     );
 }
@@ -1672,4 +1673,79 @@ async fn status_shows_an_unknown_enforcement_without_a_token() {
             enforcement  unknown (no GITHUB_TOKEN or GH_TOKEN)
         "}
     );
+}
+
+/// `status --github-output` writes `crates-io=true` when a package publishes
+/// to crates.io and `crates-io=false` for release-only or custom-registry
+/// packages.
+#[tokio::test]
+async fn status_github_output_reports_crates_io_presence() {
+    let index = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/.+"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&index)
+        .await;
+    let github = github_without_releases(&[]).await;
+
+    for (config_yaml, expected) in [
+        (
+            indoc! {"
+                packages:
+                  - name: demo
+                    path: Cargo.toml
+            "},
+            "crates-io=true",
+        ),
+        (
+            indoc! {"
+                packages:
+                  - name: demo
+                    path: Cargo.toml
+                    publisher: none
+            "},
+            "crates-io=false",
+        ),
+        (
+            indoc! {r#"
+                packages:
+                  - name: demo
+                    path: Cargo.toml
+                    query: ["true"]
+            "#},
+            "crates-io=false",
+        ),
+    ] {
+        let root = TempDir::new().expect("tempdir");
+        common::write_config(root.path(), config_yaml);
+        fs::write(root.path().join("Cargo.toml"), manifest("demo", "0.0.0")).expect("cargo");
+        common::init(root.path());
+        common::commit_all(root.path(), "chore: init");
+        on_github(root.path());
+        let out = root.path().join("github-output");
+        let output = common::verctl()
+            .current_dir(root.path())
+            .env("GITHUB_TOKEN", "test")
+            .env("GITHUB_REPOSITORY", "acme/demo")
+            .env("GITHUB_API_URL", github.uri())
+            .args([
+                "status",
+                "--crates-io-index",
+                &index.uri(),
+                "--github-output",
+                out.to_str().expect("utf-8"),
+            ])
+            .output()
+            .expect("spawn");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let written = fs::read_to_string(&out).expect("output");
+        assert!(
+            written.lines().any(|line| line == expected),
+            "expected `{expected}` in: {written}"
+        );
+    }
 }

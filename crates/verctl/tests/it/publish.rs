@@ -955,7 +955,7 @@ async fn the_completeness_lookup_asks_the_registry_with_the_token() {
         })))
         .mount(&server)
         .await;
-    let output = common::verctl()
+    let output = off_actions()
         .current_dir(root.path())
         .env("GITHUB_REPOSITORY", "acme/demo")
         .env("GITHUB_TOKEN", "test")

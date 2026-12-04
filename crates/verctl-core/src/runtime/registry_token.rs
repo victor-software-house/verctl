@@ -21,6 +21,8 @@ use std::{env, fmt};
 
 use anyhow::{Result, bail};
 
+use crate::env::in_ci;
+
 /// The variable the release workflow sets from its `registry-token` secret.
 pub const SECRET: &str = "VERCTL_REGISTRY_TOKEN";
 
@@ -42,6 +44,57 @@ pub const OWNER: &str = "VERCTL_OWNER_TOKEN";
 #[must_use]
 pub fn owner_token() -> Option<String> {
     env::var(OWNER).ok().filter(|token| !token.is_empty())
+}
+
+/// Refuse creating new crates on crates.io (`--new` / `bootstrap`) inside a
+/// CI environment.
+///
+/// # Errors
+///
+/// Returns an error when [`in_ci`] is `true`, directing the operator to run
+/// `verctl release bootstrap` locally and let CI publish existing crates
+/// through OIDC trusted publishing.
+pub fn refuse_ci_new_crates() -> Result<()> {
+    if in_ci() {
+        bail!(
+            "creating new crates on crates.io (`--new` / `bootstrap`) is not allowed in CI: run `verctl release bootstrap` locally and let CI publish existing crates through OIDC trusted publishing"
+        );
+    }
+    Ok(())
+}
+
+/// Refuse a static [`SECRET`] token for crates.io uploads inside a CI
+/// environment.
+///
+/// # Errors
+///
+/// Returns an error when [`in_ci`] is `true` and `token` carries a static
+/// [`SECRET`] credential, naming [`TRUSTED`] and local
+/// `verctl release bootstrap`.
+pub fn refuse_ci_static_crates_io_token(token: Option<&RegistryToken>) -> Result<()> {
+    if in_ci() && token.is_some_and(RegistryToken::uses_static_secret) {
+        bail!(
+            "{SECRET} is not allowed for crates.io uploads in CI: publish crates.io packages from CI with OIDC trusted publishing ({TRUSTED}) and run `verctl release bootstrap` locally for new crates"
+        );
+    }
+    Ok(())
+}
+
+/// Refuse a static [`SECRET`] token in CI when the caller did not explicitly
+/// opt in via `--allow-static-registry-token` or
+/// `VERCTL_ALLOW_STATIC_REGISTRY_TOKEN=true`.
+///
+/// # Errors
+///
+/// Returns an error when [`in_ci`] is `true` and `token` carries a static
+/// [`SECRET`] credential.
+pub fn refuse_ci_unopted_static_token(token: Option<&RegistryToken>) -> Result<()> {
+    if in_ci() && token.is_some_and(RegistryToken::uses_static_secret) {
+        bail!(
+            "{SECRET} in CI requires explicit opt-in (--allow-static-registry-token or VERCTL_ALLOW_STATIC_REGISTRY_TOKEN=true) for non-crates.io registries without OIDC trusted publishing"
+        );
+    }
+    Ok(())
 }
 
 /// Which crates a `release` run may create with the registry token, when
@@ -129,7 +182,7 @@ impl RegistryToken {
     ) -> Result<Option<Self>> {
         let (token, has_trusted_publishing) = match (secret, trusted) {
             (Some(_), Some(_)) => bail!(
-                "{SECRET} and {TRUSTED} are both set: pass either the registry-token secret or crates-io-trusted-publishing"
+                "{SECRET} and {TRUSTED} are both set: use OIDC trusted publishing for crates.io in CI, or set only {SECRET} locally or for a non-crates.io registry"
             ),
             (Some(token), None) => (token, false),
             (None, Some(token)) => (token, true),
@@ -149,8 +202,8 @@ impl RegistryToken {
     ///
     /// # Errors
     ///
-    /// Returns an error when [`SECRET`] is unset or empty, naming it and the
-    /// workflow secret `registry-token` that sets it.
+    /// Returns an error when [`SECRET`] is unset or empty, naming [`SECRET`]
+    /// and directing the operator to run `verctl release bootstrap` locally.
     pub fn from_env_new(variable: &str) -> Result<Self> {
         let read = |key| {
             env::var(key)
@@ -172,7 +225,7 @@ impl RegistryToken {
     ) -> Result<Self> {
         let Some(secret) = secret else {
             bail!(
-                "--new needs {SECRET}, which the release workflow sets from its `registry-token` secret: set it to the crates.io token that creates new crates"
+                "--new needs {SECRET}: set it locally to the crates.io token that creates new crates (run `verctl release bootstrap` locally; CI uses OIDC trusted publishing only)"
             );
         };
         Ok(match trusted {
@@ -197,6 +250,13 @@ impl RegistryToken {
     #[must_use]
     pub const fn has_trusted_publishing(&self) -> bool {
         self.has_trusted_publishing
+    }
+
+    /// Whether this token carries a static API token from [`SECRET`] (either as
+    /// the primary upload token or as the `--new` creation token).
+    #[must_use]
+    pub const fn uses_static_secret(&self) -> bool {
+        !self.has_trusted_publishing || self.creation.is_some()
     }
 
     /// The one variable the publisher runs with: its name and the token.
