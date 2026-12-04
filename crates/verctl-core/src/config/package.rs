@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
-use serde::de::{MapAccess, SeqAccess, Visitor};
+use serde::de::{Error as DeError, MapAccess, SeqAccess, Visitor};
 
-use super::Config;
+use super::{AttachPoints, Config};
 use crate::detect;
 use crate::driver::{CommandSpec, Driver, Format, Text};
 
@@ -213,6 +213,15 @@ pub struct PackageSpec {
     /// publishing (`trustpub_only = true`). Overrides the top-level setting
     /// when set; omit to inherit it.
     pub trusted_publishing_only: Option<bool>,
+    /// Named ecosystem (`cargo`, `bun`, or an entry under `ecosystems`). Omit
+    /// to infer the built-in ecosystem from the manifest file name.
+    pub ecosystem: Option<String>,
+    /// Named step under `steps` that replaces this package's Lockfile block.
+    /// Omit to use the ecosystem's built-in or declared lockfile block.
+    pub lockfile: Option<String>,
+    /// Package-scoped lifecycle points (`version`, `verify`, `released`) where
+    /// named steps attach. Omit to run no per-package steps.
+    pub at: AttachPoints,
     /// Inline driver fields. They override the named driver's.
     pub spec: DriverSpec,
     /// Every key under the package that no field above reads, checked by
@@ -272,7 +281,7 @@ impl PackageSpec {
     pub fn publish_command(&self) -> Option<&[String]> {
         match &self.publish {
             Some(Publish::Command(argv)) => Some(argv),
-            Some(Publish::Options(_)) | None => None,
+            Some(Publish::Options(_) | Publish::Step(_)) | None => None,
         }
     }
 
@@ -281,8 +290,43 @@ impl PackageSpec {
     pub fn publish_options(&self) -> Option<&PublishOptions> {
         match &self.publish {
             Some(Publish::Options(options)) => Some(options),
-            Some(Publish::Command(_)) | None => None,
+            Some(Publish::Command(_) | Publish::Step(_)) | None => None,
         }
+    }
+
+    /// The named step under `steps` that replaces this package's upload
+    /// command while keeping its ecosystem's registry query.
+    #[must_use]
+    pub fn publish_step(&self) -> Option<&str> {
+        match &self.publish {
+            Some(Publish::Step(name)) => Some(name.as_str()),
+            Some(Publish::Options(_) | Publish::Command(_)) | None => None,
+        }
+    }
+
+    /// The named step implementing this package's Lockfile block, whether set
+    /// directly on the package or inherited from its declared ecosystem.
+    #[must_use]
+    pub fn lockfile_step<'a>(&'a self, config: &'a Config) -> Option<&'a str> {
+        self.lockfile.as_deref().or_else(|| {
+            self.ecosystem
+                .as_deref()
+                .and_then(|name| config.ecosystems.get(name))
+                .and_then(|ecosystem| ecosystem.lockfile.as_deref())
+        })
+    }
+
+    /// The named step implementing this package's publish upload block,
+    /// whether set directly via `publish: <step>` or inherited from its
+    /// declared ecosystem.
+    #[must_use]
+    pub fn effective_publish_step<'a>(&'a self, config: &'a Config) -> Option<&'a str> {
+        self.publish_step().or_else(|| {
+            self.ecosystem
+                .as_deref()
+                .and_then(|name| config.ecosystems.get(name))
+                .and_then(|ecosystem| ecosystem.publish.as_deref())
+        })
     }
 
     /// The package changelog, resolved against `root`.
@@ -366,13 +410,15 @@ pub enum Publish {
     Options(PublishOptions),
     /// The whole upload command, run in place of the publisher's.
     Command(Vec<String>),
+    /// A named step under `steps` that replaces the upload command while
+    /// keeping the ecosystem's registry query.
+    Step(String),
 }
 
-/// Untagged reads both shapes and then reports "matched no variant", naming a
+/// Untagged reads all shapes and then reports "matched no variant", naming a
 /// type nobody wrote. So the shape is read here and reported in the words a
 /// repo uses.
-const PUBLISH_SHAPES: &str =
-    "a mapping of publisher options, or a list that is the whole upload command";
+const PUBLISH_SHAPES: &str = "a mapping of publisher options, a list that is the whole upload command, or a step name from steps";
 
 impl<'de> Deserialize<'de> for Publish {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -387,6 +433,14 @@ impl<'de> Visitor<'de> for PublishVisitor {
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{PUBLISH_SHAPES}")
+    }
+
+    fn visit_str<E: DeError>(self, value: &str) -> Result<Publish, E> {
+        Ok(Publish::Step(value.to_owned()))
+    }
+
+    fn visit_string<E: DeError>(self, value: String) -> Result<Publish, E> {
+        Ok(Publish::Step(value))
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Publish, A::Error> {

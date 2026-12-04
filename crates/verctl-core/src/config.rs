@@ -13,8 +13,10 @@ mod assets;
 mod deserialize;
 mod package;
 mod sections;
+mod steps;
 mod validate;
 mod validate_assets;
+mod validate_steps;
 
 pub use artifact_table::ArtifactTable;
 pub use assets::{
@@ -31,6 +33,7 @@ pub use sections::{
     Changelog, DIR, FILE, NAME_PLACEHOLDER, Occurrences, PLACEHOLDER, Pin, PinPattern, Prepare,
     Proposal, PublishHooks, ReleaseCheck, Tags, Templates, root_of,
 };
+pub use steps::{AttachPoints, EcosystemSpec, StepSpec};
 use validate::{
     a_marker_names_no_driver, a_prerelease_is_lowercase_letters, a_workflow_file_name,
     each_release_check_once, every_pattern_bounds_the_version, every_pattern_is_listed,
@@ -41,6 +44,10 @@ use validate::{
 use validate_assets::{
     every_key_is_one_plain_name, every_tarball_is_its_own, packslip_needs_assets,
     something_to_release,
+};
+use validate_steps::{
+    ecosystems_are_valid, every_step_is_referenced, package_blocks_are_valid,
+    steps_are_well_formed, top_level_at_is_valid,
 };
 
 /// The whole file, and the context every rule in it is checked against. A
@@ -72,7 +79,8 @@ pub struct Config {
         custom(python_names_its_publisher),
         custom(a_marker_names_no_driver),
         custom(a_prerelease_is_lowercase_letters),
-        custom(package_owners_are_logins)
+        custom(package_owners_are_logins),
+        custom(package_blocks_are_valid)
     )]
     pub packages: Vec<PackageSpec>,
     /// The crates.io logins every package's crates must list as owners, which
@@ -171,6 +179,21 @@ pub struct Config {
     #[serde(default)]
     #[garde(dive)]
     pub pins: Vec<Pin>,
+    /// Named extension steps referenced from `at`, package block overrides,
+    /// and `ecosystems`. Omit when no custom steps are needed.
+    #[serde(default)]
+    #[garde(dive, custom(steps_are_well_formed), custom(every_step_is_referenced))]
+    pub steps: BTreeMap<String, StepSpec>,
+    /// Run-wide lifecycle points (`version`, `verify`, `released`) where named
+    /// steps attach. Omit to run no run-wide steps.
+    #[serde(default)]
+    #[garde(custom(top_level_at_is_valid))]
+    pub at: AttachPoints,
+    /// Repository-declared ecosystems built from named steps for each release
+    /// block. Omit when built-in ecosystems cover every package.
+    #[serde(default)]
+    #[garde(custom(ecosystems_are_valid))]
+    pub ecosystems: BTreeMap<String, EcosystemSpec>,
 }
 
 impl Config {
