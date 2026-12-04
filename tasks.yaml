@@ -167,6 +167,18 @@ queue:
       - release.yml invokes victor-software-house/actions/macos-signing in the configured assets environment for signed macOS targets and removes the temporary keychain on exit.
     plan: openspec/changes/macos-release-signing/proposal.md
 
+  - id: VER-174
+    title: External assets handoff and multi-file raw targets in release workflow
+    scope: release
+    outcome: >-
+      Callers with external or multi-file raw macOS assets run through verctl's
+      reusable release workflow without custom plan or publish glue.
+    blocked_by: []
+    acceptance:
+      - release.yml accepts external-assets-artifact and exposes pending output so external jobs hand built files to verctl's publish job.
+      - 'format: raw targets accept multiple output files from one build without running duplicate signing or archive matrix jobs.'
+    plan: openspec/changes/external-and-multi-file-raw-assets/proposal.md
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
