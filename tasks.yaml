@@ -719,6 +719,19 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-172
+    title: Bootstrap 0.0.0 Cargo workspaces and initial ver.yaml adoption
+    scope: verctl release, check
+    outcome: >-
+      A Cargo workspace at 0.0.0 bootstraps through verctl release bootstrap with no
+      assets owed, and a pull request introducing .ctl/ver.yaml or enabling crate
+      publishing passes check registry.
+    plan: openspec/changes/archive/2026-12-03-zero-workspace-bootstrap/proposal.md
+    completed: 2026-12-03T22:19:37
+    evidence:
+      - pending::zero_planned plans 0.0.0 Cargo workspaces with no binary assets owed at 0.0.0; registry_check::crates_at and trust_check::check_at classify crates as Origin::PullRequest when .ctl/ver.yaml is new, package is absent or publisher none, or manifest sets publish = false on the default branch; verified by unit and integration tests in first_publish, registry, and publish
+    disposition: completed
+
   - id: VER-096
     title: Build a release from blocks, with steps as the extension unit
     scope: verctl config, version, publish
@@ -731,19 +744,6 @@ archive:
     completed: 2026-12-03T22:17:07
     evidence:
       - Shipped declarative steps, lifecycle attachment points (version, verify, released), declared ecosystems, per-package lockfile and publish overrides, parsed lockfile verification, and workspace publish dependency graph.
-    disposition: completed
-
-  - id: VER-172
-    title: Bootstrap 0.0.0 Cargo workspaces and initial ver.yaml adoption
-    scope: verctl release, check
-    outcome: >-
-      A Cargo workspace at 0.0.0 bootstraps through verctl release bootstrap with no
-      assets owed, and a pull request introducing .ctl/ver.yaml or enabling crate
-      publishing passes check registry.
-    plan: openspec/changes/archive/2026-12-03-zero-workspace-bootstrap/proposal.md
-    completed: 2026-12-03T22:19:37
-    evidence:
-      - pending::zero_planned plans 0.0.0 Cargo workspaces with no binary assets owed at 0.0.0; registry_check::crates_at and trust_check::check_at classify crates as Origin::PullRequest when .ctl/ver.yaml is new, package is absent or publisher none, or manifest sets publish = false on the default branch; verified by unit and integration tests in first_publish, registry, and publish
     disposition: completed
 
   - id: VER-105
