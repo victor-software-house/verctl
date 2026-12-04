@@ -538,7 +538,10 @@ pub fn asset_name(
             let (Some(os), Some(arch)) = (mapped_os, arch) else {
                 return None;
             };
-            let musl = triple.is_some_and(is_musl_triple);
+            let musl = triple.is_some_and(is_musl_triple)
+                && KNOWN
+                    .iter()
+                    .any(|known| known.id == id && is_musl_triple(known.triple));
             let default_template = match (spec.format, musl) {
                 (AssetFormat::Zip, true) => DEFAULT_MUSL_ZIP,
                 (AssetFormat::Zip, false) => DEFAULT_ZIP,

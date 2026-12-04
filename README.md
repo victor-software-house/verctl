@@ -304,9 +304,7 @@ A target without `files` packs the shared list.
 A target's `files` needs `dir`, may not be empty, and may not be set beside `binary`.  
 When every target lists its own, the shared `files` may be left out.
 
-A musl target (any triple ending in `-musl`, including `linux-x64-musl` and `linux-arm64-musl`) uses a stock musl recipe when neither `prepare` nor `build` is overridden.
-During `prepare`, verctl adds the Rust target and installs `musl-tools` with `apt-get` if `musl-gcc` is absent from `PATH`.
-During `build`, verctl sets `CC_<triple>=musl-gcc` (with `-` replaced by `_`) unless already set in the environment.
+The reusable `.github/workflows/release.yml` workflow provisions the musl C toolchain on Linux `-musl` legs through `victor-software-house/actions/musl-tools` before calling `verctl release asset`.
 A target that needs another toolchain sets its own `prepare` and `build`.
 Each replaces the shared value for that target alone, with the same placeholders, and a target without one takes the shared value, or the stock rust recipe when none is set.
 A target's own `build` drops the stock `prepare`, as the shared `build` does.

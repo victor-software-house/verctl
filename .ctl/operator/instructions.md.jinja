@@ -858,7 +858,7 @@ It replaces `{bin}`, `{version}`, `{id}`, `{os}`, `{arch}`, and `{triple}` in th
 A target that ships other files, such as a tool built only on Linux, lists its own `files` under `assets.<target>`.  
 They replace `assets.files` for that target, and `release asset` checks and packs exactly that list.
 
-A musl target (triple ending in `-musl`) installs `musl-tools` when `musl-gcc` is absent from `PATH` and sets `CC_<triple>=musl-gcc` during stock Rust builds when neither `prepare` nor `build` is overridden.  
+The reusable `.github/workflows/release.yml` workflow provisions the musl C toolchain on Linux `-musl` legs through `victor-software-house/actions/musl-tools`.  
 A target that needs another toolchain sets its own `prepare` and `build` under `assets.<target>`.  
 Each replaces the shared `assets.prepare` or `assets.build` for that target alone, with the same placeholders.  
 A target without one takes the shared value, or the stock rust recipe when none is set.  
@@ -875,7 +875,7 @@ A command that fails fails `release asset` and writes no tarball.
 
 ### Tarball names
 
-A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`, or `{bin}_{version}_{os}_{arch}_musl.tar.gz` when `triple` ends in `-musl`.  
+A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`, or `{bin}_{version}_{os}_{arch}_musl.tar.gz` for the built-in `linux-x64-musl` and `linux-arm64-musl` targets.  
 `assets.<target>.tarball` names its own, with `{bin}`, `{version}`, `{os}`, and `{arch}`, ending in `.tar.gz`.  
 Two custom targets for one os and arch each set one.  
 `assets.<target>.format` selects `tar.gz` (default), `zip`, or `raw`.  

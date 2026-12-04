@@ -463,6 +463,11 @@ jobs:
           integration-key: ${{ secrets.macos-signing-integration-key }}
           installer: ${{ matrix.macos_signing == 'installer' }}
           provisioning-profile: ${{ secrets.macos-provisioning-profile }}
+      - name: Set up musl C toolchain
+        if: runner.os == 'Linux' && endsWith(matrix.triple, '-musl')
+        uses: victor-software-house/actions/musl-tools@40a798119f9c9545d4ec0f0d9d07facf6e3cffa5 # main, 2026-12-04
+        with:
+          triple: ${{ matrix.triple }}
       - name: Build the tarball
         env:
           VERCTL_TARGET: ${{ matrix.id }}

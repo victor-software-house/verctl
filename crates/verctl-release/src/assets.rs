@@ -26,7 +26,6 @@ use verctl_git as git;
 
 mod github_output;
 mod macos_signing;
-mod musl;
 mod staging;
 mod tarball;
 mod vendored;
@@ -202,7 +201,6 @@ pub struct PackslipPlan {
 struct Recipe {
     prepare: Vec<String>,
     build: Vec<String>,
-    custom_prepare: bool,
     custom_build: bool,
 }
 
@@ -350,7 +348,6 @@ fn from_checkout(root: &Path, manifest: &Path) -> String {
 /// the shared one, drops the stock `prepare`, which only adds the rust target
 /// that recipe builds for.
 fn recipe(assets: &Assets, spec: &AssetTarget) -> Recipe {
-    let custom_prepare = spec.prepare.is_some() || assets.prepare.is_some();
     let custom_build = spec.build.is_some() || assets.build.is_some();
     let prepare = spec
         .prepare
@@ -369,7 +366,6 @@ fn recipe(assets: &Assets, spec: &AssetTarget) -> Recipe {
     Recipe {
         prepare,
         build,
-        custom_prepare,
         custom_build,
     }
 }
@@ -648,9 +644,6 @@ fn run_recipe(
         let prepare = expand(&recipe.prepare, &ctx);
         process::run_inherit(&prepare, BUILD_TIMEOUT).context("assets.prepare")?;
     }
-    if !recipe.custom_prepare && !recipe.custom_build {
-        musl::ensure_tools(&target.triple)?;
-    }
     if let Some(abs_plist) = info_plist.as_deref().filter(|_| !recipe.custom_build) {
         if matches!(
             plan.packs.get(&target.id),
@@ -672,14 +665,7 @@ fn run_recipe(
         process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
     } else {
         let build = expand(&recipe.build, &ctx);
-        if !recipe.custom_build
-            && let Some((key, value)) = musl::cc_env(&target.triple)
-        {
-            process::run_inherit_env(&build, &[(key.as_str(), value)], BUILD_TIMEOUT)
-                .context("assets.build")?;
-        } else {
-            process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
-        }
+        process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
     }
     Ok(())
 }
