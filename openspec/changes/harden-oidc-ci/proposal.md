@@ -1,6 +1,6 @@
 # Harden CI publishing to OIDC-only for crates.io and opt-in static tokens
 
-Queue row: `VER-175`
+Queue row: `VER-176`
 
 ## Motivation
 
