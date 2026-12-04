@@ -322,7 +322,7 @@ fn bun_peer_cycle_keeps_listed_order_and_non_cyclic_orders_dependency_first() {
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let config = Config::load(&root.path().join(".ctl/ver.yaml")).unwrap();
+    let config = Config::load(&root.path().join(".config/ver.yaml")).unwrap();
     let planned = publish::plan(&config, root.path()).unwrap();
     let names: Vec<&str> = planned
         .packages

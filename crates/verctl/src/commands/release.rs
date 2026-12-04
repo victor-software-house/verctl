@@ -82,14 +82,15 @@ pub(crate) fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
     } else {
         (RegistryToken::from_env(&args.registry_token_env)?, None)
     };
-    let config = forge::load_config(&args.config)?;
-    let root = &config::root_of(&args.config);
+    let config_path = config::resolve(args.config.as_deref())?;
+    let config = forge::load_config(&config_path)?;
+    let root = &config::root_of(&config_path);
     let new_crates = if args.new_crates { NewCrates::Every } else { NewCrates::Off };
     let mode = args.writes();
     let owner_token = registry_token::owner_token();
     let run = publish::run_pending(
         &config,
-        &args.config,
+        &config_path,
         root,
         mode,
         &scope_of(args, new_crates),
@@ -145,8 +146,9 @@ pub(crate) fn bootstrap_report(
     let after = SubcommandOverrides::read(&env::args_os().collect::<Vec<_>>())?;
     let options = step.options.clone().under(&before.options, &after);
     let (registry_token, token_notice) = optional_new_token(&options);
-    let config = forge::load_config(&options.config)?;
-    let root = &config::root_of(&options.config);
+    let config_path = config::resolve(options.config.as_deref())?;
+    let config = forge::load_config(&config_path)?;
+    let root = &config::root_of(&config_path);
     let owner_token = registry_token::owner_token();
     let request = bootstrap::Request {
         names: &step.crates,
@@ -157,7 +159,7 @@ pub(crate) fn bootstrap_report(
         crates_io: crates_io_of(&options, owner_token.as_deref()),
         trustpub_policy: step.trustpub_policy(),
     };
-    let (run, trust) = bootstrap::run(&config, &options.config, root, &request)?;
+    let (run, trust) = bootstrap::run(&config, &config_path, root, &request)?;
     Ok(release_report_of(
         run,
         options.writes(),
@@ -169,9 +171,9 @@ pub(crate) fn bootstrap_report(
 /// `release trust`: register trusted publishing and enforce `trustpub_only`
 /// unless opted out. Needs `VERCTL_OWNER_TOKEN`, dry run included.
 pub(crate) fn trust_report(args: &TrustArgs, release: &ReleaseArgs) -> Result<CratesReport> {
-    let path = args.config_under(release);
-    let config = forge::load_config(path)?;
-    let root = &config::root_of(path);
+    let path = config::resolve(args.config_under(release))?;
+    let config = forge::load_config(&path)?;
+    let root = &config::root_of(&path);
     let owner_token = registry_token::owner_token();
     let crates_io = registry::CratesIo {
         index: registry::CRATES_IO_INDEX,
@@ -181,7 +183,7 @@ pub(crate) fn trust_report(args: &TrustArgs, release: &ReleaseArgs) -> Result<Cr
     let request = trust::Request::new(&args.crates, args.writes_under(release), crates_io)
         .with_policy(args.trustpub_policy());
     Ok(CratesReport {
-        crates: trust::run_at(&config, path, root, &request)?,
+        crates: trust::run_at(&config, &path, root, &request)?,
     })
 }
 
@@ -190,9 +192,9 @@ pub(crate) fn trust_report(args: &TrustArgs, release: &ReleaseArgs) -> Result<Cr
 /// after the run reads GitHub, and before any registry upload.
 /// `--config` counts before or after `asset`.
 pub(crate) fn asset_report(args: &AssetArgs, release: &ReleaseArgs) -> Result<AssetsReport> {
-    let path = args.config_under(release);
-    let config = forge::load_config(path)?;
-    let root = &config::root_of(path);
+    let path = config::resolve(args.config_under(release))?;
+    let config = forge::load_config(&path)?;
+    let root = &config::root_of(&path);
     let planned = assets::plan(&config, root)?;
     let own = if args.prebuilt_self { Some(assets::own_build(&planned)?) } else { None };
     let prebuilt =
@@ -217,8 +219,9 @@ pub(crate) fn packslip_report(
     if release.dry_run() {
         bail!("release packslip signs for real and takes no --dry-run");
     }
-    let config = forge::load_config(&release.config)?;
-    let root = &config::root_of(&release.config);
+    let config_path = config::resolve(release.config.as_deref())?;
+    let config = forge::load_config(&config_path)?;
+    let root = &config::root_of(&config_path);
     let declared = config
         .packslip
         .as_ref()
@@ -249,9 +252,9 @@ pub(crate) fn vendored_report(
     release: &ReleaseArgs,
     name: &str,
 ) -> Result<VendoredReport> {
-    let path = args.config_under(release);
-    let config = forge::load_config(path)?;
-    let root = &config::root_of(path);
+    let path = config::resolve(args.config_under(release))?;
+    let config = forge::load_config(&path)?;
+    let root = &config::root_of(&path);
     let planned = assets::plan_vendored(&config, name)?;
     let archive = assets::build_vendored(&planned, &args.target, root)?;
     let uploaded = if args.dry_run_under(release) {

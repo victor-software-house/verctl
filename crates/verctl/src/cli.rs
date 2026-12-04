@@ -5,7 +5,6 @@ use ctl_core::completion::CompletionCommand;
 use ctl_core::format::Formats;
 use ctl_core::{ColorLong, DryRunArgs, EnvPrefix, FormatArgs, Surface};
 use semver::Version;
-use verctl_core::config;
 use verctl_release::Writes;
 
 mod release;
@@ -94,18 +93,20 @@ pub struct SemverArgs {
     /// Directory of fragments. Defaults to .changeset.
     #[arg(short = 'd', long, default_value = ".changeset", value_hint = clap::ValueHint::DirPath)]
     pub dir: PathBuf,
-    /// Package map. Defaults to .ctl/ver.yaml in the current directory.
-    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
-    pub config: PathBuf,
+    /// Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when
+    /// omitted.
+    #[arg(short = 'c', long, value_hint = clap::ValueHint::FilePath)]
+    pub config: Option<PathBuf>,
 }
 
 /// Arguments of `ci`.
 #[derive(Debug, Args)]
 #[non_exhaustive]
 pub struct CiArgs {
-    /// Package map. Defaults to .ctl/ver.yaml in the current directory.
-    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
-    pub config: PathBuf,
+    /// Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when
+    /// omitted.
+    #[arg(short = 'c', long, value_hint = clap::ValueHint::FilePath)]
+    pub config: Option<PathBuf>,
     /// Write `matrix` for `$GITHUB_OUTPUT`.
     #[arg(long, value_hint = clap::ValueHint::FilePath)]
     pub github_output: Option<PathBuf>,
@@ -115,9 +116,10 @@ pub struct CiArgs {
 #[derive(Debug, Args)]
 #[non_exhaustive]
 pub struct RenderArgs {
-    /// Package map. Defaults to .ctl/ver.yaml in the current directory.
-    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
-    pub config: PathBuf,
+    /// Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when
+    /// omitted.
+    #[arg(short = 'c', long, value_hint = clap::ValueHint::FilePath)]
+    pub config: Option<PathBuf>,
     /// The shared `--dry-run` flag.
     #[command(flatten)]
     pub dry: DryRunArgs,
@@ -138,9 +140,10 @@ pub struct StatusArgs {
     /// Directory of fragments. Defaults to .changeset.
     #[arg(short = 'd', long, default_value = ".changeset", value_hint = clap::ValueHint::DirPath)]
     pub dir: PathBuf,
-    /// Package map. Defaults to .ctl/ver.yaml in the current directory.
-    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
-    pub config: PathBuf,
+    /// Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when
+    /// omitted.
+    #[arg(short = 'c', long, value_hint = clap::ValueHint::FilePath)]
+    pub config: Option<PathBuf>,
     /// Plan this set under `vendored` instead of the packages' `assets`.
     #[arg(short = 'v', long)]
     pub vendored: Option<String>,
@@ -172,9 +175,10 @@ pub struct CheckArgs {
     /// Directory of fragments. Defaults to .changeset.
     #[arg(short = 'd', long, default_value = ".changeset", value_hint = clap::ValueHint::DirPath)]
     pub dir: PathBuf,
-    /// Package map. The fragments are planned against it as `version` would.
-    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
-    pub config: PathBuf,
+    /// Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when
+    /// omitted. The fragments are planned against it as `version` would.
+    #[arg(short = 'c', long, value_hint = clap::ValueHint::FilePath)]
+    pub config: Option<PathBuf>,
     /// The checks to run. With none, `check` runs `fragments` and `served`,
     /// which need only the checkout.
     #[arg(value_name = "CHECK")]
@@ -253,9 +257,10 @@ pub struct VersionArgs {
     /// Directory of fragments. Defaults to .changeset.
     #[arg(short = 'd', long, default_value = ".changeset", value_hint = clap::ValueHint::DirPath)]
     pub dir: PathBuf,
-    /// Package map. Defaults to .ctl/ver.yaml in the current directory.
-    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
-    pub config: PathBuf,
+    /// Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when
+    /// omitted.
+    #[arg(short = 'c', long, value_hint = clap::ValueHint::FilePath)]
+    pub config: Option<PathBuf>,
     /// The shared `--dry-run` flag.
     #[command(flatten)]
     pub dry: DryRunArgs,

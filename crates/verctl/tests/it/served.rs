@@ -11,7 +11,7 @@ use tempfile::TempDir;
 
 use crate::common;
 
-const TEMPLATE: &str = ".ctl/templates/notes.md.jinja";
+const TEMPLATE: &str = ".config/templates/notes.md.jinja";
 const SERVED: &str = "notes.md";
 
 /// A repository at `demo` 0.1.0 that serves `notes.md` from a template and
@@ -164,7 +164,7 @@ fn a_file_with_two_owners_is_refused_before_any_write() {
     let root = repo();
     write(
         root.path(),
-        ".ctl/templates/tools.toml.jinja",
+        ".config/templates/tools.toml.jinja",
         "demo@{{ versions[\"demo\"] }}\n",
     );
     common::git(root.path(), &["add", "-A"]);
@@ -188,7 +188,7 @@ fn a_file_with_two_owners_is_refused_before_any_write() {
             "{verb:?}: {message}"
         );
         assert!(
-            message.contains(".ctl/templates/tools.toml.jinja"),
+            message.contains(".config/templates/tools.toml.jinja"),
             "{verb:?}: {message}"
         );
         assert!(message.contains("package demo"), "{verb:?}: {message}");

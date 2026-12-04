@@ -25,7 +25,7 @@ const BEFORE: &str = indoc! {r#"
 "#};
 
 const SERVED: &str = "tasks/ver/ver";
-const TEMPLATE_PATH: &str = ".ctl/templates/ver.jinja";
+const TEMPLATE_PATH: &str = ".config/templates/ver.jinja";
 
 /// What a release does to `BEFORE`: the exact bytes, or the failure.
 enum Outcome {
@@ -273,14 +273,14 @@ fn an_untracked_template_stops_the_run_and_one_outside_is_ignored() {
 fn every_untracked_template_is_named_at_whatever_depth_it_sits() {
     let root = repo(&[(SERVED, BEFORE)]);
     for path in [
-        ".ctl/templates/ver.jinja",
-        ".ctl/templates/nested/deeper/readme.jinja",
+        ".config/templates/ver.jinja",
+        ".config/templates/nested/deeper/readme.jinja",
     ] {
         let full = root.path().join(path);
         fs::create_dir_all(full.parent().unwrap()).unwrap();
         fs::write(&full, TEMPLATE).unwrap();
     }
-    fs::write(root.path().join(".ctl/templates/notes.md"), "not one\n").unwrap();
+    fs::write(root.path().join(".config/templates/notes.md"), "not one\n").unwrap();
     let error = write(
         root.path(),
         &Templates::default(),
@@ -290,9 +290,9 @@ fn every_untracked_template_is_named_at_whatever_depth_it_sits() {
     )
     .unwrap_err();
     let text = format!("{error:#}");
-    assert!(text.contains(".ctl/templates/ver.jinja"), "{text}");
+    assert!(text.contains(".config/templates/ver.jinja"), "{text}");
     assert!(
-        text.contains(".ctl/templates/nested/deeper/readme.jinja"),
+        text.contains(".config/templates/nested/deeper/readme.jinja"),
         "{text}"
     );
     assert!(
@@ -420,7 +420,7 @@ fn an_export_the_schema_does_not_know_is_the_templates_own() {
 fn a_flat_template_names_a_target_at_any_depth() {
     let root = repo(&[
         (
-            ".ctl/templates/readme.jinja",
+            ".config/templates/readme.jinja",
             indoc! {r#"
                 {%- set name = "README.md" -%}
                 Run verctl@{{ versions["verctl"] }}.
@@ -445,7 +445,7 @@ fn a_flat_template_names_a_target_at_any_depth() {
     );
     assert_eq!(read(&root, "README.md"), "Run verctl@0.0.2.\n");
     assert!(!root.path().join("README.md.jinja").exists());
-    assert!(!root.path().join(".ctl/templates/tasks").exists());
+    assert!(!root.path().join(".config/templates/tasks").exists());
 }
 
 /// The one mode bit git records, declared by the template that needs it.
@@ -454,7 +454,7 @@ fn a_flat_template_names_a_target_at_any_depth() {
 fn a_template_declares_the_one_mode_bit_git_records() {
     let root = repo(&[
         (
-            ".ctl/templates/ver.jinja",
+            ".config/templates/ver.jinja",
             indoc! {r#"
                 {%- set path = "tasks/ver" -%}
                 {%- set executable = true -%}
@@ -464,7 +464,7 @@ fn a_template_declares_the_one_mode_bit_git_records() {
         ),
         (SERVED, BEFORE),
         (
-            ".ctl/templates/readme.jinja",
+            ".config/templates/readme.jinja",
             indoc! {r#"
                 {%- set name = "README.md" -%}
                 {%- set executable = false -%}
@@ -595,7 +595,7 @@ fn a_repo_with_no_template_serves_nothing() {
 #[test]
 fn an_ignored_template_is_disowned_rather_than_forgotten() {
     let root = repo(&[(SERVED, BEFORE), (".gitignore", "*.local.jinja\n")]);
-    let scratch = root.path().join(".ctl/templates/draft.local.jinja");
+    let scratch = root.path().join(".config/templates/draft.local.jinja");
     fs::create_dir_all(scratch.parent().unwrap()).unwrap();
     fs::write(&scratch, TEMPLATE).unwrap();
     assert_eq!(
@@ -621,7 +621,7 @@ fn a_symlink_out_of_the_repository_serves_nothing_of_its_own() {
     fs::write(elsewhere.path().join("foreign.jinja"), TEMPLATE).unwrap();
 
     let root = repo(&[(SERVED, BEFORE)]);
-    let templates = root.path().join(".ctl/templates");
+    let templates = root.path().join(".config/templates");
     fs::create_dir_all(&templates).unwrap();
     symlink(elsewhere.path(), templates.join("linked")).unwrap();
     assert_eq!(
@@ -671,7 +671,7 @@ fn two_templates_targeting_one_file_are_refused() {
         #!/usr/bin/env bash
         exec verctl "$@"
     "#};
-    let second_path = ".ctl/templates/ver-copy.jinja";
+    let second_path = ".config/templates/ver-copy.jinja";
     let root = repo(&[
         (TEMPLATE_PATH, TEMPLATE),
         (second_path, second),
@@ -720,9 +720,9 @@ fn a_template_owned_by_another_cli_is_skipped() {
         verctl {{ versions["verctl"] }}
     "#};
     let root = repo(&[
-        (".ctl/templates/a-foreign.jinja", foreign_template),
-        (".ctl/templates/b-foreign-schema.jinja", foreign_schema),
-        (".ctl/templates/c-owned.jinja", explicit_verctl),
+        (".config/templates/a-foreign.jinja", foreign_template),
+        (".config/templates/b-foreign-schema.jinja", foreign_schema),
+        (".config/templates/c-owned.jinja", explicit_verctl),
         (SERVED, BEFORE),
     ]);
     let written = write(
@@ -745,7 +745,7 @@ fn an_empty_owner_declaration_fails_validation() {
         {%- set owner = "" -%}
         hello
     "#};
-    let root = repo(&[(".ctl/templates/bad.jinja", empty_owner)]);
+    let root = repo(&[(".config/templates/bad.jinja", empty_owner)]);
     let error = write(
         root.path(),
         &Templates::default(),

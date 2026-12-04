@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use clap::parser::ValueSource;
 use clap::{Args, CommandFactory, Subcommand};
 use ctl_core::{DryRunArgs, flags, parser};
-use verctl_core::config::{self, Attest};
+use verctl_core::config::Attest;
 use verctl_release::Writes;
 use verctl_release::first_publish::TrustpubPolicy;
 
@@ -43,9 +43,10 @@ impl Deref for ReleaseArgs {
     reason = "clap Args maps each independent boolean CLI flag to a bool field"
 )]
 pub struct ReleaseOptions {
-    /// Package map. Defaults to .ctl/ver.yaml in the current directory.
-    #[arg(short = 'c', long, default_value = config::FILE, value_hint = clap::ValueHint::FilePath)]
-    pub config: PathBuf,
+    /// Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when
+    /// omitted.
+    #[arg(short = 'c', long, value_hint = clap::ValueHint::FilePath)]
+    pub config: Option<PathBuf>,
     /// The shared `--dry-run` flag.
     #[command(flatten)]
     pub dry: DryRunArgs,
@@ -112,8 +113,6 @@ pub struct ReleaseOptions {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DefaultedOption {
-    /// `--config`.
-    Config,
     /// `--registry-token-env`.
     RegistryTokenEnv,
     /// `--crates-io-api`.
@@ -124,8 +123,7 @@ pub enum DefaultedOption {
 
 impl DefaultedOption {
     /// Each valued option with its argument id.
-    const ALL: [(Self, &'static str); 4] = [
-        (Self::Config, "config"),
+    const ALL: [(Self, &'static str); 3] = [
         (Self::RegistryTokenEnv, "registry_token_env"),
         (Self::CratesIoApi, "crates_io_api"),
         (Self::CratesIoIndex, "crates_io_index"),
@@ -193,7 +191,7 @@ impl ReleaseOptions {
     /// there, and takes the value before the verb otherwise.
     #[must_use]
     pub fn under(mut self, before: &Self, after: &SubcommandOverrides) -> Self {
-        if !after.has(DefaultedOption::Config) {
+        if self.config.is_none() {
             self.config.clone_from(&before.config);
         }
         if !after.has(DefaultedOption::RegistryTokenEnv) {
@@ -300,8 +298,8 @@ pub struct AssetArgs {
     /// `VERCTL_TARGET` and runs the bare verb.
     #[arg(env = "VERCTL_TARGET")]
     pub target: String,
-    /// Package map. Defaults to the one named before `asset`, which defaults
-    /// to .ctl/ver.yaml in the current directory.
+    /// Package map. Defaults to the one named before `asset`, or discovers
+    /// .config/ver.{toml,yaml,yml,jsonc,json} when omitted.
     #[arg(short = 'c', long, value_hint = clap::ValueHint::FilePath)]
     pub config: Option<PathBuf>,
     /// The shared `--dry-run` flag: build and upload nothing for a vendored
@@ -370,8 +368,9 @@ pub struct BootstrapArgs {
     /// Keep API-token publishing enabled on crates.io for this run instead of
     /// enforcing `trustpub_only = true` after adding the trusted publisher
     /// entry. `check registry` and `check trust` read `trusted_publishing_only`
-    /// from `.ctl/ver.yaml`, so pair this with `trusted_publishing_only: false`
-    /// to keep token publishing allowed permanently.
+    /// from the declarations file, so pair this with
+    /// `trusted_publishing_only = false` to keep token publishing allowed
+    /// permanently.
     #[arg(short = 'T', long)]
     pub allow_token_publish: bool,
     /// The options of a release.
@@ -387,8 +386,8 @@ pub struct TrustArgs {
     /// every crate the repository uploads to crates.io.
     #[arg(value_name = "CRATE")]
     pub crates: Vec<String>,
-    /// Package map. Defaults to the one named before `trust`, which defaults
-    /// to .ctl/ver.yaml in the current directory.
+    /// Package map. Defaults to the one named before `trust`, or discovers
+    /// .config/ver.{toml,yaml,yml,jsonc,json} when omitted.
     #[arg(short = 'c', long, value_hint = clap::ValueHint::FilePath)]
     pub config: Option<PathBuf>,
     /// The shared `--dry-run` flag: list what would change, and send no
@@ -397,8 +396,8 @@ pub struct TrustArgs {
     pub dry: DryRunArgs,
     /// Keep API-token publishing enabled on crates.io for this run instead of
     /// enforcing `trustpub_only = true`. `check registry` and `check trust`
-    /// read `trusted_publishing_only` from `.ctl/ver.yaml`, so pair this with
-    /// `trusted_publishing_only: false` to keep token publishing allowed
+    /// read `trusted_publishing_only` from the declarations file, so pair this
+    /// with `trusted_publishing_only = false` to keep token publishing allowed
     /// permanently.
     #[arg(short = 'T', long)]
     pub allow_token_publish: bool,
@@ -448,8 +447,8 @@ impl TrustArgs {
 
     /// The config named after `trust`, or else the one named before it.
     #[must_use]
-    pub fn config_under<'a>(&'a self, release: &'a ReleaseArgs) -> &'a Path {
-        self.config.as_deref().unwrap_or(&release.config)
+    pub fn config_under<'a>(&'a self, release: &'a ReleaseArgs) -> Option<&'a Path> {
+        self.config.as_deref().or(release.config.as_deref())
     }
 }
 
@@ -483,7 +482,7 @@ impl AssetArgs {
 
     /// The config named after `asset`, or else the one named before it.
     #[must_use]
-    pub fn config_under<'a>(&'a self, release: &'a ReleaseArgs) -> &'a Path {
-        self.config.as_deref().unwrap_or(&release.config)
+    pub fn config_under<'a>(&'a self, release: &'a ReleaseArgs) -> Option<&'a Path> {
+        self.config.as_deref().or(release.config.as_deref())
     }
 }

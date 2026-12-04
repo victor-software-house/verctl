@@ -686,7 +686,7 @@ fn a_packslip_adds_its_manifest_to_the_github_output() {
     let config = with(indoc::indoc! {"
         assets:
           linux-x64: {}
-        packslip: { manifest: .ctl/packslip.toml }
+        packslip: { manifest: .config/packslip.toml }
     "})
     .unwrap();
     let plan = planned(&config, "1.2.3").unwrap();
@@ -695,7 +695,7 @@ fn a_packslip_adds_its_manifest_to_the_github_output() {
         .as_ref()
         .and_then(|packslip| packslip.manifest.as_deref());
     assert!(
-        manifest.is_some_and(|path| path.ends_with("/.ctl/packslip.toml")),
+        manifest.is_some_and(|path| path.ends_with("/.config/packslip.toml")),
         "{:?}",
         plan.packslip
     );
@@ -704,7 +704,7 @@ fn a_packslip_adds_its_manifest_to_the_github_output() {
     super::write_github_output(&plan, &out).unwrap();
     let text = fs::read_to_string(&out).unwrap();
     assert!(text.contains("version=1.2.3"), "{text}");
-    assert!(text.contains("/.ctl/packslip.toml\n"), "{text}");
+    assert!(text.contains("/.config/packslip.toml\n"), "{text}");
     assert!(text.contains("packslip-attest=true\n"), "{text}");
     let none = planned(
         &with(indoc::indoc! {"
@@ -720,21 +720,21 @@ fn a_packslip_adds_its_manifest_to_the_github_output() {
 
 #[test]
 fn a_packslip_path_starts_at_the_checkout_root() {
-    let manifest = Path::new(".ctl/packslip.toml");
+    let manifest = Path::new(".config/packslip.toml");
     assert_eq!(
         super::from_checkout(Path::new("."), manifest),
-        ".ctl/packslip.toml"
+        ".config/packslip.toml"
     );
     assert_eq!(
         super::from_checkout(Path::new("tools/cli"), manifest),
-        "tools/cli/.ctl/packslip.toml"
+        "tools/cli/.config/packslip.toml"
     );
 }
 
 #[test]
 fn a_packslip_without_a_target_fails_the_load() {
     let error = with(indoc::indoc! {"
-        packslip: { manifest: .ctl/packslip.toml }
+        packslip: { manifest: .config/packslip.toml }
     "})
     .expect_err("no target");
     assert!(format!("{error:#}").contains("assets target"), "{error:#}");

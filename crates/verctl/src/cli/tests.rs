@@ -214,7 +214,7 @@ fn release_packslip_takes_the_plan_values() {
         "release",
         "packslip",
         "--manifest",
-        ".ctl/packslip.toml",
+        ".config/packslip.toml",
         "--tag",
         "v1.2.0",
         "--release-version",
@@ -236,7 +236,7 @@ fn release_packslip_takes_the_plan_values() {
     };
     assert_eq!(
         packslip.manifest.as_deref(),
-        Some(Path::new(".ctl/packslip.toml"))
+        Some(Path::new(".config/packslip.toml"))
     );
     assert_eq!(packslip.attest, Some(Attest::Link));
     assert_eq!(packslip.release_version, "1.2.0");
@@ -457,7 +457,7 @@ fn release_bootstrap_and_trust_take_crates_and_flags() {
     assert_eq!(options.registry_token_env, "NODE_AUTH_TOKEN");
     assert_eq!(options.crates_io_api, "http://api.test");
     assert_eq!(options.crates_io_index, "http://index.test");
-    assert_eq!(options.config, Path::new(".ctl/ver.yaml"));
+    assert_eq!(options.config, None);
 
     let cli = parse(&["verctl", "release", "trust", "-n", "-c", "other.yaml"]).expect("parse");
     let Command::Release(release) = cli.command else {
@@ -468,7 +468,7 @@ fn release_bootstrap_and_trust_take_crates_and_flags() {
     };
     assert_eq!(trust.crates, Vec::<String>::new());
     assert!(trust.dry_run_under(&release));
-    assert_eq!(trust.config_under(&release), Path::new("other.yaml"));
+    assert_eq!(trust.config_under(&release), Some(Path::new("other.yaml")));
     assert_eq!(trust.crates_io_api, CRATES_IO_API);
 
     let command = Cli::command();
@@ -593,7 +593,7 @@ fn options_before_the_verb_reach_bootstrap() {
     assert_eq!(before.crates_io_api, "http://staging.test/api");
     assert_eq!(before.crates_io_index, "http://staging.test/index");
     assert_eq!(before.registry_token_env, "NODE_AUTH_TOKEN");
-    assert_eq!(before.config, Path::new("other.yaml"));
+    assert_eq!(before.config.as_deref(), Some(Path::new("other.yaml")));
     let both = merged(&[
         "verctl",
         "release",
@@ -608,10 +608,10 @@ fn options_before_the_verb_reach_bootstrap() {
         "after.yaml",
     ]);
     assert_eq!(both.crates_io_api, "http://after.test/api");
-    assert_eq!(both.config, Path::new("after.yaml"));
+    assert_eq!(both.config.as_deref(), Some(Path::new("after.yaml")));
     let neither = merged(&["verctl", "release", "bootstrap"]);
     assert_eq!(neither.crates_io_api, CRATES_IO_API);
-    assert_eq!(neither.config, Path::new(".ctl/ver.yaml"));
+    assert_eq!(neither.config, None);
 }
 
 /// `App` parses a repeated flag, as the last one wins, and
@@ -633,7 +633,7 @@ fn after_verb_parses_what_the_app_parses() {
     .collect();
     let after = SubcommandOverrides::read(&raw).expect("sources");
     assert!(after.has(DefaultedOption::CratesIoApi));
-    assert!(!after.has(DefaultedOption::Config));
+    assert!(!after.has(DefaultedOption::RegistryTokenEnv));
     let cli = parse(&["verctl", "release", "bootstrap", "--crates-io-api", "a"]).expect("parse");
     assert!(matches!(cli.command, Command::Release(_)));
 }

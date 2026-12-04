@@ -12,7 +12,7 @@ use verctl::config::Config;
 use verctl::driver::{Driver, Format};
 use verctl::fragment::{self, Bump, Fragment, Group, PackageBump};
 use verctl::prepare::PlanEntry;
-use verctl::{config, release};
+use verctl::release;
 use wiremock::matchers::{body_partial_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -154,7 +154,7 @@ fn write_changelogs_renders_fragment_summaries() {
                 path: Cargo.toml
         "},
     );
-    let config = Config::load(&root.path().join(config::FILE)).unwrap();
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).unwrap();
     release::write_changelogs(&config, root.path(), &plan, &[fragment]).unwrap();
     let body = fs::read_to_string(&changelog).unwrap();
     assert!(body.contains("## demo 1.0.1"), "{body}");
@@ -267,7 +267,7 @@ fn notes_for_reads_each_package_changelog() {
         "},
     )
     .unwrap();
-    let config = Config::load(&root.path().join(config::FILE)).unwrap();
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let notes = release::notes_for(&config, root.path(), [("a", "1.0.1"), ("b", "2.1.0")]);
     assert!(notes.contains("## a 1.0.1"), "{notes}");
     assert!(notes.contains("First crate"), "{notes}");
@@ -286,7 +286,7 @@ fn missing_changelog_section_fails_closed() {
                 path: Cargo.toml
         "},
     );
-    let config = Config::load(&root.path().join(config::FILE)).unwrap();
+    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let err =
         release::require_changelog_versions(&config, root.path(), [("demo", "1.0.1")]).unwrap_err();
     assert!(format!("{err:#}").contains("demo@1.0.1"), "{err:#}");

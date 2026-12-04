@@ -7,7 +7,7 @@ name: Consumers
 # the skill and the usage spec.
 # The steps are the mise tasks in mise-tasks/consumers.
 #
-# The matrix is the asset targets of the release's own .ctl/ver.yaml.
+# The matrix is the asset targets of the release's own .config/ver.toml.
 # Each target runs on the runner the plan names for it.
 # A musl target runs in an Alpine container on that runner, so mise picks the
 # musl tarball.

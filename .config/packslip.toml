@@ -17,7 +17,7 @@ name = "verctl"
 repo = "skills/verctl"
 
 # The usage spec every tarball contains, which the generated entry of
-# .ctl/ver.yaml writes. mise installs it from the file.
+# .config/ver.toml writes. mise installs it from the file.
 [[resource]]
 kind = "cli-spec"
 format = "usage"

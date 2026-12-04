@@ -513,7 +513,7 @@ fn a_target_the_release_commit_declared_is_still_owed() {
 /// An old revision may contain keys the current schema refuses. Only its
 /// target ids are read, so those keys do not matter. A target sits
 /// directly under `assets`, beside the settings, as verctl's own
-/// `.ctl/ver.yaml` writes it; 0.8.1 read an `assets.targets` key no config
+/// `.config/ver.yaml` writes it; 0.8.1 read an `assets.targets` key no config
 /// defines, and so released with no assets.
 #[test]
 fn an_old_config_names_its_targets_whatever_else_it_holds() {
@@ -1042,7 +1042,7 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
 #[test]
 fn target_ids_skips_assets_attest_setting() {
     let parsed: DeclaredTargets = Input::new(
-        ".ctl/ver.yaml",
+        ".config/ver.yaml",
         indoc! {"
             assets:
               attest: true

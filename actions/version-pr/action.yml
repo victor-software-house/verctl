@@ -12,7 +12,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   config:
-    description: Path to the declarations file. Empty means verctl's default, `.ctl/ver.yaml`.
+    description: Path to the declarations file. Empty discovers `.config/ver.{toml,yaml,yml,jsonc,json}`.
     required: false
     default: ""
   dry-run:

@@ -322,7 +322,7 @@ impl Row {
                 let mut problems = Vec::new();
                 if !lacking.is_empty() {
                     problems.push(format!(
-                        "{name}: lacks owner {lacking} on crates.io, which lists {found}; add it with `cargo owner --add`, or change owners in .ctl/ver.yaml",
+                        "{name}: lacks owner {lacking} on crates.io, which lists {found}; add it with `cargo owner --add`, or change owners in .config/ver.toml",
                         name = self.name,
                         lacking = lacking.join(", "),
                         found = if owners.is_empty() {
@@ -363,7 +363,7 @@ impl Row {
                 trusted: _,
                 trustpub_only: _,
             } => Some(format!(
-                "{name}: owner proof skipped; set owners in .ctl/ver.yaml to prove them",
+                "{name}: owner proof skipped; set owners in .config/ver.toml to prove them",
                 name = self.name
             )),
             State::Missing

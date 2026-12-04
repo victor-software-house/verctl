@@ -46,7 +46,7 @@ fn usage_spec_bare_defaults_to_ver() {
 
 #[test]
 fn template_mount_is_ctl_core() {
-    let template = crate_file(".ctl/templates/ver.jinja");
+    let template = crate_file(".config/templates/ver.jinja");
     let directives = ctl_core::mount_directives("ver");
     assert!(
         template.contains(&directives),
@@ -78,7 +78,7 @@ fn the_served_task_pipes_json_without_an_escape_byte() {
     environment.set_keep_trailing_newline(true);
     let task = environment
         .render_str(
-            &crate_file(".ctl/templates/ver.jinja"),
+            &crate_file(".config/templates/ver.jinja"),
             minijinja::context! { versions => minijinja::context! { verctl => "0.0.0" } },
         )
         .unwrap_or_else(|error| panic!("render ver.jinja: {error}"));

@@ -8,13 +8,13 @@ This repository releases through `.github/workflows/self-release.yml`.
 It calls the repository's own reusable workflow at the same commit, where `mise run ver` builds the verctl being released.  
 `changelog.ts` is not used.
 
-Operator contract: `verctl instructions` (installed with the binary) and `skills/verctl/SKILL.md` (operator skill, served from `.ctl/templates/SKILL.md.jinja`).  
+Operator contract: `verctl instructions` (installed with the binary) and `skills/verctl/SKILL.md` (operator skill, served from `.config/templates/SKILL.md.jinja`).  
 This repo's queue is [`tasks.yaml`](tasks.yaml) (`VER-###`).  
 Do not put operator invocation in this file.  
 There is no repo-local `.agents/skills/`.
 
 The `ver` task carries `ctl_core::mount_directives("ver")`: `raw`, `raw_args`, and the `#USAGE mount` line, so piped output stays what verctl wrote.  
-Put it in `.ctl/templates/ver.jinja`.  
+Put it in `.config/templates/ver.jinja`.  
 Do not copy it onto `tasks/ver/ver` while that file still pins a release that lacks `--usage-spec`.
 
 Operator templates render a ctl-core `Surface` from `Cli`.  
@@ -50,10 +50,10 @@ Leave a raw `\n` only when that *is* the test:
 
 ## Declared input is a schema
 
-A repo writes its declarations in **`.ctl/ver.yaml`** and nowhere else, and its served-file templates in `.ctl/templates/`.  
-`.ctl/` is shared with the other ctl CLIs (qctl reads `.ctl/q.yaml`, forkctl `.ctl/fork.yaml`), so nothing under it is verctl's by virtue of sitting there.  
+A repo writes its declarations in **`.config/ver.toml`** (or `.config/ver.yaml`, `.config/ver.yml`, `.config/ver.jsonc`, `.config/ver.json`) and its served-file templates in `.config/templates/`.  
+`.config/` is shared with the other ctl CLIs (qctl reads `.config/q.*`, forkctl `.config/fork.*`), so nothing under it is verctl's by virtue of sitting there.  
 `verctl.toml` is gone: not read, not tolerated.  
-Every `path` in the file is relative to the directory containing `.ctl/`, which `config::root_of` derives.
+Every `path` in the file is relative to the directory containing `.config/`, which `config::root_of` derives.
 
 A template in that tree must be tracked, and one the repo neither tracks nor ignores fails the run.  
 Rendering nothing would leave the stale file served, and that is the failure served files exist to end.  
@@ -72,8 +72,8 @@ Code that uses a value never looks it up and converts it on the spot.
   `garde` validates the parsed value (`#[garde(custom(…))]`), so a complaint names its field.  
   Every schema is validated once, at its boundary (`Config::parse` for the file a repo writes, `Declared::parse` for what a template exports) and nothing downstream re-checks.  
   A rule that needs the rest of the document takes it as garde's context (`#[garde(context(Config as config))]`).
-- YAML a repo writes (`.ctl/ver.yaml`, fragment frontmatter) is read through ctl-core's `input` feature: `Input` parses it strictly and places each problem on its line.  
-  Do not add another YAML parser here.
+- Declarations a repo writes (`.config/ver.{toml,yaml,yml,jsonc,json}`, fragment frontmatter) are read through ctl-core's `input` feature: `Input` parses them strictly and places each problem on its line.  
+  Do not add another parser here.
 - Rules shared across schemas come from `ctl_core::validate`.  
   Each message names what a person has to change, such as "must declare at least one label" in place of "length is lower than 1".  
   Never ship a stock validator's wording.
@@ -153,7 +153,7 @@ Nothing in CI merges it or enables auto-merge on it, so no release happens on it
 The repository setup comes from the shared Copier template (project `rust-crate`, layout `workspace`), and `.copier-answers.yml` records its tag and answers.
 The workspace has six published crates plus internal `crates/verctl-test-support`, sharing one `[workspace.package]` version and `[workspace.lints]`:
 
-- `crates/verctl-core`: pure domain models, `.ctl/ver.yaml` schema, manifest drivers, fragments, changelogs, lockfiles, pins, and subprocess runner (no git, GitHub, HTTP, or CLI deps).
+- `crates/verctl-core`: pure domain models, `.config/ver.{toml,yaml,yml,jsonc,json}` schema, manifest drivers, fragments, changelogs, lockfiles, pins, and subprocess runner (no git, GitHub, HTTP, or CLI deps).
 - `crates/verctl-git`: all `gix` repository queries, history, tree reads, fetch, and push (`deny.toml` `wrappers = ["verctl-git"]`).
 - `crates/verctl-github`: all `octocrab` and `tokio` GitHub REST API calls (`wrappers = ["verctl-github"]`).
 - `crates/verctl-registry`: crates.io sparse-index and API client (`reqwest`, `crates-io`).
@@ -193,8 +193,8 @@ CI runs `MISE_ENV=ci`.
 `self-release.yml` builds verctl once per platform in its `build` job.  
 It calls `release.yml` with `verctl-artifact: verctl` and `MISE_ENV=ci,release`, so every release job runs that build.  
 Each asset job packs that build with `release asset --prebuilt-self`, only for a target of the triple it was compiled for, which `build.rs` exports as `BUILD_TARGET`.  
-The musl targets compile instead, through the `musl:prepare` and `musl:build` tasks, which install the runner's `musl-tools` and set `musl-gcc` as the C compiler.  
-`.ctl/packslip.toml` is the packslip manifest of the release, and the `publish` job signs the tarballs into `packslip.sigstore.json`.  
+The musl targets compile instead through the built-in `linux-x64-musl` and `linux-arm64-musl` recipes after `release.yml` sets up `actions/musl-tools`.  
+`.config/packslip.toml` is the packslip manifest of the release, and the `publish` job signs the tarballs into `packslip.sigstore.json`.  
 `mise.release.toml` is only a `ver` task that runs `verctl` from `PATH`, with no pin.  
 Build verctl from source only there, never in every job.  
 `.miserc.toml` defaults local `MISE_ENV` to `dev`.
@@ -204,7 +204,7 @@ verctl decides how many jobs there are; the workflow file decides where a fixed 
 A workflow file is static, so it cannot list a number of jobs that is unknown when it is written.
 
 The release workflow's fixed jobs run on its `runner` input.  
-So do not add a `.ctl/ver.yaml` runner key for them, and do not add a `release` runner section.  
+So do not add a `.config/ver.toml` runner key for them, and do not add a `release` runner section.  
 Publishing a crate twice is wrong the same way two machines per tarball is wrong.
 
 The changelog adapter does not concatenate Markdown in Rust beyond a typed context.

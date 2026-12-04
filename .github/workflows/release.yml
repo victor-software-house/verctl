@@ -29,7 +29,7 @@ name: Release
 #
 # Every caller grants attestations: write too, which assets and publish
 # request to attest the tarballs the packslip lists. It matters only to a
-# caller whose .ctl/ver.yaml sets packslip, but GitHub checks it for every
+# caller whose .config/ver.toml sets packslip, but GitHub checks it for every
 # caller, so a caller that moves its pin to a release that has these jobs
 # grants it.
 #
@@ -39,10 +39,10 @@ name: Release
 # to the draft, publishes to the registries, and publishes the draft last,
 # which creates the tag. Then it opens or updates the Version PR. Every job
 # checks out that one commit.
-# With packslip set in .ctl/ver.yaml, publish runs `mise run ver release
+# With packslip set in .config/ver.toml, publish runs `mise run ver release
 # packslip`, which signs the tarballs, the ones this run built and the ones
 # the draft already has, into packslip.sigstore.json beside them, and release
-# uploads it with them. packslip.attest in .ctl/ver.yaml decides who attests
+# uploads it with them. packslip.attest in .config/ver.toml decides who attests
 # the tarballs' build provenance: with true, publish attests the ones this run
 # built; with link, each asset job attests its own; with false, no job does.
 # The signature is keyless by default: the certificate and the Sigstore log
@@ -54,12 +54,12 @@ name: Release
 #         packslip-key: ${{ secrets.PACKSLIP_KEY }}
 #
 # `release packslip` then signs with that key and records no log entry, and
-# verifies the bundle against packslip.pubkey from .ctl/ver.yaml, the line of
+# verifies the bundle against packslip.pubkey from .config/ver.toml, the line of
 # the release.pub that keygen wrote. The attestations use GitHub's private
 # Sigstore instance for a private repository, which GitHub offers on
 # Enterprise Cloud. A verctl without `release packslip` writes no
 # packslip-attest output, so publish fails naming that verctl when
-# .ctl/ver.yaml sets a packslip manifest. The served ver task installs
+# .config/ver.toml sets a packslip manifest. The served ver task installs
 # packslip, which the caller's lock must list, so the caller runs `mise lock`
 # when it moves the pin and the include. A consumer of a key-signed packslip
 # pins the key in its mise config, with the public-key line of the release.pub
@@ -106,7 +106,7 @@ on:
         default: true
       assets:
         description: >-
-          Build the assets .ctl/ver.yaml declares. false skips the assets
+          Build the assets .config/ver.toml declares. false skips the assets
           matrix and leaves assets out of the completeness check.
         type: boolean
         default: true
@@ -133,13 +133,13 @@ on:
         type: boolean
         default: false
       config:
-        description: Path to the declarations file. Empty means .ctl/ver.yaml.
+        description: Path to the declarations file. Empty discovers .config/ver.{toml,yaml,yml,jsonc,json}.
         type: string
         default: ""
       runner:
         description: >-
           JSON label list for the plan, publish, and propose jobs. Asset
-          jobs take their runners from .ctl/ver.yaml.
+          jobs take their runners from .config/ver.toml.
         type: string
         default: '["ubuntu-26.04"]'
       mise-version:
@@ -311,10 +311,10 @@ jobs:
       # contain. publish declares exactly these, so its list matches the plan
       # that scheduled the asset jobs.
       declared: ${{ steps.plan.outputs.declared }}
-      # The packslip manifest .ctl/ver.yaml names, empty when it names none.
+      # The packslip manifest .config/ver.toml names, empty when it names none.
       packslip: ${{ steps.plan.outputs.packslip }}
       # How the tarballs are attested: true, link, or false, and empty when
-      # .ctl/ver.yaml sets no packslip. publish signs the Release only when
+      # .config/ver.toml sets no packslip. publish signs the Release only when
       # this and declared are set.
       packslip-attest: ${{ steps.plan.outputs.packslip-attest }}
       # Effective asset attestation mode (packslip.attest or standalone

@@ -3,14 +3,13 @@ use std::fmt;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use ctl_core::input::Input;
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use verctl_core::config;
-use verctl_git as git;
 
 use super::state::target_outputs;
 use crate::assets::MatrixTarget;
+use crate::forge;
 
 #[cfg(test)]
 pub(super) fn checked_targets(
@@ -89,12 +88,12 @@ fn declared_config_at(root: &Path, path: &Path, sha: &str) -> Result<Option<Decl
     let path = path
         .canonicalize()
         .with_context(|| format!("resolve {}", path.display()))?;
-    let Some(raw) = git::file_at(root, sha, &path)? else {
+    let Some((found, input)) = forge::config_input_at(root, &path, sha)? else {
         return Ok(None);
     };
-    let declared: DeclaredTargets = Input::new(format!("{} at {sha}", path.display()), &raw)
+    let declared: DeclaredTargets = input
         .parse()
-        .with_context(|| format!("the asset targets of {} at commit {sha}", path.display()))?;
+        .with_context(|| format!("the asset targets of {} at commit {sha}", found.display()))?;
     Ok(Some(declared))
 }
 

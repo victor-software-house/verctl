@@ -12,7 +12,7 @@ use std::path::Path;
 
 use indoc::{formatdoc, indoc};
 use tempfile::TempDir;
-use verctl::config::{self, Config};
+use verctl::config::Config;
 use verctl::{content, fragment, git, pins, prepare, pull_request, release, templates, versions};
 
 use crate::common;
@@ -112,12 +112,12 @@ impl Repo {
     }
 
     fn config(&self) -> Config {
-        Config::load(&self.root().join(config::FILE)).expect("config")
+        Config::load(&self.root().join(common::TEST_CONFIG_FILE)).expect("config")
     }
 
     fn check(&self) -> anyhow::Result<Vec<String>> {
         let inputs = content::Inputs::new(
-            self.root().join(config::FILE),
+            self.root().join(common::TEST_CONFIG_FILE),
             self.root().join(".changeset"),
         );
         content::check(
@@ -294,7 +294,7 @@ fn a_version_pr_that_widens_its_own_write_set_fails() {
     );
     repo.write("src/lib.rs", "pub fn added() {}");
     repo.commit();
-    repo.fails_naming(&["src/lib.rs", ".ctl/ver.yaml"]);
+    repo.fails_naming(&["src/lib.rs", ".config/ver.yaml"]);
 }
 
 /// The pull request that removes `prepare.version_label` has a merge-base
@@ -340,7 +340,7 @@ fn a_merge_base_config_that_does_not_load_skips_the_check_with_a_notice() {
     );
 
     let inputs = content::Inputs::new(
-        repo.root().join(config::FILE),
+        repo.root().join(common::TEST_CONFIG_FILE),
         repo.root().join(".changeset"),
     );
     let candidates = versions::stock_candidates();
@@ -761,7 +761,7 @@ fn a_served_file_edited_by_hand_fails() {
         "#},
     );
     repo.write(
-        ".ctl/templates/mise.toml.jinja",
+        ".config/templates/mise.toml.jinja",
         indoc! {r#"
             {%- set path = "examples" -%}
             [tools]

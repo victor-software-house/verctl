@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use ctl_core::input::{FieldPath, Input};
+use ctl_core::input::{FieldPath, Input, default_formats};
 use garde::Validate;
 use serde::Deserialize;
 
@@ -31,7 +31,7 @@ pub use package::{
 use sections::ARITY;
 pub use sections::{
     Changelog, DIR, FILE, NAME_PLACEHOLDER, Occurrences, PLACEHOLDER, Pin, PinPattern, Prepare,
-    Proposal, PublishHooks, ReleaseCheck, Tags, Templates, root_of,
+    Proposal, PublishHooks, ReleaseCheck, STEM, Tags, Templates, root_of,
 };
 pub use steps::{AttachPoints, EcosystemSpec, StepSpec};
 use validate::{
@@ -196,22 +196,66 @@ pub struct Config {
     pub ecosystems: BTreeMap<String, EcosystemSpec>,
 }
 
+/// Find the declarations file under `<root>/.config/ver.<ext>` across every
+/// registered input format (`toml`, `yaml`, `yml`, `jsonc`, `json`).
+///
+/// Returns `Ok(None)` when no matching file exists.
+///
+/// # Errors
+///
+/// Returns an error when two or more matching files exist for `ver`, or on an
+/// I/O error checking existence.
+pub fn discover(root: &Path) -> Result<Option<PathBuf>> {
+    Ok(Input::discover_config(root, STEM)?)
+}
+
+/// Resolve an explicit `-c`/`--config` path, or discover
+/// `.config/ver.{toml,yaml,yml,jsonc,json}` under `root`.
+///
+/// # Errors
+///
+/// Returns an error when `explicit` is `None` and either no matching file
+/// exists or multiple matching files exist under `<root>/.config/`.
+pub fn resolve_in(root: &Path, explicit: Option<&Path>) -> Result<PathBuf> {
+    if let Some(path) = explicit {
+        return Ok(path.to_path_buf());
+    }
+    if let Some(found) = discover(root)? {
+        return Ok(found.strip_prefix(".").unwrap_or(&found).to_path_buf());
+    }
+    match Input::open_config(root, STEM) {
+        Ok(_) => Ok(root.join(FILE)),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Resolve an explicit `-c`/`--config` path, or discover
+/// `.config/ver.{toml,yaml,yml,jsonc,json}` in the current directory.
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`resolve_in`].
+pub fn resolve(explicit: Option<&Path>) -> Result<PathBuf> {
+    resolve_in(Path::new(""), explicit)
+}
+
 impl Config {
     /// Read and validate the file at `path`.
     ///
-    /// This parses the schema and checks that any `packslip.manifest` parses
-    /// as TOML. Callers inside a git checkout should use
-    /// `verctl_release::forge::load_config` (or call
+    /// Format is selected from `path`'s extension (`.toml`, `.yaml`, `.yml`,
+    /// `.jsonc`, `.json`). This parses the schema and checks that any
+    /// `packslip.manifest` parses as TOML. Callers inside a git checkout should
+    /// use `verctl_release::forge::load_config` (or call
     /// [`Config::verify_packslip_tracked`]) to also verify that
     /// `packslip.manifest` is tracked by git.
     ///
     /// # Errors
     ///
-    /// Returns an error when the file cannot be read, when its YAML does not
-    /// match the schema, or when validation fails. Each complaint names the
-    /// line it comes from.
+    /// Returns an error when the file cannot be read, when its extension is
+    /// unsupported, when its contents do not match the schema, or when
+    /// validation fails. Each complaint names the line it comes from.
     pub fn load(path: &Path) -> Result<Self> {
-        let config = Self::from_input(Input::read(path)?)?;
+        let config = Self::from_input(Input::open(path)?)?;
         config.packslip_manifest_is_sound(&root_of(path))?;
         Ok(config)
     }
@@ -260,14 +304,31 @@ impl Config {
         Ok(())
     }
 
-    /// A config from text in memory, named as the file a repo writes.
+    /// A YAML config from text in memory, named as `.config/ver.yaml`.
     ///
     /// # Errors
     ///
     /// Returns an error when `raw` does not match the schema or fails
     /// validation, as described for [`Config::load`].
     pub fn parse(raw: &str) -> Result<Self> {
-        Self::from_input(Input::new(".ctl/ver.yaml", raw))
+        Self::from_input(Input::new(".config/ver.yaml", raw))
+    }
+
+    /// Parse and validate declarations from text in memory, taking the input
+    /// format from `path`'s extension (`.toml`, `.yaml`, `.yml`, `.jsonc`,
+    /// `.json`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `path`'s extension is unsupported, when `raw`
+    /// does not match the schema, or when validation fails.
+    pub fn parse_as(path: &Path, raw: &str) -> Result<Self> {
+        let format = default_formats().of(path)?;
+        Self::from_input(Input::new_with_format(
+            path.display().to_string(),
+            raw,
+            format,
+        ))
     }
 
     /// The one parse boundary. ctl-core's declared input reads the shape and
