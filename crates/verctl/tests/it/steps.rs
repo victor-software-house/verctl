@@ -123,6 +123,22 @@ fn write_exec(path: &Path, body: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+fn write_fragment(root: &Path, name: &str, packages: &str, summary: &str) {
+    let dir = root.join(".changeset");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join(format!("{name}.md")),
+        formatdoc! {"
+            ---
+            {packages}
+            ---
+
+            {summary}
+        "},
+    )
+    .unwrap();
+}
+
 fn run_release(root: &Path, server: &MockServer, extra_args: &[&str]) -> Output {
     let mut command = common::verctl();
     for (key, _) in env::vars_os() {
@@ -158,7 +174,7 @@ fn plant_version_repo(config_yaml: &str) -> TempDir {
         "#},
     )
     .unwrap();
-    common::write_fragment(root.path(), "bump", "demo: minor", "Add step support.");
+    write_fragment(root.path(), "bump", "demo: minor", "Add step support.");
     common::init(root.path());
     common::commit_all(root.path(), "init");
     root
@@ -328,7 +344,7 @@ fn stale_lockfile_after_declared_ecosystem_step_fails_naming_lockfile() {
         "#},
     )
     .unwrap();
-    common::write_fragment(root.path(), "bump", "pytool: minor", "Bump python tool.");
+    write_fragment(root.path(), "bump", "pytool: minor", "Bump python tool.");
     common::init(root.path());
     common::commit_all(root.path(), "init");
 

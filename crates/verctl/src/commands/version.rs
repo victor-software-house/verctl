@@ -103,7 +103,7 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let cwd = env::current_dir()
         .and_then(|dir| dir.canonicalize())
         .context("the working directory")?;
-    let mut steps = prepare::steps_for_config(&config, &plan, &cwd);
+    let steps = prepare::steps_for_config(&config, &plan, &cwd);
     let declared_commands = declared_version_commands(&config, &plan)?;
     if dry_run {
         let mut after = step_commands(&steps);
