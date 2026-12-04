@@ -61,18 +61,13 @@ pub fn files_on_merge_base(
 
 /// `rel` as a path inside the repository. A relative path joins the
 /// canonical root without being canonicalized itself. A file deleted from the
-/// working tree still resolves to its committed copy this way. The version
-/// guard has to see a manifest that a pull request removed. An absolute path
-/// to a file that is gone resolves through its canonical directory, so a
-/// fragment a commit deleted still names its committed copy.
+/// working tree still resolves to its committed copy this way, so the version
+/// guard sees a manifest that a pull request removed. An absolute path to a
+/// missing file or directory resolves through its deepest existing ancestor,
+/// so historical lookups still resolve after the directory is removed.
 pub(crate) fn git_path(root: &Path, rel: &Path, workdir: Option<&Path>) -> Option<PathBuf> {
     let abs = if rel.is_absolute() {
-        rel.canonicalize().ok().or_else(|| {
-            rel.parent()?
-                .canonicalize()
-                .ok()
-                .map(|dir| dir.join(rel.file_name().unwrap_or_default()))
-        })?
+        canonicalize_deepest_ancestor(rel)?
     } else {
         let inside: PathBuf = rel
             .components()
@@ -82,6 +77,20 @@ pub(crate) fn git_path(root: &Path, rel: &Path, workdir: Option<&Path>) -> Optio
     };
     let workdir = workdir?.canonicalize().ok()?;
     abs.strip_prefix(workdir).ok().map(Path::to_path_buf)
+}
+
+fn canonicalize_deepest_ancestor(path: &Path) -> Option<PathBuf> {
+    let mut missing = Vec::new();
+    let mut cur = path;
+    loop {
+        if let Ok(mut resolved) = cur.canonicalize() {
+            resolved.extend(missing.into_iter().rev());
+            return Some(resolved);
+        }
+        let name = cur.file_name()?;
+        missing.push(name);
+        cur = cur.parent()?;
+    }
 }
 
 /// The tree at the merge-base of HEAD and the pull request's base, and the

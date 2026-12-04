@@ -486,6 +486,15 @@ fn file_at_reads_a_file_at_a_commit_and_nothing_before_it() {
         Some("packages: []\n")
     );
     assert_eq!(file_at(dir.path(), &before, path).unwrap(), None);
+
+    fs::remove_dir_all(dir.path().join(".ctl")).unwrap();
+    commit_all(dir.path(), "chore: remove legacy directory");
+    let abs_legacy = dir.path().join(".ctl/ver.yaml");
+    assert_eq!(
+        file_at(dir.path(), &added, &abs_legacy).unwrap().as_deref(),
+        Some("packages: []\n")
+    );
+    assert_eq!(file_at(dir.path(), &before, &abs_legacy).unwrap(), None);
 }
 
 #[test]

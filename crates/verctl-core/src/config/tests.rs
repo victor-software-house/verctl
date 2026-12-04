@@ -2238,7 +2238,7 @@ fn standalone_assets_attest_rejects_invalid_configs() {
 
 #[test]
 fn all_supported_config_formats_parse_identically() {
-    let toml_body = indoc! {r#"
+    let toml_doc = indoc! {r#"
         owners = ["alice"]
         release_workflow = "ship.yml"
         packages = [{ name = "demo", path = "Cargo.toml" }]
@@ -2250,7 +2250,7 @@ fn all_supported_config_formats_parse_identically() {
         [packslip]
         attest = "link"
     "#};
-    let yaml_body = indoc! {r#"
+    let yaml_doc = indoc! {r#"
         owners: [alice]
         release_workflow: ship.yml
         packages:
@@ -2269,7 +2269,7 @@ fn all_supported_config_formats_parse_identically() {
         packslip:
           attest: link
     "#};
-    let jsonc_body = indoc! {r#"
+    let commented_json = indoc! {r#"
         {
           // JSONC allows comments and trailing commas
           "owners": ["alice"],
@@ -2281,7 +2281,7 @@ fn all_supported_config_formats_parse_identically() {
           "packslip": { "attest": "link" },
         }
     "#};
-    let json_body = indoc! {r#"
+    let strict_json = indoc! {r#"
         {
           "owners": ["alice"],
           "release_workflow": "ship.yml",
@@ -2295,11 +2295,11 @@ fn all_supported_config_formats_parse_identically() {
 
     let mut rendered: Vec<(&str, String)> = Vec::new();
     for (ext, body) in [
-        ("toml", toml_body),
-        ("yaml", yaml_body),
-        ("yml", yaml_body),
-        ("jsonc", jsonc_body),
-        ("json", json_body),
+        ("toml", toml_doc),
+        ("yaml", yaml_doc),
+        ("yml", yaml_doc),
+        ("jsonc", commented_json),
+        ("json", strict_json),
     ] {
         let dir = tempfile::tempdir().expect("tempdir");
         let cfg_dir = dir.path().join(DIR);
