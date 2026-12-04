@@ -15,7 +15,8 @@ Add three fields to `AssetTarget` in [`crates/verctl-core/src/config/assets.rs`]
    - Optional path to an `Info.plist` embedded into the Mach-O `__TEXT,__info_plist` section (via linker arg `-Wl,-sectcreate,__TEXT,__info_plist,<abs_path>` on stock Cargo builds, or exposed as `{info_plist}` placeholder in custom `build` argv).
    - Validation at `Config::load`: fails when `macos_signing` is `none`, or when `format` is `raw` (where the bundle owns its `Contents/Info.plist`).
 3. **`sign: Option<Vec<String>>`** (non-empty argv when set, placeholders `{binary}`, `{file}`, `{version}`, `{id}`, `{os}`, `{arch}`, `{triple}`):
-   - Override for repositories that run custom signing or notarization after `build` and before packing.
+   - For archive targets (`tar.gz`, `zip`), overrides only signing (for example custom `--entitlements`); `verctl` still runs `notarytool` and verification.
+     For `raw` targets, runs post-build signing and stapling before `verctl` runs extension verification.
    - Validation at `Config::load`: fails when `macos_signing` is `none`.
 
 ### Alternatives considered
