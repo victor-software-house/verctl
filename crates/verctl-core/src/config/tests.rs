@@ -116,16 +116,23 @@ fn a_blank_pubkey_fails_the_load() {
 /// the three values.
 #[test]
 fn an_unknown_attest_mode_names_the_three_values() {
-    let error = load(&formatdoc! {"
-        {PACKAGE}
-        assets:
-          linux-x64: {{}}
-        packslip: {{ attest: maybe }}
-    "})
-    .expect_err("maybe is no mode");
-    let report = format!("{error:#}");
-    assert!(report.contains("packslip.attest"), "{report}");
-    assert!(report.contains("true, link, or false"), "{report}");
+    for snippet in [
+        indoc! {"
+            assets:
+              linux-x64: {}
+            packslip: { attest: maybe }
+        "},
+        indoc! {"
+            assets:
+              attest: maybe
+              linux-x64: {}
+        "},
+    ] {
+        let error = load(&format!("{PACKAGE}{snippet}")).expect_err("maybe is no mode");
+        let report = format!("{error:#}");
+        assert!(report.contains("attest must be"), "{report}");
+        assert!(report.contains("true, link, or false"), "{report}");
+    }
 }
 
 /// A target's `packslip` table is kept as written, and renders as TOML.
@@ -2029,6 +2036,190 @@ fn macos_signing_rejects_invalid_combinations() {
                     macos_signing: app
             "},
             "assets.macos-bin.file",
+        ),
+    ] {
+        let error = format!(
+            "{:#}",
+            load(&format!("{PACKAGE}{snippet}")).expect_err(expected)
+        );
+        assert!(error.contains(expected), "{snippet} | error: {error}");
+    }
+}
+
+#[test]
+fn multi_file_raw_outputs_and_attest_parse_cleanly() {
+    let config = load(&formatdoc! {"
+        {PACKAGE}
+        runners:
+          mac:
+            labels: [xcode-27]
+        assets:
+          attest: true
+          macos-bundle:
+            runner: mac
+            os: darwin
+            arch: arm64
+            format: raw
+            macos_signing: installer
+            outputs:
+              - file: build/app.pkg
+              - file: build/App.app.zip
+                name: App-{{version}}.app.zip
+              - file: build/app.mobileconfig
+    "})
+    .unwrap();
+    let assets = config.assets.as_ref().unwrap();
+    assert_eq!(assets.attest, Some(Attest::True));
+    assert!(Assets::is_setting("attest"));
+    assert_eq!(
+        assets.targets["macos-bundle"]
+            .outputs
+            .as_ref()
+            .unwrap()
+            .len(),
+        3
+    );
+}
+
+#[test]
+fn multi_file_raw_outputs_and_attest_reject_invalid_configs() {
+    for (snippet, expected) in [
+        (
+            indoc! {"
+                assets:
+                  linux-x64:
+                    outputs:
+                      - file: build/app.pkg
+            "},
+            "assets.linux-x64.outputs only applies when format is raw",
+        ),
+        (
+            indoc! {"
+                assets:
+                  macos-bundle:
+                    format: raw
+                    external: true
+                    outputs:
+                      - file: build/app.pkg
+            "},
+            "assets.macos-bundle.outputs cannot be set when external is true",
+        ),
+        (
+            indoc! {"
+                runners:
+                  mac:
+                    labels: [xcode-27]
+                assets:
+                  macos-bundle:
+                    runner: mac
+                    format: raw
+                    outputs: []
+            "},
+            "assets.macos-bundle.outputs must declare at least one output",
+        ),
+        (
+            indoc! {"
+                runners:
+                  mac:
+                    labels: [xcode-27]
+                assets:
+                  macos-bundle:
+                    runner: mac
+                    format: raw
+                    file: build/app.pkg
+                    outputs:
+                      - file: build/app.pkg
+            "},
+            "assets.macos-bundle.outputs cannot be set beside file",
+        ),
+        (
+            indoc! {"
+                runners:
+                  mac:
+                    labels: [xcode-27]
+                assets:
+                  macos-bundle:
+                    runner: mac
+                    format: raw
+                    name: App.pkg
+                    outputs:
+                      - file: build/app.pkg
+            "},
+            "assets.macos-bundle.outputs cannot be set beside name",
+        ),
+    ] {
+        let error = format!(
+            "{:#}",
+            load(&format!("{PACKAGE}{snippet}")).expect_err(expected)
+        );
+        assert!(error.contains(expected), "{snippet} | error: {error}");
+    }
+}
+
+#[test]
+fn multi_file_raw_outputs_reject_clashes_and_invalid_signing() {
+    for (snippet, expected) in [
+        (
+            indoc! {"
+                runners:
+                  mac:
+                    labels: [xcode-27]
+                assets:
+                  macos-bundle:
+                    runner: mac
+                    format: raw
+                    outputs:
+                      - file: build/a/app.pkg
+                      - file: build/b/app.pkg
+            "},
+            "writes app.pkg more than once",
+        ),
+        (
+            indoc! {"
+                runners:
+                  mac:
+                    labels: [xcode-27]
+                assets:
+                  macos-bundle:
+                    runner: mac
+                    os: darwin
+                    arch: arm64
+                    format: raw
+                    macos_signing: installer
+                    outputs:
+                      - file: build/app.pkg
+                      - file: build/tool.dmg
+            "},
+            "assets.macos-bundle.outputs[1].file",
+        ),
+    ] {
+        let error = format!(
+            "{:#}",
+            load(&format!("{PACKAGE}{snippet}")).expect_err(expected)
+        );
+        assert!(error.contains(expected), "{snippet} | error: {error}");
+    }
+}
+
+#[test]
+fn standalone_assets_attest_rejects_invalid_configs() {
+    for (snippet, expected) in [
+        (
+            indoc! {"
+                assets:
+                  attest: link
+                  linux-x64: {}
+                packslip:
+                  attest: true
+            "},
+            "conflicts with packslip.attest",
+        ),
+        (
+            indoc! {"
+                assets:
+                  attest: true
+            "},
+            "needs at least one assets target",
         ),
     ] {
         let error = format!(

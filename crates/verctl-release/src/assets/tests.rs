@@ -6,9 +6,10 @@ use std::{env, fs};
 
 use anyhow::Result;
 use indoc::indoc;
-use verctl_core::config::{Config, MacosSigning};
+use verctl_core::config::{Attest, Config, MacosSigning};
 
 use super::{STOCK_BUILD, STOCK_PREPARE, plan, strings};
+use crate::packslip;
 
 /// `text` with every line indented by `spaces`, so a block written at the
 /// left margin can sit under a key.
@@ -1031,4 +1032,82 @@ fn macos_signing_archive_aborts_before_packing_when_notary_env_is_missing() {
     let msg = format!("{err:#}");
     assert!(msg.contains("NOTARY_KEY_PATH"), "{msg}");
     assert!(!root.path().join("verctl_1.2.3_macos_arm64.tar.gz").exists());
+}
+
+#[test]
+fn multi_file_raw_target_runs_build_once_and_stages_every_output() {
+    let root = tempfile::TempDir::new().unwrap();
+    write_cargo(root.path(), "1.2.3");
+    let build_script = root.path().join("build-bundle.sh");
+    let counter = root.path().join("build-count");
+    fs::write(
+        &build_script,
+        indoc::formatdoc! {r#"
+            #!/bin/sh
+            set -eu
+            printf 'x' >> "{counter}"
+            mkdir -p "{root}/build"
+            printf 'pkg' > "{root}/build/demo.pkg"
+            printf 'app' > "{root}/build/Demo.app.zip"
+            printf 'cfg' > "{root}/build/demo.mobileconfig"
+        "#, counter = counter.display(), root = root.path().display()},
+    )
+    .unwrap();
+    fs::set_permissions(&build_script, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let config = with(&indoc::formatdoc! {r#"
+        assets:
+          attest: true
+          macos-bundle:
+            runner: macos15
+            os: darwin
+            arch: arm64
+            format: raw
+            prepare: []
+            build: ["{script}"]
+            outputs:
+              - file: build/demo.pkg
+              - file: build/Demo.app.zip
+                name: Demo-{{version}}.app.zip
+              - file: build/demo.mobileconfig
+    "#, script = build_script.display()})
+    .unwrap();
+    let planned = plan(&config, root.path()).unwrap();
+    assert_eq!(
+        planned.outputs_of("macos-bundle"),
+        ["demo.pkg", "Demo-1.2.3.app.zip", "demo.mobileconfig"]
+    );
+    assert_eq!(planned.attest_mode(), Some(Attest::True));
+
+    let out = root.path().join("out");
+    super::write_github_output(&planned, &out).unwrap();
+    let text = fs::read_to_string(&out).unwrap();
+    assert!(text.contains("packslip-attest=\n"), "{text}");
+    assert!(text.contains("assets-attest=true\n"), "{text}");
+
+    let packslip_items = packslip::declared(&config, &planned);
+    let packslip_names: Vec<&str> = packslip_items
+        .iter()
+        .map(|item| item.name.as_str())
+        .collect();
+    assert_eq!(
+        packslip_names,
+        ["demo.pkg", "Demo-1.2.3.app.zip", "demo.mobileconfig"]
+    );
+
+    let staged = super::build_all(&planned, "macos-bundle", root.path(), None).unwrap();
+    assert_eq!(staged.len(), 3);
+    assert_eq!(fs::read_to_string(&counter).unwrap(), "x");
+    assert_eq!(
+        fs::read_to_string(root.path().join("demo.pkg")).unwrap(),
+        "pkg"
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("Demo-1.2.3.app.zip")).unwrap(),
+        "app"
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("demo.mobileconfig")).unwrap(),
+        "cfg"
+    );
 }

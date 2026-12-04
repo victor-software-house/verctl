@@ -253,7 +253,12 @@ impl Present for AssetsReport {
         }
         let table = self.plan.matrix.include.iter().fold(
             Table::new(["target", "runs-on", "asset"]).token_column(0),
-            |table, row| table.row([row.id.clone(), self.plan.runs_on(row), row.asset.clone()]),
+            |table, row| {
+                let outputs = self.plan.outputs_of(&row.id);
+                let display_asset =
+                    if outputs.is_empty() { row.asset.clone() } else { outputs.join(", ") };
+                table.row([row.id.clone(), self.plan.runs_on(row), display_asset])
+            },
         );
         let mut fields = Fields::new().row("tag", self.plan.tag.clone());
         if let Some(path) = &self.tarball {

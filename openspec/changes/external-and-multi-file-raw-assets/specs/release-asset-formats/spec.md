@@ -30,4 +30,15 @@ A `format: raw` target with `external: false` SHALL accept `outputs` as a non-em
 - **WHEN** `.ctl/ver.yaml` sets both `file` and `outputs` on `assets.macos-bundle`
 - **THEN** `Config::load` fails naming `assets.macos-bundle.outputs` and `file`
 
+### Requirement: Assets may declare standalone build provenance attestation
+
+`assets.attest` SHALL accept `true`, `link`, or `false` to attest declared release assets in [`.github/workflows/release.yml`][release-yml] without requiring `packslip`.
+`Config::load` SHALL reject `assets.attest` when no asset targets are declared or when it conflicts with `packslip.attest`.
+`packslip::declared` SHALL expand every output of a multi-file `raw` target so `packslip` links and signs all outputs cleanly.
+
+#### Scenario: Raw release attests assets without packslip
+
+- **WHEN** `.ctl/ver.yaml` sets `assets.attest: true` with a multi-file `raw` target and no `packslip` section
+- **THEN** `verctl status --github-output` writes `assets-attest=true` and `packslip-attest=`, and `publish` runs `actions/attest-build-provenance` without signing a packslip
+
 [release-yml]: ../../../../../.github/workflows/release.yml

@@ -27,6 +27,7 @@ fn notary_credentials_fail_fast_naming_missing_var() {
 #[test]
 fn cargo_rustc_info_plist_argv_embeds_plist_without_overriding_rustflags() {
     let argv = cargo_rustc_info_plist_argv(
+        "demo-pkg",
         "aarch64-apple-darwin",
         "demo",
         Path::new("/tmp/my repo/Info.plist"),
@@ -41,6 +42,8 @@ fn cargo_rustc_info_plist_argv_embeds_plist_without_overriding_rustflags() {
             "--locked",
             "--target",
             "aarch64-apple-darwin",
+            "-p",
+            "demo-pkg",
             "--bin",
             "demo",
             "--",

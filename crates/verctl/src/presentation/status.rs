@@ -150,7 +150,12 @@ impl StatusAssets {
                 .matrix
                 .include
                 .iter()
-                .map(|row| [row.id.clone(), row.labels.join(", "), row.asset.clone()])
+                .map(|row| {
+                    let outputs = plan.outputs_of(&row.id);
+                    let display_asset =
+                        if outputs.is_empty() { row.asset.clone() } else { outputs.join(", ") };
+                    [row.id.clone(), plan.runs_on(row), display_asset]
+                })
                 .collect(),
             Self::Vendored(plan) => plan
                 .targets

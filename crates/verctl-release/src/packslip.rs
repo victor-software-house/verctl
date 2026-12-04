@@ -99,14 +99,17 @@ pub fn declared(config: &Config, plan: &AssetsPlan) -> Vec<Declared> {
     plan.matrix
         .include
         .iter()
-        .map(|row| Declared {
-            id: row.id.clone(),
-            name: row.asset.clone(),
-            table: config
+        .flat_map(|row| {
+            let table = config
                 .assets
                 .as_ref()
                 .and_then(|assets| assets.targets.get(&row.id))
-                .map_or_default(|target| target.packslip.clone()),
+                .map_or_default(|target| target.packslip.clone());
+            plan.outputs_of(&row.id).iter().map(move |name| Declared {
+                id: row.id.clone(),
+                name: name.clone(),
+                table: table.clone(),
+            })
         })
         .collect()
 }

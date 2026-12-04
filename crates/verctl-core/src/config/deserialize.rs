@@ -10,7 +10,7 @@ use serde::de::{self, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 use super::{
-    AssetTarget, Assets, AttachPoints, CommandField, DriverSpec, Generated, PackageSpec,
+    AssetTarget, Assets, AttachPoints, Attest, CommandField, DriverSpec, Generated, PackageSpec,
     Prerelease, Publish,
 };
 
@@ -186,6 +186,7 @@ impl<'de> Visitor<'de> for AssetsVisitor {
         let mut dir: Option<Option<PathBuf>> = None;
         let mut files: Option<Vec<PathBuf>> = None;
         let mut generated: Option<Vec<Generated>> = None;
+        let mut attest: Option<Option<Attest>> = None;
         let mut targets = BTreeMap::new();
 
         while let Some(key) = map.next_key::<String>()? {
@@ -197,6 +198,7 @@ impl<'de> Visitor<'de> for AssetsVisitor {
                 "dir" => assign_once(&mut dir, "dir", map.next_value()?)?,
                 "files" => assign_once(&mut files, "files", map.next_value()?)?,
                 "generated" => assign_once(&mut generated, "generated", map.next_value()?)?,
+                "attest" => assign_once(&mut attest, "attest", map.next_value()?)?,
                 _ => {
                     let target: AssetTarget = map.next_value()?;
                     if targets.insert(key.clone(), target).is_some() {
@@ -214,6 +216,7 @@ impl<'de> Visitor<'de> for AssetsVisitor {
             dir: dir.flatten(),
             files: files.unwrap_or_default(),
             generated: generated.unwrap_or_default(),
+            attest: attest.flatten(),
             targets,
         })
     }

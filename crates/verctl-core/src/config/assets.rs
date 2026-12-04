@@ -11,10 +11,11 @@ use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Serialize, de};
 
 use super::validate_assets::{
-    a_packslip_table, a_tarball_name, an_asset_name, asset_targets_are_sound, at_least_one_target,
-    binary_is_not_beside_files, dir_comes_with_files, every_key_is_one_plain_name,
-    files_come_with_dir, generated_paths_are_sound, one_archive_per_target, one_plain_name,
-    only_placeholders, runner_is_declared, target_files_come_with_dir,
+    a_packslip_table, a_tarball_name, an_asset_name, asset_targets_are_sound,
+    assets_attest_is_sound, at_least_one_target, binary_is_not_beside_files, dir_comes_with_files,
+    every_key_is_one_plain_name, files_come_with_dir, generated_paths_are_sound,
+    one_archive_per_target, one_plain_name, only_placeholders, runner_is_declared,
+    target_files_come_with_dir,
 };
 use super::{ArtifactTable, Config};
 pub use crate::asset_rules::{AssetFormat, MacosSigning};
@@ -82,6 +83,12 @@ pub struct Assets {
     /// built binary prints. Omit when the tarball contains nothing generated.
     #[garde(dive, custom(generated_paths_are_sound))]
     pub generated: Vec<Generated>,
+    /// Standalone build provenance attestation mode (`true`, `link`, or
+    /// `false`) for declared release assets when `packslip` is omitted, or
+    /// matching `packslip.attest` when both are set. Omit to follow
+    /// `packslip.attest` (or skip attestation when `packslip` is unset).
+    #[garde(custom(assets_attest_is_sound))]
+    pub attest: Option<Attest>,
     /// Every remaining sub-mapping: `assets.linux-x64` and friends. A typo'd
     /// recipe key lands here and fails as an unknown target, loudly.
     /// [`Config::load`] declares this field to ctl-core as flattened,
@@ -103,6 +110,30 @@ impl Assets {
         "files",
         "generated",
     ];
+
+    /// Whether `key` is a setting under `assets` rather than a target id.
+    #[must_use]
+    pub fn is_setting(key: &str) -> bool {
+        Self::SETTINGS.contains(&key) || key == "attest"
+    }
+}
+
+/// One output file staged by a multi-file `format: raw` asset target.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq, Validate)]
+#[serde(deny_unknown_fields)]
+#[garde(context(Config))]
+#[garde(allow_unvalidated)]
+#[non_exhaustive]
+pub struct RawOutput {
+    /// Path to the built file relative to the repository root, with `{bin}`,
+    /// `{version}`, `{id}`, `{os}`, `{arch}`, and `{triple}`.
+    #[garde(custom(inside_the_repo))]
+    pub file: PathBuf,
+    /// Optional uploaded asset file name, with `{bin}`, `{version}`, `{os}`,
+    /// `{arch}`, and `{id}`. Omit to keep the file name of `file`.
+    #[serde(default)]
+    #[garde(inner(custom(an_asset_name)))]
+    pub name: Option<String>,
 }
 
 /// One file `release asset` writes from a command's output and packs into a
@@ -169,11 +200,17 @@ pub struct AssetTarget {
     pub tarball: Option<String>,
     /// Path to the existing file staged as-is when `format` is `raw`, relative
     /// to the repository root, with `{bin}`, `{version}`, `{id}`, `{os}`,
-    /// `{arch}`, and `{triple}`. Required when `format` is `raw` and `external`
-    /// is `false`.
+    /// `{arch}`, and `{triple}`. Required when `format` is `raw`, `external`
+    /// is `false`, and `outputs` is omitted.
     #[serde(default)]
     #[garde(inner(custom(inside_the_repo)))]
     pub file: Option<PathBuf>,
+    /// Multiple files produced by one `build` run and staged as-is when
+    /// `format` is `raw` and `external` is `false`. Cannot be set beside
+    /// `file` or `name`.
+    #[serde(default)]
+    #[garde(dive)]
+    pub outputs: Option<Vec<RawOutput>>,
     /// Whether an external job builds this target outside `verctl release
     /// asset`. An external target stays in `declared` and release completeness
     /// checks, while `status --github-output` omits it from the `assets` build
@@ -341,7 +378,7 @@ impl FromStr for Attest {
             "link" => Ok(Self::Link),
             "false" => Ok(Self::False),
             other => Err(format!(
-                "packslip.attest must be true, link, or false, not {other:?}"
+                "attest must be true, link, or false, not {other:?}"
             )),
         }
     }
@@ -365,7 +402,7 @@ impl Visitor<'_> for AttestVisitor {
     type Value = Attest;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("packslip.attest: true, link, or false")
+        formatter.write_str("attest: true, link, or false")
     }
 
     fn visit_bool<E: de::Error>(self, v: bool) -> Result<Attest, E> {

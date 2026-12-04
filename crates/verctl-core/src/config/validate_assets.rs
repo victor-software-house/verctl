@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use ctl_core::validate;
 
 use super::{
-    ArtifactTable, AssetFormat, AssetTarget, Assets, Config, Generated, PackageSpec, Packslip,
-    VendoredTarget,
+    ArtifactTable, AssetFormat, AssetTarget, Assets, Attest, Config, Generated, PackageSpec,
+    Packslip, VendoredTarget,
 };
 use crate::asset_rules as assets;
 
@@ -123,8 +123,44 @@ pub(super) fn every_tarball_is_its_own(assets: &Option<Assets>, config: &Config)
     };
     let bin = assets.bin.as_deref().unwrap_or(&package.name);
     if let Some((first, second, name)) = assets::asset_name_clash(assets, bin) {
+        if first == second {
+            return Err(garde::Error::new(format!(
+                "assets.{first} writes {name} more than once: set distinct `name` values on its outputs"
+            )));
+        }
         return Err(garde::Error::new(format!(
             "assets.{first} and assets.{second} both write {name}: set `name` on one of them"
+        )));
+    }
+    Ok(())
+}
+
+/// Standalone `assets.attest` requires at least one asset target and cannot
+/// conflict with `packslip.attest` when both are set.
+#[expect(
+    clippy::ref_option,
+    clippy::trivially_copy_pass_by_ref,
+    reason = "garde passes custom validators a reference to the field as declared"
+)]
+pub(super) fn assets_attest_is_sound(attest: &Option<Attest>, config: &Config) -> garde::Result {
+    let Some(mode) = attest else {
+        return Ok(());
+    };
+    let has_targets = config
+        .assets
+        .as_ref()
+        .is_some_and(|assets| !assets.targets.is_empty());
+    if !has_targets {
+        return Err(garde::Error::new(
+            "needs at least one assets target to attest",
+        ));
+    }
+    if let Some(packslip) = &config.packslip
+        && packslip.attest != *mode
+    {
+        return Err(garde::Error::new(format!(
+            "conflicts with packslip.attest ({}): set the same mode or omit one",
+            packslip.attest
         )));
     }
     Ok(())
