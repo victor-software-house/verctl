@@ -1,5 +1,13 @@
 # Changelog
 
+## verctl 0.9.9
+
+- Support multi-file `format: raw` asset targets (`outputs`), standalone `assets.attest` build provenance attestation without `packslip`, multi-output `packslip` expansion, and external asset artifact handoff (`external-assets-artifact` input and `pending` output) in `.github/workflows/release.yml` ([#549](https://github.com/victor-software-house/verctl/pull/549)).
+- Honor `GITHUB_SERVER_URL` in git remotes, pushes, and changelog links, reject undeclared `pins[].package` names and duplicate served template targets, and support an optional `owner` export in `.ctl/templates/` ([#545](https://github.com/victor-software-house/verctl/pull/545)).
+- Prefix nested Go module release tags with their module directory.
+  Verify the rendered Version PR CHANGELOG section in `check versions`, and keep unchanged historical sections when a CHANGELOG moves or renames ([#547](https://github.com/victor-software-house/verctl/pull/547)).
+- Add native macOS Developer ID signing, notarization, and post-build verification (`macos_signing`, `info_plist`, `sign`) for release assets and wire `actions/macos-signing` lifecycle inputs into `.github/workflows/release.yml` ([#548](https://github.com/victor-software-house/verctl/pull/548)).
+
 ## verctl 0.9.8
 
 ### Changed
