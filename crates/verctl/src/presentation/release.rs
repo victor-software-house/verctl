@@ -85,10 +85,10 @@ impl ReleaseReport {
     /// One `step` row per evaluated lifecycle step (`<name>: <ran|already>`).
     fn step_rows(&self, fields: Fields) -> Fields {
         self.steps.iter().fold(fields, |fields, row| {
-            let value = match &row.package {
-                Some(package) => format!("{package}/{}: {}", row.name, row.outcome.label()),
-                None => format!("{}: {}", row.name, row.outcome.label()),
-            };
+            let value = row.package.as_deref().map_or_else(
+                || format!("{}: {}", row.name, row.outcome.label()),
+                |package| format!("{package}/{}: {}", row.name, row.outcome.label()),
+            );
             fields.row("step", value)
         })
     }
