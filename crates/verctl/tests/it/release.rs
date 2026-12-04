@@ -618,6 +618,69 @@ fn prepare_links_the_pull_request_or_commit_that_added_each_fragment() {
     );
 }
 
+#[test]
+fn changelog_links_honor_github_server_url() {
+    let root = TempDir::new().unwrap();
+    common::write_config(
+        root.path(),
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "},
+    );
+    fs::write(
+        root.path().join("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "1.0.0"
+        "#},
+    )
+    .unwrap();
+    common::init(root.path());
+    common::git(
+        root.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.example.com/acme/demo.git",
+        ],
+    );
+    common::commit_all(root.path(), "chore: start");
+    let changes = root.path().join(".changeset");
+    fs::create_dir_all(&changes).unwrap();
+    fs::write(
+        changes.join("parser.md"),
+        indoc! {"
+            ---
+            demo: patch
+            ---
+
+            Fix the parser
+        "},
+    )
+    .unwrap();
+    common::commit_all(root.path(), "fix: the parser (#12)");
+    let output = common::verctl()
+        .current_dir(root.path())
+        .env("GITHUB_SERVER_URL", "https://github.example.com/")
+        .args(["version", "--no-pr"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let log = fs::read_to_string(root.path().join("CHANGELOG.md")).unwrap();
+    assert!(
+        log.contains("- Fix the parser ([#12](https://github.example.com/acme/demo/pull/12))."),
+        "{log}"
+    );
+}
+
 /// With no `GITHUB_REF_NAME`, no `VERCTL_DEFAULT_BRANCH`, and no
 /// `origin/HEAD`, `version --pr` fails before it writes anything instead of
 /// opening the Version PR against `main`.

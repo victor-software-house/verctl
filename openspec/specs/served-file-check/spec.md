@@ -41,13 +41,32 @@ than the one the manifest holds.
 
 `verctl version`, `verctl check`, and `verctl render` SHALL fail before
 writing anything when a template's target is also the file of a `pins`
-entry. The message SHALL name the file, the template, and the `pins` entry.
+entry, or when two verctl templates resolve to the same target path.
+The message SHALL name the file and both conflicting owners.
 
 #### Scenario: A template and a pins entry claim one file
 
 - **WHEN** `.ctl/templates/tools.toml.jinja` renders `tools.toml`, a `pins` entry names `tools.toml`, a fragment bumps its package, and `verctl version` runs
 - **THEN** it exits non-zero before writing anything
 - **AND** the message names `tools.toml`, the template, and the `pins` entry
+
+#### Scenario: Two templates claim one file
+
+- **WHEN** two verctl templates in `.ctl/templates/` resolve to the same target file and `verctl check`, `verctl render`, or `verctl version` runs
+- **THEN** it exits non-zero before writing anything
+- **AND** the error shows the target file and both templates
+
+### Requirement: Templates in the shared tree declare optional owner
+
+Templates in `.ctl/templates/` MAY export `owner` as a non-empty CLI name.
+When `owner` is omitted, `verctl` SHALL treat the template as owned by `"verctl"`.
+When `owner` is set to another CLI name, `verctl` SHALL skip the template during `check`, `render`, and `version`.
+When `owner` is empty, `verctl` SHALL fail validation before writing anything.
+
+#### Scenario: A template owned by another CLI is skipped
+
+- **WHEN** `.ctl/templates/other.jinja` exports `owner = "qctl"` and `verctl check` or `verctl render` runs
+- **THEN** `verctl` skips `.ctl/templates/other.jinja` without rendering or failing on its variables
 
 ### Requirement: render fixes what check refuses
 

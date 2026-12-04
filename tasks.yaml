@@ -70,19 +70,6 @@ queue:
       - "2026-08-18, decided with Victor: free and already versioned wins over a prettier host, so this follows the pattern that already exists rather than inventing one. Evidence: qctl ships schema/tasks.schema.json as a release asset, ctl-core's tasks.yaml already points $schema at `releases/download/v0.0.1/tasks.schema.json`, and qctl's own ledger already decided the URL is a pinned tag and never /latest — a schema that changes under an unchanged file is worse than an old one. What is missing is the rest: verctl.toml and changeset fragments have no schema at all, qctl's is hand-written JSON rather than generated from the types, and every pinned URL is bumped by hand. The staleness objection is what VER-018 just answered: a schema URL is a version site like any other, so it becomes a [patterns] entry and prepare keeps it current on the Version PR. mise ships its own schema and we only reference it; template declarations are not a file an editor validates by URL."
       - '2026-08-18, blocker found by running it: every qctl mutation deletes the schema line it is supposed to protect. `qctl start` on a copy of this file rewrote it through serde_yaml and dropped every comment, line 1 included, so `# yaml-language-server: $schema=…` survives only until the next `q start` or `q archive`. tasks.yaml cannot carry a schema pointer until qctl writes comments back. The same applies to every comment here: none of them survive a verb, which is why an archived blocker is recorded in notes rather than beside the key.'
 
-  - id: VER-028
-    title: Decide who owns a template in the shared .ctl/templates
-    scope: verctl
-    outcome: Two ctl CLIs can both render served files from one repo without either rendering the other's templates.
-    blocked_by: []
-    acceptance:
-      - The rule is decided and written where the loader enforces it, not in a PR comment.
-      - A template belonging to another ctl CLI is either skipped or never in verctl's source tree, and a test proves which.
-      - docs/served-files.md §1 says the rule, and VER-025's shared-not-namespaced line is either upheld or superseded in writing.
-    notes:
-      - "2026-08-19, raised on PR #44 and deliberately not acted on there. `templates.source` defaults to `.ctl/templates`, verctl renders every tracked `*.jinja` under it, and `.ctl/` is shared — so once a second ctl CLI serves files, verctl would render its templates too: an unknown name fails the whole Version PR, and one that only reads `versions[…]` gets written to the other tool's target. Nothing collides today, because no other ctl CLI renders anything, which is why this is a row and not a fix. Scoping the directory to `.ctl/templates/ver/` is the obvious answer and is exactly what VER-025 ruled out (\"shared rather than namespaced, because a template already declares its own target\"), so it is Victor's to reverse, not this row's to assume. The other shape is a template declaring its owning tool, which keeps the directory shared and pays for it with one more export."
-      - '2026-12-04: operator approved optional owner export as a minimal non-breaking guard while keeping .ctl/templates investment light pending a broader future config layout rethink.'
-
   - id: VER-043
     title: Move the GitHub Actions into dedicated repositories
     scope: verctl
@@ -483,35 +470,6 @@ horizon:
     notes:
       - 2026-11-10, split from package-discovery (VER-085) at one boundary of its work, because each change stays within the templates specs:budget word budgets.
 
-  - id: VER-110
-    title: Fetch and push through GITHUB_SERVER_URL
-    scope: release
-    outcome: >-
-      On GitHub Enterprise Server, verctl fetches history and pushes the Version PR
-      to the server the run belongs to.
-    kind: deferred
-    open: verctl 0.8.0 is released.
-    notes:
-      - git::github_https_url hard-codes https://github.com/ for history fetches and the Version PR push.
-
-  - id: VER-111
-    title: Refuse a pin whose package is not declared
-    scope: config
-    outcome: A pins entry that names an undeclared package fails the load.
-    kind: deferred
-    open: verctl 0.8.0 is released.
-    notes:
-      - A typo in pins[].package disables the pin, and check then skips it.
-
-  - id: VER-112
-    title: Refuse two templates that render one target
-    scope: templates
-    outcome: Two served templates with the same target fail the plan, naming both.
-    kind: deferred
-    open: verctl 0.8.0 is released.
-    notes:
-      - Today check then fails on every run.
-
   - id: VER-113
     title: Tag a Go module in a subdirectory with its path prefix
     scope: release
@@ -613,6 +571,53 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-028
+    title: Decide who owns a template in the shared .ctl/templates
+    scope: verctl
+    outcome: Two ctl CLIs can both render served files from one repo without either rendering the other's templates.
+    notes:
+      - "2026-08-19, raised on PR #44 and deliberately not acted on there. `templates.source` defaults to `.ctl/templates`, verctl renders every tracked `*.jinja` under it, and `.ctl/` is shared — so once a second ctl CLI serves files, verctl would render its templates too: an unknown name fails the whole Version PR, and one that only reads `versions[…]` gets written to the other tool's target. Nothing collides today, because no other ctl CLI renders anything, which is why this is a row and not a fix. Scoping the directory to `.ctl/templates/ver/` is the obvious answer and is exactly what VER-025 ruled out (\"shared rather than namespaced, because a template already declares its own target\"), so it is Victor's to reverse, not this row's to assume. The other shape is a template declaring its owning tool, which keeps the directory shared and pays for it with one more export."
+      - '2026-12-04: operator approved optional owner export as a minimal non-breaking guard while keeping .ctl/templates investment light pending a broader future config layout rethink.'
+    completed: 2026-12-04T01:07:31
+    evidence:
+      - Optional owner export in .ctl/templates/ defaulting to verctl, skipping other CLI owners and rejecting empty values, documented in docs/served-files.md and openspec/specs/served-file-check/spec.md
+    disposition: completed
+
+  - id: VER-112
+    title: Refuse two templates that render one target
+    scope: templates
+    outcome: Two served templates with the same target fail the plan, naming both.
+    notes:
+      - Today check then fails on every run.
+    completed: 2026-12-04T01:07:31
+    evidence:
+      - refuse_duplicate_target check in templates::render with unit test covering normalized duplicate targets
+    disposition: completed
+
+  - id: VER-111
+    title: Refuse a pin whose package is not declared
+    scope: config
+    outcome: A pins entry that names an undeclared package fails the load.
+    notes:
+      - A typo in pins[].package disables the pin, and check then skips it.
+    completed: 2026-12-04T01:07:30
+    evidence:
+      - pin_package_is_declared garde validator on Pin.package with config unit test and prepare_stage integration test
+    disposition: completed
+
+  - id: VER-110
+    title: Fetch and push through GITHUB_SERVER_URL
+    scope: release
+    outcome: >-
+      On GitHub Enterprise Server, verctl fetches history and pushes the Version PR
+      to the server the run belongs to.
+    notes:
+      - git::github_https_url hard-codes https://github.com/ for history fetches and the Version PR push.
+    completed: 2026-12-04T01:07:30
+    evidence:
+      - verctl-core::env::github_server_url, repo::parse_remote_on, verctl-git github_https_url/commit, packslip, and changelog origins honor GITHUB_SERVER_URL with unit and integration tests
+    disposition: completed
+
   - id: VER-109
     title: Decide whether children inherit the mise mirror token
     scope: release

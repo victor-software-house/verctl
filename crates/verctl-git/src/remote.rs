@@ -15,6 +15,7 @@ use gix::refs::{FullName, Target};
 use gix::remote::fetch::{Shallow, Tags};
 use gix::remote::{Direction, ref_map};
 use gix::sec::identity::Account;
+use verctl_core::env::{github_server_url, github_server_url_from};
 
 use crate::branches::{
     candidate_names, default_upstream_commit, env_base_ref, has_origin, origin_head_branch,
@@ -217,10 +218,19 @@ impl FetchDefault {
     }
 }
 
-/// HTTPS URL for an `owner/name` slug. No credentials in the URL.
+/// HTTPS URL for an `owner/name` slug on `GITHUB_SERVER_URL` (defaulting to
+/// `https://github.com`). No credentials in the URL.
 #[must_use]
 pub fn github_https_url(repository: &str) -> String {
-    format!("https://github.com/{repository}.git")
+    github_https_url_on(&github_server_url(), repository)
+}
+
+/// HTTPS URL for an `owner/name` slug on `server_url`, with trailing slashes
+/// removed. No credentials in the URL.
+#[must_use]
+pub fn github_https_url_on(server_url: &str, repository: &str) -> String {
+    let host = github_server_url_from(Some(server_url));
+    format!("{host}/{repository}.git")
 }
 
 /// Username GitHub git-over-HTTPS expects. Not an HTTP Bearer scheme.

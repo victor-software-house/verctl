@@ -138,3 +138,25 @@ pub fn default_branch_of(raw: &str) -> Option<String> {
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
 }
+
+/// The GitHub web base URL from `GITHUB_SERVER_URL`, with trailing slashes
+/// removed, or `https://github.com` when unset or empty.
+#[must_use]
+pub fn github_server_url() -> String {
+    github_server_url_from(env::var("GITHUB_SERVER_URL").ok().as_deref())
+}
+
+/// Resolve a `GITHUB_SERVER_URL` value, falling back to `https://github.com`
+/// when absent or empty and trimming any trailing slashes.
+#[must_use]
+pub fn github_server_url_from(value: Option<&str>) -> String {
+    value
+        .map(str::trim)
+        .map(|url| url.trim_end_matches('/'))
+        .filter(|url| !url.is_empty())
+        .unwrap_or("https://github.com")
+        .to_owned()
+}
+
+#[cfg(test)]
+mod tests;

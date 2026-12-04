@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use verctl_core::changelog::{Commit, PullRequest};
 use verctl_core::config::{Changelog, Proposal};
-use verctl_core::env::version_branch;
+use verctl_core::env::{github_server_url, version_branch};
 use verctl_core::fragment::{self, Fragment};
 use verctl_git::{self as git, pull_request_number};
 use verctl_github as github;
@@ -69,7 +69,8 @@ pub fn origins_with(
     let Ok(repo) = git::origin_url(root).and_then(|url| github::parse_remote(&url)) else {
         return Ok(FragmentOrigin::default());
     };
-    let base = format!("https://github.com/{}/{}", repo.owner, repo.name);
+    let server = github_server_url();
+    let base = format!("{server}/{}/{}", repo.owner, repo.name);
     let mut authors: BTreeMap<u64, Option<String>> = BTreeMap::new();
     let mut by_path = BTreeMap::new();
     let pending = fragments.iter().map(|fragment| (fragment, None));
@@ -100,9 +101,7 @@ pub fn origins_with(
             Origin::PullRequest(PullRequest {
                 number,
                 url: format!("{base}/pull/{number}"),
-                user_url: credited
-                    .as_ref()
-                    .map(|login| format!("https://github.com/{login}")),
+                user_url: credited.as_ref().map(|login| format!("{server}/{login}")),
                 external_author: credited.is_some(),
                 user: credited,
             })

@@ -245,7 +245,7 @@ fn a_rewritten_pin_is_not_unexpected_dirt() {
 }
 
 #[test]
-fn a_pin_naming_no_configured_package_is_left_alone() {
+fn a_pin_naming_no_configured_package_is_refused() {
     let root = TempDir::new().unwrap();
     write_min(
         root.path(),
@@ -264,14 +264,16 @@ fn a_pin_naming_no_configured_package_is_left_alone() {
     init_repo(root.path());
     let output = prepare(root.path());
     assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+        !output.status.success(),
+        "an undeclared pin package must fail config validation"
     );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("ghost"), "{stderr}");
+    assert!(stderr.contains("not a declared package"), "{stderr}");
     assert_eq!(
         fs::read_to_string(root.path().join("pinned.toml")).unwrap(),
         body,
-        "no package named it, so nothing claims the file"
+        "a rejected config must leave the pinned file untouched"
     );
 }
 
