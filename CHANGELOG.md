@@ -1,5 +1,15 @@
 # Changelog
 
+## verctl 0.9.6
+
+- Upgrade `ctl-core` to `0.8.0-rc.5` (OSC 8 hyperlinks in pretty output and extended `shell_init` hooks) ([#533](https://github.com/victor-software-house/verctl/pull/533)).
+- Place the pull request or commit link before a trailing colon when a fragment's first paragraph ends with one, and omit the stray trailing period ([#525](https://github.com/victor-software-house/verctl/pull/525)).
+- Rewrite explicit workspace dependency requirements in declared `Cargo.toml` and `package.json` manifests when a bumped package moves out of range.
+  Patch-bump the dependent, record `- Updated dependencies:` in its changelog, and accept those rewrites in `verctl check versions` ([#532](https://github.com/victor-software-house/verctl/pull/532)).
+- Remove the duplicate `[tools]` entry for `verctl` from `examples/mise.toml` so the `?ref=` task include is the single pin ([#527](https://github.com/victor-software-house/verctl/pull/527)).
+- Add top-level `publish.before` and `publish.after` hooks to `.ctl/ver.yaml` that receive the resolved package list in `VERCTL_PUBLISH_PACKAGES` with credentials stripped ([#531](https://github.com/victor-software-house/verctl/pull/531)).
+- Add short flags for every hand-typed verctl option (`-p`/`-P`, `-v`, `-s`, `-N`, `-r`, `-a`, `-W`, `-B`, and `-T`) while keeping CI-only `VERCTL_*` options long-only ([#529](https://github.com/victor-software-house/verctl/pull/529)).
+
 ## verctl 0.9.5
 
 - Preserve `tag_name` when `write_draft_body` writes a stop record and when `finalize` publishes a draft.
