@@ -40,14 +40,14 @@ None.
 
 ## Impact
 
-1. [`crates/verctl-core/src/config/assets.rs`][config-assets]: adds `MacosSigning` and target checks.
-2. [`crates/verctl-release/src/assets.rs`][release-assets] and [`crates/verctl-release/src/pending.rs`][release-pending]: adds `macos_signing` to plan output, built-in signing and notary steps, and `.pkg` checks.
+1. [`crates/core/src/config/assets.rs`][config-assets]: adds `MacosSigning` and target checks.
+2. [`crates/release/src/assets.rs`][release-assets] and [`crates/release/src/pending.rs`][release-pending]: adds `macos_signing` to plan output, built-in signing and notary steps, and `.pkg` checks.
 3. [`.github/workflows/release.yml`][release-yml]: adds optional macOS signing inputs, secrets, environment binding, and keychain cleanup while unsigned targets stay unchanged.
 
 [tasks]: ../../../tasks.yaml
 [release-asset-formats]: ../../../openspec/specs/release-asset-formats/spec.md
-[config-assets]: ../../../crates/verctl-core/src/config/assets.rs
-[release-assets]: ../../../crates/verctl-release/src/assets.rs
-[release-pending]: ../../../crates/verctl-release/src/pending.rs
+[config-assets]: ../../../crates/core/src/config/assets.rs
+[release-assets]: ../../../crates/release/src/assets.rs
+[release-pending]: ../../../crates/release/src/pending.rs
 [release-yml]: ../../../.github/workflows/release.yml
 [actions-macos-signing]: https://github.com/victor-software-house/actions/blob/25b3b3835d5dd29be9c32049ffac77fc6b9d4949/macos-signing/action.yml

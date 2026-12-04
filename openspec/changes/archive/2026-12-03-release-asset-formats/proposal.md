@@ -24,10 +24,10 @@ Queue row: [VER-170][ver-170].
 6. Expose `released`, `tag`, and `version` outputs on [`.github/workflows/release.yml`][release-yml] so downstream post-release jobs (such as Homebrew cask or formula dispatches) consume `verctl`'s outputs without a hand-written plan script.
 7. Update all operator surfaces together per the bundle contract: [`src/instructions.md`][instructions], [`skills/verctl/SKILL.md`][skill], [`README.md`][readme], rustdoc, and a `.changeset/` fragment.
 
-[assets]: ../../../../crates/verctl-release/src/assets.rs
-[config]: ../../../../crates/verctl-core/src/config.rs
-[github]: ../../../../crates/verctl-github/src/lib.rs
-[instructions]: ../../../../crates/verctl/src/instructions.md
+[assets]: ../../../../crates/release/src/assets.rs
+[config]: ../../../../crates/core/src/config.rs
+[github]: ../../../../crates/github/src/lib.rs
+[instructions]: ../../../../crates/cli/src/instructions.md
 [readme]: ../../../../README.md
 [release-yml]: ../../../../.github/workflows/release.yml
 [skill]: ../../../../skills/verctl/SKILL.md

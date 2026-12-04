@@ -8,8 +8,10 @@
 exclude = [
   "target/**",
   "CHANGELOG.md",
+  "tests/fixtures/**",
+  "crates/*/tests/fixtures/**",
+  "crates/cli/tests/testdata/**",
   "openspec/schemas/**",
-  "crates/verctl/tests/testdata/**",
 ]
 # Prose uses semantic line breaks, so line length is not linted.
 disable = ["MD013"]

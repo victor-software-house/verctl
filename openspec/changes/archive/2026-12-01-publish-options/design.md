@@ -207,7 +207,7 @@ A repository that writes nothing new gets the same commands as before.
 The one exception only repairs a failure: a package whose manifest opts out no longer fails at `cargo publish`.
 It ships as a patch.
 
-[publisher]: ../../../../crates/verctl-release/src/publisher.rs
+[publisher]: ../../../../crates/release/src/publisher.rs
 [queue]: ../../../../tasks.yaml
 [rsm]: ../../release-state-machine/design.md
 [bb]: ../2026-12-03-building-blocks/design.md

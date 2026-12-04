@@ -18,4 +18,4 @@ A summary ending in `::` (such as a Rust module path), equal to `:`, or ending i
 
 ### Override and disable path
 
-Repositories can override `crates/verctl-core/src/assets/changelog.jinja` through `.ctl/ver.yaml` changelog templates and read `summary`, `summary_body`, `summary_before_colon`, `summary_has_terminal`, and `summary_ends_with_colon` directly.
+Repositories can override `crates/core/src/assets/changelog.jinja` through `.ctl/ver.yaml` changelog templates and read `summary`, `summary_body`, `summary_before_colon`, `summary_has_terminal`, and `summary_ends_with_colon` directly.

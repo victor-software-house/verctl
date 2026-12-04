@@ -13,7 +13,7 @@ use crate::{cli, forge, git, release, templates};
 const SKILL_TEMPLATE: &str = ".config/templates/SKILL.md.jinja";
 const INSTRUCTIONS_TEMPLATE: &str = ".config/operator/instructions.md.jinja";
 const SKILL: &str = "skills/verctl/SKILL.md";
-const INSTRUCTIONS: &str = "crates/verctl/src/instructions.md";
+const INSTRUCTIONS: &str = "crates/cli/src/instructions.md";
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

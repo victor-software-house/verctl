@@ -112,7 +112,11 @@ fn vendored_policy_preserves_in_root_relative_symlinks_and_rejects_escapes() {
         if entry.header().entry_type() == EntryType::Symlink {
             found_link = Some((
                 entry.path().unwrap().display().to_string(),
-                entry.link_name().unwrap().unwrap().into_owned(),
+                entry
+                    .link_name()
+                    .expect("read link_name")
+                    .expect("symlink target")
+                    .into_owned(),
             ));
         }
     }

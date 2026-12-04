@@ -36,14 +36,14 @@ None.
 
 ## Impact
 
-1. [`crates/verctl-core/src/config/assets.rs`][config-assets] and [`crates/verctl-core/src/rules/asset_rules.rs`][asset-rules]: add `RawOutput` and `outputs` validation.
-2. [`crates/verctl-release/src/assets.rs`][release-assets] and [`crates/verctl-release/src/pending.rs`][release-pending]: stage multiple raw files in one target run and emit all names in `declared`.
+1. [`crates/core/src/config/assets.rs`][config-assets] and [`crates/core/src/rules/asset_rules.rs`][asset-rules]: add `RawOutput` and `outputs` validation.
+2. [`crates/release/src/assets.rs`][release-assets] and [`crates/release/src/pending.rs`][release-pending]: stage multiple raw files in one target run and emit all names in `declared`.
 3. [`.github/workflows/release.yml`][release-yml]: expose `pending`, accept `external-assets-artifact`, and upload every file staged by a multi-output raw target.
 
 [tasks]: ../../../tasks.yaml
 [release-asset-formats]: ../../../openspec/specs/release-asset-formats/spec.md
-[config-assets]: ../../../crates/verctl-core/src/config/assets.rs
-[asset-rules]: ../../../crates/verctl-core/src/rules/asset_rules.rs
-[release-assets]: ../../../crates/verctl-release/src/assets.rs
-[release-pending]: ../../../crates/verctl-release/src/pending.rs
+[config-assets]: ../../../crates/core/src/config/assets.rs
+[asset-rules]: ../../../crates/core/src/rules/asset_rules.rs
+[release-assets]: ../../../crates/release/src/assets.rs
+[release-pending]: ../../../crates/release/src/pending.rs
 [release-yml]: ../../../.github/workflows/release.yml

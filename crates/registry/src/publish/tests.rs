@@ -113,8 +113,8 @@ async fn crates_io_publish_handles_200_warnings_and_429_retry_after_header() {
     let tb = tarball.clone();
     let ok = spawn_blocking(move || crates_io_publish(&base, "t0ken", &metadata, &tb))
         .await
-        .unwrap()
-        .unwrap();
+        .expect("join blocking publish")
+        .expect("crates_io_publish result");
     assert_eq!(
         ok,
         PublishOutcome::Published {
@@ -142,8 +142,8 @@ async fn crates_io_publish_handles_200_warnings_and_429_retry_after_header() {
     let base = server.uri();
     let limited = spawn_blocking(move || crates_io_publish(&base, "t0ken", &metadata, &tarball))
         .await
-        .unwrap()
-        .unwrap();
+        .expect("join blocking rate-limited publish")
+        .expect("crates_io_publish rate-limited result");
     let PublishOutcome::RateLimited {
         retry_after,
         retry_at,

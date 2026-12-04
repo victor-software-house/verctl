@@ -36,7 +36,7 @@ jobs:
         with:
           mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
           mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
-          version: 2026.11.16
+          version: 2026.12.2
           cache: true
       - name: Install toolchain
         run: mise install --locked

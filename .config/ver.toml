@@ -33,27 +33,27 @@ verify = false
 # pins each internal crate to that exact version. `version` rewrites each pin
 # onto the Version PR commit so `cargo package --workspace` packs cleanly.
 [patterns.verctl-core-requirement]
-match = 'verctl-core = { path = "crates/verctl-core", version = "={version}" }'
+match = 'verctl-core = { path = "crates/core", version = "={version}" }'
 occurrences = "once"
 whole_line = true
 
 [patterns.verctl-git-requirement]
-match = 'verctl-git = { path = "crates/verctl-git", version = "={version}" }'
+match = 'verctl-git = { path = "crates/git", version = "={version}" }'
 occurrences = "once"
 whole_line = true
 
 [patterns.verctl-github-requirement]
-match = 'verctl-github = { path = "crates/verctl-github", version = "={version}" }'
+match = 'verctl-github = { path = "crates/github", version = "={version}" }'
 occurrences = "once"
 whole_line = true
 
 [patterns.verctl-registry-requirement]
-match = 'verctl-registry = { path = "crates/verctl-registry", version = "={version}" }'
+match = 'verctl-registry = { path = "crates/registry", version = "={version}" }'
 occurrences = "once"
 whole_line = true
 
 [patterns.verctl-release-requirement]
-match = 'verctl-release = { path = "crates/verctl-release", version = "={version}" }'
+match = 'verctl-release = { path = "crates/release", version = "={version}" }'
 occurrences = "once"
 whole_line = true
 

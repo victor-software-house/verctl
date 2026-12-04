@@ -116,8 +116,8 @@ async fn baseline(body: Option<&str>, current: &str) -> Option<String> {
     let current = semver::Version::parse(current).unwrap();
     task::spawn_blocking(move || crates_io_baseline(&base, "demo", &current))
         .await
-        .unwrap()
-        .unwrap()
+        .expect("join blocking baseline lookup")
+        .expect("crates_io_baseline result")
         .map(|version| version.to_string())
 }
 
@@ -158,8 +158,8 @@ async fn owners(response: ResponseTemplate) -> Option<Vec<String>> {
     let base = server.uri();
     task::spawn_blocking(move || crates_io_user_owners(&base, "demo"))
         .await
-        .unwrap()
-        .unwrap()
+        .expect("join blocking owners lookup")
+        .expect("crates_io_user_owners result")
 }
 
 const OWNERS: &str = indoc! {r#"
@@ -198,8 +198,8 @@ async fn newest_trust(body: &str) -> TrustedUpload {
     let base = server.uri();
     task::spawn_blocking(move || crates_io_newest_trust(&base, "demo"))
         .await
-        .unwrap()
-        .unwrap()
+        .expect("join blocking trust lookup")
+        .expect("crates_io_newest_trust result")
 }
 
 /// The newest version's `trustpub_data` names its provider: a GitHub
@@ -262,8 +262,8 @@ async fn the_trusted_publishers_of_a_crate_follow_every_page() {
     let TrustedPublishers::Listed(entries) =
         task::spawn_blocking(move || crates_io_github_configs(&base, "demo", "t0ken"))
             .await
-            .unwrap()
-            .unwrap()
+            .expect("join blocking github_configs lookup")
+            .expect("crates_io_github_configs result")
     else {
         panic!("crates.io refused the token");
     };

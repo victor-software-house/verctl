@@ -23,15 +23,15 @@ Add one `workflow_call` output and one optional `workflow_call` input to [`.gith
 
 ## 2. Multi-file raw targets (`assets.<id>.outputs`)
 
-Extend `AssetTarget` in [`crates/verctl-core/src/config/assets.rs`][config-assets]:
+Extend `AssetTarget` in [`crates/core/src/config/assets.rs`][config-assets]:
 
 1. Add `RawOutput { file: PathBuf, name: Option<String> }` and `outputs: Option<Vec<RawOutput>>` on `AssetTarget`.
-2. Validation in [`crates/verctl-core/src/rules/asset_rules.rs`][asset-rules]:
+2. Validation in [`crates/core/src/rules/asset_rules.rs`][asset-rules]:
    - `outputs` is valid only when `format == AssetFormat::Raw` and `external == false`.
    - `outputs` must be non-empty (`at_least_one`) and cannot be set beside `file` or `name` on the same target.
    - Each `outputs[i].file` uses the same placeholders (`{bin}`, `{version}`, `{id}`, `{os}`, `{arch}`, `{triple}`) and path checks as `file`, and each optional `outputs[i].name` uses the same plain-filename check as `name`.
    - `asset_name_clash` checks that no two target outputs share one filename.
-3. Staging and workflow handoff in [`crates/verctl-release/src/assets.rs`][release-assets] and [`.github/workflows/release.yml`][release-yml]:
+3. Staging and workflow handoff in [`crates/release/src/assets.rs`][release-assets] and [`.github/workflows/release.yml`][release-yml]:
    - `verctl release asset <id>` runs `prepare` and `build` once, then stages each `outputs[i].file` to `<root>/<resolved_name>` with the same symlink and same-inode checks used for single-file `raw` targets.
    - Under [VER-173][macos-signing], each staged file passes extension-based verification (`.pkg`, `.app.zip`, `.mobileconfig`) before the step succeeds.
    - `verctl status --github-output` lists every resolved output name in `declared`, and the `assets` matrix item carries `assets` (a newline-separated or space-free path list) so `actions/upload-artifact` uploads every staged file under `verctl-asset-<id>`.
@@ -44,7 +44,7 @@ Extend `AssetTarget` in [`crates/verctl-core/src/config/assets.rs`][config-asset
 
 ## 3. Standalone asset attestation and multi-output packslip expansion
 
-Add optional `assets.attest` (`true`, `link`, or `false`) in [`crates/verctl-core/src/config/assets.rs`][config-assets]:
+Add optional `assets.attest` (`true`, `link`, or `false`) in [`crates/core/src/config/assets.rs`][config-assets]:
 
 1. `AssetsPlan` resolves effective `attest` from `packslip.attest` or standalone `assets.attest` and rejects conflicting values at `Config::load`.
 2. `verctl status --github-output` writes `assets-attest` beside `packslip-attest`.
@@ -54,7 +54,7 @@ Add optional `assets.attest` (`true`, `link`, or `false`) in [`crates/verctl-cor
 [tasks]: ../../../tasks.yaml
 [release-asset-formats]: ../../../openspec/specs/release-asset-formats/spec.md
 [macos-signing]: ../macos-release-signing/design.md
-[config-assets]: ../../../crates/verctl-core/src/config/assets.rs
-[asset-rules]: ../../../crates/verctl-core/src/rules/asset_rules.rs
-[release-assets]: ../../../crates/verctl-release/src/assets.rs
+[config-assets]: ../../../crates/core/src/config/assets.rs
+[asset-rules]: ../../../crates/core/src/rules/asset_rules.rs
+[release-assets]: ../../../crates/release/src/assets.rs
 [release-yml]: ../../../.github/workflows/release.yml
