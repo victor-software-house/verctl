@@ -23,24 +23,31 @@ An `assets.<id>` target SHALL accept `macos_signing` with values `none` (default
 
 ### Requirement: Archive asset builds sign and notarize macOS executables with no ad-hoc fallback
 
-For `format: tar.gz` or `zip` with `macos_signing: app` and no custom `sign` argv, `verctl release asset <id>` SHALL fail fast if `NOTARY_KEY_PATH`, `NOTARY_KEY_ID`, or `NOTARY_ISSUER_ID` is unset.
-It SHALL sign each executable with `codesign --force --options runtime --timestamp --sign "Developer ID Application"`, notarize via `xcrun notarytool submit --wait`, verify `codesign --verify --strict`, and never fall back to ad-hoc signing.
+For `tar.gz` or `zip` targets with `macos_signing: app`, `verctl release asset <id>` SHALL fail fast if notary env vars are unset when `sign` is omitted.
+It SHALL sign with `Developer ID Application` (`--options runtime --timestamp`), run `xcrun notarytool submit --wait --output-format json` and fail unless `status == "Accepted"` (printing `notarytool log <id>` on failure), and always run `codesign --verify --strict` after built-in or custom `sign`.
 
 #### Scenario: Missing notary credentials abort before packing
 
 - **WHEN** `verctl release asset darwin-arm64` runs with `macos_signing: app` while `NOTARY_KEY_PATH` is unset
 - **THEN** the command exits non-zero naming `NOTARY_KEY_PATH` and writes no archive
 
-#### Scenario: Custom sign override replaces built-in signing
+#### Scenario: Custom sign override replaces built-in signing but still verifies
 
 - **WHEN** `assets.darwin-arm64` sets `macos_signing: app` and `sign: [mise, run, macos:sign-binary, "{binary}"]`
-- **THEN** `verctl release asset darwin-arm64` runs that argv with `{binary}` expanded before packing the archive
+- **THEN** `verctl release asset darwin-arm64` runs that argv with `{binary}` expanded and still runs `codesign --verify --strict` before packing
 
-### Requirement: Raw pkg targets verify signature, Gatekeeper assessment, and stapled ticket
+### Requirement: Raw macOS assets always verify signature and Gatekeeper status before staging
 
-For `format: raw` with `macos_signing: installer` and a `.pkg` output path, `verctl release asset <id>` SHALL verify the built file with `pkgutil --check-signature`, `spctl --assess -vv --type install`, and `xcrun stapler validate` before staging it, unless overridden by `sign`.
+After any `sign` step, `verctl release asset <id>` SHALL always verify raw macOS assets before staging them.
+For `.pkg` targets (`macos_signing: installer`), it SHALL run `pkgutil --check-signature`, `spctl --assess -vv --type install`, and `xcrun stapler validate`.
+For `.app.zip` targets (`macos_signing: app`), it SHALL unpack into a temp dir and run `codesign --verify --strict --deep` and `spctl --assess -vv --type execute` on the `.app`.
 
 #### Scenario: Staging rejects an unstapled package
 
-- **WHEN** `assets.macos-pkg` sets `format: raw`, `macos_signing: installer`, and `file: build/App.pkg`, and `build/App.pkg` lacks a stapled notarization ticket
+- **WHEN** `assets.macos-pkg` sets `os: darwin`, `arch: arm64`, `format: raw`, `macos_signing: installer`, and `file: build/App.pkg`, and `build/App.pkg` lacks a stapled notarization ticket
 - **THEN** `verctl release asset macos-pkg` fails on `xcrun stapler validate` without copying `App.pkg` to the repository root
+
+#### Scenario: Custom sign command cannot bypass bundle verification
+
+- **WHEN** `assets.macos-app` sets `os: darwin`, `arch: arm64`, `format: raw`, `macos_signing: app`, `file: build/App.app.zip`, and a custom `sign` argv that leaves the `.app` unsigned
+- **THEN** `verctl release asset macos-app` fails on `codesign --verify --strict --deep` without staging `App.app.zip`

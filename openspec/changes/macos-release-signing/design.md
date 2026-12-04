@@ -26,18 +26,21 @@ Add three fields to `AssetTarget` in [`crates/verctl-core/src/config/assets.rs`]
 ## 2. Built-in signing, notarization, and verification in `verctl release asset`
 
 1. **Archive targets (`format: tar.gz` or `zip`) with `macos_signing: app`:**
-   - When `sign` is omitted, `verctl release asset` runs after `build` and before archive packing:
-     1. Verifies `NOTARY_KEY_PATH`, `NOTARY_KEY_ID`, and `NOTARY_ISSUER_ID` are set (failing before signing if any is missing; never falls back to ad-hoc `-`).
-     2. Signs each executable with `codesign --force --options runtime --timestamp --sign "Developer ID Application" <path>`.
-     3. Creates a temporary zip via `ditto -c -k --keepParent`, submits it with `xcrun notarytool submit <zip> --key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait`, and removes the temporary zip.
-     4. Verifies `codesign --verify --strict --verbose=2 <path>` and checks that `codesign -dv` reports `runtime` and no ad-hoc signature.
-   - **Override:** set `assets.<id>.sign` to an explicit argv to replace the built-in step.
+   - After `build` and before archive packing:
+     - When `sign` is omitted, `verctl release asset` checks `NOTARY_KEY_PATH`, `NOTARY_KEY_ID`, and `NOTARY_ISSUER_ID`, failing before signing if any is missing with no ad-hoc `-` fallback.
+     - It signs each executable with `codesign --force --options runtime --timestamp --sign "Developer ID Application" <path>`.
+     - It creates a temp zip via `ditto -c -k --keepParent` and runs `xcrun notarytool submit <zip> --key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait --output-format json`.
+       It parses the JSON output, fails unless `status` is `"Accepted"` (printing `xcrun notarytool log <id>` on failure), and removes the temp zip.
+     - When `sign` is set, `verctl` runs that argv in place of built-in signing and notarization.
+     - In both paths, `verctl` always runs `codesign --verify --strict --verbose=2 <path>` and checks that `codesign -dv` reports `runtime` and no ad-hoc signature before packing.
    - **Disable:** omit `macos_signing` or set `macos_signing: none`.
 2. **Raw targets (`format: raw`) with `macos_signing: installer` or `app`:**
-   - `build` produces the signed, notarized artifact (for example a `.pkg` installer, `.app.zip`, or `.mobileconfig`).
+   - `build` produces the `.pkg` installer, `.app.zip`, or `.mobileconfig`.
    - When `sign` is set, `verctl release asset` runs `sign` after `build`.
-   - Before staging a `.pkg` file, `verctl release asset` runs `pkgutil --check-signature <file>`, `spctl --assess -vv --type install <file>`, and `xcrun stapler validate <file>` unless overridden by an explicit `sign` step.
-   - Non-`.pkg` raw files (such as `.mobileconfig`) skip `pkgutil` and `stapler` checks automatically.
+   - Verification always runs after any `sign` step and before staging:
+     - For `.pkg` files (`macos_signing: installer`), `verctl` runs `pkgutil --check-signature <file>`, `spctl --assess -vv --type install <file>`, and `xcrun stapler validate <file>`.
+     - For `.app.zip` files (`macos_signing: app`), `verctl` unpacks into a temp dir and runs `codesign --verify --strict --deep` and `spctl --assess -vv --type execute` on the `.app` bundle.
+     - Non-`.pkg` and non-`.app.zip` raw files (such as `.mobileconfig`) skip `pkgutil` and `stapler` checks automatically.
 
 ### Alternatives considered
 

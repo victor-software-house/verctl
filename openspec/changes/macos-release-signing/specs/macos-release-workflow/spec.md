@@ -12,7 +12,7 @@ Define matrix signing metadata from `verctl status --github-output` and opt-in `
 
 #### Scenario: Mixed Linux and macOS targets emit distinct signing modes
 
-- **WHEN** `.ctl/ver.yaml` declares `linux-x64: {}`, `darwin-arm64: {macos_signing: app}`, and `macos-pkg: {format: raw, file: build/App.pkg, macos_signing: installer}`
+- **WHEN** `.ctl/ver.yaml` declares `linux-x64: {}`, `darwin-arm64: {macos_signing: app}`, and `macos-pkg: {os: darwin, arch: arm64, format: raw, file: build/App.pkg, macos_signing: installer}`
 - **THEN** `verctl status --github-output` writes `macos_signing: "none"` for `linux-x64`, `"app"` for `darwin-arm64`, and `"installer"` for `macos-pkg`
 
 ### Requirement: Reusable release workflow accepts macOS signing inputs and secrets
