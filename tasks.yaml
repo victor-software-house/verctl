@@ -458,39 +458,6 @@ horizon:
     notes:
       - 2026-11-10, split from package-discovery (VER-085) at one boundary of its work, because each change stays within the templates specs:budget word budgets.
 
-  - id: VER-113
-    title: Tag a Go module in a subdirectory with its path prefix
-    scope: release
-    outcome: >-
-      A go.mod package below the repository root releases under the tag dir/vX.Y.Z
-      that Go resolves.
-    kind: deferred
-    open: verctl 0.8.0 is released.
-    notes:
-      - Today it gets vX.Y.Z, which Go does not find for a nested module.
-
-  - id: VER-114
-    title: Render the Version PR changelog section in the content check
-    scope: versions
-    outcome: >-
-      The content check compares the new CHANGELOG section with the render of the
-      consumed fragments, so its text cannot be edited by hand.
-    kind: deferred
-    open: verctl 0.8.0 is released.
-    notes:
-      - content.rs copies the new section body from HEAD, so its bullets can change freely and become the Release body.
-
-  - id: VER-115
-    title: Treat a renamed CHANGELOG as unchanged sections
-    scope: versions
-    outcome: >-
-      A pull request that renames a CHANGELOG passes the added-section rule when
-      every section existed before.
-    kind: deferred
-    open: verctl 0.8.0 is released.
-    notes:
-      - Today every section of a renamed CHANGELOG reads as added.
-
   - id: VER-119
     title: Asset jobs reuse the build job binary
     scope: release.yml
@@ -559,6 +526,45 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-115
+    title: Treat a renamed CHANGELOG as unchanged sections
+    scope: versions
+    outcome: >-
+      A pull request that renames a CHANGELOG passes the added-section rule when
+      every section existed before.
+    notes:
+      - Today every section of a renamed CHANGELOG reads as added.
+    completed: 2026-12-04T01:25:50
+    evidence:
+      - Recognized moved/renamed CHANGELOG sections in checks/pull_request.rs via merge-base config and removed file bodies with integration tests
+    disposition: completed
+
+  - id: VER-114
+    title: Render the Version PR changelog section in the content check
+    scope: versions
+    outcome: >-
+      The content check compares the new CHANGELOG section with the render of the
+      consumed fragments, so its text cannot be edited by hand.
+    notes:
+      - content.rs copies the new section body from HEAD, so its bullets can change freely and become the Release body.
+    completed: 2026-12-04T01:25:49
+    evidence:
+      - Rendered Version PR CHANGELOG sections offline in checks/content/changelog.rs with external-author credit tolerance and integration tests
+    disposition: completed
+
+  - id: VER-113
+    title: Tag a Go module in a subdirectory with its path prefix
+    scope: release
+    outcome: >-
+      A go.mod package below the repository root releases under the tag dir/vX.Y.Z
+      that Go resolves.
+    notes:
+      - Today it gets vX.Y.Z, which Go does not find for a nested module.
+    completed: 2026-12-04T01:25:49
+    evidence:
+      - Added Go submodule tag prefixing in config/package.rs, config/sections.rs, publish/tags.rs, and assets.rs with unit tests
+    disposition: completed
+
   - id: VER-028
     title: Decide who owns a template in the shared .ctl/templates
     scope: verctl

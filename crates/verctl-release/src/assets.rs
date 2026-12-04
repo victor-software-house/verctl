@@ -204,10 +204,7 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         .first()
         .context("the config declares no packages")?;
     let version = package.current(config, root)?.version;
-    let tag = config.tags.render(
-        &version,
-        config.tags.uses_name().then_some(package.name.as_str()),
-    )?;
+    let tag = config.tags.render_for_package(&version, package)?;
     let bin = config
         .assets
         .as_ref()

@@ -802,3 +802,51 @@ fn colliding_per_package_template_refuses() {
     .expect_err("same rendered tag");
     assert!(format!("{error:#}").contains("same tag"), "{error:#}");
 }
+
+#[test]
+fn nested_go_module_prefixes_tag_with_its_directory() {
+    let cfg = Config::parse(indoc! {"
+        packages:
+          - name: tools
+            path: tools/go.mod
+    "})
+    .unwrap();
+    let planned = tags_for(&cfg, &[entry("tools", "1.2.3")]).unwrap();
+    assert_eq!(planned.len(), 1);
+    assert_eq!(planned[0].tag, "tools/v1.2.3");
+}
+
+#[test]
+fn root_and_nested_go_modules_each_get_their_go_tag() {
+    let cfg = Config::parse(indoc! {"
+        packages:
+          - name: root
+            path: go.mod
+          - name: cli
+            path: cmd/cli/go.mod
+    "})
+    .unwrap();
+    let planned = tags_for(&cfg, &[entry("root", "1.0.0"), entry("cli", "0.4.0")]).unwrap();
+    assert_eq!(
+        planned
+            .iter()
+            .map(|tag| tag.tag.as_str())
+            .collect::<Vec<_>>(),
+        ["v1.0.0", "cmd/cli/v0.4.0"]
+    );
+}
+
+#[test]
+fn nested_go_module_does_not_double_prefix_custom_template() {
+    let cfg = Config::parse(indoc! {r#"
+        packages:
+          - name: tools
+            path: ./tools/go.mod
+        tags:
+          template: "{name}/v{version}"
+    "#})
+    .unwrap();
+    let planned = tags_for(&cfg, &[entry("tools", "1.2.3")]).unwrap();
+    assert_eq!(planned.len(), 1);
+    assert_eq!(planned[0].tag, "tools/v1.2.3");
+}

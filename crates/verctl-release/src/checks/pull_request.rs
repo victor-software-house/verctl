@@ -8,7 +8,7 @@
 //! that bumps it. The next Version PR then releases that package under the new
 //! setting.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -50,7 +50,7 @@ pub fn problems(
     release_candidates: &[String],
 ) -> Result<Findings> {
     let mut found = Findings {
-        problems: added_sections(root, config, base, release_candidates)?,
+        problems: added_sections(root, config, inputs, base, release_candidates)?,
         notices: Vec::new(),
     };
     match publish_changes(root, config, inputs, base, release_candidates) {
@@ -76,9 +76,15 @@ pub struct Findings {
 }
 
 /// Each version section the working tree adds to a package CHANGELOG.
+///
+/// When a CHANGELOG path did not exist at the merge-base, sections carried
+/// over from a removed CHANGELOG file count as unchanged. A removed file
+/// matches either as the package's previous `changelog_path` in the
+/// merge-base config, or by matching section bodies.
 fn added_sections(
     root: &Path,
     config: &Config,
+    inputs: &Inputs,
     base: &MergeBase,
     release_candidates: &[String],
 ) -> Result<Vec<String>> {
@@ -96,22 +102,133 @@ fn added_sections(
         })
         .collect::<Result<Vec<&Path>>>()?;
     let released = git::files_on_merge_base(&root, &rels, release_candidates)?;
+    let mut renamed: Option<RenamedChangelogs> = None;
     let mut problems = Vec::new();
     for ((path, rel), released) in paths.iter().zip(&rels).zip(released) {
         let Some(head) = git::read_optional(path)? else {
             continue;
         };
+        let head_text = String::from_utf8_lossy(&head);
+        let head_sections = section_bodies(&head_text);
         let at_base = base.base_bytes(&content::relative(path, base.workdir())?)?;
-        let mut known = section_versions(&String::from_utf8_lossy(&at_base.unwrap_or_default()));
+        let mut known = section_versions(&String::from_utf8_lossy(
+            at_base.as_deref().unwrap_or_default(),
+        ));
         known.extend(section_versions(released.as_deref().unwrap_or_default()));
-        for version in section_versions(&String::from_utf8_lossy(&head)).difference(&known) {
-            problems.push(format!(
-                "{}: adds the section for {version}, which only the Version PR writes",
-                rel.display()
-            ));
+        if at_base.is_none() {
+            if renamed.is_none() {
+                renamed = Some(RenamedChangelogs::load(
+                    &root,
+                    inputs,
+                    base,
+                    release_candidates,
+                )?);
+            }
+            if let Some(sources) = &renamed {
+                known.extend(sources.known_for(config, &root, path, &head_sections));
+            }
+        }
+        for version in head_sections.keys() {
+            if !known.contains(version) {
+                problems.push(format!(
+                    "{}: adds the section for {version}, which only the Version PR writes",
+                    rel.display()
+                ));
+            }
         }
     }
     Ok(problems)
+}
+
+/// Removed files from the merge-base that a moved or renamed CHANGELOG may
+/// carry historical sections from.
+struct RenamedChangelogs {
+    /// For each package declared at the merge-base whose previous CHANGELOG
+    /// file no longer exists in the working tree, every version that file had.
+    by_package: BTreeMap<String, BTreeSet<Version>>,
+    /// Every version and trimmed section body present in any file removed
+    /// between the merge-base and the working tree.
+    removed_bodies: BTreeMap<Version, BTreeSet<String>>,
+}
+
+impl RenamedChangelogs {
+    fn load(
+        root: &Path,
+        inputs: &Inputs,
+        base: &MergeBase,
+        release_candidates: &[String],
+    ) -> Result<Self> {
+        let mut removed_bodies: BTreeMap<Version, BTreeSet<String>> = BTreeMap::new();
+        for changed in base.changed() {
+            if base.worktree_bytes(changed)?.is_some() {
+                continue;
+            }
+            let Some(bytes) = base.base_bytes(changed)? else {
+                continue;
+            };
+            for (version, bodies) in section_bodies(&String::from_utf8_lossy(&bytes)) {
+                removed_bodies.entry(version).or_default().extend(bodies);
+            }
+        }
+        let mut by_package = BTreeMap::new();
+        if let Ok(config_rel) = content::relative(&inputs.config, base.workdir())
+            && let Some(raw) = base.base_bytes(&config_rel)?
+            && let Ok(before) = Config::parse(&String::from_utf8_lossy(&raw))
+        {
+            for spec in &before.packages {
+                let old_path = spec.changelog_path(root);
+                let Ok(old_workdir_rel) = content::relative(&old_path, base.workdir()) else {
+                    continue;
+                };
+                if base.worktree_bytes(&old_workdir_rel)?.is_some() {
+                    continue;
+                }
+                let Some(old_bytes) = base.base_bytes(&old_workdir_rel)? else {
+                    continue;
+                };
+                let mut versions = section_versions(&String::from_utf8_lossy(&old_bytes));
+                if let Ok(old_root_rel) = old_path.strip_prefix(root)
+                    && let Some(Some(rel_text)) =
+                        git::files_on_merge_base(root, &[old_root_rel], release_candidates)?
+                            .into_iter()
+                            .next()
+                {
+                    versions.extend(section_versions(&rel_text));
+                }
+                by_package.insert(spec.name.clone(), versions);
+            }
+        }
+        Ok(Self {
+            by_package,
+            removed_bodies,
+        })
+    }
+
+    fn known_for(
+        &self,
+        config: &Config,
+        root: &Path,
+        path: &Path,
+        head_sections: &BTreeMap<Version, BTreeSet<String>>,
+    ) -> BTreeSet<Version> {
+        let mut known = BTreeSet::new();
+        for spec in &config.packages {
+            if spec.changelog_path(root) == path
+                && let Some(versions) = self.by_package.get(&spec.name)
+            {
+                known.extend(versions.iter().cloned());
+            }
+        }
+        for (version, bodies) in head_sections {
+            if let Some(previous) = self.removed_bodies.get(version)
+                && !bodies.is_empty()
+                && bodies.iter().all(|body| previous.contains(body))
+            {
+                known.insert(version.clone());
+            }
+        }
+        known
+    }
 }
 
 /// The version each `## name version` or `## version` heading names, as
@@ -119,12 +236,41 @@ fn added_sections(
 /// that is a version. A heading whose name changes still names the same
 /// version, so fixing a typo there adds none.
 fn section_versions(changelog: &str) -> BTreeSet<Version> {
-    changelog
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("## "))
-        .filter_map(|heading| heading.split_whitespace().last())
-        .filter_map(|word| Version::parse(word).ok())
-        .collect()
+    section_bodies(changelog).into_keys().collect()
+}
+
+/// Each `## name version` or `## version` section's version mapped to the
+/// trimmed bodies appearing under that version in `changelog`.
+fn section_bodies(changelog: &str) -> BTreeMap<Version, BTreeSet<String>> {
+    let mut sections: BTreeMap<Version, BTreeSet<String>> = BTreeMap::new();
+    let mut current: Option<(Version, String)> = None;
+    for line in changelog.lines() {
+        if let Some(heading) = line.trim().strip_prefix("## ") {
+            if let Some((version, body)) = current.take() {
+                sections
+                    .entry(version)
+                    .or_default()
+                    .insert(body.trim().to_owned());
+            }
+            if let Some(version) = heading
+                .split_whitespace()
+                .last()
+                .and_then(|word| Version::parse(word).ok())
+            {
+                current = Some((version, String::new()));
+            }
+        } else if let Some((_, body)) = &mut current {
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if let Some((version, body)) = current {
+        sections
+            .entry(version)
+            .or_default()
+            .insert(body.trim().to_owned());
+    }
+    sections
 }
 
 /// Each package, declared at the merge-base and in the working tree, whose

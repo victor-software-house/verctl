@@ -90,6 +90,17 @@ The refusal SHALL name the module path the release needs.
 - **WHEN** `go.mod` contains `module example.com/demo/v2 // v2.1.0` and `.changeset/fix.md` contains `demo: patch`
 - **THEN** `verctl version --dry-run` plans `demo` from `2.1.0` to `2.1.1`
 
+### Requirement: A nested Go module's release tag carries its directory prefix
+
+When a `go.mod` package lives in a subdirectory `dir/go.mod` and the tag
+template does not already include `{name}`, verctl SHALL prefix the rendered
+release tag with `<dir>/` so Go resolves the submodule at `<dir>/vX.Y.Z`.
+
+#### Scenario: A nested Go module releases under its subdirectory tag
+
+- **WHEN** package `cli` declares `path: cmd/cli/go.mod` at `1.2.3` with the default `v{version}` tag format
+- **THEN** `verctl release` plans tag `cmd/cli/v1.2.3`
+
 ### Requirement: A VERSION file contains only the version
 
 The stock `VERSION` driver SHALL read a file that contains one version and an optional final newline.

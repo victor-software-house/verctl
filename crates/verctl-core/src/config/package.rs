@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
@@ -338,6 +339,34 @@ impl PackageSpec {
             .parent()
             .unwrap_or(root)
             .join("CHANGELOG.md")
+    }
+
+    /// The normalized subdirectory prefix for a nested Go module (`go.mod`
+    /// below the repository root), such as `"tools"` for `tools/go.mod` or
+    /// `"cmd/tools"` for `cmd/tools/go.mod`. `None` for a root `go.mod` or any
+    /// other manifest.
+    ///
+    /// Per the [Go modules reference], tags for a module in a subdirectory
+    /// carry that directory followed by `/` before the `vX.Y.Z` version.
+    ///
+    /// [Go modules reference]: https://go.dev/ref/mod#vcs-version
+    #[must_use]
+    pub fn go_submodule_prefix(&self) -> Option<String> {
+        if self.path.file_name() != Some(OsStr::new("go.mod")) {
+            return None;
+        }
+        let parent = self.path.parent()?;
+        let parts: Vec<&str> = parent
+            .components()
+            .filter_map(|component| match component {
+                Component::Normal(part) => part.to_str(),
+                Component::CurDir
+                | Component::ParentDir
+                | Component::RootDir
+                | Component::Prefix(_) => None,
+            })
+            .collect();
+        (!parts.is_empty()).then(|| parts.join("/"))
     }
 
     /// The version driver. It is the stock or named driver with this package's

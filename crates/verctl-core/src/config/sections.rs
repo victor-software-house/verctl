@@ -8,11 +8,11 @@ use garde::Validate;
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Serialize, de};
 
-use super::Config;
 use super::validate::{
     each_id_is_declared, no_id_is_listed_twice, non_empty_hook_argv, pin_package_is_declared,
     something_to_rewrite, tag_template_placeholders,
 };
+use super::{Config, PackageSpec};
 
 /// A file that serves a package version and must track it.
 #[derive(Debug, Clone, Deserialize, Validate)]
@@ -185,6 +185,43 @@ impl Tags {
             self.template
         );
         Ok(out)
+    }
+
+    /// Render the tag and prepend `prefix/` when `prefix` is `Some` and the
+    /// rendered tag does not already start with that prefix.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error under the conditions of [`Self::render`].
+    pub fn render_with_prefix(
+        &self,
+        version: &str,
+        name: Option<&str>,
+        prefix: Option<&str>,
+    ) -> Result<String> {
+        let tag = self.render(version, name)?;
+        let Some(prefix) = prefix else {
+            return Ok(tag);
+        };
+        if tag
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with('/'))
+        {
+            return Ok(tag);
+        }
+        Ok(format!("{prefix}/{tag}"))
+    }
+
+    /// Render the tag for `package`, including its Go submodule directory
+    /// prefix when `package` is a nested `go.mod`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error under the conditions of [`Self::render`].
+    pub fn render_for_package(&self, version: &str, package: &PackageSpec) -> Result<String> {
+        let name = self.uses_name().then_some(package.name.as_str());
+        let prefix = package.go_submodule_prefix();
+        self.render_with_prefix(version, name, prefix.as_deref())
     }
 }
 

@@ -22,7 +22,8 @@ pub use body::{PR_BODY_LIMIT, pr_body};
 use pr::Origin;
 pub use pr::{
     FragmentOrigin, PrAction, RecoveredFragment, VersionPr, close_stale_pr, credits,
-    open_or_update_pr, origins, origins_with, recovered_fragments,
+    open_or_update_pr, origins, origins_from, origins_with, recovered_fragments,
+    recovered_fragments_from,
 };
 
 /// Every package's version in the released tree.

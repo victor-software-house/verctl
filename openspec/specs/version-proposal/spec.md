@@ -104,6 +104,16 @@ version, whatever the pull request's base.
 - **WHEN** a pull request changes the heading `## dmeo 0.3.0` to `## demo 0.3.0`
 - **THEN** `verctl check` exits zero, because the pull request adds no version
 
+#### Scenario: A CHANGELOG moved or renamed without adding a section
+
+- **WHEN** a pull request moves `CHANGELOG.md` to `docs/CHANGELOG.md` and updates `changelog:` in `.ctl/ver.yaml`, carrying over only existing version sections
+- **THEN** `verctl check` exits zero
+
+#### Scenario: A CHANGELOG moved while adding a new section
+
+- **WHEN** a pull request moves `CHANGELOG.md` to `docs/CHANGELOG.md` and also adds `## demo 0.3.1`
+- **THEN** `verctl check` exits non-zero and names `docs/CHANGELOG.md` and `0.3.1`
+
 ### Requirement: check requires a release for a publish change
 
 A pull request that is not a Version PR SHALL fail when it changes whether
