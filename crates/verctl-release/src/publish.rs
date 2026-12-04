@@ -12,6 +12,7 @@ use serde::Serialize;
 use verctl_core::config::Config;
 use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_core::{bump, graph};
+use verctl_git as git;
 use verctl_github as github;
 use verctl_registry::CratesIo;
 
