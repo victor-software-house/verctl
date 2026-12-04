@@ -210,7 +210,7 @@ It ships as a patch.
 [publisher]: ../../../../crates/verctl-release/src/publisher.rs
 [queue]: ../../../../tasks.yaml
 [rsm]: ../../release-state-machine/design.md
-[bb]: ../../building-blocks/design.md
+[bb]: ../2026-12-03-building-blocks/design.md
 [bie]: ../../built-in-ecosystems/design.md
 [mise-backends]: https://mise.jdx.dev/dev-tools/backends/
 [mise-options]: https://github.com/jdx/mise/blob/e86a75a4bdcf6c67626ea80792a7bb9f43bc943e/src/toolset/tool_version_options.rs

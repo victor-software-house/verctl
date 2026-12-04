@@ -154,15 +154,15 @@ fn selected_packages<'a>(
     planned: &'a Plan,
     here: &pending::Commit,
 ) -> Vec<(&'a PackageSpec, &'a Entry)> {
-    config
+    planned
         .packages
         .iter()
-        .zip(&planned.packages)
-        .filter(|(_, entry)| {
+        .filter(|entry| {
             here.packages
                 .iter()
                 .any(|package| package.name == entry.name)
         })
+        .filter_map(|entry| config.find(&entry.name).ok().map(|spec| (spec, entry)))
         .collect()
 }
 

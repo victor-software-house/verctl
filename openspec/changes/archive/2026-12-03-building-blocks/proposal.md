@@ -48,6 +48,6 @@ The operator approved this as decision 5 of [release-state-machine][rsm] on
 1. Code: `src/config.rs`, `src/versions.rs`, `src/publish.rs`, and a new
    steps module.
 
-[rsm]: ../release-state-machine/proposal.md
-[bie]: ../built-in-ecosystems/proposal.md
-[ver-011]: ../../../tasks.yaml
+[rsm]: ../../release-state-machine/proposal.md
+[bie]: ../../built-in-ecosystems/proposal.md
+[ver-011]: ../../../../tasks.yaml

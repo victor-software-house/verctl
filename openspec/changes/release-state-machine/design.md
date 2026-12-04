@@ -357,6 +357,6 @@ their previous config from git.
 [rc]: ../archive/2026-12-01-release-completion/design.md
 [vpi]: ../archive/2026-12-01-version-pr-identity/design.md
 [vpc]: ../archive/2026-11-10-version-pr-content/design.md
-[bb]: ../building-blocks/design.md
+[bb]: ../archive/2026-12-03-building-blocks/design.md
 [bie]: ../built-in-ecosystems/design.md
 [queue]: ../../../tasks.yaml

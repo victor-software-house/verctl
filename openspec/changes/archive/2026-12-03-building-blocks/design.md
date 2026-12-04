@@ -102,6 +102,6 @@ repositories declare no step at all. Steps remain for what no built-in covers.
 That is generated version files, smoke tests before publish, announcements
 after a release, and every block of a stack verctl does not ship.
 
-[rsm]: ../release-state-machine/design.md
-[bie]: ../built-in-ecosystems/design.md
-[ver-034]: ../../../tasks.yaml
+[rsm]: ../../release-state-machine/design.md
+[bie]: ../../built-in-ecosystems/design.md
+[ver-034]: ../../../../tasks.yaml

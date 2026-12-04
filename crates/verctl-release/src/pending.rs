@@ -280,7 +280,9 @@ pub fn pending(
     let mut releases: BTreeMap<String, ReleaseState> = BTreeMap::new();
     let mut counts: BTreeMap<String, Count> = BTreeMap::new();
     let mut post_tag_members: BTreeSet<String> = BTreeSet::new();
-    for (index, (spec, entry)) in config.packages.iter().zip(&planned.packages).enumerate() {
+    let primary = config.packages.first().map(|spec| spec.name.as_str());
+    for entry in &planned.packages {
+        let spec = config.find(&entry.name)?;
         let zero = bump::unreleased(&entry.version);
         if zero && !zero_planned(config, root, spec, entry, crates_io_index, new_crates)? {
             continue;
@@ -318,11 +320,12 @@ pub fn pending(
             asked,
         };
         let listed = registry_lists(&lookup, spec, entry, release, count, &mut post_tag_members)?;
-        let head_targets: &[MatrixTarget] = if index == 0 { &targets } else { &[] };
+        let is_primary = Some(entry.name.as_str()) == primary;
+        let head_targets: &[MatrixTarget] = if is_primary { &targets } else { &[] };
         let declared = checked_targets(head_targets, &release.assets, || {
             declared_at(root, config_path, &release_commit)
         })?;
-        let carried = if index == 0 { bundle } else { None };
+        let carried = if is_primary { bundle } else { None };
         let owed = checked_bundle(carried, &release.assets, || {
             packslip_declared_at(root, config_path, &release_commit)
         })?;

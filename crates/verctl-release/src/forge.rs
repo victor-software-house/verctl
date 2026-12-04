@@ -3,10 +3,12 @@
 //! Keeps `verctl-core`, `verctl-git`, and `verctl-github` free of dependencies
 //! on each other.
 
+use std::ffi::OsStr;
 use std::path::Path;
 
 use anyhow::Result;
 use verctl_core::config::{self, Config};
+use verctl_core::graph;
 use verctl_core::repo::Repo;
 
 /// Resolve the GitHub repository from `GITHUB_REPOSITORY` or the local git
@@ -41,15 +43,22 @@ pub fn base_branch(root: &Path) -> Result<String> {
 /// names an untracked `packslip.manifest`.
 pub fn load_config(path: &Path) -> Result<Config> {
     let config = Config::load(path)?;
-    if config
+    let root = config::root_of(path);
+    let needs_tracked = config
         .packslip
         .as_ref()
         .and_then(|packslip| packslip.manifest.as_ref())
         .is_some()
-    {
-        let root = config::root_of(path);
+        || config.packages.iter().any(|spec| {
+            spec.ecosystem.is_none()
+                && !spec.marker
+                && spec.path.file_name() == Some(OsStr::new("package.json"))
+        });
+    if needs_tracked {
         let tracked = verctl_git::tracked(&root)?;
         config.verify_packslip_tracked(&tracked)?;
+        graph::verify_ecosystems(&config, &tracked)?;
     }
+    graph::validate(&config, &root)?;
     Ok(config)
 }

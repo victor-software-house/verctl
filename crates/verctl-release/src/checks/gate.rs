@@ -512,12 +512,10 @@ fn post_tag_members_on_default(
     let planned = publish::plan(config, root)?;
     let mut added = BTreeSet::new();
     for (row, prev) in moved {
-        let Some((spec, entry)) = config
-            .packages
-            .iter()
-            .zip(&planned.packages)
-            .find(|(spec, _)| spec.name == row.name)
-        else {
+        let Some(entry) = planned.packages.iter().find(|entry| entry.name == row.name) else {
+            continue;
+        };
+        let Ok(spec) = config.find(&entry.name) else {
             continue;
         };
         if entry.argv.is_empty() || publisher::workspace_members(config, spec, root)?.is_none() {
