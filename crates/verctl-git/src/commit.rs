@@ -59,7 +59,7 @@ pub fn commit_branch_and_push(
     let Some(_) = write_commit_on_branch(&repo, &workdir, &parent, branch, message, paths)? else {
         return Ok(PushOutcome::Empty);
     };
-    let url = format!("https://github.com/{}/{}.git", github.owner, github.name);
+    let url = crate::github_https_url(&format!("{}/{}", github.owner, github.name));
     push(repo.git_dir(), &url, branch, token)?;
     Ok(PushOutcome::Pushed)
 }

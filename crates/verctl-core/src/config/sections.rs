@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize, de};
 
 use super::Config;
 use super::validate::{
-    each_id_is_declared, no_id_is_listed_twice, non_empty_hook_argv, something_to_rewrite,
-    tag_template_placeholders,
+    each_id_is_declared, no_id_is_listed_twice, non_empty_hook_argv, pin_package_is_declared,
+    something_to_rewrite, tag_template_placeholders,
 };
 
 /// A file that serves a package version and must track it.
@@ -41,6 +41,7 @@ pub struct Pin {
     #[serde(skip)]
     pub patterns: Vec<PinPattern>,
     /// The package whose version this file serves.
+    #[garde(custom(pin_package_is_declared))]
     pub package: String,
 }
 

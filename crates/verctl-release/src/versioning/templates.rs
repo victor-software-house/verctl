@@ -30,7 +30,7 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use ctl_core::Surface;
 use ctl_core::surface::add_fragments;
-use ctl_core::validate::{inside_the_repo, one_file_name};
+use ctl_core::validate::{cannot_be_empty, inside_the_repo, one_file_name};
 use garde::Validate;
 use minijinja::value::Value;
 use minijinja::{Environment, State, UndefinedBehavior, context};
@@ -38,6 +38,9 @@ use serde::Deserialize;
 use verctl_core::config::{Pin, Templates};
 use verctl_core::pins;
 use verctl_git as git;
+
+/// The owner name this CLI renders in the shared `.ctl/templates/` tree.
+const OWNER: &str = "verctl";
 
 /// What a template declares about the file it serves. The declarations are
 /// top-level `{%- set … -%}` exports in Jinja's own syntax, read as one schema
@@ -65,6 +68,14 @@ struct Declared {
     /// 0644.
     #[serde(default)]
     executable: bool,
+    /// Which CLI renders this template in the shared `.ctl/templates/`
+    /// directory. When omitted, `"verctl"`. A template declaring another owner
+    /// (such as `"qctl"`) is skipped by `verctl`.
+    #[serde(default = "Declared::default_owner")]
+    #[garde(custom(cannot_be_empty(
+        "omit owner for verctl, or name the CLI that owns this template"
+    )))]
+    owner: String,
 }
 
 /// Render every served template and return the files written.
@@ -230,14 +241,23 @@ fn render(
         let compiled = environment
             .template_from_named_str(&name, &source)
             .with_context(|| format!("parse template {name}"))?;
-        let captured = compiled
-            .render_captured(&context)
-            .with_context(|| format!("render template {}", template.display()))?;
+        let captured = match compiled.render_captured(&context) {
+            Ok(captured) => captured,
+            Err(_) if is_foreign_template(&name, &source) => continue,
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("render template {}", template.display()));
+            }
+        };
         let body = captured.output().to_owned();
         let declared = Declared::parse(&template, config, captured.state())?;
+        if declared.owner != OWNER {
+            continue;
+        }
         let target = declared.target();
         ensure_inside(root, &target).with_context(|| format!("template {}", template.display()))?;
         refuse_pinned(&template, &target, pins)?;
+        refuse_duplicate_target(&template, &target, &rendered)?;
         rendered.push(Served {
             template,
             target,
@@ -246,6 +266,49 @@ fn render(
         });
     }
     Ok(rendered)
+}
+
+/// Whether `source` declares an `owner` other than [`OWNER`] when rendered
+/// leniently. A template owned by another CLI can reference context variables
+/// `verctl` does not provide, so a strict render fails before `Declared::parse`
+/// runs; this probe lets `verctl` skip it without masking errors in its own
+/// templates.
+fn is_foreign_template(name: &str, source: &str) -> bool {
+    let mut probe = Environment::new();
+    probe.set_undefined_behavior(UndefinedBehavior::Chainable);
+    probe.set_keep_trailing_newline(true);
+    if add_fragments(&mut probe).is_err() {
+        return false;
+    }
+    let Ok(compiled) = probe.template_from_named_str(name, source) else {
+        return false;
+    };
+    let Ok(captured) = compiled.render_captured(context! {}) else {
+        return false;
+    };
+    let Some(owner) = captured.state().lookup("owner") else {
+        return false;
+    };
+    owner
+        .as_str()
+        .is_some_and(|value| !value.trim().is_empty() && value != OWNER)
+}
+
+/// A served file has one template. Two templates resolving to the same target
+/// would let whichever runs last silently overwrite the other.
+fn refuse_duplicate_target(template: &Path, target: &Path, earlier: &[Served]) -> Result<()> {
+    if let Some(first) = earlier
+        .iter()
+        .find(|served| without_cur_dir(&served.target).eq(without_cur_dir(target)))
+    {
+        bail!(
+            "{target} has two owners: templates {first} and {second} both render it; keep one",
+            target = target.display(),
+            first = first.template.display(),
+            second = template.display(),
+        );
+    }
+    Ok(())
 }
 
 /// A served file has one owner. `version` rewrites pins before it renders
@@ -277,6 +340,10 @@ fn without_cur_dir(path: &Path) -> impl Iterator<Item = Component<'_>> {
 }
 
 impl Declared {
+    fn default_owner() -> String {
+        OWNER.to_owned()
+    }
+
     /// Read the whole schema at once from an evaluated template, with `name`
     /// seeded. Types and shapes belong to the schema: `path = 5` and
     /// `name = "a/b"` fail here instead of at write time.

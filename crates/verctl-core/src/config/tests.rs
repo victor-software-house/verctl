@@ -669,6 +669,21 @@ fn a_config_that_breaks_a_rule_stops_the_load() {
             "pins[0].file: must stay inside the repository",
         ),
         (
+            "a pin naming an undeclared package",
+            formatdoc! {r#"
+                {PACKAGE}
+                patterns:
+                  install:
+                    match: "demo@{{version}} --"
+
+                pins:
+                  - file: README.md
+                    package: ghost
+                    patterns: [install]
+            "#},
+            r#"pins[0].package: "ghost" is not a declared package"#,
+        ),
+        (
             "a machine no label can find",
             formatdoc! {"
                 {PACKAGE}
