@@ -12,6 +12,7 @@ Add one `workflow_call` output and one optional `workflow_call` input to [`.gith
    - Names a workflow artifact uploaded earlier in the same run by an external build job.
    - In `publish`, when `inputs.external-assets-artifact != ''`, an `actions/download-artifact` step downloads it into `${{ runner.temp }}/assets` (merging cleanly beside any `verctl-asset-*` downloads from internal matrix legs).
    - `VERCTL_ASSETS_DIR` sets `${{ runner.temp }}/assets` whenever `needs.assets.result == 'success'`, `inputs.external-assets-artifact != ''`, or `needs.plan.outputs.packslip-attest != ''`.
+   - The `Attest the tarballs` step also runs when `inputs.external-assets-artifact != ''` and `packslip.attest` is `true`, so external files get provenance before `verctl release packslip` links them by digest.
    - **Override and disable:** omit `external-assets-artifact` (the default `""`) to leave `publish` behavior unchanged.
 
 ### Alternatives considered

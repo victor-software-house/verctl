@@ -5,7 +5,7 @@ Compile, format, lint, and test tasks run on CI or the build host, not on the au
 
 ## 1. Reusable workflow external-asset handoff
 
-- [ ] 1.1 Expose `pending` as a `workflow_call` output and add the optional `external-assets-artifact` input in [`.github/workflows/release.yml`][release-yml], downloading into `${{ runner.temp }}/assets` and setting `VERCTL_ASSETS_DIR` in `publish`.
+- [ ] 1.1 Expose `pending` as a `workflow_call` output and add the optional `external-assets-artifact` input in [`.github/workflows/release.yml`][release-yml], downloading into `${{ runner.temp }}/assets`, attesting them when `packslip.attest` is `true`, and setting `VERCTL_ASSETS_DIR` in `publish`.
   Verify: `mise run lint:workflows` and `mise run lint:workflow-policy` pass in CI with zero findings.
 
 ## 2. Multi-file raw targets (`verctl-core`, `verctl-release`)
