@@ -1,12 +1,13 @@
 //! HEAD declared-assets resolution for `pending`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::env;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::{env, fs};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use verctl_core::bump;
 use verctl_core::config::{Config, MacosSigning};
+use verctl_git as git;
 
 use super::Assets;
 use crate::assets::{self, MatrixTarget};
@@ -101,24 +102,40 @@ pub(super) fn resolve(
         external,
         macos_signing,
         outputs,
-        root_prefix: staged_prefix(root),
+        root_prefix: staged_prefix(root)?,
         bundle,
         tag: plan.tag,
     })
 }
 
-/// Relative prefix from the checkout root to `root` when `root` is a
-/// subdirectory, or `None` when staged assets land directly at the checkout
-/// root.
-fn staged_prefix(root: &Path) -> Option<String> {
-    let relative = if root.is_absolute() {
-        env::current_dir()
-            .ok()
-            .and_then(|cwd| root.strip_prefix(cwd).ok().map(Path::to_path_buf))?
-    } else {
-        root.to_path_buf()
-    };
-    let cleaned = relative.strip_prefix(".").unwrap_or(&relative);
-    let text = cleaned.to_str()?.trim_matches('/');
-    (!text.is_empty()).then(|| text.to_owned())
+/// Relative prefix from the checkout root (the git worktree root covering
+/// `root`, else `GITHUB_WORKSPACE`, else the current working directory) to
+/// `root`, or `None` when staged assets land directly at the checkout root.
+fn staged_prefix(root: &Path) -> Result<Option<String>> {
+    let base = git::workdir_covering(root)
+        .or_else(|| {
+            env::var_os("GITHUB_WORKSPACE")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        })
+        .map_or_else(
+            || env::current_dir().context("read current working directory"),
+            Ok,
+        )?;
+    let abs_root =
+        fs::canonicalize(root).with_context(|| format!("resolve asset root {}", root.display()))?;
+    let abs_base = fs::canonicalize(&base)
+        .with_context(|| format!("resolve checkout root {}", base.display()))?;
+    let relative = abs_root.strip_prefix(&abs_base).with_context(|| {
+        format!(
+            "asset root {} is outside checkout root {}",
+            abs_root.display(),
+            abs_base.display()
+        )
+    })?;
+    let text = relative
+        .to_str()
+        .with_context(|| format!("asset root {} is not valid UTF-8", relative.display()))?
+        .trim_matches('/');
+    Ok((!text.is_empty()).then(|| text.to_owned()))
 }

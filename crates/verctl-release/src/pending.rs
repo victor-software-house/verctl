@@ -43,7 +43,7 @@ pub(crate) use cargo::{cargo_packages_at, publishable_package_name};
 use head::HeadAssets;
 pub use state::write_github_output;
 #[cfg(test)]
-use state::{PackageState, group};
+use state::{PackageState, group, state_of};
 use state::{Registry, group_with, state_of_with};
 #[cfg(test)]
 use targets::DeclaredTargets;

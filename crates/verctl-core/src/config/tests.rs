@@ -2125,6 +2125,18 @@ fn multi_file_raw_outputs_and_attest_reject_invalid_configs() {
             "},
             "assets.macos-bundle.outputs cannot be set beside name",
         ),
+    ] {
+        let error = format!(
+            "{:#}",
+            load(&format!("{PACKAGE}{snippet}")).expect_err(expected)
+        );
+        assert!(error.contains(expected), "{snippet} | error: {error}");
+    }
+}
+
+#[test]
+fn multi_file_raw_outputs_reject_clashes_and_invalid_signing() {
+    for (snippet, expected) in [
         (
             indoc! {"
                 runners:
