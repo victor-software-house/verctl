@@ -396,15 +396,16 @@ fn steps_filtered(
         }
     };
     for entry in entries {
-        if entry.from == entry.to || overridden.contains(entry.name.as_str()) {
+        if entry.from == entry.to {
             continue;
         }
         let Some(after) = entry.driver.after() else {
             continue;
         };
+        let is_overridden = overridden.contains(entry.name.as_str());
         match detect::owner(&entry.path) {
             Some(owner) if owner.command() == after => {
-                if idle(entry, &owner) != Some(true) {
+                if !is_overridden && idle(entry, &owner) != Some(true) {
                     push(Step {
                         argv: owner.argv,
                         dir: owner.dir,

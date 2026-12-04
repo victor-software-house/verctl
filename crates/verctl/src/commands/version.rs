@@ -202,7 +202,7 @@ fn apply_version_writes(input: VersionWriteInput<'_>) -> Result<AppliedVersion> 
     after.extend(declared_commands);
     after.extend(step_commands(&legacy_after));
     prepare::run_steps(&owner_steps)?;
-    let step_written = run_declared_version_steps(config, root, plan)?;
+    let step_written = run_declared_version_steps(config, root, plan, &extra_dependents)?;
     let mut pinned = pins::write(root, &config.pins, planned)?;
     pinned.extend(templates::write(
         root,
@@ -285,8 +285,20 @@ fn run_declared_version_steps(
     config: &Config,
     root: &Path,
     plan: &[prepare::PlanEntry],
+    extra_dependents: &[PathBuf],
 ) -> Result<Vec<PathBuf>> {
+    let extra_lockfile_specs: Vec<_> = extra_dependents
+        .iter()
+        .filter_map(|manifest| {
+            config
+                .packages
+                .iter()
+                .find(|spec| root.join(&spec.path) == *manifest)
+                .filter(|spec| spec.lockfile_step(config).is_some())
+        })
+        .collect();
     let has_any = !config.at.version.is_empty()
+        || !extra_lockfile_specs.is_empty()
         || plan.iter().any(|entry| {
             config.find(&entry.name).ok().is_some_and(|spec| {
                 spec.lockfile_step(config).is_some() || !spec.at.version.is_empty()
@@ -316,60 +328,102 @@ fn run_declared_version_steps(
         let mut target = StepTarget::new(&entry.name, &entry.to);
         target.previous_version = Some(&entry.from);
         if let Some(step_name) = spec.lockfile_step(config) {
-            let step = config
-                .steps
-                .get(step_name)
-                .with_context(|| format!("missing step {step_name:?}"))?;
-            let changed = steps::run_step(
+            written.extend(run_lockfile_step(
+                config,
                 root,
                 step_name,
-                step,
                 plan_file.path(),
-                Some(&target),
-                WritePolicy::Enforced,
-            )?;
-            steps::verify_lockfile_step(
-                root,
-                step_name,
-                step,
-                &entry.name,
+                &target,
                 &entry.path,
-                &entry.to,
-            )?;
-            written.extend(changed.into_iter().map(|rel| root.join(rel)));
+            )?);
         }
         for step_name in &spec.at.version {
-            let step = config
-                .steps
-                .get(step_name)
-                .with_context(|| format!("missing step {step_name:?}"))?;
-            let changed = steps::run_step(
+            written.extend(run_named_step(
+                config,
                 root,
                 step_name,
-                step,
                 plan_file.path(),
                 Some(&target),
-                WritePolicy::Enforced,
-            )?;
-            written.extend(changed.into_iter().map(|rel| root.join(rel)));
+            )?);
+        }
+    }
+    for spec in extra_lockfile_specs {
+        if let Some(step_name) = spec.lockfile_step(config) {
+            let current = spec.current(config, root)?;
+            let target = StepTarget::new(&spec.name, &current.version);
+            written.extend(run_lockfile_step(
+                config,
+                root,
+                step_name,
+                plan_file.path(),
+                &target,
+                &current.path,
+            )?);
         }
     }
     for step_name in &config.at.version {
-        let step = config
-            .steps
-            .get(step_name)
-            .with_context(|| format!("missing step {step_name:?}"))?;
-        let changed = steps::run_step(
+        written.extend(run_named_step(
+            config,
             root,
             step_name,
-            step,
             plan_file.path(),
             None,
-            WritePolicy::Enforced,
-        )?;
-        written.extend(changed.into_iter().map(|rel| root.join(rel)));
+        )?);
     }
     Ok(written)
+}
+
+fn run_named_step(
+    config: &Config,
+    root: &Path,
+    step_name: &str,
+    plan_path: &Path,
+    target: Option<&StepTarget<'_>>,
+) -> Result<Vec<PathBuf>> {
+    let step = config
+        .steps
+        .get(step_name)
+        .with_context(|| format!("missing step {step_name:?}"))?;
+    let changed = steps::run_step(
+        root,
+        step_name,
+        step,
+        plan_path,
+        target,
+        WritePolicy::Enforced,
+    )?;
+    Ok(changed.into_iter().map(|rel| root.join(rel)).collect())
+}
+
+fn run_lockfile_step(
+    config: &Config,
+    root: &Path,
+    step_name: &str,
+    plan_path: &Path,
+    target: &StepTarget<'_>,
+    manifest: &Path,
+) -> Result<Vec<PathBuf>> {
+    let step = config
+        .steps
+        .get(step_name)
+        .with_context(|| format!("missing step {step_name:?}"))?;
+    let changed = steps::run_step(
+        root,
+        step_name,
+        step,
+        plan_path,
+        Some(target),
+        WritePolicy::Enforced,
+    )?;
+    steps::verify_lockfile_step(
+        root,
+        step_name,
+        step,
+        target.package,
+        manifest,
+        target.version,
+    )?;
+    Ok(changed.into_iter().map(|rel| root.join(rel)).collect())
 }
 
 fn plan_bumps(plan: &[prepare::PlanEntry]) -> Vec<VersionBump> {
