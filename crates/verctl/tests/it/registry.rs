@@ -14,7 +14,7 @@ use indoc::{formatdoc, indoc};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::task;
-use verctl::config::{self, Config};
+use verctl::config::Config;
 use verctl::github::{self, Repo};
 use verctl::registry_check::{self, Crate, Evidence, Origin, Report, State, TrustpubOnly};
 use verctl::registry_token::{NewCrates, OWNER};
@@ -123,7 +123,7 @@ fn write_workspace(root: &Path, members: &[&str]) {
 
 /// The crates of the repository at `root`, placed against `origin/main`.
 fn crates_of(root: &Path) -> Vec<Crate> {
-    let config = Config::load(&root.join(config::FILE)).unwrap();
+    let config = Config::load(&root.join(common::TEST_CONFIG_FILE)).unwrap();
     registry_check::crates(&config, root, &versions::stock_candidates()).unwrap()
 }
 
@@ -356,7 +356,7 @@ async fn no_owners_skips_the_owner_proof() {
     assert_eq!(report.failures(), Vec::<String>::new());
     assert_eq!(
         report.notices(),
-        ["demo: owner proof skipped; set owners in .ctl/ver.yaml to prove them"]
+        ["demo: owner proof skipped; set owners in .config/ver.toml to prove them"]
     );
 }
 
@@ -593,7 +593,7 @@ async fn a_rerun_repeats_the_proof() {
 #[tokio::test]
 async fn trust_with_a_missing_entry() {
     let repo = repository("owners: [any-victor]", &["demo", "demo-core"], &[]);
-    let config = Config::load(&repo.path().join(config::FILE)).unwrap();
+    let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     assert_eq!(config.release_workflow, "release.yml");
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["any-victor"]).await;
@@ -628,7 +628,7 @@ async fn trust_with_a_missing_entry() {
 #[tokio::test]
 async fn trust_with_a_refused_crate_still_checks_the_next() {
     let repo = repository("owners: [any-victor]", &["demo", "demo-core"], &[]);
-    let config = Config::load(&repo.path().join(config::FILE)).unwrap();
+    let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["any-victor"]).await;
     owned_by(&server, "demo-core", &["any-victor"]).await;
@@ -663,7 +663,7 @@ async fn trust_with_a_refused_crate_still_checks_the_next() {
 #[tokio::test]
 async fn trust_looks_for_the_release_workflow() {
     let repo = repository("release_workflow: self-release.yml", &["demo"], &[]);
-    let config = Config::load(&repo.path().join(config::FILE)).unwrap();
+    let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["any-victor"]).await;
     entries(&server, "demo", &["self-release.yml"]).await;
@@ -676,7 +676,7 @@ async fn trust_looks_for_the_release_workflow() {
 #[tokio::test]
 async fn trust_with_no_token_sends_no_request() {
     let repo = repository("owners: [any-victor]", &["demo"], &[]);
-    let config = Config::load(&repo.path().join(config::FILE)).unwrap();
+    let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
     entries(&server, "demo", &["release.yml"]).await;
     let api = server.uri();
@@ -719,7 +719,7 @@ async fn registry_fails_when_trustpub_only_is_disabled() {
         "{failures:?}"
     );
     assert!(
-        failures[0].contains("trusted_publishing_only: false"),
+        failures[0].contains("trusted_publishing_only = false"),
         "{failures:?}"
     );
     assert!(
@@ -751,7 +751,7 @@ async fn trusted_publishing_only_false_allows_token_publishes() {
         &["demo"],
         &[],
     );
-    let config = Config::load(&repo.path().join(config::FILE)).unwrap();
+    let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["any-victor"]).await;
     allow_token_publishes(&server, "demo").await;
@@ -780,7 +780,7 @@ async fn trusted_publishing_only_false_allows_token_publishes() {
 #[tokio::test]
 async fn trust_fails_when_trustpub_only_is_disabled() {
     let repo = repository("owners: [any-victor]", &["demo", "demo-core"], &[]);
-    let config = Config::load(&repo.path().join(config::FILE)).unwrap();
+    let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["any-victor"]).await;
     owned_by(&server, "demo-core", &["any-victor"]).await;

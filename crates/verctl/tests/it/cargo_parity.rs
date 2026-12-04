@@ -538,7 +538,7 @@ fn verctl_status_on_virtual_workspace_needs_no_cargo_on_path() {
         dir.path(),
         &[
             (
-                ".ctl/ver.yaml",
+                ".config/ver.yaml",
                 indoc! {"
                     packages:
                       - name: demo

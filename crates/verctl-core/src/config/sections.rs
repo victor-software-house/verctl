@@ -99,18 +99,22 @@ impl TryFrom<String> for ReleaseCheck {
 
 /// The directory every ctl CLI shares, so a repo root gains one entry however
 /// many of them it uses. verctl owns the files it names here and nothing else.
-pub const DIR: &str = ".ctl";
+pub const DIR: &str = ctl_core::input::CONFIG_DIR;
 
-/// verctl's declarations, named after the task an operator runs (`mise run
-/// ver`) rather than after the crate that reads them.
-pub const FILE: &str = ".ctl/ver.yaml";
+/// The config file stem inside [`DIR`] (`ver.{toml,yaml,yml,jsonc,json}`).
+pub const STEM: &str = "ver";
+
+/// verctl's default declarations path, named after the task an operator runs
+/// (`mise run ver`) rather than after the crate that reads them.
+pub const FILE: &str = ".config/ver.toml";
 
 /// The directory a config governs: what every `path` in it is relative to.
 ///
-/// Declarations sit in `<root>/.ctl/`, so the directory containing the file is
-/// a level too deep and its parent is the root. `-c crates/foo/.ctl/ver.yaml`
-/// therefore still governs `crates/foo`. A file outside a `.ctl` directory is
-/// read where it sits, which is what an ad-hoc `-c` requires.
+/// Declarations sit in `<root>/.config/`, so the directory containing the file
+/// is a level too deep and its parent is the root.
+/// `-c crates/foo/.config/ver.toml` therefore still governs `crates/foo`. A
+/// file outside a `.config` directory is read where it sits, which is what an
+/// ad-hoc `-c` requires.
 #[must_use]
 pub fn root_of(config: &Path) -> PathBuf {
     let dir = here(config.parent());

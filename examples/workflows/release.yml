@@ -34,6 +34,6 @@ jobs:
       # A private repository signs its packslip with a key and no
       # transparency-log entry through `verctl release packslip`. It needs a
       # verctl pin that has that verb and a fresh `mise lock`, which then
-      # lists packslip. The repository sets packslip.pubkey in .ctl/ver.yaml, and
+      # lists packslip. The repository sets packslip.pubkey in .config/ver.toml, and
 # consumers set pubkey and allow_unlogged:
       # packslip-key: ${{ secrets.PACKSLIP_KEY }}

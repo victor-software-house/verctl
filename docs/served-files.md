@@ -41,8 +41,8 @@ It is the design `version`, `check`, and `pins` implement; read it before adding
 
 ## 1. Declarations in the filesystem
 
-`.ctl/` is the directory every ctl CLI shares, so a repo root gains one entry rather than a scatter of tool files.  
-Templates live flat in `.ctl/templates/`, and **each one declares where it goes**, in Jinja's own syntax:
+`.config/` is the directory every ctl CLI shares, so a repo root gains one entry rather than a scatter of tool files.  
+Templates live flat in `.config/templates/`, and **each one declares where it goes**, in Jinja's own syntax:
 
 ```jinja
 {%- set path = "tasks/q" -%}
@@ -71,7 +71,7 @@ Git records "only 0755 and 0644 … for regular files" ([gitformat-index]).
 Git's other modes are not files a template renders: 120000 is a symlink, 160000 a gitlink, 040000 a tree.  
 There is therefore no `mode` field and no third state.
 
-`owner` lets `.ctl/templates/` remain shared across ctl CLIs without conflict.  
+`owner` lets `.config/templates/` remain shared across ctl CLIs without conflict.  
 A template that omits `owner`, or sets `owner = "verctl"`, belongs to verctl.  
 A template that declares another owner, such as `owner = "qctl"`, is skipped by verctl.  
 An empty `owner` fails validation.
@@ -83,7 +83,7 @@ Declarations are checked once, at the boundary, before anything is written.
 serde parses the exports into one schema, and [garde] validates it.  
 Each of `path = 5`, `path = "../.."`, `name = "tasks/q"`, and `owner = ""` fails the release and names the field.  
 Two verctl templates targeting the same file also fail before any file is written, naming both templates and the shared target.  
-The same validators enforce the same standard on `.ctl/ver.yaml`.  
+The same validators enforce the same standard on `.config/ver.toml`.  
 A pin that reaches out of the repository fails exactly as such a template would.
 
 Any other export belongs to the template, such as a `tool` name it uses to build a line, and declares nothing.  
@@ -107,7 +107,7 @@ The convention is the default, and a repo can change it:
 
 ```yaml
 templates:
-  source: .ctl/templates   # default
+  source: .config/templates   # default
   suffix: .jinja           # default
 ```
 
@@ -195,7 +195,7 @@ pins:
   | `version: {version}-` with `whole_line` | refused |
   | `v{version}.5x`, `v{version}1x`, `x1.{version}`, `x1{version}` | refused |
 
-- Every verb that reads `.ctl/ver.yaml` refuses a pattern with an open side, naming the pattern and the side.  
+- Every verb that reads `.config/ver.toml` refuses a pattern with an open side, naming the pattern and the side.  
   With both boundaries, a longer version fails to match, and the arity stops the release.
 
 - **The file cannot decide the boundary for you.**  

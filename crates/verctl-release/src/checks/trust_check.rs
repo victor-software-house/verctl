@@ -8,7 +8,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use serde::Serialize;
-use verctl_core::config::{self, Config};
+use verctl_core::config::Config;
 use verctl_core::registry_token::{NewCrates, OWNER};
 use verctl_github::Repo;
 use verctl_registry::{self as registry, GithubConfig, PublishAccess, TrustedPublishers};
@@ -27,7 +27,13 @@ use crate::registry_check::{
 /// Returns an error under the conditions of [`crate::registry_check::registry`]
 /// and [`prove`].
 pub fn check(config: &Config, root: &Path, api: &str, token: Option<&str>) -> Result<Report> {
-    check_at(config, &root.join(config::FILE), root, api, token)
+    check_at(
+        config,
+        &crate::forge::default_config_path(root),
+        root,
+        api,
+        token,
+    )
 }
 
 /// Like [`check`], reading `config_path` at the default branch's tip when

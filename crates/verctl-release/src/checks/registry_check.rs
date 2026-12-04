@@ -33,11 +33,10 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
-use ctl_core::input::Input;
 use serde::{Deserialize, Serialize};
 use toml_edit::DocumentMut;
 use verctl_core::bump;
-use verctl_core::config::{self, Config, ReleaseCheck};
+use verctl_core::config::{Config, ReleaseCheck};
 use verctl_core::registry_token::NewCrates;
 use verctl_git as git;
 use verctl_github::Repo;
@@ -114,7 +113,7 @@ pub struct Crate {
 /// when the default branch does not resolve, or when a manifest or config
 /// cannot be read in the working tree or parsed at the default branch's tip.
 pub fn crates(config: &Config, root: &Path, candidates: &[String]) -> Result<Vec<Crate>> {
-    crates_at(config, &root.join(config::FILE), root, candidates)
+    crates_at(config, &forge::default_config_path(root), root, candidates)
 }
 
 /// Like [`crates`], checking `config_path` at the default branch's tip to
@@ -234,12 +233,12 @@ fn published_config_at_tip(
     let config_path = config_path
         .canonicalize()
         .with_context(|| format!("resolve {}", config_path.display()))?;
-    let Some(raw) = git::file_at(root, tip, &config_path)? else {
+    let Some((found, input)) = forge::config_input_at(root, &config_path, tip)? else {
         return Ok(Some(BTreeSet::new()));
     };
-    let tip_config: TipConfig = Input::new(format!("{} at {tip}", config_path.display()), &raw)
+    let tip_config: TipConfig = input
         .parse()
-        .with_context(|| format!("the packages of {} at commit {tip}", config_path.display()))?;
+        .with_context(|| format!("the packages of {} at commit {tip}", found.display()))?;
     let paths = tip_config
         .packages
         .into_iter()
@@ -301,7 +300,7 @@ pub(crate) fn crates_from_env(
 /// when the default branch cannot be fetched, or when the repository does not
 /// resolve.
 pub fn registry(config: &Config, root: &Path, api: &str) -> Result<Report> {
-    match crates_from_env(config, &root.join(config::FILE), root)? {
+    match crates_from_env(config, &forge::default_config_path(root), root)? {
         (crates, Some(repository)) => prove_registry(&crates, api, &repository, &NewCrates::Off),
         (_, None) => Ok(Report {
             crates: Vec::new(),
@@ -458,7 +457,7 @@ pub fn prove(
 ) -> Result<Proof> {
     prove_at(
         config,
-        &root.join(config::FILE),
+        &forge::default_config_path(root),
         root,
         api,
         checks,

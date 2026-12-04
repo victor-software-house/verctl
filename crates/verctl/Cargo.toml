@@ -21,7 +21,6 @@ ctl-core = { workspace = true, features = [
   "completion",
   "input",
   "input-document",
-  "input-json",
   "surface",
   "usage",
 ] }

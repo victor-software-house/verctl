@@ -4,9 +4,10 @@
 //! on each other.
 
 use std::ffi::OsStr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+use ctl_core::input::{Input, default_formats};
 use verctl_core::config::{self, Config};
 use verctl_core::graph;
 use verctl_core::repo::Repo;
@@ -34,8 +35,8 @@ pub fn base_branch(root: &Path) -> Result<String> {
     })
 }
 
-/// Load `.ctl/ver.yaml` and verify that any configured `packslip.manifest` is
-/// tracked by git.
+/// Load the declarations file at `path` and verify that any configured
+/// `packslip.manifest` is tracked by git.
 ///
 /// # Errors
 ///
@@ -61,4 +62,67 @@ pub fn load_config(path: &Path) -> Result<Config> {
     }
     graph::validate(&config, &root)?;
     Ok(config)
+}
+
+/// Resolve the declarations path under `root`, falling back to
+/// `root.join(config::FILE)` when no declarations file exists yet (for
+/// synthetic in-memory callers).
+#[must_use]
+pub(crate) fn default_config_path(root: &Path) -> PathBuf {
+    config::discover(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.join(config::FILE))
+}
+
+/// Candidate paths to inspect at a historical git revision for `config_path`:
+/// `config_path` first, followed by sibling `.config/ver.<ext>` paths when
+/// `config_path` is a standard `.config/ver.<ext>` file.
+pub(crate) fn config_candidates(config_path: &Path) -> Vec<PathBuf> {
+    let mut candidates = vec![config_path.to_path_buf()];
+    let Some(dir) = config_path.parent() else {
+        return candidates;
+    };
+    if dir.file_name() == Some(OsStr::new(config::DIR))
+        && config_path.file_stem() == Some(OsStr::new(config::STEM))
+    {
+        let formats = default_formats();
+        for name in formats.names() {
+            if let Some(format) = formats.get(name) {
+                for ext in format.extensions() {
+                    let sibling = dir.join(format!("{}.{ext}", config::STEM));
+                    if sibling != config_path {
+                        candidates.push(sibling);
+                    }
+                }
+            }
+        }
+    }
+    candidates
+}
+
+/// Read the declarations file at `rev`, selecting its format from its
+/// extension. Checks `config_path` first, then sibling `.config/ver.<ext>`
+/// extensions when `config_path` is a standard `.config/ver.<ext>` file.
+///
+/// # Errors
+///
+/// Returns an error if git fails to inspect `rev` or the found file's
+/// extension is unsupported.
+pub(crate) fn config_input_at(
+    root: &Path,
+    config_path: &Path,
+    rev: &str,
+) -> Result<Option<(PathBuf, Input)>> {
+    for candidate in config_candidates(config_path) {
+        if let Some(raw) = verctl_git::file_at(root, rev, &candidate)? {
+            let format = default_formats().of(&candidate)?;
+            let label = format!("{} at {rev}", candidate.display());
+            return Ok(Some((
+                candidate,
+                Input::new_with_format(label, raw, format),
+            )));
+        }
+    }
+    Ok(None)
 }

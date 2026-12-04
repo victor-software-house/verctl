@@ -66,6 +66,7 @@ fn actions_set_variables_and_run_the_bare_verb() {
         assert!(!source.contains("extra=("), "{source}");
         assert!(!source.contains(r#"-c ""#), "{source}");
         assert!(!source.contains("default: .ctl/ver.yaml"), "{source}");
+        assert!(!source.contains("default: .config/ver.toml"), "{source}");
     }
 }
 

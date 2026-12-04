@@ -10,7 +10,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use verctl_core::config::{self, Config};
+use verctl_core::config::Config;
 use verctl_core::registry_token::OWNER;
 use verctl_github::Repo;
 use verctl_registry::{
@@ -75,7 +75,12 @@ impl<'a> Request<'a> {
 /// the repository does not resolve, or `request.names` contains a crate the
 /// repository does not upload.
 pub fn run(config: &Config, root: &Path, request: &Request<'_>) -> Result<Vec<Row>> {
-    run_at(config, &root.join(config::FILE), root, request)
+    run_at(
+        config,
+        &crate::forge::default_config_path(root),
+        root,
+        request,
+    )
 }
 
 /// Like [`run`], classifying crates against `config_path` at the default

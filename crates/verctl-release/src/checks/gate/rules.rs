@@ -96,7 +96,7 @@ pub(super) fn is_release_plumbing(path: &str) -> bool {
         || path.starts_with(".github/workflow-policy/")
         || path == ".github/actionlint.yaml"
         || path.starts_with(".ctl/")
-        || path.starts_with(".config/mise/")
+        || path.starts_with(".config/")
         || path.starts_with("mise-tasks/")
         || path.starts_with("tasks/")
         || path.starts_with("actions/")

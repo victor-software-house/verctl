@@ -66,11 +66,11 @@ fn packslip_is_a_mapping_and_the_path_form_shows_it() {
             packslip: {packslip}
         "})
     };
-    let both = with("{ manifest: .ctl/packslip.toml, attest: link }").unwrap();
+    let both = with("{ manifest: .config/packslip.toml, attest: link }").unwrap();
     let both = both.packslip.expect("packslip");
     assert_eq!(
         both.manifest.as_deref(),
-        Some(Path::new(".ctl/packslip.toml"))
+        Some(Path::new(".config/packslip.toml"))
     );
     assert_eq!(both.attest, Attest::Link);
     let off = with("{ attest: false }")
@@ -88,9 +88,12 @@ fn packslip_is_a_mapping_and_the_path_form_shows_it() {
         .packslip
         .expect("packslip");
     assert_eq!(keyed.pubkey.as_deref(), Some("RWQexample"));
-    let report = format!("{:#}", with(".ctl/packslip.toml").expect_err("path form"));
+    let report = format!(
+        "{:#}",
+        with(".config/packslip.toml").expect_err("path form")
+    );
     assert!(
-        report.contains("packslip: { manifest: .ctl/packslip.toml }"),
+        report.contains("packslip: { manifest: .config/packslip.toml }"),
         "{report}"
     );
 }
@@ -293,14 +296,15 @@ fn a_python_package_names_its_publisher() {
 }
 
 /// A `path` is relative to the repository, not to the directory the
-/// declarations happen to sit in, so `.ctl` never lands in front of it.
+/// declarations happen to sit in, so `.config` never lands in front of it.
 #[test]
-fn the_root_is_the_directory_holding_the_ctl_dir() {
+fn the_root_is_the_directory_holding_the_config_dir() {
     let cases = [
-        (".ctl/ver.yaml", "."),
-        ("crates/foo/.ctl/ver.yaml", "crates/foo"),
-        ("/srv/repo/.ctl/ver.yaml", "/srv/repo"),
-        ("ver.yaml", "."),
+        (".config/ver.toml", "."),
+        (".config/ver.yaml", "."),
+        ("crates/foo/.config/ver.toml", "crates/foo"),
+        ("/srv/repo/.config/ver.toml", "/srv/repo"),
+        ("ver.toml", "."),
         ("/tmp/scratch/ver.yaml", "/tmp/scratch"),
     ];
     for (config, expected) in cases {
@@ -1111,7 +1115,7 @@ fn an_asset_target_problem_sits_on_its_own_line() {
     .expect_err("target files without dir");
     assert!(
         format!("{error:#}")
-            .contains(".ctl/ver.yaml:6:12: assets.linux-x64.files: must come with assets.dir"),
+            .contains(".config/ver.yaml:6:12: assets.linux-x64.files: must come with assets.dir"),
         "{error:#}"
     );
 }
@@ -2228,4 +2232,129 @@ fn standalone_assets_attest_rejects_invalid_configs() {
         );
         assert!(error.contains(expected), "{snippet} | error: {error}");
     }
+}
+
+#[test]
+fn all_supported_config_formats_parse_identically() {
+    let toml_body = indoc! {r#"
+        owners = ["alice"]
+        release_workflow = "ship.yml"
+
+        [[packages]]
+        name = "demo"
+        path = "Cargo.toml"
+
+        [patterns.readme]
+        before = "version = \""
+        after = "\""
+
+        [[pins]]
+        file = "README.md"
+        patterns = ["readme"]
+        package = "demo"
+
+        [assets.darwin-arm64]
+        [assets.linux-x64-musl]
+
+        [packslip]
+        attest = "link"
+    "#};
+    let yaml_body = indoc! {r#"
+        owners: [alice]
+        release_workflow: ship.yml
+        packages:
+          - name: demo
+            path: Cargo.toml
+        patterns:
+          readme:
+            before: 'version = "'
+            after: '"'
+        pins:
+          - file: README.md
+            patterns: [readme]
+            package: demo
+        assets:
+          darwin-arm64: {}
+          linux-x64-musl: {}
+        packslip:
+          attest: link
+    "#};
+    let jsonc_body = indoc! {r#"
+        {
+          // JSONC allows comments and trailing commas
+          "owners": ["alice"],
+          "release_workflow": "ship.yml",
+          "packages": [{ "name": "demo", "path": "Cargo.toml" }],
+          "patterns": { "readme": { "before": "version = \"", "after": "\"" } },
+          "pins": [{ "file": "README.md", "patterns": ["readme"], "package": "demo" }],
+          "assets": { "darwin-arm64": {}, "linux-x64-musl": {} },
+          "packslip": { "attest": "link" },
+        }
+    "#};
+    let json_body = indoc! {r#"
+        {
+          "owners": ["alice"],
+          "release_workflow": "ship.yml",
+          "packages": [{ "name": "demo", "path": "Cargo.toml" }],
+          "patterns": { "readme": { "before": "version = \"", "after": "\"" } },
+          "pins": [{ "file": "README.md", "patterns": ["readme"], "package": "demo" }],
+          "assets": { "darwin-arm64": {}, "linux-x64-musl": {} },
+          "packslip": { "attest": "link" }
+        }
+    "#};
+
+    let mut rendered: Vec<(&str, String)> = Vec::new();
+    for (ext, body) in [
+        ("toml", toml_body),
+        ("yaml", yaml_body),
+        ("yml", yaml_body),
+        ("jsonc", jsonc_body),
+        ("json", json_body),
+    ] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cfg_dir = dir.path().join(DIR);
+        std::fs::create_dir_all(&cfg_dir).expect("mkdir .config");
+        let file = cfg_dir.join(format!("{STEM}.{ext}"));
+        std::fs::write(&file, body).expect("write config");
+        let resolved = resolve_in(dir.path(), None).expect("resolve discovered config");
+        assert_eq!(resolved, file);
+        let parsed = Config::load(&resolved).expect("load config");
+        let from_mem = Config::parse_as(&file, body).expect("parse_as");
+        assert_eq!(format!("{parsed:#?}"), format!("{from_mem:#?}"), "{ext}");
+        rendered.push((ext, format!("{parsed:#?}")));
+    }
+
+    let (_, baseline) = &rendered[0];
+    for (ext, snapshot) in &rendered[1..] {
+        assert_eq!(snapshot, baseline, "{ext} differed from toml");
+    }
+}
+
+#[test]
+fn config_discovery_rejects_duplicate_stems_and_reports_missing_toml() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    assert_eq!(discover(dir.path()).expect("discover empty"), None);
+
+    let missing = format!("{:#}", resolve_in(dir.path(), None).expect_err("missing"));
+    assert!(missing.contains("ver.toml"), "{missing}");
+
+    let cfg_dir = dir.path().join(DIR);
+    std::fs::create_dir_all(&cfg_dir).expect("mkdir .config");
+    std::fs::write(cfg_dir.join("ver.toml"), "").expect("write toml");
+    std::fs::write(cfg_dir.join("ver.yaml"), "").expect("write yaml");
+
+    let dup = format!("{:#}", resolve_in(dir.path(), None).expect_err("duplicate"));
+    assert!(
+        dup.contains("ver.toml") && dup.contains("ver.yaml"),
+        "{dup}"
+    );
+}
+
+#[test]
+fn config_load_rejects_unsupported_extension() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bad = dir.path().join("ver.txt");
+    std::fs::write(&bad, "packages = []").expect("write txt");
+    let error = format!("{:#}", Config::load(&bad).expect_err("unsupported ext"));
+    assert!(error.contains("ver.txt"), "{error}");
 }

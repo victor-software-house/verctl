@@ -793,7 +793,7 @@ fn verctl_format_selects_json_and_the_flag_wins() {
 }
 
 /// A composite action sets `VERCTL_CONFIG` to `""` for an input it was not
-/// given; verctl reads that as unset and uses `.ctl/ver.yaml`.
+/// given; verctl reads that as unset and discovers `.config/ver.<ext>`.
 #[test]
 fn an_empty_verctl_config_means_the_default() {
     let root = demo_root();
@@ -807,6 +807,95 @@ fn an_empty_verctl_config_means_the_default() {
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stdout)
+    );
+}
+
+#[test]
+fn cli_discovers_all_supported_config_formats_without_config_flag() {
+    let fixtures = [
+        (
+            "toml",
+            indoc! {r#"
+                [[packages]]
+                name = "demo"
+                path = "Cargo.toml"
+            "#},
+        ),
+        (
+            "yaml",
+            indoc! {"
+                packages:
+                  - name: demo
+                    path: Cargo.toml
+            "},
+        ),
+        (
+            "yml",
+            indoc! {"
+                packages:
+                  - name: demo
+                    path: Cargo.toml
+            "},
+        ),
+        (
+            "jsonc",
+            indoc! {r#"
+                {
+                  // JSONC comment
+                  "packages": [{ "name": "demo", "path": "Cargo.toml" }],
+                }
+            "#},
+        ),
+        (
+            "json",
+            indoc! {r#"
+                {
+                  "packages": [{ "name": "demo", "path": "Cargo.toml" }]
+                }
+            "#},
+        ),
+    ];
+    for (ext, body) in fixtures {
+        let root = TempDir::new().expect("tmp");
+        let cfg_dir = root.path().join(".config");
+        fs::create_dir_all(&cfg_dir).expect("mkdir .config");
+        fs::write(cfg_dir.join(format!("ver.{ext}")), body).expect("write config");
+        fs::write(
+            root.path().join("Cargo.toml"),
+            indoc! {r#"
+                [package]
+                name = "demo"
+                version = "1.0.0"
+            "#},
+        )
+        .expect("cargo");
+        let output = common::verctl()
+            .current_dir(root.path())
+            .args(["status", "--format", "json"])
+            .output()
+            .expect("spawn");
+        assert!(
+            output.status.success(),
+            "{ext}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    let dup = TempDir::new().expect("tmp");
+    let cfg_dir = dup.path().join(".config");
+    fs::create_dir_all(&cfg_dir).expect("mkdir .config");
+    fs::write(cfg_dir.join("ver.toml"), "").expect("toml");
+    fs::write(cfg_dir.join("ver.yaml"), "").expect("yaml");
+    let output = common::verctl()
+        .current_dir(dup.path())
+        .args(["status"])
+        .output()
+        .expect("spawn");
+    assert!(!output.status.success(), "duplicate stems must fail");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("ver.toml") && stderr.contains("ver.yaml"),
+        "{stderr}"
     );
 }
 

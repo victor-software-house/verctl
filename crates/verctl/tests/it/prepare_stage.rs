@@ -12,7 +12,7 @@ use std::process::Output;
 use indoc::{formatdoc, indoc};
 use tempfile::TempDir;
 use verctl::config::Config;
-use verctl::{config, publish};
+use verctl::publish;
 
 use crate::common;
 
@@ -153,7 +153,7 @@ fn bunfig_is_passed_as_config() {
     )
     .unwrap();
     let planned = publish::plan(
-        &Config::load(&root.path().join(config::FILE)).unwrap(),
+        &Config::load(&root.path().join(common::TEST_CONFIG_FILE)).unwrap(),
         root.path(),
     )
     .unwrap();
@@ -444,9 +444,9 @@ fn verctl(root: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
 fn prepare_ignores_hook_variables() {
     let root = TempDir::new().unwrap();
     write_min(root.path(), "");
-    fs::create_dir_all(root.path().join(".ctl/templates")).unwrap();
+    fs::create_dir_all(root.path().join(".config/templates")).unwrap();
     fs::write(
-        root.path().join(".ctl/templates/served.txt.jinja"),
+        root.path().join(".config/templates/served.txt.jinja"),
         indoc! {r#"
             demo {{ versions["demo"] }}
         "#},

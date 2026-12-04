@@ -15,8 +15,9 @@ fn release_plumbing_paths_are_admitted_and_package_files_are_refused() {
     .expect("config");
     let allowed = [
         ".github/workflows/release.yml",
-        ".ctl/ver.yaml",
-        ".ctl/templates/ver.jinja",
+        ".config/ver.toml",
+        ".config/templates/ver.jinja",
+        ".ctl/hakkiri.yaml",
         ".config/mise/conf.d/rust.toml",
         "mise.toml",
         "mise.lock",
