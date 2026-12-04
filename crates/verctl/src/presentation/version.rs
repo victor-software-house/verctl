@@ -95,11 +95,7 @@ impl Present for VersionReport {
         if self.dry_run {
             fields = fields.row("dry-run", "nothing written");
         }
-        if fields.is_empty() {
-            document
-        } else {
-            document.fields(fields)
-        }
+        if fields.is_empty() { document } else { document.fields(fields) }
     }
 }
 

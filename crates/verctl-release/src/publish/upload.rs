@@ -156,18 +156,13 @@ impl UploadRunner<'_, '_> {
             self.flush_created();
             stopped(entry, upload, error)
         })?;
-        let slot = if creating {
-            CrateSlot::New
-        } else {
-            CrateSlot::Update
-        };
-        let env = policy.registry_token.map(|token| {
-            if creating {
-                token.creation_env()
-            } else {
-                token.env()
-            }
-        });
+        let slot = if creating { CrateSlot::New } else { CrateSlot::Update };
+        let env =
+            policy.registry_token.map(
+                |token| {
+                    if creating { token.creation_env() } else { token.env() }
+                },
+            );
         let mut query_env: Vec<(&str, &str)> = env.into_iter().collect();
         query_env.extend_from_slice(extra_env);
         let is_crates_io = matches!(&upload.check, registry::Check::CratesIo { name: _ });

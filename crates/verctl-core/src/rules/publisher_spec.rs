@@ -102,11 +102,7 @@ impl PublisherSpec {
             config_argv: over.config_argv.or(self.config_argv),
             registry_argv: over.registry_argv.or(self.registry_argv),
             default_argv: over.default_argv.or(self.default_argv),
-            registries: if over.registries.is_empty() {
-                self.registries
-            } else {
-                over.registries
-            },
+            registries: if over.registries.is_empty() { self.registries } else { over.registries },
             query: over.query.or(self.query),
         }
     }

@@ -270,13 +270,11 @@ fn recipe(assets: &Assets, spec: &AssetTarget) -> Recipe {
         .prepare
         .clone()
         .or_else(|| assets.prepare.clone())
-        .unwrap_or_else(|| {
-            if custom_build {
-                Vec::new()
-            } else {
-                strings(STOCK_PREPARE)
-            }
-        });
+        .unwrap_or_else(
+            || {
+                if custom_build { Vec::new() } else { strings(STOCK_PREPARE) }
+            },
+        );
     let build = spec
         .build
         .clone()

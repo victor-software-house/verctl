@@ -154,11 +154,7 @@ pub(super) fn parse_bun(text: &str) -> Result<Lockfile> {
         };
         let name = take_string(&mut fields, "name").unwrap_or_default();
         let version = take_string(&mut fields, "version");
-        let label = if path.is_empty() {
-            ".".to_owned()
-        } else {
-            path.clone()
-        };
+        let label = if path.is_empty() { ".".to_owned() } else { path.clone() };
         let entry = Entry {
             label,
             name,
@@ -224,11 +220,7 @@ pub(super) fn parse_npm(text: &str) -> Result<Lockfile> {
                     .map(|(_, name)| name.to_owned())
             })
             .unwrap_or_else(|| path.rsplit('/').next().unwrap_or_default().to_owned());
-        let label = if path.is_empty() {
-            ".".to_owned()
-        } else {
-            path.clone()
-        };
+        let label = if path.is_empty() { ".".to_owned() } else { path.clone() };
         let rest = if member {
             canonical(&Value::Object(fields))
         } else {

@@ -433,11 +433,7 @@ impl TrustArgs {
     /// Whether `release trust` applies writes or only previews them.
     #[must_use]
     pub fn writes_under(&self, release: &ReleaseArgs) -> Writes {
-        if self.dry_run_under(release) {
-            Writes::DryRun
-        } else {
-            Writes::Apply
-        }
+        if self.dry_run_under(release) { Writes::DryRun } else { Writes::Apply }
     }
 
     /// Whether `release trust` should enforce crates.io `trustpub_only`.
@@ -467,11 +463,7 @@ impl ReleaseOptions {
     /// Whether this release applies writes or only previews them.
     #[must_use]
     pub fn writes(&self) -> Writes {
-        if self.dry_run() {
-            Writes::DryRun
-        } else {
-            Writes::Apply
-        }
+        if self.dry_run() { Writes::DryRun } else { Writes::Apply }
     }
 }
 

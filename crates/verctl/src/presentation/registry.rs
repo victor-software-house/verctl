@@ -77,11 +77,7 @@ pub(super) fn registry_details(report: &registry_check::Report, document: Docume
                         (true, TrustpubOnly::Unprotected) => "allows tokens",
                         (true, TrustpubOnly::Enforced | TrustpubOnly::Allowed) => "ok",
                     },
-                    if owners.is_empty() {
-                        "-".to_owned()
-                    } else {
-                        owners.join(", ")
-                    },
+                    if owners.is_empty() { "-".to_owned() } else { owners.join(", ") },
                     trusted.label(),
                 ),
             };

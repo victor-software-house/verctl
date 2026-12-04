@@ -324,11 +324,7 @@ fn missing_toml_keys(doc: &DocumentMut, keys: &[String]) -> anyhow::Error {
 fn toml_get<'a>(doc: &'a DocumentMut, path: &str) -> Option<&'a Item> {
     let mut item: Option<&Item> = None;
     for (index, part) in path.split('.').enumerate() {
-        item = if index == 0 {
-            doc.get(part)
-        } else {
-            item.and_then(|item| item.get(part))
-        };
+        item = if index == 0 { doc.get(part) } else { item.and_then(|item| item.get(part)) };
     }
     item
 }
@@ -430,9 +426,5 @@ fn run_filter(spec: &CommandSpec, stdin: &str, new_version: Option<&str>) -> Res
     };
     let env = new_version.map_or_else(Vec::new, |version| vec![("VERCTL_VERSION", version)]);
     let stdout = process::filter(&argv, stdin, &env)?;
-    if new_version.is_some() {
-        Ok(stdout)
-    } else {
-        Ok(stdout.trim().to_owned())
-    }
+    if new_version.is_some() { Ok(stdout) } else { Ok(stdout.trim().to_owned()) }
 }

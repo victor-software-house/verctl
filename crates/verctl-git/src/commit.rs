@@ -250,11 +250,7 @@ fn blob_entry_mode(_meta: &Metadata) -> EntryKind {
 /// `path` with its parent canonicalized. The second try still works for a file
 /// that was deleted.
 pub(crate) fn workdir_rel(workdir: &Path, path: &Path) -> Result<PathBuf> {
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        workdir.join(path)
-    };
+    let absolute = if path.is_absolute() { path.to_path_buf() } else { workdir.join(path) };
     let normalized: PathBuf = absolute
         .components()
         .filter(|component| !matches!(component, Component::CurDir))

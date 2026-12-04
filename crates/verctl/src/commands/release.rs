@@ -84,11 +84,7 @@ pub(crate) fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
     };
     let config = forge::load_config(&args.config)?;
     let root = &config::root_of(&args.config);
-    let new_crates = if args.new_crates {
-        NewCrates::Every
-    } else {
-        NewCrates::Off
-    };
+    let new_crates = if args.new_crates { NewCrates::Every } else { NewCrates::Off };
     let mode = args.writes();
     let owner_token = registry_token::owner_token();
     let run = publish::run_pending(
@@ -198,11 +194,7 @@ pub(crate) fn asset_report(args: &AssetArgs, release: &ReleaseArgs) -> Result<As
     let config = forge::load_config(path)?;
     let root = &config::root_of(path);
     let planned = assets::plan(&config, root)?;
-    let own = if args.prebuilt_self {
-        Some(assets::own_build(&planned)?)
-    } else {
-        None
-    };
+    let own = if args.prebuilt_self { Some(assets::own_build(&planned)?) } else { None };
     let prebuilt =
         assets::prebuilt_for(&planned, &args.target, own.as_deref(), assets::BUILD_TARGET)?;
     let tarball = assets::build(&planned, &args.target, root, prebuilt)?;

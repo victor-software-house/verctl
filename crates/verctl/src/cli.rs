@@ -206,11 +206,7 @@ impl CheckArgs {
     /// them, whatever order the command line names them in.
     #[must_use]
     pub fn selected(&self) -> Vec<Check> {
-        let named: &[Check] = if self.checks.is_empty() {
-            &Check::DEFAULT
-        } else {
-            &self.checks
-        };
+        let named: &[Check] = if self.checks.is_empty() { &Check::DEFAULT } else { &self.checks };
         Check::value_variants()
             .iter()
             .copied()
@@ -288,11 +284,7 @@ impl VersionArgs {
     /// Whether `version` applies writes or only previews them.
     #[must_use]
     pub fn writes(&self) -> Writes {
-        if self.dry_run() {
-            Writes::DryRun
-        } else {
-            Writes::Apply
-        }
+        if self.dry_run() { Writes::DryRun } else { Writes::Apply }
     }
 }
 

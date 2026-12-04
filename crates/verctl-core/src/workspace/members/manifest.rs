@@ -163,11 +163,7 @@ fn load_workspace_members(
 
     while let Some(dir) = queue.pop_front() {
         let manifest_path = dir.join("Cargo.toml");
-        let workspace_ctx = if dir == ws_root {
-            None
-        } else {
-            Some((ws_manifest, ws_root))
-        };
+        let workspace_ctx = if dir == ws_root { None } else { Some((ws_manifest, ws_root)) };
         let (pkg, path_deps) = load_package_with_paths(&manifest_path, workspace_ctx)?;
         workspace_members.push(pkg.id.clone());
         packages.push(pkg);
@@ -318,13 +314,10 @@ fn resolve_publish(
     match resolved {
         Publish::Flag(true) => Ok(None),
         Publish::Registry(registries) => Ok(Some(registries.clone())),
-        Publish::Flag(false) => {
-            if version == "0.0.0" && explicit_version_without_publish_key(raw) {
-                Ok(None)
-            } else {
-                Ok(Some(Vec::new()))
-            }
+        Publish::Flag(false) if version == "0.0.0" && explicit_version_without_publish_key(raw) => {
+            Ok(None)
         }
+        Publish::Flag(false) => Ok(Some(Vec::new())),
     }
 }
 
@@ -426,9 +419,5 @@ fn target_directory_of(workspace_root: &Path) -> Result<PathBuf> {
         .build
         .target_dir
         .unwrap_or_else(|| workspace_root.join("target"));
-    Ok(if dir.is_absolute() {
-        dir
-    } else {
-        workspace_root.join(dir)
-    })
+    Ok(if dir.is_absolute() { dir } else { workspace_root.join(dir) })
 }

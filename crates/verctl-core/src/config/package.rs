@@ -85,11 +85,7 @@ impl DriverSpec {
                     self.keys.is_none(),
                     "driver {name:?} has format {text}, which reads the whole file and takes no keys"
                 );
-                let text = if text == "gomod" {
-                    Text::GoMod
-                } else {
-                    Text::Version
-                };
+                let text = if text == "gomod" { Text::GoMod } else { Text::Version };
                 return Ok(Driver::Text {
                     text,
                     after: self.after,

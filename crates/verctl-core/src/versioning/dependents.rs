@@ -110,11 +110,7 @@ fn rewrite_cargo(raw: &str, bumped: &BTreeMap<String, Version>) -> Result<(Strin
             }
         }
     }
-    let updated = if rewrites.is_empty() {
-        raw.to_owned()
-    } else {
-        doc.to_string()
-    };
+    let updated = if rewrites.is_empty() { raw.to_owned() } else { doc.to_string() };
     Ok((updated, rewrites))
 }
 
@@ -200,11 +196,7 @@ fn rewrite_npm(raw: &str, bumped: &BTreeMap<String, Version>) -> Result<(String,
         };
         rewrite_npm_section(&deps, bumped, &mut rewrites);
     }
-    let updated = if rewrites.is_empty() {
-        raw.to_owned()
-    } else {
-        root.to_string()
-    };
+    let updated = if rewrites.is_empty() { raw.to_owned() } else { root.to_string() };
     Ok((updated, rewrites))
 }
 
@@ -296,11 +288,7 @@ pub(crate) fn rewrite_npm_req(old_req: &str, new_version: &Version) -> Option<St
         return None;
     }
     let candidate = format_preserved(op, rest, new_version, "^");
-    let check_candidate = if is_bare_partial {
-        format!("~{candidate}")
-    } else {
-        candidate.clone()
-    };
+    let check_candidate = if is_bare_partial { format!("~{candidate}") } else { candidate.clone() };
     let final_inner =
         if VersionReq::parse(&check_candidate).is_ok_and(|req| req.matches(new_version)) {
             candidate
@@ -327,11 +315,7 @@ fn parse_npm_alternative(raw: &str) -> Option<VersionReq> {
         .split_whitespace()
         .map(|cmp| {
             if cmp.starts_with(|ch: char| ch.is_ascii_digit()) {
-                if cmp.split('.').count() >= 3 {
-                    format!("={cmp}")
-                } else {
-                    format!("~{cmp}")
-                }
+                if cmp.split('.').count() >= 3 { format!("={cmp}") } else { format!("~{cmp}") }
             } else {
                 cmp.to_owned()
             }

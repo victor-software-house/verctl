@@ -288,11 +288,7 @@ pub fn pending(
             continue;
         }
         let driver = spec.resolve(config, root)?;
-        let (tag, title) = if zero {
-            zero_tag(config, entry)?
-        } else {
-            tag_of(&planned, entry)?
-        };
+        let (tag, title) = if zero { zero_tag(config, entry)? } else { tag_of(&planned, entry)? };
         let release = match releases.entry(tag.clone()) {
             Entry::Occupied(found) => found.into_mut(),
             Entry::Vacant(slot) => {
@@ -329,11 +325,7 @@ pub fn pending(
         let owed = checked_bundle(carried, &release.assets, || {
             packslip_declared_at(root, config_path, &release_commit)
         })?;
-        let presence = if listed {
-            Registry::Listed
-        } else {
-            Registry::Missing
-        };
+        let presence = if listed { Registry::Listed } else { Registry::Missing };
         states.push(state_of(
             entry,
             commit,
