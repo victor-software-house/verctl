@@ -1656,7 +1656,7 @@ async fn status_github_output_reports_crates_io_presence() {
         let written = fs::read_to_string(&out).expect("output");
         assert!(
             written.lines().any(|line| line == expected),
-            "expected `{expected}` in:\n{written}"
+            "expected `{expected}` in: {written}"
         );
     }
 }

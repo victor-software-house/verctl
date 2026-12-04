@@ -78,6 +78,23 @@ pub fn refuse_ci_static_crates_io_token(token: Option<&RegistryToken>) -> Result
     Ok(())
 }
 
+/// Refuse a static [`SECRET`] token in CI unless the caller explicitly opted
+/// in (`--allow-static-registry-token` or
+/// `VERCTL_ALLOW_STATIC_REGISTRY_TOKEN=true`).
+///
+/// # Errors
+///
+/// Returns an error when [`crate::env::in_ci`] is `true`, `token` carries a
+/// static [`SECRET`] credential, and `allowed` is `false`.
+pub fn refuse_ci_unopted_static_token(token: Option<&RegistryToken>, allowed: bool) -> Result<()> {
+    if crate::env::in_ci() && !allowed && token.is_some_and(RegistryToken::uses_static_secret) {
+        bail!(
+            "{SECRET} in CI requires explicit opt-in (--allow-static-registry-token or VERCTL_ALLOW_STATIC_REGISTRY_TOKEN=true) for non-crates.io registries without OIDC trusted publishing"
+        );
+    }
+    Ok(())
+}
+
 /// Which crates a `release` run may create with the registry token, when
 /// crates.io lacks them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

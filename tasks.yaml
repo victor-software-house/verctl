@@ -115,6 +115,7 @@ queue:
     notes:
       - Blocked on ctl-core CTC-036, live regions and progress, which owns streams and the live region.
       - 'Decided 2026-11-13 (operator): the mode follows the run, and a flag only overrides it.'
+      - '2026-12-04, pair with ctl-core CTC-085 so verctl also adopts shared GITHUB_OUTPUT writing and automatic top-level App failure ::error:: annotations when GITHUB_ACTIONS=true.'
 
   - id: VER-157
     title: Read the declarations file in every format ctl-core reads
@@ -181,6 +182,22 @@ queue:
       - verctl release refuses VERCTL_REGISTRY_TOKEN for crates.io and refuses --new and bootstrap when running in CI, while still allowing local bootstrap and non-crates.io static tokens in CI.
       - Operator docs, README, example workflow, OpenSpec specs, and integration tests match the hardened CI contract and pass CI.
     plan: openspec/changes/harden-oidc-ci/proposal.md
+
+  - id: VER-176
+    title: >-
+      Replace raw YAML string-scraping in workflow and action tests with OPA/Rego and
+      jactionlint
+    scope: crates/verctl/tests/it, policy
+    outcome: >-
+      Workflow and composite action invariants are enforced structurally in policy/
+      (OPA/Rego) and jactionlint rather than substring assertions over raw YAML files in
+      Rust integration tests
+    blocked_by: []
+    acceptance:
+      - crates/verctl/tests/it/action_publish.rs and any remaining workflow tests stop reading raw action or workflow YAML files for substring checks
+      - Equivalent structural invariants live under policy/ with conftest unit tests and pass CI
+    notes:
+      - 2026-12-04, follow-up to VER-175 (which moved release.yml assertions out of first_publish.rs into policy/github_workflows.rego).
 
 horizon:
   - id: VER-038

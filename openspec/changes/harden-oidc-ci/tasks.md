@@ -6,7 +6,8 @@
   Verify: new integration tests in `crates/verctl/tests/it/first_publish.rs` pass in CI (`verify:test`).
 - [x] 3. Emit `crates-io=<bool>` in `verctl status --github-output` and update status output tests.
   Verify: integration tests in `crates/verctl/tests/it/status.rs` pass in CI (`verify:test`).
-- [x] 4. Harden `.github/workflows/release.yml`, `.github/workflow-policy/config.yaml`, and `examples/workflows/release.yml`: remove `publish-new`, auto-enable crates.io OIDC from `plan`, always set `VERCTL_STAGE_MISSING: "true"`, and gate non-crates.io `secrets.registry-token` behind `allow-static-registry-token: true`.
-  Verify: workflow policy, actionlint, and `the_bootstrap_flag_and_input_are_gone` pass in CI (`verify:lint`, `verify:test`, `Static checks`).
+- [x] 4. Harden `.github/workflows/release.yml`, `.github/workflow-policy/config.yaml`, `policy/github_workflows.rego`, `policy/github_workflows_test.rego`, and `examples/workflows/release.yml`.
+  Remove `publish-new`, auto-enable crates.io OIDC with `continue-on-error: true`, fail fast in `plan` on missing `crates-io`, forward static-token env vars to `verctl release`, and enforce the contract via Conftest.
+  Verify: `mise run policy`, `mise run lint:workflows`, `mise run lint:workflow-policy`, and `the_bootstrap_flag_is_gone` pass in CI (`verify:lint`, `verify:test`, `Static checks`).
 - [x] 5. Update `.ctl/templates/SKILL.md.jinja`, `skills/verctl/SKILL.md`, `.ctl/operator/instructions.md.jinja`, `crates/verctl/src/instructions.md`, `README.md`, and add breaking-patch changeset `.changeset/harden-oidc-ci.md`.
   Verify: `operator_docs` test, `verify:lint`, `verify:test`, `verify:doc`, `verify:features`, `Semver check`, and `Package check` pass in CI.

@@ -57,9 +57,8 @@ name: Release
 # verifies the bundle against packslip.pubkey from .ctl/ver.yaml, the line of
 # the release.pub that keygen wrote. The attestations use GitHub's private
 # Sigstore instance for a private repository, which GitHub offers on
-# Enterprise Cloud. A verctl without `release packslip` writes no
-# packslip-attest output, so publish fails naming that verctl when
-# .ctl/ver.yaml sets a packslip manifest. The served ver task installs
+# Enterprise Cloud. A verctl that predates `crates-io` output fails fast in
+# plan before any asset job runs. The served ver task installs
 # packslip, which the caller's lock must list, so the caller runs `mise lock`
 # when it moves the pin and the include. A consumer of a key-signed packslip
 # pins the key in its mise config, with the public-key line of the release.pub
@@ -365,6 +364,16 @@ jobs:
           MINIMUM: 0.8.6-rc.14
           VERCTL_SKIP_ASSETS: ${{ !inputs.assets }}
         run: mise run ver status --min-version "${MINIMUM}" --github-output "$GITHUB_OUTPUT"
+      # Older verctl binaries omit `crates-io` in status --github-output.
+      # Failing here stops the run before asset jobs build anything and
+      # guarantees a verctl carrying `release packslip` and OIDC hardening.
+      - name: Require a verctl that reports crates-io
+        if: steps.plan.outputs.crates-io == ''
+        env:
+          VERCTL_VERSION: ${{ steps.plan.outputs.verctl-version }}
+        run: |
+          echo "::error::the caller pins verctl ${VERCTL_VERSION:-unknown}, which does not report crates-io in status --github-output: pin a newer verctl alongside this workflow ref"
+          exit 1
       # The later jobs install the planned verctl by its packslip name from the
       # run's lock. Installing it here fails a caller whose lock lacks that
       # entry before any asset job, with mise's own message.
@@ -531,7 +540,6 @@ jobs:
       group: verctl-publish-${{ github.repository }}
       cancel-in-progress: false
     env:
-      REGISTRY_TOKEN_SET: ${{ secrets.registry-token != '' }}
       # The verctl plan checked, which the install step below takes from the
       # run's lock and the verctl steps run through mise exec. Empty with
       # verctl-artifact, so mise exec runs this run's build from PATH.
@@ -583,17 +591,6 @@ jobs:
         with:
           name: ${{ inputs.external-assets-artifact }}
           path: ${{ runner.temp }}/assets
-      # The plan accepts a verctl older than the first one with `release
-      # packslip`. That verctl writes the manifest path and no packslip-attest
-      # output, so the Sign step would skip and the Release would ship without
-      # its bundle.
-      - name: Require a verctl that signs the packslip
-        if: needs.plan.outputs.packslip != '' && needs.plan.outputs.packslip-attest == '' && needs.plan.outputs.declared != ''
-        env:
-          VERCTL_VERSION: ${{ needs.plan.outputs.verctl-version }}
-        run: |
-          echo "::error::the caller pins verctl $VERCTL_VERSION, which has no release packslip: pin a verctl that has it"
-          exit 1
       # A rerun whose tarballs are all on the draft built none, so the
       # directory the bundle is written into may not exist yet.
       - name: Make the assets directory
@@ -630,31 +627,16 @@ jobs:
           VERCTL_ATTEST: ${{ needs.plan.outputs.packslip-attest }}
           VERCTL_ASSETS_DIR: ${{ runner.temp }}/assets
         run: mise run ver release packslip
-      # Older verctl binaries do not report crates-io in status --github-output,
-      # which publish relies on to enforce crates.io OIDC and static token rules.
-      - name: Require a verctl that reports crates-io
-        if: needs.plan.outputs.crates-io == ''
-        env:
-          VERCTL_VERSION: ${{ needs.plan.outputs.verctl-version }}
-        run: |
-          echo "::error::the caller pins verctl $VERCTL_VERSION, which does not report crates-io in status --github-output: pin a newer verctl alongside this workflow ref"
-          exit 1
-      - name: Refuse static registry-token for crates.io in CI
-        if: env.REGISTRY_TOKEN_SET == 'true' && needs.plan.outputs.crates-io == 'true'
-        run: |
-          echo "::error::secrets.registry-token is forbidden in CI for crates.io packages: use OIDC trusted publishing in CI and run verctl release bootstrap locally for new crates"
-          exit 1
-      - name: Require explicit opt-in for static registry-token
-        if: env.REGISTRY_TOKEN_SET == 'true' && needs.plan.outputs.crates-io != 'true' && !inputs.allow-static-registry-token
-        run: |
-          echo "::error::secrets.registry-token requires allow-static-registry-token: true (for non-crates.io registries without OIDC)"
-          exit 1
       # crates.io matches the token's repository and the caller's workflow
       # file against the crate's trusted publishers, and the action's post
       # step revokes the token when the job ends.
+      # When every planned crate is missing, no trusted publisher exists and the
+      # exchange fails. Continuing lets Publish stage the draft Release for local
+      # bootstrap, while an existing crate still fails without a token.
       - name: Get a crates.io token by trusted publishing
         id: crates-io
         if: inputs.crates-io-trusted-publishing && needs.plan.outputs.crates-io == 'true'
+        continue-on-error: true
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Publish
         id: publish
@@ -670,10 +652,11 @@ jobs:
           VERCTL_ASSETS_DIR: ${{ (needs.assets.result == 'success' || inputs.external-assets-artifact != '' || needs.plan.outputs.packslip-attest != '') && format('{0}/assets', runner.temp) || '' }}
           VERCTL_ALLOW_WORKFLOW_CHANGE: ${{ inputs.allow-workflow-change }}
           VERCTL_ALLOW_OFF_DEFAULT_BRANCH: ${{ inputs.allow-off-default-branch }}
-          # crates.io uploads in CI use OIDC trusted publishing only. A static
-          # registry-token secret is forwarded only for non-crates.io registries
-          # when the caller explicitly sets `allow-static-registry-token: true`.
-          VERCTL_REGISTRY_TOKEN: ${{ inputs.allow-static-registry-token && secrets.registry-token || '' }}
+          # verctl release refuses static VERCTL_REGISTRY_TOKEN for crates.io in
+          # CI, and refuses it for non-crates.io registries unless
+          # VERCTL_ALLOW_STATIC_REGISTRY_TOKEN is true.
+          VERCTL_ALLOW_STATIC_REGISTRY_TOKEN: ${{ inputs.allow-static-registry-token }}
+          VERCTL_REGISTRY_TOKEN: ${{ secrets.registry-token }}
           VERCTL_TRUSTED_PUBLISHING_TOKEN: ${{ steps.crates-io.outputs.token }}
           VERCTL_REGISTRY_TOKEN_ENV: ${{ inputs.registry-token-env }}
           # Stage built assets into the mutable draft Release when missing

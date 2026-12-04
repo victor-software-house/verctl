@@ -12,7 +12,8 @@ The OIDC mint step runs when `inputs.crates-io-trusted-publishing && needs.plan.
 - Alternative considered: removing `crates-io-trusted-publishing` altogether.
   Rejected because callers already pass `crates-io-trusted-publishing: true`, and keeping the boolean input preserves back-compatibility while providing an explicit disable path (`crates-io-trusted-publishing: false`).
 - Public override and disable path: callers omit the input for automatic detection from `plan`, pass `crates-io-trusted-publishing: true` for identical behavior, or pass `crates-io-trusted-publishing: false` to skip the OIDC mint step.
-- Version skew guard: when `needs.plan.outputs.crates-io` is empty, `publish` fails before minting or publishing and instructs the caller to pin a newer `verctl` alongside the workflow ref.
+- Version skew guard: when `steps.plan.outputs.crates-io` is empty, `plan` fails before `assets` or `publish` and instructs the caller to pin a newer `verctl` alongside the workflow ref.
+- Staging resilience: the OIDC mint step sets `continue-on-error: true` so a repository whose planned crates are all new (with no trusted publisher registered yet) still reaches `Publish` and stages the mutable draft Release.
 
 ## Decision 2: Remove `publish-new` from `release.yml` and always stage missing crates
 
@@ -24,30 +25,26 @@ When a version commit introduces missing crates, CI stages the mutable draft Rel
   Rejected because keeping CI crate creation enabled continues to normalize storing long-lived publish tokens in GitHub Actions secrets.
 - Public override and disable path: there is no CI override for crates.io crate creation; operators run `verctl release bootstrap` or `verctl release --new` locally with `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN`.
 
-## Decision 3: Gate non-crates.io `secrets.registry-token` behind `allow-static-registry-token: true`
+## Decision 3: Gate non-crates.io `VERCTL_REGISTRY_TOKEN` in `verctl release`
 
 Non-crates.io registries (such as private Cargo registries or package managers without OIDC support) may still require a static token.
-`release.yml` adds a boolean input `allow-static-registry-token` defaulting to `false`.
-In `publish`, two fail-fast guard steps run before OIDC minting and `Publish`:
+`verctl release` adds a long-only `--allow-static-registry-token` flag (`VERCTL_ALLOW_STATIC_REGISTRY_TOKEN`, default `false`), and `release.yml` adds a matching boolean input `allow-static-registry-token` defaulting to `false`.
+The `Publish` step passes `VERCTL_ALLOW_STATIC_REGISTRY_TOKEN: ${{ inputs.allow-static-registry-token }}` and `VERCTL_REGISTRY_TOKEN: ${{ secrets.registry-token }}` directly to `verctl release`, avoiding duplicated shell guard steps in YAML.
 
-1. If `secrets.registry-token` is set and `needs.plan.outputs.crates-io == 'true'`, fail naming OIDC trusted publishing and local `verctl release bootstrap`.
-2. If `secrets.registry-token` is set, `crates-io != 'true'`, and `allow-static-registry-token` is `false`, fail naming `allow-static-registry-token: true`.
+- Alternative considered: guarding static tokens with shell `echo "::error::..."` steps inside `release.yml`.
+  Rejected because `verctl release` already owns token validation for both workflow and direct CLI callers, and keeping policy in Rust avoids shell guards and workflow-policy exemptions.
+- Public override and disable path: default is disabled (`allow-static-registry-token: false`); non-crates.io callers opt in with `allow-static-registry-token: true` and `secrets.registry-token` (or `--allow-static-registry-token` directly).
 
-The `Publish` step sets `VERCTL_REGISTRY_TOKEN` only when `inputs.allow-static-registry-token` is `true`.
+## Decision 4: Enforce all CI token rules inside `verctl` and verify `release.yml` via OPA/Rego
 
-- Alternative considered: allowing `secrets.registry-token` implicitly whenever `crates-io` is `false`.
-  Rejected because static credentials in CI must never be enabled by default and must require an explicit opt-in at the workflow call site.
-- Public override and disable path: default is disabled (`allow-static-registry-token: false`); non-crates.io callers opt in with `allow-static-registry-token: true` and `secrets.registry-token`.
-
-## Decision 4: Enforce the CI crates.io refusal inside `verctl`
-
-Enforcing the rule only in `release.yml` leaves hand-written workflows and direct `verctl release` calls unprotected.
+Enforcing token rules inside `verctl` protects both `release.yml` and hand-written workflows.
 `verctl-core::env::in_ci()` detects CI from `GITHUB_ACTIONS=true` or a truthy `CI` environment variable (non-empty and not `"false"` or `"0"`).
 Inside `verctl`:
 
 1. `verctl release --new` and `verctl release bootstrap` fail before checking tokens or making any network call whenever `in_ci()` is true.
-2. `publish::run_pending_with_burst` fails before history fetches, proofs, or uploads whenever `in_ci()` is true, `registry_token` carries a static `VERCTL_REGISTRY_TOKEN`, and the plan contains any `Check::CratesIo` upload.
-3. Static `VERCTL_REGISTRY_TOKEN` uploads for non-crates.io registries (`Check::Query` or `Check::Unchecked`) remain permitted in CI, and local runs (outside CI) remain unchanged.
+2. When `in_ci()` is true and `registry_token` carries a static `VERCTL_REGISTRY_TOKEN`, `verctl release` fails before any history fetch, proof, or upload if any configured package uploads to crates.io (`Check::CratesIo`), even when `--allow-static-registry-token` is set.
+3. For non-crates.io registries (`Check::Query` or `Check::Unchecked`), `verctl release` in CI refuses `VERCTL_REGISTRY_TOKEN` unless `--allow-static-registry-token` (`VERCTL_ALLOW_STATIC_REGISTRY_TOKEN=true`) is set; local runs (outside CI) remain unchanged.
+4. Structural workflow invariants for `release.yml` live in `policy/github_workflows.rego` with Conftest unit tests (`policy/github_workflows_test.rego`) rather than raw YAML string checks in Rust integration tests.
 
 - Alternative considered: guarding only `crates-io` direct uploads inside `upload.rs`.
   Rejected because failing after drafts and asset uploads leaves half-started release state on GitHub; refusing before any write prevents wasted work and catches misconfigured workflows even when nothing is pending to release.

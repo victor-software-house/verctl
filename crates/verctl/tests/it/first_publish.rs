@@ -1433,44 +1433,13 @@ async fn bootstrap_dry_run_needs_no_crates_io_token_and_lists_both_steps() {
     assert_only_reads(&world.github).await;
 }
 
-/// `--bootstrap` is no option of `release`, and the reusable workflow removes
-/// `publish-new`, auto-enables crates.io OIDC from `plan`, stages missing
-/// crates unconditionally, and gates static `registry-token` behind an
-/// explicit opt-in input.
+/// `--bootstrap` is no option of `release`.
 #[tokio::test]
-async fn the_bootstrap_flag_and_input_are_gone() {
+async fn the_bootstrap_flag_is_gone() {
     let world = World::new().await;
     standalone(world.repo(), &[("demo", "0.0.0")]);
     let output = release(&world, &[], &["--bootstrap"]);
     assert_eq!(output.status.code(), Some(2), "{}", printed(&output));
-    let workflow = fs::read_to_string(
-        common::repo_root()
-            .as_path()
-            .join(".github/workflows/release.yml"),
-    )
-    .unwrap();
-    assert!(
-        !workflow.lines().any(|line| line == "      publish-new:"),
-        "{workflow}"
-    );
-    assert!(!workflow.contains("VERCTL_NEW:"));
-    assert!(workflow.contains(r#"VERCTL_STAGE_MISSING: "true""#));
-    assert!(
-        workflow
-            .lines()
-            .any(|line| line == "      allow-static-registry-token:"),
-        "{workflow}"
-    );
-    assert!(workflow.contains(
-        "if: inputs.crates-io-trusted-publishing && needs.plan.outputs.crates-io == 'true'"
-    ));
-    assert!(workflow.contains("Refuse static registry-token for crates.io in CI"));
-    assert!(workflow.contains("Require explicit opt-in for static registry-token"));
-    assert!(workflow.contains(
-        "VERCTL_REGISTRY_TOKEN: ${{ inputs.allow-static-registry-token && secrets.registry-token || '' }}"
-    ));
-    assert!(!workflow.lines().any(|line| line == "      bootstrap:"));
-    assert!(!workflow.contains("VERCTL_BOOTSTRAP"));
 }
 
 /// With `--stage-missing`, when only missing crates fail the release proof,
@@ -2359,7 +2328,8 @@ async fn partially_listed_zero_workspace_requires_new_for_missing_members() {
 }
 
 /// Plain `verctl release` in CI refuses `VERCTL_REGISTRY_TOKEN` when the
-/// configuration uploads to crates.io, before making any GitHub, crates.io, or
+/// configuration uploads to crates.io (even with
+/// `--allow-static-registry-token`), before making any GitHub, crates.io, or
 /// cargo call.
 #[tokio::test]
 async fn ci_refuses_static_registry_token_for_crates_io_before_upload() {
@@ -2367,20 +2337,22 @@ async fn ci_refuses_static_registry_token_for_crates_io_before_upload() {
     world.fake_cargo();
     standalone(world.repo(), &[("demo", "0.1.0")]);
     for ci_env in [("CI", "true"), ("GITHUB_ACTIONS", "true")] {
-        let output = release(
-            &world,
-            &[
-                ci_env,
-                ("GITHUB_TOKEN", "gh-token"),
-                ("VERCTL_REGISTRY_TOKEN", "r3gistry"),
-            ],
-            &[],
-        );
-        assert!(!output.status.success(), "{}", printed(&output));
-        let text = printed(&output);
-        assert!(text.contains("VERCTL_REGISTRY_TOKEN"), "{text}");
-        assert!(text.contains("VERCTL_TRUSTED_PUBLISHING_TOKEN"), "{text}");
-        assert!(!text.contains("r3gistry"), "{text}");
+        for extra in [&[][..], &["--allow-static-registry-token"][..]] {
+            let output = release(
+                &world,
+                &[
+                    ci_env,
+                    ("GITHUB_TOKEN", "gh-token"),
+                    ("VERCTL_REGISTRY_TOKEN", "r3gistry"),
+                ],
+                extra,
+            );
+            assert!(!output.status.success(), "{}", printed(&output));
+            let text = printed(&output);
+            assert!(text.contains("VERCTL_REGISTRY_TOKEN"), "{text}");
+            assert!(text.contains("VERCTL_TRUSTED_PUBLISHING_TOKEN"), "{text}");
+            assert!(!text.contains("r3gistry"), "{text}");
+        }
     }
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(received(&world.api).await, no_requests());
@@ -2495,6 +2467,28 @@ async fn ci_allows_static_registry_token_for_non_crates_io_registry() {
         .mount(&world.github)
         .await;
 
+    let refused = release(
+        &world,
+        &[
+            ("CI", "true"),
+            ("GITHUB_ACTIONS", "true"),
+            ("GITHUB_TOKEN", "gh-token"),
+            ("VERCTL_REGISTRY_TOKEN", "t0ken"),
+        ],
+        &["--registry-token-env", "REGISTRY_TOKEN"],
+    );
+    assert!(!refused.status.success(), "{}", printed(&refused));
+    let refused_text = printed(&refused);
+    assert!(
+        refused_text.contains("VERCTL_REGISTRY_TOKEN"),
+        "{refused_text}"
+    );
+    assert!(
+        refused_text.contains("--allow-static-registry-token"),
+        "{refused_text}"
+    );
+    assert!(!refused_text.contains("t0ken"), "{refused_text}");
+
     let output = release(
         &world,
         &[
@@ -2502,6 +2496,7 @@ async fn ci_allows_static_registry_token_for_non_crates_io_registry() {
             ("GITHUB_ACTIONS", "true"),
             ("GITHUB_TOKEN", "gh-token"),
             ("VERCTL_REGISTRY_TOKEN", "t0ken"),
+            ("VERCTL_ALLOW_STATIC_REGISTRY_TOKEN", "true"),
         ],
         &["--registry-token-env", "REGISTRY_TOKEN"],
     );

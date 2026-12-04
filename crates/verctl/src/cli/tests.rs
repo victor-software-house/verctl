@@ -777,6 +777,7 @@ fn ci_only_flags_stay_long_only() {
             "declared-assets",
             "stage-missing",
             "github-output",
+            "allow-static-registry-token",
             "registry-token-env",
             "crates-io-api",
             "crates-io-index",

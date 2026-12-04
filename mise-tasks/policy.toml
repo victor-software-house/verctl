@@ -3,6 +3,7 @@
 "policy" = { description = "Conftest on GitHub workflows, and their mise pins against mise.toml", tags = [
   "check",
 ], run = [
+  "conftest verify --policy policy",
   "git ls-files -z ':(glob).github/workflows/*.yml' ':(glob).github/workflows/*.yaml' | xargs -0 -r conftest test --policy policy",
   "git ls-files -z ':(glob).github/workflows/*.yml' ':(glob).github/workflows/*.yaml' | xargs -0 -r conftest test --combine --namespace mise_pins --policy policy mise.toml",
 ] }

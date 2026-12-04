@@ -562,8 +562,8 @@ The App secrets stay in the same `secrets:` map.
 `registry-token-env` names only the variable the publisher reads the token from (`CARGO_REGISTRY_TOKEN` by default).
 `release.yml` fails before any upload if `secrets.registry-token` is set on a crates.io repository or without `allow-static-registry-token: true`.
 
-The publish step sets `VERCTL_TRUSTED_PUBLISHING_TOKEN` from OIDC when `crates-io=true` and forwards `VERCTL_REGISTRY_TOKEN` only when `allow-static-registry-token: true`.
-`verctl release` refuses `VERCTL_REGISTRY_TOKEN` for crates.io uploads in CI and refuses `--new` and `bootstrap` in CI.
+The publish step sets `VERCTL_TRUSTED_PUBLISHING_TOKEN` from OIDC when `crates-io=true` (with `continue-on-error: true` so all-new crates can still stage), forwards `VERCTL_ALLOW_STATIC_REGISTRY_TOKEN` from `inputs.allow-static-registry-token`, and forwards `VERCTL_REGISTRY_TOKEN` from `secrets.registry-token`.
+`verctl release` enforces all CI token rules before any upload: it refuses `VERCTL_REGISTRY_TOKEN` for crates.io uploads in CI, refuses `VERCTL_REGISTRY_TOKEN` for non-crates.io registries in CI unless `--allow-static-registry-token` (`VERCTL_ALLOW_STATIC_REGISTRY_TOKEN=true`) is set, and refuses `--new` and `bootstrap` in CI.
 It fails when both tokens are set unless `--new` runs locally, and gives the active token to each publisher and its registry `query` under `--registry-token-env` (`VERCTL_REGISTRY_TOKEN_ENV`).
 No other command it starts gets either variable, or `VERCTL_OWNER_TOKEN`.
 

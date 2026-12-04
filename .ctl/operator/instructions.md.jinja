@@ -723,14 +723,15 @@ Plain `release` stops on a reactive `429`, records the retry time in its draft R
 ### Registry tokens
 
 `release` reads the registry token from `VERCTL_REGISTRY_TOKEN` or `VERCTL_TRUSTED_PUBLISHING_TOKEN`, which no flag takes.  
-It fails when both are set, unless `--new` is set locally, and refuses `VERCTL_REGISTRY_TOKEN` for crates.io uploads whenever `CI` or `GITHUB_ACTIONS` indicates CI.
+It fails when both are set, unless `--new` is set locally.
+Whenever `CI` or `GITHUB_ACTIONS` indicates CI, `release` refuses `VERCTL_REGISTRY_TOKEN` for crates.io uploads and refuses `VERCTL_REGISTRY_TOKEN` for non-crates.io registries unless `--allow-static-registry-token` (`VERCTL_ALLOW_STATIC_REGISTRY_TOKEN=true`) is set.
 It runs each publisher, and the registry `query` that checks it, with the token under `--registry-token-env`.  
 That option (`VERCTL_REGISTRY_TOKEN_ENV`) defaults to `CARGO_REGISTRY_TOKEN`, and a value that is not a variable name is a usage error.
 
 No other command it starts sees either token variable, or the owner's token in `VERCTL_OWNER_TOKEN`.  
 No command it starts sees `GITHUB_TOKEN` or `GH_TOKEN`, so a publisher, a build script, and `assets.prepare` and `assets.build` run without the job's contents token.  
 A publisher that reads `GITHUB_TOKEN` gets the registry token there when `--registry-token-env` is `GITHUB_TOKEN`.  
-The publish step of `release.yml` mints `VERCTL_TRUSTED_PUBLISHING_TOKEN` automatically when `plan` writes `crates-io=true` and forwards `VERCTL_REGISTRY_TOKEN` only when `allow-static-registry-token: true` is set on a non-crates.io repository.
+The publish step of `release.yml` mints `VERCTL_TRUSTED_PUBLISHING_TOKEN` automatically when `plan` writes `crates-io=true` (continuing on error so all-new crates can stage) and passes `VERCTL_ALLOW_STATIC_REGISTRY_TOKEN` and `VERCTL_REGISTRY_TOKEN` to `verctl release`, which enforces the crates.io refusal and static-token opt-in.
 
 ### Default branch and git auth
 

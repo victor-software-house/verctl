@@ -88,6 +88,12 @@ pub struct ReleaseOptions {
     /// Write `staged=true` or `staged=false` for `$GITHUB_OUTPUT` when set.
     #[arg(long, value_name = "PATH", value_hint = clap::ValueHint::FilePath)]
     pub github_output: Option<PathBuf>,
+    /// Allow a static `VERCTL_REGISTRY_TOKEN` in CI for non-crates.io
+    /// registries that do not support OIDC trusted publishing. crates.io
+    /// uploads in CI still require OIDC trusted publishing even when this flag
+    /// is set.
+    #[arg(long)]
+    pub allow_static_registry_token: bool,
     /// The variable each publisher reads the registry token from, such as
     /// `CARGO_REGISTRY_TOKEN` for crates.io or `CARGO_REGISTRIES_<NAME>_TOKEN`
     /// for another cargo registry. The token itself comes from
@@ -211,6 +217,7 @@ impl ReleaseOptions {
         self.releases_only |= before.releases_only;
         self.new_crates |= before.new_crates;
         self.stage_missing |= before.stage_missing;
+        self.allow_static_registry_token |= before.allow_static_registry_token;
         self.allow.allow_workflow_change |= before.allow.allow_workflow_change;
         self.allow.allow_off_default_branch |= before.allow.allow_off_default_branch;
         if self.declared_assets.is_empty() {
