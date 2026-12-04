@@ -1,5 +1,16 @@
 # Changelog
 
+## verctl 0.9.8
+
+### Changed
+
+- Add declarative `steps`, lifecycle attachment points (`at.version`, `at.verify`, `at.released`), declared `ecosystems`, and per-package `lockfile` and `publish` step overrides to `.ctl/ver.yaml`.
+  Enforce declared `writes` and parsed lockfile agreement on steps, verify workspace publish dependencies at load, refuse Cargo publish cycles, and publish Bun and Cargo packages in workspace dependency order ([#537](https://github.com/victor-software-house/verctl/pull/537)).
+
+### Fixed
+
+- Rewrite `pins` before running lockfile owner commands and declared `version` steps so virtual Cargo workspaces pinning exact sibling requirements in `Cargo.toml` update `Cargo.lock` cleanly ([#541](https://github.com/victor-software-house/verctl/pull/541)).
+
 ## verctl 0.9.7
 
 - Allow `verctl release bootstrap` and `verctl release --new` to bootstrap `0.0.0` Cargo workspaces with no binary assets owed at `0.0.0`.
