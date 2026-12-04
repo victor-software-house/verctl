@@ -1006,3 +1006,32 @@ fn external_target_omits_matrix_row_and_refuses_release_asset_build() {
     assert!(msg.contains("external"), "{msg}");
     assert!(msg.contains("--assets-dir"), "{msg}");
 }
+
+#[test]
+fn macos_signing_archive_aborts_before_packing_when_notary_env_is_missing() {
+    let config = with(indoc::indoc! {r#"
+        assets:
+          darwin-arm64:
+            macos_signing: app
+            build: ["true"]
+            prepare: []
+    "#})
+    .unwrap();
+    let root = tempfile::TempDir::new().unwrap();
+    write_cargo(root.path(), "1.2.3");
+    let bin_dir = root.path().join("target/aarch64-apple-darwin/release");
+    fs::create_dir_all(&bin_dir).unwrap();
+    let bin = bin_dir.join("verctl");
+    fs::write(&bin, "binary").unwrap();
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let planned = plan(&config, root.path()).unwrap();
+    assert_eq!(
+        planned.macos_signing_of("darwin-arm64"),
+        verctl_core::config::MacosSigning::App
+    );
+    let err = super::build(&planned, "darwin-arm64", root.path(), None).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("NOTARY_KEY_PATH"), "{msg}");
+    assert!(!root.path().join("verctl_1.2.3_macos_arm64.tar.gz").exists());
+}

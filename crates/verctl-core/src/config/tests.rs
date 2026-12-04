@@ -1902,3 +1902,121 @@ fn invalid_steps_at_and_ecosystems_are_refused() {
         assert!(error.contains(expected), "{snippet} | error: {error}");
     }
 }
+
+#[test]
+fn macos_signing_fields_parse_and_validate() {
+    let config = load(&formatdoc! {r#"
+        {PACKAGE}
+        runners:
+          mac:
+            labels: [xcode-27]
+        assets:
+          darwin-arm64:
+            macos_signing: app
+            info_plist: packaging/Info.plist
+            sign: [mise, run, macos:sign-binary, "{{binary}}"]
+          macos-pkg:
+            runner: mac
+            os: darwin
+            arch: arm64
+            format: raw
+            file: build/App.pkg
+            macos_signing: installer
+    "#})
+    .unwrap();
+    let assets = config.assets.as_ref().unwrap();
+    let cli = &assets.targets["darwin-arm64"];
+    assert_eq!(cli.macos_signing, MacosSigning::App);
+    assert_eq!(
+        cli.info_plist.as_deref(),
+        Some(Path::new("packaging/Info.plist"))
+    );
+    assert_eq!(
+        cli.sign.as_deref(),
+        Some(
+            &[
+                "mise".to_owned(),
+                "run".to_owned(),
+                "macos:sign-binary".to_owned(),
+                "{binary}".to_owned(),
+            ][..]
+        )
+    );
+    let pkg = &assets.targets["macos-pkg"];
+    assert_eq!(pkg.macos_signing, MacosSigning::Installer);
+
+    for (snippet, expected) in [
+        (
+            indoc! {"
+                assets:
+                  linux-x64:
+                    macos_signing: app
+            "},
+            "assets.linux-x64.macos_signing",
+        ),
+        (
+            indoc! {"
+                assets:
+                  darwin-arm64:
+                    info_plist: packaging/Info.plist
+            "},
+            "assets.darwin-arm64.info_plist",
+        ),
+        (
+            indoc! {"
+                runners:
+                  mac:
+                    labels: [xcode-27]
+                assets:
+                  macos-pkg:
+                    runner: mac
+                    os: darwin
+                    arch: arm64
+                    format: raw
+                    file: build/App.pkg
+                    macos_signing: installer
+                    info_plist: packaging/Info.plist
+            "},
+            "assets.macos-pkg.info_plist",
+        ),
+        (
+            indoc! {"
+                assets:
+                  darwin-arm64:
+                    sign: [codesign]
+            "},
+            "assets.darwin-arm64.sign",
+        ),
+        (
+            indoc! {"
+                assets:
+                  darwin-arm64:
+                    macos_signing: app
+                    sign: []
+            "},
+            "assets.darwin-arm64.sign",
+        ),
+        (
+            indoc! {"
+                runners:
+                  mac:
+                    labels: [xcode-27]
+                assets:
+                  macos-bin:
+                    runner: mac
+                    os: darwin
+                    arch: arm64
+                    format: raw
+                    file: build/tool.dmg
+                    macos_signing: app
+            "},
+            "assets.macos-bin.file",
+        ),
+    ] {
+        let error = format!(
+            "{:#}",
+            load(&format!("{PACKAGE}{snippet}")).expect_err(expected)
+        );
+        assert!(error.contains(expected), "{snippet} | error: {error}");
+    }
+}

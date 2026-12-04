@@ -61,6 +61,84 @@ impl TryFrom<String> for AssetFormat {
     }
 }
 
+/// macOS Developer ID signing mode under `assets.<id>.macos_signing`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+#[non_exhaustive]
+pub enum MacosSigning {
+    /// Leave macOS signing and verification off.
+    #[default]
+    None,
+    /// Developer ID Application signing and notarization for executables and
+    /// `.app.zip` bundles.
+    App,
+    /// Developer ID Application and Developer ID Installer signing for `.pkg`
+    /// installers and companion macOS raw assets.
+    Installer,
+}
+
+impl MacosSigning {
+    /// The word a configuration file and workflow matrix write for this mode.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::App => "app",
+            Self::Installer => "installer",
+        }
+    }
+
+    /// Whether signing and verification are turned on for this target.
+    #[must_use]
+    pub const fn is_enabled(self) -> bool {
+        !matches!(self, Self::None)
+    }
+}
+
+impl fmt::Display for MacosSigning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl Serialize for MacosSigning {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl TryFrom<String> for MacosSigning {
+    type Error = String;
+
+    fn try_from(word: String) -> Result<Self, Self::Error> {
+        match word.as_str() {
+            "none" => Ok(Self::None),
+            "app" => Ok(Self::App),
+            "installer" => Ok(Self::Installer),
+            other => Err(format!(
+                "macos_signing must be none, app, or installer, not {other:?}"
+            )),
+        }
+    }
+}
+
+/// Raw file extensions verified under non-`none` `macos_signing`.
+pub const SIGNED_RAW_EXTENSIONS: [&str; 3] = [".pkg", ".app.zip", ".mobileconfig"];
+
+/// Whether `name` ends in one of [`SIGNED_RAW_EXTENSIONS`].
+#[must_use]
+pub fn is_supported_signed_raw_extension(name: &str) -> bool {
+    SIGNED_RAW_EXTENSIONS.iter().any(|ext| name.ends_with(ext))
+}
+
+/// The resolved operating system of target `id`: its own `os`, else its
+/// built-in record's.
+#[must_use]
+pub fn target_os<'a>(id: &str, spec: &'a AssetTarget) -> Option<&'a str> {
+    let known = KNOWN.iter().find(|known| known.id == id);
+    spec.os.as_deref().or(known.map(|known| known.os))
+}
+
 /// The placeholders an `assets.<id>.file` path may use.
 pub const RAW_FILE_PLACEHOLDERS: [&str; 6] =
     ["{bin}", "{version}", "{id}", "{os}", "{arch}", "{triple}"];
@@ -70,53 +148,110 @@ pub const RAW_FILE_PLACEHOLDERS: [&str; 6] =
 #[must_use]
 pub fn targets_problem(targets: &BTreeMap<String, AssetTarget>) -> Option<String> {
     for (id, spec) in targets {
-        if spec.tarball.is_some() && spec.name.is_some() {
+        if let Some(problem) = target_format_problem(id, spec) {
+            return Some(problem);
+        }
+        if let Some(problem) = target_macos_signing_problem(id, spec) {
+            return Some(problem);
+        }
+    }
+    None
+}
+
+fn target_format_problem(id: &str, spec: &AssetTarget) -> Option<String> {
+    if spec.tarball.is_some() && spec.name.is_some() {
+        return Some(format!(
+            "assets.{id}.tarball cannot be set beside name; use name"
+        ));
+    }
+    if spec.tarball.is_some() && spec.format != AssetFormat::TarGz {
+        return Some(format!(
+            "assets.{id}.tarball only applies to format: tar.gz; use name instead"
+        ));
+    }
+    if spec.format == AssetFormat::Raw {
+        if spec.files.is_some() {
             return Some(format!(
-                "assets.{id}.tarball cannot be set beside name; use name"
+                "assets.{id}.files cannot be set when format is raw; use file instead"
             ));
         }
-        if spec.tarball.is_some() && spec.format != AssetFormat::TarGz {
+        if !spec.external && spec.file.is_none() {
             return Some(format!(
-                "assets.{id}.tarball only applies to format: tar.gz; use name instead"
+                "assets.{id}.file is required when format is raw and external is false"
+            ));
+        }
+        if spec.external && spec.file.is_none() && spec.name.is_none() {
+            return Some(format!(
+                "assets.{id}.name is required when format is raw, external is true, and file is omitted"
+            ));
+        }
+    } else if spec.file.is_some() {
+        return Some(format!("assets.{id}.file only applies when format is raw"));
+    }
+    if let Some(file) = &spec.file {
+        let text = file.to_string_lossy();
+        let rest = RAW_FILE_PLACEHOLDERS
+            .iter()
+            .fold(text.to_string(), |rest, placeholder| {
+                rest.replace(placeholder, "")
+            });
+        if rest.contains(['{', '}']) {
+            return Some(format!(
+                "assets.{id}.file has a '{{' or '}}' that is not {}",
+                RAW_FILE_PLACEHOLDERS.join(", ")
+            ));
+        }
+        if text.ends_with('/') || file.file_name().is_none() {
+            return Some(format!(
+                "assets.{id}.file must name a file, not a directory"
+            ));
+        }
+    }
+    None
+}
+
+fn target_macos_signing_problem(id: &str, spec: &AssetTarget) -> Option<String> {
+    if spec.macos_signing.is_enabled() {
+        let os = target_os(id, spec);
+        if !matches!(os, Some("darwin" | "macos")) {
+            return Some(format!(
+                "assets.{id}.macos_signing is valid only for macOS targets (os: darwin or macos)"
+            ));
+        }
+        if spec.format == AssetFormat::Raw
+            && !spec.external
+            && let Some(file) = &spec.file
+        {
+            let text = file.to_string_lossy();
+            if !is_supported_signed_raw_extension(&text) {
+                return Some(format!(
+                    "assets.{id}.file ({text}) is unsupported for signed raw verification; expected .pkg, .app.zip, or .mobileconfig"
+                ));
+            }
+        }
+    }
+    if spec.info_plist.is_some() {
+        if !spec.macos_signing.is_enabled() {
+            return Some(format!(
+                "assets.{id}.info_plist requires macos_signing to be app or installer"
             ));
         }
         if spec.format == AssetFormat::Raw {
-            if spec.files.is_some() {
-                return Some(format!(
-                    "assets.{id}.files cannot be set when format is raw; use file instead"
-                ));
-            }
-            if !spec.external && spec.file.is_none() {
-                return Some(format!(
-                    "assets.{id}.file is required when format is raw and external is false"
-                ));
-            }
-            if spec.external && spec.file.is_none() && spec.name.is_none() {
-                return Some(format!(
-                    "assets.{id}.name is required when format is raw, external is true, and file is omitted"
-                ));
-            }
-        } else if spec.file.is_some() {
-            return Some(format!("assets.{id}.file only applies when format is raw"));
+            return Some(format!(
+                "assets.{id}.info_plist cannot be set when format is raw"
+            ));
         }
-        if let Some(file) = &spec.file {
-            let text = file.to_string_lossy();
-            let rest = RAW_FILE_PLACEHOLDERS
-                .iter()
-                .fold(text.to_string(), |rest, placeholder| {
-                    rest.replace(placeholder, "")
-                });
-            if rest.contains(['{', '}']) {
-                return Some(format!(
-                    "assets.{id}.file has a '{{' or '}}' that is not {}",
-                    RAW_FILE_PLACEHOLDERS.join(", ")
-                ));
-            }
-            if text.ends_with('/') || file.file_name().is_none() {
-                return Some(format!(
-                    "assets.{id}.file must name a file, not a directory"
-                ));
-            }
+    }
+    if let Some(argv) = &spec.sign {
+        if !spec.macos_signing.is_enabled() {
+            return Some(format!(
+                "assets.{id}.sign requires macos_signing to be app or installer"
+            ));
+        }
+        if argv.is_empty() {
+            return Some(format!(
+                "assets.{id}.sign must declare at least one argument"
+            ));
         }
     }
     None

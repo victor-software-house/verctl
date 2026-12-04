@@ -17,7 +17,7 @@ use super::validate_assets::{
     only_placeholders, runner_is_declared, target_files_come_with_dir,
 };
 use super::{ArtifactTable, Config};
-pub use crate::asset_rules::AssetFormat;
+pub use crate::asset_rules::{AssetFormat, MacosSigning};
 
 /// is how GitHub finds it. Every label is required at once, so a three-label
 /// runner is one machine carrying three labels, not three machines.
@@ -198,6 +198,24 @@ pub struct AssetTarget {
     #[serde(default)]
     #[garde(custom(a_packslip_table))]
     pub packslip: ArtifactTable,
+    /// macOS Developer ID signing mode for this target: `none` (default),
+    /// `app`, or `installer`. Valid only when the target's OS is `darwin` or
+    /// `macos`.
+    #[serde(default)]
+    pub macos_signing: MacosSigning,
+    /// Repository-relative path to an `Info.plist` embedded into the Mach-O
+    /// `__TEXT,__info_plist` section for stock Cargo builds, or exposed as
+    /// `{info_plist}` in a custom `build` argv. Valid only on non-`raw`
+    /// targets with `macos_signing` enabled.
+    #[serde(default)]
+    #[garde(inner(custom(inside_the_repo)))]
+    pub info_plist: Option<PathBuf>,
+    /// Custom signing command argv that overrides built-in `codesign` for
+    /// archive targets (while notarization and signature verification still
+    /// run) or runs after `build` and before verification for `raw` targets.
+    /// Valid only when `macos_signing` is enabled.
+    #[serde(default)]
+    pub sign: Option<Vec<String>>,
 }
 
 /// How the Release's packslip is made: the committed file that names what

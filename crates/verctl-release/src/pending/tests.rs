@@ -1,10 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::{fs, process};
 
 use ctl_core::input::Input;
 use indoc::{formatdoc, indoc};
-use verctl_core::config::{Assets, Config};
+use verctl_core::config::{Assets, Config, MacosSigning};
 use verctl_core::stop::Record;
 use verctl_git::{self as git, VersionCommit};
 use verctl_github::ReleaseState;
@@ -360,6 +360,7 @@ fn only_a_missing_asset_keeps_the_commit_pending() {
             labels: vec!["darwin-arm64-runner".into()],
             tag: "v0.4.6".into(),
             asset: "demo-darwin-arm64.tar.gz".into(),
+            macos_signing: MacosSigning::None,
         }]
     );
 }
@@ -821,7 +822,7 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
         None,
     );
     assert!(!state.complete);
-    let pending = group_with(vec![state], &external);
+    let pending = group_with(vec![state], &external, &BTreeMap::new());
     assert_eq!(pending.assets.len(), 1);
     assert_eq!(pending.assets[0].id, "linux-x64");
     write_github_output(&pending, &path).unwrap();
@@ -862,9 +863,62 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
         None,
     );
     assert!(!ext_only_state.complete);
-    let ext_pending = group_with(vec![ext_only_state], &external);
+    let ext_pending = group_with(vec![ext_only_state], &external, &BTreeMap::new());
     assert_eq!(ext_pending.assets, Vec::<AssetJob>::new());
     assert_eq!(ext_pending.commits[0].declared, ["App.pkg"]);
+}
+
+#[test]
+fn pending_github_output_emits_per_target_macos_signing_modes() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("output");
+    let declared = [
+        target("linux-x64"),
+        target("darwin-arm64"),
+        target("macos-pkg"),
+    ];
+    let signing = BTreeMap::from([
+        ("linux-x64".to_owned(), MacosSigning::None),
+        ("darwin-arm64".to_owned(), MacosSigning::App),
+        ("macos-pkg".to_owned(), MacosSigning::Installer),
+    ]);
+    let state = state_of(
+        &entry("demo", "0.4.6"),
+        at("bbb", 0),
+        Registry::Missing,
+        &ReleaseState::default(),
+        &declared,
+        "v0.4.6",
+        None,
+    );
+    let pending = group_with(vec![state], &BTreeSet::new(), &signing);
+    write_github_output(&pending, &path).unwrap();
+    let written = fs::read_to_string(&path).unwrap();
+    let assets_line = written
+        .lines()
+        .find(|line| line.starts_with("assets="))
+        .unwrap();
+    let json: serde_json::Value =
+        serde_json::from_str(assets_line.trim_start_matches("assets=")).unwrap();
+    let modes: BTreeMap<String, String> = json["include"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["id"].as_str().unwrap().to_owned(),
+                row["macos_signing"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        modes,
+        BTreeMap::from([
+            ("darwin-arm64".to_owned(), "app".to_owned()),
+            ("linux-x64".to_owned(), "none".to_owned()),
+            ("macos-pkg".to_owned(), "installer".to_owned()),
+        ])
+    );
 }
 
 /// A workspace member added after an already-tagged release does not

@@ -1,11 +1,11 @@
 //! HEAD declared-assets resolution for `pending`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::Result;
 use verctl_core::bump;
-use verctl_core::config::Config;
+use verctl_core::config::{Config, MacosSigning};
 
 use super::Assets;
 use crate::assets::{self, MatrixTarget};
@@ -16,6 +16,8 @@ pub(super) struct HeadAssets {
     pub(super) targets: Vec<MatrixTarget>,
     /// Target ids built externally outside `verctl release asset`.
     pub(super) external: BTreeSet<String>,
+    /// macOS signing mode per target id.
+    pub(super) macos_signing: BTreeMap<String, MacosSigning>,
     /// The packslip bundle, when HEAD sets `packslip`.
     pub(super) bundle: Option<&'static str>,
     /// The tag of that Release.
@@ -35,6 +37,7 @@ pub(super) fn resolve(
         return Ok(HeadAssets {
             targets: Vec::new(),
             external: BTreeSet::new(),
+            macos_signing: BTreeMap::new(),
             bundle: None,
             tag: String::new(),
         });
@@ -44,6 +47,7 @@ pub(super) fn resolve(
         return Ok(HeadAssets {
             targets: Vec::new(),
             external: BTreeSet::new(),
+            macos_signing: BTreeMap::new(),
             bundle: None,
             tag: String::new(),
         });
@@ -62,6 +66,12 @@ pub(super) fn resolve(
         .filter(|target| plan.is_external(&target.id))
         .map(|target| target.id.clone())
         .collect();
+    let macos_signing: BTreeMap<String, MacosSigning> = plan
+        .matrix
+        .include
+        .iter()
+        .map(|target| (target.id.clone(), plan.macos_signing_of(&target.id)))
+        .collect();
     let targets = plan
         .matrix
         .include
@@ -71,6 +81,7 @@ pub(super) fn resolve(
     Ok(HeadAssets {
         targets,
         external,
+        macos_signing,
         bundle,
         tag: plan.tag,
     })

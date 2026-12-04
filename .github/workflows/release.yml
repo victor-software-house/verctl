@@ -189,6 +189,26 @@ on:
           value. Empty runs them in no environment.
         type: string
         default: ""
+      assets-environment:
+        description: >-
+          GitHub environment for signed macOS asset legs (where macos_signing
+          is app or installer). Linux and unsigned legs run in no environment.
+        type: string
+        default: ""
+      macos-signing-workload-id:
+        description: >-
+          1Password workload ID (OP_WORKLOAD_ID) passed to
+          victor-software-house/actions/macos-signing on signed macOS asset
+          legs.
+        type: string
+        default: ""
+      macos-signing-environment-id:
+        description: >-
+          1Password Environment ID (OP_ENVIRONMENT_ID) passed to
+          victor-software-house/actions/macos-signing on signed macOS asset
+          legs.
+        type: string
+        default: ""
     secrets:
       app-client-id:
         description: >-
@@ -222,6 +242,18 @@ on:
         description: >-
           The key in the user name of a CI job's mirror login. It passes the
           mirror's edge rule and opens nothing alone.
+        required: false
+      macos-signing-integration-key:
+        description: >-
+          1Password integration key (OP_INTEGRATION_KEY) passed to
+          victor-software-house/actions/macos-signing on signed macOS asset
+          legs.
+        required: false
+      macos-provisioning-profile:
+        description: >-
+          Base64-encoded Apple Developer ID provisioning profile passed to
+          actions/macos-signing and as MACOS_PROVISIONING_PROFILE to signed
+          macOS asset builds.
         required: false
     outputs:
       released:
@@ -337,6 +369,7 @@ jobs:
     if: >-
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       inputs.publish && inputs.assets && fromJson(needs.plan.outputs.assets).include[0] != null
+    environment: ${{ (matrix.macos_signing == 'app' || matrix.macos_signing == 'installer') && inputs.assets-environment || '' }}
     runs-on: ${{ matrix.labels }}
     # Recent runs take under 8 minutes; prepare and build may each take up to
     # 15, after a cold tool install.
@@ -405,6 +438,15 @@ jobs:
           github-cache-mode: objects
           isolate-objects-cache: true
           cache-key-suffix: ${{ matrix.id }}
+      - name: Import macOS signing identities
+        if: matrix.macos_signing == 'app' || matrix.macos_signing == 'installer'
+        uses: victor-software-house/actions/macos-signing@0250e11b51a1ca869b7471f58c20811acffd211d # main, 2026-12-04
+        with:
+          workload-id: ${{ inputs.macos-signing-workload-id }}
+          environment-id: ${{ inputs.macos-signing-environment-id }}
+          integration-key: ${{ secrets.macos-signing-integration-key }}
+          installer: ${{ matrix.macos_signing == 'installer' }}
+          provisioning-profile: ${{ secrets.macos-provisioning-profile }}
       - name: Build the tarball
         env:
           VERCTL_TARGET: ${{ matrix.id }}
@@ -412,6 +454,7 @@ jobs:
           # PATH packs itself for a target of the triple it was compiled for,
           # and every other target compiles. Without it, every target compiles.
           VERCTL_PREBUILT_SELF: ${{ inputs.verctl-artifact != '' }}
+          MACOS_PROVISIONING_PROFILE: ${{ (matrix.macos_signing == 'app' || matrix.macos_signing == 'installer') && secrets.macos-provisioning-profile || '' }}
         # The plan's verctl, as in publish.
         run: mise exec ${VERCTL_TOOL:+"${VERCTL_TOOL}"} -- verctl release asset
       # With packslip.attest set to link, each job attests the tarball it
@@ -433,6 +476,9 @@ jobs:
           name: verctl-asset-${{ matrix.id }}
           path: "**/${{ matrix.asset }}"
           if-no-files-found: error
+      - name: Delete macOS signing keychain
+        if: always() && (matrix.macos_signing == 'app' || matrix.macos_signing == 'installer')
+        uses: victor-software-house/actions/macos-signing/delete@0250e11b51a1ca869b7471f58c20811acffd211d # main, 2026-12-04
 
   publish:
     name: Publish
