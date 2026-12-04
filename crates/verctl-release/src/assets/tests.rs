@@ -278,13 +278,10 @@ fn built_in_musl_zip_uses_musl_zip_default() {
 #[test]
 fn explicit_triple_musl_target_keeps_non_musl_default_archive_name() {
     let config = with(indoc::indoc! {"
-        runners:
-          x64:
-            labels: [ubuntu-26.04]
         assets:
           bin: verctl
           linux-x64-musl:
-            runner: x64
+            runner: big
             os: linux
             arch: x64
             triple: x86_64-unknown-linux-musl
