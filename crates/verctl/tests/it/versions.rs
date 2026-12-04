@@ -80,15 +80,16 @@ fn version_pr() -> TempDir {
     .unwrap();
     let sha = common::commit_all(dir.path(), "init");
     track_origin_main(dir.path(), &sha);
+    let short = &sha[..7];
     write_crate(dir.path(), "1.0.1");
     fs::write(
         dir.path().join("CHANGELOG.md"),
-        indoc! {"
+        formatdoc! {"
             # Changelog
 
-            ## 1.0.1
+            ## demo 1.0.1
 
-            - Fix.
+            - Fix ([`{short}`](https://github.com/victor-software-house/verctl/commit/{sha})).
         "},
     )
     .unwrap();
@@ -1130,5 +1131,183 @@ fn a_released_publish_change_merged_into_next_passes() {
     cmd.env("GITHUB_ACTIONS", "true")
         .env("GITHUB_BASE_REF", "next");
     let (passed, text) = run(cmd);
+    assert!(passed, "{text}");
+}
+
+/// Moving a package's CHANGELOG to a new path without adding a new version
+/// section passes `check versions`.
+#[test]
+fn moving_a_changelog_with_no_new_section_passes() {
+    let dir = TempDir::new().unwrap();
+    common::init(dir.path());
+    write_crate(dir.path(), "1.0.0");
+    let changelog = indoc! {"
+        # Changelog
+
+        ## demo 1.0.0
+
+        - Initial release.
+    "};
+    write_changelog(dir.path(), changelog);
+    let sha = common::commit_all(dir.path(), "init");
+    track_origin_main(dir.path(), &sha);
+
+    common::write_config(
+        dir.path(),
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+                changelog: docs/CHANGELOG.md
+        "},
+    );
+    fs::remove_file(dir.path().join("CHANGELOG.md")).unwrap();
+    fs::create_dir_all(dir.path().join("docs")).unwrap();
+    fs::write(dir.path().join("docs/CHANGELOG.md"), changelog).unwrap();
+    let (passed, text) = run(check_cmd(dir.path()));
+    assert!(passed, "{text}");
+}
+
+/// Moving a package's CHANGELOG while adding a new version section still fails
+/// and names the added version.
+#[test]
+fn moving_a_changelog_while_adding_a_new_section_fails() {
+    let dir = TempDir::new().unwrap();
+    common::init(dir.path());
+    write_crate(dir.path(), "1.0.0");
+    write_changelog(
+        dir.path(),
+        indoc! {"
+            # Changelog
+
+            ## demo 1.0.0
+
+            - Initial release.
+        "},
+    );
+    let sha = common::commit_all(dir.path(), "init");
+    track_origin_main(dir.path(), &sha);
+
+    common::write_config(
+        dir.path(),
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+                changelog: docs/CHANGELOG.md
+        "},
+    );
+    fs::remove_file(dir.path().join("CHANGELOG.md")).unwrap();
+    fs::create_dir_all(dir.path().join("docs")).unwrap();
+    fs::write(
+        dir.path().join("docs/CHANGELOG.md"),
+        indoc! {"
+            # Changelog
+
+            ## demo 1.0.1
+
+            - Sneaky addition.
+
+            ## demo 1.0.0
+
+            - Initial release.
+        "},
+    )
+    .unwrap();
+    let (passed, text) = run(check_cmd(dir.path()));
+    assert!(!passed, "{text}");
+    assert!(text.contains("1.0.1"), "{text}");
+}
+
+/// Renaming a package and moving its CHANGELOG together keeps every historical
+/// section whose body matches the removed CHANGELOG, while still rejecting any
+/// newly added section.
+#[test]
+fn renaming_a_package_and_moving_its_changelog_keeps_unchanged_sections() {
+    let dir = TempDir::new().unwrap();
+    common::init(dir.path());
+    write_crate(dir.path(), "1.0.0");
+    write_changelog(
+        dir.path(),
+        indoc! {"
+            # Changelog
+
+            ## demo 1.0.0
+
+            - Initial release.
+        "},
+    );
+    let sha = common::commit_all(dir.path(), "init");
+    track_origin_main(dir.path(), &sha);
+
+    common::write_config(
+        dir.path(),
+        indoc! {"
+            packages:
+              - name: tool
+                path: Cargo.toml
+                changelog: docs/CHANGELOG.md
+        "},
+    );
+    fs::remove_file(dir.path().join("CHANGELOG.md")).unwrap();
+    fs::create_dir_all(dir.path().join("docs")).unwrap();
+    fs::write(
+        dir.path().join("docs/CHANGELOG.md"),
+        indoc! {"
+            # Changelog
+
+            ## tool 1.0.0
+
+            - Initial release.
+        "},
+    )
+    .unwrap();
+    let (passed, text) = run(check_cmd(dir.path()));
+    assert!(passed, "{text}");
+}
+
+/// Moving a package's CHANGELOG while editing wording inside an existing
+/// section passes through the merge-base config's previous `changelog_path`.
+#[test]
+fn moving_a_changelog_while_editing_historical_text_passes_via_config_history() {
+    let dir = TempDir::new().unwrap();
+    common::init(dir.path());
+    write_crate(dir.path(), "1.0.0");
+    write_changelog(
+        dir.path(),
+        indoc! {"
+            # Changelog
+
+            ## demo 1.0.0
+
+            - First release typo.
+        "},
+    );
+    let sha = common::commit_all(dir.path(), "init");
+    track_origin_main(dir.path(), &sha);
+
+    common::write_config(
+        dir.path(),
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+                changelog: docs/CHANGELOG.md
+        "},
+    );
+    fs::remove_file(dir.path().join("CHANGELOG.md")).unwrap();
+    fs::create_dir_all(dir.path().join("docs")).unwrap();
+    fs::write(
+        dir.path().join("docs/CHANGELOG.md"),
+        indoc! {"
+            # Changelog
+
+            ## demo 1.0.0
+
+            - First release fixed wording.
+        "},
+    )
+    .unwrap();
+    let (passed, text) = run(check_cmd(dir.path()));
     assert!(passed, "{text}");
 }

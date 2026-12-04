@@ -113,7 +113,9 @@ pub(super) fn read_release<'a>(
     let hook_packages = build_packages(&selected);
     let (uploads, already) = gather_uploads(config, root, here, &selected, scope, &head)?;
     let repo = forge::repo(root)?;
-    let zero_plans = zero_tags(config, &selected_zero(&selected))?;
+    let workdir = git::workdir_covering(root);
+    let roots = workdir.as_deref().map(|repo_root| (root, repo_root));
+    let zero_plans = zero_tags(config, &selected_zero(&selected), roots)?;
     let tags = planned
         .tags
         .iter()

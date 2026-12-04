@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use verctl_core::changelog::{Commit, PullRequest};
 use verctl_core::config::{Changelog, Proposal};
-use verctl_core::env::version_branch;
+use verctl_core::env::{github_server_url, version_branch};
 use verctl_core::fragment::{self, Fragment};
 use verctl_git::{self as git, pull_request_number};
 use verctl_github as github;
@@ -69,7 +69,8 @@ pub fn origins_with(
     let Ok(repo) = git::origin_url(root).and_then(|url| github::parse_remote(&url)) else {
         return Ok(FragmentOrigin::default());
     };
-    let base = format!("https://github.com/{}/{}", repo.owner, repo.name);
+    let server = github_server_url();
+    let base = format!("{server}/{}/{}", repo.owner, repo.name);
     let mut authors: BTreeMap<u64, Option<String>> = BTreeMap::new();
     let mut by_path = BTreeMap::new();
     let pending = fragments.iter().map(|fragment| (fragment, None));
@@ -100,9 +101,7 @@ pub fn origins_with(
             Origin::PullRequest(PullRequest {
                 number,
                 url: format!("{base}/pull/{number}"),
-                user_url: credited
-                    .as_ref()
-                    .map(|login| format!("https://github.com/{login}")),
+                user_url: credited.as_ref().map(|login| format!("{server}/{login}")),
                 external_author: credited.is_some(),
                 user: credited,
             })
@@ -115,6 +114,68 @@ pub fn origins_with(
         by_path.insert(fragment.path.clone(), origin);
     }
     Ok(FragmentOrigin { by_path })
+}
+
+/// Like [`origins_with`], resolved offline from commit `start` instead of HEAD.
+///
+/// Each pending fragment's path under `path_root` is mapped onto `root` so a
+/// replay running in a scratch tree resolves git history against the real
+/// repository while keying the returned origins by the scratch paths.
+///
+/// # Errors
+///
+/// Returns an error when `start` or a recovered fragment's commit is not in
+/// the repository, or when the history walk fails.
+pub fn origins_from(
+    root: &Path,
+    start: &str,
+    path_root: &Path,
+    fragments: &[Fragment],
+    recovered: &[RecoveredFragment],
+) -> Result<FragmentOrigin> {
+    let Ok(repo) = git::origin_url(root).and_then(|url| github::parse_remote(&url)) else {
+        return Ok(FragmentOrigin::default());
+    };
+    let server = github_server_url();
+    let base = format!("{server}/{}/{}", repo.owner, repo.name);
+    let mut by_path = BTreeMap::new();
+    for fragment in fragments {
+        let git_file = fragment
+            .path
+            .strip_prefix(path_root)
+            .map_or_else(|_| fragment.path.clone(), |rel| root.join(rel));
+        let Some(added) = git::added_by_from(root, &git_file, start)? else {
+            continue;
+        };
+        by_path.insert(fragment.path.clone(), origin_for_commit(&base, &added));
+    }
+    for item in recovered {
+        let Some(added) = git::added_by_from(root, &item.file, &item.parent)? else {
+            continue;
+        };
+        by_path.insert(item.fragment.path.clone(), origin_for_commit(&base, &added));
+    }
+    Ok(FragmentOrigin { by_path })
+}
+
+fn origin_for_commit(base: &str, added: &git::AddedBy) -> Origin {
+    pull_request_number(&added.subject).map_or_else(
+        || {
+            Origin::Commit(Commit {
+                short: added.sha.get(..7).unwrap_or(&added.sha).to_owned(),
+                url: format!("{base}/commit/{}", added.sha),
+            })
+        },
+        |number| {
+            Origin::PullRequest(PullRequest {
+                number,
+                url: format!("{base}/pull/{number}"),
+                user_url: None,
+                external_author: false,
+                user: None,
+            })
+        },
+    )
 }
 
 /// A fragment an earlier candidate's Version PR consumed, read back from
@@ -161,6 +222,35 @@ pub fn recovered_fragments(
     plan: &[PlanEntry],
     pending: &[Fragment],
 ) -> Result<Vec<RecoveredFragment>> {
+    recovered_fragments_at(root, None, root, dir, plan, pending)
+}
+
+/// Like [`recovered_fragments`], starting from commit `start` and mapping plan
+/// manifest paths from `path_root` onto `root`.
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`recovered_fragments`], or when
+/// `start` does not resolve to a commit in the repository.
+pub fn recovered_fragments_from(
+    root: &Path,
+    start: &str,
+    path_root: &Path,
+    dir: &Path,
+    plan: &[PlanEntry],
+    pending: &[Fragment],
+) -> Result<Vec<RecoveredFragment>> {
+    recovered_fragments_at(root, Some(start), path_root, dir, plan, pending)
+}
+
+fn recovered_fragments_at(
+    root: &Path,
+    start: Option<&str>,
+    path_root: &Path,
+    dir: &Path,
+    plan: &[PlanEntry],
+    pending: &[Fragment],
+) -> Result<Vec<RecoveredFragment>> {
     let mut recovered = Vec::new();
     for entry in plan {
         let named = pending.iter().any(|fragment| {
@@ -180,7 +270,15 @@ pub fn recovered_fragments(
                 .ok()
                 .map(|version| version.trim().to_owned())
         };
-        let deleted = git::candidate_deletions(root, &entry.path, &read, dir)
+        let manifest = entry
+            .path
+            .strip_prefix(path_root)
+            .map_or_else(|_| entry.path.clone(), |rel| root.join(rel));
+        let deleted = start
+            .map_or_else(
+                || git::candidate_deletions(root, &manifest, &read, dir),
+                |sha| git::candidate_deletions_from(root, sha, &manifest, &read, dir),
+            )
             .with_context(|| format!("package {}", entry.name))?;
         for file in deleted.into_iter().rev() {
             if !fragment::is_fragment_path(&file.path) {

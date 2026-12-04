@@ -51,7 +51,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use verctl_core::config::{ArtifactTable, Attest, Config};
-use verctl_core::env::PACKSLIP_KEY;
+use verctl_core::env::{PACKSLIP_KEY, github_server_url};
 use verctl_core::process;
 use verctl_github::{self as github, Repo};
 
@@ -207,7 +207,7 @@ impl Context {
             packslip,
             temp,
             repo: forge::repo(root)?,
-            server: env_or("GITHUB_SERVER_URL", "https://github.com"),
+            server: github_server_url(),
             api: env_or("GITHUB_API_URL", "https://api.github.com"),
             token: release::env_token(),
             oidc,

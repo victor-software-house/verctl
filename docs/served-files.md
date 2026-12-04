@@ -64,18 +64,25 @@ The whole schema, and what each field means when omitted:
 | `path` | directory, relative, never upward | the repository root |
 | `name` | one file name | this template's own name, without the suffix |
 | `executable` | boolean | `false` (0644) |
+| `owner` | non-empty CLI name | `"verctl"` |
 
 `executable` is the only mode there is to declare.  
 Git records "only 0755 and 0644 … for regular files" ([gitformat-index]).  
 Git's other modes are not files a template renders: 120000 is a symlink, 160000 a gitlink, 040000 a tree.  
 There is therefore no `mode` field and no third state.
 
+`owner` lets `.ctl/templates/` remain shared across ctl CLIs without conflict.  
+A template that omits `owner`, or sets `owner = "verctl"`, belongs to verctl.  
+A template that declares another owner, such as `owner = "qctl"`, is skipped by verctl.  
+An empty `owner` fails validation.
+
 Silence is a declaration here too.  
 A served file whose template omits `executable` is served 0644, and a stale 0755 is corrected.
 
 Declarations are checked once, at the boundary, before anything is written.  
 serde parses the exports into one schema, and [garde] validates it.  
-Each of `path = 5`, `path = "../.."`, and `name = "tasks/q"` fails the release and names the field.  
+Each of `path = 5`, `path = "../.."`, `name = "tasks/q"`, and `owner = ""` fails the release and names the field.  
+Two verctl templates targeting the same file also fail before any file is written, naming both templates and the shared target.  
 The same validators enforce the same standard on `.ctl/ver.yaml`.  
 A pin that reaches out of the repository fails exactly as such a template would.
 

@@ -69,19 +69,40 @@ impl Repo {
         let root = self.root();
         let config = self.config();
         let fragments = fragment::load_dir(&root.join(".changeset")).expect("fragments");
-        let plan = prepare::plan(&config, &fragments, root).expect("plan");
+        let (plan, dep_rewrites) =
+            prepare::plan_with_dependencies(&config, &fragments, root).expect("plan");
+        let dep_entries = prepare::changelog_dependencies(&dep_rewrites);
+        let recovered =
+            release::recovered_fragments(root, &root.join(".changeset"), &plan, &fragments)
+                .expect("recovered");
+        let origins = release::origins_with(root, None, &config.changelog, &fragments, &recovered)
+            .expect("origins");
+        let shown: Vec<fragment::Fragment> = recovered
+            .iter()
+            .map(|entry| entry.fragment.clone())
+            .chain(fragments.iter().cloned())
+            .collect();
         let planned: Vec<(String, String)> = plan
             .iter()
             .map(|entry| (entry.name.clone(), entry.to.clone()))
             .collect();
         prepare::apply_plan(&plan).expect("apply");
+        prepare::apply_unbumped_dependents(&config, root, &plan).expect("dependents");
         pins::write(root, &config.pins, &planned).expect("pins");
         if templates::any(root, &config.templates).expect("templates") {
             let versions = release::served_versions(root, &config, &planned);
             templates::write(root, &config.templates, &config.pins, &versions, None)
                 .expect("render");
         }
-        release::write_changelogs(&config, root, &plan, &fragments).expect("changelogs");
+        release::write_changelogs_with_dependencies(
+            &config,
+            root,
+            &plan,
+            &shown,
+            &origins,
+            &dep_entries,
+        )
+        .expect("changelogs");
         release::consume_fragments(release::contributing_fragments(&plan, &fragments))
             .expect("consume");
     }
@@ -984,4 +1005,108 @@ fn a_changed_yarn_lock_fails() {
     );
     repo.commit();
     repo.fails_naming(&["yarn.lock", "does not read"]);
+}
+
+#[test]
+fn a_version_pr_that_edits_the_new_changelog_section_fails() {
+    let repo = crate_repo(Some("demo: patch"));
+    repo.version_step();
+    let tampered = repo
+        .read("CHANGELOG.md")
+        .replace("- Change (", "- Edited (");
+    repo.write("CHANGELOG.md", &tampered);
+    repo.commit();
+    repo.fails_naming(&["CHANGELOG.md", "line"]);
+}
+
+#[test]
+fn a_version_pr_that_adds_a_bullet_to_the_new_changelog_section_fails() {
+    let repo = crate_repo(Some("demo: patch"));
+    repo.version_step();
+    let tampered = repo.read("CHANGELOG.md").replace(
+        indoc! {"
+            ## demo 1.0.1
+
+        "},
+        indoc! {"
+            ## demo 1.0.1
+
+            - Sneaky extra.
+        "},
+    );
+    repo.write("CHANGELOG.md", &tampered);
+    repo.commit();
+    repo.fails_naming(&["CHANGELOG.md", "line"]);
+}
+
+/// Offline replay accepts an external contributor credit appended to a PR link
+/// when `version --pr` ran with a GitHub token, while rejecting credits for
+/// internal authors or non-GitHub profile URLs.
+#[test]
+fn a_version_pr_external_author_credit_passes_while_internal_or_bogus_credits_fail() {
+    let repo = Repo::new(indoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+        changelog:
+          internal_authors:
+            - maintainer
+    "});
+    repo.write(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "1.0.0"
+        "#},
+    );
+    repo.write("src/lib.rs", "");
+    repo.write(
+        "CHANGELOG.md",
+        indoc! {"
+            # Changelog
+
+            ## 1.0.0
+
+            - Start.
+        "},
+    );
+    repo.write(".changeset/fix.md", &fragment("demo: patch"));
+    let sha = common::commit_all(repo.root(), "Fix bug (#42)");
+    common::git(repo.root(), &["remote", "add", "origin", ORIGIN]);
+    common::git(
+        repo.root(),
+        &["update-ref", "refs/remotes/origin/main", &sha],
+    );
+    common::git(
+        repo.root(),
+        &["checkout", "-q", "-b", "verctl/release/main"],
+    );
+    repo.version_step();
+    let base_changelog = repo.read("CHANGELOG.md");
+    assert!(
+        base_changelog.contains("([#42](https://github.com/victor-software-house/demo/pull/42))."),
+        "{base_changelog}"
+    );
+
+    let credited = base_changelog.replace(
+        "([#42](https://github.com/victor-software-house/demo/pull/42)).",
+        "([#42](https://github.com/victor-software-house/demo/pull/42) by [@alice](https://github.com/alice)).",
+    );
+    repo.write("CHANGELOG.md", &credited);
+    repo.passes();
+
+    let internal = base_changelog.replace(
+        "([#42](https://github.com/victor-software-house/demo/pull/42)).",
+        "([#42](https://github.com/victor-software-house/demo/pull/42) by [@maintainer](https://github.com/maintainer)).",
+    );
+    repo.write("CHANGELOG.md", &internal);
+    repo.fails_naming(&["CHANGELOG.md", "line"]);
+
+    let bogus = base_changelog.replace(
+        "([#42](https://github.com/victor-software-house/demo/pull/42)).",
+        "([#42](https://github.com/victor-software-house/demo/pull/42) by [@alice](https://evil.example/alice)).",
+    );
+    repo.write("CHANGELOG.md", &bogus);
+    repo.fails_naming(&["CHANGELOG.md", "line"]);
 }

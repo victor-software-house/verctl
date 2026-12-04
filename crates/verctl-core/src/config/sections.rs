@@ -8,11 +8,11 @@ use garde::Validate;
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Serialize, de};
 
-use super::Config;
 use super::validate::{
-    each_id_is_declared, no_id_is_listed_twice, non_empty_hook_argv, something_to_rewrite,
-    tag_template_placeholders,
+    each_id_is_declared, no_id_is_listed_twice, non_empty_hook_argv, pin_package_is_declared,
+    something_to_rewrite, tag_template_placeholders,
 };
+use super::{Config, PackageSpec};
 
 /// A file that serves a package version and must track it.
 #[derive(Debug, Clone, Deserialize, Validate)]
@@ -41,6 +41,7 @@ pub struct Pin {
     #[serde(skip)]
     pub patterns: Vec<PinPattern>,
     /// The package whose version this file serves.
+    #[garde(custom(pin_package_is_declared))]
     pub package: String,
 }
 
@@ -184,6 +185,69 @@ impl Tags {
             self.template
         );
         Ok(out)
+    }
+
+    /// Render the tag and prepend `prefix/` when `prefix` is `Some` and the
+    /// rendered tag does not already start with that prefix.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error under the conditions of [`Self::render`].
+    pub fn render_with_prefix(
+        &self,
+        version: &str,
+        name: Option<&str>,
+        prefix: Option<&str>,
+    ) -> Result<String> {
+        let tag = self.render(version, name)?;
+        let Some(prefix) = prefix else {
+            return Ok(tag);
+        };
+        if tag
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with('/'))
+        {
+            return Ok(tag);
+        }
+        Ok(format!("{prefix}/{tag}"))
+    }
+
+    /// Render the tag for `package`, including its Go submodule directory
+    /// prefix when `package` is a nested `go.mod` and the template does not
+    /// already use `{name}`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error under the conditions of [`Self::render`].
+    pub fn render_for_package(&self, version: &str, package: &PackageSpec) -> Result<String> {
+        if self.uses_name() {
+            return self.render(version, Some(package.name.as_str()));
+        }
+        let prefix = package.go_submodule_prefix();
+        self.render_with_prefix(version, None, prefix.as_deref())
+    }
+
+    /// Like [`Self::render_for_package`], resolving a Go submodule directory
+    /// relative to `repo_root` when `.ctl/` lives in a subdirectory.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error under the conditions of [`Self::render`].
+    pub fn render_for_package_in(
+        &self,
+        version: &str,
+        package: &PackageSpec,
+        config_root: &Path,
+        repo_root: Option<&Path>,
+    ) -> Result<String> {
+        if self.uses_name() {
+            return self.render(version, Some(package.name.as_str()));
+        }
+        let prefix = repo_root.map_or_else(
+            || package.go_submodule_prefix(),
+            |repo| package.go_submodule_prefix_in(config_root, repo),
+        );
+        self.render_with_prefix(version, None, prefix.as_deref())
     }
 }
 

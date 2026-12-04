@@ -1359,12 +1359,20 @@ fn unpeelable_origin_head_does_not_fall_through_to_main() {
 
 #[test]
 fn github_https_url_has_no_credentials() {
-    let url = super::github_https_url("victor-software-house/qctl");
+    let url = super::github_https_url_on("https://github.com", "victor-software-house/qctl");
     assert_eq!(url, "https://github.com/victor-software-house/qctl.git");
     let lower = url.to_ascii_lowercase();
     assert!(!lower.contains("bearer"), "{url}");
     assert!(!lower.contains("token"), "{url}");
     assert!(!lower.contains("x-access-token"), "{url}");
+}
+
+#[test]
+fn github_https_url_honors_custom_server_and_trims_trailing_slash() {
+    let url = super::github_https_url_on("https://github.example.com/", "acme/demo");
+    assert_eq!(url, "https://github.example.com/acme/demo.git");
+    let fallback = super::github_https_url_on("", "acme/demo");
+    assert_eq!(fallback, "https://github.com/acme/demo.git");
 }
 
 #[test]

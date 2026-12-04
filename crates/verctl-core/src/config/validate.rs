@@ -353,6 +353,18 @@ pub(super) fn no_id_is_listed_twice(ids: &[String], _: &Config) -> garde::Result
     Ok(())
 }
 
+/// Every pin tracks a package the config declares. A typo in `package`
+/// would skip the pin without notice at version time instead of failing on
+/// load.
+pub(super) fn pin_package_is_declared(package: &str, config: &Config) -> garde::Result {
+    if config.packages.iter().any(|entry| entry.name == package) {
+        return Ok(());
+    }
+    Err(garde::Error::new(format!(
+        "{package:?} is not a declared package; name one listed under packages"
+    )))
+}
+
 /// A pin with neither a `tool` nor a pattern names a file and asks for nothing.
 pub(super) fn something_to_rewrite(
     tool: Option<&str>,

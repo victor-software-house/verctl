@@ -2,6 +2,8 @@
 
 use anyhow::{Context, Result, ensure};
 
+use super::env::github_server_url;
+
 /// A GitHub repository, as `owner/name`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repo {
@@ -31,7 +33,8 @@ pub fn parse_slug(slug: &str) -> Result<Repo> {
     })
 }
 
-/// Parses an ssh or https remote URL on github.com or a `*.github.com` host.
+/// Parses an ssh or https remote URL on `github.com`, a `*.github.com` host,
+/// or the host configured by `GITHUB_SERVER_URL`.
 ///
 /// # Errors
 ///
@@ -39,13 +42,25 @@ pub fn parse_slug(slug: &str) -> Result<Repo> {
 /// It also returns one when its host is not GitHub or the path is not
 /// `owner/name`.
 pub fn parse_remote(url: &str) -> Result<Repo> {
+    parse_remote_on(url, &github_server_url())
+}
+
+/// Parses an ssh or https remote URL against `github.com`, `*.github.com`, or
+/// the host of `server_url`.
+///
+/// # Errors
+///
+/// Returns an error when the URL is not an ssh or http(s) URL with a path,
+/// when its host does not match GitHub or `server_url`, or when the path is
+/// not `owner/name`.
+pub fn parse_remote_on(url: &str, server_url: &str) -> Result<Repo> {
     let url = url.trim();
     if let Some(rest) = url.strip_prefix("git@") {
         let (host, path) = rest
             .split_once(':')
             .context("ssh remote must be git@host:owner/name")?;
         ensure!(
-            host == "github.com" || host.ends_with(".github.com"),
+            is_github_host(host, server_url),
             "origin is not GitHub ({host})"
         );
         return parse_slug(path);
@@ -57,8 +72,29 @@ pub fn parse_remote(url: &str) -> Result<Repo> {
         .context("origin URL is not ssh or https")?;
     let (host, path) = rest.split_once('/').context("origin URL has no path")?;
     ensure!(
-        host == "github.com" || host.ends_with(".github.com"),
+        is_github_host(host, server_url),
         "origin is not GitHub ({host})"
     );
     parse_slug(path)
 }
+
+fn is_github_host(host: &str, server_url: &str) -> bool {
+    if host == "github.com" || host.ends_with(".github.com") {
+        return true;
+    }
+    let configured = server_url
+        .trim()
+        .strip_prefix("https://")
+        .or_else(|| server_url.trim().strip_prefix("http://"))
+        .and_then(|rest| rest.split('/').next())
+        .filter(|value| !value.is_empty());
+    configured.is_some_and(|server_host| {
+        host == server_host
+            || server_host
+                .split_once(':')
+                .is_some_and(|(only_host, _)| host == only_host)
+    })
+}
+
+#[cfg(test)]
+mod tests;

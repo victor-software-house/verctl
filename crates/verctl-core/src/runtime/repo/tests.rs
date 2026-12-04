@@ -1,0 +1,39 @@
+use super::{Repo, parse_remote_on};
+
+#[test]
+fn parse_remote_accepts_configured_enterprise_host() {
+    let expected = Repo {
+        owner: "acme".to_owned(),
+        name: "demo".to_owned(),
+    };
+    let server = "https://github.example.com";
+    assert_eq!(
+        parse_remote_on("https://github.example.com/acme/demo.git", server).unwrap(),
+        expected
+    );
+    assert_eq!(
+        parse_remote_on("git@github.example.com:acme/demo.git", server).unwrap(),
+        expected
+    );
+    assert_eq!(
+        parse_remote_on("ssh://git@github.example.com/acme/demo.git", server).unwrap(),
+        expected
+    );
+    assert_eq!(
+        parse_remote_on("https://github.com/acme/demo.git", server).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn parse_remote_refuses_other_hosts() {
+    let error = parse_remote_on(
+        "https://gitlab.example.com/acme/demo.git",
+        "https://github.example.com",
+    )
+    .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("origin is not GitHub"),
+        "{error:#}"
+    );
+}

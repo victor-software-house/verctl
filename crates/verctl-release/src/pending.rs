@@ -304,7 +304,8 @@ pub fn pending(
             continue;
         }
         let driver = spec.resolve(config, root)?;
-        let (tag, title) = if zero { zero_tag(config, entry)? } else { tag_of(&planned, entry)? };
+        let (tag, title) =
+            if zero { zero_tag(config, root, entry)? } else { tag_of(&planned, entry)? };
         let release = match releases.entry(tag.clone()) {
             Entry::Occupied(found) => found.into_mut(),
             Entry::Vacant(slot) => {
@@ -517,8 +518,10 @@ pub(crate) fn zero_planned(
 
 /// The tag and title `release` creates for `entry`, a package at `0.0.0` that
 /// the plan has ([`publish::zero_tags`]).
-fn zero_tag(config: &Config, entry: &publish::Entry) -> Result<(String, String)> {
-    publish::zero_tags(config, &[entry])?
+fn zero_tag(config: &Config, root: &Path, entry: &publish::Entry) -> Result<(String, String)> {
+    let workdir = git::workdir_covering(root);
+    let roots = workdir.as_deref().map(|repo| (root, repo));
+    publish::zero_tags(config, &[entry], roots)?
         .into_iter()
         .next()
         .map(|plan| (plan.tag, plan.title))

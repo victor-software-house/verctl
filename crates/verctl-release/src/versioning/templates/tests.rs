@@ -660,3 +660,101 @@ fn a_tree_with_no_repository_has_no_templates() {
         Vec::<PathBuf>::new()
     );
 }
+
+/// Two templates targeting the same file fail before any file is written,
+/// naming the target and both templates, even when one uses a leading `./`.
+#[test]
+fn two_templates_targeting_one_file_are_refused() {
+    let second = indoc! {r#"
+        {%- set path = "./tasks/ver" -%}
+        {%- set name = "ver" -%}
+        #!/usr/bin/env bash
+        exec verctl "$@"
+    "#};
+    let second_path = ".ctl/templates/ver-copy.jinja";
+    let root = repo(&[
+        (TEMPLATE_PATH, TEMPLATE),
+        (second_path, second),
+        (SERVED, BEFORE),
+    ]);
+    let error = write(
+        root.path(),
+        &Templates::default(),
+        &[],
+        &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
+        None,
+    )
+    .unwrap_err();
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("tasks/ver/ver has two owners"),
+        "{message}"
+    );
+    assert!(message.contains(TEMPLATE_PATH), "{message}");
+    assert!(message.contains(second_path), "{message}");
+    assert_eq!(read(&root, SERVED), BEFORE);
+}
+
+/// A template declaring another CLI as `owner` is skipped by verctl even when
+/// it uses variables verctl does not supply, carries non-verctl export shapes,
+/// or targets a path verctl renders.
+#[test]
+fn a_template_owned_by_another_cli_is_skipped() {
+    let foreign_template = indoc! {r#"
+        {%- set owner = "qctl" -%}
+        {%- set path = "tasks/ver" -%}
+        {%- set name = "ver" -%}
+        {{ qctl_only_variable }}
+    "#};
+    let foreign_schema = indoc! {r#"
+        {%- set owner = "qctl" -%}
+        {%- set path = 5 -%}
+        {%- set name = "nested/name" -%}
+        {%- set executable = "0755" -%}
+        static body
+    "#};
+    let explicit_verctl = indoc! {r#"
+        {%- set owner = "verctl" -%}
+        {%- set path = "tasks/ver" -%}
+        {%- set name = "ver" -%}
+        verctl {{ versions["verctl"] }}
+    "#};
+    let root = repo(&[
+        (".ctl/templates/a-foreign.jinja", foreign_template),
+        (".ctl/templates/b-foreign-schema.jinja", foreign_schema),
+        (".ctl/templates/c-owned.jinja", explicit_verctl),
+        (SERVED, BEFORE),
+    ]);
+    let written = write(
+        root.path(),
+        &Templates::default(),
+        &[],
+        &versions(&[("verctl", "0.0.2")]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(written, [root.path().join(SERVED)]);
+    assert_eq!(read(&root, SERVED), "verctl 0.0.2\n");
+}
+
+/// An empty `owner` declaration fails schema validation instead of silently
+/// skipping or falling back.
+#[test]
+fn an_empty_owner_declaration_fails_validation() {
+    let empty_owner = indoc! {r#"
+        {%- set owner = "" -%}
+        hello
+    "#};
+    let root = repo(&[(".ctl/templates/bad.jinja", empty_owner)]);
+    let error = write(
+        root.path(),
+        &Templates::default(),
+        &[],
+        &versions(&[("verctl", "0.0.2")]),
+        None,
+    )
+    .unwrap_err();
+    let message = format!("{error:#}");
+    assert!(message.contains("owner"), "{message}");
+    assert!(message.contains("cannot be empty"), "{message}");
+}

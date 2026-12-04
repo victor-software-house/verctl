@@ -33,6 +33,7 @@ use verctl_git::{self as git, MergeBase};
 use crate::prepare::{self, PlanEntry};
 use crate::{release, templates};
 
+mod changelog;
 mod diff;
 
 pub(crate) use diff::{Scratch, inside, relative};
@@ -163,7 +164,7 @@ fn problems(root: &Path, head: &Config, inputs: &Inputs, base: &MergeBase) -> Re
     let scratch = Scratch::new()?;
     base.write_to(scratch.path())?;
     let workdir = base.workdir();
-    let replay = Replay::run(scratch.path(), workdir, root, inputs)?;
+    let replay = Replay::run(scratch.path(), base, root, inputs)?;
     let mut problems = replay.problems.clone();
     let root = root.canonicalize().context("the config root")?;
     let served = served(&root, head, workdir, inputs.surface.as_ref(), &mut problems)?;
@@ -218,13 +219,17 @@ pub(super) struct FileDelta {
 }
 
 impl Replay {
-    fn run(scratch: &Path, workdir: &Path, root: &Path, inputs: &Inputs) -> Result<Self> {
+    fn run(scratch: &Path, base: &MergeBase, root: &Path, inputs: &Inputs) -> Result<Self> {
+        let workdir = base.workdir();
         let replay_root = scratch.join(inside(workdir, root)?);
         let config = Config::load(&scratch.join(inside(workdir, &inputs.config)?))
             .context(BaseConfigFailed)?;
-        let fragments = fragment::load_dir(&scratch.join(inside(workdir, &inputs.dir)?))?;
-        let plan = prepare::plan(&config, &fragments, &replay_root)
-            .context("the plan of the fragments at the merge-base")?;
+        let dir_rel = inside(workdir, &inputs.dir)?;
+        let fragments = fragment::load_dir(&scratch.join(&dir_rel))?;
+        let (plan, dep_rewrites) =
+            prepare::plan_with_dependencies(&config, &fragments, &replay_root)
+                .context("the plan of the fragments at the merge-base")?;
+        let dep_entries = prepare::changelog_dependencies(&dep_rewrites);
         let consumed = release::contributing_fragments(&plan, &fragments);
         let planned: Vec<(String, String)> = plan
             .iter()
@@ -245,22 +250,19 @@ impl Replay {
         for path in pins::write(&replay_root, &config.pins, &planned)? {
             written.insert(relative(&path, scratch)?);
         }
-        let mut problems = Vec::new();
-        for entry in &plan {
-            let path = config.find(&entry.name)?.changelog_path(&replay_root);
-            let rel = relative(&path, scratch)?;
-            let head = fs::read_to_string(workdir.join(&rel)).unwrap_or_default();
-            match release::changelog_section_for(&head, &entry.name, &entry.to) {
-                Some(section) => {
-                    release::prepend_changelog(&path, &section)?;
-                    written.insert(rel);
-                }
-                None => problems.push(format!(
-                    "{rel}: has no section for {} {}",
-                    entry.name, entry.to
-                )),
-            }
-        }
+        let problems = changelog::replay(
+            &changelog::Context {
+                scratch,
+                replay_root: &replay_root,
+                base,
+                dir_rel: &dir_rel,
+                config: &config,
+                plan: &plan,
+                fragments: &fragments,
+                dependencies: &dep_entries,
+            },
+            &mut written,
+        )?;
         for consumed in consumed {
             fs::remove_file(&consumed.path)
                 .with_context(|| format!("remove {}", consumed.path.display()))?;

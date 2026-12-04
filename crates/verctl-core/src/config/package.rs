@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
@@ -340,6 +341,40 @@ impl PackageSpec {
             .join("CHANGELOG.md")
     }
 
+    /// The normalized subdirectory prefix for a nested Go module (`go.mod`
+    /// below the repository root), such as `"tools"` for `tools/go.mod` or
+    /// `"cmd/tools"` for `cmd/tools/go.mod`. `None` for a root `go.mod`, any
+    /// path containing `..` or a root prefix, or any other manifest.
+    ///
+    /// Per the [Go modules reference], tags for a module in a subdirectory
+    /// carry that directory followed by `/` before the `vX.Y.Z` version.
+    ///
+    /// [Go modules reference]: https://go.dev/ref/mod#vcs-version
+    #[must_use]
+    pub fn go_submodule_prefix(&self) -> Option<String> {
+        go_submodule_prefix_for(&self.path)
+    }
+
+    /// Like [`Self::go_submodule_prefix`], resolving `self.path` relative to
+    /// `repo_root` when `.ctl/` sits below the repository root.
+    #[must_use]
+    pub fn go_submodule_prefix_in(&self, config_root: &Path, repo_root: &Path) -> Option<String> {
+        if self.path.file_name() != Some(OsStr::new("go.mod")) {
+            return None;
+        }
+        if has_unsafe_path_component(&self.path) {
+            return None;
+        }
+        let config_dir = config_root
+            .canonicalize()
+            .unwrap_or_else(|_| config_root.to_path_buf());
+        let repo_dir = repo_root
+            .canonicalize()
+            .unwrap_or_else(|_| repo_root.to_path_buf());
+        let rel_root = config_dir.strip_prefix(&repo_dir).ok()?;
+        go_submodule_prefix_for(&rel_root.join(&self.path))
+    }
+
     /// The version driver. It is the stock or named driver with this package's
     /// own fields over it. A lockfile follow-up is inferred when none is set.
     ///
@@ -496,4 +531,29 @@ pub fn stock_driver(name: &str) -> Result<Driver> {
     DriverSpec::stock(name)
         .with_context(|| format!("unknown stock driver {name:?}"))?
         .into_driver(name)
+}
+
+fn has_unsafe_path_component(path: &Path) -> bool {
+    path.components().any(|component| {
+        matches!(
+            component,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        )
+    })
+}
+
+fn go_submodule_prefix_for(path: &Path) -> Option<String> {
+    if path.file_name() != Some(OsStr::new("go.mod")) {
+        return None;
+    }
+    let parent = path.parent()?;
+    let mut parts = Vec::new();
+    for component in parent.components() {
+        match component {
+            Component::Normal(part) => parts.push(part.to_str()?),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
 }

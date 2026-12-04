@@ -177,6 +177,42 @@ pub fn candidate_deletions(
     dir: &Path,
 ) -> Result<Vec<Deleted>> {
     let repo = discover(root).context("reading earlier candidates needs a git repository")?;
+    let commit = repo
+        .head_commit()
+        .context("reading earlier candidates needs HEAD")?;
+    candidate_deletions_at(&repo, commit, root, manifest, read, dir)
+}
+
+/// Like [`candidate_deletions`], starting from commit `start` instead of HEAD.
+///
+/// # Errors
+///
+/// Returns an error when `start` does not resolve to a commit in the
+/// repository, and under the conditions of [`candidate_deletions`].
+pub fn candidate_deletions_from(
+    root: &Path,
+    start: &str,
+    manifest: &Path,
+    read: &dyn Fn(&str) -> Option<String>,
+    dir: &Path,
+) -> Result<Vec<Deleted>> {
+    let repo = discover(root).context("reading earlier candidates needs a git repository")?;
+    let id =
+        gix::ObjectId::from_hex(start.as_bytes()).with_context(|| format!("commit {start}"))?;
+    let commit = repo
+        .find_commit(id)
+        .with_context(|| format!("commit {start} is not in the repository"))?;
+    candidate_deletions_at(&repo, commit, root, manifest, read, dir)
+}
+
+fn candidate_deletions_at<'a>(
+    repo: &'a gix::Repository,
+    mut commit: gix::Commit<'a>,
+    root: &Path,
+    manifest: &Path,
+    read: &dyn Fn(&str) -> Option<String>,
+    dir: &Path,
+) -> Result<Vec<Deleted>> {
     let workdir = repo.workdir().map(Path::to_path_buf);
     let manifest_rel = git_path(root, manifest, workdir.as_deref())
         .with_context(|| format!("{} is not in the repository", manifest.display()))?;
@@ -188,9 +224,6 @@ pub fn candidate_deletions(
     let boundary: Vec<gix::ObjectId> = repo
         .shallow_commits()?
         .map_or_default(|commits| commits.iter().copied().collect());
-    let mut commit = repo
-        .head_commit()
-        .context("reading earlier candidates needs HEAD")?;
     let mut deleted = Vec::new();
     loop {
         let version = version_at(&commit)?;
