@@ -456,7 +456,7 @@ jobs:
           cache-key-suffix: ${{ matrix.id }}
       - name: Import macOS signing identities
         if: matrix.macos_signing == 'app' || matrix.macos_signing == 'installer'
-        uses: victor-software-house/actions/macos-signing@22217ce206ae2191d23abb7a99b15027dd2d34c2 # main, 2026-12-04
+        uses: victor-software-house/actions/macos-signing@10785d34ca83a78cd4ef7c148383f9b7282dbed8 # main, 2026-12-04
         with:
           workload-id: ${{ inputs.macos-signing-workload-id }}
           environment-id: ${{ inputs.macos-signing-environment-id }}
@@ -493,7 +493,7 @@ jobs:
           if-no-files-found: error
       - name: Delete macOS signing keychain
         if: always() && (matrix.macos_signing == 'app' || matrix.macos_signing == 'installer')
-        uses: victor-software-house/actions/macos-signing/delete@22217ce206ae2191d23abb7a99b15027dd2d34c2 # main, 2026-12-04
+        uses: victor-software-house/actions/macos-signing/delete@10785d34ca83a78cd4ef7c148383f9b7282dbed8 # main, 2026-12-04
 
   publish:
     name: Publish
