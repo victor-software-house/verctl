@@ -438,12 +438,12 @@ impl<'de> Visitor<'de> for PublishVisitor {
         write!(formatter, "{PUBLISH_SHAPES}")
     }
 
-    fn visit_str<E: DeError>(self, value: &str) -> Result<Publish, E> {
-        Ok(Publish::Step(value.to_owned()))
+    fn visit_str<E: DeError>(self, v: &str) -> Result<Publish, E> {
+        Ok(Publish::Step(v.to_owned()))
     }
 
-    fn visit_string<E: DeError>(self, value: String) -> Result<Publish, E> {
-        Ok(Publish::Step(value))
+    fn visit_string<E: DeError>(self, v: String) -> Result<Publish, E> {
+        Ok(Publish::Step(v))
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Publish, A::Error> {

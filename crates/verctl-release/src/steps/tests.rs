@@ -22,7 +22,8 @@ fn init_repo() -> Result<TempDir> {
             pub const V: &str = "0.1.0";
         "#},
     )?;
-    test_git::init_commit(dir.path(), "init");
+    test_git::init(dir.path());
+    test_git::commit_all(dir.path(), "init");
     Ok(dir)
 }
 
