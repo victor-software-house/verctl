@@ -210,6 +210,24 @@ queue:
     notes:
       - 2026-12-04, follow-up to VER-176 (which moved release.yml assertions out of first_publish.rs into policy/github_workflows.rego).
 
+  - id: VER-178
+    title: Cut and graduate RC prereleases without editing repository config
+    scope: >-
+      .config/ver.toml, crates/verctl-release, crates/verctl,
+      .github/workflows/release.yml
+    outcome: >-
+      Operators can start, advance, and graduate RC prereleases cleanly without
+      toggling prerelease settings in .config/ver.toml, with zero trade-offs to
+      auditability, determinism, changelog rollup, or OIDC/immutable-release guarantees
+    blocked_by: []
+    acceptance:
+      - Cutting or graduating a prerelease train requires no hand edit or toggle PR against .config/ver.toml
+      - Version PRs remain deterministic from repository state, roll up candidate changelog entries cleanly on graduation, and preserve OIDC and immutable GitHub Release proofs
+      - Design is documented in an OpenSpec change covering workflow ergonomics, multi-package repos, and edge cases before implementation
+    plan: openspec/specs/release-candidates/spec.md
+    notes:
+      - 2026-12-04, operator flagged that toggling prerelease in repository config to cut or graduate an RC is poor ergonomics; design a cleaner zero-trade-off approach.
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
