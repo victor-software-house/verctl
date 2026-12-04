@@ -174,11 +174,13 @@ struct AppliedVersion {
     after: Vec<String>,
 }
 
-/// Apply manifest bumps, dependent requirement rewrites, `pins`, lockfile
-/// owners, declared version steps, served templates, changelogs, and legacy
-/// `prepare.after` hooks in dependency order. `pins` run ahead of lockfile
-/// owners and declared steps so `cargo update --workspace` sees updated exact
-/// sibling requirements in root `Cargo.toml`.
+/// Apply manifest bumps, dependent rewrites, `pins`, lockfiles, declared steps,
+/// served templates, changelogs, and legacy hooks in order.
+///
+/// `pins` run before lockfile owners so `cargo update --workspace` sees updated
+/// sibling pins in root `Cargo.toml`. They run again after declared `version`
+/// steps so any step-rewritten file keeps the bumped version with no duplicate
+/// entries in `pinned`.
 fn apply_version_writes(input: VersionWriteInput<'_>) -> Result<AppliedVersion> {
     let VersionWriteInput {
         config,
@@ -206,9 +208,10 @@ fn apply_version_writes(input: VersionWriteInput<'_>) -> Result<AppliedVersion> 
     let mut after = step_commands(&owner_steps);
     after.extend(declared_commands);
     after.extend(step_commands(&legacy_after));
-    let mut pinned = pins::write(root, &config.pins, planned)?;
+    pins::write(root, &config.pins, planned)?;
     prepare::run_steps(&owner_steps)?;
     let step_written = run_declared_version_steps(config, root, plan, &extra_dependents)?;
+    let mut pinned = pins::write(root, &config.pins, planned)?;
     pinned.extend(templates::write(
         root,
         &config.templates,
