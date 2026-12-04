@@ -9,6 +9,7 @@ use indoc::indoc;
 use verctl_core::config::{Attest, Config, MacosSigning};
 
 use super::{STOCK_BUILD, STOCK_PREPARE, plan, strings};
+use crate::packslip;
 
 /// `text` with every line indented by `spaces`, so a block written at the
 /// left margin can sit under a key.
@@ -1084,7 +1085,7 @@ fn multi_file_raw_target_runs_build_once_and_stages_every_output() {
     assert!(text.contains("packslip-attest=\n"), "{text}");
     assert!(text.contains("assets-attest=true\n"), "{text}");
 
-    let packslip_items = crate::packslip::declared(&config, &planned);
+    let packslip_items = packslip::declared(&config, &planned);
     let packslip_names: Vec<&str> = packslip_items
         .iter()
         .map(|item| item.name.as_str())

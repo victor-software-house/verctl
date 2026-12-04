@@ -116,16 +116,23 @@ fn a_blank_pubkey_fails_the_load() {
 /// the three values.
 #[test]
 fn an_unknown_attest_mode_names_the_three_values() {
-    let error = load(&formatdoc! {"
-        {PACKAGE}
-        assets:
-          linux-x64: {{}}
-        packslip: {{ attest: maybe }}
-    "})
-    .expect_err("maybe is no mode");
-    let report = format!("{error:#}");
-    assert!(report.contains("packslip.attest"), "{report}");
-    assert!(report.contains("true, link, or false"), "{report}");
+    for snippet in [
+        indoc! {"
+            assets:
+              linux-x64: {}
+            packslip: { attest: maybe }
+        "},
+        indoc! {"
+            assets:
+              attest: maybe
+              linux-x64: {}
+        "},
+    ] {
+        let error = load(&format!("{PACKAGE}{snippet}")).expect_err("maybe is no mode");
+        let report = format!("{error:#}");
+        assert!(report.contains("attest must be"), "{report}");
+        assert!(report.contains("true, link, or false"), "{report}");
+    }
 }
 
 /// A target's `packslip` table is kept as written, and renders as TOML.

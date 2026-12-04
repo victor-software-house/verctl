@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::{fs, process};
+use std::{fs, process, slice};
 
 use ctl_core::input::Input;
 use indoc::{formatdoc, indoc};
@@ -969,7 +969,7 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
         at("bbb", 0),
         Registry::Listed,
         &draft(&["app.pkg", "App.app.zip"]),
-        &[bundle.clone()],
+        slice::from_ref(&bundle),
         &outputs,
         "v0.4.6",
         None,
@@ -995,7 +995,7 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
         at("bbb", 0),
         Registry::Listed,
         &draft(&[]),
-        &[bundle.clone()],
+        slice::from_ref(&bundle),
         &outputs,
         "v0.4.6",
         None,
@@ -1037,7 +1037,10 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
         immutable_state.shortfall.map(|s| s.assets),
         Some(vec!["app.mobileconfig".to_owned()])
     );
+}
 
+#[test]
+fn target_ids_skips_assets_attest_setting() {
     let parsed: DeclaredTargets = Input::new(
         ".ctl/ver.yaml",
         indoc! {"

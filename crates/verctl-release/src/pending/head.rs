@@ -97,45 +97,58 @@ pub(super) fn resolve(
             targets.push(target.clone());
         }
     }
+    let root_prefix = if targets.is_empty() { None } else { staged_prefix(root)? };
     Ok(HeadAssets {
         targets,
         external,
         macos_signing,
         outputs,
-        root_prefix: staged_prefix(root)?,
+        root_prefix,
         bundle,
         tag: plan.tag,
     })
 }
 
-/// Relative prefix from the checkout root (the git worktree root covering
-/// `root`, else `GITHUB_WORKSPACE`, else the current working directory) to
-/// `root`, or `None` when staged assets land directly at the checkout root.
+/// Relative prefix from the checkout root to `root`, or `None` when staged
+/// assets land directly at the checkout root. Uses the covering git worktree
+/// root first; for non-git checkouts, checks `GITHUB_WORKSPACE` and then the
+/// current working directory without failing when neither covers `root`.
 fn staged_prefix(root: &Path) -> Result<Option<String>> {
-    let base = git::workdir_covering(root)
-        .or_else(|| {
-            env::var_os("GITHUB_WORKSPACE")
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
-        })
-        .map_or_else(
-            || env::current_dir().context("read current working directory"),
-            Ok,
-        )?;
     let abs_root =
         fs::canonicalize(root).with_context(|| format!("resolve asset root {}", root.display()))?;
-    let abs_base = fs::canonicalize(&base)
-        .with_context(|| format!("resolve checkout root {}", base.display()))?;
-    let relative = abs_root.strip_prefix(&abs_base).with_context(|| {
-        format!(
-            "asset root {} is outside checkout root {}",
-            abs_root.display(),
-            abs_base.display()
-        )
-    })?;
-    let text = relative
-        .to_str()
-        .with_context(|| format!("asset root {} is not valid UTF-8", relative.display()))?
-        .trim_matches('/');
-    Ok((!text.is_empty()).then(|| text.to_owned()))
+    if let Some(workdir) = git::workdir_covering(root) {
+        let abs_base = fs::canonicalize(&workdir)
+            .with_context(|| format!("resolve git worktree {}", workdir.display()))?;
+        let relative = abs_root.strip_prefix(&abs_base).with_context(|| {
+            format!(
+                "asset root {} is outside git worktree {}",
+                abs_root.display(),
+                abs_base.display()
+            )
+        })?;
+        let text = relative
+            .to_str()
+            .with_context(|| format!("asset root {} is not valid UTF-8", relative.display()))?
+            .trim_matches('/');
+        return Ok((!text.is_empty()).then(|| text.to_owned()));
+    }
+    let candidates = [
+        env::var_os("GITHUB_WORKSPACE")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from),
+        env::current_dir().ok(),
+    ];
+    for candidate in candidates.into_iter().flatten() {
+        let Ok(abs_base) = fs::canonicalize(&candidate) else {
+            continue;
+        };
+        if let Ok(relative) = abs_root.strip_prefix(&abs_base) {
+            let text = relative
+                .to_str()
+                .with_context(|| format!("asset root {} is not valid UTF-8", relative.display()))?
+                .trim_matches('/');
+            return Ok((!text.is_empty()).then(|| text.to_owned()));
+        }
+    }
+    Ok(None)
 }
