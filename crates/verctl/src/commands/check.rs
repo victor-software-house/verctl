@@ -38,8 +38,9 @@ pub(crate) fn check_report(args: &CheckArgs) -> Result<CheckReport> {
             Check::Served => check_served(root, &config).map(|()| CheckResult::Served),
             Check::Versions => check_versions(args, &config, root).map(CheckResult::Versions),
             Check::Registry => check_registry(args, &config, root).map(CheckResult::Registry),
-            Check::Trust => trust_check::check(
+            Check::Trust => trust_check::check_at(
                 &config,
+                &args.config,
                 root,
                 &args.crates_io_api,
                 registry_token::owner_token().as_deref(),

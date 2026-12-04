@@ -13,10 +13,10 @@ use super::assets::TagRelease;
 use super::dry_run::{at_head, nothing_to_release, proof_failed};
 use super::hooks::{HookPackage, build_packages};
 use super::tags::zero_tags;
-use super::{Allow, Check, Entry, Exemption, Plan, Row, Run, Scope};
+use super::{Allow, Check, Entry, Exemption, PendingRun, Plan, Row, Run, Scope};
 use crate::publisher::Upload;
 use crate::registry_check::{self, Proof};
-use crate::{Writes, forge, pending, publisher, release};
+use crate::{forge, pending, publisher, release};
 
 /// What a run has found before its proofs and reads: the allowed proofs, the
 /// GitHub token, the Releases list its lookups share, and the pending plan.
@@ -59,14 +59,20 @@ pub(super) enum Preparation<'a> {
 /// A real run stops at a failed proof with an error, and a dry run returns
 /// it as the report.
 pub(super) fn read_release<'a>(
-    config: &'a Config,
-    root: &Path,
+    inputs: &PendingRun<'a>,
     planned: &'a Plan,
-    scope: &Scope,
-    crates_io: CratesIo<'_>,
-    mode: Writes,
     gate: Gate,
 ) -> Result<Preparation<'a>> {
+    let PendingRun {
+        config,
+        config_path,
+        root,
+        mode,
+        scope,
+        allow: _,
+        registry_token: _,
+        crates_io,
+    } = *inputs;
     let Gate {
         allowed,
         token,
@@ -77,7 +83,7 @@ pub(super) fn read_release<'a>(
         let run = nothing_to_release(allowed, pending.shortfalls);
         return Ok(Preparation::Stopped(Box::new(run)));
     }
-    let proof = release_proof(config, root, crates_io, &scope.new_crates)?;
+    let proof = release_proof(config, config_path, root, crates_io, &scope.new_crates)?;
     let failures = proof.failures();
     let stage_for_bootstrap =
         !failures.is_empty() && scope.stage_missing && proof.only_missing_crates();
@@ -163,12 +169,14 @@ fn selected_zero<'a>(selected: &[(&PackageSpec, &'a Entry)]) -> Vec<&'a Entry> {
 /// the crates.io API in `crates_io`, with its owner's token for `trust`.
 fn release_proof(
     config: &Config,
+    config_path: &Path,
     root: &Path,
     crates_io: CratesIo<'_>,
     new_crates: &NewCrates,
 ) -> Result<Proof> {
-    registry_check::prove(
+    registry_check::prove_at(
         config,
+        config_path,
         root,
         crates_io.api,
         &config.release_checks,

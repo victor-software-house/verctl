@@ -30,13 +30,14 @@
 //! group's version and is exempt.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
-use serde::Serialize;
-use toml_edit::{DocumentMut, Item};
+use ctl_core::input::Input;
+use serde::{Deserialize, Serialize};
+use toml_edit::DocumentMut;
 use verctl_core::bump;
-use verctl_core::config::{Config, ReleaseCheck};
+use verctl_core::config::{self, Config, ReleaseCheck};
 use verctl_core::registry_token::NewCrates;
 use verctl_git as git;
 use verctl_github::Repo;
@@ -101,15 +102,42 @@ pub struct Crate {
 /// registry check reads crates.io. A package that uploads nothing is left
 /// out.
 ///
+/// Uses `root.join(config::FILE)` as the configuration path checked on the
+/// default branch; see [`crates_at`] for a custom config path.
+///
 /// The default branch resolves from `candidates` as [`git::default_tip`]
 /// resolves it, and only when there is a crate to place.
 ///
 /// # Errors
 ///
 /// Returns an error when [`publish::plan`] or [`publisher::uploads`] fails,
-/// when the default branch does not resolve, or when a manifest cannot be
-/// read in the working tree or parsed at the default branch's tip.
+/// when the default branch does not resolve, or when a manifest or config
+/// cannot be read in the working tree or parsed at the default branch's tip.
 pub fn crates(config: &Config, root: &Path, candidates: &[String]) -> Result<Vec<Crate>> {
+    crates_at(config, &root.join(config::FILE), root, candidates)
+}
+
+/// Like [`crates`], checking `config_path` at the default branch's tip to
+/// determine whether each package was already published under verctl there.
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`crates`].
+pub fn crates_at(
+    config: &Config,
+    config_path: &Path,
+    root: &Path,
+    candidates: &[String],
+) -> Result<Vec<Crate>> {
+    struct Candidate<'a> {
+        spec_path: PathBuf,
+        name: String,
+        upload: Upload,
+        standalone: bool,
+        owners: Option<&'a [String]>,
+        trusted_publishing_only: bool,
+    }
+
     let planned = publish::plan(config, root)?;
     let mut found = Vec::new();
     for (spec, entry) in config.packages.iter().zip(&planned.packages) {
@@ -126,47 +154,104 @@ pub fn crates(config: &Config, root: &Path, candidates: &[String]) -> Result<Vec
         if on_crates_io.is_empty() {
             continue;
         }
+        let spec_path = normalize_rel(&spec.path);
         let standalone = publisher::workspace_members(config, spec, root)?.is_none();
         let trusted_publishing_only = config.trusted_publishing_only_of(spec);
         for (name, upload) in on_crates_io {
-            found.push((
+            found.push(Candidate {
+                spec_path: spec_path.clone(),
                 name,
                 upload,
                 standalone,
-                config.owners_of(spec),
+                owners: config.owners_of(spec),
                 trusted_publishing_only,
-            ));
+            });
         }
     }
     if found.is_empty() {
         return Ok(Vec::new());
     }
     let tip = git::default_tip(root, candidates)?;
+    let tip_packages = published_config_at_tip(root, &tip, config_path)?;
     found
         .into_iter()
-        .map(
-            |(name, upload, standalone, owners, trusted_publishing_only)| {
-                let origin = if on_default_branch(root, &tip, &upload.manifest, &name)? {
-                    Origin::DefaultBranch
-                } else {
-                    Origin::PullRequest
-                };
-                Ok(Crate {
-                    origin,
-                    name,
-                    owners: owners.map(<[String]>::to_vec),
-                    version: upload.version,
-                    standalone,
-                    trusted_publishing_only,
-                })
-            },
-        )
+        .map(|candidate| {
+            let configured_on_tip = tip_packages
+                .as_ref()
+                .is_none_or(|paths| paths.contains(&candidate.spec_path));
+            let origin = if configured_on_tip
+                && on_default_branch(root, &tip, &candidate.upload.manifest, &candidate.name)?
+            {
+                Origin::DefaultBranch
+            } else {
+                Origin::PullRequest
+            };
+            Ok(Crate {
+                origin,
+                name: candidate.name,
+                owners: candidate.owners.map(<[String]>::to_vec),
+                version: candidate.upload.version,
+                standalone: candidate.standalone,
+                trusted_publishing_only: candidate.trusted_publishing_only,
+            })
+        })
         .collect()
 }
 
-/// Whether commit `tip` has `manifest`, a path in the working tree, and its
-/// `package.name` there is `name`. A crate the pull request renames is not on
-/// the default branch under its new name.
+#[derive(Deserialize)]
+struct TipConfig {
+    #[serde(default)]
+    packages: Vec<TipPackage>,
+}
+
+#[derive(Deserialize)]
+struct TipPackage {
+    path: PathBuf,
+    #[serde(default)]
+    publisher: Option<String>,
+}
+
+fn normalize_rel(path: &Path) -> PathBuf {
+    path.components()
+        .filter(|component| *component != Component::CurDir)
+        .collect()
+}
+
+/// Normalized manifest paths of packages whose publisher is not `"none"` in
+/// `config_path` at commit `tip`, or `None` when `config_path` does not exist
+/// on disk (synthetic in-memory callers). When `config_path` exists locally
+/// but is absent at `tip`, returns an empty set so every crate classifies as
+/// [`Origin::PullRequest`].
+fn published_config_at_tip(
+    root: &Path,
+    tip: &str,
+    config_path: &Path,
+) -> Result<Option<BTreeSet<PathBuf>>> {
+    if !config_path.exists() {
+        return Ok(None);
+    }
+    let config_path = config_path
+        .canonicalize()
+        .with_context(|| format!("resolve {}", config_path.display()))?;
+    let Some(raw) = git::file_at(root, tip, &config_path)? else {
+        return Ok(Some(BTreeSet::new()));
+    };
+    let tip_config: TipConfig = Input::new(format!("{} at {tip}", config_path.display()), &raw)
+        .parse()
+        .with_context(|| format!("the packages of {} at commit {tip}", config_path.display()))?;
+    let paths = tip_config
+        .packages
+        .into_iter()
+        .filter(|package| package.publisher.as_deref() != Some("none"))
+        .map(|package| normalize_rel(&package.path))
+        .collect();
+    Ok(Some(paths))
+}
+
+/// Whether commit `tip` has `manifest`, a path in the working tree, as a
+/// publishable crate whose `package.name` is `name`. A crate the pull request
+/// renames, or switches off `publish = false` / `publish = []`, is not
+/// publishable on the default branch under that name.
 fn on_default_branch(root: &Path, tip: &str, manifest: &Path, name: &str) -> Result<bool> {
     let manifest = manifest
         .canonicalize()
@@ -177,11 +262,7 @@ fn on_default_branch(root: &Path, tip: &str, manifest: &Path, name: &str) -> Res
     let document = raw
         .parse::<DocumentMut>()
         .with_context(|| format!("{} at the default branch {tip}", manifest.display()))?;
-    Ok(document
-        .get("package")
-        .and_then(|package| package.get("name"))
-        .and_then(Item::as_str)
-        == Some(name))
+    Ok(crate::pending::publishable_package_name(&document).as_deref() == Some(name))
 }
 
 /// The crates of `config` against the default branch, fetched first as
@@ -191,12 +272,16 @@ fn on_default_branch(root: &Path, tip: &str, manifest: &Path, name: &str) -> Res
 ///
 /// Returns an error under the conditions of [`crates`], when the default
 /// branch cannot be fetched, or when the repository does not resolve.
-pub(crate) fn crates_from_env(config: &Config, root: &Path) -> Result<(Vec<Crate>, Option<Repo>)> {
+pub(crate) fn crates_from_env(
+    config: &Config,
+    config_path: &Path,
+    root: &Path,
+) -> Result<(Vec<Crate>, Option<Repo>)> {
     let fetch = git::FetchDefault::from_env();
     for branch in git::comparison_branches() {
         git::ensure_comparable(root, &branch, &fetch)?;
     }
-    let crates = crates(config, root, &git::release_branch_candidates())?;
+    let crates = crates_at(config, config_path, root, &git::release_branch_candidates())?;
     if crates.is_empty() {
         return Ok((crates, None));
     }
@@ -215,7 +300,7 @@ pub(crate) fn crates_from_env(config: &Config, root: &Path) -> Result<(Vec<Crate
 /// when the default branch cannot be fetched, or when the repository does not
 /// resolve.
 pub fn registry(config: &Config, root: &Path, api: &str) -> Result<Report> {
-    match crates_from_env(config, root)? {
+    match crates_from_env(config, &root.join(config::FILE), root)? {
         (crates, Some(repository)) => prove_registry(&crates, api, &repository, &NewCrates::Off),
         (_, None) => Ok(Report {
             crates: Vec::new(),
@@ -249,7 +334,7 @@ pub fn registry_with_gate(
     api: &str,
     settings: &gate::Settings<'_>,
 ) -> Result<Report> {
-    let (crates, repository) = crates_from_env(config, root)?;
+    let (crates, repository) = crates_from_env(config, config_path, root)?;
     let mut report = match repository {
         Some(ref repo) => prove_registry(&crates, api, repo, &NewCrates::Off)?,
         None => Report {
@@ -370,6 +455,26 @@ pub fn prove(
     owner_token: Option<&str>,
     new_crates: &NewCrates,
 ) -> Result<Proof> {
+    prove_at(
+        config,
+        &root.join(config::FILE),
+        root,
+        api,
+        checks,
+        owner_token,
+        new_crates,
+    )
+}
+
+pub(crate) fn prove_at(
+    config: &Config,
+    config_path: &Path,
+    root: &Path,
+    api: &str,
+    checks: &[ReleaseCheck],
+    owner_token: Option<&str>,
+    new_crates: &NewCrates,
+) -> Result<Proof> {
     let listed = |check| checks.contains(&check);
     let token = owner_token.filter(|_| listed(ReleaseCheck::Trust));
     let trust_skipped = listed(ReleaseCheck::Trust) && token.is_none();
@@ -380,7 +485,7 @@ pub fn prove(
             trust_skipped,
         });
     }
-    let (crates, repository) = crates_from_env(config, root)?;
+    let (crates, repository) = crates_from_env(config, config_path, root)?;
     let registry = match (&repository, listed(ReleaseCheck::Registry)) {
         (Some(repository), true) => Some(prove_registry(&crates, api, repository, new_crates)?),
         (None, true) => Some(Report {

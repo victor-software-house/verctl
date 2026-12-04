@@ -10,7 +10,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use verctl_core::config::Config;
+use verctl_core::config::{self, Config};
 use verctl_core::registry_token::OWNER;
 use verctl_github::Repo;
 use verctl_registry::{
@@ -80,7 +80,7 @@ pub fn run(config: &Config, root: &Path, request: &Request<'_>) -> Result<Vec<Ro
             "release trust needs an owner's crates.io token with the trusted-publishing scope: set {OWNER}"
         )
     })?;
-    let (crates, repository) = crates_from_env(config, root)?;
+    let (crates, repository) = crates_from_env(config, &root.join(config::FILE), root)?;
     let selected = select(&crates, request.names)?;
     let Some(repository) = repository else {
         return Ok(Vec::new());

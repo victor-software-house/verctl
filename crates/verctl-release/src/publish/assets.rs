@@ -2,6 +2,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail, ensure};
+use verctl_core::bump;
 use verctl_core::config::Config;
 use verctl_github as github;
 
@@ -100,6 +101,9 @@ pub(super) fn declared_assets(
         return Ok(None);
     }
     let planned = assets::plan(config, root)?;
+    if bump::unreleased(&planned.version) {
+        return Ok(None);
+    }
     let names: Vec<String> = if scope.declared_assets.is_empty() {
         planned
             .matrix

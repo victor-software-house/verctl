@@ -39,7 +39,7 @@ mod head;
 mod state;
 mod targets;
 
-pub(crate) use cargo::cargo_packages_at;
+pub(crate) use cargo::{cargo_packages_at, publishable_package_name};
 use head::HeadAssets;
 pub use state::write_github_output;
 #[cfg(test)]
@@ -199,16 +199,15 @@ pub enum Assets {
 /// A package at `0.0.0` is left out before any lookup: it has never been
 /// released, and its first release is the `0.0.1` a Version PR prepares (see
 /// [`bump::unreleased`]).
-/// A standalone crates.io package at `0.0.0` joins the plan in two cases, and
-/// is then planned as any other incomplete version, so its draft Release
-/// publishes last and creates its tag:
+/// A crates.io package at `0.0.0` (standalone or Cargo workspace) joins the
+/// plan in two cases, and is then planned as any other incomplete version with
+/// no binary assets owed, so its draft Release publishes last and creates its
+/// tag:
 ///
-/// - crates.io lists that version, as a first publish left it, and the tag does
-///   not exist yet;
-/// - `new_crates` allows the crate and crates.io lacks it, so the run creates
-///   it (`release --new`).
-///
-/// A workspace member releases with its group and is unaffected.
+/// - crates.io already lists `0.0.0` for at least one crate, as a first publish
+///   left it, and no crate exists on crates.io without `0.0.0`;
+/// - `new_crates` allows at least one missing crate and no crate exists on
+///   crates.io without `0.0.0`, so the run creates them (`release --new`).
 ///
 /// Every package is planned at HEAD, whichever commit set its version.
 /// A version HEAD's manifests do not contain is never looked up.
@@ -465,9 +464,12 @@ pub(crate) fn version_in(driver: &Driver, raw: &str) -> Option<String> {
         .map(|version| version.trim().to_owned())
 }
 
-/// Whether a package at `0.0.0` joins the plan: it is a standalone crates.io
-/// crate, and either the index at `index` lists that version or `new_crates`
-/// allows the crate and the index has no file for it.
+/// Whether a package at `0.0.0` joins the plan.
+///
+/// Every upload must target crates.io (standalone or Cargo workspace), and no
+/// crate may already exist on crates.io without `0.0.0`. The package joins
+/// when the index at `index` already lists `0.0.0` for at least one crate, or
+/// when `new_crates` allows at least one missing crate.
 pub(crate) fn zero_planned(
     config: &Config,
     root: &Path,
@@ -476,30 +478,30 @@ pub(crate) fn zero_planned(
     index: &str,
     new_crates: &NewCrates,
 ) -> Result<bool> {
-    if entry.argv.is_empty() || publisher::workspace_members(config, spec, root)?.is_some() {
+    if entry.argv.is_empty() {
         return Ok(false);
     }
     let uploads = publisher::uploads(config, spec, root, entry)?;
-    let [
-        Upload {
-            check: Check::CratesIo { name },
-            name: _,
-            version: _,
-            manifest: _,
-            argv: _,
-            workspace_deps: _,
-        },
-    ] = uploads.as_slice()
-    else {
+    if uploads.is_empty() {
         return Ok(false);
-    };
-    Ok(
-        match registry::crates_io_listing(index, name, &entry.version)? {
-            registry::IndexStatus::Listed => true,
-            registry::IndexStatus::NoCrate => new_crates.allows(name),
-            registry::IndexStatus::Unlisted => false,
-        },
-    )
+    }
+    let mut any_listed = false;
+    let mut any_allowed = false;
+    for upload in &uploads {
+        let Check::CratesIo { name } = &upload.check else {
+            return Ok(false);
+        };
+        match registry::crates_io_listing(index, name, &upload.version)? {
+            registry::IndexStatus::Listed => any_listed = true,
+            registry::IndexStatus::NoCrate => {
+                if new_crates.allows(name) {
+                    any_allowed = true;
+                }
+            }
+            registry::IndexStatus::Unlisted => return Ok(false),
+        }
+    }
+    Ok(any_listed || any_allowed)
 }
 
 /// The tag and title `release` creates for `entry`, a package at `0.0.0` that

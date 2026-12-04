@@ -106,8 +106,9 @@ Moving to `0.1.0` or `1.0.0` is a separate operator decision, never the first fr
 
 `version` and `check` refuse a `minor` or `major` fragment on a `0.0.0` package.  
 Only the operator sets a package's `first_minor: true` in `.ctl/ver.yaml`, which opens the package at `0.1.0`.  
-`release` and `status` leave a package at `0.0.0` out, so a repo can adopt the release workflow before its first release, unless it is a standalone crates.io package that crates.io lists with no tag, or that `--new` creates.  
-A crate crates.io lacks first publishes through `verctl release --new`, which publishes a standalone package at `0.0.0`.  
+`release` and `status` leave a package at `0.0.0` out, so a repo can adopt the release workflow before its first release.  
+A crates.io package (standalone or Cargo workspace) at `0.0.0` joins the plan when crates.io lists `0.0.0` with no tag or when `--new` creates it, with no binary assets owed.  
+A crate crates.io lacks first publishes through `verctl release --new`, which publishes a standalone package or a `0.0.0` workspace at `0.0.0`.  
 `check registry` fails a standalone package that crates.io lacks at any other version, and a workspace member, which first publishes at the group's version, is exempt.
 
 ### Release candidates
@@ -152,9 +153,9 @@ The replay runs no lockfile owner and no `prepare.after` command.
 Any other pull request fails when it adds a CHANGELOG section for a version.  
 It also fails when it changes whether a package publishes without a fragment that bumps it above `none`.
 
-`check registry` needs no token for its crate proofs: each crates.io crate the default branch has exists, lists every login `owners` names, and enforces crates.io `trustpub_only` unless `trusted_publishing_only: false` opts out.
+`check registry` needs no token for its crate proofs: each crates.io crate the default branch already publishes under `.ctl/ver.yaml` exists, lists every login `owners` names, and enforces crates.io `trustpub_only` unless `trusted_publishing_only: false` opts out.
 It reports the newest version's trusted publishing as evidence.  
-A crate only the pull request adds passes with a notice to run `verctl release bootstrap` once it lands, unless it is a standalone package at a version other than `0.0.0`, which fails.  
+A crate only the pull request adds, enables publishing on, or brings under a new `.ctl/ver.yaml` passes with a notice to run `verctl release bootstrap` once it lands, unless it is a standalone package at a version other than `0.0.0`, which fails.  
 `check trust` needs an owner's token in `VERCTL_OWNER_TOKEN`.  
 It proves that a trusted publisher entry names the repository and `release_workflow` (`release.yml` when omitted), and that crates.io enforces `trustpub_only` unless `trusted_publishing_only: false` opts out.
 
@@ -179,7 +180,7 @@ It paces crates.io `PublishNew` (5 / 10m) and `PublishUpdate` (30 / 1m) bursts p
 It takes every option `release` takes, with the options after `bootstrap`, and it needs `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN`, both checked before any write.  
 With crate names, only those may be created.  
 `--dry-run` (`-n`) lists what each would do: `release --new` and `release bootstrap` need no registry or owner token under it, only `GITHUB_TOKEN`, and `release trust --dry-run` still needs the owner's.  
-`status --new` plans a standalone `0.0.0` package that crates.io lacks, for the workflow's plan job.  
+`status --new` plans a crates.io `0.0.0` package (standalone or Cargo workspace) that crates.io lacks, for the workflow's plan job.  
 No command takes a version to publish.
 
 ## Release
