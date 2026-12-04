@@ -17,7 +17,7 @@ inputs:
     required: false
     default: ""
   target:
-    description: Name of an `[assets.NAME]` table (`darwin-arm64`, `linux-x64`).
+    description: Name of an `[assets.NAME]` table (`darwin-arm64`, `linux-x64`, `linux-arm64`, `linux-x64-musl`, `linux-arm64-musl`).
     required: true
 
 runs:

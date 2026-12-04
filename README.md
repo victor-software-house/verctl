@@ -237,10 +237,13 @@ verctl has no record of which machines carry which labels, so it passes them thr
 
 Built-in target records, so a public repo needs no config to stay on free hosted minutes:
 
-| name | labels | `os` | `arch` | `triple` |
-|:--|:--|:--|:--|:--|
-| `darwin-arm64` | `["xcode-27"]` | `darwin` | `arm64` | `aarch64-apple-darwin` |
-| `linux-x64` | `["ubuntu-26.04"]` | `linux` | `x64` | `x86_64-unknown-linux-gnu` |
+| name | labels | `os` | `arch` | `triple` | default archive |
+|:--|:--|:--|:--|:--|:--|
+| `darwin-arm64` | `["xcode-27"]` | `darwin` | `arm64` | `aarch64-apple-darwin` | `{bin}_{version}_macos_arm64.tar.gz` |
+| `linux-x64` | `["ubuntu-26.04"]` | `linux` | `x64` | `x86_64-unknown-linux-gnu` | `{bin}_{version}_linux_x64.tar.gz` |
+| `linux-arm64` | `["ubuntu-26.04-arm"]` | `linux` | `arm64` | `aarch64-unknown-linux-gnu` | `{bin}_{version}_linux_arm64.tar.gz` |
+| `linux-x64-musl` | `["ubuntu-26.04"]` | `linux` | `x64` | `x86_64-unknown-linux-musl` | `{bin}_{version}_linux_x64_musl.tar.gz` |
+| `linux-arm64-musl` | `["ubuntu-26.04-arm"]` | `linux` | `arm64` | `aarch64-unknown-linux-musl` | `{bin}_{version}_linux_arm64_musl.tar.gz` |
 
 `xcode-27` is the macOS 27 image, a public preview on GitHub until a GA `macos-27` label exists.  
 
@@ -301,20 +304,15 @@ A target without `files` packs the shared list.
 A target's `files` needs `dir`, may not be empty, and may not be set beside `binary`.  
 When every target lists its own, the shared `files` may be left out.
 
-A target that needs another toolchain, such as a musl build, sets its own `prepare` and `build`.  
-Each replaces the shared value for that target alone, with the same placeholders, and a target without one takes the shared value, or the stock rust recipe when none is set.  
+The reusable `.github/workflows/release.yml` workflow provisions the musl C toolchain on Linux `-musl` legs through `victor-software-house/actions/musl-tools` before calling `verctl release asset`.
+A target that needs another toolchain sets its own `prepare` and `build`.
+Each replaces the shared value for that target alone, with the same placeholders, and a target without one takes the shared value, or the stock rust recipe when none is set.
 A target's own `build` drops the stock `prepare`, as the shared `build` does.
 
 ```yaml
 assets:
   linux-x64: {}
-  linux-x64-musl:
-    runner: x64
-    os: linux
-    arch: x64
-    triple: x86_64-unknown-linux-musl
-    prepare: [mise, run, "musl:prepare", "{triple}"]
-    build: [mise, run, "musl:build", "{triple}"]
+  linux-x64-musl: {}
 ```
 
 `assets.generated` lists files that `verctl release asset` writes from a command's output and packs beside the binary.  
@@ -339,8 +337,8 @@ A command that fails fails `release asset` by its `path`, and no tarball is writ
 
 ## Tarball names and the packslip
 
-A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`.  
-A target sets `tarball` to name its own, with `{bin}`, `{version}`, `{os}`, and `{arch}`, so two targets for one os and arch, such as a glibc and a musl build, do not write one file.  
+A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`, or `{bin}_{version}_{os}_{arch}_musl.tar.gz` when its `triple` ends in `-musl` (and `{bin}_{version}_{os}_{arch}_musl.zip` for `format: zip`).  
+A target sets `tarball` to name its own, with `{bin}`, `{version}`, `{os}`, and `{arch}`, so custom targets for one os and arch do not write one file.  
 The name ends in `.tar.gz`, and two targets that render the same name fail the load, naming both.
 
 ```yaml
