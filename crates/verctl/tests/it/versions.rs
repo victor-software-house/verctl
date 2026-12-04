@@ -1265,3 +1265,49 @@ fn renaming_a_package_and_moving_its_changelog_keeps_unchanged_sections() {
     let (passed, text) = run(check_cmd(dir.path()));
     assert!(passed, "{text}");
 }
+
+/// Moving a package's CHANGELOG while editing wording inside an existing
+/// section passes through the merge-base config's previous `changelog_path`.
+#[test]
+fn moving_a_changelog_while_editing_historical_text_passes_via_config_history() {
+    let dir = TempDir::new().unwrap();
+    common::init(dir.path());
+    write_crate(dir.path(), "1.0.0");
+    write_changelog(
+        dir.path(),
+        indoc! {"
+            # Changelog
+
+            ## demo 1.0.0
+
+            - First release typo.
+        "},
+    );
+    let sha = common::commit_all(dir.path(), "init");
+    track_origin_main(dir.path(), &sha);
+
+    common::write_config(
+        dir.path(),
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+                changelog: docs/CHANGELOG.md
+        "},
+    );
+    fs::remove_file(dir.path().join("CHANGELOG.md")).unwrap();
+    fs::create_dir_all(dir.path().join("docs")).unwrap();
+    fs::write(
+        dir.path().join("docs/CHANGELOG.md"),
+        indoc! {"
+            # Changelog
+
+            ## demo 1.0.0
+
+            - First release fixed wording.
+        "},
+    )
+    .unwrap();
+    let (passed, text) = run(check_cmd(dir.path()));
+    assert!(passed, "{text}");
+}

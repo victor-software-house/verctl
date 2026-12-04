@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::slice;
 
 use anyhow::{Result, bail, ensure};
-use verctl_core::config::{Config, NAME_PLACEHOLDER, PackageSpec};
+use verctl_core::config::{Config, NAME_PLACEHOLDER};
 
 use super::{Entry, TagPlan};
 
@@ -16,10 +17,14 @@ use super::{Entry, TagPlan};
 /// # Errors
 ///
 /// Returns an error when [`tags_for`] rejects a package.
-pub(crate) fn zero_tags(config: &Config, entries: &[&Entry]) -> Result<Vec<TagPlan>> {
+pub(crate) fn zero_tags(
+    config: &Config,
+    entries: &[&Entry],
+    roots: Option<(&Path, &Path)>,
+) -> Result<Vec<TagPlan>> {
     let mut plans: Vec<TagPlan> = Vec::new();
     for entry in entries {
-        for plan in tags_for(config, slice::from_ref(*entry))? {
+        for plan in tags_for_in(config, slice::from_ref(*entry), roots)? {
             match plans.iter_mut().find(|known| known.tag == plan.tag) {
                 Some(known) => known.packages.extend(plan.packages),
                 None => plans.push(plan),
@@ -35,8 +40,9 @@ pub(crate) fn zero_tags(config: &Config, entries: &[&Entry]) -> Result<Vec<TagPl
 /// shared tag for every other package) and refuses when packages sharing a tag
 /// do not share one version. A template with `{name}` names one tag per
 /// package and refuses when two packages would render the same tag. A nested
-/// `go.mod` package gets its directory prefix (`<dir>/vX.Y.Z`) unless the
-/// rendered tag already starts with `<dir>/`.
+/// `go.mod` package gets its directory prefix (`<dir>/vX.Y.Z`) when the
+/// template does not use `{name}` and the rendered tag does not already start
+/// with `<dir>/`.
 ///
 /// # Errors
 ///
@@ -47,6 +53,16 @@ pub(crate) fn zero_tags(config: &Config, entries: &[&Entry]) -> Result<Vec<TagPl
 /// - Two tags render the same tag string.
 /// - The template cannot be rendered.
 pub fn tags_for(config: &Config, packages: &[Entry]) -> Result<Vec<TagPlan>> {
+    tags_for_in(config, packages, None)
+}
+
+/// Like [`tags_for`], resolving nested Go module directories relative to the
+/// repository root when `roots` supplies `(config_root, repo_root)`.
+pub(crate) fn tags_for_in(
+    config: &Config,
+    packages: &[Entry],
+    roots: Option<(&Path, &Path)>,
+) -> Result<Vec<TagPlan>> {
     ensure!(
         !packages.is_empty(),
         "the config declares no packages to publish"
@@ -54,21 +70,25 @@ pub fn tags_for(config: &Config, packages: &[Entry]) -> Result<Vec<TagPlan>> {
     if config.tags.uses_name() {
         return per_package_tags(config, packages);
     }
-    shared_tags(config, packages)
+    shared_tags(config, packages, roots)
 }
 
-fn go_prefix_for(config: &Config, name: &str) -> Option<String> {
-    config
-        .packages
-        .iter()
-        .find(|spec| spec.name == name)
-        .and_then(PackageSpec::go_submodule_prefix)
+fn go_prefix_for(config: &Config, name: &str, roots: Option<(&Path, &Path)>) -> Option<String> {
+    let spec = config.packages.iter().find(|spec| spec.name == name)?;
+    roots.map_or_else(
+        || spec.go_submodule_prefix(),
+        |(config_root, repo_root)| spec.go_submodule_prefix_in(config_root, repo_root),
+    )
 }
 
-fn shared_tags(config: &Config, packages: &[Entry]) -> Result<Vec<TagPlan>> {
+fn shared_tags(
+    config: &Config,
+    packages: &[Entry],
+    roots: Option<(&Path, &Path)>,
+) -> Result<Vec<TagPlan>> {
     let mut groups: Vec<(Option<String>, Vec<Entry>)> = Vec::new();
     for entry in packages {
-        let prefix = go_prefix_for(config, &entry.name);
+        let prefix = go_prefix_for(config, &entry.name, roots);
         if let Some((_, group)) = groups.iter_mut().find(|(known, _)| *known == prefix) {
             group.push(entry.clone());
         } else {
@@ -132,11 +152,7 @@ fn per_package_tags(config: &Config, packages: &[Entry]) -> Result<Vec<TagPlan>>
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     let mut tags = Vec::with_capacity(packages.len());
     for entry in packages {
-        let prefix = go_prefix_for(config, &entry.name);
-        let tag =
-            config
-                .tags
-                .render_with_prefix(&entry.version, Some(&entry.name), prefix.as_deref())?;
+        let tag = config.tags.render(&entry.version, Some(&entry.name))?;
         if let Some(earlier) = seen.insert(tag.clone(), entry.name.clone()) {
             bail!(
                 "tags.template {template:?} renders the same tag {tag:?} for {earlier} and {}",

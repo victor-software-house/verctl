@@ -171,8 +171,8 @@ impl RenamedChangelogs {
             }
         }
         let mut by_package = BTreeMap::new();
-        if let Ok(config_rel) = content::relative(&inputs.config, base.workdir())
-            && let Some(raw) = base.base_bytes(&config_rel)?
+        if let Ok(config_rel) = content::inside(base.workdir(), &inputs.config)
+            && let Some(raw) = base.base_bytes(&config_rel.to_string_lossy())?
             && let Ok(before) = Config::parse(&String::from_utf8_lossy(&raw))
         {
             for spec in &before.packages {

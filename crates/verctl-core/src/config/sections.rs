@@ -213,15 +213,41 @@ impl Tags {
     }
 
     /// Render the tag for `package`, including its Go submodule directory
-    /// prefix when `package` is a nested `go.mod`.
+    /// prefix when `package` is a nested `go.mod` and the template does not
+    /// already use `{name}`.
     ///
     /// # Errors
     ///
     /// Returns an error under the conditions of [`Self::render`].
     pub fn render_for_package(&self, version: &str, package: &PackageSpec) -> Result<String> {
-        let name = self.uses_name().then_some(package.name.as_str());
+        if self.uses_name() {
+            return self.render(version, Some(package.name.as_str()));
+        }
         let prefix = package.go_submodule_prefix();
-        self.render_with_prefix(version, name, prefix.as_deref())
+        self.render_with_prefix(version, None, prefix.as_deref())
+    }
+
+    /// Like [`Self::render_for_package`], resolving a Go submodule directory
+    /// relative to `repo_root` when `.ctl/` lives in a subdirectory.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error under the conditions of [`Self::render`].
+    pub fn render_for_package_in(
+        &self,
+        version: &str,
+        package: &PackageSpec,
+        config_root: &Path,
+        repo_root: Option<&Path>,
+    ) -> Result<String> {
+        if self.uses_name() {
+            return self.render(version, Some(package.name.as_str()));
+        }
+        let prefix = repo_root.map_or_else(
+            || package.go_submodule_prefix(),
+            |repo| package.go_submodule_prefix_in(config_root, repo),
+        );
+        self.render_with_prefix(version, None, prefix.as_deref())
     }
 }
 

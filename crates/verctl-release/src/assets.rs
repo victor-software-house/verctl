@@ -20,6 +20,7 @@ use serde::Serialize;
 use verctl_core::asset_rules::{components, expand_one};
 use verctl_core::config::{AssetFormat, AssetTarget, Assets, Attest, Config, Generated};
 use verctl_core::{process, runners};
+use verctl_git as git;
 use verctl_github as github;
 
 mod staging;
@@ -204,7 +205,10 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         .first()
         .context("the config declares no packages")?;
     let version = package.current(config, root)?.version;
-    let tag = config.tags.render_for_package(&version, package)?;
+    let workdir = git::workdir_covering(root);
+    let tag = config
+        .tags
+        .render_for_package_in(&version, package, root, workdir.as_deref())?;
     let bin = config
         .assets
         .as_ref()

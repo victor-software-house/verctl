@@ -159,20 +159,23 @@ pub fn origins_from(
 }
 
 fn origin_for_commit(base: &str, added: &git::AddedBy) -> Origin {
-    if let Some(number) = pull_request_number(&added.subject) {
-        Origin::PullRequest(PullRequest {
-            number,
-            url: format!("{base}/pull/{number}"),
-            user_url: None,
-            external_author: false,
-            user: None,
-        })
-    } else {
-        Origin::Commit(Commit {
-            short: added.sha.get(..7).unwrap_or(&added.sha).to_owned(),
-            url: format!("{base}/commit/{}", added.sha),
-        })
-    }
+    pull_request_number(&added.subject).map_or_else(
+        || {
+            Origin::Commit(Commit {
+                short: added.sha.get(..7).unwrap_or(&added.sha).to_owned(),
+                url: format!("{base}/commit/{}", added.sha),
+            })
+        },
+        |number| {
+            Origin::PullRequest(PullRequest {
+                number,
+                url: format!("{base}/pull/{number}"),
+                user_url: None,
+                external_author: false,
+                user: None,
+            })
+        },
+    )
 }
 
 /// A fragment an earlier candidate's Version PR consumed, read back from
@@ -271,11 +274,12 @@ fn recovered_fragments_at(
             .path
             .strip_prefix(path_root)
             .map_or_else(|_| entry.path.clone(), |rel| root.join(rel));
-        let deleted = match start {
-            None => git::candidate_deletions(root, &manifest, &read, dir),
-            Some(sha) => git::candidate_deletions_from(root, sha, &manifest, &read, dir),
-        }
-        .with_context(|| format!("package {}", entry.name))?;
+        let deleted = start
+            .map_or_else(
+                || git::candidate_deletions(root, &manifest, &read, dir),
+                |sha| git::candidate_deletions_from(root, sha, &manifest, &read, dir),
+            )
+            .with_context(|| format!("package {}", entry.name))?;
         for file in deleted.into_iter().rev() {
             if !fragment::is_fragment_path(&file.path) {
                 continue;

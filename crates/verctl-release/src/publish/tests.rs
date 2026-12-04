@@ -1,4 +1,7 @@
+use std::fs;
+
 use indoc::indoc;
+use tempfile::TempDir;
 use verctl_core::config::Config;
 
 use super::{Entry, already_published, tags_for};
@@ -837,16 +840,51 @@ fn root_and_nested_go_modules_each_get_their_go_tag() {
 }
 
 #[test]
-fn nested_go_module_does_not_double_prefix_custom_template() {
+fn nested_go_module_with_name_template_keeps_custom_tag() {
     let cfg = Config::parse(indoc! {r#"
         packages:
-          - name: tools
-            path: ./tools/go.mod
+          - name: cli
+            path: cmd/cli/go.mod
         tags:
-          template: "{name}/v{version}"
+          template: "{name}@{version}"
     "#})
     .unwrap();
-    let planned = tags_for(&cfg, &[entry("tools", "1.2.3")]).unwrap();
+    let planned = tags_for(&cfg, &[entry("cli", "1.2.3")]).unwrap();
     assert_eq!(planned.len(), 1);
-    assert_eq!(planned[0].tag, "tools/v1.2.3");
+    assert_eq!(planned[0].tag, "cli@1.2.3");
+}
+
+#[test]
+fn go_submodule_prefix_rejects_parent_and_absolute_paths() {
+    let cfg = Config::parse(indoc! {"
+        packages:
+          - name: parent
+            path: ../cli/go.mod
+          - name: root_abs
+            path: /tmp/cli/go.mod
+    "})
+    .unwrap();
+    assert_eq!(cfg.packages[0].go_submodule_prefix(), None);
+    assert_eq!(cfg.packages[1].go_submodule_prefix(), None);
+}
+
+#[test]
+fn nested_go_module_uses_repo_root_when_config_lives_in_subdirectory() {
+    let cfg = Config::parse(indoc! {"
+        packages:
+          - name: cli
+            path: go.mod
+    "})
+    .unwrap();
+    let repo = TempDir::new().unwrap();
+    let config_root = repo.path().join("cmd/cli");
+    fs::create_dir_all(&config_root).unwrap();
+    let planned = super::tags_for_in(
+        &cfg,
+        &[entry("cli", "1.2.3")],
+        Some((&config_root, repo.path())),
+    )
+    .unwrap();
+    assert_eq!(planned.len(), 1);
+    assert_eq!(planned[0].tag, "cmd/cli/v1.2.3");
 }
