@@ -2,6 +2,8 @@
 //! release assets.
 
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{self, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -28,6 +30,19 @@ pub(super) const MACOS_TEAM_ID: &str = "MACOS_TEAM_ID";
 const DEVELOPER_ID_APPLICATION: &str = "Developer ID Application";
 const SIGN_TIMEOUT: Duration = Duration::from_mins(2);
 const NOTARY_TIMEOUT: Duration = Duration::from_mins(15);
+
+/// Mach-O 32-bit, 64-bit, and fat universal binary magic numbers (big and
+/// little endian).
+const MACH_O_MAGICS: [[u8; 4]; 8] = [
+    [0xfe, 0xed, 0xfa, 0xce],
+    [0xce, 0xfa, 0xed, 0xfe],
+    [0xfe, 0xed, 0xfa, 0xcf],
+    [0xcf, 0xfa, 0xed, 0xfe],
+    [0xca, 0xfe, 0xba, 0xbe],
+    [0xbe, 0xba, 0xfe, 0xca],
+    [0xca, 0xfe, 0xba, 0xbf],
+    [0xbf, 0xba, 0xfe, 0xca],
+];
 
 /// Notary API credentials read from the runner environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,32 +77,34 @@ impl NotaryCredentials {
     }
 }
 
-/// Builds a `CARGO_ENCODED_RUSTFLAGS` value that embeds `abs_plist` into the
-/// Mach-O `__TEXT,__info_plist` section while preserving any existing flags.
-pub(super) fn cargo_rustflags_env(
-    existing_encoded: Option<&str>,
-    existing_rustflags: Option<&str>,
+/// Builds a stock `cargo rustc` argv that embeds `abs_plist` into the target
+/// binary's Mach-O `__TEXT,__info_plist` section without overriding
+/// `.cargo/config.toml` or environment rustflags.
+pub(super) fn cargo_rustc_info_plist_argv(
+    triple: &str,
+    bin: &str,
     abs_plist: &Path,
-) -> Result<(&'static str, String)> {
+) -> Result<Vec<String>> {
     let plist = path_str(abs_plist, "info_plist")?;
-    let mut flags: Vec<String> = match existing_encoded.filter(|value| !value.is_empty()) {
-        Some(encoded) => encoded.split('\x1f').map(str::to_owned).collect(),
-        None => existing_rustflags
-            .unwrap_or_default()
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect(),
-    };
-    flags.push("-C".to_owned());
-    flags.push(format!(
-        "link-arg=-Wl,-sectcreate,__TEXT,__info_plist,{plist}"
-    ));
-    Ok(("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f")))
+    let link_arg = format!("link-arg=-Wl,-sectcreate,__TEXT,__info_plist,{plist}");
+    Ok(process::argv(&[
+        "cargo",
+        "rustc",
+        "--release",
+        "--locked",
+        "--target",
+        triple,
+        "--bin",
+        bin,
+        "--",
+        "-C",
+        &link_arg,
+    ]))
 }
 
-/// Collects regular executable files under `dir` from `entries`, descending
-/// into any directory entry so `Pack::Files` archives sign every shipped binary
-/// without trying to sign non-executable data files.
+/// Collects regular executable Mach-O binaries under `dir` from `entries`,
+/// descending into any directory entry so `Pack::Files` archives sign every
+/// shipped Mach-O binary while skipping scripts and data files.
 pub(super) fn collect_executables(dir: &Path, entries: &[String]) -> Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     for entry in entries {
@@ -105,7 +122,7 @@ fn collect_from_path(path: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
         let mut children: Vec<PathBuf> = fs::read_dir(path)
             .with_context(|| format!("read {}", path.display()))?
             .map(|entry| entry.map(|item| item.path()))
-            .collect::<std::io::Result<Vec<_>>>()
+            .collect::<io::Result<Vec<_>>>()
             .with_context(|| format!("list {}", path.display()))?;
         children.sort();
         for child in children {
@@ -113,13 +130,33 @@ fn collect_from_path(path: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
         }
         return Ok(());
     }
-    if meta.is_file() && (meta.permissions().mode() & 0o111 != 0) {
+    if meta.is_file() && (meta.permissions().mode() & 0o111 != 0) && is_mach_o(path)? {
         found.push(path.to_path_buf());
     }
     Ok(())
 }
 
-/// Signs, notarizes, and verifies every archive executable before packing.
+/// Returns whether `path` starts with a Mach-O or universal binary magic
+/// header.
+pub(super) fn is_mach_o(path: &Path) -> Result<bool> {
+    let mut file = File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let mut header = [0_u8; 4];
+    let mut read = 0;
+    while read < header.len() {
+        let chunk = file
+            .read(&mut header[read..])
+            .with_context(|| format!("read header of {}", path.display()))?;
+        if chunk == 0 {
+            return Ok(false);
+        }
+        read += chunk;
+    }
+    Ok(MACH_O_MAGICS.contains(&header))
+}
+
+/// Signs every archive binary, submits all of them in a single notarization
+/// archive, and verifies every binary's hardened-runtime signature before
+/// packing.
 pub(super) fn sign_and_notarize_archive(
     binaries: &[PathBuf],
     sign_override: Option<&[String]>,
@@ -141,7 +178,9 @@ pub(super) fn sign_and_notarize_archive(
             let argv = default_codesign_argv(binary)?;
             process::run_inherit(&argv, SIGN_TIMEOUT).context("codesign")?;
         }
-        notarize_binary(binary, &creds)?;
+    }
+    notarize_binaries(binaries, &creds)?;
+    for binary in binaries {
         verify_signed_binary(binary)?;
     }
     Ok(())
@@ -170,17 +209,24 @@ pub(super) fn sign_and_verify_raw(
         .file_name()
         .and_then(|part| part.to_str())
         .with_context(|| format!("raw asset {} has a non-UTF-8 file name", src.display()))?;
-    if name.ends_with(".pkg") {
+    let path = Path::new(name);
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pkg"))
+    {
         for argv in pkg_verify_argvs(src)? {
             process::run_inherit(&argv, SIGN_TIMEOUT)
                 .with_context(|| format!("verify {}", src.display()))?;
         }
         return Ok(());
     }
-    if name.ends_with(".app.zip") {
+    if name.to_ascii_lowercase().ends_with(".app.zip") {
         return verify_app_zip(src);
     }
-    if name.ends_with(".mobileconfig") {
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mobileconfig"))
+    {
         return verify_mobileconfig(src);
     }
     bail!(
@@ -189,10 +235,27 @@ pub(super) fn sign_and_verify_raw(
     )
 }
 
-fn notarize_binary(binary: &Path, creds: &NotaryCredentials) -> Result<()> {
+fn notarize_binaries(binaries: &[PathBuf], creds: &NotaryCredentials) -> Result<()> {
     let temp = TempDir::new().context("create notary temporary directory")?;
     let zip = temp.path().join("notarize.zip");
-    let ditto = ditto_zip_argv(binary, &zip)?;
+    let source = match binaries {
+        [single] => single.clone(),
+        many => {
+            let stage = temp.path().join("payload");
+            fs::create_dir(&stage).with_context(|| format!("create {}", stage.display()))?;
+            for (index, binary) in many.iter().enumerate() {
+                let name = binary
+                    .file_name()
+                    .and_then(|part| part.to_str())
+                    .with_context(|| format!("binary {} has no file name", binary.display()))?;
+                let dest = stage.join(format!("{index}-{name}"));
+                fs::copy(binary, &dest)
+                    .with_context(|| format!("stage {} for notarization", binary.display()))?;
+            }
+            stage
+        }
+    };
+    let ditto = ditto_zip_argv(&source, &zip)?;
     process::run_inherit(&ditto, SIGN_TIMEOUT).context("ditto archive for notarization")?;
     let submit = notary_submit_argv(&zip, creds)?;
     let stdout =
@@ -208,19 +271,23 @@ fn notarize_binary(binary: &Path, creds: &NotaryCredentials) -> Result<()> {
             })
             .unwrap_or_default();
         let trimmed = log.trim();
+        let names = binaries
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
         if trimmed.is_empty() {
             bail!(
-                "notarization failed for {} with status {:?}",
-                binary.display(),
+                "notarization failed for {names} with status {:?}",
                 result.status
             );
         }
         bail!(
             "{}",
             formatdoc! {"
-                notarization failed for {path} with status {status:?}:
+                notarization failed for {names} with status {status:?}:
                 {trimmed}
-            ", path = binary.display(), status = result.status}
+            ", status = result.status}
             .trim_end()
         );
     }

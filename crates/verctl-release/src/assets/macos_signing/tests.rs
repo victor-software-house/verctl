@@ -1,3 +1,5 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use indoc::indoc;
@@ -5,8 +7,8 @@ use verctl_core::process;
 
 use super::{
     NOTARY_ISSUER_ID, NOTARY_KEY_ID, NOTARY_KEY_PATH, NotaryCredentials, app_verify_argvs,
-    cargo_rustflags_env, default_codesign_argv, extract_cert_team_id, notary_submit_argv,
-    parse_notary_result, pkg_verify_argvs, verify_codesign_streams,
+    cargo_rustc_info_plist_argv, collect_executables, default_codesign_argv, extract_cert_team_id,
+    is_mach_o, notary_submit_argv, parse_notary_result, pkg_verify_argvs, verify_codesign_streams,
 };
 
 #[test]
@@ -23,18 +25,64 @@ fn notary_credentials_fail_fast_naming_missing_var() {
 }
 
 #[test]
-fn cargo_rustflags_env_embeds_info_plist_and_preserves_existing_flags() {
-    let (key, value) = cargo_rustflags_env(
-        None,
-        Some("-C target-cpu=apple-m1"),
+fn cargo_rustc_info_plist_argv_embeds_plist_without_overriding_rustflags() {
+    let argv = cargo_rustc_info_plist_argv(
+        "aarch64-apple-darwin",
+        "demo",
         Path::new("/tmp/my repo/Info.plist"),
     )
     .unwrap();
-    assert_eq!(key, "CARGO_ENCODED_RUSTFLAGS");
     assert_eq!(
-        value,
-        "-C\x1ftarget-cpu=apple-m1\x1f-C\x1flink-arg=-Wl,-sectcreate,__TEXT,__info_plist,/tmp/my repo/Info.plist"
+        argv,
+        [
+            "cargo",
+            "rustc",
+            "--release",
+            "--locked",
+            "--target",
+            "aarch64-apple-darwin",
+            "--bin",
+            "demo",
+            "--",
+            "-C",
+            "link-arg=-Wl,-sectcreate,__TEXT,__info_plist,/tmp/my repo/Info.plist",
+        ]
     );
+}
+
+#[test]
+fn collect_executables_selects_only_mach_o_binaries() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let macho = dir.path().join("demo");
+    fs::write(&macho, [0xcf, 0xfa, 0xed, 0xfe, 0x00, 0x00]).unwrap();
+    fs::set_permissions(&macho, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let script = dir.path().join("install.sh");
+    fs::write(
+        &script,
+        indoc! {"
+            #!/bin/sh
+            echo hi
+        "},
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let data = dir.path().join("README.md");
+    fs::write(&data, "readme").unwrap();
+
+    assert!(is_mach_o(&macho).unwrap());
+    assert!(!is_mach_o(&script).unwrap());
+    let found = collect_executables(
+        dir.path(),
+        &[
+            "demo".to_owned(),
+            "install.sh".to_owned(),
+            "README.md".to_owned(),
+        ],
+    )
+    .unwrap();
+    assert_eq!(found, [macho]);
 }
 
 #[test]
@@ -85,7 +133,7 @@ fn codesign_and_notary_argvs_match_contract() {
                 "-vv",
                 "--type",
                 "install",
-                "/tmp/App.pkg"
+                "/tmp/App.pkg",
             ]),
             process::argv(&["xcrun", "stapler", "validate", "/tmp/App.pkg"]),
         ]
@@ -107,7 +155,7 @@ fn codesign_and_notary_argvs_match_contract() {
                 "-vv",
                 "--type",
                 "execute",
-                "/tmp/Demo.app"
+                "/tmp/Demo.app",
             ]),
             process::argv(&["xcrun", "stapler", "validate", "/tmp/Demo.app"]),
         ]

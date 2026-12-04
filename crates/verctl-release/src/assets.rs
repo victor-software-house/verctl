@@ -576,7 +576,14 @@ fn sign_archive_if_enabled(
     if !plan.macos_signing_of(&target.id).is_enabled() {
         return Ok(());
     }
-    let binaries = if matches!(plan.packs.get(&target.id), Some(Pack::Files { .. })) {
+    let binaries = if matches!(
+        plan.packs.get(&target.id),
+        Some(Pack::Files {
+            dir: _,
+            files: _,
+            list: _
+        })
+    ) {
         macos_signing::collect_executables(dir, files)?
     } else {
         vec![binary.to_path_buf()]
@@ -636,17 +643,12 @@ fn run_recipe(
         let prepare = expand(&recipe.prepare, &ctx);
         process::run_inherit(&prepare, BUILD_TIMEOUT).context("assets.prepare")?;
     }
-    let build = expand(&recipe.build, &ctx);
-    if let Some(abs_plist) = info_plist.as_deref().filter(|_| !recipe.custom_build) {
-        let encoded = env::var("CARGO_ENCODED_RUSTFLAGS").ok();
-        let plain = env::var("RUSTFLAGS").ok();
-        let (key, value) =
-            macos_signing::cargo_rustflags_env(encoded.as_deref(), plain.as_deref(), abs_plist)?;
-        process::run_inherit_env(&build, &[(key, value.as_str())], BUILD_TIMEOUT)
-            .context("assets.build")?;
+    let build = if let Some(abs_plist) = info_plist.as_deref().filter(|_| !recipe.custom_build) {
+        macos_signing::cargo_rustc_info_plist_argv(&target.triple, &plan.bin, abs_plist)?
     } else {
-        process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
-    }
+        expand(&recipe.build, &ctx)
+    };
+    process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
     Ok(())
 }
 

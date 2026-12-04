@@ -6,7 +6,7 @@ use std::{env, fs};
 
 use anyhow::Result;
 use indoc::indoc;
-use verctl_core::config::Config;
+use verctl_core::config::{Config, MacosSigning};
 
 use super::{STOCK_BUILD, STOCK_PREPARE, plan, strings};
 
@@ -1026,10 +1026,7 @@ fn macos_signing_archive_aborts_before_packing_when_notary_env_is_missing() {
     fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
 
     let planned = plan(&config, root.path()).unwrap();
-    assert_eq!(
-        planned.macos_signing_of("darwin-arm64"),
-        verctl_core::config::MacosSigning::App
-    );
+    assert_eq!(planned.macos_signing_of("darwin-arm64"), MacosSigning::App);
     let err = super::build(&planned, "darwin-arm64", root.path(), None).unwrap_err();
     let msg = format!("{err:#}");
     assert!(msg.contains("NOTARY_KEY_PATH"), "{msg}");

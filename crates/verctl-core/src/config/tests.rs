@@ -1904,7 +1904,7 @@ fn invalid_steps_at_and_ecosystems_are_refused() {
 }
 
 #[test]
-fn macos_signing_fields_parse_and_validate() {
+fn macos_signing_fields_parse_cleanly() {
     let config = load(&formatdoc! {r#"
         {PACKAGE}
         runners:
@@ -1944,7 +1944,10 @@ fn macos_signing_fields_parse_and_validate() {
     );
     let pkg = &assets.targets["macos-pkg"];
     assert_eq!(pkg.macos_signing, MacosSigning::Installer);
+}
 
+#[test]
+fn macos_signing_rejects_invalid_combinations() {
     for (snippet, expected) in [
         (
             indoc! {"
