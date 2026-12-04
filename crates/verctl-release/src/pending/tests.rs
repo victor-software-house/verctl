@@ -13,7 +13,7 @@ use verctl_registry::{CRATES_IO_INDEX, Check};
 use super::{
     AssetJob, Count, DeclaredTargets, Package, PackageState, Plan, QueryContext, Registry,
     Shortfall, cargo_packages_at, checked_bundle, checked_targets, group, group_with, state_of,
-    uploads_listed, uploads_listed_with, write_github_output,
+    state_of_with, uploads_listed, uploads_listed_with, write_github_output,
 };
 use crate::assets::{BUNDLE, MatrixTarget};
 use crate::publish;
@@ -360,6 +360,8 @@ fn only_a_missing_asset_keeps_the_commit_pending() {
             labels: vec!["darwin-arm64-runner".into()],
             tag: "v0.4.6".into(),
             asset: "demo-darwin-arm64.tar.gz".into(),
+            assets: vec!["demo-darwin-arm64.tar.gz".into()],
+            asset_paths: "**/demo-darwin-arm64.tar.gz".into(),
             macos_signing: MacosSigning::None,
         }]
     );
@@ -822,7 +824,7 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
         None,
     );
     assert!(!state.complete);
-    let pending = group_with(vec![state], &external, &BTreeMap::new());
+    let pending = group_with(vec![state], &external, &BTreeMap::new(), &BTreeMap::new());
     assert_eq!(pending.assets.len(), 1);
     assert_eq!(pending.assets[0].id, "linux-x64");
     write_github_output(&pending, &path).unwrap();
@@ -863,7 +865,12 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
         None,
     );
     assert!(!ext_only_state.complete);
-    let ext_pending = group_with(vec![ext_only_state], &external, &BTreeMap::new());
+    let ext_pending = group_with(
+        vec![ext_only_state],
+        &external,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+    );
     assert_eq!(ext_pending.assets, Vec::<AssetJob>::new());
     assert_eq!(ext_pending.commits[0].declared, ["App.pkg"]);
 }
@@ -891,7 +898,7 @@ fn pending_github_output_emits_per_target_macos_signing_modes() {
         "v0.4.6",
         None,
     );
-    let pending = group_with(vec![state], &BTreeSet::new(), &signing);
+    let pending = group_with(vec![state], &BTreeSet::new(), &signing, &BTreeMap::new());
     write_github_output(&pending, &path).unwrap();
     let written = fs::read_to_string(&path).unwrap();
     let assets_line = written
@@ -919,6 +926,91 @@ fn pending_github_output_emits_per_target_macos_signing_modes() {
             ("macos-pkg".to_owned(), "installer".to_owned()),
         ])
     );
+}
+
+#[test]
+fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("output");
+    let bundle = MatrixTarget {
+        id: "macos-bundle".to_owned(),
+        machine: "xcode-27".to_owned(),
+        labels: vec!["xcode-27".to_owned()],
+        os: "darwin".to_owned(),
+        arch: "arm64".to_owned(),
+        triple: String::new(),
+        asset: "app.pkg".to_owned(),
+    };
+    let outputs = BTreeMap::from([(
+        "macos-bundle".to_owned(),
+        vec![
+            "app.pkg".to_owned(),
+            "App.app.zip".to_owned(),
+            "app.mobileconfig".to_owned(),
+        ],
+    )]);
+    let signing = BTreeMap::from([("macos-bundle".to_owned(), MacosSigning::Installer)]);
+
+    let state = state_of_with(
+        &entry("demo", "0.4.6"),
+        at("bbb", 0),
+        Registry::Listed,
+        &draft(&["app.pkg", "App.app.zip"]),
+        &[bundle.clone()],
+        &outputs,
+        "v0.4.6",
+        None,
+    );
+    assert!(!state.complete);
+    let pending = group_with(vec![state], &BTreeSet::new(), &signing, &outputs);
+    assert_eq!(pending.assets.len(), 1);
+    assert_eq!(
+        pending.assets[0].assets,
+        ["app.pkg", "App.app.zip", "app.mobileconfig"]
+    );
+    assert_eq!(
+        pending.assets[0].asset_paths,
+        indoc! {"
+            **/app.pkg
+            **/App.app.zip
+            **/app.mobileconfig
+        "}
+        .trim_end()
+    );
+    write_github_output(&pending, &path).unwrap();
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(
+        written.contains("declared=app.pkg,App.app.zip,app.mobileconfig"),
+        "{written}"
+    );
+
+    let immutable_state = state_of_with(
+        &entry("demo", "0.4.6"),
+        at("bbb", 0),
+        Registry::Listed,
+        &immutable(&["app.pkg", "App.app.zip"]),
+        &[bundle],
+        &outputs,
+        "v0.4.6",
+        None,
+    );
+    assert_eq!(
+        immutable_state.shortfall.map(|s| s.assets),
+        Some(vec!["app.mobileconfig".to_owned()])
+    );
+
+    let parsed: DeclaredTargets = Input::new(
+        ".ctl/ver.yaml",
+        indoc! {"
+            assets:
+              attest: true
+              macos-bundle:
+                format: raw
+        "},
+    )
+    .parse()
+    .unwrap();
+    assert_eq!(parsed.assets.unwrap().0, ["macos-bundle"]);
 }
 
 /// A workspace member added after an already-tagged release does not

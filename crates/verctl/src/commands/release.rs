@@ -197,10 +197,10 @@ pub(crate) fn asset_report(args: &AssetArgs, release: &ReleaseArgs) -> Result<As
     let own = if args.prebuilt_self { Some(assets::own_build(&planned)?) } else { None };
     let prebuilt =
         assets::prebuilt_for(&planned, &args.target, own.as_deref(), assets::BUILD_TARGET)?;
-    let tarball = assets::build(&planned, &args.target, root, prebuilt)?;
+    let staged = assets::build_all(&planned, &args.target, root, prebuilt)?;
     Ok(AssetsReport {
         plan: planned,
-        tarball: Some(tarball.display().to_string()),
+        tarball: staged.first().map(|path| path.display().to_string()),
         prebuilt: prebuilt.map(|path| path.display().to_string()),
     })
 }

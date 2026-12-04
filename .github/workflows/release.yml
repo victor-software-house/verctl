@@ -209,6 +209,14 @@ on:
           legs.
         type: string
         default: ""
+      external-assets-artifact:
+        description: >-
+          Optional workflow artifact uploaded earlier in the calling run by an
+          external asset job. publish downloads it into the assets directory
+          and passes VERCTL_ASSETS_DIR to verctl release even when no internal
+          assets matrix job ran.
+        type: string
+        default: ""
     secrets:
       app-client-id:
         description: >-
@@ -256,6 +264,11 @@ on:
           macOS asset builds.
         required: false
     outputs:
+      pending:
+        description: >-
+          true when HEAD has an incomplete release or missing declared assets;
+          false otherwise.
+        value: ${{ jobs.plan.outputs.pending }}
       released:
         description: >-
           true when the publish job finished releasing a version without staging
@@ -304,6 +317,9 @@ jobs:
       # .ctl/ver.yaml sets no packslip. publish signs the Release only when
       # this and declared are set.
       packslip-attest: ${{ steps.plan.outputs.packslip-attest }}
+      # Effective asset attestation mode (packslip.attest or standalone
+      # assets.attest): true, link, or false, empty when neither is set.
+      assets-attest: ${{ steps.plan.outputs.assets-attest }}
       # The tag, version and commit of that Release.
       tag: ${{ steps.plan.outputs.tag }}
       version: ${{ steps.plan.outputs.version }}
@@ -457,24 +473,23 @@ jobs:
           MACOS_PROVISIONING_PROFILE: ${{ (matrix.macos_signing == 'app' || matrix.macos_signing == 'installer') && secrets.macos-provisioning-profile || '' }}
         # The plan's verctl, as in publish.
         run: mise exec ${VERCTL_TOOL:+"${VERCTL_TOOL}"} -- verctl release asset
-      # With packslip.attest set to link, each job attests the tarball it
-      # built, and publish attests nothing. The packslip links the attestation
-      # by the tarball's digest. The glob matches the one file, as the upload
-      # below does.
+      # With packslip.attest or assets.attest set to link, each job attests
+      # the files it built, and publish attests nothing. The packslip links
+      # each attestation by digest.
       - name: Attest the tarball
-        if: needs.plan.outputs.packslip-attest == 'link'
+        if: (needs.plan.outputs.assets-attest || needs.plan.outputs.packslip-attest) == 'link'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: "**/${{ matrix.asset }}"
+          subject-path: ${{ matrix.asset_paths || format('**/{0}', matrix.asset) }}
       # publish downloads every verctl-asset-* artifact of the run into one
-      # directory, so a rerun of publish alone finds the same tarballs. The
-      # tarball sits beside the config's root, which the config input moves,
-      # and its name is unique, so the glob finds the one file.
+      # directory, so a rerun of publish alone finds the same files. Each
+      # staged file lands beside the config's root, which the config input
+      # moves, and every name is unique.
       - name: Hand the tarball to publish
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verctl-asset-${{ matrix.id }}
-          path: "**/${{ matrix.asset }}"
+          path: ${{ matrix.asset_paths || format('**/{0}', matrix.asset) }}
           if-no-files-found: error
       - name: Delete macOS signing keychain
         if: always() && (matrix.macos_signing == 'app' || matrix.macos_signing == 'installer')
@@ -562,6 +577,12 @@ jobs:
           pattern: verctl-asset-*
           merge-multiple: true
           path: ${{ runner.temp }}/assets
+      - name: Download external assets
+        if: inputs.external-assets-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.external-assets-artifact }}
+          path: ${{ runner.temp }}/assets
       # The plan accepts a verctl older than the first one with `release
       # packslip`. That verctl writes the manifest path and no packslip-attest
       # output, so the Sign step would skip and the Release would ship without
@@ -580,12 +601,12 @@ jobs:
         env:
           ASSETS_DIR: ${{ runner.temp }}/assets
         run: mkdir -p "${ASSETS_DIR}"
-      # With packslip.attest set to true, this run's tarballs are attested
-      # here. A tarball already on the draft was attested by the run that
-      # uploaded it, and the packslip links its attestation by digest, so a
-      # rerun that built none skips this step.
+      # With packslip.attest or assets.attest set to true, this run's built
+      # and external assets are attested here before packslip signing or
+      # upload. An asset already on the draft was attested by the run that
+      # uploaded it, so a rerun that staged none skips this step.
       - name: Attest the tarballs
-        if: needs.plan.outputs.packslip-attest == 'true' && needs.plan.outputs.declared != '' && needs.assets.result == 'success'
+        if: (needs.plan.outputs.assets-attest || needs.plan.outputs.packslip-attest) == 'true' && needs.plan.outputs.declared != '' && (needs.assets.result == 'success' || inputs.external-assets-artifact != '')
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/assets/*
@@ -628,9 +649,9 @@ jobs:
           # job declares none whatever the config names.
           VERCTL_SKIP_ASSETS: ${{ !inputs.assets || needs.plan.outputs.declared == '' }}
           VERCTL_DECLARED_ASSETS: ${{ needs.plan.outputs.declared }}
-          # The tarballs the asset jobs built. A declared tarball the draft
-          # already has may be absent: the plan built only those it lacks.
-          VERCTL_ASSETS_DIR: ${{ (needs.assets.result == 'success' || needs.plan.outputs.packslip-attest != '') && format('{0}/assets', runner.temp) || '' }}
+          # The assets the asset or external jobs built. A declared file the
+          # draft already has may be absent: the plan built only those it lacks.
+          VERCTL_ASSETS_DIR: ${{ (needs.assets.result == 'success' || inputs.external-assets-artifact != '' || needs.plan.outputs.packslip-attest != '') && format('{0}/assets', runner.temp) || '' }}
           VERCTL_ALLOW_WORKFLOW_CHANGE: ${{ inputs.allow-workflow-change }}
           VERCTL_ALLOW_OFF_DEFAULT_BRANCH: ${{ inputs.allow-off-default-branch }}
           # The token is read only under its declared name. A caller whose

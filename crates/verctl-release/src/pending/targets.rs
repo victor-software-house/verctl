@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 
@@ -8,7 +9,17 @@ use serde::{Deserialize, Deserializer};
 use verctl_core::config;
 use verctl_git as git;
 
+use super::state::target_outputs;
 use crate::assets::MatrixTarget;
+
+#[cfg(test)]
+pub(super) fn checked_targets(
+    targets: &[MatrixTarget],
+    assets: &[String],
+    declared: impl FnOnce() -> Result<Option<Vec<String>>>,
+) -> Result<Vec<MatrixTarget>> {
+    checked_targets_with(targets, &BTreeMap::new(), assets, declared)
+}
 
 /// The asset targets a release is checked for. HEAD declares `targets`, and
 /// the release is checked only for those its release commit declared too. A
@@ -19,12 +30,17 @@ use crate::assets::MatrixTarget;
 /// Otherwise `declared` gives the target ids the release commit's config
 /// declared, and `None` for a commit with no config, which is checked for no
 /// asset.
-pub(super) fn checked_targets(
+pub(super) fn checked_targets_with(
     targets: &[MatrixTarget],
+    outputs: &BTreeMap<String, Vec<String>>,
     assets: &[String],
     declared: impl FnOnce() -> Result<Option<Vec<String>>>,
 ) -> Result<Vec<MatrixTarget>> {
-    if targets.iter().all(|target| assets.contains(&target.asset)) {
+    if targets.iter().all(|target| {
+        target_outputs(target, outputs)
+            .iter()
+            .all(|name| assets.contains(name))
+    }) {
         return Ok(targets.to_vec());
     }
     let ids = declared()?.unwrap_or_default();
@@ -107,7 +123,7 @@ impl<'de> Deserialize<'de> for TargetIds {
         let keys = mapping_keys(deserializer)?;
         Ok(Self(
             keys.into_iter()
-                .filter(|key| !config::Assets::SETTINGS.contains(&key.as_str()))
+                .filter(|key| !config::Assets::is_setting(key.as_str()))
                 .collect(),
         ))
     }

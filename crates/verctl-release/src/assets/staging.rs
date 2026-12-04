@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use tempfile::NamedTempFile;
-use verctl_core::asset_rules::{DeclaredTargets, KNOWN, asset_name, known_ids};
+use verctl_core::asset_rules::{DeclaredTargets, KNOWN, asset_name, asset_names, known_ids};
 use verctl_core::config::{AssetFormat, AssetTarget, Config};
 use verctl_core::runners;
 
@@ -199,7 +199,7 @@ fn resolve_raw_target(
     known: Option<&DeclaredTargets>,
     bin: &str,
     version: &str,
-) -> Result<MatrixTarget> {
+) -> Result<(MatrixTarget, Vec<String>)> {
     let (machine, labels) = match (spec.runner.as_deref(), known) {
         (Some(runner), _) => {
             let machine = runners::one(config, "asset target", id, runner)?;
@@ -214,18 +214,25 @@ fn resolve_raw_target(
     let os = spec.os.as_deref().or(known.map(|known| known.os));
     let arch = spec.arch.as_deref().or(known.map(|known| known.arch));
     let triple = spec.triple.as_deref().or(known.map(|known| known.triple));
-    let asset = asset_name(id, spec, bin, version, os, arch, triple).with_context(|| {
+    let assets = asset_names(id, spec, bin, version, os, arch, triple).with_context(|| {
         format!("raw asset target {id:?} references a placeholder whose platform field is unset")
     })?;
-    Ok(MatrixTarget {
-        id: id.to_owned(),
-        machine,
-        labels,
-        os: os.unwrap_or_default().to_owned(),
-        arch: arch.unwrap_or_default().to_owned(),
-        triple: triple.unwrap_or_default().to_owned(),
-        asset,
-    })
+    let asset = assets
+        .first()
+        .cloned()
+        .with_context(|| format!("raw asset target {id:?} resolved no output file names"))?;
+    Ok((
+        MatrixTarget {
+            id: id.to_owned(),
+            machine,
+            labels,
+            os: os.unwrap_or_default().to_owned(),
+            arch: arch.unwrap_or_default().to_owned(),
+            triple: triple.unwrap_or_default().to_owned(),
+            asset,
+        },
+        assets,
+    ))
 }
 
 pub(super) fn resolve_target(
@@ -234,10 +241,12 @@ pub(super) fn resolve_target(
     spec: &AssetTarget,
     bin: &str,
     version: &str,
-) -> Result<MatrixTarget> {
+) -> Result<(MatrixTarget, Vec<String>)> {
     let known = KNOWN.iter().find(|known| known.id == id);
     if spec.external {
-        return resolve_external_target(id, spec, known, bin, version);
+        let target = resolve_external_target(id, spec, known, bin, version)?;
+        let asset = target.asset.clone();
+        return Ok((target, vec![asset]));
     }
     if spec.format == AssetFormat::Raw {
         return resolve_raw_target(config, id, spec, known, bin, version);
@@ -257,15 +266,19 @@ pub(super) fn resolve_target(
         let machine = runners::one(config, "asset target", id, runner)?;
         let asset = asset_name(id, spec, bin, version, Some(os), Some(arch), Some(triple))
             .with_context(|| format!("asset target {id:?} cannot resolve an asset file name"))?;
-        return Ok(MatrixTarget {
-            id: id.to_owned(),
-            machine: machine.name,
-            labels: machine.labels,
-            os: os.to_owned(),
-            arch: arch.to_owned(),
-            triple: triple.to_owned(),
-            asset,
-        });
+        let assets = vec![asset.clone()];
+        return Ok((
+            MatrixTarget {
+                id: id.to_owned(),
+                machine: machine.name,
+                labels: machine.labels,
+                os: os.to_owned(),
+                arch: arch.to_owned(),
+                triple: triple.to_owned(),
+                asset,
+            },
+            assets,
+        ));
     };
     let (machine, labels) = match spec.runner.as_deref() {
         Some(runner) => {
@@ -279,13 +292,17 @@ pub(super) fn resolve_target(
     let triple = spec.triple.as_deref().unwrap_or(known.triple);
     let asset = asset_name(id, spec, bin, version, Some(os), Some(arch), Some(triple))
         .with_context(|| format!("asset target {id:?} cannot resolve an asset file name"))?;
-    Ok(MatrixTarget {
-        id: id.to_owned(),
-        machine,
-        labels,
-        os: os.to_owned(),
-        arch: arch.to_owned(),
-        triple: triple.to_owned(),
-        asset,
-    })
+    let assets = vec![asset.clone()];
+    Ok((
+        MatrixTarget {
+            id: id.to_owned(),
+            machine,
+            labels,
+            os: os.to_owned(),
+            arch: arch.to_owned(),
+            triple: triple.to_owned(),
+            asset,
+        },
+        assets,
+    ))
 }

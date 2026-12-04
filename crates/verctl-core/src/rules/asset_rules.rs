@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{AssetTarget, Assets};
+use crate::config::{AssetTarget, Assets, RawOutput};
 
 /// Output format of an asset target under `assets.<id>.format`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -158,6 +158,25 @@ pub fn targets_problem(targets: &BTreeMap<String, AssetTarget>) -> Option<String
     None
 }
 
+fn validate_raw_file_path(file: &Path, key: &str) -> Option<String> {
+    let text = file.to_string_lossy();
+    let rest = RAW_FILE_PLACEHOLDERS
+        .iter()
+        .fold(text.to_string(), |rest, placeholder| {
+            rest.replace(placeholder, "")
+        });
+    if rest.contains(['{', '}']) {
+        return Some(format!(
+            "{key} has a '{{' or '}}' that is not {}",
+            RAW_FILE_PLACEHOLDERS.join(", ")
+        ));
+    }
+    if text.ends_with('/') || file.file_name().is_none() {
+        return Some(format!("{key} must name a file, not a directory"));
+    }
+    None
+}
+
 fn target_format_problem(id: &str, spec: &AssetTarget) -> Option<String> {
     if spec.tarball.is_some() && spec.name.is_some() {
         return Some(format!(
@@ -172,40 +191,62 @@ fn target_format_problem(id: &str, spec: &AssetTarget) -> Option<String> {
     if spec.format == AssetFormat::Raw {
         if spec.files.is_some() {
             return Some(format!(
-                "assets.{id}.files cannot be set when format is raw; use file instead"
+                "assets.{id}.files cannot be set when format is raw; use file or outputs instead"
             ));
         }
-        if !spec.external && spec.file.is_none() {
+        if let Some(outputs) = &spec.outputs {
+            if spec.external {
+                return Some(format!(
+                    "assets.{id}.outputs cannot be set when external is true; declare one external target per file"
+                ));
+            }
+            if outputs.is_empty() {
+                return Some(format!(
+                    "assets.{id}.outputs must declare at least one output"
+                ));
+            }
+            if spec.file.is_some() {
+                return Some(format!(
+                    "assets.{id}.outputs cannot be set beside file; use one or the other"
+                ));
+            }
+            if spec.name.is_some() {
+                return Some(format!(
+                    "assets.{id}.outputs cannot be set beside name; set name on each output entry instead"
+                ));
+            }
+            for (index, output) in outputs.iter().enumerate() {
+                let key = format!("assets.{id}.outputs[{index}].file");
+                if let Some(problem) = validate_raw_file_path(&output.file, &key) {
+                    return Some(problem);
+                }
+            }
+        } else {
+            if !spec.external && spec.file.is_none() {
+                return Some(format!(
+                    "assets.{id}.file (or outputs) is required when format is raw and external is false"
+                ));
+            }
+            if spec.external && spec.file.is_none() && spec.name.is_none() {
+                return Some(format!(
+                    "assets.{id}.name is required when format is raw, external is true, and file is omitted"
+                ));
+            }
+        }
+    } else {
+        if spec.file.is_some() {
+            return Some(format!("assets.{id}.file only applies when format is raw"));
+        }
+        if spec.outputs.is_some() {
             return Some(format!(
-                "assets.{id}.file is required when format is raw and external is false"
+                "assets.{id}.outputs only applies when format is raw"
             ));
         }
-        if spec.external && spec.file.is_none() && spec.name.is_none() {
-            return Some(format!(
-                "assets.{id}.name is required when format is raw, external is true, and file is omitted"
-            ));
-        }
-    } else if spec.file.is_some() {
-        return Some(format!("assets.{id}.file only applies when format is raw"));
     }
-    if let Some(file) = &spec.file {
-        let text = file.to_string_lossy();
-        let rest = RAW_FILE_PLACEHOLDERS
-            .iter()
-            .fold(text.to_string(), |rest, placeholder| {
-                rest.replace(placeholder, "")
-            });
-        if rest.contains(['{', '}']) {
-            return Some(format!(
-                "assets.{id}.file has a '{{' or '}}' that is not {}",
-                RAW_FILE_PLACEHOLDERS.join(", ")
-            ));
-        }
-        if text.ends_with('/') || file.file_name().is_none() {
-            return Some(format!(
-                "assets.{id}.file must name a file, not a directory"
-            ));
-        }
+    if let Some(file) = &spec.file
+        && let Some(problem) = validate_raw_file_path(file, &format!("assets.{id}.file"))
+    {
+        return Some(problem);
     }
     None
 }
@@ -218,15 +259,23 @@ fn target_macos_signing_problem(id: &str, spec: &AssetTarget) -> Option<String> 
                 "assets.{id}.macos_signing is valid only for macOS targets (os: darwin or macos)"
             ));
         }
-        if spec.format == AssetFormat::Raw
-            && !spec.external
-            && let Some(file) = &spec.file
-        {
-            let text = file.to_string_lossy();
-            if !is_supported_signed_raw_extension(&text) {
-                return Some(format!(
-                    "assets.{id}.file ({text}) is unsupported for signed raw verification; expected .pkg, .app.zip, or .mobileconfig"
-                ));
+        if spec.format == AssetFormat::Raw && !spec.external {
+            if let Some(outputs) = &spec.outputs {
+                for (index, output) in outputs.iter().enumerate() {
+                    let text = output.file.to_string_lossy();
+                    if !is_supported_signed_raw_extension(&text) {
+                        return Some(format!(
+                            "assets.{id}.outputs[{index}].file ({text}) is unsupported for signed raw verification; expected .pkg, .app.zip, or .mobileconfig"
+                        ));
+                    }
+                }
+            } else if let Some(file) = &spec.file {
+                let text = file.to_string_lossy();
+                if !is_supported_signed_raw_extension(&text) {
+                    return Some(format!(
+                        "assets.{id}.file ({text}) is unsupported for signed raw verification; expected .pkg, .app.zip, or .mobileconfig"
+                    ));
+                }
             }
         }
     }
@@ -330,6 +379,95 @@ pub fn tarball_name(
         .replace("{arch}", arch)
 }
 
+fn raw_file_asset_name(
+    raw_file: &str,
+    id: &str,
+    bin: &str,
+    version: &str,
+    os: Option<&str>,
+    arch: Option<&str>,
+    triple: Option<&str>,
+) -> Option<String> {
+    if (raw_file.contains("{os}") && os.is_none())
+        || (raw_file.contains("{arch}") && arch.is_none())
+        || (raw_file.contains("{triple}") && triple.is_none())
+    {
+        return None;
+    }
+    let expanded = raw_file
+        .replace("{bin}", bin)
+        .replace("{version}", version)
+        .replace("{id}", id)
+        .replace("{os}", os.unwrap_or(""))
+        .replace("{arch}", arch.unwrap_or(""))
+        .replace("{triple}", triple.unwrap_or(""));
+    Path::new(&expanded)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_owned)
+}
+
+/// The uploaded file name for one [`RawOutput`] entry of target `id` at
+/// `version`.
+///
+/// Returns `None` when a required placeholder (`{os}`, `{arch}`, or `{triple}`)
+/// is missing on the target.
+#[must_use]
+pub fn raw_output_name(
+    id: &str,
+    output: &RawOutput,
+    bin: &str,
+    version: &str,
+    os: Option<&str>,
+    arch: Option<&str>,
+    triple: Option<&str>,
+) -> Option<String> {
+    let mapped_os = os.map(|value| if value == "darwin" { "macos" } else { value });
+    if let Some(template) = output.name.as_deref() {
+        if (template.contains("{os}") && mapped_os.is_none())
+            || (template.contains("{arch}") && arch.is_none())
+        {
+            return None;
+        }
+        return Some(
+            template
+                .replace("{bin}", bin)
+                .replace("{version}", version)
+                .replace("{id}", id)
+                .replace("{os}", mapped_os.unwrap_or(""))
+                .replace("{arch}", arch.unwrap_or("")),
+        );
+    }
+    raw_file_asset_name(output.file.to_str()?, id, bin, version, os, arch, triple)
+}
+
+/// All uploaded file names for target `id` at `version`, expanding `outputs`
+/// on multi-file `raw` targets and returning the single asset name otherwise.
+///
+/// Returns `None` when `outputs` is empty or any required placeholder is
+/// missing on the target.
+#[must_use]
+pub fn asset_names(
+    id: &str,
+    spec: &AssetTarget,
+    bin: &str,
+    version: &str,
+    os: Option<&str>,
+    arch: Option<&str>,
+    triple: Option<&str>,
+) -> Option<Vec<String>> {
+    if let Some(outputs) = &spec.outputs {
+        if outputs.is_empty() {
+            return None;
+        }
+        return outputs
+            .iter()
+            .map(|output| raw_output_name(id, output, bin, version, os, arch, triple))
+            .collect();
+    }
+    asset_name(id, spec, bin, version, os, arch, triple).map(|name| vec![name])
+}
+
 /// The uploaded file name for target `id` at `version`, respecting `format`,
 /// `name`, `tarball`, and `file`.
 ///
@@ -378,23 +516,7 @@ pub fn asset_name(
         }
         AssetFormat::Raw => {
             let raw_file = spec.file.as_ref()?.to_str()?;
-            if (raw_file.contains("{os}") && os.is_none())
-                || (raw_file.contains("{arch}") && arch.is_none())
-                || (raw_file.contains("{triple}") && triple.is_none())
-            {
-                return None;
-            }
-            let expanded = raw_file
-                .replace("{bin}", bin)
-                .replace("{version}", version)
-                .replace("{id}", id)
-                .replace("{os}", os.unwrap_or(""))
-                .replace("{arch}", arch.unwrap_or(""))
-                .replace("{triple}", triple.unwrap_or(""));
-            Path::new(&expanded)
-                .file_name()
-                .and_then(|name| name.to_str())
-                .map(str::to_owned)
+            raw_file_asset_name(raw_file, id, bin, version, os, arch, triple)
         }
     }
 }
@@ -416,8 +538,8 @@ pub fn triple<'a>(id: &str, spec: &'a AssetTarget) -> Option<&'a str> {
     spec.triple.as_deref().or(known.map(|known| known.triple))
 }
 
-/// The ids of two targets that render one asset name, with that name, or
-/// `None` when every target has its own.
+/// The ids of two targets (or one target twice) that render one asset name,
+/// with that name, or `None` when every output has its own.
 #[must_use]
 pub fn asset_name_clash(assets: &Assets, bin: &str) -> Option<(String, String, String)> {
     let mut named: BTreeMap<String, &str> = BTreeMap::new();
@@ -426,11 +548,13 @@ pub fn asset_name_clash(assets: &Assets, bin: &str) -> Option<(String, String, S
         let os = spec.os.as_deref().or(known.map(|known| known.os));
         let arch = spec.arch.as_deref().or(known.map(|known| known.arch));
         let triple = spec.triple.as_deref().or(known.map(|known| known.triple));
-        let Some(name) = asset_name(id, spec, bin, "{version}", os, arch, triple) else {
+        let Some(names) = asset_names(id, spec, bin, "{version}", os, arch, triple) else {
             continue;
         };
-        if let Some(first) = named.insert(name.clone(), id) {
-            return Some((first.to_owned(), id.clone(), name));
+        for name in names {
+            if let Some(first) = named.insert(name.clone(), id) {
+                return Some((first.to_owned(), id.clone(), name));
+            }
         }
     }
     None

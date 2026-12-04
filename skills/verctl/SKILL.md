@@ -275,8 +275,9 @@ A failing command fails `release asset`.
 A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `darwin`.  
 `assets.<target>.tarball` names its own, so a glibc and a musl build of one os and arch do not share a name.  
 `assets.<target>.format` selects `tar.gz` (default), `zip`, or `raw`, and `assets.<target>.name` overrides the uploaded file name for any format.  
-A `raw` target sets `file` inside the repository and stages it without `tar` after rejecting symlinks.  
-Setting `external: true` keeps a target in `declared` and Release completeness checks while omitting it from the `assets` build matrix.  
+A `raw` target sets `file` (or `outputs` for multiple files from one build) inside the repository and stages each file without `tar` after rejecting symlinks.  
+Setting `external: true` keeps a target in `declared` and Release completeness checks while omitting it from the `assets` build matrix, and `.github/workflows/release.yml` accepts `external-assets-artifact` and exposes `pending`.  
+Setting `assets.attest` (`true`, `link`, or `false`) enables build provenance attestation in `.github/workflows/release.yml` even when `packslip` is omitted.  
 Setting `macos_signing: app` or `installer` on a macOS target enables Developer ID signing, notarization, and Gatekeeper verification in `release asset`.  
 Optional `info_plist` embeds an `Info.plist`, and optional `sign` overrides the signing argv.  
 Two targets that render one name fail the load.

@@ -33,23 +33,20 @@ pub(super) enum Registry {
     Missing,
 }
 
+/// The file names target `target` owns: its explicit `outputs` list when
+/// present, else its single `asset`.
+pub(super) fn target_outputs(
+    target: &MatrixTarget,
+    outputs: &BTreeMap<String, Vec<String>>,
+) -> Vec<String> {
+    outputs
+        .get(&target.id)
+        .cloned()
+        .unwrap_or_else(|| vec![target.asset.clone()])
+}
+
 /// One package's state at its release commit.
-///
-/// A draft Release is incomplete even when it contains every declared asset:
-/// the next `release` run publishes it. A published Release with every declared
-/// asset is complete.
-///
-/// A published Release that lacks declared assets depends on whether GitHub
-/// keeps it immutable:
-///
-/// - Immutable, it can take no asset, so it is complete and no asset job is
-///   planned. The state carries a [`Shortfall`] for `status` and `release` to
-///   warn about.
-/// - Mutable, it is incomplete, and only the missing targets are planned.
-///
-/// `bundle` is the packslip bundle the Release is checked for, when its
-/// version commit declared one. It counts as a declared asset, but no asset
-/// job builds it: the publish job signs it from the tarballs.
+#[cfg(test)]
 pub(super) fn state_of(
     entry: &publish::Entry,
     commit: VersionCommit,
@@ -59,12 +56,51 @@ pub(super) fn state_of(
     assets_tag: &str,
     bundle: Option<&str>,
 ) -> PackageState {
+    state_of_with(
+        entry,
+        commit,
+        presence,
+        release,
+        declared,
+        &BTreeMap::new(),
+        assets_tag,
+        bundle,
+    )
+}
+
+/// One package's state at its release commit, expanding multi-file `raw`
+/// target `outputs`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal helper mirroring state_of with resolved target outputs"
+)]
+pub(super) fn state_of_with(
+    entry: &publish::Entry,
+    commit: VersionCommit,
+    presence: Registry,
+    release: &ReleaseState,
+    declared: &[MatrixTarget],
+    outputs: &BTreeMap<String, Vec<String>>,
+    assets_tag: &str,
+    bundle: Option<&str>,
+) -> PackageState {
     let listed = matches!(presence, Registry::Listed);
-    let missing: Vec<MatrixTarget> = declared
-        .iter()
-        .filter(|target| !release.assets.contains(&target.asset))
-        .cloned()
-        .collect();
+    let mut missing = Vec::new();
+    let mut missing_names = Vec::new();
+    let mut declared_names = Vec::new();
+    for target in declared {
+        let files = target_outputs(target, outputs);
+        let target_missing: Vec<String> = files
+            .iter()
+            .filter(|name| !release.assets.contains(name))
+            .cloned()
+            .collect();
+        if !target_missing.is_empty() {
+            missing.push(target.clone());
+            missing_names.extend(target_missing);
+        }
+        declared_names.extend(files);
+    }
     let missing_bundle =
         bundle.filter(|name| !release.assets.iter().any(|existing| existing == name));
     let published = release.release && !release.draft;
@@ -72,9 +108,8 @@ pub(super) fn state_of(
     let (missing_assets, missing_bundle, shortfall) = if published && release.immutable && lacks {
         let shortfall = Shortfall {
             tag: assets_tag.to_owned(),
-            assets: missing
+            assets: missing_names
                 .into_iter()
-                .map(|target| target.asset)
                 .chain(missing_bundle.map(str::to_owned))
                 .collect(),
         };
@@ -82,6 +117,7 @@ pub(super) fn state_of(
     } else {
         (missing, missing_bundle, None)
     };
+    declared_names.extend(bundle.map(str::to_owned));
     PackageState {
         package: Package {
             name: entry.name.clone(),
@@ -97,11 +133,7 @@ pub(super) fn state_of(
         missing_assets,
         assets_tag: assets_tag.to_owned(),
         shortfall,
-        declared: declared
-            .iter()
-            .map(|target| target.asset.clone())
-            .chain(bundle.map(str::to_owned))
-            .collect(),
+        declared: declared_names,
     }
 }
 
@@ -118,13 +150,14 @@ struct CommitBucket {
 /// completeness checks while being omitted from `pending.assets`.
 #[cfg(test)]
 pub(super) fn group(states: Vec<PackageState>) -> Plan {
-    group_with(states, &BTreeSet::new(), &BTreeMap::new())
+    group_with(states, &BTreeSet::new(), &BTreeMap::new(), &BTreeMap::new())
 }
 
 pub(super) fn group_with(
     states: Vec<PackageState>,
     external: &BTreeSet<String>,
     macos_signing: &BTreeMap<String, MacosSigning>,
+    outputs: &BTreeMap<String, Vec<String>>,
 ) -> Plan {
     let mut by_commit: BTreeMap<String, CommitBucket> = BTreeMap::new();
     let mut shortfalls = Vec::new();
@@ -154,6 +187,7 @@ pub(super) fn group_with(
         shortfalls,
         ..Plan::default()
     };
+    let newline = '\n'.to_string();
     for (sha, at) in by_commit {
         pending.assets.extend(
             at.missing
@@ -164,12 +198,20 @@ pub(super) fn group_with(
                         .get(&target.id)
                         .copied()
                         .unwrap_or(MacosSigning::None);
+                    let files = target_outputs(&target, outputs);
+                    let asset_paths = files
+                        .iter()
+                        .map(|name| format!("**/{name}"))
+                        .collect::<Vec<_>>()
+                        .join(&newline);
                     AssetJob {
                         commit: sha.clone(),
                         id: target.id,
                         labels: target.labels,
                         tag,
                         asset: target.asset,
+                        assets: files,
+                        asset_paths,
                         macos_signing: signing,
                     }
                 }),

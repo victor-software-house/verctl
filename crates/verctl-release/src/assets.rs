@@ -22,14 +22,16 @@ use verctl_core::config::{
     AssetFormat, AssetTarget, Assets, Attest, Config, Generated, MacosSigning,
 };
 use verctl_core::{process, runners};
-use verctl_github as github;
 
+mod github_output;
 mod macos_signing;
 mod staging;
 mod tarball;
 mod vendored;
 mod zip;
 
+pub use github_output::write_github_output;
+use github_output::{GithubRow, MatrixOutput, write_matrix_output};
 #[cfg(test)]
 use vendored::checksum_line;
 pub use vendored::{
@@ -115,6 +117,13 @@ pub struct AssetsPlan {
     /// Optional custom `sign` argv declared for each target, by target id.
     #[serde(skip)]
     signs: BTreeMap<String, Vec<String>>,
+    /// All resolved uploaded asset filenames for each target, by target id.
+    #[serde(skip)]
+    outputs: BTreeMap<String, Vec<String>>,
+    /// Effective build provenance attestation mode (`packslip.attest` or
+    /// standalone `assets.attest`).
+    #[serde(skip)]
+    attest: Option<Attest>,
     /// The files written from a command's output into every archive.
     #[serde(skip)]
     generated: Vec<Generated>,
@@ -142,6 +151,19 @@ impl AssetsPlan {
             .get(id)
             .copied()
             .unwrap_or(MacosSigning::None)
+    }
+
+    /// All resolved uploaded asset file names for target `id`.
+    #[must_use]
+    pub fn outputs_of(&self, id: &str) -> &[String] {
+        self.outputs.get(id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Effective build provenance attestation mode for declared release
+    /// assets, resolved from `packslip.attest` or standalone `assets.attest`.
+    #[must_use]
+    pub const fn attest_mode(&self) -> Option<Attest> {
+        self.attest
     }
 
     /// Display label for a target's `runs-on` column (`"external"` for
@@ -189,10 +211,18 @@ enum Pack {
         /// which a missing path names.
         list: String,
     },
-    /// One existing file staged as-is without archiving.
-    Raw { file: String, key: String },
+    /// One or more existing files staged as-is without archiving.
+    Raw { outputs: Vec<RawStaged> },
     /// Built by an external job outside `verctl release asset`.
     External,
+}
+
+/// One raw file staged from a single `format: raw` target build.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RawStaged {
+    file: String,
+    asset: String,
+    key: String,
 }
 
 const STOCK_PREPARE: &[&str] = &["rustup", "target", "add", "{triple}"];
@@ -245,9 +275,12 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
     let mut macos_signing = BTreeMap::new();
     let mut info_plists = BTreeMap::new();
     let mut signs = BTreeMap::new();
+    let mut outputs = BTreeMap::new();
     for (id, spec) in &assets.targets {
-        include.push(staging::resolve_target(config, id, spec, &bin, &version)?);
-        packs.insert(id.clone(), pack(&assets, id, spec));
+        let (target, resolved_outputs) = staging::resolve_target(config, id, spec, &bin, &version)?;
+        packs.insert(id.clone(), pack(&assets, id, spec, &resolved_outputs));
+        include.push(target);
+        outputs.insert(id.clone(), resolved_outputs);
         recipes.insert(id.clone(), recipe(&assets, spec));
         formats.insert(id.clone(), spec.format);
         macos_signing.insert(id.clone(), spec.macos_signing);
@@ -261,6 +294,11 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
             external.insert(id.clone());
         }
     }
+    let attest = config
+        .packslip
+        .as_ref()
+        .map(|packslip| packslip.attest)
+        .or(assets.attest);
     Ok(AssetsPlan {
         bin,
         version,
@@ -281,6 +319,8 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         macos_signing,
         info_plists,
         signs,
+        outputs,
+        attest,
         generated: assets.generated,
     })
 }
@@ -323,20 +363,37 @@ fn recipe(assets: &Assets, spec: &AssetTarget) -> Recipe {
     }
 }
 
-/// What target `id` packs or stages: external, raw file, its own `files` under
-/// `dir`, else the shared `files`, else the one `binary`.
-fn pack(assets: &Assets, id: &str, spec: &AssetTarget) -> Pack {
+/// What target `id` packs or stages: external, raw file(s), its own `files`
+/// under `dir`, else the shared `files`, else the one `binary`.
+fn pack(assets: &Assets, id: &str, spec: &AssetTarget, resolved_outputs: &[String]) -> Pack {
     if spec.external {
         return Pack::External;
     }
     if spec.format == AssetFormat::Raw {
+        if let Some(outputs) = &spec.outputs {
+            let staged = outputs
+                .iter()
+                .enumerate()
+                .zip(resolved_outputs.iter())
+                .map(|((index, output), asset)| RawStaged {
+                    file: output.file.display().to_string(),
+                    asset: asset.clone(),
+                    key: format!("assets.{id}.outputs[{index}].file"),
+                })
+                .collect();
+            return Pack::Raw { outputs: staged };
+        }
         let file = spec
             .file
             .as_ref()
             .map_or_default(|path| path.display().to_string());
+        let asset = resolved_outputs.first().cloned().unwrap_or_default();
         return Pack::Raw {
-            file,
-            key: format!("assets.{id}.file"),
+            outputs: vec![RawStaged {
+                file,
+                asset,
+                key: format!("assets.{id}.file"),
+            }],
         };
     }
     let Some(dir) = &assets.dir else {
@@ -359,96 +416,6 @@ fn pack(assets: &Assets, id: &str, spec: &AssetTarget) -> Pack {
             .collect(),
         list,
     }
-}
-
-/// The matrix GitHub sees: the job name, machine labels, and macOS signing
-/// mode, nothing else. `os`, `arch`, and `triple` stay on this side of the
-/// boundary.
-#[derive(Serialize)]
-pub(super) struct GithubRow {
-    pub(super) id: String,
-    pub(super) labels: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) macos_signing: Option<MacosSigning>,
-}
-
-#[derive(Serialize)]
-struct GithubMatrix {
-    pub(super) include: Vec<GithubRow>,
-}
-
-/// Appends `has_assets`, `tag`, the GitHub-facing matrix, `version`,
-/// `packslip`, and `packslip-attest` to the step output file `path`.
-/// `packslip` is the manifest path, empty when none is set.
-/// `packslip-attest` is `true`, `link`, or `false`, and empty when the config
-/// sets no `packslip`, so a workflow signs only when it is not empty.
-///
-/// # Errors
-///
-/// Returns an error when the matrix cannot be encoded as JSON, or when the
-/// file at `path` cannot be opened or written.
-pub fn write_github_output(plan: &AssetsPlan, path: &Path) -> Result<()> {
-    let include: Vec<GithubRow> = plan
-        .matrix
-        .include
-        .iter()
-        .filter(|row| !plan.is_external(&row.id))
-        .map(|row| GithubRow {
-            id: row.id.clone(),
-            labels: row.labels.clone(),
-            macos_signing: Some(plan.macos_signing_of(&row.id)),
-        })
-        .collect();
-    let has_assets = !include.is_empty();
-    let manifest = plan
-        .packslip
-        .as_ref()
-        .and_then(|packslip| packslip.manifest.as_deref())
-        .unwrap_or_default();
-    let attest = plan
-        .packslip
-        .as_ref()
-        .map_or("", |packslip| packslip.attest.as_str());
-    let extra = ctl_core::formatdoc! {"
-        version={version}
-        packslip={manifest}
-        packslip-attest={attest}
-    ", version = plan.version};
-    write_matrix_output(
-        path,
-        MatrixOutput {
-            has_assets,
-            tag: &plan.tag,
-            include,
-            extra: &extra,
-        },
-    )
-}
-
-pub(super) struct MatrixOutput<'a> {
-    pub(super) has_assets: bool,
-    pub(super) tag: &'a str,
-    pub(super) include: Vec<GithubRow>,
-    pub(super) extra: &'a str,
-}
-
-/// One writer for both kinds of set, so a workflow reads `has_assets`, `tag`,
-/// and `matrix` the same way from either.
-pub(super) fn write_matrix_output(path: &Path, output: MatrixOutput<'_>) -> Result<()> {
-    use ctl_core::formatdoc;
-    let MatrixOutput {
-        has_assets,
-        tag,
-        include,
-        extra,
-    } = output;
-    let encoded = serde_json::to_string(&GithubMatrix { include }).context("encode matrix")?;
-    let body = formatdoc! {"
-        has_assets={has_assets}
-        tag={tag}
-        matrix={encoded}
-    "};
-    github::write_output(path, &format!("{body}{extra}"))
 }
 
 /// The prebuilt binary `build` packs for target `id`: `prebuilt` when the
@@ -515,6 +482,26 @@ pub fn own_build(plan: &AssetsPlan) -> Result<PathBuf> {
 ///   prebuilt binary replaces only the one-binary pack;
 /// - `prebuilt` is given and is not a file, or cannot be staged.
 pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) -> Result<PathBuf> {
+    build_all(plan, id, root, prebuilt)?
+        .into_iter()
+        .next()
+        .with_context(|| format!("target {id:?} staged no output files"))
+}
+
+/// Builds target `id` and writes all staged artifacts to `root`.
+///
+/// Archive and single-file `raw` targets return one path. Multi-file `raw`
+/// targets run `prepare` and `build` once and stage every declared output.
+///
+/// # Errors
+///
+/// Returns an error under the same conditions as [`build`].
+pub fn build_all(
+    plan: &AssetsPlan,
+    id: &str,
+    root: &Path,
+    prebuilt: Option<&Path>,
+) -> Result<Vec<PathBuf>> {
     anyhow::ensure!(
         !plan.is_external(id),
         "target {id:?} is external; build it in its own job and pass it to `verctl release --assets-dir`"
@@ -531,19 +518,26 @@ pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) 
         .with_context(|| format!("target {id:?} is not in assets"))?;
     let format = plan.formats.get(id).copied().unwrap_or_default();
     let artifact = root.join(&target.asset);
-    if let Pack::Raw { file, key } = pack {
+    if let Pack::Raw { outputs } = pack {
         anyhow::ensure!(
             prebuilt.is_none(),
             "target {id:?} uses format: raw and does not support --prebuilt-self"
         );
         let ctx = target_ctx(plan, target);
         run_recipe(plan, target, root, &ctx)?;
-        let src = root.join(expand_one(file, &ctx));
-        if plan.macos_signing_of(id).is_enabled() {
-            macos_signing::sign_and_verify_raw(&src, plan.signs.get(id).map(Vec::as_slice), &ctx)?;
+        let signing = plan.macos_signing_of(id).is_enabled();
+        let sign_override = plan.signs.get(id).map(Vec::as_slice);
+        let mut staged = Vec::with_capacity(outputs.len());
+        for entry in outputs {
+            let src = root.join(expand_one(&entry.file, &ctx));
+            if signing {
+                macos_signing::sign_and_verify_raw(&src, sign_override, &ctx)?;
+            }
+            let dest = root.join(&entry.asset);
+            staging::stage_raw(root, &src, &dest, &entry.key)?;
+            staged.push(dest);
         }
-        staging::stage_raw(root, &src, &artifact, key)?;
-        return Ok(artifact);
+        return Ok(staged);
     }
     let (dir, files, binary) = match prebuilt {
         Some(binary) => {
@@ -563,7 +557,7 @@ pub fn build(plan: &AssetsPlan, id: &str, root: &Path, prebuilt: Option<&Path>) 
     } else {
         packed?;
     }
-    Ok(artifact)
+    Ok(vec![artifact])
 }
 
 fn sign_archive_if_enabled(
@@ -688,7 +682,7 @@ fn compile(
             let binary = dir.join(&plan.bin);
             Ok((dir, files, binary))
         }
-        Pack::Raw { file: _, key: _ } | Pack::External => {
+        Pack::Raw { outputs: _ } | Pack::External => {
             bail!("target {:?} does not compile an archive pack", target.id)
         }
     }

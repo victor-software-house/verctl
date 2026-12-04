@@ -42,6 +42,15 @@ Extend `AssetTarget` in [`crates/verctl-core/src/config/assets.rs`][config-asset
 - **Declaring three separate `raw` targets for one macOS bundle:** runs `xcodebuild archive` and Apple notarization three times in parallel (tripling macOS runner minutes and notary traffic).
 - **Packing `.pkg`, `.app.zip`, and `.mobileconfig` inside a single archive:** breaks direct `.pkg` downloads, Homebrew casks, and self-updaters that fetch `.app.zip` directly from the Release.
 
+## 3. Standalone asset attestation and multi-output packslip expansion
+
+Add optional `assets.attest` (`true`, `link`, or `false`) in [`crates/verctl-core/src/config/assets.rs`][config-assets]:
+
+1. `AssetsPlan` resolves effective `attest` from `packslip.attest` or standalone `assets.attest` and rejects conflicting values at `Config::load`.
+2. `verctl status --github-output` writes `assets-attest` beside `packslip-attest`.
+   [`.github/workflows/release.yml`][release-yml] uses `assets-attest` (falling back to `packslip-attest` for older `verctl` pins) to run `actions/attest-build-provenance` in `assets` (`link`) or `publish` (`true`), while gating `release packslip` strictly on `packslip-attest != ''`.
+3. `packslip::declared` expands every output of a multi-file `raw` target so repositories using both `outputs` and `packslip` sign and link every staged file.
+
 [tasks]: ../../../tasks.yaml
 [release-asset-formats]: ../../../openspec/specs/release-asset-formats/spec.md
 [macos-signing]: ../macos-release-signing/design.md

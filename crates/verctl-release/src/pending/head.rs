@@ -18,6 +18,8 @@ pub(super) struct HeadAssets {
     pub(super) external: BTreeSet<String>,
     /// macOS signing mode per target id.
     pub(super) macos_signing: BTreeMap<String, MacosSigning>,
+    /// All resolved uploaded asset file names per target id.
+    pub(super) outputs: BTreeMap<String, Vec<String>>,
     /// The packslip bundle, when HEAD sets `packslip`.
     pub(super) bundle: Option<&'static str>,
     /// The tag of that Release.
@@ -38,6 +40,7 @@ pub(super) fn resolve(
             targets: Vec::new(),
             external: BTreeSet::new(),
             macos_signing: BTreeMap::new(),
+            outputs: BTreeMap::new(),
             bundle: None,
             tag: String::new(),
         });
@@ -48,6 +51,7 @@ pub(super) fn resolve(
             targets: Vec::new(),
             external: BTreeSet::new(),
             macos_signing: BTreeMap::new(),
+            outputs: BTreeMap::new(),
             bundle: None,
             tag: String::new(),
         });
@@ -72,16 +76,25 @@ pub(super) fn resolve(
         .iter()
         .map(|target| (target.id.clone(), plan.macos_signing_of(&target.id)))
         .collect();
-    let targets = plan
-        .matrix
-        .include
-        .into_iter()
-        .filter(|target| named(&target.asset))
-        .collect();
+    let mut outputs: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut targets = Vec::new();
+    for target in plan.matrix.include {
+        let matched: Vec<String> = plan
+            .outputs_of(&target.id)
+            .iter()
+            .filter(|name| named(name))
+            .cloned()
+            .collect();
+        if !matched.is_empty() {
+            outputs.insert(target.id.clone(), matched);
+            targets.push(target);
+        }
+    }
     Ok(HeadAssets {
         targets,
         external,
         macos_signing,
+        outputs,
         bundle,
         tag: plan.tag,
     })

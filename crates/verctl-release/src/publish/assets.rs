@@ -109,7 +109,7 @@ pub(super) fn declared_assets(
             .matrix
             .include
             .iter()
-            .map(|target| target.asset.clone())
+            .flat_map(|target| planned.outputs_of(&target.id).iter().cloned())
             .chain(
                 planned
                     .packslip

@@ -44,10 +44,12 @@ use head::HeadAssets;
 pub use state::write_github_output;
 #[cfg(test)]
 use state::{PackageState, group};
-use state::{Registry, group_with, state_of};
+use state::{Registry, group_with, state_of_with};
 #[cfg(test)]
 use targets::DeclaredTargets;
-use targets::{checked_bundle, checked_targets, declared_at, packslip_declared_at};
+#[cfg(test)]
+use targets::checked_targets;
+use targets::{checked_bundle, checked_targets_with, declared_at, packslip_declared_at};
 
 /// The incomplete releases of the versions HEAD has, and the assets missing
 /// from them.
@@ -163,7 +165,7 @@ pub struct Package {
     pub listed: bool,
 }
 
-/// One asset job: a target whose tarball the Release lacks.
+/// One asset job: a target whose assets the Release lacks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct AssetJob {
@@ -173,11 +175,19 @@ pub struct AssetJob {
     pub id: String,
     /// The machine labels the job runs on.
     pub labels: Vec<String>,
-    /// The release tag the tarball is uploaded to.
+    /// The release tag the assets upload to.
     pub tag: String,
-    /// The tarball's file name, which `release asset` writes beside the
-    /// config's root, so a job can hand the file on without parsing output.
+    /// The primary asset file name, which `release asset` writes beside the
+    /// config's root, so a job can hand a single file on without parsing
+    /// output.
     pub asset: String,
+    /// Every asset file name staged by this target (one entry for archive and
+    /// single-file raw targets, multiple for multi-file `raw` `outputs`).
+    pub assets: Vec<String>,
+    /// Newline-separated `**/<name>` globs matching every staged file of this
+    /// target, ready for `actions/upload-artifact` and
+    /// `actions/attest-build-provenance`.
+    pub asset_paths: String,
     /// macOS Developer ID signing mode for this target (`none`, `app`, or
     /// `installer`).
     pub macos_signing: MacosSigning,
@@ -275,6 +285,7 @@ pub fn pending(
         targets,
         external,
         macos_signing,
+        outputs,
         bundle,
         tag: assets_tag,
     } = head::resolve(config, root, assets, declared_assets)?;
@@ -322,7 +333,7 @@ pub fn pending(
         let listed = registry_lists(&lookup, spec, entry, release, count, &mut post_tag_members)?;
         let is_primary = Some(entry.name.as_str()) == primary;
         let head_targets: &[MatrixTarget] = if is_primary { &targets } else { &[] };
-        let declared = checked_targets(head_targets, &release.assets, || {
+        let declared = checked_targets_with(head_targets, &outputs, &release.assets, || {
             declared_at(root, config_path, &release_commit)
         })?;
         let carried = if is_primary { bundle } else { None };
@@ -330,12 +341,13 @@ pub fn pending(
             packslip_declared_at(root, config_path, &release_commit)
         })?;
         let presence = if listed { Registry::Listed } else { Registry::Missing };
-        states.push(state_of(
+        states.push(state_of_with(
             entry,
             commit,
             presence,
             release,
             &declared,
+            &outputs,
             &assets_tag,
             owed,
         ));
@@ -350,7 +362,7 @@ pub fn pending(
     Ok(Plan {
         partials,
         post_tag_members,
-        ..group_with(states, &external, &macos_signing)
+        ..group_with(states, &external, &macos_signing, &outputs)
     })
 }
 

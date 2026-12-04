@@ -898,12 +898,13 @@ A target's tarball is `{bin}_{version}_{os}_{arch}.tar.gz`, with `macos` for `da
 Two targets for one os and arch, such as a glibc and a musl build, each set one.  
 `assets.<target>.format` selects `tar.gz` (default), `zip`, or `raw`.  
 `assets.<target>.name` sets the uploaded file name for any format, with `{bin}`, `{version}`, `{os}`, `{arch}`, and `{id}`, and cannot be set beside `tarball`.  
-A `raw` target requires `file` inside the repository when `external` is `false`, rejects symlinks on source and destination, and copies atomically without `tar`.  
+A `raw` target requires `file` or `outputs` inside the repository when `external` is `false`, rejects symlinks on source and destination, and copies each file atomically without `tar`.  
 An `external: true` target omits `runner`, stays in `declared` and Release completeness checks, and is omitted from the `assets` build matrix.  
+`assets.attest` (`true`, `link`, or `false`) attests declared release assets in `.github/workflows/release.yml` without requiring `packslip`.  
 A macOS target may set `macos_signing` (`none`, `app`, or `installer`), optional `info_plist`, and optional `sign` argv.  
 Archive targets sign with Developer ID Application, notarize via `xcrun notarytool`, and verify hardened runtime with no ad-hoc fallback.  
 Signed `raw` targets verify `.pkg`, `.app.zip`, or `.mobileconfig` files before staging.  
-Upload requests set `Content-Type` from the asset filename suffix, and the reusable `release.yml` exposes `released`, `tag`, and `version` outputs.  
+Upload requests set `Content-Type` from the asset filename suffix, and the reusable `release.yml` accepts `external-assets-artifact` and exposes `pending`, `released`, `tag`, and `version` outputs.  
 Two targets that render the same name fail the load, naming both.
 
 ### Packslip
