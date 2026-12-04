@@ -1763,6 +1763,46 @@ fn ecosystems_and_publish_step_override_parse() {
 }
 
 #[test]
+fn explicit_publisher_overrides_ecosystem_publish_step() {
+    let cfg = load(indoc! {"
+        steps:
+          eco-publish: { run: [echo, eco] }
+        ecosystems:
+          custom:
+            publish: eco-publish
+        packages:
+          - name: demo
+            path: Cargo.toml
+            ecosystem: custom
+            publisher: cargo
+    "})
+    .unwrap();
+    assert_eq!(cfg.packages[0].effective_publish_step(&cfg), None);
+}
+
+#[test]
+fn release_only_ecosystem_rejects_publish_options() {
+    let error = format!(
+        "{:#}",
+        load(indoc! {"
+            steps:
+              uv-lock: { run: [uv, lock], writes: [uv.lock] }
+            ecosystems:
+              lock-only:
+                lockfile: uv-lock
+            packages:
+              - name: demo
+                path: VERSION
+                ecosystem: lock-only
+                publish:
+                  verify: false
+        "})
+        .expect_err("release-only ecosystem must reject publish options")
+    );
+    assert!(error.contains("publish"), "{error}");
+}
+
+#[test]
 fn invalid_steps_at_and_ecosystems_are_refused() {
     for (snippet, expected) in [
         (

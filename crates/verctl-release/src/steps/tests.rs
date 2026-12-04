@@ -149,3 +149,23 @@ fn released_step_runs_when_check_exits_nonzero() -> Result<()> {
     assert!(marker.is_file(), "step must run when check exits non-zero");
     Ok(())
 }
+
+#[test]
+fn enforced_step_refuses_non_git_root() -> Result<()> {
+    let plain_dir = TempDir::new()?;
+    let plan = sample_plan()?;
+    let step = sh_step("true", &[], None);
+    let error = run_step(
+        plain_dir.path(),
+        "smoke",
+        &step,
+        plan.path(),
+        None,
+        WritePolicy::Enforced,
+    )
+    .expect_err("non-git root must fail closed");
+    let text = format!("{error:#}");
+    assert!(text.contains("git repository"), "{text}");
+    assert!(text.contains("smoke"), "{text}");
+    Ok(())
+}

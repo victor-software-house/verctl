@@ -6,10 +6,10 @@
 //! also receive `VERCTL_PACKAGE`, `VERCTL_VERSION`, `VERCTL_PREVIOUS_VERSION`,
 //! `VERCTL_TAG`, and `VERCTL_RELEASE_COMMIT` when known.
 //!
-//! Steps with [`WritePolicy::Enforced`] snapshot the working tree before and
-//! after execution so any file created, modified, or deleted outside the
-//! step's declared `writes` fails the run and names both the file and the
-//! step.
+//! Steps with [`WritePolicy::Enforced`] snapshot tracked and non-ignored
+//! untracked files before and after execution so any repository-visible path
+//! created, modified, or deleted outside `writes` fails the run and names both
+//! the file and the step.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -17,7 +17,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
@@ -188,7 +188,11 @@ impl StepRow {
 /// `step.writes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WritePolicy {
-    /// Reject any created, modified, or deleted path not listed in `writes`.
+    /// Reject any created, modified, or deleted repository-visible path
+    /// (tracked or non-ignored untracked file) not listed in `writes`, and
+    /// fail closed when `root` is not inside a git repository. Gitignored
+    /// build caches (such as `target/` or `node_modules/`) stay excluded so
+    /// test and build steps can run without false positives.
     Enforced,
     /// Do not inspect the working tree after the step runs.
     Unchecked,
@@ -253,7 +257,13 @@ pub fn run_step(
     writes: WritePolicy,
 ) -> Result<Vec<String>> {
     let before = match writes {
-        WritePolicy::Enforced => Some(snapshot_dirty(root)?),
+        WritePolicy::Enforced => {
+            ensure!(
+                git::is_repository(root),
+                "step {name:?} requires a git repository to enforce writes"
+            );
+            Some(snapshot_dirty(root)?)
+        }
         WritePolicy::Unchecked => None,
     };
     let plan_str = plan_path.to_string_lossy();

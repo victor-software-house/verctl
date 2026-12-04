@@ -133,6 +133,9 @@ impl Publisher {
     fn declared(config: &Config, spec: &PackageSpec) -> Result<Self, String> {
         let name = publisher_name(config, spec);
         if name == RELEASE_ONLY {
+            if let Some(options) = spec.publish_options().filter(|options| !options.is_empty()) {
+                return Err(no_options(&spec.name, name, options));
+            }
             return Ok(Self::ReleaseOnly);
         }
         if spec.publisher.is_none()

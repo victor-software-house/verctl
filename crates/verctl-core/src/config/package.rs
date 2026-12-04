@@ -318,10 +318,13 @@ impl PackageSpec {
 
     /// The named step implementing this package's publish upload block,
     /// whether set directly via `publish: <step>` or inherited from its
-    /// declared ecosystem.
+    /// declared ecosystem when no explicit `publisher` overrides it.
     #[must_use]
     pub fn effective_publish_step<'a>(&'a self, config: &'a Config) -> Option<&'a str> {
         self.publish_step().or_else(|| {
+            if self.publisher.is_some() {
+                return None;
+            }
             self.ecosystem
                 .as_deref()
                 .and_then(|name| config.ecosystems.get(name))
