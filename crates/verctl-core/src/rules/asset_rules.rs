@@ -539,6 +539,7 @@ pub fn asset_name(
                 return None;
             };
             let musl = triple.is_some_and(is_musl_triple)
+                && spec.triple.is_none()
                 && KNOWN
                     .iter()
                     .any(|known| known.id == id && is_musl_triple(known.triple));
