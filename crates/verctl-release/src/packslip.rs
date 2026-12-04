@@ -480,13 +480,11 @@ fn write_key(work: &TempDir, key: &str) -> Result<PathBuf> {
     let path = work.path().join(KEY_FILE);
     let mut file = private_file(&path).with_context(|| path.display().to_string())?;
     file.write_all(key.as_bytes())
-        .and_then(|()| {
-            if key.ends_with('\n') {
-                Ok(())
-            } else {
-                file.write_all(b"\n")
-            }
-        })
+        .and_then(
+            |()| {
+                if key.ends_with('\n') { Ok(()) } else { file.write_all(b"\n") }
+            },
+        )
         .with_context(|| path.display().to_string())?;
     Ok(path)
 }

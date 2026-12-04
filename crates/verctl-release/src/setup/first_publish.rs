@@ -114,11 +114,7 @@ pub(crate) fn select<'a>(crates: &'a [Crate], names: &[String]) -> Result<Vec<&'
         bail!(
             "no crate named {unknown} goes to crates.io from this repository; its crates are {known}",
             unknown = unknown.join(", "),
-            known = if known.is_empty() {
-                "none".to_owned()
-            } else {
-                known.join(", ")
-            },
+            known = if known.is_empty() { "none".to_owned() } else { known.join(", ") },
         );
     }
     Ok(crates

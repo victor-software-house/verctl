@@ -454,11 +454,7 @@ fn json_output_holds_no_escape_byte_under_forced_colour() {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        let json = if output.status.success() {
-            &output.stdout
-        } else {
-            &output.stderr
-        };
+        let json = if output.status.success() { &output.stdout } else { &output.stderr };
         serde_json::from_slice::<serde_json::Value>(json)
             .unwrap_or_else(|error| panic!("{args:?}: not JSON: {error}"));
     }

@@ -234,11 +234,7 @@ fn rewrite_pattern(body: &str, pattern: &PinPattern, version: &str) -> Result<St
     // only before `\n`. A file checked out with CRLF endings has a `\r` between
     // the version and the line end. It matches nothing, so a correct file stops
     // a release.
-    let (open, close) = if pattern.whole_line {
-        ("(?mR)^", "$")
-    } else {
-        ("", "")
-    };
+    let (open, close) = if pattern.whole_line { ("(?mR)^", "$") } else { ("", "") };
     let finder = Regex::new(&format!(
         "{open}{}{VERSION}{}{close}",
         escape(before),

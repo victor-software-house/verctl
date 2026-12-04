@@ -200,13 +200,10 @@ fn entry(
         return Ok(State::WouldAdd);
     }
     match registry::crates_io_add_github_config(api, name, token, repository, workflow)? {
-        CreateOutcome::Created => {
-            if needs_enforce {
-                enforce_trustpub_only(name, api, token, State::Added)
-            } else {
-                Ok(State::Added)
-            }
+        CreateOutcome::Created if needs_enforce => {
+            enforce_trustpub_only(name, api, token, State::Added)
         }
+        CreateOutcome::Created => Ok(State::Added),
         CreateOutcome::AtLimit { detail } => Ok(State::Failed {
             message: format!(
                 "{name}: at the crates.io limit of {LIMIT} trusted publisher entries ({detail})"

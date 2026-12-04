@@ -15,11 +15,7 @@ const INDEX_TIMEOUT: Duration = Duration::from_secs(30);
 /// message never names an empty reason.
 pub(crate) fn refusal(body: &str) -> String {
     let reason = reason(body);
-    if reason.is_empty() {
-        StatusCode::BAD_REQUEST.to_string()
-    } else {
-        reason
-    }
+    if reason.is_empty() { StatusCode::BAD_REQUEST.to_string() } else { reason }
 }
 
 /// The reason in a crates.io error response, as [`refusal`] reads it, or an
@@ -140,11 +136,7 @@ pub(crate) fn sensitive(token: &str) -> Result<HeaderValue> {
 pub(crate) fn unanswered(error: reqwest::Error, url: &str) -> anyhow::Error {
     let no_answer = error.is_connect() || error.is_timeout() || error.is_body();
     let error = anyhow::Error::new(error).context(format!("GET {url}"));
-    if no_answer {
-        lookup::unavailable(error)
-    } else {
-        error
-    }
+    if no_answer { lookup::unavailable(error) } else { error }
 }
 
 /// Automated clients must identify themselves to crates.io, as its

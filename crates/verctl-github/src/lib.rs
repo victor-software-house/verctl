@@ -162,11 +162,7 @@ pub(crate) fn lookup_failed(error: octocrab::Error, context: String) -> anyhow::
                 )
         });
     let error = error.context(context);
-    if refused || body || transport {
-        lookup::unavailable(error)
-    } else {
-        error
-    }
+    if refused || body || transport { lookup::unavailable(error) } else { error }
 }
 
 pub(crate) fn is_not_found(error: &octocrab::Error) -> bool {

@@ -197,11 +197,7 @@ fn differences(path: &str, expected: &[u8], actual: &[u8]) -> Vec<String> {
 }
 
 fn join_key(prefix: &str, key: &str) -> String {
-    if prefix.is_empty() {
-        key.to_owned()
-    } else {
-        format!("{prefix}.{key}")
-    }
+    if prefix.is_empty() { key.to_owned() } else { format!("{prefix}.{key}") }
 }
 
 fn flatten_toml(prefix: &str, item: &Item, out: &mut BTreeMap<String, String>) {

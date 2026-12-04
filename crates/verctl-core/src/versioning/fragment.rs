@@ -189,11 +189,8 @@ pub fn parse_str(raw: &str, path: impl Into<PathBuf>) -> Result<Fragment> {
     let Some((matter, body)) = input.frontmatter() else {
         bail!("{} changeset must start with ---", path.display());
     };
-    let mut mapping: BTreeMap<String, String> = if matter.text().trim().is_empty() {
-        BTreeMap::new()
-    } else {
-        matter.parse()?
-    };
+    let mut mapping: BTreeMap<String, String> =
+        if matter.text().trim().is_empty() { BTreeMap::new() } else { matter.parse()? };
     let group = mapping
         .remove(Group::KEY)
         .map(|raw| Group::parse(&raw))

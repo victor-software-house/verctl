@@ -136,11 +136,7 @@ fn declared_names(runners: &BTreeMap<String, Runner>) -> String {
 /// others.
 #[must_use]
 pub fn check_name(job: &str, machine: &str, machines: &[Machine]) -> String {
-    if machines.len() > 1 {
-        format!("{job} ({machine})")
-    } else {
-        job.to_owned()
-    }
+    if machines.len() > 1 { format!("{job} ({machine})") } else { job.to_owned() }
 }
 
 #[cfg(test)]

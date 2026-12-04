@@ -300,11 +300,7 @@ fn release_template_varies_by_data() {
     } in cases
     {
         let authors: Vec<String> = authors.iter().map(|author| (*author).to_owned()).collect();
-        let input = if authors.is_empty() {
-            input
-        } else {
-            input.with_author_filter(&authors)
-        };
+        let input = if authors.is_empty() { input } else { input.with_author_filter(&authors) };
         let rendered = render_release(&input).expect(name);
         assert_eq!(rendered, expected, "{name}");
     }

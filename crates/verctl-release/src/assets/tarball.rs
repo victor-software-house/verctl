@@ -154,11 +154,7 @@ fn append_entry<W: Write>(
         return append_symlink(builder, root_canon, path, archive_name, symlinks);
     }
     if meta.is_file() {
-        let mode = if (meta.permissions().mode() & 0o111) != 0 {
-            0o755
-        } else {
-            0o644
-        };
+        let mode = if (meta.permissions().mode() & 0o111) != 0 { 0o755 } else { 0o644 };
         let mut header = Header::new_gnu();
         header.set_entry_type(EntryType::Regular);
         header.set_size(meta.len());

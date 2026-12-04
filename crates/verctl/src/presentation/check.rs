@@ -101,11 +101,7 @@ impl Present for CheckReport {
             CheckResult::Trust(report) => !report.failures().is_empty(),
             CheckResult::Fragments { ok: _ } | CheckResult::Served => false,
         });
-        if failed {
-            Outcome::Error
-        } else {
-            Outcome::Success
-        }
+        if failed { Outcome::Error } else { Outcome::Success }
     }
 }
 

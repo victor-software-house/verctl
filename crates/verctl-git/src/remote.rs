@@ -435,11 +435,7 @@ pub fn extract_tag_tree(
             .with_context(|| format!("chmod {}", path.display()))?;
     }
     let prefix = project_prefix(&repo, root);
-    Ok(if prefix.as_os_str().is_empty() {
-        dir.to_path_buf()
-    } else {
-        dir.join(prefix)
-    })
+    Ok(if prefix.as_os_str().is_empty() { dir.to_path_buf() } else { dir.join(prefix) })
 }
 
 fn peel_tag_commit(repo: &gix::Repository, tag: &str) -> Result<Option<gix::ObjectId>> {

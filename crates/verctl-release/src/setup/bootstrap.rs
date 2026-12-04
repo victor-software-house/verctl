@@ -85,11 +85,7 @@ pub fn run(
         stage_missing: false,
         ..request.scope.clone()
     };
-    let mode = if request.dry_run {
-        Writes::DryRun
-    } else {
-        Writes::Apply
-    };
+    let mode = if request.dry_run { Writes::DryRun } else { Writes::Apply };
     let mut trusted_rows = Vec::new();
     let policies = crate_policies(&crates, request.trustpub_policy);
     let mut run = {

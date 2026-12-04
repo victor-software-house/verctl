@@ -239,11 +239,7 @@ impl BurstHandling<'_> {
         if remaining > MAX_RATE_LIMIT_WAIT {
             return UploadStep::Stop;
         }
-        let delay = if attempts > 0 {
-            remaining.max(RATE_LIMIT_BUFFER)
-        } else {
-            remaining
-        };
+        let delay = if attempts > 0 { remaining.max(RATE_LIMIT_BUFFER) } else { remaining };
         let wait_text = format_wait(delay);
         if trusted_count > 0 {
             let _ = writeln!(

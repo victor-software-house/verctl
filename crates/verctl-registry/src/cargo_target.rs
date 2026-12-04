@@ -144,11 +144,7 @@ fn manifest_publish(document: &DocumentMut) -> CargoTarget {
         return CargoTarget::CratesIo;
     };
     if let Some(allowed) = publish.as_bool() {
-        return if allowed {
-            CargoTarget::CratesIo
-        } else {
-            CargoTarget::Other
-        };
+        return if allowed { CargoTarget::CratesIo } else { CargoTarget::Other };
     }
     if let Some(registries) = publish.as_array() {
         let names: Vec<Option<&str>> = registries.iter().map(|name| name.as_str()).collect();

@@ -453,11 +453,7 @@ pub(crate) fn run_pending_with_burst(
     let allowed = prove_version_commit(config, root, &planned, allow)?;
     let token = release::resolve_token()?;
     let release_list = github::ReleaseList::default();
-    let assets = if scope.skip_assets {
-        pending::Assets::Skip
-    } else {
-        pending::Assets::Include
-    };
+    let assets = if scope.skip_assets { pending::Assets::Skip } else { pending::Assets::Include };
     let pending = pending::pending(
         config,
         config_path,

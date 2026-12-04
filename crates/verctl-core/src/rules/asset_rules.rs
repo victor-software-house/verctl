@@ -231,11 +231,8 @@ pub fn asset_name(
             let (Some(os), Some(arch)) = (mapped_os, arch) else {
                 return None;
             };
-            let default_template = if spec.format == AssetFormat::Zip {
-                DEFAULT_ZIP
-            } else {
-                DEFAULT_TARBALL
-            };
+            let default_template =
+                if spec.format == AssetFormat::Zip { DEFAULT_ZIP } else { DEFAULT_TARBALL };
             Some(
                 default_template
                     .replace("{bin}", bin)
