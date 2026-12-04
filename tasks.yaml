@@ -81,6 +81,7 @@ queue:
       - docs/served-files.md §1 says the rule, and VER-025's shared-not-namespaced line is either upheld or superseded in writing.
     notes:
       - "2026-08-19, raised on PR #44 and deliberately not acted on there. `templates.source` defaults to `.ctl/templates`, verctl renders every tracked `*.jinja` under it, and `.ctl/` is shared — so once a second ctl CLI serves files, verctl would render its templates too: an unknown name fails the whole Version PR, and one that only reads `versions[…]` gets written to the other tool's target. Nothing collides today, because no other ctl CLI renders anything, which is why this is a row and not a fix. Scoping the directory to `.ctl/templates/ver/` is the obvious answer and is exactly what VER-025 ruled out (\"shared rather than namespaced, because a template already declares its own target\"), so it is Victor's to reverse, not this row's to assume. The other shape is a template declaring its owning tool, which keeps the directory shared and pays for it with one more export."
+      - '2026-12-04: operator approved optional owner export as a minimal non-breaking guard while keeping .ctl/templates investment light pending a broader future config layout rethink.'
 
   - id: VER-043
     title: Move the GitHub Actions into dedicated repositories
@@ -283,89 +284,6 @@ horizon:
       extracts and currently concatenates. Cheap once VER-039 exists, so it
       waits on that rather than on this.
 
-  - id: VER-019
-    title: Triage the review backlog from the closed PRs
-    scope: verctl
-    kind: evaluation
-    outcome: >-
-      Every review finding on already-merged code is either a named
-      defect with a fix, or written off with the reason.
-    open: >-
-      2026-08-18: nine findings were raised on PRs #4, #6, #9, #12, #13,
-      #14 and never triaged, because those PRs were closed with the
-      comments unread. Listed so they stop being invisible; none is
-      confirmed except where noted. Security-shaped first.
-      (1) #12: CARGO_REGISTRY_TOKEN is exported into the same step that
-      compiles this repo's source, so a build script sees the crates.io
-      token. Same trust boundary as publishing at all, but publishing
-      from the released binary instead of a fresh build would remove it —
-      see VER-016, which wants that step off the compiler anyway.
-      (2) #12: `${{ matrix.id }}` and `${{ needs.crate.outputs.tag }}`
-      are interpolated straight into `run:` bodies. The values come from
-      verctl.toml on the default branch, not from a fork, so this needs
-      write access to exploit; passing them through `env:` costs nothing.
-      (3) #9: the version guard runs on a shallow checkout in some lanes,
-      where `check --versions` cannot reach the merge base.
-      (4) #6: `consume_fragments` runs only in the `--pr` branch, so a
-      local `prepare` leaves the fragments it already applied.
-      (5) #6: publish forces `--access public` for bun packages.
-      (6) #6: no npm auth is set up for the bun publisher.
-      (7) #6: `tag_for` falls back to the first package's version, which
-      is wrong for a repo whose packages version independently.
-      (8) #4: HEAD is not restored after the Version PR branch write, and
-      `add_all(["*"])` stages more than the plan named.
-      (9) #14: `recurse_untracked_dirs(true)` walks into large ignored
-      trees. Retired 2026-08-18: #13's invalid `runner` context in a
-      workflow-level `env` is gone — no workflow or example uses the
-      `runner` context, and actionlint 1.7.12 passes every file.
-
-  - id: VER-016
-    title: The plan job should not install a compiler to read the declarations
-    scope: verctl
-    kind: evaluation
-    outcome: >-
-      The ci.yml bootstrap costs what reading .ctl/ver.yaml costs, and
-      verify stops waiting on a toolchain it does not share.
-    open: >-
-      Measured on run 32078158505: plan took 33s, of which 21s was mise
-      plus rust-cache, and verify did not start until 37s in. It needs
-      verctl and .ctl/ver.yaml, not cargo. The tarball is the fix and it
-      is gated, not undecided: `git show v0.0.2:src/ci.rs` does not
-      resolve, so the published binary has no `ci` verb and
-      MISE_ENV=release cannot plan until a release carries VER-015.
-      Flip the plan job then and delete its toolchain steps. Rejected
-      meanwhile: a stable-rust plan job, which trades a second
-      toolchain and a cold cache for ~13s; and one rust-cache key
-      across plan and verify, since rust-cache saves only when the key
-      is absent, so plan's dev-binary target dir would land first and
-      leave verify a thinner cache than its own. Efficiency only — the
-      runner contract itself is settled (VER-015).
-
-  - id: VER-013
-    title: Stock lockfile refresh after cargo bumps
-    scope: verctl
-    kind: evaluation
-    outcome: >-
-      After a cargo version write, Cargo.lock is regenerated so
-      publish --locked does not fail.
-    open: >-
-      Decide whether this is default after for the cargo driver or a
-      [prepare].after the repo opts into. 2026-08-18: qctl 0.0.2 failed
-      on exactly this and is evidence for the default. The cargo driver
-      already names `cargo generate-lockfile`, but `apply_plan` returns
-      it as a follow-up that only prints in the `next` column, so every
-      cargo consumer has to restate it as `[prepare].after` plus a
-      `Cargo.lock` stage glob — and a repo that does not know to is one
-      Version PR away from a dirty-tree `cargo package --locked`.
-      Running the driver's own after is the fix; the opt-in escape is
-      then a `[prepare]` that overrides it. The command itself is settled
-      and no longer part of the question: measured on a scratch copy with
-      the manifest bumped to 0.0.9, `cargo generate-lockfile` printed
-      `Locking 138 packages` and `Adding serde_yml v0.0.12` for a 3-line
-      diff, while `cargo update --workspace` printed `Locking 1 package`
-      for a 1-line diff. The driver, this repo, qctl, and ctl-core all
-      name the narrow one now.
-
   - id: VER-014
     title: First-party composite Action packages
     scope: verctl
@@ -400,20 +318,6 @@ horizon:
     kind: deferred
     outcome: An opt-in mode writes .changeset/*.md from commit types.
     open: Default stays off. Fragments remain the human input.
-
-  - id: VER-007
-    title: OIDC publish backends for cargo and bun
-    scope: verctl
-    kind: deferred
-    outcome: Public npm uses trusted publishing, not NPM_TOKEN.
-    open: bun publish --tolerate-republish already ships. OIDC is the remaining auth path.
-    notes:
-      - '2026-11-09, verctl has not absorbed bun-release (main a843405). bun-release has four things verctl lacks: the npm OIDC exchange (GitHub ID token with audience npm:<host>, then POST /-/npm/v1/oidc/token/exchange/package/<name>), the first-publication bootstrap (npm web login, PUT with the OTP challenge, polling until the version is visible), trusted-publisher registration through /-/package/<name>/trust, and an install smoke test in a clean HOME after publish.'
-      - '2026-11-09, verctl already matches or beats bun-release on the rest: the registry check before and after upload, --tolerate-republish, and the exact-SHA annotated tag and Release from the CHANGELOG section.'
-      - '2026-11-09, bun publish still has no OIDC and no provenance in bun 1.4.4 (oven-sh/bun#15601 open, #29374 closed unmerged, #30522 open). npm 11.5.1 and later exchanges OIDC itself and attaches provenance by default; pnpm 11.0.7 and later does too, per package in a recursive publish, and reads NPM_ID_TOKEN from any CI.'
-      - 2026-11-09, npm 11.10 added npm trust for trusted publishers, with per-provider flags in 11.15, which could replace the trust half of the bootstrap. A new name still needs one non-OIDC publish first (npm/cli#8544).
-      - '2026-11-09, parity gaps in the stock bun recipe: npm 11 refuses a prerelease without --tag, so the dist-tag must come from the prerelease id; publishConfig access, registry, and tag are ignored because --access public is forced; members publish in config order, not dependency order (dependent-ranges takes that).'
-      - 2026-11-09, the operator ruled that verctl implements npm publishing itself, with its own registry client, as VER-011 says, and never delegates the upload to the npm CLI. bun-release proved the OIDC exchange, the publish PUT, web auth with the OTP challenge, and trust registration against the live registry. It never wrote provenance; the Rust reference for that is pnpm crates/publish/src/provenance_gen.rs (pnpm 5e52de7), which signs with the sigstore-sign 0.15.1 crate.
 
   - id: VER-023
     title: Is this how a modern Rust CLI is built?
@@ -526,6 +430,8 @@ horizon:
       The operator has not agreed the design; decisions are asked one at a time on
       VER-083.
     plan: openspec/changes/dependent-ranges/proposal.md
+    notes:
+      - '2026-12-04: explicit range rewrites, patch cascade, lockfile ownership, and topological publish order shipped (dependent-requirement-rewrites and VER-096). Only optional dependents.require_workspace_protocol remains.'
 
   - id: VER-088
     title: Immutable release tags
@@ -564,19 +470,6 @@ horizon:
     plan: openspec/changes/package-ownership/proposal.md
     notes:
       - 2026-11-10, split from package-discovery (VER-085) at one boundary of its work, because each change stays within the templates specs:budget word budgets.
-
-  - id: VER-109
-    title: Decide whether children inherit the mise mirror token
-    scope: release
-    outcome: >-
-      A publisher and an asset build see the mise download-mirror session token only
-      if the operator decides they may.
-    kind: evaluation
-    open: >-
-      The operator has not decided whether child processes may keep the mirror
-      session token.
-    notes:
-      - victor-software-house/actions/mise writes MISE_URL_REPLACEMENTS, a session token for the release mirror, into GITHUB_ENV, and verctl passes it to cargo publish and asset builds.
 
   - id: VER-110
     title: Fetch and push through GITHUB_SERVER_URL
@@ -639,17 +532,6 @@ horizon:
     open: verctl 0.8.0 is released.
     notes:
       - Today every section of a renamed CHANGELOG reads as added.
-
-  - id: VER-116
-    title: Replace ledger ids in the adoption report with task titles
-    scope: docs
-    outcome: >-
-      docs/adoption-report.md names tasks by title, with no internal ledger id in the
-      published crate.
-    kind: deferred
-    open: verctl 0.8.0 is released.
-    notes:
-      - It cites ledger rows by id, and docs/ ships in the crate.
 
   - id: VER-119
     title: Asset jobs reuse the build job binary
@@ -719,6 +601,81 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-109
+    title: Decide whether children inherit the mise mirror token
+    scope: release
+    outcome: >-
+      A publisher and an asset build see the mise download-mirror session token only
+      if the operator decides they may.
+    notes:
+      - victor-software-house/actions/mise writes MISE_URL_REPLACEMENTS, a session token for the release mirror, into GITHUB_ENV, and verctl passes it to cargo publish and asset builds.
+    completed: 2026-12-04T00:59:15
+    evidence:
+      - Operator decided (2026-12-04) not to hardcode vendor-specific MISE_URL_REPLACEMENTS handling in verctl; child env scrubbing stays scoped to credentials verctl itself consumes.
+    disposition: dropped
+
+  - id: VER-007
+    title: OIDC publish backends for cargo and bun
+    scope: verctl
+    outcome: Public npm uses trusted publishing, not NPM_TOKEN.
+    notes:
+      - '2026-11-09, verctl has not absorbed bun-release (main a843405). bun-release has four things verctl lacks: the npm OIDC exchange (GitHub ID token with audience npm:<host>, then POST /-/npm/v1/oidc/token/exchange/package/<name>), the first-publication bootstrap (npm web login, PUT with the OTP challenge, polling until the version is visible), trusted-publisher registration through /-/package/<name>/trust, and an install smoke test in a clean HOME after publish.'
+      - '2026-11-09, verctl already matches or beats bun-release on the rest: the registry check before and after upload, --tolerate-republish, and the exact-SHA annotated tag and Release from the CHANGELOG section.'
+      - '2026-11-09, bun publish still has no OIDC and no provenance in bun 1.4.4 (oven-sh/bun#15601 open, #29374 closed unmerged, #30522 open). npm 11.5.1 and later exchanges OIDC itself and attaches provenance by default; pnpm 11.0.7 and later does too, per package in a recursive publish, and reads NPM_ID_TOKEN from any CI.'
+      - 2026-11-09, npm 11.10 added npm trust for trusted publishers, with per-provider flags in 11.15, which could replace the trust half of the bootstrap. A new name still needs one non-OIDC publish first (npm/cli#8544).
+      - '2026-11-09, parity gaps in the stock bun recipe: npm 11 refuses a prerelease without --tag, so the dist-tag must come from the prerelease id; publishConfig access, registry, and tag are ignored because --access public is forced; members publish in config order, not dependency order (dependent-ranges takes that).'
+      - 2026-11-09, the operator ruled that verctl implements npm publishing itself, with its own registry client, as VER-011 says, and never delegates the upload to the npm CLI. bun-release proved the OIDC exchange, the publish PUT, web auth with the OTP challenge, and trust registration against the live registry. It never wrote provenance; the Rust reference for that is pnpm crates/publish/src/provenance_gen.rs (pnpm 5e52de7), which signs with the sigstore-sign 0.15.1 crate.
+    completed: 2026-12-04T00:59:15
+    evidence:
+      - Superseded by VER-097 (openspec/changes/built-in-ecosystems), which owns the Rust npm registry client, OIDC exchange, provenance, and bootstrap.
+    disposition: dropped
+
+  - id: VER-019
+    title: Triage the review backlog from the closed PRs
+    scope: verctl
+    outcome: >-
+      Every review finding on already-merged code is either a named
+      defect with a fix, or written off with the reason.
+    completed: 2026-12-04T00:59:14
+    evidence:
+      - 'Triaged all nine findings on main (0.9.8): items 1-4 and 7-9 are fixed on main (build-once release, env-only workflow inputs, shallow-checkout fetch, unconditional fragment consumption, mismatched-version tag refusal, gix tree commit and excludes); items 5-6 belong to VER-097.'
+    disposition: completed
+
+  - id: VER-016
+    title: The plan job should not install a compiler to read the declarations
+    scope: verctl
+    outcome: >-
+      The ci.yml bootstrap costs what reading .ctl/ver.yaml costs, and
+      verify stops waiting on a toolchain it does not share.
+    completed: 2026-12-04T00:59:14
+    evidence:
+      - 'Shipped: release.yml and ci.yml run the prebuilt verctl binary in plan without installing cargo.'
+    disposition: completed
+
+  - id: VER-013
+    title: Stock lockfile refresh after cargo bumps
+    scope: verctl
+    outcome: >-
+      After a cargo version write, Cargo.lock is regenerated so
+      publish --locked does not fail.
+    completed: 2026-12-04T00:59:14
+    evidence:
+      - 'Shipped in 0.8.0: verctl version runs cargo update --workspace as the built-in Cargo lockfile owner without prepare.after.'
+    disposition: completed
+
+  - id: VER-116
+    title: Replace ledger ids in the adoption report with task titles
+    scope: docs
+    outcome: >-
+      docs/adoption-report.md names tasks by title, with no internal ledger id in the
+      published crate.
+    notes:
+      - It cites ledger rows by id, and docs/ ships in the crate.
+    completed: 2026-12-04T00:59:13
+    evidence:
+      - Replaced VER-032..VER-039 ledger references in docs/adoption-report.md with plain task titles.
+    disposition: completed
+
   - id: VER-172
     title: Bootstrap 0.0.0 Cargo workspaces and initial ver.yaml adoption
     scope: verctl release, check
