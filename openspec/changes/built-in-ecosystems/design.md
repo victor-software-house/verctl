@@ -126,4 +126,4 @@ raw or interactive. A step that needs secrets therefore declares
    `mise.lock` back and requires a URL and checksum for every listed platform.
 
 [rsm]: ../release-state-machine/design.md
-[bb]: ../building-blocks/design.md
+[bb]: ../archive/2026-12-03-building-blocks/design.md

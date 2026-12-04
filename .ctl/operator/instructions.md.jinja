@@ -1112,6 +1112,19 @@ Reaching 1.0 is an operator decision that revisits the rule.
 It needs `cargo-semver-checks` on `PATH` and reads the crates.io index.  
 When a baseline release tag is absent locally, `semver` fetches that tag from `origin` on demand; if the tag does not exist locally or on `origin`, the check fails naming the missing tag.
 
+## Steps and ecosystems
+
+Declare named extension steps under `steps` with either `task` (`mise run --raw <task>`) or `run` (an argv), plus optional `writes` and `check`.
+Attach steps at `version`, `verify`, or `released` under top-level `at` or `packages[].at`, override a package's `lockfile` or `publish` block with a step name, or declare a stack under `ecosystems`.
+
+Every step receives `VERCTL_PLAN`, and package-scoped steps also receive `VERCTL_PACKAGE`, `VERCTL_VERSION`, `VERCTL_PREVIOUS_VERSION`, `VERCTL_TAG`, and `VERCTL_RELEASE_COMMIT`, with credentials stripped.
+`version` and lockfile steps may modify only tracked or non-ignored untracked paths listed in `writes` (gitignored build caches stay out of scope), and parsed lockfiles are checked against the bumped manifest version.
+`verify` steps run before any draft, publish, or tag and may modify nothing.
+`released` steps require `check` and report `<step>: already` when `check` exits zero.
+
+Workspace packages publish in dependency order.
+A publishing package cannot depend on a non-publishing workspace package, Cargo cycles fail at load, and Bun cycles publish in their `.ctl/ver.yaml` order.
+
 ## Stop conditions
 
 Stop and ask in any of these cases:

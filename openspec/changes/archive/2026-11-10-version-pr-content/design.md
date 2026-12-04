@@ -126,7 +126,7 @@ without the check means skipping `check --versions` on that pull request.
    Intended: fragments land with the change that needs them. The Version PR
    applies what is on the release branch.
 
-[blocks]: ../../building-blocks/design.md
+[blocks]: ../2026-12-03-building-blocks/design.md
 [rsm]: ../../release-state-machine/design.md
 [ver-044]: ../../../../tasks.yaml
 [ver-105]: ../../../../tasks.yaml

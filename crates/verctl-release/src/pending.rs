@@ -280,7 +280,8 @@ pub fn pending(
     let mut releases: BTreeMap<String, ReleaseState> = BTreeMap::new();
     let mut counts: BTreeMap<String, Count> = BTreeMap::new();
     let mut post_tag_members: BTreeSet<String> = BTreeSet::new();
-    for (index, (spec, entry)) in config.packages.iter().zip(&planned.packages).enumerate() {
+    for (index, entry) in planned.packages.iter().enumerate() {
+        let spec = config.find(&entry.name)?;
         let zero = bump::unreleased(&entry.version);
         if zero && !zero_planned(config, root, spec, entry, crates_io_index, new_crates)? {
             continue;

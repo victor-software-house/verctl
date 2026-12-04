@@ -225,7 +225,8 @@ impl SemverRunner<'_> {
 fn plan(config: &Config, root: &Path, fragments: &[Fragment]) -> Result<Vec<Target>> {
     let planned = publish::plan(config, root)?;
     let mut crates = Vec::new();
-    for (spec, entry) in config.packages.iter().zip(&planned.packages) {
+    for entry in &planned.packages {
+        let spec = config.find(&entry.name)?;
         if entry.argv.is_empty() {
             continue;
         }

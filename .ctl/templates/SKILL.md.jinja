@@ -374,6 +374,17 @@ verctl waits for no docs.rs build: a repository checks its docs build in pull re
 It skips a crate with a pending `minor`, `major`, or `patch!` fragment, or a minor the Version PR already moved.  
 A crate at 1.0 or later fails: the rule covers 0.x.
 
+## Steps and ecosystems
+
+Declare named steps under `steps` with `task` (`mise run --raw <task>`) or `run`, plus optional `writes` and `check`.
+Attach them at `version`, `verify`, or `released` via `at` or `packages[].at`, override a package's `lockfile` or `publish` block with a step name, or declare an ecosystem under `ecosystems`.
+
+`version` and lockfile steps enforce `writes` on tracked and non-ignored untracked files and check parsed lockfiles against bumped versions.
+`verify` steps run before any release side effect and may modify nothing.
+`released` steps require `check` and report `<step>: already` when `check` exits zero.
+
+Workspace packages publish in dependency order; non-publishing dependencies and Cargo cycles fail at load, while Bun cycles keep `.ctl/ver.yaml` order.
+
 ## Stop conditions
 
 Stop in any of these cases:

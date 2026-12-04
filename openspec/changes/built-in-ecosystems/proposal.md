@@ -48,5 +48,5 @@ The operator approved these as decisions 6 and 7 of
 2. bun-release retires once the bun ecosystem publishes it.
 
 [rsm]: ../release-state-machine/proposal.md
-[bb]: ../building-blocks/proposal.md
+[bb]: ../archive/2026-12-03-building-blocks/proposal.md
 [ver-011]: ../../../tasks.yaml

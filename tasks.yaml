@@ -52,21 +52,6 @@ queue:
     notes:
       - 2026-11-10, split from release-state-machine (VER-011) along the boundaries of its work, because each change stays within the templates specs:budget word budgets.
 
-  - id: VER-096
-    title: Build a release from blocks, with steps as the extension unit
-    scope: verctl config, version, publish
-    outcome: >-
-      Any package can replace one block with a step, and any stack can declare a
-      whole ecosystem from steps.
-    blocked_by: []
-    acceptance:
-      - A package can replace one block with a step, and another stack can declare a whole ecosystem from steps.
-      - A step is a mise task or an argv that changes only its declared `writes`, and a step that runs after a release declares a `check`.
-      - 'verctl writes no lockfile: `Cargo.lock`, `bun.lock`, and `mise.lock` change only through cargo, bun, and mise, and verctl only reads them to check agreement.'
-    plan: openspec/changes/building-blocks/proposal.md
-    notes:
-      - 2026-11-10, split from release-state-machine (VER-011) along the boundaries of its work, because each change stays within the templates specs:budget word budgets.
-
   - id: VER-021
     title: Every config file we own has a JSON Schema, at a URL an IDE can fetch
     scope: verctl
@@ -734,6 +719,20 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-096
+    title: Build a release from blocks, with steps as the extension unit
+    scope: verctl config, version, publish
+    outcome: >-
+      Any package can replace one block with a step, and any stack can declare a
+      whole ecosystem from steps.
+    plan: openspec/changes/archive/2026-12-03-building-blocks/proposal.md
+    notes:
+      - 2026-11-10, split from release-state-machine (VER-011) along the boundaries of its work, because each change stays within the templates specs:budget word budgets.
+    completed: 2026-12-03T22:17:07
+    evidence:
+      - Shipped declarative steps, lifecycle attachment points (version, verify, released), declared ecosystems, per-package lockfile and publish overrides, parsed lockfile verification, and workspace publish dependency graph.
+    disposition: completed
+
   - id: VER-172
     title: Bootstrap 0.0.0 Cargo workspaces and initial ver.yaml adoption
     scope: verctl release, check

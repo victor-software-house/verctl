@@ -171,6 +171,50 @@ pub fn members(manifest: &Path) -> Result<Vec<Member>> {
     in_publish_order(&metadata)
 }
 
+/// Dependency and publish status of one Cargo workspace member.
+#[derive(Debug, Clone)]
+pub(crate) struct CargoNode {
+    pub(crate) name: String,
+    pub(crate) manifest_path: PathBuf,
+    pub(crate) publishes: bool,
+    pub(crate) counting_deps: Vec<String>,
+}
+
+/// Every member of the Cargo workspace containing `manifest`, with its
+/// publish status and publish-ordering dependencies (normal, build,
+/// target-specific, and versioned dev-dependencies).
+pub(crate) fn cargo_nodes(manifest: &Path) -> Result<Vec<CargoNode>> {
+    let metadata = read_workspace(manifest)?;
+    let by_id: BTreeMap<&str, &Package> = metadata
+        .packages
+        .iter()
+        .map(|package| (package.id.as_str(), package))
+        .collect();
+    Ok(metadata
+        .workspace_members
+        .iter()
+        .filter_map(|id| by_id.get(id.as_str()).copied())
+        .map(|package| {
+            let publishes = package
+                .publish
+                .as_ref()
+                .is_none_or(|names| !names.is_empty());
+            let counting_deps = package
+                .dependencies
+                .iter()
+                .filter(|dependency| dependency.orders_publish())
+                .map(|dependency| dependency.name.clone())
+                .collect();
+            CargoNode {
+                name: package.name.clone(),
+                manifest_path: package.manifest_path.clone(),
+                publishes,
+                counting_deps,
+            }
+        })
+        .collect())
+}
+
 /// The version of every member of the workspace that contains `manifest`, by
 /// crate name, published or not.
 ///

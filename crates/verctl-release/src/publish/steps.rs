@@ -94,10 +94,10 @@ impl ReleaseStepPlan {
                 tags_by_package.insert(pkg.name.clone(), tag.tag.clone());
             }
         }
-        let plan_packages = config
+        let plan_packages = planned
             .packages
             .iter()
-            .zip(&planned.packages)
+            .filter_map(|entry| config.find(&entry.name).ok().map(|spec| (spec, entry)))
             .map(|(spec, entry)| {
                 let mut item = StepPlanPackage::new(
                     &entry.name,

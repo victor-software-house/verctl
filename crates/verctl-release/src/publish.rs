@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use anyhow::Result;
 use serde::Serialize;
-use verctl_core::bump;
 use verctl_core::config::Config;
 use verctl_core::registry_token::{NewCrates, RegistryToken};
+use verctl_core::{bump, graph};
 use verctl_github as github;
 use verctl_registry::CratesIo;
 
@@ -124,8 +124,10 @@ pub struct Row {
 /// fails when no publisher resolves for a package (see
 /// [`publisher::resolve`]) or when [`tags_for`] rejects the packages.
 pub fn plan(config: &Config, root: &Path) -> Result<Plan> {
-    let mut packages = Vec::new();
-    for spec in &config.packages {
+    let order = graph::publish_order(config, root)?;
+    let mut packages = Vec::with_capacity(order.len());
+    for index in order {
+        let spec = &config.packages[index];
         let current = spec.current(config, root)?;
         let version = current.version;
         let (label, noun, argv) = publisher::resolve_for_version(config, spec, root, &version)?;

@@ -11,6 +11,7 @@ mod common;
 
 mod action_publish;
 mod assets;
+mod building_blocks;
 mod bump;
 mod candidates;
 mod cargo_parity;

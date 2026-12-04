@@ -78,7 +78,7 @@ what shipped code settled.
 [rc]: ../archive/2026-12-01-release-completion/proposal.md
 [vpi]: ../archive/2026-12-01-version-pr-identity/proposal.md
 [vpc]: ../archive/2026-11-10-version-pr-content/proposal.md
-[bb]: ../building-blocks/proposal.md
+[bb]: ../archive/2026-12-03-building-blocks/proposal.md
 [bie]: ../built-in-ecosystems/proposal.md
 [ver-011]: ../../../tasks.yaml
 [ctc-008]: https://github.com/victor-software-house/ctl-core/blob/8a4095fbe4d30b5ea067682f13478be0ba21fbac/tasks.yaml

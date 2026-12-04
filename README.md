@@ -653,6 +653,25 @@ Before its draft, `release` runs the checks `release_checks` names, `[registry, 
 `release --dry-run` makes every read the release makes and writes nothing, so it needs `GITHUB_TOKEN` and fails where the release would.  
 `--crates-io-api` and `--crates-io-index` point a run at another crates.io, such as its staging instance.
 
+## Building blocks and steps
+
+A release is built from blocks (manifest, lockfile, artifact, registry, forge, served files, binary asset, and step).
+Any package can replace its lockfile or publish block with a named step, and any stack can declare an ecosystem under `ecosystems` from steps.
+
+Declare each step once under `steps` with either `task` (run as `mise run --raw <task>`) or `run` (an argv), plus optional `writes` and `check`.
+Attach steps at `version`, `verify`, or `released` under top-level `at` or per-package `packages[].at`.
+
+Every step receives `VERCTL_PLAN` pointing to a JSON plan file, with GitHub and registry credentials stripped.
+Package-scoped steps also receive `VERCTL_PACKAGE`, `VERCTL_VERSION`, `VERCTL_PREVIOUS_VERSION`, `VERCTL_TAG`, and `VERCTL_RELEASE_COMMIT`.
+
+`version` and lockfile steps run before served files render and may modify only tracked or non-ignored untracked files listed in `writes` (gitignored build caches stay out of scope).
+After a lockfile step exits zero, verctl parses any declared lockfile it reads (`Cargo.lock`, `bun.lock`, `package-lock.json`, `uv.lock`) to verify the bumped version matches.
+`verify` steps run before any draft, publish, or tag and may modify nothing.
+`released` steps run after finalization and require `check`; when `check` exits zero, verctl reports `<step>: already` and skips the step.
+
+Packages publish in workspace dependency order based on counting dependencies (Cargo normal, build, target-specific, and versioned dev-dependencies; Bun `dependencies`, `optionalDependencies`, and `peerDependencies`).
+A publishing package cannot depend on a non-publishing workspace package, Cargo cycles fail at load, and Bun cycles keep their `.ctl/ver.yaml` order.
+
 ## First publish notes
 
 Four details come up often when a repository publishes through verctl for the first time.

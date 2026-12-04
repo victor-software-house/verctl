@@ -9,7 +9,7 @@ The 0.8.0 slices are the changes [version-pr-proposal](../archive/2026-12-01-ver
 
 Section 5 releases 0.8.0.
 Sections 1 to 3 and 6 moved to six parts, which keep the task numbers.
-The parts are [derived-release-state](../archive/2026-12-01-derived-release-state/tasks.md), [release-completion](../archive/2026-12-01-release-completion/tasks.md), [`version-pr-identity`](../archive/2026-12-01-version-pr-identity/tasks.md), [version-pr-content](../archive/2026-11-10-version-pr-content/tasks.md), [building-blocks](../building-blocks/tasks.md), and [built-in-ecosystems](../built-in-ecosystems/tasks.md).
+The parts are [derived-release-state](../archive/2026-12-01-derived-release-state/tasks.md), [release-completion](../archive/2026-12-01-release-completion/tasks.md), [`version-pr-identity`](../archive/2026-12-01-version-pr-identity/tasks.md), [version-pr-content](../archive/2026-11-10-version-pr-content/tasks.md), [building-blocks](../archive/2026-12-03-building-blocks/tasks.md), and [built-in-ecosystems](../built-in-ecosystems/tasks.md).
 
 0.4.0 to 0.7.4 shipped from `main` before this change.
 The parts of it they carried are checked in each part with their evidence.
