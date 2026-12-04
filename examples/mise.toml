@@ -16,6 +16,6 @@ lockfile = true
 # Pin the release that carries the verbs your workflows invoke.
 [task_config]
 includes = [
-  "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v0.9.10",
+  "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v0.10.0-rc.1",
   "mise-tasks",
 ]
