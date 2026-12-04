@@ -89,7 +89,7 @@ pub(super) fn run_uploads(
             .is_some_and(|spec| spec.effective_publish_step(inputs.config).is_some());
         let step_dir = is_step_publish.then_some(inputs.root);
         let plan_str = step_plan.map(|plan| plan.plan_path().to_string_lossy().into_owned());
-        for upload in uploads {
+        for upload in &uploads {
             let step_target = is_step_publish
                 .then(|| step_plan.map(|plan| plan.target(&entry.name, &upload.version)))
                 .flatten();
@@ -148,16 +148,15 @@ impl UploadRunner<'_, '_> {
     fn handle_upload(
         &mut self,
         entry: &Entry,
-        upload: Upload,
+        upload: &Upload,
         policy: &UploadPolicy<'_>,
         extra_env: &[(&'static str, &str)],
         step_dir: Option<&Path>,
     ) -> Result<Row, UploadFailure> {
-        let creating =
-            creates(&upload, policy.new_crates, self.crates_io.api).map_err(|error| {
-                self.flush_created();
-                stopped(entry, &upload, error)
-            })?;
+        let creating = creates(upload, policy.new_crates, self.crates_io.api).map_err(|error| {
+            self.flush_created();
+            stopped(entry, upload, error)
+        })?;
         let slot = if creating {
             CrateSlot::New
         } else {
@@ -174,10 +173,10 @@ impl UploadRunner<'_, '_> {
         query_env.extend_from_slice(extra_env);
         let is_crates_io = matches!(&upload.check, registry::Check::CratesIo { name: _ });
         let coord = format!("{}@{}", upload.name, upload.version);
-        let action = upload_action(&upload, &coord, slot, &query_env, policy, &self.deferred)
+        let action = upload_action(upload, &coord, slot, &query_env, policy, &self.deferred)
             .map_err(|error| {
                 self.flush_created();
-                stopped(entry, &upload, error)
+                stopped(entry, upload, error)
             })?;
         let note = match action {
             UploadAction::AlreadyListed => Some("already".to_owned()),
@@ -194,7 +193,7 @@ impl UploadRunner<'_, '_> {
                     extra: extra_env,
                     dir: step_dir,
                 };
-                let uploaded = self.upload_one(entry, &upload, &coord, &upload_env, slot)?;
+                let uploaded = self.upload_one(entry, upload, &coord, &upload_env, slot)?;
                 if is_crates_io && uploaded.is_none() {
                     self.burst.record_published(slot);
                 }
@@ -210,8 +209,8 @@ impl UploadRunner<'_, '_> {
             note => note,
         };
         Ok(Row {
-            name: upload.name,
-            version: upload.version,
+            name: upload.name.clone(),
+            version: upload.version.clone(),
             via: entry.label.clone(),
             note,
         })
