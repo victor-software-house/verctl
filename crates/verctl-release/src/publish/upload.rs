@@ -85,8 +85,7 @@ pub(super) fn run_uploads(
         let is_step_publish = inputs
             .config
             .find(&entry.name)
-            .ok()
-            .is_some_and(|spec| spec.effective_publish_step(inputs.config).is_some());
+            .is_ok_and(|spec| spec.effective_publish_step(inputs.config).is_some());
         let step_dir = is_step_publish.then_some(inputs.root);
         let plan_str = step_plan.map(|plan| plan.plan_path().to_string_lossy().into_owned());
         for upload in &uploads {

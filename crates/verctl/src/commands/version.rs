@@ -300,7 +300,7 @@ fn run_declared_version_steps(
     let has_any = !config.at.version.is_empty()
         || !extra_lockfile_specs.is_empty()
         || plan.iter().any(|entry| {
-            config.find(&entry.name).ok().is_some_and(|spec| {
+            config.find(&entry.name).is_ok_and(|spec| {
                 spec.lockfile_step(config).is_some() || !spec.at.version.is_empty()
             })
         });

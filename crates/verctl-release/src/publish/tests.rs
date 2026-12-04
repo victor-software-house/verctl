@@ -239,10 +239,14 @@ mod checked {
 
     use indoc::{formatdoc, indoc};
     use tempfile::TempDir;
-    use verctl_core::registry_token::{NewCrates, RegistryToken};
+    use verctl_core::config::Config;
+    use verctl_core::registry_token::RegistryToken;
     use verctl_registry::{self as registry, CRATES_IO_INDEX, CratesIo};
 
-    use super::super::{BurstHandling, Entry, publish_checked, rate_limited, run_uploads};
+    use super::super::{
+        Allow, BurstHandling, Entry, PendingRun, Scope, publish_checked, rate_limited, run_uploads,
+    };
+    use crate::Writes;
     use crate::publisher::Upload;
 
     const NO_WAIT: [Duration; 2] = [Duration::ZERO, Duration::ZERO];
@@ -576,16 +580,27 @@ mod checked {
             label: "cargo".into(),
             argv: layout.argv.clone(),
         };
+        let config = Config::default();
+        let scope = Scope::default();
+        let inputs = PendingRun {
+            config: &config,
+            config_path: dir.path(),
+            root: dir.path(),
+            mode: Writes::Apply,
+            scope: &scope,
+            allow: Allow::default(),
+            registry_token: None,
+            crates_io: CratesIo::PUBLIC,
+        };
         let Ok(super::super::Uploaded {
             packages: lines,
             created,
             deferred: _,
             warnings: _,
         }) = run_uploads(
+            &inputs,
             vec![(&entry, vec![text, layout])],
             None,
-            CratesIo::PUBLIC,
-            &NewCrates::default(),
             &mut BurstHandling::release_only(),
         )
         else {
