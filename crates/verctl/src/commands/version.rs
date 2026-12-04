@@ -174,6 +174,11 @@ struct AppliedVersion {
     after: Vec<String>,
 }
 
+/// Apply manifest bumps, dependent requirement rewrites, `pins`, lockfile
+/// owners, declared version steps, served templates, changelogs, and legacy
+/// `prepare.after` hooks in dependency order. `pins` run ahead of lockfile
+/// owners and declared steps so `cargo update --workspace` sees updated exact
+/// sibling requirements in root `Cargo.toml`.
 fn apply_version_writes(input: VersionWriteInput<'_>) -> Result<AppliedVersion> {
     let VersionWriteInput {
         config,
@@ -201,9 +206,9 @@ fn apply_version_writes(input: VersionWriteInput<'_>) -> Result<AppliedVersion> 
     let mut after = step_commands(&owner_steps);
     after.extend(declared_commands);
     after.extend(step_commands(&legacy_after));
+    let mut pinned = pins::write(root, &config.pins, planned)?;
     prepare::run_steps(&owner_steps)?;
     let step_written = run_declared_version_steps(config, root, plan, &extra_dependents)?;
-    let mut pinned = pins::write(root, &config.pins, planned)?;
     pinned.extend(templates::write(
         root,
         &config.templates,
