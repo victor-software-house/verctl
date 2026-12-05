@@ -50,7 +50,6 @@ pub struct MacosPackage {
 
 /// The selected macOS app build source on a validated [`MacosPackage`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum MacosAppSource<'a> {
     /// Tier 2 binary-to-`.app` assembly.
     Bundle(&'a MacosBundle),
@@ -388,7 +387,6 @@ impl MacosPkg {
 
 /// Selected rendering mode of [`MacosMobileconfig`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum MobileconfigMode<'a> {
     /// Patch `team_key_path` in a committed plist template.
     Template {
@@ -484,7 +482,6 @@ pub struct MacosVerify {
 
 /// Active matcher of one validated [`EntitlementCheck`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum EntitlementMatcher<'a> {
     /// Assert the entitlement key is present with any non-empty value.
     Present,
