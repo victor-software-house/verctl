@@ -246,6 +246,7 @@ queue:
     notes:
       - '2026-12-04, research benchmarks: Keep a Changelog 2.0 (YYYY-MM-DD dates, reference compare links, optional release summary), Common Changelog, astral-sh/uv (rooster categorized sections and release date line), jdx/mise (headline title, summary paragraph, Highlights, Breaking Changes), and release-plz (typed pr_body with package table, semver status, and breaking changes callout).'
       - '2026-12-04, current gaps: verctl writes bare version headings with no date or compare link, only groups added/changed/fixed plus patch! Breaking, renders Version PR bodies as raw concatenated changelogs (truncating on multi-crate workspaces), copies single-package sections verbatim to GitHub Releases, and concatenates candidate fragments raw on prerelease graduation.'
+      - '2026-12-04, primary-source analysis across 10 open-source projects and 9 release tools recorded in docs/research/2026-12-04-release-notes.md (three-surface projection model, Changesets v3 _: metadata namespace, closes-to-refs PR safeguard, 60k-char multi-stage truncation, and contradiction-free prerelease graduation via prerelease_only, supersedes, and stable_summary).'
 
 horizon:
   - id: VER-038
