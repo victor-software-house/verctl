@@ -111,21 +111,21 @@ fn the_major_matches_the_path() {
     let v1 = "module example.com/demo // v1.4.0\n";
     accepts(v1, "1.5.0").unwrap();
     let error = accepts(v1, "2.0.0").unwrap_err();
-    assert!(
-        format!("{error:#}").contains("needs module example.com/demo/v2"),
-        "{error:#}"
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @"go.mod declares module example.com/demo, but version 2.0.0 needs module example.com/demo/v2: Go resolves a module from v2 on only at a path ending in /v<major>; change the module path in the same pull request"
     );
     let v2 = "module example.com/demo/v2 // v2.1.0\n";
     accepts(v2, "2.1.1").unwrap();
     let error = accepts(v2, "3.0.0").unwrap_err();
-    assert!(
-        format!("{error:#}").contains("needs module example.com/demo/v3"),
-        "{error:#}"
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @"go.mod declares module example.com/demo/v2, but version 3.0.0 needs module example.com/demo/v3: Go resolves a module from v2 on only at a path ending in /v<major>; change the module path in the same pull request"
     );
     let error = accepts(v2, "1.9.0").unwrap_err();
-    assert!(
-        format!("{error:#}").contains("needs module example.com/demo:"),
-        "{error:#}"
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @"go.mod declares module example.com/demo/v2, but version 1.9.0 needs module example.com/demo: Go resolves a module from v2 on only at a path ending in /v<major>; change the module path in the same pull request"
     );
     accepts("module gopkg.in/yaml.v3 // v3.0.1\n", "3.0.2").unwrap();
 }

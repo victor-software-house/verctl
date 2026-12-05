@@ -1,0 +1,90 @@
+---
+source: crates/cli/tests/it/status.rs
+expression: "String::from_utf8_lossy(&output.stdout)"
+---
+Usage: ver [OPTIONS] <COMMAND>
+
+Stack-agnostic version PRs from Changesets-format fragments.
+
+`env_prefix` binds every long option, at every depth, to `VERCTL_<LONG>`, so an
+action or a CI step sets `env:` and runs the bare verb. A flag on the command
+line wins over its variable, and an empty variable is unset.
+
+Commands
+┌──────────────┬───────────────────────────────────────────────────────────────┐
+│ instructions ┆ Print the installed-version operator contract                 │
+│ status       ┆ List pending fragments, the asset plan, and HEAD's incomplete │
+│              ┆ releases. `--github-output` writes the release workflow's     │
+│              ┆ plan                                                          │
+│ check        ┆ Run the named checks, or `fragments` and `served` when none   │
+│              ┆ is named                                                      │
+│ version      ┆ Apply fragment bumps. `--pr` opens the Version PR.            │
+│              ┆ `--dry-run` previews                                          │
+│ release      ┆ Release the versions on HEAD: publish with cargo or bun, and  │
+│              ┆ create the GitHub Release. `release asset <target>` builds    │
+│              ┆ one asset, `release packslip` signs the packslip, `release    │
+│              ┆ --new` may create the crates crates.io lacks, `release trust` │
+│              ┆ registers the trusted publisher, and `release bootstrap` is   │
+│              ┆ `release --new` then `release trust`                          │
+│ render       ┆ Rewrite pins and render served templates at the versions on   │
+│              ┆ HEAD                                                          │
+│ ci           ┆ Plan the validation jobs declared in `[ci]`                   │
+│ semver       ┆ Check the API of each crates.io crate whose next release is a │
+│              ┆ patch                                                         │
+│ completion   ┆ Print the script that loads shell completion for this command │
+│ help         ┆ Print this message or the help of the given subcommand(s)     │
+└──────────────┴───────────────────────────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────────────┬───────────────────────────┐
+│ -f ┆ --format   ┆ [pretty|json|tsv|csv|markdown] ┆ Output representation     │
+│    ┆            ┆                                ┆ [env: VERCTL_FORMAT]      │
+│ -q ┆ --quiet    ┆                                ┆ Suppress successful       │
+│    ┆            ┆                                ┆ pretty output [env:       │
+│    ┆            ┆                                ┆ VERCTL_QUIET]             │
+│    ┆ --stream   ┆                                ┆ Write each record when    │
+│    ┆            ┆                                ┆ the command produces it   │
+│    ┆            ┆                                ┆ [env: VERCTL_STREAM]      │
+│    ┆ --json     ┆                                ┆ Shorthand for `--format   │
+│    ┆            ┆                                ┆ json` [env: VERCTL_JSON]  │
+│    ┆ --color    ┆ [auto|always|never]            ┆ Pretty-output colour      │
+│    ┆            ┆                                ┆ policy. JSON never        │
+│    ┆            ┆                                ┆ contains ANSI [default:   │
+│    ┆            ┆                                ┆ auto] [env: VERCTL_COLOR] │
+│    ┆ --no-color ┆                                ┆ Force colourless pretty   │
+│    ┆            ┆                                ┆ output. Wins over         │
+│    ┆            ┆                                ┆ `--color`                 │
+└────┴────────────┴────────────────────────────────┴───────────────────────────┘
+
+Options
+┌────┬──────────────────┬─────────┬────────────────────────────────────────────┐
+│    ┆ --min-version    ┆ VERSION ┆ Fail before any command runs when this     │
+│    ┆                  ┆         ┆ verctl is older than `<VERSION>`, in       │
+│    ┆                  ┆         ┆ semver order, where a candidate such as    │
+│    ┆                  ┆         ┆ `0.8.6-rc.14` orders below `0.8.6`. A      │
+│    ┆                  ┆         ┆ release workflow passes it as a flag: a    │
+│    ┆                  ┆         ┆ verctl that predates the option fails on   │
+│    ┆                  ┆         ┆ the unknown flag, where it would ignore an │
+│    ┆                  ┆         ┆ unknown variable [env: VERCTL_MIN_VERSION] │
+│    ┆ --no-mise-notice ┆         ┆ Suppress the notice emitted when           │
+│    ┆                  ┆         ┆ tool-invoking commands run outside a       │
+│    ┆                  ┆         ┆ `mise` environment [env:                   │
+│    ┆                  ┆         ┆ VERCTL_NO_MISE_NOTICE]                     │
+│ -V ┆ --version        ┆         ┆ Print version                              │
+└────┴──────────────────┴─────────┴────────────────────────────────────────────┘
+
+Input
+┌──┬────────────────┬────────────────────────┬─────────────────────────────────┐
+│  ┆ --input        ┆ FILE                   ┆ Fill this command's arguments   │
+│  ┆                ┆                        ┆ from a document; `-` reads      │
+│  ┆                ┆                        ┆ stdin [env: VERCTL_INPUT]       │
+│  ┆ --input-format ┆ [toml|yaml|jsonc|json] ┆ The document's format, which    │
+│  ┆                ┆                        ┆ stdin needs; a file's extension │
+│  ┆                ┆                        ┆ names it otherwise [env:        │
+│  ┆                ┆                        ┆ VERCTL_INPUT_FORMAT]            │
+└──┴────────────────┴────────────────────────┴─────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

@@ -43,6 +43,3 @@ impl Writes {
         matches!(self, Self::DryRun)
     }
 }
-
-#[cfg(test)]
-pub(crate) use verctl_test_support as test_git;

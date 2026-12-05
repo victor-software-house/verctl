@@ -1,8 +1,6 @@
-use std::fs;
-
 use indoc::indoc;
-use tempfile::TempDir;
 use verctl_core::config::Config;
+use verctl_test_support::Suite;
 
 use super::{Entry, already_published, tags_for};
 
@@ -50,24 +48,22 @@ mod head {
 
 /// Which tag a run drafts, and which assets it declares for it.
 mod declared {
-    use std::fs;
-
     use indoc::indoc;
     use verctl_core::config::Config;
+    use verctl_test_support::{Root, Suite};
 
     use super::super::{Scope, assets_of, declared_assets};
 
-    fn demo(yaml: &str) -> (tempfile::TempDir, Config) {
-        let dir = tempfile::TempDir::new().unwrap();
-        fs::write(
-            dir.path().join("Cargo.toml"),
+    fn demo<'suite>(suite: &'suite Suite, name: &str, yaml: &str) -> (Root<'suite>, Config) {
+        let dir = suite.scenario(name);
+        dir.file(
+            "Cargo.toml",
             indoc! {r#"
                 [package]
                 name = "demo"
                 version = "1.2.0"
             "#},
-        )
-        .unwrap();
+        );
         (dir, Config::parse(yaml).unwrap())
     }
 
@@ -92,7 +88,8 @@ mod declared {
     /// of the same run, and a run with no target, are published at once.
     #[test]
     fn only_the_carrier_tag_is_drafted() {
-        let (dir, config) = demo(TARGETS);
+        let suite = Suite::new("publish-declared-carrier");
+        let (dir, config) = demo(&suite, "targets", TARGETS);
         let declared = declared_assets(&config, dir.path(), &Scope::default()).unwrap();
         let names = [
             "demo_1.2.0_macos_arm64.tar.gz".to_owned(),
@@ -101,14 +98,15 @@ mod declared {
         assert_eq!(assets_of(&declared, "v1.2.0"), names);
         assert_eq!(assets_of(&declared, "other@1.2.0"), Vec::<String>::new());
 
-        let (dir, config) = demo(NO_TARGETS);
+        let (dir, config) = demo(&suite, "no-targets", NO_TARGETS);
         let none = declared_assets(&config, dir.path(), &Scope::default()).unwrap();
         assert_eq!(assets_of(&none, "v1.2.0"), Vec::<String>::new());
     }
 
     #[test]
     fn assets_skipped_declare_nothing() {
-        let (dir, config) = demo(TARGETS);
+        let suite = Suite::new("publish-declared-skipped");
+        let (dir, config) = demo(&suite, "skipped", TARGETS);
         let scope = Scope {
             skip_assets: true,
             ..Scope::default()
@@ -119,16 +117,16 @@ mod declared {
 
     #[test]
     fn zero_version_declares_no_assets() {
-        let dir = tempfile::TempDir::new().unwrap();
-        fs::write(
-            dir.path().join("Cargo.toml"),
+        let suite = Suite::new("publish-declared-zero");
+        let dir = suite.scenario("zero");
+        dir.file(
+            "Cargo.toml",
             indoc! {r#"
                 [package]
                 name = "demo"
                 version = "0.0.0"
             "#},
-        )
-        .unwrap();
+        );
         let config = Config::parse(TARGETS).unwrap();
         let declared = declared_assets(&config, dir.path(), &Scope::default()).unwrap();
         assert_eq!(declared, None);
@@ -137,7 +135,8 @@ mod declared {
     /// The error for a run that declares `name` through
     /// `--declared-assets`.
     fn refused(name: &str) -> String {
-        let (dir, config) = demo(TARGETS);
+        let suite = Suite::new("publish-declared-refused");
+        let (dir, config) = demo(&suite, "refused", TARGETS);
         let scope = Scope {
             declared_assets: vec!["demo_1.2.0_linux_x64.tar.gz".to_owned(), name.to_owned()],
             ..Scope::default()
@@ -167,15 +166,15 @@ mod declared {
     #[test]
     fn a_bare_parent_is_refused() {
         let message = refused("..");
-        assert!(message.contains(": ..;"), "{message}");
-        assert!(!message.contains("demo_1.2.0_linux_x64"), "{message}");
+        insta::assert_snapshot!(message, @"an asset name must be a plain file name, with no directory, `..`, or root: ..; fix --declared-assets or the asset targets");
     }
 
     /// A leg declares the plan's set instead of the targets its own config
     /// names.
     #[test]
     fn the_plans_assets_replace_the_commits_own() {
-        let (dir, config) = demo(TARGETS);
+        let suite = Suite::new("publish-declared-override");
+        let (dir, config) = demo(&suite, "override", TARGETS);
         let scope = Scope {
             declared_assets: vec!["demo_1.2.0_linux_x64.tar.gz".to_owned()],
             ..Scope::default()
@@ -190,7 +189,7 @@ mod declared {
 
 /// Which declared tarballs a run uploads, and from where.
 mod lacking {
-    use std::fs;
+    use verctl_test_support::Suite;
 
     use super::super::lacking;
 
@@ -208,8 +207,9 @@ mod lacking {
     /// Only the tarballs the draft lacks come from the directory.
     #[test]
     fn only_what_the_draft_lacks_is_uploaded() {
-        let dir = tempfile::TempDir::new().unwrap();
-        fs::write(dir.path().join("b.tar.gz"), "b").unwrap();
+        let suite = Suite::new("publish-lacking-partial");
+        let dir = suite.scenario("assets");
+        dir.file("b.tar.gz", "b");
         let files = lacking(&names(), &["a.tar.gz"], Some(dir.path())).unwrap();
         assert_eq!(files, [dir.path().join("b.tar.gz")]);
     }
@@ -217,20 +217,20 @@ mod lacking {
     #[test]
     fn no_directory_names_the_flags() {
         let error = lacking(&names(), &[], None).unwrap_err();
-        let message = format!("{error:#}");
-        assert!(message.contains("a.tar.gz, b.tar.gz"), "{message}");
-        assert!(message.contains("--assets-dir"), "{message}");
-        assert!(message.contains("--skip-assets"), "{message}");
+        insta::assert_snapshot!(
+            format!("{error:#}"),
+            @"the release declares a.tar.gz, b.tar.gz, which its Release lacks; pass --assets-dir with the tarballs release asset built, or --skip-assets to release without them"
+        );
     }
 
     #[test]
     fn a_missing_tarball_is_named_with_the_flag() {
-        let dir = tempfile::TempDir::new().unwrap();
-        fs::write(dir.path().join("a.tar.gz"), "a").unwrap();
+        let suite = Suite::new("publish-lacking-missing");
+        let dir = suite.scenario("assets");
+        dir.file("a.tar.gz", "a");
         let error = lacking(&names(), &[], Some(dir.path())).unwrap_err();
-        let message = format!("{error:#}");
-        assert!(message.contains("--assets-dir"), "{message}");
-        assert!(message.contains("lacks b.tar.gz,"), "{message}");
+        let message = format!("{error:#}").replace(&dir.path().display().to_string(), "<dir>");
+        insta::assert_snapshot!(message, @"--assets-dir <dir> lacks b.tar.gz, which the release declares; build them with release asset, or pass --skip-assets to release without them");
     }
 }
 
@@ -241,10 +241,10 @@ mod checked {
     use std::time::Duration;
 
     use indoc::{formatdoc, indoc};
-    use tempfile::TempDir;
     use verctl_core::config::Config;
     use verctl_core::registry_token::RegistryToken;
     use verctl_registry::{self as registry, CRATES_IO_INDEX, CratesIo};
+    use verctl_test_support::{Root, Suite};
 
     use super::super::{
         Allow, BurstHandling, Entry, PendingRun, Scope, publish_checked, rate_limited, run_uploads,
@@ -268,18 +268,16 @@ mod checked {
     /// Tests run in parallel, and a freshly written file can still be open
     /// in a child that another test forked.
     /// Executing it then fails with `ETXTBSY` (Text file busy).
-    fn script(dir: &Path, name: &str, body: &str) -> Vec<String> {
-        let path = dir.join(name);
-        fs::write(&path, body).unwrap();
+    fn script(dir: &Root<'_>, name: &str, body: &str) -> Vec<String> {
+        let path = dir.file(name, body);
         vec!["sh".to_owned(), path.display().to_string()]
     }
 
     /// An upload under `check` whose publisher records that it ran,
     /// prints `stderr`, then exits with `code`.
-    fn upload(dir: &Path, code: u8, stderr: &str, check: registry::Check) -> Upload {
-        let ran = dir.join("published");
-        let said = dir.join("stderr");
-        fs::write(&said, stderr).unwrap();
+    fn upload(dir: &Root<'_>, code: u8, stderr: &str, check: registry::Check) -> Upload {
+        let ran = dir.path().join("published");
+        let said = dir.file("stderr", stderr);
         let argv = script(
             dir,
             "publisher",
@@ -293,7 +291,7 @@ mod checked {
         Upload {
             name: "demo".into(),
             version: "0.4.6".into(),
-            manifest: dir.join("Cargo.toml"),
+            manifest: dir.path().join("Cargo.toml"),
             argv,
             check,
             workspace_deps: Vec::new(),
@@ -302,8 +300,8 @@ mod checked {
 
     /// A query that prints the version from its `listed_after`-th call on.
     /// It counts calls in a file and exits non-zero before that.
-    fn query(dir: &Path, listed_after: u32) -> registry::Check {
-        let calls = dir.join("calls");
+    fn query(dir: &Root<'_>, listed_after: u32) -> registry::Check {
+        let calls = dir.path().join("calls");
         let argv = script(
             dir,
             "query",
@@ -320,7 +318,7 @@ mod checked {
         );
         registry::Check::Query {
             argv,
-            dir: dir.to_path_buf(),
+            dir: dir.path().to_path_buf(),
         }
     }
 
@@ -330,67 +328,52 @@ mod checked {
 
     #[test]
     fn a_listed_version_skips_the_publisher() {
-        let dir = TempDir::new().unwrap();
-        let check = query(dir.path(), 1);
-        let note = publish_checked(
-            &upload(dir.path(), 0, "", check),
-            None,
-            CRATES_IO_INDEX,
-            &NO_WAIT,
-        )
-        .unwrap();
+        let suite = Suite::new("publish-checked-listed");
+        let dir = suite.scenario("listed");
+        let check = query(&dir, 1);
+        let note =
+            publish_checked(&upload(&dir, 0, "", check), None, CRATES_IO_INDEX, &NO_WAIT).unwrap();
         assert_eq!(note.as_deref(), Some("already"));
         assert!(!ran(dir.path()));
     }
 
     #[test]
     fn a_publisher_that_exits_zero_without_publishing_fails() {
-        let dir = TempDir::new().unwrap();
-        let check = query(dir.path(), 99);
-        let error = publish_checked(
-            &upload(dir.path(), 0, "", check),
-            None,
-            CRATES_IO_INDEX,
-            &NO_WAIT,
-        )
-        .unwrap_err();
+        let suite = Suite::new("publish-checked-silent-exit");
+        let dir = suite.scenario("silent");
+        let check = query(&dir, 99);
+        let error = publish_checked(&upload(&dir, 0, "", check), None, CRATES_IO_INDEX, &NO_WAIT)
+            .unwrap_err();
         assert!(ran(dir.path()));
         assert!(format!("{error:#}").contains("demo@0.4.6"), "{error:#}");
     }
 
     #[test]
     fn registry_metadata_that_lags_the_publish_passes() {
-        let dir = TempDir::new().unwrap();
-        let check = query(dir.path(), 3);
-        let note = publish_checked(
-            &upload(dir.path(), 0, "", check),
-            None,
-            CRATES_IO_INDEX,
-            &NO_WAIT,
-        )
-        .unwrap();
+        let suite = Suite::new("publish-checked-lag");
+        let dir = suite.scenario("lag");
+        let check = query(&dir, 3);
+        let note =
+            publish_checked(&upload(&dir, 0, "", check), None, CRATES_IO_INDEX, &NO_WAIT).unwrap();
         assert_eq!(note, None);
         assert!(ran(dir.path()));
     }
 
     #[test]
     fn a_failed_publisher_fails_without_waiting() {
-        let dir = TempDir::new().unwrap();
-        let check = query(dir.path(), 2);
-        let error = publish_checked(
-            &upload(dir.path(), 1, "", check),
-            None,
-            CRATES_IO_INDEX,
-            &NO_WAIT,
-        )
-        .unwrap_err();
+        let suite = Suite::new("publish-checked-failed");
+        let dir = suite.scenario("failed");
+        let check = query(&dir, 2);
+        let error = publish_checked(&upload(&dir, 1, "", check), None, CRATES_IO_INDEX, &NO_WAIT)
+            .unwrap_err();
         assert!(format!("{error:#}").contains("demo@0.4.6"), "{error:#}");
     }
 
     #[test]
     fn without_a_check_a_zero_exit_publishes() {
-        let dir = TempDir::new().unwrap();
-        let upload = upload(dir.path(), 0, "", registry::Check::Unchecked);
+        let suite = Suite::new("publish-checked-unchecked");
+        let dir = suite.scenario("unchecked");
+        let upload = upload(&dir, 0, "", registry::Check::Unchecked);
         let note = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap();
         assert_eq!(note, None);
         assert!(ran(dir.path()));
@@ -400,11 +383,12 @@ mod checked {
     /// variable the operator named.
     #[test]
     fn the_publisher_and_its_query_run_with_the_registry_token() {
-        let dir = TempDir::new().unwrap();
+        let suite = Suite::new("publish-checked-token");
+        let dir = suite.scenario("token");
         let seen = dir.path().join("seen");
         let queried = dir.path().join("queried");
         let argv = script(
-            dir.path(),
+            &dir,
             "publisher",
             &formatdoc! {r#"
                 #!/bin/sh
@@ -413,7 +397,7 @@ mod checked {
         );
         let check = registry::Check::Query {
             argv: script(
-                dir.path(),
+                &dir,
                 "query",
                 &formatdoc! {r#"
                     #!/bin/sh
@@ -449,37 +433,31 @@ mod checked {
 
     #[test]
     fn a_rate_limit_names_the_crate_and_the_retry_time() {
-        let dir = TempDir::new().unwrap();
-        let check = query(dir.path(), 99);
-        let upload = upload(dir.path(), 101, RATE_LIMITED, check);
+        let suite = Suite::new("publish-checked-rate-limit");
+        let dir = suite.scenario("rate-limit");
+        let check = query(&dir, 99);
+        let upload = upload(&dir, 101, RATE_LIMITED, check);
         let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap_err();
-        let message = format!("{error:#}");
-        assert!(message.contains("demo@0.4.6"), "{message}");
-        assert!(
-            message.contains("try again after Sat, 19 Oct 2026 01:23:45 GMT)"),
-            "{message}"
-        );
-        assert!(message.contains("No tag exists"), "{message}");
-        assert!(
-            message.contains("skips every crate the registry already lists"),
-            "{message}"
+        insta::assert_snapshot!(
+            format!("{error:#}"),
+            @"demo@0.4.6: the registry's rate limit stopped the upload (try again after Sat, 19 Oct 2026 01:23:45 GMT). No tag exists until the draft Release is published, after the last upload. Rerun release then: it skips every crate the registry already lists."
         );
     }
 
     /// An upload of `ctl-layout` whose publisher appends the cooldown
     /// setting it runs under to `runs`, or `unset`, and exits zero under
     /// `allow`.
-    fn sibling_upload(dir: &Path, workspace_deps: &[&str]) -> Upload {
+    fn sibling_upload(dir: &Root<'_>, workspace_deps: &[&str]) -> Upload {
         cooldown_script(dir, "ctl-layout", workspace_deps, "true")
     }
 
     /// Like [`sibling_upload`], except it exits 101 even under `allow`.
-    fn failing_sibling_upload(dir: &Path, workspace_deps: &[&str]) -> Upload {
+    fn failing_sibling_upload(dir: &Root<'_>, workspace_deps: &[&str]) -> Upload {
         cooldown_script(dir, "ctl-layout", workspace_deps, "false")
     }
 
     fn cooldown_script(
-        dir: &Path,
+        dir: &Root<'_>,
         name: &str,
         workspace_deps: &[&str],
         succeeds_under_allow: &str,
@@ -496,13 +474,13 @@ mod checked {
                   exit 0
                 fi
                 exit 101
-            "#, runs = dir.join("runs").display()},
+            "#, runs = dir.path().join("runs").display()},
         );
         argv.push("--locked".to_owned());
         Upload {
             name: name.into(),
             version: "0.8.0-rc.2".into(),
-            manifest: dir.join("Cargo.toml"),
+            manifest: dir.path().join("Cargo.toml"),
             argv,
             check: registry::Check::Unchecked,
             workspace_deps: workspace_deps.iter().map(|dep| (*dep).to_owned()).collect(),
@@ -516,8 +494,9 @@ mod checked {
 
     #[test]
     fn a_publisher_without_locked_keeps_cooldown_enabled() {
-        let dir = TempDir::new().unwrap();
-        let mut upload = sibling_upload(dir.path(), &["ctl-text"]);
+        let suite = Suite::new("publish-checked-no-locked");
+        let dir = suite.scenario("no-locked");
+        let mut upload = sibling_upload(&dir, &["ctl-text"]);
         upload.argv.retain(|arg| arg != "--locked");
         let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap_err();
         assert!(
@@ -529,8 +508,9 @@ mod checked {
 
     #[test]
     fn a_publisher_under_frozen_disables_cooldown_up_front_for_sibling_deps() {
-        let dir = TempDir::new().unwrap();
-        let mut upload = sibling_upload(dir.path(), &["ctl-text"]);
+        let suite = Suite::new("publish-checked-frozen");
+        let dir = suite.scenario("frozen");
+        let mut upload = sibling_upload(&dir, &["ctl-text"]);
         for arg in &mut upload.argv {
             if arg == "--locked" {
                 "--frozen".clone_into(arg);
@@ -543,8 +523,9 @@ mod checked {
 
     #[test]
     fn a_locked_member_with_sibling_deps_publishes_on_the_first_attempt() {
-        let dir = TempDir::new().unwrap();
-        let upload = sibling_upload(dir.path(), &["ctl-text"]);
+        let suite = Suite::new("publish-checked-locked");
+        let dir = suite.scenario("locked");
+        let upload = sibling_upload(&dir, &["ctl-text"]);
         let note = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap();
         assert_eq!(note, None);
         assert_eq!(runs(dir.path()), "ctl-layout:allow\n");
@@ -554,9 +535,10 @@ mod checked {
     /// while its dependent passes `allow` on its first and only attempt.
     #[test]
     fn an_entry_disables_cooldown_only_for_members_with_workspace_deps() {
-        let dir = TempDir::new().unwrap();
+        let suite = Suite::new("publish-checked-cooldown-split");
+        let dir = suite.scenario("split");
         let mut text_argv = script(
-            dir.path(),
+            &dir,
             "ctl-text",
             &formatdoc! {r#"
                 #!/bin/sh
@@ -575,7 +557,7 @@ mod checked {
             check: registry::Check::Unchecked,
             workspace_deps: Vec::new(),
         };
-        let layout = sibling_upload(dir.path(), &["ctl-text"]);
+        let layout = sibling_upload(&dir, &["ctl-text"]);
         let entry = Entry {
             name: "ctl-core".into(),
             version: "0.8.0-rc.2".into(),
@@ -623,8 +605,9 @@ mod checked {
 
     #[test]
     fn a_failed_sibling_upload_stops_after_one_attempt() {
-        let dir = TempDir::new().unwrap();
-        let upload = failing_sibling_upload(dir.path(), &["ctl-text"]);
+        let suite = Suite::new("publish-checked-sibling-fail");
+        let dir = suite.scenario("sibling-fail");
+        let upload = failing_sibling_upload(&dir, &["ctl-text"]);
         let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap_err();
         assert!(
             format!("{error:#}").contains("ctl-layout@0.8.0-rc.2"),
@@ -635,8 +618,9 @@ mod checked {
 
     #[test]
     fn a_leaf_member_keeps_cooldown_enabled() {
-        let dir = TempDir::new().unwrap();
-        let upload = sibling_upload(dir.path(), &[]);
+        let suite = Suite::new("publish-checked-leaf");
+        let dir = suite.scenario("leaf");
+        let upload = sibling_upload(&dir, &[]);
         let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap_err();
         assert!(
             format!("{error:#}").contains("ctl-layout@0.8.0-rc.2"),
@@ -757,10 +741,10 @@ fn shared_version_across_packages_is_one_tag() {
 fn differing_versions_without_name_refuse() {
     let error = tags_for(&config(""), &[entry("a", "1.0.0"), entry("b", "2.0.0")])
         .expect_err("must refuse");
-    let message = format!("{error:#}");
-    assert!(message.contains("{name}"), "{message}");
-    assert!(message.contains("a@1.0.0"), "{message}");
-    assert!(message.contains("b@2.0.0"), "{message}");
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @r#"tags.template "v{version}" has no {name}, so it can only name one tag, but this release has more than one version: a@1.0.0, b@2.0.0"#
+    );
 }
 
 #[test]
@@ -876,9 +860,9 @@ fn nested_go_module_uses_repo_root_when_config_lives_in_subdirectory() {
             path: go.mod
     "})
     .unwrap();
-    let repo = TempDir::new().unwrap();
-    let config_root = repo.path().join("cmd/cli");
-    fs::create_dir_all(&config_root).unwrap();
+    let suite = Suite::new("publish-nested-go");
+    let repo = suite.scenario("repo");
+    let config_root = repo.dir("cmd/cli");
     let planned = super::tags_for_in(
         &cfg,
         &[entry("cli", "1.2.3")],

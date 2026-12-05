@@ -1,7 +1,5 @@
-use std::fs;
-
 use indoc::indoc;
-use tempfile::TempDir;
+use verctl_test_support::Suite;
 
 use super::{Metadata, in_publish_order, is_virtual, members};
 
@@ -92,13 +90,9 @@ fn versioned_dev_dependencies_both_ways_are_a_cycle() {
 /// and `publish = false`.
 #[test]
 fn cargo_metadata_lists_the_publishing_members() {
-    let root = TempDir::new().unwrap();
-    let write = |path: &str, body: &str| {
-        let path = root.path().join(path);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, body).unwrap();
-    };
-    write(
+    let suite = Suite::new("workspace-members");
+    let root = suite.scenario("publishing");
+    root.file(
         "Cargo.toml",
         indoc! {r#"
             [workspace]
@@ -110,7 +104,7 @@ fn cargo_metadata_lists_the_publishing_members() {
             edition = "2024"
         "#},
     );
-    write(
+    root.file(
         "crates/app/Cargo.toml",
         indoc! {r#"
             [package]
@@ -122,8 +116,8 @@ fn cargo_metadata_lists_the_publishing_members() {
             demo-core = { version = "=0.0.2", path = "../core" }
         "#},
     );
-    write("crates/app/src/lib.rs", "");
-    write(
+    root.file("crates/app/src/lib.rs", "");
+    root.file(
         "crates/core/Cargo.toml",
         indoc! {r#"
             [package]
@@ -132,8 +126,8 @@ fn cargo_metadata_lists_the_publishing_members() {
             edition.workspace = true
         "#},
     );
-    write("crates/core/src/lib.rs", "");
-    write(
+    root.file("crates/core/src/lib.rs", "");
+    root.file(
         "crates/xtask/Cargo.toml",
         indoc! {r#"
             [package]
@@ -143,7 +137,7 @@ fn cargo_metadata_lists_the_publishing_members() {
             publish = false
         "#},
     );
-    write("crates/xtask/src/main.rs", "fn main() {}");
+    root.file("crates/xtask/src/main.rs", "fn main() {}");
     let manifest = root.path().join("Cargo.toml");
     assert!(is_virtual(&manifest).unwrap());
     assert!(!is_virtual(&root.path().join("crates/app/Cargo.toml")).unwrap());
@@ -173,29 +167,21 @@ fn parse_workspace_metadata_rejects_missing_or_empty_paths() {
         {"workspace_root": "/w", "workspace_members": [], "packages": []}
     "#})
     .unwrap_err();
-    assert!(
-        format!("{missing:#}").contains("target_directory"),
-        "{missing:#}"
-    );
+    insta::assert_snapshot!(format!("{missing:#}"), @"cargo metadata output: missing field `target_directory` at line 1 column 65");
 
     let empty = super::parse_workspace_metadata(indoc! {r#"
         {"workspace_root": "", "target_directory": "/w/target", "workspace_members": [], "packages": []}
     "#})
     .unwrap_err();
-    assert!(format!("{empty:#}").contains("workspace_root"), "{empty:#}");
+    insta::assert_snapshot!(format!("{empty:#}"), @"cargo metadata missing workspace_root");
 }
 
 #[test]
 fn explicit_zero_version_explicit_member_escaped_root_and_ownership_match_cargo() {
-    let outer = TempDir::new().unwrap();
-    let root = outer.path().join("proj[1]");
-    let write = |rel: &str, body: &str| {
-        let full = root.join(rel);
-        fs::create_dir_all(full.parent().unwrap()).unwrap();
-        fs::write(full, body).unwrap();
-    };
-    write(
-        "Cargo.toml",
+    let suite = Suite::new("workspace-members");
+    let outer = suite.scenario("escaped");
+    outer.file(
+        "proj[1]/Cargo.toml",
         indoc! {r#"
             [workspace]
             resolver = "3"
@@ -203,8 +189,8 @@ fn explicit_zero_version_explicit_member_escaped_root_and_ownership_match_cargo(
             exclude = ["crates"]
         "#},
     );
-    write(
-        "crates/explicit/Cargo.toml",
+    outer.file(
+        "proj[1]/crates/explicit/Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo-explicit"
@@ -212,9 +198,9 @@ fn explicit_zero_version_explicit_member_escaped_root_and_ownership_match_cargo(
             edition = "2024"
         "#},
     );
-    write("crates/explicit/src/lib.rs", "");
-    write(
-        "glob/found/Cargo.toml",
+    outer.file("proj[1]/crates/explicit/src/lib.rs", "");
+    outer.file(
+        "proj[1]/glob/found/Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo-glob"
@@ -222,9 +208,9 @@ fn explicit_zero_version_explicit_member_escaped_root_and_ownership_match_cargo(
             edition = "2024"
         "#},
     );
-    write("glob/found/src/lib.rs", "");
-    write(
-        "orphan/Cargo.toml",
+    outer.file("proj[1]/glob/found/src/lib.rs", "");
+    outer.file(
+        "proj[1]/orphan/Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo-orphan"
@@ -232,8 +218,9 @@ fn explicit_zero_version_explicit_member_escaped_root_and_ownership_match_cargo(
             edition = "2024"
         "#},
     );
-    write("orphan/src/lib.rs", "");
+    outer.file("proj[1]/orphan/src/lib.rs", "");
 
+    let root = outer.path().join("proj[1]");
     let found = members(&root.join("Cargo.toml")).unwrap();
     let names: Vec<&str> = found.iter().map(|member| member.name.as_str()).collect();
     assert_eq!(names, ["demo-explicit", "demo-glob"]);

@@ -6,16 +6,15 @@
 //! It sets `release_checks: []`, because the release proof would reach
 //! crates.io.
 
+use std::env;
 use std::path::Path;
 use std::process::Command;
-use std::{env, fs};
 
 use indoc::{formatdoc, indoc};
-use tempfile::TempDir;
 use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common;
+use crate::common::{self, Root, Suite, TestRepo};
 
 /// verctl with no host `CI` or `GITHUB_*` variable, so each run sees only
 /// the GitHub the test sets.
@@ -59,7 +58,7 @@ async fn empty_github() -> MockServer {
 
 /// A `CHANGELOG.md` at `root` with a section for each of `releases`, as
 /// `(name, version)`.
-fn write_changelog(root: &Path, releases: &[(&str, &str)]) {
+fn write_changelog(root: &Root<'_>, releases: &[(&str, &str)]) {
     let sections: String = releases
         .iter()
         .map(|(name, version)| {
@@ -71,29 +70,28 @@ fn write_changelog(root: &Path, releases: &[(&str, &str)]) {
             "}
         })
         .collect();
-    fs::write(
-        root.join("CHANGELOG.md"),
+    root.file(
+        "CHANGELOG.md",
         formatdoc! {"
             # Changelog
 
             {sections}"},
-    )
-    .unwrap();
+    );
 }
 
 /// The dry run's stdout, reading a crates.io index that lists nothing.
-async fn publish_stdout(root: &Path) -> String {
+async fn publish_stdout(root: &Root<'_>) -> String {
     let index = MockServer::start().await;
     publish_stdout_at(root, &index.uri()).await
 }
 
 /// The dry run's stdout in `root`, committed as the tip of `main`, reading
 /// the crates.io index at `index`.
-async fn publish_stdout_at(root: &Path, index: &str) -> String {
+async fn publish_stdout_at(root: &Root<'_>, index: &str) -> String {
     common::on_default_branch(root);
     let github = empty_github().await;
     let output = off_actions()
-        .current_dir(root)
+        .current_dir(root.path())
         .env("GITHUB_REPOSITORY", "acme/demo")
         .env("GITHUB_TOKEN", "test")
         .env("GITHUB_API_URL", github.uri())
@@ -115,9 +113,10 @@ async fn publish_stdout_at(root: &Path, index: &str) -> String {
 
 #[tokio::test]
 async fn dry_run_lists_one_cargo_crate() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("publish-dry-run-one-crate");
+    let root = suite.scenario("one");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             release_checks: []
             packages:
@@ -125,16 +124,15 @@ async fn dry_run_lists_one_cargo_crate() {
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.1"
         "#},
-    )
-    .unwrap();
-    write_changelog(root.path(), &[("demo", "0.0.1")]);
+    );
+    write_changelog(&root, &[("demo", "0.0.1")]);
     let expected = formatdoc! {"
         ┌──────┬─────────┬───────┐
         │ name ┆ version ┆ via   │
@@ -145,16 +143,17 @@ async fn dry_run_lists_one_cargo_crate() {
         release  would create v0.0.1
         dry-run  nothing published
     "};
-    assert_eq!(publish_stdout(root.path()).await, expected);
+    assert_eq!(publish_stdout(&root).await, expected);
 }
 
 /// A package at a virtual workspace manifest publishes each member that
 /// publishes, dependencies first, and leaves out `publish = false`.
 #[tokio::test]
 async fn dry_run_lists_workspace_members_in_publish_order() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("publish-dry-run-workspace");
+    let root = suite.scenario("ws");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             release_checks: []
             packages:
@@ -162,12 +161,7 @@ async fn dry_run_lists_workspace_members_in_publish_order() {
                 path: Cargo.toml
         "},
     );
-    let write = |path: &str, body: &str| {
-        let path = root.path().join(path);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, body).unwrap();
-    };
-    write(
+    root.file(
         "Cargo.toml",
         indoc! {r#"
             [workspace]
@@ -179,7 +173,7 @@ async fn dry_run_lists_workspace_members_in_publish_order() {
             edition = "2024"
         "#},
     );
-    write(
+    root.file(
         "app/Cargo.toml",
         indoc! {r#"
             [package]
@@ -191,8 +185,8 @@ async fn dry_run_lists_workspace_members_in_publish_order() {
             demo-core = { version = "=0.0.2", path = "../core" }
         "#},
     );
-    write("app/src/main.rs", "fn main() {}");
-    write(
+    root.file("app/src/main.rs", "fn main() {}");
+    root.file(
         "core/Cargo.toml",
         indoc! {r#"
             [package]
@@ -201,8 +195,8 @@ async fn dry_run_lists_workspace_members_in_publish_order() {
             edition.workspace = true
         "#},
     );
-    write("core/src/lib.rs", "");
-    write(
+    root.file("core/src/lib.rs", "");
+    root.file(
         "xtask/Cargo.toml",
         indoc! {r#"
             [package]
@@ -212,8 +206,8 @@ async fn dry_run_lists_workspace_members_in_publish_order() {
             publish = false
         "#},
     );
-    write("xtask/src/main.rs", "fn main() {}");
-    write_changelog(root.path(), &[("demo", "0.0.2")]);
+    root.file("xtask/src/main.rs", "fn main() {}");
+    write_changelog(&root, &[("demo", "0.0.2")]);
     let expected = formatdoc! {"
         ┌───────────┬─────────┬───────┐
         │ name      ┆ version ┆ via   │
@@ -225,15 +219,16 @@ async fn dry_run_lists_workspace_members_in_publish_order() {
         release  would create v0.0.2
         dry-run  nothing published
     "};
-    assert_eq!(publish_stdout(root.path()).await, expected);
+    assert_eq!(publish_stdout(&root).await, expected);
 }
 
 /// A private binary with `publish = false` releases on GitHub only.
 #[tokio::test]
 async fn dry_run_lists_a_release_only_package() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("publish-dry-run-release-only");
+    let root = suite.scenario("only");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             release_checks: []
             packages:
@@ -242,17 +237,16 @@ async fn dry_run_lists_a_release_only_package() {
                 publisher: none
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.1"
             publish = false
         "#},
-    )
-    .unwrap();
-    write_changelog(root.path(), &[("demo", "0.0.1")]);
+    );
+    write_changelog(&root, &[("demo", "0.0.1")]);
     let expected = formatdoc! {"
         ┌──────┬─────────┬──────────────┐
         │ name ┆ version ┆ via          │
@@ -263,15 +257,16 @@ async fn dry_run_lists_a_release_only_package() {
         release  would create v0.0.1
         dry-run  nothing published
     "};
-    assert_eq!(publish_stdout(root.path()).await, expected);
+    assert_eq!(publish_stdout(&root).await, expected);
 }
 
 /// A cargo option that differs from its default shows beside the publisher.
 #[tokio::test]
 async fn dry_run_lists_a_crate_that_skips_the_verify_build() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("publish-dry-run-no-verify");
+    let root = suite.scenario("no-verify");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             release_checks: []
             packages:
@@ -281,16 +276,15 @@ async fn dry_run_lists_a_crate_that_skips_the_verify_build() {
                   verify: false
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.1"
         "#},
-    )
-    .unwrap();
-    write_changelog(root.path(), &[("demo", "0.0.1")]);
+    );
+    write_changelog(&root, &[("demo", "0.0.1")]);
     let expected = formatdoc! {"
         ┌──────┬─────────┬──────────────────┐
         │ name ┆ version ┆ via              │
@@ -301,16 +295,17 @@ async fn dry_run_lists_a_crate_that_skips_the_verify_build() {
         release  would create v0.0.1
         dry-run  nothing published
     "};
-    assert_eq!(publish_stdout(root.path()).await, expected);
+    assert_eq!(publish_stdout(&root).await, expected);
 }
 
 /// A manifest that opts out of publishing releases on GitHub only, with no
 /// `publisher: none` in `.ctl/ver.yaml`.
 #[tokio::test]
 async fn dry_run_releases_a_private_crate_on_github_only() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("publish-dry-run-private-crate");
+    let root = suite.scenario("private");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             release_checks: []
             packages:
@@ -318,17 +313,16 @@ async fn dry_run_releases_a_private_crate_on_github_only() {
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.1"
             publish = false
         "#},
-    )
-    .unwrap();
-    write_changelog(root.path(), &[("demo", "0.0.1")]);
+    );
+    write_changelog(&root, &[("demo", "0.0.1")]);
     let expected = formatdoc! {"
         ┌──────┬─────────┬──────────────┐
         │ name ┆ version ┆ via          │
@@ -339,14 +333,15 @@ async fn dry_run_releases_a_private_crate_on_github_only() {
         release  would create v0.0.1
         dry-run  nothing published
     "};
-    assert_eq!(publish_stdout(root.path()).await, expected);
+    assert_eq!(publish_stdout(&root).await, expected);
 }
 
 #[tokio::test]
 async fn dry_run_lists_many_packages() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("publish-dry-run-many");
+    let root = suite.scenario("many");
+    let _ = common::write_config(
+        &root,
         indoc! {r#"
             release_checks: []
             packages:
@@ -361,23 +356,21 @@ async fn dry_run_lists_many_packages() {
               template: "{name}@{version}"
         "#},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.1"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        root.path().join("package.json"),
+    );
+    root.file(
+        "package.json",
         indoc! {r#"
             { "name": "@org/pkg", "version": "0.0.2" }
         "#},
-    )
-    .unwrap();
-    write_changelog(root.path(), &[("demo", "0.0.1"), ("@org/pkg", "0.0.2")]);
+    );
+    write_changelog(&root, &[("demo", "0.0.1"), ("@org/pkg", "0.0.2")]);
     let expected = formatdoc! {"
         ┌──────────┬─────────┬────────────┐
         │ name     ┆ version ┆ via        │
@@ -390,17 +383,18 @@ async fn dry_run_lists_many_packages() {
         release  would create @org/pkg@0.0.2
         dry-run  nothing published
     "};
-    assert_eq!(publish_stdout(root.path()).await, expected);
+    assert_eq!(publish_stdout(&root).await, expected);
 }
 
 /// A new package at `0.0.0` beside a released one is left out, so the shared
 /// `v{version}` tag still names one version.
 #[tokio::test]
 async fn dry_run_leaves_out_a_package_at_0_0_0() {
+    let suite = Suite::new("publish-dry-run-skip-zero");
     let index = MockServer::start().await;
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let root = suite.scenario("skip");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             release_checks: []
             packages:
@@ -410,26 +404,23 @@ async fn dry_run_leaves_out_a_package_at_0_0_0() {
                 path: extra/Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.0.0"
         "#},
-    )
-    .unwrap();
-    fs::create_dir_all(root.path().join("extra")).unwrap();
-    fs::write(
-        root.path().join("extra/Cargo.toml"),
+    );
+    root.file(
+        "extra/Cargo.toml",
         indoc! {r#"
             [package]
             name = "extra"
             version = "0.0.0"
         "#},
-    )
-    .unwrap();
-    write_changelog(root.path(), &[("demo", "1.0.0")]);
+    );
+    write_changelog(&root, &[("demo", "1.0.0")]);
     let expected = formatdoc! {"
         ┌──────┬─────────┬───────┐
         │ name ┆ version ┆ via   │
@@ -440,7 +431,7 @@ async fn dry_run_leaves_out_a_package_at_0_0_0() {
         release  would create v1.0.0
         dry-run  nothing published
     "};
-    assert_eq!(publish_stdout_at(root.path(), &index.uri()).await, expected);
+    assert_eq!(publish_stdout_at(&root, &index.uri()).await, expected);
 }
 
 /// A dry run matches `publish`: a repository whose only package is at
@@ -448,10 +439,11 @@ async fn dry_run_leaves_out_a_package_at_0_0_0() {
 /// reads is a recorded one, with no crate.
 #[tokio::test]
 async fn dry_run_of_a_package_at_0_0_0_has_nothing_to_release() {
+    let suite = Suite::new("publish-dry-run-only-zero");
     let index = MockServer::start().await;
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let root = suite.scenario("zero");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             release_checks: []
             packages:
@@ -459,16 +451,15 @@ async fn dry_run_of_a_package_at_0_0_0_has_nothing_to_release() {
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.0"
         "#},
-    )
-    .unwrap();
-    let stdout = publish_stdout_at(root.path(), &index.uri()).await;
+    );
+    let stdout = publish_stdout_at(&root, &index.uri()).await;
     assert!(stdout.contains("nothing to release"), "{stdout}");
 }
 
@@ -477,9 +468,10 @@ async fn dry_run_of_a_package_at_0_0_0_has_nothing_to_release() {
 /// error.
 #[tokio::test]
 async fn dry_run_of_a_missing_version_file_has_nothing_to_release() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("publish-dry-run-missing-version");
+    let root = suite.scenario("missing");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             release_checks: []
             packages:
@@ -487,7 +479,7 @@ async fn dry_run_of_a_missing_version_file_has_nothing_to_release() {
                 path: VERSION
         "},
     );
-    let stdout = publish_stdout(root.path()).await;
+    let stdout = publish_stdout(&root).await;
     assert!(stdout.contains("nothing to release"), "{stdout}");
 }
 
@@ -495,9 +487,10 @@ async fn dry_run_of_a_missing_version_file_has_nothing_to_release() {
 /// as `version` does.
 #[test]
 fn dry_run_names_the_package_whose_version_it_cannot_read() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("publish-dry-run-bad-version");
+    let root = suite.scenario("bad");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             release_checks: []
             packages:
@@ -505,14 +498,13 @@ fn dry_run_names_the_package_whose_version_it_cannot_read() {
                 path: VERSION
         "},
     );
-    fs::write(
-        root.path().join("VERSION"),
+    root.file(
+        "VERSION",
         indoc! {"
             1.2.3
             notes
         "},
-    )
-    .unwrap();
+    );
     let output = common::verctl()
         .current_dir(root.path())
         .args(["release", "--dry-run", "--color", "never"])
@@ -520,15 +512,18 @@ fn dry_run_names_the_package_whose_version_it_cannot_read() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    assert!(stderr.contains("package templates"), "{stderr}");
-    assert!(stderr.contains("not one version"), "{stderr}");
+    insta::assert_snapshot!(stderr, @r#"
+    ver: package templates: ./VERSION: contains "1.2.3\nnotes\n", not one version
+    and a newline
+    "#);
 }
 
 #[test]
 fn dry_run_refuses_differing_versions_without_name() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("publish-dry-run-differing-versions");
+    let root = suite.scenario("differ");
+    let _ = common::write_config(
+        &root,
         indoc! {r#"
             release_checks: []
             packages:
@@ -539,22 +534,20 @@ fn dry_run_refuses_differing_versions_without_name() {
                 registry: github
         "#},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.1"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        root.path().join("package.json"),
+    );
+    root.file(
+        "package.json",
         indoc! {r#"
             { "name": "@org/pkg", "version": "0.0.2" }
         "#},
-    )
-    .unwrap();
+    );
     let output = common::verctl()
         .current_dir(root.path())
         .args(["release", "--dry-run", "--color", "never"])
@@ -562,31 +555,32 @@ fn dry_run_refuses_differing_versions_without_name() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    assert!(stderr.contains("{name}"), "{stderr}");
-    assert!(stderr.contains("demo@0.0.1"), "{stderr}");
-    assert!(stderr.contains("@org/pkg@0.0.2"), "{stderr}");
+    insta::assert_snapshot!(stderr, @r#"
+    ver: tags.template "v{version}" has no {name}, so it can only name one tag, but
+    this release has more than one version: demo@0.0.1, @org/pkg@0.0.2
+    "#);
 }
 
 #[test]
 fn publish_without_changelog_section_fails() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("publish-missing-changelog");
+    let root = suite.scenario("missing");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.1"
         "#},
-    )
-    .unwrap();
+    );
     let output = common::verctl()
         .current_dir(root.path())
         .args(["release", "--color", "never"])
@@ -594,35 +588,34 @@ fn publish_without_changelog_section_fails() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    assert!(
-        stderr.contains("release needs a changelog section"),
-        "{stderr}"
-    );
-    assert!(stderr.contains("demo@0.0.1"), "{stderr}");
+    insta::assert_snapshot!(stderr, @"
+    ver: release needs a changelog section for each version (the Version PR writes
+    these): demo@0.0.1 (./CHANGELOG.md)
+    ");
 }
 
 #[test]
 fn publish_with_matching_changelog_asks_for_token() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("publish-asks-for-token");
+    let root = suite.scenario("token");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.1"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        root.path().join("CHANGELOG.md"),
+    );
+    root.file(
+        "CHANGELOG.md",
         indoc! {"
             # Changelog
 
@@ -630,9 +623,8 @@ fn publish_with_matching_changelog_asks_for_token() {
 
             - First.
         "},
-    )
-    .unwrap();
-    common::on_default_branch(root.path());
+    );
+    common::on_default_branch(&root);
     let output = common::verctl()
         .current_dir(root.path())
         .env_remove("GITHUB_TOKEN")
@@ -642,9 +634,10 @@ fn publish_with_matching_changelog_asks_for_token() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    assert!(stderr.contains("GITHUB_TOKEN or GH_TOKEN"), "{stderr}");
-    assert!(!stderr.contains("version --pr"), "{stderr}");
-    assert!(!stderr.contains("changelog section"), "{stderr}");
+    insta::assert_snapshot!(stderr, @"
+    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN;
+    locally export the same token, since verctl does not read `gh` logins)
+    ");
 }
 
 /// Both token variables set fail the run before it reads any file, and the
@@ -652,7 +645,8 @@ fn publish_with_matching_changelog_asks_for_token() {
 /// run that got as far as the config would fail on that instead.
 #[test]
 fn both_registry_tokens_fail_before_any_work() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("publish-both-tokens");
+    let root = suite.scenario("both");
     let output = common::verctl()
         .current_dir(root.path())
         .env("VERCTL_REGISTRY_TOKEN", "from-secret")
@@ -662,24 +656,28 @@ fn both_registry_tokens_fail_before_any_work() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    assert!(
-        stderr.contains("VERCTL_REGISTRY_TOKEN and VERCTL_TRUSTED_PUBLISHING_TOKEN are both set"),
-        "{stderr}"
-    );
-    assert!(!stderr.contains("from-"), "{stderr}");
+    insta::assert_snapshot!(stderr, @"
+    ver: VERCTL_REGISTRY_TOKEN and VERCTL_TRUSTED_PUBLISHING_TOKEN are both set: use
+    OIDC trusted publishing for crates.io in CI, or set only VERCTL_REGISTRY_TOKEN
+    locally or for a non-crates.io registry
+    ");
 }
 
 /// A token variable name a shell could not export is a usage error, from the
 /// flag or from its variable.
 #[test]
 fn a_registry_token_variable_that_is_no_name_is_a_usage_error() {
-    let root = TempDir::new().unwrap();
-    for (args, env) in [
+    let suite = Suite::new("publish-invalid-token-env");
+    let root = suite.scenario("env");
+    let mut outputs = Vec::new();
+    for (label, args, env) in [
         (
+            "flag",
             ["release", "--registry-token-env", "1TOKEN"].as_slice(),
             None,
         ),
         (
+            "env",
             ["release"].as_slice(),
             Some(("VERCTL_REGISTRY_TOKEN_ENV", "CARGO-TOKEN")),
         ),
@@ -695,12 +693,9 @@ fn a_registry_token_variable_that_is_no_name_is_a_usage_error() {
         let output = command.output().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
-        assert!(
-            stderr.contains("is not a variable name"),
-            "{args:?}: {stderr}"
-        );
-        assert!(!stderr.contains("t0ken"), "{args:?}: {stderr}");
+        outputs.push(format!("{label}: {}", stderr.trim()));
     }
+    insta::assert_snapshot!("publish_invalid_registry_token_env", outputs.join("\n"));
 }
 
 /// A crate that adopts the release workflow at `0.0.0` has nothing to
@@ -709,30 +704,29 @@ fn a_registry_token_variable_that_is_no_name_is_a_usage_error() {
 /// recorded one with no crate.
 #[tokio::test]
 async fn a_package_at_0_0_0_plans_nothing() {
+    let suite = Suite::new("publish-zero-plans-nothing");
     let index = MockServer::start().await;
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let repo = TestRepo::init(suite.scenario("zero"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    repo.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.0"
         "#},
-    )
-    .unwrap();
-    common::init(root.path());
-    common::commit_all(root.path(), "chore: adopt");
-    let github_output = root.path().join("github-output");
+    );
+    repo.commit("chore: adopt");
+    let github_output = repo.path().join("github-output");
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .env("GITHUB_TOKEN", "test")
         .env("GITHUB_REPOSITORY", "acme/demo")
         .env("GITHUB_API_URL", "http://127.0.0.1:9")
@@ -747,7 +741,7 @@ async fn a_package_at_0_0_0_plans_nothing() {
     assert!(output.status.success(), "{stderr}");
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value["unreleased"], serde_json::json!([]));
-    let written = fs::read_to_string(&github_output).unwrap();
+    let written = repo.root().read("github-output");
     assert!(written.contains("pending=false"), "{written}");
 }
 
@@ -755,25 +749,25 @@ async fn a_package_at_0_0_0_plans_nothing() {
 /// to the token check.
 #[test]
 fn publish_asks_no_changelog_of_a_package_at_0_0_0() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("publish-zero-no-changelog");
+    let root = suite.scenario("zero");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.0"
         "#},
-    )
-    .unwrap();
-    common::on_default_branch(root.path());
+    );
+    common::on_default_branch(&root);
     let output = common::verctl()
         .current_dir(root.path())
         .env_remove("GITHUB_TOKEN")
@@ -783,32 +777,34 @@ fn publish_asks_no_changelog_of_a_package_at_0_0_0() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    assert!(stderr.contains("GITHUB_TOKEN"), "{stderr}");
-    assert!(!stderr.contains("changelog section"), "{stderr}");
+    insta::assert_snapshot!(stderr, @"
+    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN;
+    locally export the same token, since verctl does not read `gh` logins)
+    ");
 }
 
 /// A crate at 0.0.1 with its changelog section, committed as the tip of
 /// `main` with an `origin` whose `main` is that commit.
-fn released_crate(root: &Path) {
-    common::write_config(
-        root,
+fn released_crate<'suite>(suite: &'suite Suite, name: &str) -> TestRepo<'suite> {
+    let repo = TestRepo::init(suite.scenario(name));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.join("Cargo.toml"),
+    repo.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.1"
         "#},
-    )
-    .unwrap_or_else(|error| panic!("write fixture: {error}"));
-    fs::write(
-        root.join("CHANGELOG.md"),
+    );
+    repo.file(
+        "CHANGELOG.md",
         indoc! {"
             # Changelog
 
@@ -816,13 +812,10 @@ fn released_crate(root: &Path) {
 
             - First.
         "},
-    )
-    .unwrap_or_else(|error| panic!("write fixture: {error}"));
-    fs::create_dir_all(root.join(".github/workflows"))
-        .unwrap_or_else(|error| panic!("create .github/workflows: {error}"));
-    fs::write(root.join(".github/workflows/ci.yml"), "on: push\n")
-        .unwrap_or_else(|error| panic!("write fixture: {error}"));
-    common::on_default_branch(root);
+    );
+    repo.file(".github/workflows/ci.yml", "on: push\n");
+    common::on_default_branch(repo.root());
+    repo
 }
 
 /// `publish` with no token, so a run that gets past every proof stops at the
@@ -845,55 +838,60 @@ fn publish_without_token(root: &Path, env: &[(&str, &str)]) -> String {
 /// workflow changed on `main`. The variable lets it go on.
 #[test]
 fn a_changed_workflow_refuses_before_any_publish() {
-    let root = TempDir::new().unwrap();
-    released_crate(root.path());
-    let release = common::git(root.path(), &["rev-parse", "HEAD"]);
-    fs::write(
-        root.path().join(".github/workflows/ci.yml"),
-        "on: [push, pull_request]\n",
-    )
-    .unwrap();
-    let tip = common::commit_all(root.path(), "ci: run on pull requests");
-    common::git(
-        root.path(),
-        &["update-ref", "refs/remotes/origin/main", &tip],
-    );
-    common::git(root.path(), &["checkout", "-q", "--detach", &release]);
+    let suite = Suite::new("publish-changed-workflow");
+    let repo = released_crate(&suite, "workflow");
+    let release = repo.git(&["rev-parse", "HEAD"]);
+    repo.file(".github/workflows/ci.yml", "on: [push, pull_request]\n");
+    let tip = repo.commit("ci: run on pull requests");
+    repo.git(&["update-ref", "refs/remotes/origin/main", &tip]);
+    repo.git(&["checkout", "-q", "--detach", &release]);
 
-    let stderr = publish_without_token(root.path(), &[]);
-    assert!(stderr.contains(".github/workflows/"), "{stderr}");
-    assert!(stderr.contains("--allow-workflow-change"), "{stderr}");
-    assert!(!stderr.contains("GITHUB_TOKEN"), "{stderr}");
+    let stderr = publish_without_token(repo.path(), &[])
+        .replace(&release, "<release>")
+        .replace(&tip, "<tip>")
+        .replace(&release[..7], "<release-short>")
+        .replace(&tip[..7], "<tip-short>");
+    insta::assert_snapshot!(stderr, @"
+    ver: release refuses this commit: .github/workflows/ at HEAD
+    <release> differs from the default branch at
+    <tip>; pass --allow-workflow-change to
+    release anyway
+    ");
 
-    let stderr = publish_without_token(root.path(), &[("VERCTL_ALLOW_WORKFLOW_CHANGE", "true")]);
-    assert!(stderr.contains("GITHUB_TOKEN"), "{stderr}");
+    let stderr = publish_without_token(repo.path(), &[("VERCTL_ALLOW_WORKFLOW_CHANGE", "true")]);
+    insta::assert_snapshot!(stderr, @"
+    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN;
+    locally export the same token, since verctl does not read `gh` logins)
+    ");
 }
 
 /// A commit `main` does not contain refuses before any token is needed, and
 /// the variable lets it go on.
 #[test]
 fn a_commit_off_the_default_branch_refuses_before_any_publish() {
-    let root = TempDir::new().unwrap();
-    released_crate(root.path());
-    fs::write(root.path().join("README"), "ahead\n").unwrap();
-    common::commit_all(root.path(), "docs: ahead of main");
+    let suite = Suite::new("publish-off-default-branch");
+    let repo = released_crate(&suite, "off");
+    let main_sha = repo.git(&["rev-parse", "HEAD"]);
+    repo.file("README", "ahead\n");
+    let head_sha = repo.commit("docs: ahead of main");
 
-    let stderr = publish_without_token(root.path(), &[]);
-    let normalized = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(normalized.contains("not an ancestor"), "{stderr}");
-    assert!(
-        normalized.contains("release refuses this commit"),
-        "{stderr}"
-    );
-    assert!(normalized.contains("to release anyway"), "{stderr}");
-    assert!(
-        normalized.contains("--allow-off-default-branch"),
-        "{stderr}"
-    );
-    assert!(!normalized.contains("GITHUB_TOKEN"), "{stderr}");
+    let stderr = publish_without_token(repo.path(), &[])
+        .replace(&head_sha, "<head>")
+        .replace(&main_sha, "<main>")
+        .replace(&head_sha[..7], "<head-short>")
+        .replace(&main_sha[..7], "<main-short>");
+    insta::assert_snapshot!(stderr, @"
+    ver: release refuses this commit: HEAD <head>
+    is not an ancestor of the default branch at
+    <main>; pass --allow-off-default-branch to
+    release anyway
+    ");
 
-    let stderr = publish_without_token(root.path(), &[("VERCTL_ALLOW_OFF_DEFAULT_BRANCH", "true")]);
-    assert!(stderr.contains("GITHUB_TOKEN"), "{stderr}");
+    let stderr = publish_without_token(repo.path(), &[("VERCTL_ALLOW_OFF_DEFAULT_BRANCH", "true")]);
+    insta::assert_snapshot!(stderr, @"
+    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN;
+    locally export the same token, since verctl does not read `gh` logins)
+    ");
 }
 
 /// The completeness lookup inside `release` queries the registry with the token
@@ -904,9 +902,10 @@ fn a_commit_off_the_default_branch_refuses_before_any_publish() {
 /// go on to publish.
 #[tokio::test]
 async fn the_completeness_lookup_asks_the_registry_with_the_token() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("publish-completeness-token");
+    let root = suite.scenario("token");
+    let _ = common::write_config(
+        &root,
         indoc! {r#"
             packages:
               - name: demo
@@ -914,17 +913,16 @@ async fn the_completeness_lookup_asks_the_registry_with_the_token() {
                 query: ["sh", "-c", 'test "$REGISTRY_TOKEN" = t0ken && echo 0.0.1']
         "#},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.1"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        root.path().join("CHANGELOG.md"),
+    );
+    root.file(
+        "CHANGELOG.md",
         indoc! {"
             # Changelog
 
@@ -932,9 +930,8 @@ async fn the_completeness_lookup_asks_the_registry_with_the_token() {
 
             - First.
         "},
-    )
-    .unwrap();
-    common::on_default_branch(root.path());
+    );
+    common::on_default_branch(&root);
     let head = common::git(root.path(), &["rev-parse", "HEAD"]);
     let server = MockServer::start().await;
     Mock::given(method("GET"))

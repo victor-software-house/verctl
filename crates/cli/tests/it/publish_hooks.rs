@@ -1,18 +1,18 @@
 //! End-to-end tests for `publish.before` and `publish.after` hooks (`VER-034`).
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::{env, fs};
 
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use verctl::config::Config;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common;
+use crate::common::{self, Root, Suite, TestRepo};
 
 const TAG: &str = "v1.2.0";
 
@@ -117,56 +117,50 @@ async fn mount_empty_release(server: &MockServer, head: &str) {
         .await;
 }
 
-fn write_exec(path: &Path, body: &str) {
-    fs::write(path, body).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+fn write_exec(root: &Root<'_>, rel: &str, body: &str) -> PathBuf {
+    let path = root.file(rel, body);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    path
 }
 
-fn plant_repo(config_yaml: &str) -> (TempDir, String) {
-    let root = TempDir::new().unwrap();
-    common::write_config(root.path(), config_yaml);
-    fs::create_dir_all(root.path().join("packages/alpha")).unwrap();
-    fs::create_dir_all(root.path().join("packages/beta")).unwrap();
-    fs::write(root.path().join("packages/alpha/VERSION"), "1.2.0\n").unwrap();
-    fs::write(root.path().join("packages/beta/VERSION"), "1.2.0\n").unwrap();
-    fs::write(
-        root.path().join("packages/alpha/CHANGELOG.md"),
-        indoc! {"
-            # Changelog
+fn plant_repo<'suite>(
+    suite: &'suite Suite,
+    name: &str,
+    config_yaml: &str,
+) -> (TestRepo<'suite>, String) {
+    let repo = TestRepo::init(suite.scenario(name));
+    let _ = common::write_config(repo.root(), config_yaml);
+    repo.file("packages/alpha/VERSION", "1.2.0\n")
+        .file("packages/beta/VERSION", "1.2.0\n")
+        .file(
+            "packages/alpha/CHANGELOG.md",
+            indoc! {"
+                # Changelog
 
-            ## alpha 1.2.0
+                ## alpha 1.2.0
 
-            - Alpha release.
-        "},
-    )
-    .unwrap();
-    fs::write(
-        root.path().join("packages/beta/CHANGELOG.md"),
-        indoc! {"
-            # Changelog
+                - Alpha release.
+            "},
+        )
+        .file(
+            "packages/beta/CHANGELOG.md",
+            indoc! {"
+                # Changelog
 
-            ## beta 1.2.0
+                ## beta 1.2.0
 
-            - Beta release.
-        "},
-    )
-    .unwrap();
-    common::init(root.path());
-    let head = common::commit_all(root.path(), "release 1.2.0");
-    common::git(
-        root.path(),
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://github.com/acme/demo.git",
-        ],
-    );
-    common::git(
-        root.path(),
-        &["update-ref", "refs/remotes/origin/main", &head],
-    );
-    (root, head)
+                - Beta release.
+            "},
+        );
+    let head = repo.commit("release 1.2.0");
+    repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/acme/demo.git",
+    ]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", &head]);
+    (repo, head)
 }
 
 fn run_release(root: &Path, server: &MockServer, extra_args: &[&str]) -> Output {
@@ -217,16 +211,15 @@ fn hook_config(before: &Path, after: &Path, publisher: &Path) -> String {
 
 #[tokio::test]
 async fn publish_before_and_after_run_in_order_with_resolved_packages_and_no_tokens() {
-    let tools = TempDir::new().unwrap();
+    let suite = Suite::new("publish-hooks-order");
+    let tools = suite.scenario("tools");
     let log = tools.path().join("events.log");
     let before_json = tools.path().join("before.json");
     let after_json = tools.path().join("after.json");
-    let before = tools.path().join("before.sh");
-    let after = tools.path().join("after.sh");
-    let publisher = tools.path().join("pub.sh");
 
-    write_exec(
-        &before,
+    let before = write_exec(
+        &tools,
+        "before.sh",
         &formatdoc! {r#"
             #!/bin/sh
             set -eu
@@ -234,8 +227,9 @@ async fn publish_before_and_after_run_in_order_with_resolved_packages_and_no_tok
             printf '%s' "$VERCTL_PUBLISH_PACKAGES" > "{before_json}"
         "#, log = log.display(), before_json = before_json.display()},
     );
-    write_exec(
-        &after,
+    let after = write_exec(
+        &tools,
+        "after.sh",
         &formatdoc! {r#"
             #!/bin/sh
             set -eu
@@ -243,8 +237,9 @@ async fn publish_before_and_after_run_in_order_with_resolved_packages_and_no_tok
             printf '%s' "$VERCTL_PUBLISH_PACKAGES" > "{after_json}"
         "#, log = log.display(), after_json = after_json.display()},
     );
-    write_exec(
-        &publisher,
+    let publisher = write_exec(
+        &tools,
+        "pub.sh",
         &formatdoc! {r#"
             #!/bin/sh
             set -eu
@@ -252,19 +247,19 @@ async fn publish_before_and_after_run_in_order_with_resolved_packages_and_no_tok
         "#, log = log.display()},
     );
 
-    let (root, head) = plant_repo(&hook_config(&before, &after, &publisher));
+    let (repo, head) = plant_repo(&suite, "repo", &hook_config(&before, &after, &publisher));
     let server = MockServer::start().await;
     mount_empty_release(&server, &head).await;
 
-    let output = run_release(root.path(), &server, &[]);
+    let output = run_release(repo.path(), &server, &[]);
     assert!(
         output.status.success(),
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let lines: Vec<String> = fs::read_to_string(&log)
-        .unwrap()
+    let lines: Vec<String> = tools
+        .read("events.log")
         .lines()
         .map(str::to_owned)
         .collect();
@@ -288,52 +283,51 @@ async fn publish_before_and_after_run_in_order_with_resolved_packages_and_no_tok
             "publisher": "fake"
         }
     ]);
-    let before_payload: Value =
-        serde_json::from_str(&fs::read_to_string(&before_json).unwrap()).unwrap();
-    let after_payload: Value =
-        serde_json::from_str(&fs::read_to_string(&after_json).unwrap()).unwrap();
+    let before_payload: Value = serde_json::from_str(&tools.read("before.json")).unwrap();
+    let after_payload: Value = serde_json::from_str(&tools.read("after.json")).unwrap();
     assert_eq!(before_payload, expected);
     assert_eq!(after_payload, expected);
 }
 
 #[tokio::test]
 async fn publish_before_failure_stops_before_uploads_and_creates_no_release() {
-    let tools = TempDir::new().unwrap();
+    let suite = Suite::new("publish-hooks-before-fail");
+    let tools = suite.scenario("tools");
     let log = tools.path().join("events.log");
-    let before = tools.path().join("before.sh");
-    let after = tools.path().join("after.sh");
-    let publisher = tools.path().join("pub.sh");
 
-    write_exec(
-        &before,
+    let before = write_exec(
+        &tools,
+        "before.sh",
         &formatdoc! {r#"
             #!/bin/sh
             printf 'before\n' >> "{log}"
             exit 1
         "#, log = log.display()},
     );
-    write_exec(
-        &after,
+    let after = write_exec(
+        &tools,
+        "after.sh",
         &formatdoc! {r#"
             #!/bin/sh
             printf 'after\n' >> "{log}"
         "#, log = log.display()},
     );
-    write_exec(
-        &publisher,
+    let publisher = write_exec(
+        &tools,
+        "pub.sh",
         &formatdoc! {r#"
             #!/bin/sh
             printf 'publish\n' >> "{log}"
         "#, log = log.display()},
     );
 
-    let (root, head) = plant_repo(&hook_config(&before, &after, &publisher));
+    let (repo, head) = plant_repo(&suite, "repo", &hook_config(&before, &after, &publisher));
     let server = MockServer::start().await;
     mount_empty_release(&server, &head).await;
 
-    let output = run_release(root.path(), &server, &[]);
+    let output = run_release(repo.path(), &server, &[]);
     assert!(!output.status.success(), "expected publish.before failure");
-    assert_eq!(fs::read_to_string(&log).unwrap().trim(), "before");
+    assert_eq!(tools.read("events.log").trim(), "before");
     let requests = server.received_requests().await.unwrap();
     assert!(
         !requests.iter().any(|req| req.method.as_str() == "POST"),
@@ -343,40 +337,41 @@ async fn publish_before_failure_stops_before_uploads_and_creates_no_release() {
 
 #[tokio::test]
 async fn publish_after_failure_leaves_draft_unpublished_without_tag() {
-    let tools = TempDir::new().unwrap();
+    let suite = Suite::new("publish-hooks-after-fail");
+    let tools = suite.scenario("tools");
     let log = tools.path().join("events.log");
-    let before = tools.path().join("before.sh");
-    let after = tools.path().join("after.sh");
-    let publisher = tools.path().join("pub.sh");
 
-    write_exec(
-        &before,
+    let before = write_exec(
+        &tools,
+        "before.sh",
         &formatdoc! {r#"
             #!/bin/sh
             printf 'before\n' >> "{log}"
         "#, log = log.display()},
     );
-    write_exec(
-        &after,
+    let after = write_exec(
+        &tools,
+        "after.sh",
         &formatdoc! {r#"
             #!/bin/sh
             printf 'after\n' >> "{log}"
             exit 1
         "#, log = log.display()},
     );
-    write_exec(
-        &publisher,
+    let publisher = write_exec(
+        &tools,
+        "pub.sh",
         &formatdoc! {r#"
             #!/bin/sh
             printf 'publish\n' >> "{log}"
         "#, log = log.display()},
     );
 
-    let (root, head) = plant_repo(&hook_config(&before, &after, &publisher));
+    let (repo, head) = plant_repo(&suite, "repo", &hook_config(&before, &after, &publisher));
     let server = MockServer::start().await;
     mount_empty_release(&server, &head).await;
 
-    let output = run_release(root.path(), &server, &[]);
+    let output = run_release(repo.path(), &server, &[]);
     assert!(!output.status.success(), "expected publish.after failure");
     let requests = server.received_requests().await.unwrap();
     let patches: Vec<Value> = requests
@@ -396,51 +391,55 @@ async fn publish_after_failure_leaves_draft_unpublished_without_tag() {
 
 #[tokio::test]
 async fn dry_run_skips_publish_before_and_after_hooks() {
-    let tools = TempDir::new().unwrap();
+    let suite = Suite::new("publish-hooks-dry-run");
+    let tools = suite.scenario("tools");
     let log = tools.path().join("events.log");
-    let before = tools.path().join("before.sh");
-    let after = tools.path().join("after.sh");
-    let publisher = tools.path().join("pub.sh");
 
-    write_exec(
-        &before,
+    let before = write_exec(
+        &tools,
+        "before.sh",
         &formatdoc! {r#"
             #!/bin/sh
             printf 'before\n' >> "{log}"
             exit 1
         "#, log = log.display()},
     );
-    write_exec(
-        &after,
+    let after = write_exec(
+        &tools,
+        "after.sh",
         &formatdoc! {r#"
             #!/bin/sh
             printf 'after\n' >> "{log}"
             exit 1
         "#, log = log.display()},
     );
-    write_exec(
-        &publisher,
+    let publisher = write_exec(
+        &tools,
+        "pub.sh",
         indoc! {"
             #!/bin/sh
             exit 1
         "},
     );
 
-    let (root, head) = plant_repo(&hook_config(&before, &after, &publisher));
+    let (repo, head) = plant_repo(&suite, "repo", &hook_config(&before, &after, &publisher));
     let server = MockServer::start().await;
     mount_empty_release(&server, &head).await;
 
-    let output = run_release(root.path(), &server, &["--dry-run"]);
+    let output = run_release(repo.path(), &server, &["--dry-run"]);
     assert!(
         output.status.success(),
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(!log.exists(), "dry run must execute neither publish hook");
+    assert!(
+        !tools.exists("events.log"),
+        "dry run must execute neither publish hook"
+    );
 }
 
 #[test]
-fn config_validates_publish_hook_argv_and_rejects_unknown_keys() {
+fn config_parses_publish_hook_argv() {
     let ok = Config::parse(indoc! {"
         publish:
           before: [mise, run, check-tarballs]
@@ -470,40 +469,40 @@ fn config_validates_publish_hook_argv_and_rejects_unknown_keys() {
             ][..]
         )
     );
+}
 
-    let empty_before = Config::parse(indoc! {"
+#[rstest]
+#[case::empty_before(
+    indoc! {"
         publish:
           before: []
         packages:
           - name: demo
             path: VERSION
-    "})
-    .expect_err("empty publish.before");
-    assert!(
-        format!("{empty_before:#}").contains("publish.before"),
-        "{empty_before:#}"
-    );
-
-    let blank_after = Config::parse(indoc! {r#"
+    "},
+    "publish.before"
+)]
+#[case::blank_after(
+    indoc! {r#"
         publish:
           after: [""]
         packages:
           - name: demo
             path: VERSION
-    "#})
-    .expect_err("blank publish.after");
-    assert!(
-        format!("{blank_after:#}").contains("publish.after"),
-        "{blank_after:#}"
-    );
-
-    let unknown = Config::parse(indoc! {"
+    "#},
+    "publish.after"
+)]
+#[case::unknown_key(
+    indoc! {"
         publish:
           during: [echo]
         packages:
           - name: demo
             path: VERSION
-    "})
-    .expect_err("unknown publish hook key");
-    assert!(format!("{unknown:#}").contains("during"), "{unknown:#}");
+    "},
+    "during"
+)]
+fn config_rejects_invalid_publish_hooks(#[case] yaml: &str, #[case] expected: &str) {
+    let error = Config::parse(yaml).expect_err("invalid publish hook config");
+    assert!(format!("{error:#}").contains(expected), "{error:#}");
 }

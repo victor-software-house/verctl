@@ -36,6 +36,8 @@ verctl-registry.workspace = true
 
 [dev-dependencies]
 indoc.workspace = true
+insta.workspace = true
+rstest.workspace = true
 tokio.workspace = true
 verctl-test-support.workspace = true
 wiremock.workspace = true

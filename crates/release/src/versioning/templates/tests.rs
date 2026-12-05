@@ -1,11 +1,11 @@
 use std::os::unix::fs::symlink;
 
 use indoc::{formatdoc, indoc};
-use tempfile::TempDir;
+use rstest::rstest;
 use verctl_core::config::Config;
+use verctl_test_support::{Suite, TestRepo};
 
 use super::*;
-use crate::test_git;
 
 /// The one template every version case below renders.
 const TEMPLATE: &str = indoc! {r#"
@@ -41,25 +41,23 @@ fn versions(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
 }
 
 /// A repo whose index contains exactly `files`, each with the given body.
-fn repo(files: &[(&str, &str)]) -> TempDir {
-    let root = TempDir::new().unwrap();
-    test_git::init(root.path());
+fn repo<'suite>(suite: &'suite Suite, name: &str, files: &[(&str, &str)]) -> TestRepo<'suite> {
+    let root = TestRepo::init(suite.scenario(name));
     for (path, body) in files {
-        let full = root.path().join(path);
-        fs::create_dir_all(full.parent().unwrap()).unwrap();
-        fs::write(&full, body).unwrap();
-        test_git::git(root.path(), &["add", "-f", "--", path]);
+        root.file(path, body);
+        root.git(&["add", "-f", "--", path]);
     }
     root
 }
 
-fn read(root: &TempDir, path: &str) -> String {
-    fs::read_to_string(root.path().join(path)).unwrap()
+fn read(root: &TestRepo<'_>, path: &str) -> String {
+    root.root().read(path)
 }
 
 /// One template, one before, many releases: each asserted whole.
 #[test]
 fn one_template_serves_every_release_exactly() {
+    let suite = Suite::new("templates-releases");
     let cases = [
         (
             "both packages move",
@@ -93,8 +91,12 @@ fn one_template_serves_every_release_exactly() {
         ),
         ("no packages at all", &[][..], Outcome::Fails(TEMPLATE_PATH)),
     ];
-    for (label, pairs, outcome) in cases {
-        let root = repo(&[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)]);
+    for (index, (label, pairs, outcome)) in cases.into_iter().enumerate() {
+        let root = repo(
+            &suite,
+            &format!("case-{index}"),
+            &[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)],
+        );
         let result = write(
             root.path(),
             &Templates::default(),
@@ -121,7 +123,12 @@ fn one_template_serves_every_release_exactly() {
 /// of the same versions must produce the same bytes.
 #[test]
 fn rendering_twice_serves_the_same_bytes() {
-    let root = repo(&[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)]);
+    let suite = Suite::new("templates-idempotent");
+    let root = repo(
+        &suite,
+        "twice",
+        &[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)],
+    );
     let moved = versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]);
     write(root.path(), &Templates::default(), &[], &moved, None).unwrap();
     let once = read(&root, SERVED);
@@ -131,7 +138,12 @@ fn rendering_twice_serves_the_same_bytes() {
 
 #[test]
 fn a_plan_reports_the_served_file_without_writing_it() {
-    let root = repo(&[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)]);
+    let suite = Suite::new("templates-plan");
+    let root = repo(
+        &suite,
+        "plan",
+        &[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)],
+    );
     assert_eq!(
         plan(
             root.path(),
@@ -148,7 +160,12 @@ fn a_plan_reports_the_served_file_without_writing_it() {
 
 #[test]
 fn a_broken_template_fails_before_writing_the_served_file() {
-    let root = repo(&[(TEMPLATE_PATH, "pin {{ versions[\n"), (SERVED, BEFORE)]);
+    let suite = Suite::new("templates-broken");
+    let root = repo(
+        &suite,
+        "broken",
+        &[(TEMPLATE_PATH, "pin {{ versions[\n"), (SERVED, BEFORE)],
+    );
     write(
         root.path(),
         &Templates::default(),
@@ -164,13 +181,18 @@ fn a_broken_template_fails_before_writing_the_served_file() {
 /// one that differs, a missing file included.
 #[test]
 fn drift_names_each_served_file_that_differs() {
+    let suite = Suite::new("templates-drift");
     let current = versions(&[("verctl", "0.0.1"), ("ctl-core", "1.0.0")]);
-    let root = repo(&[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)]);
+    let root = repo(
+        &suite,
+        "drift",
+        &[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)],
+    );
     assert_eq!(
         drift(root.path(), &Templates::default(), &[], &current, None).unwrap(),
         Vec::<Drift>::new()
     );
-    fs::write(root.path().join(SERVED), BEFORE.replace("0.0.1", "0.0.9")).unwrap();
+    root.file(SERVED, BEFORE.replace("0.0.1", "0.0.9"));
     let expected = [Drift {
         target: PathBuf::from(SERVED),
         template: PathBuf::from(TEMPLATE_PATH),
@@ -179,7 +201,7 @@ fn drift_names_each_served_file_that_differs() {
         drift(root.path(), &Templates::default(), &[], &current, None).unwrap(),
         expected
     );
-    fs::remove_file(root.path().join(SERVED)).unwrap();
+    root.root().remove(SERVED);
     assert_eq!(
         drift(root.path(), &Templates::default(), &[], &current, None).unwrap(),
         expected
@@ -192,13 +214,21 @@ fn drift_names_each_served_file_that_differs() {
 /// owners.
 #[test]
 fn a_target_a_pin_also_rewrites_is_refused() {
+    let suite = Suite::new("templates-pin-conflict");
     let dotted = TEMPLATE.replace(r#""tasks/ver""#, r#""./tasks/ver""#);
-    for (pin_file, template) in [
-        (SERVED, TEMPLATE),
-        ("./tasks/ver/ver", TEMPLATE),
-        (SERVED, dotted.as_str()),
-    ] {
-        let root = repo(&[(TEMPLATE_PATH, template), (SERVED, BEFORE)]);
+    for (index, (pin_file, template, expected_target)) in [
+        (SERVED, TEMPLATE, "tasks/ver/ver"),
+        ("./tasks/ver/ver", TEMPLATE, "tasks/ver/ver"),
+        (SERVED, dotted.as_str(), "./tasks/ver/ver"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let root = repo(
+            &suite,
+            &format!("case-{index}"),
+            &[(TEMPLATE_PATH, template), (SERVED, BEFORE)],
+        );
         let parsed = Config::parse(&formatdoc! {"
             packages:
               - name: verctl
@@ -217,13 +247,13 @@ fn a_target_a_pin_also_rewrites_is_refused() {
             None,
         )
         .unwrap_err();
-        let message = format!("{error:#}");
-        assert!(
-            message.contains("tasks/ver/ver has two owners"),
-            "{pin_file}: {message}"
+        assert_eq!(
+            format!("{error:#}"),
+            format!(
+                "{expected_target} has two owners: template {TEMPLATE_PATH} renders it, and the pins entry for {pin_file} (package verctl) rewrites it; keep one"
+            ),
+            "{pin_file}"
         );
-        assert!(message.contains(TEMPLATE_PATH), "{pin_file}: {message}");
-        assert!(message.contains("package verctl"), "{pin_file}: {message}");
         assert_eq!(read(&root, SERVED), BEFORE, "{pin_file}");
     }
 }
@@ -232,12 +262,11 @@ fn a_target_a_pin_also_rewrites_is_refused() {
 /// fixed.
 #[test]
 fn an_untracked_template_stops_the_run_and_one_outside_is_ignored() {
+    let suite = Suite::new("templates-untracked");
     let moved = versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]);
 
-    let stray_template = repo(&[(SERVED, BEFORE)]);
-    let path = stray_template.path().join(TEMPLATE_PATH);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(&path, TEMPLATE).unwrap();
+    let stray_template = repo(&suite, "stray", &[(SERVED, BEFORE)]);
+    stray_template.file(TEMPLATE_PATH, TEMPLATE);
     let error = write(
         stray_template.path(),
         &Templates::default(),
@@ -246,16 +275,18 @@ fn an_untracked_template_stops_the_run_and_one_outside_is_ignored() {
         None,
     )
     .unwrap_err();
-    let text = format!("{error:#}");
-    assert!(text.contains(TEMPLATE_PATH), "{text}");
-    assert!(text.contains("commit it or delete it"), "{text}");
+    insta::assert_snapshot!(format!("{error:#}"), @"a template git does not track renders nothing: .config/templates/ver.jinja — commit it or delete it");
     assert_eq!(
         read(&stray_template, SERVED),
         BEFORE,
         "the served file is left alone: the run stops before anything is written"
     );
 
-    let outside = repo(&[("templates/changelog.jinja", "# {{ anything }}\n")]);
+    let outside = repo(
+        &suite,
+        "outside",
+        &[("templates/changelog.jinja", "# {{ anything }}\n")],
+    );
     assert_eq!(
         write(outside.path(), &Templates::default(), &[], &moved, None).unwrap(),
         Vec::<PathBuf>::new()
@@ -271,16 +302,15 @@ fn an_untracked_template_stops_the_run_and_one_outside_is_ignored() {
 /// of one per release.
 #[test]
 fn every_untracked_template_is_named_at_whatever_depth_it_sits() {
-    let root = repo(&[(SERVED, BEFORE)]);
+    let suite = Suite::new("templates-untracked-nested");
+    let root = repo(&suite, "nested", &[(SERVED, BEFORE)]);
     for path in [
         ".config/templates/ver.jinja",
         ".config/templates/nested/deeper/readme.jinja",
     ] {
-        let full = root.path().join(path);
-        fs::create_dir_all(full.parent().unwrap()).unwrap();
-        fs::write(&full, TEMPLATE).unwrap();
+        root.file(path, TEMPLATE);
     }
-    fs::write(root.path().join(".config/templates/notes.md"), "not one\n").unwrap();
+    root.file(".config/templates/notes.md", "not one\n");
     let error = write(
         root.path(),
         &Templates::default(),
@@ -289,117 +319,92 @@ fn every_untracked_template_is_named_at_whatever_depth_it_sits() {
         None,
     )
     .unwrap_err();
-    let text = format!("{error:#}");
-    assert!(text.contains(".config/templates/ver.jinja"), "{text}");
-    assert!(
-        text.contains(".config/templates/nested/deeper/readme.jinja"),
-        "{text}"
-    );
-    assert!(
-        !text.contains("notes.md"),
-        "a file without the suffix is not a template: {text}"
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @"a template git does not track renders nothing: .config/templates/nested/deeper/readme.jinja, .config/templates/ver.jinja — commit it or delete it"
     );
 }
 
-/// One template body, every declaration a repo might write: what the
-/// schema accepts, where it lands, and what it refuses.
+/// Valid schema declarations decide where a template lands.
+#[rstest]
+#[case::default_root("", "ver")]
+#[case::directory(r#"{%- set path = "tasks/ver" -%}"#, "tasks/ver/ver")]
+#[case::name(r#"{%- set name = "mise.toml" -%}"#, "mise.toml")]
+#[case::both(
+    indoc! {r#"
+        {%- set path = "examples" -%}
+        {%- set name = "mise.toml" -%}
+    "#},
+    "examples/mise.toml"
+)]
+#[case::computed(r#"{%- set path = "tasks/" ~ "ver" -%}"#, "tasks/ver/ver")]
+fn the_schema_places_valid_templates(#[case] declaration: &str, #[case] target: &str) {
+    let suite = Suite::new("templates-schema-valid");
+    let root = repo(
+        &suite,
+        "case",
+        &[(TEMPLATE_PATH, &format!("{declaration}served\n"))],
+    );
+    let result = write(
+        root.path(),
+        &Templates::default(),
+        &[],
+        &versions(&[("verctl", "0.0.2")]),
+        None,
+    );
+    assert_eq!(result.unwrap(), [root.path().join(target)]);
+    assert_eq!(read(&root, target), "served\n");
+}
+
+/// Invalid schema declarations are refused naming the template and the rule.
 #[test]
-fn the_schema_decides_where_a_template_lands() {
+fn the_schema_refuses_invalid_declarations() {
+    let suite = Suite::new("templates-schema-invalid");
     let cases = [
-        (
-            "nothing declared: the template's own name, at the root",
-            "",
-            Ok("ver"),
-        ),
-        (
-            "a directory",
-            r#"{%- set path = "tasks/ver" -%}"#,
-            Ok("tasks/ver/ver"),
-        ),
-        (
-            "a name",
-            r#"{%- set name = "mise.toml" -%}"#,
-            Ok("mise.toml"),
-        ),
-        (
-            "both",
-            indoc! {r#"
-                {%- set path = "examples" -%}
-                {%- set name = "mise.toml" -%}
-            "#},
-            Ok("examples/mise.toml"),
-        ),
-        (
-            "a computed declaration is still a declaration",
-            r#"{%- set path = "tasks/" ~ "ver" -%}"#,
-            Ok("tasks/ver/ver"),
-        ),
-        (
-            "a path that climbs out",
-            r#"{%- set path = "../escaped" -%}"#,
-            Err("path: must stay inside the repository"),
-        ),
-        (
-            "an absolute path",
-            r#"{%- set path = "/etc" -%}"#,
-            Err("path: must stay inside the repository"),
-        ),
-        (
-            "a name that is a path",
-            r#"{%- set name = "tasks/ver" -%}"#,
-            Err("name: must be one file name"),
-        ),
-        (
-            "a name that climbs out",
-            r#"{%- set name = ".." -%}"#,
-            Err("name: must be one file name"),
-        ),
-        (
-            "a path of the wrong type",
-            r"{%- set path = 5 -%}",
-            Err("invalid type"),
-        ),
-        (
-            "an executable of the wrong type",
-            r#"{%- set executable = "yes" -%}"#,
-            Err("expected a boolean"),
-        ),
+        ("path_parent", r#"{%- set path = "../escaped" -%}"#),
+        ("path_absolute", r#"{%- set path = "/etc" -%}"#),
+        ("name_slash", r#"{%- set name = "tasks/ver" -%}"#),
+        ("name_parent", r#"{%- set name = ".." -%}"#),
+        ("path_wrong_type", r"{%- set path = 5 -%}"),
+        ("executable_wrong_type", r#"{%- set executable = "yes" -%}"#),
     ];
-    for (label, declaration, expected) in cases {
-        let root = repo(&[(TEMPLATE_PATH, &format!("{declaration}served\n"))]);
-        let result = write(
+    let mut lines = Vec::new();
+    for (label, declaration) in cases {
+        let root = repo(
+            &suite,
+            label,
+            &[(TEMPLATE_PATH, &format!("{declaration}served\n"))],
+        );
+        let error = write(
             root.path(),
             &Templates::default(),
             &[],
             &versions(&[("verctl", "0.0.2")]),
             None,
-        );
-        match expected {
-            Ok(target) => {
-                assert_eq!(result.unwrap(), [root.path().join(target)], "{label}");
-                assert_eq!(read(&root, target), "served\n", "{label}");
-            }
-            Err(complaint) => {
-                let report = format!("{:#}", result.unwrap_err());
-                assert!(report.contains(complaint), "{label}: {report}");
-                assert!(report.contains(TEMPLATE_PATH), "{label}: {report}");
-            }
-        }
+        )
+        .unwrap_err();
+        lines.push(format!("{label}: {error:#}"));
     }
+    insta::assert_snapshot!("templates_invalid_declarations", lines.join("\n"));
 }
 
 /// A template's other variables are its own business. A `tool` it uses to
 /// build a line is not a declaration and must not fail the schema.
 #[test]
 fn an_export_the_schema_does_not_know_is_the_templates_own() {
-    let root = repo(&[(
-        TEMPLATE_PATH,
-        indoc! {r#"
-            {%- set tool = "packslip:victor-software-house/verctl" -%}
-            {%- set path = "tasks/ver" -%}
-            {{ tool }} = "{{ versions["verctl"] }}"
-        "#},
-    )]);
+    let suite = Suite::new("templates-extra-export");
+    let root = repo(
+        &suite,
+        "extra",
+        &[(
+            TEMPLATE_PATH,
+            indoc! {r#"
+                {%- set tool = "packslip:victor-software-house/verctl" -%}
+                {%- set path = "tasks/ver" -%}
+                {{ tool }} = "{{ versions["verctl"] }}"
+            "#},
+        )],
+    );
     write(
         root.path(),
         &Templates::default(),
@@ -418,18 +423,23 @@ fn an_export_the_schema_does_not_know_is_the_templates_own() {
 /// README template does not sit in the repo root next to `README.md`.
 #[test]
 fn a_flat_template_names_a_target_at_any_depth() {
-    let root = repo(&[
-        (
-            ".config/templates/readme.jinja",
-            indoc! {r#"
-                {%- set name = "README.md" -%}
-                Run verctl@{{ versions["verctl"] }}.
-            "#},
-        ),
-        ("README.md", "Run verctl@0.0.1.\n"),
-        (TEMPLATE_PATH, TEMPLATE),
-        (SERVED, BEFORE),
-    ]);
+    let suite = Suite::new("templates-flat-depth");
+    let root = repo(
+        &suite,
+        "flat",
+        &[
+            (
+                ".config/templates/readme.jinja",
+                indoc! {r#"
+                    {%- set name = "README.md" -%}
+                    Run verctl@{{ versions["verctl"] }}.
+                "#},
+            ),
+            ("README.md", "Run verctl@0.0.1.\n"),
+            (TEMPLATE_PATH, TEMPLATE),
+            (SERVED, BEFORE),
+        ],
+    );
     let mut rendered = write(
         root.path(),
         &Templates::default(),
@@ -452,27 +462,32 @@ fn a_flat_template_names_a_target_at_any_depth() {
 /// A served task file is executable; the README beside it is not.
 #[test]
 fn a_template_declares_the_one_mode_bit_git_records() {
-    let root = repo(&[
-        (
-            ".config/templates/ver.jinja",
-            indoc! {r#"
-                {%- set path = "tasks/ver" -%}
-                {%- set executable = true -%}
-                #!/usr/bin/env bash
-                exec verctl@{{ versions["verctl"] }} "$@"
-            "#},
-        ),
-        (SERVED, BEFORE),
-        (
-            ".config/templates/readme.jinja",
-            indoc! {r#"
-                {%- set name = "README.md" -%}
-                {%- set executable = false -%}
-                Run verctl@{{ versions["verctl"] }}.
-            "#},
-        ),
-        ("README.md", "Run verctl@0.0.1.\n"),
-    ]);
+    let suite = Suite::new("templates-mode-bit");
+    let root = repo(
+        &suite,
+        "mode",
+        &[
+            (
+                ".config/templates/ver.jinja",
+                indoc! {r#"
+                    {%- set path = "tasks/ver" -%}
+                    {%- set executable = true -%}
+                    #!/usr/bin/env bash
+                    exec verctl@{{ versions["verctl"] }} "$@"
+                "#},
+            ),
+            (SERVED, BEFORE),
+            (
+                ".config/templates/readme.jinja",
+                indoc! {r#"
+                    {%- set name = "README.md" -%}
+                    {%- set executable = false -%}
+                    Run verctl@{{ versions["verctl"] }}.
+                "#},
+            ),
+            ("README.md", "Run verctl@0.0.1.\n"),
+        ],
+    );
     write(
         root.path(),
         &Templates::default(),
@@ -502,7 +517,12 @@ fn a_template_declares_the_one_mode_bit_git_records() {
 /// corrected.
 #[test]
 fn a_template_that_says_nothing_about_mode_serves_0644() {
-    let root = repo(&[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)]);
+    let suite = Suite::new("templates-default-mode");
+    let root = repo(
+        &suite,
+        "default-mode",
+        &[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)],
+    );
     fs::set_permissions(root.path().join(SERVED), fs::Permissions::from_mode(0o755)).unwrap();
     write(
         root.path(),
@@ -524,7 +544,12 @@ fn a_template_that_says_nothing_about_mode_serves_0644() {
 
 #[test]
 fn the_source_tree_and_suffix_are_configurable() {
-    let root = repo(&[("served/tasks/ver/ver.tmpl", TEMPLATE), (SERVED, BEFORE)]);
+    let suite = Suite::new("templates-configurable");
+    let root = repo(
+        &suite,
+        "custom",
+        &[("served/tasks/ver/ver.tmpl", TEMPLATE), (SERVED, BEFORE)],
+    );
     let mut config = Templates::default();
     config.source = PathBuf::from("served");
     config.suffix = ".tmpl".to_owned();
@@ -553,11 +578,16 @@ fn the_source_tree_and_suffix_are_configurable() {
 /// path it uses itself, and a sibling project's templates are not its.
 #[test]
 fn a_project_below_the_repository_root_serves_its_own_templates() {
-    let root = repo(&[
-        (&format!("tool/{TEMPLATE_PATH}"), TEMPLATE),
-        (&format!("tool/{SERVED}"), BEFORE),
-        (&format!("other/{TEMPLATE_PATH}"), TEMPLATE),
-    ]);
+    let suite = Suite::new("templates-subdir");
+    let root = repo(
+        &suite,
+        "subdir",
+        &[
+            (&format!("tool/{TEMPLATE_PATH}"), TEMPLATE),
+            (&format!("tool/{SERVED}"), BEFORE),
+            (&format!("other/{TEMPLATE_PATH}"), TEMPLATE),
+        ],
+    );
     let project = root.path().join("tool");
     assert_eq!(
         write(
@@ -583,9 +613,10 @@ fn a_project_below_the_repository_root_serves_its_own_templates() {
 /// template must not pay for that map.
 #[test]
 fn a_repo_with_no_template_serves_nothing() {
-    let bare = repo(&[("README.md", "nothing to serve\n")]);
+    let suite = Suite::new("templates-none");
+    let bare = repo(&suite, "bare", &[("README.md", "nothing to serve\n")]);
     assert!(!any(bare.path(), &Templates::default()).unwrap());
-    let serving = repo(&[(TEMPLATE_PATH, TEMPLATE)]);
+    let serving = repo(&suite, "serving", &[(TEMPLATE_PATH, TEMPLATE)]);
     assert!(any(serving.path(), &Templates::default()).unwrap());
 }
 
@@ -594,10 +625,13 @@ fn a_repo_with_no_template_serves_nothing() {
 /// the file.
 #[test]
 fn an_ignored_template_is_disowned_rather_than_forgotten() {
-    let root = repo(&[(SERVED, BEFORE), (".gitignore", "*.local.jinja\n")]);
-    let scratch = root.path().join(".config/templates/draft.local.jinja");
-    fs::create_dir_all(scratch.parent().unwrap()).unwrap();
-    fs::write(&scratch, TEMPLATE).unwrap();
+    let suite = Suite::new("templates-ignored");
+    let root = repo(
+        &suite,
+        "ignored",
+        &[(SERVED, BEFORE), (".gitignore", "*.local.jinja\n")],
+    );
+    root.file(".config/templates/draft.local.jinja", TEMPLATE);
     assert_eq!(
         write(
             root.path(),
@@ -617,12 +651,12 @@ fn an_ignored_template_is_disowned_rather_than_forgotten() {
 /// ran the release to commit a file that is not theirs.
 #[test]
 fn a_symlink_out_of_the_repository_serves_nothing_of_its_own() {
-    let elsewhere = TempDir::new().unwrap();
-    fs::write(elsewhere.path().join("foreign.jinja"), TEMPLATE).unwrap();
+    let suite = Suite::new("templates-symlink");
+    let elsewhere = suite.scenario("elsewhere");
+    elsewhere.file("foreign.jinja", TEMPLATE);
 
-    let root = repo(&[(SERVED, BEFORE)]);
-    let templates = root.path().join(".config/templates");
-    fs::create_dir_all(&templates).unwrap();
+    let root = repo(&suite, "repo", &[(SERVED, BEFORE)]);
+    let templates = root.root().dir(".config/templates");
     symlink(elsewhere.path(), templates.join("linked")).unwrap();
     assert_eq!(
         write(
@@ -644,10 +678,9 @@ fn a_symlink_out_of_the_repository_serves_nothing_of_its_own() {
 /// is a different case, and `git::tracked` reports that as an error.
 #[test]
 fn a_tree_with_no_repository_has_no_templates() {
-    let root = TempDir::new().unwrap();
-    let path = root.path().join(TEMPLATE_PATH);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(&path, TEMPLATE).unwrap();
+    let suite = Suite::new("templates-no-repo");
+    let root = suite.scenario("plain");
+    root.file(TEMPLATE_PATH, TEMPLATE);
     assert_eq!(
         write(
             root.path(),
@@ -665,6 +698,7 @@ fn a_tree_with_no_repository_has_no_templates() {
 /// naming the target and both templates, even when one uses a leading `./`.
 #[test]
 fn two_templates_targeting_one_file_are_refused() {
+    let suite = Suite::new("templates-duplicate");
     let second = indoc! {r#"
         {%- set path = "./tasks/ver" -%}
         {%- set name = "ver" -%}
@@ -672,11 +706,15 @@ fn two_templates_targeting_one_file_are_refused() {
         exec verctl "$@"
     "#};
     let second_path = ".config/templates/ver-copy.jinja";
-    let root = repo(&[
-        (TEMPLATE_PATH, TEMPLATE),
-        (second_path, second),
-        (SERVED, BEFORE),
-    ]);
+    let root = repo(
+        &suite,
+        "dup",
+        &[
+            (TEMPLATE_PATH, TEMPLATE),
+            (second_path, second),
+            (SERVED, BEFORE),
+        ],
+    );
     let error = write(
         root.path(),
         &Templates::default(),
@@ -685,13 +723,10 @@ fn two_templates_targeting_one_file_are_refused() {
         None,
     )
     .unwrap_err();
-    let message = format!("{error:#}");
-    assert!(
-        message.contains("tasks/ver/ver has two owners"),
-        "{message}"
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @"tasks/ver/ver has two owners: templates .config/templates/ver-copy.jinja and .config/templates/ver.jinja both render it; keep one"
     );
-    assert!(message.contains(TEMPLATE_PATH), "{message}");
-    assert!(message.contains(second_path), "{message}");
     assert_eq!(read(&root, SERVED), BEFORE);
 }
 
@@ -700,6 +735,7 @@ fn two_templates_targeting_one_file_are_refused() {
 /// or targets a path verctl renders.
 #[test]
 fn a_template_owned_by_another_cli_is_skipped() {
+    let suite = Suite::new("templates-foreign-owner");
     let foreign_template = indoc! {r#"
         {%- set owner = "qctl" -%}
         {%- set path = "tasks/ver" -%}
@@ -719,12 +755,16 @@ fn a_template_owned_by_another_cli_is_skipped() {
         {%- set name = "ver" -%}
         verctl {{ versions["verctl"] }}
     "#};
-    let root = repo(&[
-        (".config/templates/a-foreign.jinja", foreign_template),
-        (".config/templates/b-foreign-schema.jinja", foreign_schema),
-        (".config/templates/c-owned.jinja", explicit_verctl),
-        (SERVED, BEFORE),
-    ]);
+    let root = repo(
+        &suite,
+        "foreign",
+        &[
+            (".config/templates/a-foreign.jinja", foreign_template),
+            (".config/templates/b-foreign-schema.jinja", foreign_schema),
+            (".config/templates/c-owned.jinja", explicit_verctl),
+            (SERVED, BEFORE),
+        ],
+    );
     let written = write(
         root.path(),
         &Templates::default(),
@@ -741,11 +781,16 @@ fn a_template_owned_by_another_cli_is_skipped() {
 /// skipping or falling back.
 #[test]
 fn an_empty_owner_declaration_fails_validation() {
+    let suite = Suite::new("templates-empty-owner");
     let empty_owner = indoc! {r#"
         {%- set owner = "" -%}
         hello
     "#};
-    let root = repo(&[(".config/templates/bad.jinja", empty_owner)]);
+    let root = repo(
+        &suite,
+        "empty-owner",
+        &[(".config/templates/bad.jinja", empty_owner)],
+    );
     let error = write(
         root.path(),
         &Templates::default(),
@@ -754,7 +799,5 @@ fn an_empty_owner_declaration_fails_validation() {
         None,
     )
     .unwrap_err();
-    let message = format!("{error:#}");
-    assert!(message.contains("owner"), "{message}");
-    assert!(message.contains("cannot be empty"), "{message}");
+    insta::assert_snapshot!(format!("{error:#}"), @".config/templates/bad.jinja: declarations: owner: cannot be empty — omit owner for verctl, or name the CLI that owns this template");
 }

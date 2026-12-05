@@ -46,7 +46,7 @@ fn version_pr_target(
 
 fn empty_version_report(
     args: &VersionArgs,
-    config: &config::Config,
+    config: &Config,
     root: &Path,
     mode: Writes,
 ) -> Result<VersionReport> {

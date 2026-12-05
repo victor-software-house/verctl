@@ -1,15 +1,14 @@
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use cargo_config2::ResolveOptions;
 use indoc::{formatdoc, indoc};
 use semver::Version;
-use tempfile::TempDir;
 use verctl_core::config::Config;
 use verctl_core::fragment::{Bump, Fragment, PackageBump};
 use verctl_core::members::parse_workspace_metadata;
 use verctl_git::FetchDefault;
+use verctl_test_support::{Root, Suite, TestRepo};
 
 use super::{
     BreakingMark, CrateBuildSpec, Decision, LockfileMode, Row, SemverRunner, Target,
@@ -17,40 +16,33 @@ use super::{
     locate_baseline_manifest, marked_breaking, pending_bump, released_mark, resolve_rustdoc_build,
     rustdoc_json_path, sanitize_tag, skip_reason, workspace_from_cargo,
 };
-use crate::test_git;
 
-/// Declarative temporary repository fixture backed by `crate::test_git`.
-struct RepoFixture {
-    dir: TempDir,
+/// Declarative temporary repository fixture backed by [`TestRepo`].
+struct RepoFixture<'suite> {
+    repo: TestRepo<'suite>,
 }
 
-impl RepoFixture {
-    fn new(files: &[(&str, &str)]) -> Self {
-        let dir = TempDir::new().unwrap();
-        test_git::init(dir.path());
-        let fixture = Self { dir };
+impl<'suite> RepoFixture<'suite> {
+    fn new(suite: &'suite Suite, name: &str, files: &[(&str, &str)]) -> Self {
+        let repo = TestRepo::init(suite.scenario(name));
+        let fixture = Self { repo };
         fixture.write_all(files);
         fixture
     }
 
     fn path(&self) -> &Path {
-        self.dir.path()
+        self.repo.path()
     }
 
     fn write_all(&self, files: &[(&str, &str)]) {
         for (rel, content) in files {
-            let path = self.dir.path().join(rel);
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).unwrap();
-            }
-            fs::write(path, content).unwrap();
+            self.repo.file(rel, content);
         }
     }
 
     fn commit_tag(&self, tag: &str) {
-        test_git::git(self.dir.path(), &["add", "-A"]);
-        test_git::git(self.dir.path(), &["commit", "-q", "-m", tag]);
-        test_git::git(self.dir.path(), &["tag", tag]);
+        self.repo.commit(tag);
+        self.repo.git(&["tag", tag]);
     }
 }
 
@@ -263,11 +255,11 @@ fn a_crate_with_no_release_is_not_checked() {
 
 #[test]
 fn only_a_library_that_is_not_a_proc_macro_is_checkable() {
-    let crate_with = |manifest: &str, source: &str| {
-        let dir = TempDir::new().unwrap();
-        fs::create_dir_all(dir.path().join("src")).unwrap();
-        fs::write(dir.path().join(source), "").unwrap();
-        fs::write(dir.path().join("Cargo.toml"), manifest).unwrap();
+    let suite = Suite::new("semver-check-checkable");
+    let crate_with = |name: &str, manifest: &str, source: &str| {
+        let dir = suite.scenario(name);
+        dir.file(source, "");
+        dir.file("Cargo.toml", manifest);
         dir
     };
     let package = indoc! {r#"
@@ -299,8 +291,8 @@ fn only_a_library_that_is_not_a_proc_macro_is_checkable() {
             false,
         ),
     ];
-    for (label, manifest, source, expected) in cases {
-        let dir = crate_with(&manifest, source);
+    for (index, (label, manifest, source, expected)) in cases.into_iter().enumerate() {
+        let dir = crate_with(&format!("case-{index}"), &manifest, source);
         assert_eq!(
             checkable(&dir.path().join("Cargo.toml")).unwrap(),
             expected,
@@ -363,8 +355,9 @@ fn heuristic_features_matches_cargo_semver_checks_defaults() {
 
 #[test]
 fn parse_workspace_metadata_reads_lib_targets_features_and_lockfile() {
-    let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join("Cargo.lock"), "version = 4\n").unwrap();
+    let suite = Suite::new("semver-check-workspace");
+    let dir = suite.scenario("metadata");
+    dir.file("Cargo.lock", "version = 4\n");
     let ws = dir.path().display().to_string();
     let raw = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -381,20 +374,29 @@ fn parse_workspace_metadata_reads_lib_targets_features_and_lockfile() {
 
 #[test]
 fn locate_baseline_manifest_finds_moved_crate_in_workspace_or_subdir() {
-    let current = RepoFixture::new(&[(
-        "crates/demo-core/Cargo.toml",
-        indoc! {r#"
-            [package]
-            name = "demo-core"
-        "#},
-    )]);
-    let workspace_baseline = RepoFixture::new(&[(
-        "Cargo.toml",
-        indoc! {r#"
-            [workspace]
-            members = ["demo-core"]
-        "#},
-    )]);
+    let suite = Suite::new("semver-check-baseline");
+    let current = RepoFixture::new(
+        &suite,
+        "current",
+        &[(
+            "crates/demo-core/Cargo.toml",
+            indoc! {r#"
+                [package]
+                name = "demo-core"
+            "#},
+        )],
+    );
+    let workspace_baseline = RepoFixture::new(
+        &suite,
+        "workspace-baseline",
+        &[(
+            "Cargo.toml",
+            indoc! {r#"
+                [workspace]
+                members = ["demo-core"]
+            "#},
+        )],
+    );
     let moved = current.path().join("crates/demo-core/Cargo.toml");
     assert_eq!(
         locate_baseline_manifest(
@@ -407,23 +409,27 @@ fn locate_baseline_manifest_finds_moved_crate_in_workspace_or_subdir() {
         workspace_baseline.path().join("Cargo.toml")
     );
 
-    let subdir_baseline = RepoFixture::new(&[
-        (
-            "Cargo.toml",
-            indoc! {r#"
-                [workspace]
-                members = ["other"]
-                exclude = ["legacy/demo-core"]
-            "#},
-        ),
-        (
-            "legacy/demo-core/Cargo.toml",
-            indoc! {r#"
-                [package]
-                name = "demo-core"
-            "#},
-        ),
-    ]);
+    let subdir_baseline = RepoFixture::new(
+        &suite,
+        "subdir-baseline",
+        &[
+            (
+                "Cargo.toml",
+                indoc! {r#"
+                    [workspace]
+                    members = ["other"]
+                    exclude = ["legacy/demo-core"]
+                "#},
+            ),
+            (
+                "legacy/demo-core/Cargo.toml",
+                indoc! {r#"
+                    [package]
+                    name = "demo-core"
+                "#},
+            ),
+        ],
+    );
     assert_eq!(
         locate_baseline_manifest(current.path(), &moved, subdir_baseline.path(), "demo-core")
             .unwrap(),
@@ -482,17 +488,22 @@ fn cargo_doc_and_diff_argv_build_expected_commands() {
 
 #[test]
 fn resolve_rustdoc_build_reads_cargo_config_and_env_precedence() {
-    let repo = RepoFixture::new(&[(
-        ".cargo/config.toml",
-        indoc! {r#"
-            [build]
-            target = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
-            rustflags = ["-C", "debuginfo=1"]
+    let suite = Suite::new("semver-check-rustdoc");
+    let repo = RepoFixture::new(
+        &suite,
+        "config",
+        &[(
+            ".cargo/config.toml",
+            indoc! {r#"
+                [build]
+                target = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
+                rustflags = ["-C", "debuginfo=1"]
 
-            [target.aarch64-apple-darwin]
-            rustdocflags = ["--cfg", "docsrs"]
-        "#},
-    )]);
+                [target.aarch64-apple-darwin]
+                rustdocflags = ["--cfg", "docsrs"]
+            "#},
+        )],
+    );
     let from_file = resolve_rustdoc_build(
         repo.path(),
         ResolveOptions::default()
@@ -551,10 +562,8 @@ fn rustdoc_json_path_and_sanitize_tag_handle_targets_and_slashes() {
     assert_eq!(sanitize_tag("release/v0.9.0"), "release-v0.9.0");
 }
 
-fn manifest(dir: &TempDir, body: &str) -> PathBuf {
-    let path = dir.path().join("Cargo.toml");
-    fs::write(&path, body).unwrap();
-    path
+fn manifest(dir: &Root<'_>, body: &str) -> PathBuf {
+    dir.file("Cargo.toml", body)
 }
 
 const PLAIN: &str = indoc! {r#"
@@ -565,23 +574,24 @@ const PLAIN: &str = indoc! {r#"
 
 #[test]
 fn a_library_found_by_auto_discovery() {
-    let dir = TempDir::new().unwrap();
-    fs::create_dir_all(dir.path().join("src")).unwrap();
-    fs::write(dir.path().join("src/lib.rs"), "").unwrap();
+    let suite = Suite::new("semver-check-lib");
+    let dir = suite.scenario("auto");
+    dir.file("src/lib.rs", "");
     assert!(has_library(&manifest(&dir, PLAIN)).unwrap());
 }
 
 #[test]
 fn a_binary_only_crate() {
-    let dir = TempDir::new().unwrap();
-    fs::create_dir_all(dir.path().join("src")).unwrap();
-    fs::write(dir.path().join("src/main.rs"), "fn main() {}").unwrap();
+    let suite = Suite::new("semver-check-bin");
+    let dir = suite.scenario("bin");
+    dir.file("src/main.rs", "fn main() {}");
     assert!(!has_library(&manifest(&dir, PLAIN)).unwrap());
 }
 
 #[test]
 fn an_explicit_lib_table_or_autolib_off() {
-    let dir = TempDir::new().unwrap();
+    let suite = Suite::new("semver-check-autolib");
+    let dir = suite.scenario("explicit");
     let explicit = manifest(
         &dir,
         indoc! {r#"
@@ -594,9 +604,8 @@ fn an_explicit_lib_table_or_autolib_off() {
         "#},
     );
     assert!(has_library(&explicit).unwrap());
-    let off = TempDir::new().unwrap();
-    fs::create_dir_all(off.path().join("src")).unwrap();
-    fs::write(off.path().join("src/lib.rs"), "").unwrap();
+    let off = suite.scenario("autolib-off");
+    off.file("src/lib.rs", "");
     let path = manifest(
         &off,
         indoc! {r#"
@@ -611,36 +620,41 @@ fn an_explicit_lib_table_or_autolib_off() {
 
 #[test]
 fn locked_rustdoc_runner_passes_additive_and_catches_break_against_tag() {
-    let repo = RepoFixture::new(&[
-        (
-            "Cargo.toml",
-            indoc! {r#"
-                [package]
-                name = "demo-semver"
-                version = "0.1.0"
-                edition = "2024"
-            "#},
-        ),
-        (
-            "Cargo.lock",
-            indoc! {r#"
-                version = 4
+    let suite = Suite::new("semver-check-runner");
+    let repo = RepoFixture::new(
+        &suite,
+        "locked",
+        &[
+            (
+                "Cargo.toml",
+                indoc! {r#"
+                    [package]
+                    name = "demo-semver"
+                    version = "0.1.0"
+                    edition = "2024"
+                "#},
+            ),
+            (
+                "Cargo.lock",
+                indoc! {r#"
+                    version = 4
 
-                [[package]]
-                name = "demo-semver"
-                version = "0.1.0"
-            "#},
-        ),
-        (
-            "src/lib.rs",
-            indoc! {"
-                /// Stable API kept at 0.1.0.
-                pub fn keep() -> u32 {
-                    1
-                }
-            "},
-        ),
-    ]);
+                    [[package]]
+                    name = "demo-semver"
+                    version = "0.1.0"
+                "#},
+            ),
+            (
+                "src/lib.rs",
+                indoc! {"
+                    /// Stable API kept at 0.1.0.
+                    pub fn keep() -> u32 {
+                        1
+                    }
+                "},
+            ),
+        ],
+    );
     repo.commit_tag("v0.1.0");
 
     let config = Config::parse(indoc! {"

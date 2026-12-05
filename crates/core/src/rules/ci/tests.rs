@@ -1,4 +1,4 @@
-use std::fs;
+use verctl_test_support::Suite;
 
 use super::plan;
 use crate::config::Config;
@@ -117,9 +117,7 @@ fn an_undeclared_machine_is_rejected() {
             runners: [windows]
     "}))
     .unwrap_err();
-    let text = format!("{err:#}");
-    assert!(text.contains("not declared in runners"), "{text}");
-    assert!(text.contains("big, linux, macos"), "{text}");
+    insta::assert_snapshot!(format!("{err:#}"), @r#"ci job "verify": machine "windows" is not declared in runners (declared: big, linux, macos)"#);
 }
 
 #[test]
@@ -167,10 +165,11 @@ fn a_label_is_not_a_machine_name() {
 #[test]
 fn github_output_is_one_matrix_assignment() {
     let planned = plan(&load(PACKAGE)).unwrap();
-    let root = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("ci-rules");
+    let root = suite.scenario("single-matrix");
     let out = root.path().join("out");
     super::write_github_output(&planned, &out).unwrap();
-    let text = fs::read_to_string(&out).unwrap();
+    let text = root.read("out");
     let matrix_line = text
         .lines()
         .find(|line| line.starts_with("matrix="))
@@ -187,11 +186,11 @@ fn github_output_is_one_matrix_assignment() {
 #[test]
 fn github_output_keeps_what_an_earlier_step_wrote() {
     let planned = plan(&load(PACKAGE)).unwrap();
-    let root = tempfile::TempDir::new().unwrap();
-    let out = root.path().join("out");
-    fs::write(&out, "earlier=kept\n").unwrap();
+    let suite = Suite::new("ci-rules");
+    let root = suite.scenario("keeps-earlier");
+    let out = root.file("out", "earlier=kept\n");
     super::write_github_output(&planned, &out).unwrap();
-    let text = fs::read_to_string(&out).unwrap();
+    let text = root.read("out");
     assert!(text.starts_with("earlier=kept\n"), "{text}");
     assert!(text.contains("matrix={"), "{text}");
 }
@@ -199,11 +198,11 @@ fn github_output_keeps_what_an_earlier_step_wrote() {
 #[test]
 fn github_output_does_not_fuse_onto_an_unterminated_line() {
     let planned = plan(&load(PACKAGE)).unwrap();
-    let root = tempfile::TempDir::new().unwrap();
-    let out = root.path().join("out");
-    fs::write(&out, "earlier=kept").unwrap();
+    let suite = Suite::new("ci-rules");
+    let root = suite.scenario("unterminated-line");
+    let out = root.file("out", "earlier=kept");
     super::write_github_output(&planned, &out).unwrap();
-    let text = fs::read_to_string(&out).unwrap();
+    let text = root.read("out");
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[0], "earlier=kept");
     assert!(lines[1].starts_with("matrix={"), "{text}");

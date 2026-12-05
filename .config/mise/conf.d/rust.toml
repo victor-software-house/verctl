@@ -77,9 +77,20 @@ file = ".config/mise/scripts/rust/semver.sh"
 
 [tasks.doc]
 description = "rustdoc on nightly with --cfg docsrs and every feature"
-run = "cargo +${RUST_NIGHTLY} doc --no-deps --all-features --locked"
+run = "cargo +${RUST_NIGHTLY} doc --no-deps --workspace --all-features --locked"
 env = { RUSTDOCFLAGS = "--cfg docsrs -D warnings", CARGO_TARGET_DIR = "target/rustdoc" }
 
 [tasks."check:docs"]
 description = "docs.rs metadata, feature labels, and error docs"
 file = ".config/mise/scripts/rust/check-docs.sh"
+
+[tasks."verify:coverage"]
+description = "Workspace and PR diff coverage via cargo-llvm-cov"
+file = ".config/mise/scripts/rust/coverage.sh"
+
+[tasks."verify:coverage".env]
+CARGO_TARGET_DIR = "target/llvm-cov-target"
+RUST_COVERAGE_MIN_LINES = "80"
+RUST_COVERAGE_MIN_REGIONS = "75"
+RUST_COVERAGE_MIN_DIFF = "85"
+RUST_COVERAGE_DOCTESTS = "false"

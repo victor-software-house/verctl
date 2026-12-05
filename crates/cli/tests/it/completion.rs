@@ -26,9 +26,8 @@ fn each_shell_registers_ver_through_complete() {
     for shell in ["bash", "zsh", "fish", "powershell", "pwsh", "elvish"] {
         let output = run(&["completion", shell], &[]);
         assert!(output.status.success(), "{shell}: {}", stderr(&output));
-        let script = stdout(&output);
-        assert!(script.contains("COMPLETE"), "{shell}: {script}");
-        assert!(script.contains("ver"), "{shell}: {script}");
+        let script = stdout(&output).replace(env!("CARGO_BIN_EXE_ver"), "ver");
+        insta::assert_snapshot!(format!("completion_{shell}"), script);
     }
 }
 

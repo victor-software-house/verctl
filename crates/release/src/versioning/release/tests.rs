@@ -2,6 +2,7 @@ use indoc::indoc;
 use verctl_core::config::Changelog;
 use verctl_git::pull_request_number;
 use verctl_github as github;
+use verctl_test_support::Suite;
 
 use super::*;
 
@@ -70,26 +71,24 @@ fn a_squash_subject_names_its_pull_request() {
 /// version for what it bumps and the manifest's version for the rest.
 #[test]
 fn a_partial_release_still_knows_every_version() {
-    let root = tempfile::TempDir::new().unwrap();
-    fs::create_dir_all(root.path().join("core")).unwrap();
-    fs::write(
-        root.path().join("Cargo.toml"),
+    let suite = Suite::new("release-versions");
+    let root = suite.scenario("partial");
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "verctl"
             version = "0.0.3"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        root.path().join("core/Cargo.toml"),
+    );
+    root.file(
+        "core/Cargo.toml",
         indoc! {r#"
             [package]
             name = "ctl-core"
             version = "0.1.7"
         "#},
-    )
-    .unwrap();
+    );
     let config = Config::parse(indoc! {"
         packages:
           - name: verctl
@@ -106,7 +105,7 @@ fn a_partial_release_still_knows_every_version() {
             ("ctl-core".to_owned(), "0.1.7".to_owned()),
         ]
     );
-    fs::remove_file(root.path().join("core/Cargo.toml")).unwrap();
+    root.remove("core/Cargo.toml");
     assert_eq!(
         served_versions(root.path(), &config, &planned),
         [("verctl".to_owned(), "0.0.4".to_owned())],

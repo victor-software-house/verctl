@@ -1,0 +1,10 @@
+---
+source: crates/cli/tests/it/status.rs
+expression: printed
+input_file: crates/cli/tests/testdata/rules/no-checks.json
+---
+    pending  0
+     assets  none
+ unreleased  0
+enforcement  neither
+       gate  reported, not enforced

@@ -132,40 +132,4 @@ pub(crate) fn config_input_at(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::path::{Path, PathBuf};
-
-    use tempfile::tempdir;
-
-    use super::{config_candidates, default_config_path};
-
-    #[test]
-    fn config_candidates_includes_siblings_and_legacy_path() {
-        let rel = config_candidates(Path::new(".config/ver.toml"));
-        assert_eq!(rel.first(), Some(&PathBuf::from(".config/ver.toml")));
-        assert!(rel.contains(&PathBuf::from(".config/ver.yaml")));
-        assert_eq!(rel.last(), Some(&PathBuf::from(".ctl/ver.yaml")));
-
-        let abs = config_candidates(Path::new("/repo/.config/ver.toml"));
-        assert_eq!(abs.first(), Some(&PathBuf::from("/repo/.config/ver.toml")));
-        assert!(abs.contains(&PathBuf::from("/repo/.config/ver.yaml")));
-        assert_eq!(abs.last(), Some(&PathBuf::from("/repo/.ctl/ver.yaml")));
-    }
-
-    #[test]
-    fn default_config_path_propagates_duplicate_stem_error() {
-        let dir = tempdir().expect("tempdir");
-        let cfg = dir.path().join(".config");
-        fs::create_dir_all(&cfg).expect("mkdir .config");
-        fs::write(cfg.join("ver.toml"), "").expect("write toml");
-        fs::write(cfg.join("ver.yaml"), "").expect("write yaml");
-
-        let err = default_config_path(dir.path()).expect_err("duplicate stems must fail");
-        let msg = format!("{err:#}");
-        assert!(
-            msg.contains("ver.toml") && msg.contains("ver.yaml"),
-            "{msg}"
-        );
-    }
-}
+mod tests;

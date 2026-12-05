@@ -1,4 +1,6 @@
-use super::{RegistryToken, SECRET, TRUSTED};
+use rstest::rstest;
+
+use super::RegistryToken;
 
 #[test]
 fn both_tokens_fail_and_name_both_variables() {
@@ -8,20 +10,27 @@ fn both_tokens_fail_and_name_both_variables() {
         "CARGO_REGISTRY_TOKEN",
     )
     .expect_err("both set");
-    let message = format!("{error:#}");
-    assert!(message.contains(SECRET), "{message}");
-    assert!(message.contains(TRUSTED), "{message}");
-    assert!(!message.contains("from-"), "{message}");
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @"VERCTL_REGISTRY_TOKEN and VERCTL_TRUSTED_PUBLISHING_TOKEN are both set: use OIDC trusted publishing for crates.io in CI, or set only VERCTL_REGISTRY_TOKEN locally or for a non-crates.io registry"
+    );
 }
 
-#[test]
-fn either_token_goes_under_the_named_variable() {
-    for (secret, trusted) in [(Some("t0ken".into()), None), (None, Some("t0ken".into()))] {
-        let token = RegistryToken::resolve(secret, trusted, "CARGO_REGISTRIES_DEMO_TOKEN")
-            .expect("one token")
-            .expect("set");
-        assert_eq!(token.env(), ("CARGO_REGISTRIES_DEMO_TOKEN", "t0ken"));
-    }
+#[rstest]
+#[case(Some("t0ken"), None)]
+#[case(None, Some("t0ken"))]
+fn either_token_goes_under_the_named_variable(
+    #[case] secret: Option<&str>,
+    #[case] trusted: Option<&str>,
+) {
+    let token = RegistryToken::resolve(
+        secret.map(str::to_owned),
+        trusted.map(str::to_owned),
+        "CARGO_REGISTRIES_DEMO_TOKEN",
+    )
+    .expect("one token")
+    .expect("set");
+    assert_eq!(token.env(), ("CARGO_REGISTRIES_DEMO_TOKEN", "t0ken"));
 }
 
 #[test]
@@ -61,15 +70,18 @@ fn both_tokens_still_fail_without_new() {
 /// `--new` without the registry token fails naming the variable and local
 /// bootstrap, whether or not a trusted token is set, and never names a token's
 /// value.
-#[test]
-fn new_needs_the_registry_token() {
-    for trusted in [None, Some("trust3d".to_owned())] {
-        let error = RegistryToken::resolve_new(None, trusted, "CARGO_REGISTRY_TOKEN")
+#[rstest]
+#[case(None)]
+#[case(Some("trust3d"))]
+fn new_needs_the_registry_token(#[case] trusted: Option<&str>) {
+    let error =
+        RegistryToken::resolve_new(None, trusted.map(str::to_owned), "CARGO_REGISTRY_TOKEN")
             .expect_err("no registry token");
-        let message = format!("{error:#}");
-        assert!(message.contains(SECRET), "{message}");
-        assert!(message.contains("verctl release bootstrap"), "{message}");
-        assert!(!message.contains("trust3d"), "{message}");
+    insta::allow_duplicates! {
+        insta::assert_snapshot!(
+            format!("{error:#}"),
+            @"--new needs VERCTL_REGISTRY_TOKEN: set it locally to the crates.io token that creates new crates (run `verctl release bootstrap` locally; CI uses OIDC trusted publishing only)"
+        );
     }
 }
 
@@ -107,9 +119,7 @@ fn new_debug_hides_both_tokens() {
         "CARGO_REGISTRY_TOKEN",
     )
     .expect("both");
-    let shown = format!("{token:?}");
-    assert!(!shown.contains("secr3t"), "{shown}");
-    assert!(!shown.contains("trust3d"), "{shown}");
+    insta::assert_snapshot!(format!("{token:?}"), @r#"RegistryToken { variable: "CARGO_REGISTRY_TOKEN", .. }"#);
 }
 
 #[test]
@@ -117,7 +127,5 @@ fn debug_hides_the_token() {
     let token = RegistryToken::resolve(Some("t0ken".into()), None, "CARGO_REGISTRY_TOKEN")
         .expect("one token")
         .expect("set");
-    let shown = format!("{token:?}");
-    assert!(shown.contains("CARGO_REGISTRY_TOKEN"), "{shown}");
-    assert!(!shown.contains("t0ken"), "{shown}");
+    insta::assert_snapshot!(format!("{token:?}"), @r#"RegistryToken { variable: "CARGO_REGISTRY_TOKEN", .. }"#);
 }

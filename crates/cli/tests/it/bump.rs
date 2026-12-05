@@ -1,17 +1,16 @@
 //! Version bumps and `version`: bump rules, per-driver edits, and lockfile
 //! follow-ups.
 
-use std::{fs, slice};
+use std::slice;
 
 use indoc::{formatdoc, indoc};
-use tempfile::TempDir;
 use verctl::bump::{FirstRelease, apply, apply_with};
 use verctl::config::{Config, Prerelease};
 use verctl::driver::{CommandSpec, Driver, Format};
 use verctl::fragment::{Bump, parse_str};
 use verctl::prepare;
 
-use crate::common;
+use crate::common::{self, Suite};
 
 #[test]
 fn patch_and_minor() {
@@ -84,10 +83,18 @@ fn cargo_workspace_keeps_comments() {
     "#};
     let driver = Driver::cargo().expect("cargo");
     let next = driver.write(raw, "0.0.22").expect("write");
-    assert!(next.contains("# keep me"), "{next}");
-    assert!(next.contains("# pin"), "{next}");
-    assert!(next.contains(r#"edition = "2024""#), "{next}");
-    assert!(!next.contains(r#"members = ["other"]"#), "{next}");
+    assert_eq!(
+        next,
+        indoc! {r#"
+            # keep me
+            [workspace.package]
+            version = "0.0.22" # pin
+            edition = "2024"
+
+            [workspace]
+            members = ["crates/app"]
+        "#}
+    );
     assert_eq!(driver.read(&next).expect("read"), "0.0.22");
 }
 
@@ -131,25 +138,25 @@ fn npm_replaces_only_the_version_string() {
 
 #[test]
 fn prepare_fails_closed_on_unknown_package() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-unknown-package");
+    let root = suite.scenario("unknown");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: known
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "known"
             version = "0.1.0"
         "#},
-    )
-    .expect("cargo");
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    );
+    let config = Config::load(&config_path).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -167,25 +174,25 @@ fn prepare_fails_closed_on_unknown_package() {
 
 #[test]
 fn prepare_applies_max_bump_across_fragments() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-max-across-fragments");
+    let root = suite.scenario("max");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.2.3"
         "#},
-    )
-    .expect("cargo");
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    );
+    let config = Config::load(&config_path).expect("load");
     let patch = parse_str(
         indoc! {"
             ---
@@ -215,15 +222,16 @@ fn prepare_applies_max_bump_across_fragments() {
     prepare::apply_plan(&plan).expect("apply");
     let steps = prepare::steps(&plan, None, root.path());
     assert!(steps.is_empty(), "{steps:?}");
-    let after = fs::read_to_string(root.path().join("Cargo.toml")).expect("read");
+    let after = root.read("Cargo.toml");
     assert!(after.contains(r#"version = "1.3.0""#));
 }
 
 #[test]
 fn declared_toml_keys_are_the_same_as_cargo() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-declared-toml-keys");
+    let root = suite.scenario("toml");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             drivers:
               crate:
@@ -237,16 +245,15 @@ fn declared_toml_keys_are_the_same_as_cargo() {
                 driver: crate
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.0.0"
         "#},
-    )
-    .expect("cargo");
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    );
+    let config = Config::load(&config_path).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -268,24 +275,24 @@ fn declared_toml_keys_are_the_same_as_cargo() {
 
 #[test]
 fn detects_bun_from_lockfile() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-detects-bun");
+    let root = suite.scenario("bun");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: app
                 path: package.json
         "},
     );
-    fs::write(
-        root.path().join("package.json"),
+    root.file(
+        "package.json",
         indoc! {r#"
             { "name": "app", "version": "1.0.0" }
         "#},
-    )
-    .expect("pkg");
-    fs::write(root.path().join("bun.lock"), "{}\n").expect("lock");
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    );
+    root.file("bun.lock", "{}\n");
+    let config = Config::load(&config_path).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -303,26 +310,26 @@ fn detects_bun_from_lockfile() {
 
 #[test]
 fn a_cargo_lock_asks_for_the_narrowest_refresh() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-cargo-lock");
+    let root = suite.scenario("cargo");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: app
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "app"
             version = "1.0.0"
         "#},
-    )
-    .expect("manifest");
-    fs::write(root.path().join("Cargo.lock"), "version = 4\n").expect("lock");
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    );
+    root.file("Cargo.lock", "version = 4\n");
+    let config = Config::load(&config_path).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -342,25 +349,25 @@ fn a_cargo_lock_asks_for_the_narrowest_refresh() {
 
 #[test]
 fn no_cargo_lock_asks_for_nothing() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-no-cargo-lock");
+    let root = suite.scenario("cargo");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: app
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "app"
             version = "1.0.0"
         "#},
-    )
-    .expect("manifest");
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    );
+    let config = Config::load(&config_path).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -378,24 +385,24 @@ fn no_cargo_lock_asks_for_nothing() {
 
 #[test]
 fn detects_pnpm_from_lockfile() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-detects-pnpm");
+    let root = suite.scenario("pnpm");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: app
                 path: package.json
         "},
     );
-    fs::write(
-        root.path().join("package.json"),
+    root.file(
+        "package.json",
         indoc! {r#"
             { "name": "app", "version": "1.0.0" }
         "#},
-    )
-    .expect("pkg");
-    fs::write(root.path().join("pnpm-lock.yaml"), "lockfileVersion: '9'\n").expect("lock");
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    );
+    root.file("pnpm-lock.yaml", "lockfileVersion: '9'\n");
+    let config = Config::load(&config_path).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -413,9 +420,10 @@ fn detects_pnpm_from_lockfile() {
 
 #[test]
 fn package_after_overrides_detection() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-after-override");
+    let root = suite.scenario("override");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: app
@@ -423,15 +431,14 @@ fn package_after_overrides_detection() {
                 after: mise run install
         "},
     );
-    fs::write(
-        root.path().join("package.json"),
+    root.file(
+        "package.json",
         indoc! {r#"
             { "name": "app", "version": "1.0.0" }
         "#},
-    )
-    .expect("pkg");
-    fs::write(root.path().join("bun.lock"), "{}\n").expect("lock");
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    );
+    root.file("bun.lock", "{}\n");
+    let config = Config::load(&config_path).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -507,12 +514,17 @@ fn a_new_package_takes_a_patch() {
 
 #[test]
 fn a_new_package_refuses_minor_and_major() {
-    for bump in [Bump::Minor, Bump::Major] {
-        let error = apply("0.0.0", bump, FirstRelease::Patch).expect_err("refused");
-        let message = format!("{error:#}");
-        assert!(message.contains("0.0.0 refuses"), "{message}");
-        assert!(message.contains("first_minor"), "{message}");
-    }
+    let lines: Vec<String> = [Bump::Minor, Bump::Major]
+        .into_iter()
+        .map(|bump| {
+            let error = apply("0.0.0", bump, FirstRelease::Patch).expect_err("refused");
+            format!("{bump:?}: {error:#}")
+        })
+        .collect();
+    insta::assert_snapshot!(lines.join("\n"), @"
+    Minor: 0.0.0 refuses a minor bump: a new package releases 0.0.1 first, from a patch fragment; set `first_minor: true` on the package to open at 0.1.0
+    Major: 0.0.0 refuses a major bump: a new package releases 0.0.1 first, from a patch fragment; set `first_minor: true` on the package to open at 0.1.0
+    ");
 }
 
 #[test]
@@ -549,16 +561,16 @@ fn the_first_release_rule_ends_at_0_0_1() {
 
 #[test]
 fn prepare_reads_first_minor_from_the_package() {
-    let root = TempDir::new().expect("tmp");
-    fs::write(
-        root.path().join("Cargo.toml"),
+    let suite = Suite::new("bump-first-minor");
+    let root = suite.scenario("first-minor");
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.0"
         "#},
-    )
-    .expect("cargo");
+    );
     let minor = parse_str(
         indoc! {"
             ---
@@ -571,7 +583,7 @@ fn prepare_reads_first_minor_from_the_package() {
     )
     .expect("m");
     let path = common::write_config(
-        root.path(),
+        &root,
         indoc! {"
             packages:
               - name: demo
@@ -582,7 +594,7 @@ fn prepare_reads_first_minor_from_the_package() {
     let error = prepare::plan(&config, slice::from_ref(&minor), root.path()).expect_err("refused");
     assert!(format!("{error:#}").contains("package demo"), "{error:#}");
     let path = common::write_config(
-        root.path(),
+        &root,
         indoc! {"
             packages:
               - name: demo
@@ -608,9 +620,10 @@ fn pyproject_changes_only_the_version() {
         [tool.uv]
         dev-dependencies = []
     "#};
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-pyproject");
+    let root = suite.scenario("pyproject");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: demo
@@ -618,9 +631,9 @@ fn pyproject_changes_only_the_version() {
                 publisher: none
         "},
     );
-    fs::write(root.path().join("pyproject.toml"), raw).expect("pyproject");
-    fs::write(root.path().join("uv.lock"), "version = 1\n").expect("lock");
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    root.file("pyproject.toml", raw);
+    root.file("uv.lock", "version = 1\n");
+    let config = Config::load(&config_path).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -640,7 +653,7 @@ fn pyproject_changes_only_the_version() {
     assert_eq!(plan[0].driver.after(), Some("uv lock"));
     prepare::apply_plan(&plan).expect("apply");
     assert_eq!(
-        fs::read_to_string(root.path().join("pyproject.toml")).expect("read"),
+        root.read("pyproject.toml"),
         raw.replace(r#""0.3.1""#, r#""0.3.2""#)
     );
 }
@@ -649,9 +662,10 @@ fn pyproject_changes_only_the_version() {
 /// plan stops and says what would make it so.
 #[test]
 fn a_dynamic_python_version_fails_the_plan() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-dynamic-python");
+    let root = suite.scenario("dynamic");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: demo
@@ -659,16 +673,15 @@ fn a_dynamic_python_version_fails_the_plan() {
                 publisher: none
         "},
     );
-    fs::write(
-        root.path().join("pyproject.toml"),
+    root.file(
+        "pyproject.toml",
         indoc! {r#"
             [project]
             name = "demo"
             dynamic = ["version"]
         "#},
-    )
-    .expect("pyproject");
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    );
+    let config = Config::load(&config_path).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -681,10 +694,8 @@ fn a_dynamic_python_version_fails_the_plan() {
     )
     .expect("frag");
     let error = prepare::plan(&config, &[fragment], root.path()).expect_err("dynamic");
-    let message = format!("{error:#}");
-    for word in ["demo", "project.dynamic", "VERSION"] {
-        assert!(message.contains(word), "{word}: {message}");
-    }
+    let message = format!("{error:#}").replace(&root.path().display().to_string(), "<root>");
+    insta::assert_snapshot!(message, @"package demo: <root>/pyproject.toml: project.dynamic lists version, so the build backend sets it and verctl cannot; write a static project.version, keep the version in a VERSION file, or declare a driver");
 }
 
 /// Plan and apply one `bump` fragment for `demo`, whose version lives in
@@ -692,17 +703,18 @@ fn a_dynamic_python_version_fails_the_plan() {
 /// plan and its writes return an error, so a test that expects one cannot
 /// pass on a broken fixture.
 fn bump_go_module(module: &str, bump: &str) -> anyhow::Result<(Vec<prepare::PlanEntry>, String)> {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-go-module");
+    let root = suite.scenario("go");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: demo
                 path: go.mod
         "},
     );
-    fs::write(root.path().join("go.mod"), module).expect("go.mod");
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    root.file("go.mod", module);
+    let config = Config::load(&config_path).expect("load");
     let fragment = formatdoc! {"
         ---
         demo: {bump}
@@ -713,7 +725,7 @@ fn bump_go_module(module: &str, bump: &str) -> anyhow::Result<(Vec<prepare::Plan
     let fragment = parse_str(&fragment, "a.md").expect("frag");
     let plan = prepare::plan(&config, &[fragment], root.path())?;
     prepare::apply_plan(&plan)?;
-    let after = fs::read_to_string(root.path().join("go.mod")).expect("read");
+    let after = root.read("go.mod");
     Ok((plan, after))
 }
 
@@ -774,9 +786,10 @@ fn a_go_major_needs_the_module_path() {
 /// file afterwards. Only the plan and its writes return an error, as in
 /// [`bump_go_module`].
 fn bump_version_file(raw: Option<&str>) -> anyhow::Result<(Vec<prepare::PlanEntry>, String)> {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-version-file");
+    let root = suite.scenario("version");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: templates
@@ -784,9 +797,9 @@ fn bump_version_file(raw: Option<&str>) -> anyhow::Result<(Vec<prepare::PlanEntr
         "},
     );
     if let Some(raw) = raw {
-        fs::write(root.path().join("VERSION"), raw).expect("VERSION");
+        root.file("VERSION", raw);
     }
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    let config = Config::load(&config_path).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -800,7 +813,7 @@ fn bump_version_file(raw: Option<&str>) -> anyhow::Result<(Vec<prepare::PlanEntr
     .expect("frag");
     let plan = prepare::plan(&config, &[fragment], root.path())?;
     prepare::apply_plan(&plan)?;
-    let after = fs::read_to_string(root.path().join("VERSION")).expect("read");
+    let after = root.read("VERSION");
     Ok((plan, after))
 }
 
@@ -841,16 +854,17 @@ fn a_version_file_with_more_than_a_version_fails() {
 /// a new package. The plan fails before `version` writes anything.
 #[test]
 fn a_version_file_in_a_missing_directory_fails() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-version-missing-dir");
+    let root = suite.scenario("missing");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: setup
                 path: actions/setup/VERSION
         "},
     );
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    let config = Config::load(&config_path).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -863,18 +877,18 @@ fn a_version_file_in_a_missing_directory_fails() {
     )
     .expect("frag");
     let error = prepare::plan(&config, &[fragment], root.path()).expect_err("plan");
-    let message = format!("{error:#}");
-    assert!(message.contains("package setup"), "{message}");
-    assert!(message.contains("actions/setup/VERSION"), "{message}");
+    let message = format!("{error:#}").replace(&root.path().display().to_string(), "<root>");
+    insta::assert_snapshot!(message, @"package setup: <root>/actions/setup/VERSION: <root>/actions/setup/VERSION: No such file or directory (os error 2)");
 }
 
 /// A reusable workflow is a package of one file: `marker: true` moves its one
 /// `# version:` line and nothing else, and needs no publisher.
 #[test]
 fn a_marker_line_versions_a_single_file() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("bump-marker-line");
+    let root = suite.scenario("marker");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: ci
@@ -889,9 +903,8 @@ fn a_marker_line_versions_a_single_file() {
         on:
           workflow_call:
     "};
-    fs::create_dir_all(root.path().join(".github/workflows")).expect("dir");
-    fs::write(root.path().join(".github/workflows/ci.yml"), workflow).expect("workflow");
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("load");
+    root.file(".github/workflows/ci.yml", workflow);
+    let config = Config::load(&config_path).expect("load");
     let fragment = parse_str(
         indoc! {"
             ---
@@ -907,7 +920,7 @@ fn a_marker_line_versions_a_single_file() {
     assert_eq!(plan[0].to, "1.2.1");
     prepare::apply_plan(&plan).expect("apply");
     assert_eq!(
-        fs::read_to_string(root.path().join(".github/workflows/ci.yml")).expect("read"),
+        root.read(".github/workflows/ci.yml"),
         workflow.replace("1.2.0", "1.2.1")
     );
 }
@@ -1000,17 +1013,20 @@ fn a_candidate_stays_when_nothing_is_pending() {
 #[test]
 fn a_candidate_keeps_the_refusals_of_a_stable_release() {
     let rc = Prerelease::new("rc").expect("tag");
-    let error =
+    let major =
         apply_with("0.7.4", Bump::Major, FirstRelease::Patch, Some(&rc)).expect_err("major");
-    assert!(
-        format!("{error:#}").contains("0.x refuses a major"),
-        "{error:#}"
-    );
-    let error =
+    let minor =
         apply_with("0.0.0", Bump::Minor, FirstRelease::Patch, Some(&rc)).expect_err("minor");
-    let message = format!("{error:#}");
-    assert!(message.contains("0.0.0 refuses"), "{message}");
-    assert!(message.contains("first_minor"), "{message}");
+    insta::assert_snapshot!(
+        formatdoc! {"
+            major: {major:#}
+            minor: {minor:#}
+        "},
+        @"
+    major: 0.x refuses a major bump (current 0.7.4); use minor or wait for 1.0
+    minor: 0.0.0 refuses a minor bump: a new package releases 0.0.1 first, from a patch fragment; set `first_minor: true` on the package to open at 0.1.0
+    "
+    );
     assert_eq!(
         apply_with("0.0.0", Bump::Minor, FirstRelease::Minor, Some(&rc)).expect("opened"),
         "0.1.0-rc.1"
@@ -1020,14 +1036,20 @@ fn a_candidate_keeps_the_refusals_of_a_stable_release() {
 #[test]
 fn a_prerelease_that_verctl_does_not_write_fails_naming_the_shape() {
     let rc = Prerelease::new("rc").expect("tag");
-    for current in ["0.8.0-rc1", "0.8.0-rc.1.2", "0.8.0-RC.1", "0.8.0-1"] {
-        let error =
-            apply_with(current, Bump::Patch, FirstRelease::Patch, Some(&rc)).expect_err(current);
-        let message = format!("{error:#}");
-        assert!(message.contains(current), "{message}");
-        assert!(message.contains("`<tag>.<count>`"), "{message}");
-        assert!(message.contains("0.8.0-rc.2"), "{message}");
-    }
+    let lines: Vec<String> = ["0.8.0-rc1", "0.8.0-rc.1.2", "0.8.0-RC.1", "0.8.0-1"]
+        .into_iter()
+        .map(|current| {
+            let error = apply_with(current, Bump::Patch, FirstRelease::Patch, Some(&rc))
+                .expect_err(current);
+            format!("{current}: {error:#}")
+        })
+        .collect();
+    insta::assert_snapshot!(lines.join("\n"), @"
+    0.8.0-rc1: 0.8.0-rc1 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape
+    0.8.0-rc.1.2: 0.8.0-rc.1.2 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape
+    0.8.0-RC.1: 0.8.0-RC.1 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape
+    0.8.0-1: 0.8.0-1 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape
+    ");
 }
 
 #[test]
@@ -1035,9 +1057,7 @@ fn a_tag_that_sorts_below_the_current_one_fails_naming_both_versions() {
     let beta = Prerelease::new("beta").expect("tag");
     let error =
         apply_with("0.8.0-rc.2", Bump::None, FirstRelease::Patch, Some(&beta)).expect_err("lower");
-    let message = format!("{error:#}");
-    assert!(message.contains("0.8.0-rc.2"), "{message}");
-    assert!(message.contains("0.8.0-beta.1"), "{message}");
+    insta::assert_snapshot!(format!("{error:#}"), @"0.8.0-beta.1 sorts below the current 0.8.0-rc.2; set `prerelease` to a tag that sorts above the current one, or remove it to release the stable version");
 }
 
 #[test]
@@ -1055,6 +1075,7 @@ fn a_tag_that_sorts_above_the_current_one_restarts_the_count() {
 /// tag.
 #[test]
 fn prepare_plans_a_package_with_no_fragment_out_of_a_prerelease() {
+    let suite = Suite::new("bump-prerelease-no-fragment");
     let rows = [
         ("0.8.0-rc.2", "", Some(("0.8.0-rc.2", "0.8.0"))),
         (
@@ -1065,10 +1086,10 @@ fn prepare_plans_a_package_with_no_fragment_out_of_a_prerelease() {
         ("0.8.0-rc.2", "prerelease: rc", None),
         ("0.8.0", "prerelease: rc", None),
     ];
-    for (version, setting, expected) in rows {
-        let root = TempDir::new().expect("tmp");
+    for (idx, (version, setting, expected)) in rows.into_iter().enumerate() {
+        let root = suite.scenario(&format!("case-{idx}"));
         let path = common::write_config(
-            root.path(),
+            &root,
             &formatdoc! {"
                 packages:
                   - name: demo
@@ -1076,15 +1097,14 @@ fn prepare_plans_a_package_with_no_fragment_out_of_a_prerelease() {
                     {setting}
             "},
         );
-        fs::write(
-            root.path().join("Cargo.toml"),
+        root.file(
+            "Cargo.toml",
             formatdoc! {r#"
                 [package]
                 name = "demo"
                 version = "{version}"
             "#},
-        )
-        .expect("cargo");
+        );
         let config = Config::load(&path).expect("load");
         let plan = prepare::plan(&config, &[], root.path()).expect("plan");
         let planned: Vec<(&str, &str)> = plan
@@ -1103,18 +1123,16 @@ fn prepare_plans_a_package_with_no_fragment_out_of_a_prerelease() {
 /// `0.8.0-rc1` and a lower tag fail the plan, each naming both versions.
 #[test]
 fn prepare_fails_a_package_whose_candidate_cannot_be_counted_on() {
+    let suite = Suite::new("bump-uncountable-candidate");
     let rows = [
-        ("0.8.0-rc1", "prerelease: rc", ["0.8.0-rc1", "0.8.0-rc.2"]),
-        (
-            "0.8.0-rc.2",
-            "prerelease: beta",
-            ["0.8.0-rc.2", "0.8.0-beta.1"],
-        ),
+        ("0.8.0-rc1", "prerelease: rc"),
+        ("0.8.0-rc.2", "prerelease: beta"),
     ];
-    for (version, setting, named) in rows {
-        let root = TempDir::new().expect("tmp");
+    let mut lines = Vec::new();
+    for (idx, (version, setting)) in rows.into_iter().enumerate() {
+        let root = suite.scenario(&format!("case-{idx}"));
         let path = common::write_config(
-            root.path(),
+            &root,
             &formatdoc! {"
                 packages:
                   - name: demo
@@ -1122,15 +1140,14 @@ fn prepare_fails_a_package_whose_candidate_cannot_be_counted_on() {
                     {setting}
             "},
         );
-        fs::write(
-            root.path().join("Cargo.toml"),
+        root.file(
+            "Cargo.toml",
             formatdoc! {r#"
                 [package]
                 name = "demo"
                 version = "{version}"
             "#},
-        )
-        .expect("cargo");
+        );
         let config = Config::load(&path).expect("load");
         let fragment = parse_str(
             indoc! {"
@@ -1144,21 +1161,22 @@ fn prepare_fails_a_package_whose_candidate_cannot_be_counted_on() {
         )
         .expect("fragment");
         let error = prepare::plan(&config, &[fragment], root.path()).expect_err(version);
-        let message = format!("{error:#}");
-        for version in named {
-            assert!(message.contains(version), "{message}");
-        }
-        assert!(message.contains("package demo"), "{message}");
+        lines.push(format!("{version}: {error:#}"));
     }
+    insta::assert_snapshot!(lines.join("\n"), @"
+    0.8.0-rc1: package demo: 0.8.0-rc1 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape
+    0.8.0-rc.2: package demo: 0.8.0-beta.1 sorts below the current 0.8.0-rc.2; set `prerelease` to a tag that sorts above the current one, or remove it to release the stable version
+    ");
 }
 
 /// A package that no fragment names and whose version is not semver, such as a
 /// date, is left out of the plan instead of failing it.
 #[test]
 fn prepare_leaves_a_package_with_a_version_that_is_not_semver_alone() {
-    let root = TempDir::new().expect("tmp");
+    let suite = Suite::new("bump-non-semver-alone");
+    let root = suite.scenario("dated");
     let path = common::write_config(
-        root.path(),
+        &root,
         indoc! {"
             packages:
               - name: demo
@@ -1167,25 +1185,22 @@ fn prepare_leaves_a_package_with_a_version_that_is_not_semver_alone() {
                 path: dated/Cargo.toml
         "},
     );
-    fs::create_dir_all(root.path().join("dated")).expect("dir");
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.0.0"
         "#},
-    )
-    .expect("cargo");
-    fs::write(
-        root.path().join("dated/Cargo.toml"),
+    );
+    root.file(
+        "dated/Cargo.toml",
         indoc! {r#"
             [package]
             name = "dated"
             version = "2026-11-11"
         "#},
-    )
-    .expect("dated");
+    );
     let config = Config::load(&path).expect("load");
     let fragment = parse_str(
         indoc! {"
@@ -1226,10 +1241,11 @@ fn a_prerelease_of_the_placeholder_moves_to_the_first_release() {
 /// released, with or without `prerelease`, so the plan leaves it alone.
 #[test]
 fn prepare_leaves_an_unnamed_placeholder_alone() {
-    for setting in ["", "prerelease: rc"] {
-        let root = TempDir::new().expect("tmp");
+    let suite = Suite::new("bump-unnamed-placeholder");
+    for (idx, setting) in ["", "prerelease: rc"].into_iter().enumerate() {
+        let root = suite.scenario(&format!("case-{idx}"));
         let path = common::write_config(
-            root.path(),
+            &root,
             &formatdoc! {"
                 packages:
                   - name: demo
@@ -1237,15 +1253,14 @@ fn prepare_leaves_an_unnamed_placeholder_alone() {
                     {setting}
             "},
         );
-        fs::write(
-            root.path().join("Cargo.toml"),
+        root.file(
+            "Cargo.toml",
             indoc! {r#"
                 [package]
                 name = "demo"
                 version = "0.0.0-dev"
             "#},
-        )
-        .expect("cargo");
+        );
         let config = Config::load(&path).expect("config");
         let plan = prepare::plan(&config, &[], root.path()).expect("plan");
         assert!(plan.is_empty(), "{setting:?}: {plan:?}");
