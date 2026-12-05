@@ -1,5 +1,10 @@
 # Changelog
 
+## verctl [0.10.0-rc.6](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.5...v0.10.0-rc.6) - 2026-12-05
+
+- Compile `ver instructions` and `ver skill` directly from typed Askama templates under `crates/cli/templates/` using `ctl-core`'s `surface-model` feature, delete committed generated `crates/cli/src/instructions.md` and `skills/verctl/SKILL.md` (plus `operator_docs` MiniJinja drift tests and `verctl_surface` runtime coupling), and ship `share/skills/verctl/SKILL.md` inside release tarballs via `[[assets.generated]]` and `.config/packslip.toml`.
+  Invoke bare `ver` directly across `.github/workflows/release.yml` and `mise-tasks/consumers/install.sh` with no `mise exec --`, no inline `sh -c` guards, no obsolete `crates-io` guard, and no hardcoded `MINIMUM` RC version floor ([#603](https://github.com/victor-software-house/verctl/pull/603)).
+
 ## verctl [0.10.0-rc.5](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.4...v0.10.0-rc.5) - 2026-12-05
 
 - Eliminate duplicated logic and test setup across `verctl-github`, `verctl-release`, and `verctl`.
