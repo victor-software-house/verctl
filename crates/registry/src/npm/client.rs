@@ -15,7 +15,8 @@ use super::pack::PackedNpmPackage;
 use super::web_auth::{WebAuthUrls, extract_otp_challenge, is_otp_challenge};
 use super::{escaped_package_path, trimmed_registry};
 use crate::protocol::RegistryError;
-use crate::{block, parse_retry_after, sensitive, unanswered, user_agent};
+use crate::tls::http_client_for_url;
+use crate::{block, parse_retry_after, sensitive, unanswered};
 
 /// Timeout for packument, status, and tarball `HEAD` queries.
 const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -113,11 +114,7 @@ pub fn npm_version_ready(
     };
     validate_tarball_url(&tarball_url)?;
     block(async {
-        let http = reqwest::Client::builder()
-            .user_agent(user_agent())
-            .timeout(QUERY_TIMEOUT)
-            .build()
-            .context("HTTP client")?;
+        let http = http_client_for_url(&tarball_url, QUERY_TIMEOUT)?;
         let mut req = http.head(&tarball_url).header(CACHE_CONTROL, "no-cache");
         if same_origin(&tarball_url, registry)
             && let Some(token) = token.filter(|t| !t.is_empty())
@@ -148,11 +145,7 @@ pub fn npm_version_ready(
 }
 
 async fn send_bearer_get(url: &str, token: &str) -> Result<reqwest::Response> {
-    let http = reqwest::Client::builder()
-        .user_agent(user_agent())
-        .timeout(QUERY_TIMEOUT)
-        .build()
-        .context("HTTP client")?;
+    let http = http_client_for_url(url, QUERY_TIMEOUT)?;
     http.get(url)
         .header(AUTHORIZATION, sensitive(&format!("Bearer {token}"))?)
         .header(CACHE_CONTROL, "no-cache")
@@ -227,11 +220,7 @@ pub fn npm_publish(
     let body_bytes =
         serde_json::to_vec(&packed.document).context("serialize npm publish document")?;
     block(async {
-        let http = reqwest::Client::builder()
-            .user_agent(user_agent())
-            .timeout(UPLOAD_TIMEOUT)
-            .build()
-            .context("HTTP client")?;
+        let http = http_client_for_url(&url, UPLOAD_TIMEOUT)?;
         let mut req = http
             .put(&url)
             .header(AUTHORIZATION, sensitive(&format!("Bearer {token}"))?)
@@ -382,11 +371,7 @@ fn fetch_packument_tarball(
         escaped_package_path(name)
     );
     block(async {
-        let http = reqwest::Client::builder()
-            .user_agent(user_agent())
-            .timeout(QUERY_TIMEOUT)
-            .build()
-            .context("HTTP client")?;
+        let http = http_client_for_url(&url, QUERY_TIMEOUT)?;
         let mut req = http
             .get(&url)
             .header(

@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use super::client::npm_error_reason;
 use super::web_auth::{WebAuthUrls, extract_otp_challenge, is_otp_challenge};
 use super::{escaped_package_path, trimmed_registry};
-use crate::{block, parse_retry_after, sensitive, unanswered, user_agent};
+use crate::tls::http_client_for_url;
+use crate::{block, parse_retry_after, sensitive, unanswered};
 
 /// Permission granting direct package publishing via OIDC.
 pub const GITHUB_TRUST_PUBLISH: &str = "createPackage";
@@ -110,11 +111,7 @@ pub fn npm_list_trust_checked(
         escaped_package_path(package_name)
     );
     block(async {
-        let http = reqwest::Client::builder()
-            .user_agent(user_agent())
-            .timeout(TRUST_TIMEOUT)
-            .build()
-            .context("HTTP client")?;
+        let http = http_client_for_url(&url, TRUST_TIMEOUT)?;
         let mut req = http
             .get(&url)
             .header(AUTHORIZATION, sensitive(&format!("Bearer {token}"))?)
@@ -225,11 +222,7 @@ pub fn npm_create_github_trust_checked(
     }];
     let body_bytes = serde_json::to_vec(&payload).context("serialize npm trust payload")?;
     block(async {
-        let http = reqwest::Client::builder()
-            .user_agent(user_agent())
-            .timeout(TRUST_TIMEOUT)
-            .build()
-            .context("HTTP client")?;
+        let http = http_client_for_url(&url, TRUST_TIMEOUT)?;
         let mut req = http
             .post(&url)
             .header(AUTHORIZATION, sensitive(&format!("Bearer {token}"))?)

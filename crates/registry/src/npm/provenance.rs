@@ -34,8 +34,9 @@ use sha2::{Digest, Sha512};
 use self::sigstore::{
     build_sigstore_bundle_v03, pem_to_der_b64, request_fulcio_cert, submit_rekor_dsse,
 };
+use crate::block;
 use crate::protocol::RegistryError;
-use crate::{block, user_agent};
+use crate::tls::http_client_for_url;
 
 /// Sigstore Bundle v0.3 JSON media type expected by npm's `_attachments` entry
 /// and `sigstore-js` / `sigstore-rs` verifiers.
@@ -296,13 +297,9 @@ pub fn sign_npm_provenance(
     let rekor_base = rekor_url.trim_end_matches('/');
 
     let (leaf_pem, rekor_entry) = block(async {
-        let http = reqwest::Client::builder()
-            .user_agent(user_agent())
-            .timeout(SIGSTORE_TIMEOUT)
-            .build()
-            .context("HTTP client")?;
+        let fulcio_http = http_client_for_url(fulcio_base, SIGSTORE_TIMEOUT)?;
         let leaf_pem =
-            request_fulcio_cert(&http, fulcio_base, oidc_token, &pub_pem, &pop_b64).await?;
+            request_fulcio_cert(&fulcio_http, fulcio_base, oidc_token, &pub_pem, &pop_b64).await?;
         let envelope_json = serde_json::to_string(&json!({
             "payloadType": IN_TOTO_PAYLOAD_TYPE,
             "payload": payload_b64,
@@ -311,7 +308,9 @@ pub fn sign_npm_provenance(
             }],
         }))
         .context("serialize DSSE envelope")?;
-        let rekor_entry = submit_rekor_dsse(&http, rekor_base, &envelope_json, &leaf_pem).await?;
+        let rekor_http = http_client_for_url(rekor_base, SIGSTORE_TIMEOUT)?;
+        let rekor_entry =
+            submit_rekor_dsse(&rekor_http, rekor_base, &envelope_json, &leaf_pem).await?;
         Ok((leaf_pem, rekor_entry))
     })?;
 

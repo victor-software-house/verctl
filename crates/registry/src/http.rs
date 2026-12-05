@@ -1,3 +1,6 @@
+/// Post-quantum TLS host policy and client factory.
+pub mod tls;
+
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail};
@@ -74,7 +77,7 @@ pub(crate) async fn fetch(url: &str, token: Option<&str>) -> Result<Option<Strin
 /// sensitive so no debug output shows it. Any status but 200, 400, and 404 is
 /// an error, a [`lookup::Unavailable`] when the server gave no answer.
 pub(crate) async fn answer(url: &str, token: Option<&str>) -> Result<QueryReply> {
-    let mut request = client()?.get(url);
+    let mut request = tls::http_client_for_url(url, INDEX_TIMEOUT)?.get(url);
     if let Some(token) = token {
         request = request.header(AUTHORIZATION, sensitive(token)?);
     }
@@ -111,13 +114,10 @@ pub(crate) async fn answer(url: &str, token: Option<&str>) -> Result<QueryReply>
     }
 }
 
-/// The HTTP client every crates.io request uses.
-pub(crate) fn client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .user_agent(user_agent())
-        .timeout(INDEX_TIMEOUT)
-        .build()
-        .context("HTTP client")
+/// The HTTP client every crates.io request uses, enforcing the active PQ TLS
+/// policy for `url`.
+pub(crate) fn client_for(url: &str) -> Result<reqwest::Client> {
+    tls::http_client_for_url(url, INDEX_TIMEOUT)
 }
 
 /// `token` as an `Authorization` value, the raw token as cargo sends it,
@@ -170,11 +170,11 @@ pub(crate) fn block<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
         .block_on(future)
 }
 
-/// Fetch `url` with the shared `verctl` HTTP client and return its UTF-8 body,
-/// failing on any non-2xx status.
+/// Fetch `url` with the shared `verctl` HTTP client (applying the active PQ
+/// TLS policy) and return its UTF-8 body, failing on any non-2xx status.
 pub(crate) fn fetch_text(url: &str) -> Result<String> {
     block(async move {
-        let response = client()?
+        let response = tls::http_client_for_url(url, INDEX_TIMEOUT)?
             .get(url)
             .send()
             .await

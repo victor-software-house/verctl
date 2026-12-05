@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use verctl_core::repo::Repo;
 
 use crate::{
-    GithubConfigsMeta, MAX_TRUSTED_PUBLISHER_PAGES, QueryReply, answer, block, client, reason,
+    GithubConfigsMeta, MAX_TRUSTED_PUBLISHER_PAGES, QueryReply, answer, block, client_for, reason,
     refusal, sensitive, unanswered,
 };
 
@@ -121,7 +121,7 @@ async fn patch_crate(
     access: PublishAccess,
 ) -> Result<TrustpubOnlyOutcome> {
     let desired = access.as_trustpub_only();
-    let response = client()?
+    let response = client_for(url)?
         .patch(url)
         .header(AUTHORIZATION, sensitive(token)?)
         .header(CONTENT_TYPE, "application/json")
@@ -287,7 +287,7 @@ pub fn crates_io_delete_github_configs_for_workflow(
 }
 
 async fn delete(url: &str, token: &str) -> Result<()> {
-    let response = client()?
+    let response = client_for(url)?
         .delete(url)
         .header(AUTHORIZATION, sensitive(token)?)
         .send()

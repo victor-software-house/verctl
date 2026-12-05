@@ -21,7 +21,8 @@ use tokio::time;
 
 use super::client::npm_error_reason;
 use super::trimmed_registry;
-use crate::{block, unanswered, user_agent};
+use crate::tls::http_client_for_url;
+use crate::{block, unanswered};
 
 /// Request timeout for web-auth initiation and individual poll calls.
 const WEB_AUTH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -89,11 +90,7 @@ pub fn request_login_urls(registry: &str, host: &str) -> Result<WebAuthUrls> {
     let payload =
         serde_json::to_vec(&json!({ "hostname": host })).context("serialize login body")?;
     block(async {
-        let http = reqwest::Client::builder()
-            .user_agent(user_agent())
-            .timeout(WEB_AUTH_TIMEOUT)
-            .build()
-            .context("HTTP client")?;
+        let http = http_client_for_url(&url, WEB_AUTH_TIMEOUT)?;
         let response = http
             .post(&url)
             .header(CONTENT_TYPE, "application/json")
@@ -133,11 +130,7 @@ pub fn poll_web_token(done_url: &str, interval: Duration, budget: Duration) -> R
     }
     let started = Instant::now();
     block(async {
-        let http = reqwest::Client::builder()
-            .user_agent(user_agent())
-            .timeout(WEB_AUTH_TIMEOUT)
-            .build()
-            .context("HTTP client")?;
+        let http = http_client_for_url(done_url, WEB_AUTH_TIMEOUT)?;
         loop {
             if started.elapsed() >= budget {
                 bail!("npm web auth timed out after {}s", budget.as_secs());

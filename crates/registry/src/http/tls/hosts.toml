@@ -1,0 +1,25 @@
+# Post-quantum TLS 1.3 (X25519MLKEM768) host capability ledger.
+# Enforced strictly on `strict_pq` hosts by `verctl-registry::tls` and kept
+# up to date daily by `.github/workflows/pq-tls-watch.yml`.
+
+[strict_pq]
+hosts = [
+  "crates.io",
+  "fulcio.sigstage.dev",
+  "fulcio.sigstore.dev",
+  "index.crates.io",
+  "raw.githubusercontent.com",
+  "rekor.sigstage.dev",
+  "rekor.sigstore.dev",
+  "staging.crates.io",
+]
+
+[legacy_fallback]
+# Hosts verified to still negotiate classical TLS; probed daily and promoted
+# automatically to `strict_pq` once they negotiate X25519MLKEM768.
+hosts = [
+  "api.github.com",
+  "github.com",
+  "npm.pkg.github.com",
+  "registry.npmjs.org",
+]

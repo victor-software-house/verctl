@@ -10,7 +10,8 @@ use serde::Deserialize;
 
 use super::client::npm_error_reason;
 use super::{escaped_package_path, trimmed_registry};
-use crate::{block, sensitive, unanswered, user_agent};
+use crate::tls::http_client_for_url;
+use crate::{block, sensitive, unanswered};
 
 /// Timeout for the OIDC exchange call.
 const OIDC_EXCHANGE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -57,11 +58,7 @@ pub fn npm_exchange_oidc_token(
         escaped_package_path(package_name)
     );
     block(async {
-        let http = reqwest::Client::builder()
-            .user_agent(user_agent())
-            .timeout(OIDC_EXCHANGE_TIMEOUT)
-            .build()
-            .context("HTTP client")?;
+        let http = http_client_for_url(&url, OIDC_EXCHANGE_TIMEOUT)?;
         let response = http
             .post(&url)
             .header(AUTHORIZATION, sensitive(&format!("Bearer {id_token}"))?)

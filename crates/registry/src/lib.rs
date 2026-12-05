@@ -15,14 +15,13 @@ use std::{fmt, thread};
 use anyhow::{Result, bail};
 use verctl_core::{lookup, process};
 
+mod assets;
 mod cargo_target;
 mod http;
 mod index;
 /// Direct npm-compatible registry client, `bun pm pack` tarball inspector, and
 /// npm OIDC trusted-publishing token exchange.
 pub mod npm;
-/// Automated contract check against npm's official `OpenAPI` 3.1 YAML specs.
-pub mod npm_contract;
 mod openapi;
 /// Automated contract check against crates.io's OpenAPI 3.1 schema.
 pub mod openapi_contract;
@@ -35,9 +34,10 @@ mod trusted;
 mod trustpub_only;
 
 pub use cargo_target::{CargoEnv, CargoTarget, cargo_member_target, cargo_target};
+pub use http::tls;
 pub(crate) use http::{
-    QueryReply, answer, block, client, fetch_text, parse_retry_after, reason, refusal, sensitive,
-    unanswered, user_agent,
+    QueryReply, answer, block, client_for, fetch_text, parse_retry_after, reason, refusal,
+    sensitive, unanswered, user_agent,
 };
 #[cfg(test)]
 use index::index_path;
@@ -45,6 +45,8 @@ pub use index::{
     IndexStatus, TrustedUpload, crates_io_baseline, crates_io_listing, crates_io_lists,
     crates_io_newest_trust, crates_io_user_owners,
 };
+/// Automated contract check against npm's official `OpenAPI` 3.1 YAML specs.
+pub use npm::contract as npm_contract;
 #[cfg(test)]
 use trusted::MAX_RETRIES;
 pub use trusted::{
