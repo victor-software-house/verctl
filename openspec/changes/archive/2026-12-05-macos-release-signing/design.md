@@ -74,7 +74,7 @@ Add three fields to `AssetTarget` in [`crates/core/src/config/assets.rs`][config
 - **Running a separate `macos-assets` job beside `assets`:** splits artifact upload, `packslip` attestation, and rerun behavior across two jobs when one matrix field handles both cleanly.
 - **Passing raw `.p12` base64 secrets directly to `release.yml`:** bypasses 1Password Credential Broker OIDC and multiplies long-lived certificate secrets across repositories.
 
-[tasks]: ../../../tasks.yaml
-[release-asset-formats]: ../../../openspec/specs/release-asset-formats/spec.md
-[config-assets]: ../../../crates/core/src/config/assets.rs
-[release-yml]: ../../../.github/workflows/release.yml
+[tasks]: ../../../../tasks.yaml
+[release-asset-formats]: ../../../../openspec/specs/release-asset-formats/spec.md
+[config-assets]: ../../../../crates/core/src/config/assets.rs
+[release-yml]: ../../../../.github/workflows/release.yml

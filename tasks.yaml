@@ -129,63 +129,6 @@ queue:
     notes:
       - '2026-11-30, it waits on the ctl-core release whose binaries print a man page.'
 
-  - id: VER-173
-    title: Native macOS Developer ID signing and notarization in release assets
-    scope: release
-    outcome: >-
-      verctl declares macOS Developer ID signing per asset target, loads CI signing
-      credentials in release.yml, and signs and notarizes macOS arm64 binaries and
-      bundles with no ad-hoc fallback.
-    blocked_by: []
-    acceptance:
-      - Config::load validates assets.<id>.macos_signing (none, app, installer), info_plist, and sign overrides, rejecting non-macOS targets.
-      - verctl release asset signs and notarizes tar.gz and zip macOS executables with Developer ID Application and verifies raw .pkg installers with pkgutil, spctl, and stapler.
-      - release.yml invokes victor-software-house/actions/macos-signing in the configured assets environment for signed macOS targets and removes the temporary keychain on exit.
-    plan: openspec/changes/macos-release-signing/proposal.md
-
-  - id: VER-174
-    title: External assets handoff and multi-file raw targets in release workflow
-    scope: release
-    outcome: >-
-      Callers with external or multi-file raw macOS assets run through verctl's
-      reusable release workflow without custom plan or publish glue.
-    blocked_by: []
-    acceptance:
-      - release.yml accepts external-assets-artifact and exposes pending output so external jobs hand built files to verctl's publish job.
-      - 'format: raw targets accept multiple output files from one build without running duplicate signing or archive matrix jobs.'
-    plan: openspec/changes/external-and-multi-file-raw-assets/proposal.md
-
-  - id: VER-176
-    title: Harden CI publishing to OIDC-only for crates.io and opt-in static tokens
-    scope: verctl release, status, and reusable release.yml
-    outcome: >-
-      CI publishes crates.io packages through automatic OIDC trusted publishing only,
-      refuses static crates.io tokens and crate creation in CI, and gates
-      non-crates.io static registry tokens behind an explicit opt-in input.
-    blocked_by: []
-    acceptance:
-      - status --github-output writes crates-io=true or crates-io=false, and release.yml enables crates.io OIDC automatically whenever plan reports crates-io=true.
-      - 'release.yml removes publish-new, always stages missing crates with VERCTL_STAGE_MISSING=true, and gates non-crates.io registry-token behind allow-static-registry-token: true (default false).'
-      - verctl release refuses VERCTL_REGISTRY_TOKEN for crates.io and refuses --new and bootstrap when running in CI, while still allowing local bootstrap and non-crates.io static tokens in CI.
-      - Operator docs, README, example workflow, OpenSpec specs, and integration tests match the hardened CI contract and pass CI.
-    plan: openspec/changes/harden-oidc-ci/proposal.md
-
-  - id: VER-177
-    title: >-
-      Replace raw YAML string-scraping in workflow and action tests with OPA/Rego and
-      jactionlint
-    scope: crates/verctl/tests/it, policy
-    outcome: >-
-      Workflow and composite action invariants are enforced structurally in policy/
-      (OPA/Rego) and jactionlint rather than substring assertions over raw YAML files in
-      Rust integration tests
-    blocked_by: []
-    acceptance:
-      - crates/verctl/tests/it/action_publish.rs and any remaining workflow tests stop reading raw action or workflow YAML files for substring checks
-      - Equivalent structural invariants live under policy/ with conftest unit tests and pass CI
-    notes:
-      - 2026-12-04, follow-up to VER-176 (which moved release.yml assertions out of first_publish.rs into policy/github_workflows.rego).
-
   - id: VER-178
     title: Cut and graduate RC prereleases without editing repository config
     scope: >-
@@ -239,18 +182,6 @@ queue:
     notes:
       - '2026-12-04, encountered when adding a new workspace crate pinned with an exact version dependency on an existing trustpub_only = true workspace crate: CI --stage-missing exited before uploading the existing prerequisite crate, while local release --new deferred the existing crate and transitively deferred the new crate in bootstrap_defer.rs.'
 
-  - id: VER-181
-    title: Declarative macOS Tier 2/3 packaging provider and direct packslip ver binary
-    scope: core, release, cli, packslip
-    outcome: >-
-      ver natively packages Tier 2/3 macOS apps, pkgs, zips, and mobileconfig files
-      with unified verification, ships the ver binary directly via packslip without
-      tasks/ver/ver, and emits one notice outside mise.
-    blocked_by: []
-    acceptance:
-      - Config::load validates Tier 2 bundle and Tier 3 xcode macOS targets and derives outputs; ver release asset builds, signs, notarizes once, staples, renders mobileconfig, and runs declarative verify checks; ver binary ships via packslip without tasks/ver/ver; outside-mise notice stays ANSI-free in JSON.
-    plan: openspec/changes/macos-declarative-packaging/proposal.md
-
   - id: VER-182
     title: >-
       Spike ergonomic interactive onboarding for adopting ver into an existing
@@ -260,8 +191,7 @@ queue:
       Choose and design a zero-preinstall mise one-liner onboarding flow for existing
       repositories with modern multi-step interactive prompts (similar to
       create-next-app), without Copier or standalone shell installers.
-    blocked_by:
-      - VER-181
+    blocked_by: []
     acceptance:
       - Evaluate mise built-in prompt/input support versus a mise x interactive Rust wizard (for example cliclack or inquire in ver init) for configuring .config/ver.toml, mise.toml, and release.yml; implement before cutting stable 0.10.0 (stay on 0.10.0-rc.* until shipped).
     notes:
@@ -638,6 +568,73 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-177
+    title: >-
+      Replace raw YAML string-scraping in workflow and action tests with OPA/Rego and
+      jactionlint
+    scope: crates/verctl/tests/it, policy
+    outcome: >-
+      Workflow and composite action invariants are enforced structurally in policy/
+      (OPA/Rego) and jactionlint rather than substring assertions over raw YAML files in
+      Rust integration tests
+    notes:
+      - 2026-12-04, follow-up to VER-176 (which moved release.yml assertions out of first_publish.rs into policy/github_workflows.rego).
+    completed: 2026-12-05T03:54:05
+    evidence:
+      - Promoted shared composite-action jactionlint/conftest and workflow_mise_pins into actions#146 and templates v0.0.203; moved verctl release.yml and actions/* invariants into .github/workflow-policy/verctl_policy.rego with conftest verify tests and removed crates/cli/tests/it/action_publish.rs and local policy/.
+    disposition: completed
+
+  - id: VER-181
+    title: Declarative macOS Tier 2/3 packaging provider and direct packslip ver binary
+    scope: core, release, cli, packslip
+    outcome: >-
+      ver natively packages Tier 2/3 macOS apps, pkgs, zips, and mobileconfig files
+      with unified verification, ships the ver binary directly via packslip without
+      tasks/ver/ver, and emits one notice outside mise.
+    plan: openspec/changes/macos-declarative-packaging/proposal.md
+    completed: 2026-12-05T03:44:59
+    evidence:
+      - 'Shipped in PRs #567, #569, and #570 and released in v0.10.0-rc.3 (Self-release 47479062695, Consumers 47484527677).'
+    disposition: completed
+
+  - id: VER-176
+    title: Harden CI publishing to OIDC-only for crates.io and opt-in static tokens
+    scope: verctl release, status, and reusable release.yml
+    outcome: >-
+      CI publishes crates.io packages through automatic OIDC trusted publishing only,
+      refuses static crates.io tokens and crate creation in CI, and gates
+      non-crates.io static registry tokens behind an explicit opt-in input.
+    plan: openspec/changes/harden-oidc-ci/proposal.md
+    completed: 2026-12-05T03:44:49
+    evidence:
+      - 'Shipped in PR #556 and released in v0.10.0-rc.1.'
+    disposition: completed
+
+  - id: VER-174
+    title: External assets handoff and multi-file raw targets in release workflow
+    scope: release
+    outcome: >-
+      Callers with external or multi-file raw macOS assets run through verctl's
+      reusable release workflow without custom plan or publish glue.
+    plan: openspec/changes/external-and-multi-file-raw-assets/proposal.md
+    completed: 2026-12-05T03:44:38
+    evidence:
+      - 'Shipped in PR #549 (36ad86a0) and released in v0.10.0-rc.1.'
+    disposition: completed
+
+  - id: VER-173
+    title: Native macOS Developer ID signing and notarization in release assets
+    scope: release
+    outcome: >-
+      verctl declares macOS Developer ID signing per asset target, loads CI signing
+      credentials in release.yml, and signs and notarizes macOS arm64 binaries and
+      bundles with no ad-hoc fallback.
+    plan: openspec/changes/macos-release-signing/proposal.md
+    completed: 2026-12-05T03:43:57
+    evidence:
+      - 'Shipped in PR #548 (a0a770cc) and released in v0.10.0-rc.1.'
+    disposition: completed
+
   - id: VER-183
     title: >-
       Upgrade workspace dependencies including gix 0.91.0 and modernize git crate

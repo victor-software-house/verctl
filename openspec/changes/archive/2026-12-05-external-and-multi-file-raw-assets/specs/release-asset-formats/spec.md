@@ -41,4 +41,4 @@ A `format: raw` target with `external: false` SHALL accept `outputs` as a non-em
 - **WHEN** `.ctl/ver.yaml` sets `assets.attest: true` with a multi-file `raw` target and no `packslip` section
 - **THEN** `verctl status --github-output` writes `assets-attest=true` and `packslip-attest=`, and `publish` runs `actions/attest-build-provenance` without signing a packslip
 
-[release-yml]: ../../../../../.github/workflows/release.yml
+[release-yml]: ../../../../../../.github/workflows/release.yml

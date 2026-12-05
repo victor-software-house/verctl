@@ -162,7 +162,7 @@ The workspace has six published crates plus internal `crates/test-support`, shar
 - `crates/cli`: CLI binary (`clap` and `ctl-core`), presentation, facade re-exports, and one consolidated integration test binary (`crates/cli/tests/it/main.rs`).
 
 Take a new tag with `copier update --defaults` and check `git diff --check` before committing.  
-The `policy` task fails when a workflow names a mise version other than `min_version` in `mise.toml`.  
+The shared `lint:workflow-policy` task (`mise_pins` rule) fails when a workflow names a mise version other than `min_version` in `mise.toml`.  
 That includes the `mise-version` default of `release.yml`, which the template does not render.
 
 `template.yml` calls the shared drift check of the public actions repository at the commit the template pins, reported as `template / Template`.  
@@ -179,7 +179,7 @@ That `doc` task is the docs.rs check, before the release; no release job waits f
 `rust-toolchain.toml` and `rust-version` match.
 `mise.toml` composes `verify` from the shards in `mise-tasks/verify.toml` and `.config/mise/conf.d/`.
 
-`check:repo` comes from the template and runs every zero-compile task tagged `check` (TOML format, Markdown, spelling, prose, workflows, workflow policy, `policy`, and OpenSpec).
+`check:repo` comes from the template and runs every zero-compile task tagged `check` (TOML format, Markdown, spelling, prose, workflows, workflow policy, and OpenSpec).
 Never edit `check:repo`.
 This repo's other tasks live in `mise-tasks/`.
 
