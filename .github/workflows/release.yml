@@ -359,6 +359,8 @@ jobs:
         env:
           BUILD_DIR: ${{ runner.temp }}/verctl-build
         run: echo "${BUILD_DIR}" >> "$GITHUB_PATH"
+      - name: Require ver on PATH
+        run: mise exec -- sh -c 'command -v ver >/dev/null 2>&1 || { echo "::error::ver executable not found on PATH; pin packslip:victor-software-house/verctl >= 0.10.0-rc.3 in mise.toml [tools] (0.10.0-rc.3+ ships ver instead of verctl)"; exit 1; }'
       - name: Plan
         id: plan
         # The caller's pin at HEAD chooses ver, apart from this workflow's ref,
@@ -366,9 +368,9 @@ jobs:
         # binary older than MINIMUM before status runs.
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          MINIMUM: 0.8.6-rc.14
+          MINIMUM: 0.10.0-rc.2
           VERCTL_SKIP_ASSETS: ${{ !inputs.assets }}
-        run: ver status --min-version "${MINIMUM}" --github-output "$GITHUB_OUTPUT"
+        run: mise exec -- ver status --min-version "${MINIMUM}" --github-output "$GITHUB_OUTPUT"
       # Older verctl binaries omit `crates-io` in status --github-output.
       # Failing here stops the run before asset jobs build anything and
       # guarantees a verctl carrying `release packslip` and OIDC hardening.
@@ -490,8 +492,9 @@ jobs:
           # and every other target compiles. Without it, every target compiles.
           VERCTL_PREBUILT_SELF: ${{ inputs.verctl-artifact != '' }}
           MACOS_PROVISIONING_PROFILE: ${{ (matrix.macos_signing == 'app' || matrix.macos_signing == 'installer') && secrets.macos-provisioning-profile || '' }}
-        # Runs the plan's ver binary directly from PATH.
-        run: ver release asset
+        # Runs the planned verctl version (or this run's build from PATH when
+        # VERCTL_TOOL is empty).
+        run: mise exec ${VERCTL_TOOL:+"${VERCTL_TOOL}"} -- ver release asset
       # With packslip.attest or assets.attest set to link, each job attests
       # the files it built, and publish attests nothing. The packslip links
       # each attestation by digest.
@@ -628,7 +631,7 @@ jobs:
       # which release uploads. Without the packslip-key secret the signature
       # is keyless, with this job's identity. With it, verctl writes the key
       # to a 0600 file in a temporary directory it removes, and signs with no
-      # log entry. The served ver task installs packslip, which the caller's
+      # log entry. The caller's mise.toml [tools] pins packslip, which
       # mise.lock records.
       - name: Sign the packslip
         if: needs.plan.outputs.packslip-attest != '' && needs.plan.outputs.declared != ''
@@ -641,7 +644,7 @@ jobs:
           VERCTL_COMMIT: ${{ needs.plan.outputs.commit }}
           VERCTL_ATTEST: ${{ needs.plan.outputs.packslip-attest }}
           VERCTL_ASSETS_DIR: ${{ runner.temp }}/assets
-        run: ver release packslip
+        run: mise exec ${VERCTL_TOOL:+"${VERCTL_TOOL}"} -- ver release packslip
       # crates.io matches the token's repository and the caller's workflow
       # file against the crate's trusted publishers, and the action's post
       # step revokes the token when the job ends.
@@ -677,12 +680,13 @@ jobs:
           # Stage built assets into the mutable draft Release when missing
           # crates await local `verctl release bootstrap` instead of failing.
           VERCTL_STAGE_MISSING: "true"
-        # Runs the plan's ver binary directly from PATH.
-        run: ver release --github-output "$GITHUB_OUTPUT"
+        # Runs the planned verctl version (or this run's build from PATH when
+        # VERCTL_TOOL is empty).
+        run: mise exec ${VERCTL_TOOL:+"${VERCTL_TOOL}"} -- ver release --github-output "$GITHUB_OUTPUT"
       - name: Notice awaiting bootstrap
         if: steps.publish.outputs.staged == 'true'
         run: >-
-          echo "::notice title=Awaiting first-publish bootstrap::Mutable draft Release staged with all assets; run verctl release bootstrap locally to create missing crates, register trusted publishing, and publish the draft."
+          echo "::notice title=Awaiting first-publish bootstrap::Mutable draft Release staged with all assets; run ver release bootstrap locally to create missing crates, register trusted publishing, and publish the draft."
 
   propose:
     name: Open or update the Version PR
@@ -755,4 +759,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           VERCTL_PR: "true"
-        run: ver version
+        run: mise exec -- ver version
