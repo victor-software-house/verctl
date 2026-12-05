@@ -1165,18 +1165,20 @@ fn fragment_prerelease_directives_parse_and_reject_bad_tags() {
         parsed.packages[2].prerelease,
         Some(PrereleaseIntent::Graduate)
     );
-    assert!(
-        parse_str(
-            indoc! {"
-                ---
-                core: minor-rc1
-                ---
+    let bad_tag = parse_str(
+        indoc! {"
+            ---
+            core: minor-rc1
+            ---
 
-                Bad tag.
-            "},
-            "bad.md",
-        )
-        .is_err()
+            Bad tag.
+        "},
+        "bad.md",
+    )
+    .expect_err("bad tag");
+    assert_eq!(
+        format!("{bad_tag:#}"),
+        r#"bad.md: core: "minor-rc1": prerelease tag "rc1": a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals"#
     );
 }
 
@@ -1215,7 +1217,7 @@ fn manifest_carried_prerelease_continues_graduates_and_rejects_conflicts() {
     );
     let config = Config::load(&path).expect("config");
 
-    let patch = parse_str(
+    let patch_fragment = parse_str(
         indoc! {"
             ---
             core: patch
@@ -1226,7 +1228,7 @@ fn manifest_carried_prerelease_continues_graduates_and_rejects_conflicts() {
         "patch.md",
     )
     .expect("patch");
-    let continued = prepare::plan(&config, &[patch], root.path()).expect("continue");
+    let continued = prepare::plan(&config, &[patch_fragment], root.path()).expect("continue");
     assert_eq!(continued.len(), 1);
     assert_eq!(continued[0].to, "0.8.0-rc.3");
 

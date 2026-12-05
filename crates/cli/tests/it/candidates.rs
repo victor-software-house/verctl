@@ -51,11 +51,6 @@ fn version_args(root: &Path, extra: &[&str]) -> Output {
         .expect("run")
 }
 
-/// `verctl version --no-pr` in `root`.
-fn version(root: &Path) -> Output {
-    version_args(root, &[])
-}
-
 /// Runs `verctl version` with `extra`, requires it to pass, and commits what
 /// it wrote as the Version PR's merge would.
 fn release_args(repo: &TestRepo<'_>, extra: &[&str], subject: &str) {
