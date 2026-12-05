@@ -628,7 +628,7 @@ struct QueryContext<'a> {
 }
 
 #[cfg(test)]
-pub(super) const PUBLIC: QueryContext<'static> = QueryContext {
+const PUBLIC: QueryContext<'static> = QueryContext {
     index: registry::CRATES_IO_INDEX,
     env: &[],
     token: None,
