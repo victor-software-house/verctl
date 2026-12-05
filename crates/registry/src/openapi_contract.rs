@@ -11,7 +11,10 @@
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
-use crate::{block, client};
+use crate::fetch_text;
+use crate::openapi::{
+    array_element_schema, property, request_schema, resolve_parameter, response_schema,
+};
 
 /// Official live crates.io `OpenAPI` 3.1 endpoint.
 pub const CRATES_IO_OPENAPI_URL: &str = "https://crates.io/api/openapi.json";
@@ -24,21 +27,7 @@ pub const CRATES_IO_OPENAPI_URL: &str = "https://crates.io/api/openapi.json";
 /// Returns an error when the HTTP request fails, returns a non-success status,
 /// contains invalid JSON, or violates any contract expectation.
 pub fn fetch_and_verify(url: &str) -> Result<()> {
-    let text = block(async move {
-        let response = client()?
-            .get(url)
-            .send()
-            .await
-            .with_context(|| format!("GET {url}"))?;
-        let status = response.status();
-        if !status.is_success() {
-            bail!("GET {url}: {status}");
-        }
-        response
-            .text()
-            .await
-            .with_context(|| format!("read body from {url}"))
-    })?;
+    let text = fetch_text(url)?;
     let spec: Value =
         serde_json::from_str(&text).with_context(|| format!("parse OpenAPI JSON from {url}"))?;
     verify(&spec)
@@ -70,69 +59,6 @@ pub fn verify(spec: &Value) -> Result<()> {
         bail!("{message}");
     }
     Ok(())
-}
-
-fn resolve<'a>(spec: &'a Value, mut node: &'a Value) -> Option<&'a Value> {
-    for _ in 0..32 {
-        let Some(reference) = node.get("$ref").and_then(Value::as_str) else {
-            return Some(node);
-        };
-        let name = reference.strip_prefix("#/components/schemas/")?;
-        node = spec.get("components")?.get("schemas")?.get(name)?;
-    }
-    None
-}
-
-fn resolve_parameter<'a>(spec: &'a Value, mut node: &'a Value) -> Option<&'a Value> {
-    for _ in 0..32 {
-        let Some(reference) = node.get("$ref").and_then(Value::as_str) else {
-            return Some(node);
-        };
-        let name = reference.strip_prefix("#/components/parameters/")?;
-        node = spec.get("components")?.get("parameters")?.get(name)?;
-    }
-    None
-}
-
-fn response_schema<'a>(
-    spec: &'a Value,
-    path: &str,
-    method: &str,
-    status: &str,
-) -> Option<&'a Value> {
-    let node = spec
-        .get("paths")?
-        .get(path)?
-        .get(method)?
-        .get("responses")?
-        .get(status)?
-        .get("content")?
-        .get("application/json")?
-        .get("schema")?;
-    resolve(spec, node)
-}
-
-fn request_schema<'a>(spec: &'a Value, path: &str, method: &str) -> Option<&'a Value> {
-    let node = spec
-        .get("paths")?
-        .get(path)?
-        .get(method)?
-        .get("requestBody")?
-        .get("content")?
-        .get("application/json")?
-        .get("schema")?;
-    resolve(spec, node)
-}
-
-fn property<'a>(spec: &'a Value, schema: &'a Value, name: &str) -> Option<&'a Value> {
-    let resolved = resolve(spec, schema)?;
-    let prop = resolved.get("properties")?.get(name)?;
-    resolve(spec, prop)
-}
-
-fn array_element_schema<'a>(spec: &'a Value, schema: &'a Value) -> Option<&'a Value> {
-    let items = resolve(spec, schema)?.get("items")?;
-    resolve(spec, items)
 }
 
 fn check_owners(spec: &Value, problems: &mut Vec<String>) {

@@ -57,7 +57,9 @@ pub(super) struct UploadPolicy<'a> {
 
 fn crate_or_package_name(upload: &Upload) -> String {
     match &upload.check {
-        registry::Check::CratesIo { name } => name.clone(),
+        registry::Check::CratesIo { name } | registry::Check::Npm { registry: _, name } => {
+            name.clone()
+        }
         registry::Check::Query { argv: _, dir: _ } | registry::Check::Unchecked => {
             upload.name.clone()
         }
@@ -139,7 +141,12 @@ pub(super) fn eligible_stage_uploads<'a>(
                             .iter()
                             .any(|dep| blocked.contains(dep))
                 }
-                registry::Check::Query { argv: _, dir: _ } | registry::Check::Unchecked => false,
+                registry::Check::Npm {
+                    registry: _,
+                    name: _,
+                }
+                | registry::Check::Query { argv: _, dir: _ }
+                | registry::Check::Unchecked => false,
             };
             if is_eligible {
                 kept.push(upload.clone());

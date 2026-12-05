@@ -732,6 +732,10 @@ Stock crates.io uploads with a registry token package once via `cargo package` a
 Before waiting on a burst window, on a pre-spent `429`, or on any fatal upload error, `release bootstrap` registers trusted publishing for every crate created so far right away.  
 Plain `release` stops on a reactive `429`, records the retry time in its draft Release, and skips every published crate on rerun.
 
+For npm-family packages targeting public npm (`registry.npmjs.org` or another OIDC-capable npm registry), `verctl release bootstrap [PACKAGE]...` and `verctl release trust [PACKAGE]...` run interactively with no pre-minted static token required.
+They authenticate once per registry through npm's browser web login (`POST /-/v1/login`) and pack tarballs with the package's resolved packer (`bun`, `pnpm`, `npm`, or `yarn`).
+They also handle `401` 2FA OTP browser approval automatically, wait for packument and `HEAD <dist.tarball>` readiness, and register the repository's GitHub Actions OIDC trusted publisher (`release_workflow`).
+
 ### Registry tokens
 
 `release` reads the registry token from `VERCTL_REGISTRY_TOKEN` or `VERCTL_TRUSTED_PUBLISHING_TOKEN`, which no flag takes.  
@@ -762,21 +766,28 @@ Locally `git clone` already has the ref; otherwise run `git remote set-head orig
 
 ## Publishers
 
-A package's manifest names its publisher: `Cargo.toml` publishes with cargo, and `package.json` with bun.  
-Cargo and bun are stock recipes.  
-Name `publisher` only to choose another.  
+A package's manifest names its publisher: `Cargo.toml` publishes with cargo, and `package.json` publishes through verctl's npm registry client using the repository's lockfile packer (`bun`, `pnpm`, `npm`, or `yarn`, defaulting to `bun`).
+`cargo`, `bun`, `pnpm`, `npm`, and `yarn` are stock recipes.
+Name `publisher` only to choose another.
 A `publishers` entry contains a command, argv plus placeholders, and adds another stack without a new verb.
 
 ### Publish options
 
-`publish` as a mapping contains options of the package's publisher.  
-Options keep the publisher's upload command, its registry check, and the member-by-member upload of a workspace.  
+`publish` as a mapping contains options of the package's publisher.
+Options keep the publisher's upload command, its registry check, and the member-by-member upload of a workspace.
 `publish` as a list replaces the whole upload command, and the package then has no registry check unless it sets `query`.
 
-Cargo has one option, `verify`, which is `true` when omitted.  
-`verify: false` adds `--no-verify`, so `cargo publish` uploads without building the packed crate again.  
-Set it when CI already builds the packed crate on every commit the default branch receives, such as a `cargo package` step the merge queue requires.  
-Bun has no options.
+Cargo has one option, `verify`, which is `true` when omitted.
+`verify: false` adds `--no-verify`, so `cargo publish` uploads without building the packed crate again.
+Set it when CI already builds the packed crate on every commit the default branch receives, such as a `cargo package` step the merge queue requires.
+
+npm-family publishers (`bun`, `pnpm`, `npm`, `yarn`) pack a `.tgz` archive with the package manager and upload directly through `verctl-registry`'s npm HTTP client.
+They accept three options:
+
+- `access`: `"public"` or `"restricted"` (defaults to `package.json`'s `publishConfig.access`, else `"public"` on `registry.npmjs.org` and `"restricted"` on other registries).
+- `auth`: `"auto"` (default: GitHub Actions OIDC on public npm, static token or `GITHUB_TOKEN` on GitHub Packages), `"oidc"`, or `"token"`.
+  In CI, static `VERCTL_REGISTRY_TOKEN` is refused for public npm unless `auth = "token"` is explicit.
+- `provenance`: `"auto"` (default: signs and attaches a keyless Sigstore v0.3 SLSA provenance bundle on public GitHub Actions repositories publishing a public package via OIDC), `true` (`"always"`), or `false` (`"never"`).
 
 An option the publisher does not have, a value of the wrong type, and options beside a replaced command fail the load.  
 The error shows the setting to remove.  
@@ -796,10 +807,11 @@ A `registry` or `publish` beside `publisher: none` fails the load, and beside a 
 
 ### Registry checks
 
-Before a publisher runs, `release` checks the registry.  
-A stock cargo package whose publish target is crates.io is read from the crates.io sparse index.  
-Its publish target is crates.io when its `registry`, its manifest's `publish`, and Cargo's `registry.default` all agree.  
-Any other package runs its recipe's `query` in its directory (stock bun: `bun pm view {name}@{version} version`).
+Before a publisher runs, `release` checks the registry.
+A stock cargo package whose publish target is crates.io is read from the crates.io sparse index.
+Its publish target is crates.io when its `registry`, its manifest's `publish`, and Cargo's `registry.default` all agree.
+A stock npm-family package (`bun`, `pnpm`, `npm`, `yarn`) checks the registry packument and confirms `HEAD <dist.tarball>` returns `200 OK` directly over HTTP.
+Any other package runs its recipe's `query` in its directory.
 
 A listed version is `already`, and its publisher does not run.  
 After a publish, `release` checks again for about two minutes, counting a failed check as not listed yet.  

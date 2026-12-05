@@ -457,7 +457,11 @@ fn publishes(
             recipe: _,
             options: _,
         }
-        | Publisher::Bun { recipe: _ }
+        | Publisher::Npm {
+            packer: _,
+            recipe: _,
+            options: _,
+        }
         | Publisher::Command { name: _, recipe: _ } => Publishes::Yes,
     }))
 }

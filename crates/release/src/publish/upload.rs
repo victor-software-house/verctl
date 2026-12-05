@@ -3,11 +3,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, thread};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use verctl_core::cooldown::COOLDOWN_OFF;
-use verctl_core::registry_token::NewCrates;
+use verctl_core::registry_token::{NewCrates, RegistryToken, refuse_ci_static_npm_token};
 use verctl_core::{members, process, stop};
 use verctl_github as github;
+use verctl_registry::npm::{
+    NpmPublishOutcome, PackedNpmPackage, npm_publish, pack_publish_document_with,
+};
 use verctl_registry::publish::{
     PackageMetadata, PublishOutcome, crates_io_publish, read_new_crate,
 };
@@ -19,9 +22,10 @@ use super::burst::{
     BurstHandling, CrateSlot, RATE_LIMIT, RateLimit, RateLimited, UploadStep, already_published,
     rate_limited,
 };
+use super::npm_auth::{is_public_npm_registry, maybe_attach_npm_provenance, resolve_npm_token};
 use super::steps::ReleaseStepPlan;
 use super::{Entry, PUBLISH_TIMEOUT, PendingRun, Row};
-use crate::publisher::Upload;
+use crate::publisher::{NpmAuth, NpmUpload, Upload};
 use crate::steps;
 
 /// An upload that failed: the package it belongs to, the stop its draft
@@ -130,6 +134,7 @@ struct UploadRunner<'a, 'b> {
 /// uploads (registry token plus `VERCTL_*` variables for step-based publishes).
 struct UploadEnv<'a> {
     token: Option<(&'a str, &'a str)>,
+    registry_token: Option<&'a RegistryToken>,
     extra: &'a [(&'static str, &'a str)],
     dir: Option<&'a Path>,
 }
@@ -185,6 +190,7 @@ impl UploadRunner<'_, '_> {
                 }
                 let upload_env = UploadEnv {
                     token: env,
+                    registry_token: policy.registry_token,
                     extra: extra_env,
                     dir: step_dir,
                 };
@@ -224,49 +230,49 @@ impl UploadRunner<'_, '_> {
         upload_env: &UploadEnv<'_>,
         slot: CrateSlot,
     ) -> Result<Option<String>, UploadFailure> {
+        if let Some(npm) = &upload.npm {
+            return self.upload_npm_direct(entry, upload, npm, coord, upload_env, slot);
+        }
         if let Some(token) = direct_upload_token(upload, upload_env.token) {
             let packaged = package_for_crates_io(upload).map_err(|error| {
                 self.flush_created();
                 stopped(entry, upload, error)
             })?;
-            let mut attempts: u8 = 0;
-            return loop {
-                match self.upload_direct(upload, coord, token, &packaged, &registry::LISTING_DELAYS)
-                {
-                    Ok(note) => break Ok(note),
-                    Err(error) => {
-                        match self.burst.handle_failure(
-                            &error,
-                            slot,
-                            &mut self.pending_trust,
-                            attempts,
-                        ) {
-                            UploadStep::Retry(delay) => {
-                                attempts = attempts.saturating_add(1);
-                                if !delay.is_zero() {
-                                    thread::sleep(delay);
-                                }
-                            }
-                            UploadStep::Stop => break Err(stopped(entry, upload, error)),
-                        }
-                    }
-                }
-            };
+            return self.retry_upload(entry, upload, slot, |runner, _attempt| {
+                runner.upload_direct(upload, coord, token, &packaged, &registry::LISTING_DELAYS)
+            });
         }
-        let mut attempts: u8 = 0;
-        loop {
-            let listing = if attempts == 0 {
+        self.retry_upload(entry, upload, slot, |runner, attempt| {
+            let listing = if attempt == 0 {
                 ListingCheck::AlreadyChecked
             } else {
                 ListingCheck::CheckFirst
             };
-            match publish_checked_with_listing(
+            publish_checked_with_listing(
                 upload,
                 upload_env,
-                self.crates_io.index,
+                runner.crates_io.index,
                 &registry::LISTING_DELAYS,
                 listing,
-            ) {
+            )
+        })
+    }
+
+    /// Run `attempt` under the shared burst / rate-limit retry loop, flushing
+    /// any pending trust rows on stop.
+    fn retry_upload<F>(
+        &mut self,
+        entry: &Entry,
+        upload: &Upload,
+        slot: CrateSlot,
+        mut attempt: F,
+    ) -> Result<Option<String>, UploadFailure>
+    where
+        F: FnMut(&mut Self, u8) -> Result<Option<String>>,
+    {
+        let mut attempts: u8 = 0;
+        loop {
+            match attempt(self, attempts) {
                 Ok(note) => return Ok(note),
                 Err(error) => {
                     match self
@@ -342,6 +348,111 @@ impl UploadRunner<'_, '_> {
             .into()),
         }
     }
+
+    /// Pack once with the resolved JS package manager (`bun`, `pnpm`, `npm`, or
+    /// `yarn`), validate the packed tarball, resolve OIDC or token auth, attach
+    /// keyless Sigstore v0.3 provenance when eligible, upload directly via
+    /// `PUT <registry>/<escaped-name>`, and wait for packument + tarball
+    /// readiness.
+    fn upload_npm_direct(
+        &mut self,
+        entry: &Entry,
+        upload: &Upload,
+        npm: &NpmUpload,
+        coord: &str,
+        upload_env: &UploadEnv<'_>,
+        slot: CrateSlot,
+    ) -> Result<Option<String>, UploadFailure> {
+        if is_public_npm_registry(&npm.registry) && npm.auth != NpmAuth::Token {
+            refuse_ci_static_npm_token(upload_env.registry_token).map_err(|error| {
+                self.flush_created();
+                stopped(entry, upload, error)
+            })?;
+        }
+        let resolved = resolve_npm_token(npm, &upload.name, upload_env.token).map_err(|error| {
+            self.flush_created();
+            stopped(entry, upload, error)
+        })?;
+        let mut packed = pack_publish_document_with(
+            npm.packer,
+            &upload.manifest,
+            &upload.name,
+            &upload.version,
+            npm.access.as_str(),
+            &npm.registry,
+            &npm.dist_tag,
+        )
+        .map_err(|error| {
+            self.flush_created();
+            stopped(entry, upload, error)
+        })?;
+        if let Err(error) = maybe_attach_npm_provenance(npm, &resolved, &mut packed) {
+            self.flush_created();
+            return Err(stopped(entry, upload, error));
+        }
+        let token = resolved.token;
+        self.retry_upload(entry, upload, slot, |runner, _attempt| {
+            upload_packed_npm(
+                upload,
+                &npm.registry,
+                &token,
+                &packed,
+                coord,
+                runner.crates_io.index,
+                &registry::LISTING_DELAYS,
+            )
+        })
+    }
+}
+
+pub(super) fn upload_packed_npm(
+    upload: &Upload,
+    registry_url: &str,
+    token: &str,
+    packed: &PackedNpmPackage,
+    coord: &str,
+    crates_index: &str,
+    delays: &[Duration],
+) -> Result<Option<String>> {
+    match npm_publish(registry_url, token, packed, None)? {
+        NpmPublishOutcome::Published => {
+            registry::wait_listed(
+                &upload.check,
+                crates_index,
+                coord,
+                &upload.version,
+                &[("NPM_TOKEN", token)],
+                delays,
+            )?;
+            Ok(None)
+        }
+        NpmPublishOutcome::AlreadyPublished => {
+            registry::wait_listed(
+                &upload.check,
+                crates_index,
+                coord,
+                &upload.version,
+                &[("NPM_TOKEN", token)],
+                delays,
+            )?;
+            Ok(Some("already".to_owned()))
+        }
+        NpmPublishOutcome::RateLimited {
+            retry_after,
+            retry_at,
+            detail: _,
+        } => Err(RateLimited {
+            coord: coord.to_owned(),
+            limit: RateLimit {
+                retry_after,
+                retry_at,
+            },
+        }
+        .into()),
+        NpmPublishOutcome::OtpRequired(_) => bail!(
+            "npm publish {coord} to {registry_url} requires interactive 2FA OTP; run `verctl release bootstrap` locally for initial publish or configure npm OIDC trusted publishing with `verctl release trust`"
+        ),
+    }
 }
 
 /// Packaged `.crate` archive and its parsed crates.io `NewCrate` metadata.
@@ -407,6 +518,10 @@ fn creates(upload: &Upload, new_crates: &NewCrates, api: &str) -> Result<bool> {
             Ok(registry::crates_io_user_owners(api, name)?.is_none())
         }
         registry::Check::CratesIo { name: _ }
+        | registry::Check::Npm {
+            registry: _,
+            name: _,
+        }
         | registry::Check::Query { argv: _, dir: _ }
         | registry::Check::Unchecked => Ok(false),
     }
@@ -508,6 +623,7 @@ pub(super) fn publish_checked(
 ) -> Result<Option<String>> {
     let upload_env = UploadEnv {
         token: env,
+        registry_token: None,
         extra: &[],
         dir: None,
     };

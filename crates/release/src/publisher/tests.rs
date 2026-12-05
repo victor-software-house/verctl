@@ -6,7 +6,10 @@ use verctl_core::config::{Config, PublishOptions};
 use verctl_registry::Check;
 use verctl_test_support::{Root, Suite};
 
-use super::{PublisherSpec, expand, registry_check, resolve, resolve_for_version};
+use super::{
+    NpmAccess, NpmAuth, NpmPacker, NpmProvenance, PublisherSpec, expand, registry_check, resolve,
+    resolve_for_version, uploads,
+};
 use crate::publish;
 
 fn words(parts: &[&str]) -> Vec<String> {
@@ -361,10 +364,13 @@ fn stock_bun_queries_the_registry() {
             path: package.json
             publisher: bun
     "});
-    let Check::Query { argv, dir: _ } = &found[0] else {
-        panic!("expected a query, got {:?}", found[0]);
-    };
-    assert_eq!(argv, &["bun", "pm", "view", "@acme/web@0.4.6", "version"]);
+    assert_eq!(
+        found,
+        vec![Check::Npm {
+            registry: "https://registry.npmjs.org".into(),
+            name: "@acme/web".into(),
+        }]
+    );
 }
 
 #[test]
@@ -376,20 +382,12 @@ fn a_bun_query_asks_the_registry_the_upload_goes_to() {
             publisher: bun
             registry: github
     "});
-    let Check::Query { argv, dir: _ } = &found[0] else {
-        panic!("expected a query, got {:?}", found[0]);
-    };
     assert_eq!(
-        argv,
-        &[
-            "bun",
-            "pm",
-            "view",
-            "@acme/web@0.4.6",
-            "version",
-            "--registry",
-            "https://npm.pkg.github.com",
-        ]
+        found,
+        vec![Check::Npm {
+            registry: "https://npm.pkg.github.com".into(),
+            name: "@acme/web".into(),
+        }]
     );
 }
 
@@ -488,7 +486,7 @@ fn uploads_for(yaml: &str, root: &Path) -> Vec<super::Upload> {
         label,
         argv,
     };
-    super::uploads(&config, spec, root, &entry).unwrap()
+    uploads(&config, spec, root, &entry).unwrap()
 }
 
 #[test]
@@ -581,7 +579,11 @@ fn shape(publisher: &super::Publisher) -> String {
             recipe: _,
             options: _,
         } => "cargo, no verify".into(),
-        super::Publisher::Bun { recipe: _ } => "bun".into(),
+        super::Publisher::Npm {
+            packer,
+            recipe: _,
+            options: _,
+        } => packer.as_str().to_owned(),
         super::Publisher::Command { name, recipe: _ } => format!("command {name}"),
     }
 }
@@ -783,4 +785,106 @@ fn options_reach_every_member() {
         found[0].argv[found[0].argv.len() - 3..],
         ["--no-verify", "--package", "demo-core"]
     );
+}
+
+#[test]
+fn bun_options_and_publish_config_resolve_direct_npm_upload() {
+    let suite = Suite::new("publisher-bun-npm-upload");
+    let root = suite.scenario("bun-direct");
+    root.file(
+        "package.json",
+        indoc! {r#"
+            {
+              "name": "@acme/pkg",
+              "version": "1.2.0-rc.1",
+              "publishConfig": {
+                "registry": "https://npm.pkg.github.com",
+                "access": "restricted"
+              }
+            }
+        "#},
+    );
+    let config = Config::parse(indoc! {"
+        packages:
+          - name: pkg
+            path: package.json
+            publish:
+              auth: oidc
+              access: public
+    "})
+    .unwrap();
+    let (label, _, argv) =
+        resolve_for_version(&config, &config.packages[0], root.path(), "1.2.0-rc.1").unwrap();
+    assert_eq!(label, "bun, access public, auth oidc");
+    assert_eq!(&argv[argv.len() - 2..], ["--tag", "rc"]);
+
+    let entry = publish::Entry {
+        name: "pkg".into(),
+        label,
+        noun: "package".into(),
+        version: "1.2.0-rc.1".into(),
+        argv,
+    };
+    let found = uploads(&config, &config.packages[0], root.path(), &entry).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].name, "@acme/pkg");
+    assert_eq!(
+        found[0].check,
+        Check::Npm {
+            registry: "https://npm.pkg.github.com".into(),
+            name: "@acme/pkg".into(),
+        }
+    );
+    let npm = found[0].npm.as_ref().expect("direct npm target");
+    assert_eq!(npm.packer, NpmPacker::Bun);
+    assert_eq!(npm.registry, "https://npm.pkg.github.com");
+    assert_eq!(npm.access, NpmAccess::Public);
+    assert_eq!(npm.auth, NpmAuth::Oidc);
+    assert_eq!(npm.provenance, NpmProvenance::Auto);
+    assert_eq!(npm.dist_tag, "rc");
+}
+
+#[test]
+fn npm_packer_auto_detects_lockfiles_and_accepts_explicit_publishers() {
+    let suite = Suite::new("publisher-npm-packers");
+    for (lockfile, expected) in [
+        ("pnpm-lock.yaml", NpmPacker::Pnpm),
+        ("yarn.lock", NpmPacker::Yarn),
+        ("package-lock.json", NpmPacker::Npm),
+        ("bun.lock", NpmPacker::Bun),
+    ] {
+        let root = suite.scenario(expected.as_str());
+        root.file(
+            "package.json",
+            r#"{"name": "@acme/pkg", "version": "1.0.0"}"#,
+        );
+        root.file(lockfile, "");
+        let config = Config::parse(indoc! {"
+            packages:
+              - name: pkg
+                path: package.json
+                publish:
+                  provenance: true
+        "})
+        .unwrap();
+        let (label, _, argv) =
+            resolve_for_version(&config, &config.packages[0], root.path(), "1.0.0").unwrap();
+        assert_eq!(label, format!("{}, provenance", expected.as_str()));
+        assert_eq!(
+            argv.first().map(String::as_str),
+            Some(expected.as_str()),
+            "inferred recipe argv must match lockfile packer"
+        );
+        let entry = publish::Entry {
+            name: "pkg".into(),
+            label,
+            noun: "package".into(),
+            version: "1.0.0".into(),
+            argv,
+        };
+        let found = uploads(&config, &config.packages[0], root.path(), &entry).unwrap();
+        let npm = found[0].npm.as_ref().expect("direct npm upload");
+        assert_eq!(npm.packer, expected);
+        assert_eq!(npm.provenance, NpmProvenance::Always);
+    }
 }

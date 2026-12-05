@@ -25,6 +25,7 @@ mod bootstrap_defer;
 mod burst;
 mod dry_run;
 mod hooks;
+mod npm_auth;
 mod prepare;
 mod steps;
 mod tags;

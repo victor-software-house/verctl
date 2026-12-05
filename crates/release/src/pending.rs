@@ -656,11 +656,22 @@ fn uploads_listed_with(
         }
         let live = match (&upload.check, count.as_deref_mut()) {
             (Check::Unchecked, _) => release.tag.is_some() || (release.release && !release.draft),
-            (check @ (Check::CratesIo { name: _ } | Check::Query { argv: _, dir: _ }), None) => {
-                check.lists(asked.index, &upload.version, asked.env)?
-            }
             (
-                check @ (Check::CratesIo { name: _ } | Check::Query { argv: _, dir: _ }),
+                check @ (Check::CratesIo { name: _ }
+                | Check::Npm {
+                    registry: _,
+                    name: _,
+                }
+                | Check::Query { argv: _, dir: _ }),
+                None,
+            ) => check.lists(asked.index, &upload.version, asked.env)?,
+            (
+                check @ (Check::CratesIo { name: _ }
+                | Check::Npm {
+                    registry: _,
+                    name: _,
+                }
+                | Check::Query { argv: _, dir: _ }),
                 Some(count),
             ) => count.ask(check, &upload.version, asked, noun)?,
         };

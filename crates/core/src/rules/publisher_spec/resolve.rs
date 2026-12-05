@@ -3,6 +3,7 @@ use std::path::Path;
 use anyhow::{Result, ensure};
 
 use super::PublisherSpec;
+use super::npm::{NpmPacker, NpmPublish};
 use crate::config::{Config, EcosystemSpec, PackageSpec, Prerelease, PublishOptions, StepSpec};
 use crate::{members, opt_out};
 
@@ -110,10 +111,16 @@ pub enum Publisher {
         /// The package's cargo options.
         options: CargoPublish,
     },
-    /// The built-in bun upload, checked by its stock query.
-    Bun {
-        /// The stock recipe under any `publishers.bun` fields.
+    /// Any built-in JS/TS package manager (`bun`, `pnpm`, `npm`, `yarn`)
+    /// packing a tarball and publishing directly through verctl's shared npm
+    /// registry client.
+    Npm {
+        /// Which JS package manager packs the `.tgz` tarball.
+        packer: NpmPacker,
+        /// The stock recipe under any `publishers.<tool>` fields.
         recipe: PublisherSpec,
+        /// The package's npm registry publish options.
+        options: NpmPublish,
     },
     /// A command the repository wrote: a `publish` list on the package, or a
     /// `publishers` entry with its own `argv`. Only a `query` it declares
@@ -131,7 +138,10 @@ impl Publisher {
     /// The publisher of `spec` from `.config/ver.toml` alone, reading no
     /// manifest. The error names what to change in the file.
     fn declared(config: &Config, spec: &PackageSpec) -> Result<Self, String> {
-        let name = publisher_name(config, spec);
+        Self::declared_as(config, spec, publisher_name(config, spec))
+    }
+
+    fn declared_as(config: &Config, spec: &PackageSpec, name: &str) -> Result<Self, String> {
         if name == RELEASE_ONLY {
             if let Some(options) = spec.publish_options().filter(|options| !options.is_empty()) {
                 return Err(no_options(&spec.name, name, options));
@@ -182,10 +192,12 @@ impl Publisher {
                     options: CargoPublish::read(&spec.name, written)?,
                 });
             }
-            if let Some(options) = written {
-                return Err(no_options(&spec.name, name, options));
-            }
-            return Ok(Self::Bun { recipe });
+            let packer = NpmPacker::from_name(name).unwrap_or(NpmPacker::Bun);
+            return Ok(Self::Npm {
+                packer,
+                recipe,
+                options: NpmPublish::read(&spec.name, name, written)?,
+            });
         }
         if let Some(options) = written {
             return Err(if built_in && entry_replaces {
@@ -339,18 +351,33 @@ impl Publisher {
         root: &Path,
         tree: &Path,
     ) -> Result<(Self, Option<&'static str>)> {
-        let declared = Self::declared(config, spec).map_err(anyhow::Error::msg)?;
+        let manifest_path = root.join(&spec.path);
+        let inferred_name = if spec.publisher.is_none()
+            && spec.ecosystem.is_none()
+            && publisher_name(config, spec) == "bun"
+        {
+            let manifest_dir = super::package_dir(&manifest_path);
+            NpmPacker::detect(manifest_dir, root).as_str()
+        } else {
+            publisher_name(config, spec)
+        };
+        let declared =
+            Self::declared_as(config, spec, inferred_name).map_err(anyhow::Error::msg)?;
         let built_in = matches!(
             declared,
             Self::Cargo {
                 recipe: _,
                 options: _
-            } | Self::Bun { recipe: _ }
+            } | Self::Npm {
+                packer: _,
+                recipe: _,
+                options: _
+            }
         );
         if spec.publisher.is_some() || !built_in {
             return Ok((declared, None));
         }
-        Ok(opt_out::opt_out(&root.join(&spec.path), tree)?
+        Ok(opt_out::opt_out(&manifest_path, tree)?
             .map_or((declared, None), |reason| (Self::ReleaseOnly, Some(reason))))
     }
 }
@@ -453,14 +480,18 @@ fn resolve_tagged(
     dist_tag: Option<&str>,
 ) -> Result<(String, String, Vec<String>)> {
     let publisher = Publisher::of(config, spec, root)?;
-    let (name, recipe, options) = match &publisher {
+    let (name, recipe, cargo_options, npm_options) = match &publisher {
         Publisher::ReleaseOnly => {
             let noun = spec.noun.clone().unwrap_or_else(|| "package".into());
             return Ok(("release only".into(), noun, Vec::new()));
         }
-        Publisher::Cargo { recipe, options } => ("cargo", recipe, Some(*options)),
-        Publisher::Bun { recipe } => ("bun", recipe, None),
-        Publisher::Command { name, recipe } => (name.as_str(), recipe, None),
+        Publisher::Cargo { recipe, options } => ("cargo", recipe, Some(*options), None),
+        Publisher::Npm {
+            packer,
+            recipe,
+            options,
+        } => (packer.as_str(), recipe, None, Some(*options)),
+        Publisher::Command { name, recipe } => (name.as_str(), recipe, None, None),
     };
     if spec.publish_command().is_none()
         && let Some(step_name) = spec.effective_publish_step(config)
@@ -494,16 +525,19 @@ fn resolve_tagged(
     {
         label = format!("{label} {registry}");
     }
-    if let Some(options) = options {
+    if let Some(options) = cargo_options {
         argv.extend(options.args().iter().map(|part| (*part).to_owned()));
         if let Some(note) = options.note() {
             label = format!("{label}, {note}");
         }
     }
-    if matches!(publisher, Publisher::Bun { recipe: _ })
-        && let Some(tag) = dist_tag
-    {
-        argv.extend(["--tag".to_owned(), tag.to_owned()]);
+    if let Some(options) = npm_options {
+        if let Some(note) = options.note() {
+            label = format!("{label}, {note}");
+        }
+        if let Some(tag) = dist_tag {
+            argv.extend(["--tag".to_owned(), tag.to_owned()]);
+        }
     }
     Ok((label, noun, argv))
 }

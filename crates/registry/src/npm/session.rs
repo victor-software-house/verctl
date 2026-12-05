@@ -1,0 +1,272 @@
+//! Interactive npm session runner for local `release bootstrap` and
+//! `release trust`: drives [`run_interactive_step`] over
+//! browser web login, `401` 2FA OTP recovery, OTP-safe `429` retries, and
+//! idempotent GitHub Actions trusted-publisher registration.
+
+use std::time::{Duration, SystemTime};
+use std::{fmt, thread};
+
+use anyhow::Result;
+
+use super::client::{NpmPublishOutcome, npm_publish};
+use super::pack::PackedNpmPackage;
+use super::trust::{
+    GITHUB_TRUST_PUBLISH, GithubTrustedPublisher, NpmTrustOutcome, TrustEntry,
+    npm_create_github_trust_checked, npm_list_trust_checked,
+};
+use super::web_auth::{poll_web_token, request_login_urls};
+use crate::protocol::{
+    EnforcementRequest, EntryMatch, InteractiveReply, ReconcileMode, SessionRetryConfig,
+    TokenPublishState, TrustPlan, plan_trust_step, run_interactive_step,
+};
+
+/// Polling interval while waiting for interactive browser approval.
+const POLL_INTERVAL: Duration = Duration::from_secs(1);
+
+type BrowserOpener<'a> = Box<dyn FnMut(&str, &str) -> Result<()> + 'a>;
+
+/// Interactive npm session storing a bearer session token and an optional
+/// reusable 2FA OTP token (kept strictly distinct from the login session
+/// token, since npm rejects using a login token as `npm-otp`).
+pub struct NpmWebSession<'a> {
+    registry: &'a str,
+    token: String,
+    otp: Option<String>,
+    retry: SessionRetryConfig,
+    poll_interval: Duration,
+    poll_timeout: Duration,
+    rate_limit_sleep: Box<dyn FnMut(Duration) + 'a>,
+    open_browser: BrowserOpener<'a>,
+}
+
+impl fmt::Debug for NpmWebSession<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NpmWebSession")
+            .field("registry", &self.registry)
+            .field("token", &"<redacted>")
+            .field("has_otp", &self.otp.is_some())
+            .field("retry", &self.retry)
+            .field("poll_interval", &self.poll_interval)
+            .field("poll_timeout", &self.poll_timeout)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Outcome of ensuring a GitHub Actions trusted publisher entry on npm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NpmTrustEnsure {
+    /// Entry was created on this run.
+    Created,
+    /// Equivalent entry was already configured on npm.
+    AlreadyConfigured,
+}
+
+impl<'a> NpmWebSession<'a> {
+    /// Create a session from an existing bearer token and browser-prompt
+    /// callback (`open_browser(purpose, auth_url)`).
+    pub fn with_token<F>(registry: &'a str, token: String, open_browser: F) -> Self
+    where
+        F: FnMut(&str, &str) -> Result<()> + 'a,
+    {
+        Self {
+            registry,
+            token,
+            otp: None,
+            retry: SessionRetryConfig::default(),
+            poll_interval: POLL_INTERVAL,
+            poll_timeout: Duration::from_mins(5),
+            rate_limit_sleep: Box::new(thread::sleep),
+            open_browser: Box::new(open_browser),
+        }
+    }
+
+    /// Authenticate interactively through npm's web login endpoint
+    /// (`POST /-/v1/login`), invoking `open_browser("npm login", login_url)`
+    /// and polling `done` until approved.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when login URL creation, browser opening, or polling
+    /// fails.
+    pub fn login<F>(registry: &'a str, hostname: &str, mut open_browser: F) -> Result<Self>
+    where
+        F: FnMut(&str, &str) -> Result<()> + 'a,
+    {
+        let urls = request_login_urls(registry, hostname)?;
+        open_browser("npm login", &urls.login)?;
+        let token = poll_web_token(&urls.done, POLL_INTERVAL, Duration::from_mins(5))?;
+        Ok(Self::with_token(registry, token, open_browser))
+    }
+
+    /// Override retry limits, poll timing, and rate-limit sleep callback.
+    #[must_use]
+    pub fn with_timing<S>(
+        mut self,
+        poll_interval: Duration,
+        poll_timeout: Duration,
+        sleep: S,
+    ) -> Self
+    where
+        S: FnMut(Duration) + 'a,
+    {
+        self.poll_interval = poll_interval;
+        self.poll_timeout = poll_timeout;
+        self.rate_limit_sleep = Box::new(sleep);
+        self
+    }
+
+    /// Override the session's OTP and rate-limit retry policy.
+    #[must_use]
+    pub const fn with_retry_config(mut self, retry: SessionRetryConfig) -> Self {
+        self.retry = retry;
+        self
+    }
+
+    /// The bearer session token held by this session.
+    #[must_use]
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    /// Upload `packed`, transparently resolving `401` browser 2FA OTP
+    /// challenges and retrying `429` rate limits through
+    /// [`run_interactive_step`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the registry refuses the upload or exhausts OTP
+    /// or rate-limit retries.
+    pub fn publish(&mut self, packed: &PackedNpmPackage) -> Result<NpmPublishOutcome> {
+        let operation = format!("npm publish {}@{}", packed.name, packed.version);
+        let registry = self.registry;
+        let token = &self.token;
+        let poll_interval = self.poll_interval;
+        let poll_timeout = self.poll_timeout;
+        let open_browser = &mut self.open_browser;
+        let sleep = &mut self.rate_limit_sleep;
+        run_interactive_step(
+            &operation,
+            self.retry,
+            &mut self.otp,
+            |otp| match npm_publish(registry, token, packed, otp)? {
+                outcome @ (NpmPublishOutcome::Published | NpmPublishOutcome::AlreadyPublished) => {
+                    Ok(InteractiveReply::Ready(outcome))
+                }
+                NpmPublishOutcome::OtpRequired(urls) => Ok(InteractiveReply::OtpRequired(urls)),
+                NpmPublishOutcome::RateLimited {
+                    retry_after: _,
+                    retry_at,
+                    detail: _,
+                } => {
+                    let wait = retry_at.and_then(|at| at.duration_since(SystemTime::now()).ok());
+                    Ok(InteractiveReply::RateLimited(wait))
+                }
+            },
+            |purpose, urls| {
+                open_browser(purpose, &urls.login)?;
+                poll_web_token(&urls.done, poll_interval, poll_timeout)
+            },
+            sleep,
+        )
+    }
+
+    /// List existing trusted-publisher entries for `package_name`, handling
+    /// `401` OTP challenges and `429` rate limits transparently.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the registry call fails or retries are exhausted.
+    pub fn list_trust(&mut self, package_name: &str) -> Result<Vec<TrustEntry>> {
+        self.run_trust_op(
+            &format!("npm 2FA trust list for {package_name}"),
+            |registry, token, otp| npm_list_trust_checked(registry, package_name, token, otp),
+        )
+    }
+
+    /// Ensure `target` is registered as a GitHub Actions trusted publisher for
+    /// `package_name` (idempotent: skips `POST` when already present).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when listing or creating the trust entry fails.
+    pub fn ensure_github_trust(
+        &mut self,
+        package_name: &str,
+        target: &GithubTrustedPublisher,
+    ) -> Result<NpmTrustEnsure> {
+        let existing = self.list_trust(package_name)?;
+        let matched = if existing
+            .iter()
+            .any(|entry| matches_github_target(entry, target))
+        {
+            EntryMatch::Present
+        } else {
+            EntryMatch::Missing
+        };
+        match plan_trust_step(
+            matched,
+            existing.len(),
+            None,
+            TokenPublishState::TrustedOnlyOrUnsupported,
+            EnforcementRequest::Skip,
+            ReconcileMode::Apply,
+        ) {
+            TrustPlan::AlreadySet
+            | TrustPlan::WouldAdd
+            | TrustPlan::WouldEnforce
+            | TrustPlan::AtLimit { count: _, limit: _ }
+            | TrustPlan::EnforceOnly => Ok(NpmTrustEnsure::AlreadyConfigured),
+            TrustPlan::Create { then_enforce: _ } => {
+                self.run_trust_op(
+                    &format!("npm 2FA trust setup for {package_name}"),
+                    |registry, token, otp| {
+                        npm_create_github_trust_checked(registry, package_name, token, target, otp)
+                    },
+                )?;
+                Ok(NpmTrustEnsure::Created)
+            }
+        }
+    }
+
+    fn run_trust_op<T, F>(&mut self, purpose: &str, mut op: F) -> Result<T>
+    where
+        F: FnMut(&str, &str, Option<&str>) -> Result<NpmTrustOutcome<T>>,
+    {
+        let registry = self.registry;
+        let token = &self.token;
+        let poll_interval = self.poll_interval;
+        let poll_timeout = self.poll_timeout;
+        let open_browser = &mut self.open_browser;
+        let sleep = &mut self.rate_limit_sleep;
+        run_interactive_step(
+            purpose,
+            self.retry,
+            &mut self.otp,
+            |otp| match op(registry, token, otp)? {
+                NpmTrustOutcome::Ready(val) => Ok(InteractiveReply::Ready(val)),
+                NpmTrustOutcome::OtpRequired(urls) => Ok(InteractiveReply::OtpRequired(urls)),
+                NpmTrustOutcome::RateLimited(delay) => Ok(InteractiveReply::RateLimited(delay)),
+            },
+            |label, urls| {
+                open_browser(label, &urls.login)?;
+                poll_web_token(&urls.done, poll_interval, poll_timeout)
+            },
+            sleep,
+        )
+    }
+}
+
+/// Whether `entry` grants GitHub Actions OIDC publish permission matching
+/// `target`.
+#[must_use]
+pub fn matches_github_target(entry: &TrustEntry, target: &GithubTrustedPublisher) -> bool {
+    entry.kind.eq_ignore_ascii_case("github")
+        && entry.repository.eq_ignore_ascii_case(&target.repository)
+        && entry.workflow == target.workflow
+        && entry.environment == target.environment
+        && (entry.permissions.is_empty()
+            || entry
+                .permissions
+                .iter()
+                .any(|perm| perm == GITHUB_TRUST_PUBLISH))
+}

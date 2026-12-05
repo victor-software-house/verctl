@@ -208,7 +208,7 @@ queue:
     blocked_by: []
     acceptance:
       - CLI accepts --promote (VERCTL_PROMOTE) and rejects --graduate as an unknown argument
-      - Fragment frontmatter accepts <pkg>: promote, workflows/actions expose promote, and Version PR bodies emit Promoting prerelease to stable and <!-- verctl:promote:... -->
+      - "Fragment frontmatter accepts <pkg>: promote, workflows/actions expose promote, and Version PR bodies emit Promoting prerelease to stable and <!-- verctl:promote:... -->"
     notes:
       - 2026-12-05, operator chose promote over graduate before cutting 0.10.0-rc.4 and directed releasing another RC before promoting verctl itself to stable 0.10.0.
 
@@ -242,6 +242,55 @@ queue:
       - Evaluate mise built-in prompt/input support versus a mise x interactive Rust wizard (for example cliclack or inquire in ver init) for configuring .config/ver.toml, mise.toml, and release.yml; implement before cutting stable 0.10.0 (stay on 0.10.0-rc.* until shipped).
     notes:
       - 'Operator requirements (2026-12-04): active queue right after VER-181 and before stable 0.10.0 (stay on rc candidates until delivered); assume only mise is installed (not pre-installed ver); invoke via a mise one-liner inside an existing repo; avoid Copier CLI UX and standalone shell scripts; modern multi-step interactive option selection similar to bun create next-app.'
+
+  - id: VER-189
+    title: Unify registry OpenAPI contract checks into outage-resilient workflow
+    scope: .github/workflows, crates/registry, mise-tasks
+    outcome: >-
+      crates.io and npm OpenAPI 3.1 contract checks share one outage-resilient weekly
+      workflow with bounded exponential backoff, Retry-After handling, and immediate
+      drift alerting without false alarms on transient outages
+    blocked_by: []
+    acceptance:
+      - A single weekly workflow verifies both crates.io and npm OpenAPI 3.1 contracts with bounded retry and Retry-After handling
+      - Transient 408, 429, and 5xx upstream outages are classified separately from real breaking schema drift
+      - Real breaking schema drift sends an actionable operator notification rather than silently failing a workflow or burying an unseen issue
+    notes:
+      - 2026-12-05, aligns verctl registry contract workflows with the outage-resilient freshness pattern adopted in lookup (LKP-019 and LKP-030).
+      - '2026-12-05, operator decision: daily schedule for npm OpenAPI drift, weekly for crates.io (easy one-line schedule config); on real breaking drift open/update one deduplicated GitHub Issue assigned to operator (triggering native GitHub email) plus open a PR queuing a qctl row in tasks.yaml.'
+
+  - id: VER-190
+    title: Add real JS packer E2E matrix, Verdaccio upload E2E, and Sigstore Staging OIDC smoke
+    scope: .github/workflows, crates/cli/tests/it, mise-tasks
+    outcome: >-
+      A pinned E2E matrix tests real bun, pnpm, npm, and yarn packing and upload against Verdaccio or loopback mocks, while a weekly ToS-clean smoke workflow verifies live Sigstore Staging (fulcio.sigstage.dev and rekor.sigstage.dev) OIDC signing plus read-only registry.npmjs.org packument and tarball probes without publishing spam versions
+    blocked_by: []
+    acceptance:
+      - An E2E test invokes real bun, pnpm, npm, and yarn binaries pinned in a mise e2e profile against a local Verdaccio or loopback mock registry, verifying workspace/catalog resolution, README extraction, and script suppression
+      - A weekly ToS-clean workflow verifies live Sigstore Staging (fulcio.sigstage.dev and rekor.sigstage.dev) OIDC signing plus read-only registry.npmjs.org packument and HEAD tarball probes without publishing throwaway packages to public npm
+    notes:
+      - 2026-12-05, pairs with VER-189 (outage-resilient OpenAPI contract checks) to mirror crates.io staging-smoke.yml drift protection for npm and JS package managers.
+      - 2026-12-05, revised to respect npm Acceptable Use / anti-spam policy (never publish weekly dummy packages to registry.npmjs.org); uses real local Verdaccio/loopback E2E + Sigstore Staging + read-only public npm probes.
+      - '2026-12-05, operator decision: run daily (easy configurable schedule) with operator-assigned GitHub Issue for native GitHub email plus PR queuing a qctl row in tasks.yaml on real drift.'
+
+  - id: VER-191
+    title: >-
+      Enforce strict PQ TLS on PQ-capable hosts with age-style warnings and daily
+      capability watcher
+    scope: .config, .github/workflows, crates/registry, crates/github, crates/core
+    outcome: >-
+      A declarative host capability manifest enforces strict X25519MLKEM768 PQ-only
+      TLS by default on PQ-capable hosts (crates.io, Sigstore,
+      raw.githubusercontent.com), emits age-style stderr warnings on classical fallback for legacy hosts
+      (GitHub, npmjs) with VERCTL_PQC_REQUIRED and VERCTL_PQC_WARNINGS overrides, and runs a
+      daily scheduled probe that opens a PR promoting any host once it gains PQ support
+    blocked_by: []
+    acceptance:
+      - Declarative PQ host manifest classifies PQ-capable vs legacy-fallback endpoints with strict PQ-only rustls ClientConfig on PQ-capable hosts
+      - Classical non-PQ fallback emits a concise age-style stderr warning naming host and negotiated group, with VERCTL_PQC_REQUIRED=yes for global strict mode and VERCTL_PQC_WARNINGS=silence to opt out
+      - A daily scheduled workflow probes every declared host for X25519MLKEM768 support, opens a PR automatically when a legacy host gains PQ support, and alerts via assigned GitHub Issue plus tasks.yaml PR on PQ regressions
+    notes:
+      - '2026-12-05, operator decision based on live OpenSSL 3.5.9 probe: crates.io, index.crates.io, staging.crates.io, fulcio.sigstore.dev, rekor.sigstore.dev, and raw.githubusercontent.com support X25519MLKEM768 today while api.github.com, github.com, npm.pkg.github.com, and registry.npmjs.org (TLS 1.2) still require classical fallback.'
 
 horizon:
   - id: VER-038

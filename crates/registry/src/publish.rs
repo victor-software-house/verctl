@@ -27,7 +27,7 @@ use tar::Archive;
 use toml_edit::{DocumentMut, Item, TableLike, Value};
 use verctl_core::http_date;
 
-use crate::{block, user_agent};
+use crate::{block, parse_retry_after, user_agent};
 
 /// How long one direct `.crate` upload HTTP request may run.
 const UPLOAD_TIMEOUT: Duration = Duration::from_mins(5);
@@ -287,14 +287,7 @@ fn retry_from_headers(headers: &[String], detail: &str) -> (Option<String>, Opti
             if raw.is_empty() {
                 continue;
             }
-            if let Ok(seconds) = raw.parse::<u64>() {
-                let at = SystemTime::now().checked_add(Duration::from_secs(seconds));
-                return (Some(raw.to_owned()), at);
-            }
-            if let Some(at) = http_date::parse(raw) {
-                return (Some(raw.to_owned()), Some(at));
-            }
-            return (Some(raw.to_owned()), None);
+            return (Some(raw.to_owned()), parse_retry_after(raw));
         }
     }
     let lower = detail.to_ascii_lowercase();
