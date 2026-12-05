@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, File, Metadata};
 use std::io::Read;
@@ -141,7 +142,7 @@ pub fn prepare_branch_changes(
         .filter_pipeline(None)
         .context("load the .gitattributes filters")?;
 
-    let mut changes = Vec::new();
+    let mut changes_by_path: BTreeMap<String, BranchChange> = BTreeMap::new();
     for path in paths {
         let rel = workdir_rel(&workdir, path)?;
         let name = rel
@@ -149,32 +150,44 @@ pub fn prepare_branch_changes(
             .with_context(|| format!("path is not UTF-8: {}", rel.display()))?
             .to_owned();
         let abs = workdir.join(&rel);
+        let parent_entry = parent_tree.lookup_entry_by_path(&rel).ok().flatten();
         if abs.symlink_metadata().is_ok() {
             let (kind, contents) = worktree_entry(&mut filters, &index, &abs, &rel)?;
-            let previous_mode = parent_tree
-                .lookup_entry_by_path(&rel)
-                .ok()
-                .flatten()
-                .and_then(|entry| EntryMode::from_gix(entry.mode().kind()));
             let blob = repo
                 .write_blob(&contents)
                 .with_context(|| format!("git add {name}"))?;
             editor
                 .upsert(&name, kind, blob)
                 .with_context(|| format!("git add {name}"))?;
+            let unchanged = parent_entry.as_ref().is_some_and(|entry| {
+                entry.mode().kind() == kind && entry.object_id() == blob.detach()
+            });
+            if unchanged {
+                changes_by_path.remove(&name);
+                continue;
+            }
+            let previous_mode =
+                parent_entry.and_then(|entry| EntryMode::from_gix(entry.mode().kind()));
             let mode = EntryMode::from_gix(kind)
                 .with_context(|| format!("unsupported tree entry kind for {name}"))?;
-            changes.push(BranchChange::AddOrUpdate {
-                path: name,
-                mode,
-                contents,
-                previous_mode,
-            });
+            changes_by_path.insert(
+                name.clone(),
+                BranchChange::AddOrUpdate {
+                    path: name,
+                    mode,
+                    contents,
+                    previous_mode,
+                },
+            );
         } else {
             editor
                 .remove(&name)
                 .with_context(|| format!("git rm {name}"))?;
-            changes.push(BranchChange::Delete { path: name });
+            if parent_entry.is_some() {
+                changes_by_path.insert(name.clone(), BranchChange::Delete { path: name });
+            } else {
+                changes_by_path.remove(&name);
+            }
         }
     }
 
@@ -184,7 +197,7 @@ pub fn prepare_branch_changes(
     }
     Ok(Some(PreparedBranchCommit {
         parent_sha: parent.id().to_string(),
-        changes,
+        changes: changes_by_path.into_values().collect(),
     }))
 }
 

@@ -737,3 +737,57 @@ fn ssh_key_literal_writes_0600_temp_file_for_program() {
         "{raw}"
     );
 }
+
+#[test]
+fn prepare_branch_changes_deduplicates_paths_and_skips_noops() {
+    let suite = Suite::new("git-prepare-dedup");
+    let built = GitScenario::new(suite.scenario("repo"))
+        .step("base", "init", |repo| {
+            repo.file("Cargo.toml", "version = \"0.1.0\"\n");
+            repo.file("README.md", "unchanged\n");
+            repo.file(
+                ".changeset/a.md",
+                indoc! {"
+                    ---
+                    demo: patch
+                    ---
+
+                    Fix.
+                "},
+            );
+        })
+        .build();
+
+    built.root().file("Cargo.toml", "version = \"0.1.1\"\n");
+    built.root().remove(".changeset/a.md");
+
+    let prepared = prepare_branch_changes(
+        built.path(),
+        &[
+            built.path().join("Cargo.toml"),
+            built.path().join("./Cargo.toml"),
+            built.path().join("README.md"),
+            built.path().join(".changeset/a.md"),
+            built.path().join(".changeset/a.md"),
+            built.path().join("never-existed.md"),
+        ],
+    )
+    .unwrap()
+    .expect("deduplicated changes");
+
+    assert!(prepared.is_github_graphql_eligible());
+    assert_eq!(
+        prepared.changes,
+        vec![
+            BranchChange::Delete {
+                path: ".changeset/a.md".into(),
+            },
+            BranchChange::AddOrUpdate {
+                path: "Cargo.toml".into(),
+                mode: EntryMode::Regular,
+                contents: b"version = \"0.1.1\"\n".to_vec(),
+                previous_mode: Some(EntryMode::Regular),
+            },
+        ]
+    );
+}
