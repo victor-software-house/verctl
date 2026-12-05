@@ -36,8 +36,8 @@ mod trustpub_only;
 pub use cargo_target::{CargoEnv, CargoTarget, cargo_member_target, cargo_target};
 pub use http::tls;
 pub(crate) use http::{
-    QueryReply, answer, block, client_for, fetch_text, parse_retry_after, reason, refusal,
-    sensitive, unanswered, user_agent,
+    QueryReply, answer, block, client_for, fetch_text, fetch_text_resilient, parse_retry_after,
+    reason, refusal, sensitive, unanswered, user_agent,
 };
 #[cfg(test)]
 use index::index_path;
@@ -47,6 +47,7 @@ pub use index::{
 };
 /// Automated contract check against npm's official `OpenAPI` 3.1 YAML specs.
 pub use npm::contract as npm_contract;
+pub use openapi::{ContractReport, ContractStatus};
 #[cfg(test)]
 use trusted::MAX_RETRIES;
 pub use trusted::{

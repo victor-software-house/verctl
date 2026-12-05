@@ -1,0 +1,243 @@
+name: Registry OpenAPI contracts
+
+# Outage-resilient live contract checks for upstream registry OpenAPI 3.1 specs.
+#
+# - npm runs daily (`cron: "23 7 * * *"`).
+# - crates.io runs weekly on Monday (`cron: "17 7 * * 1"`).
+# - Genuine breaking schema drift opens or updates an operator-assigned GitHub
+#   Issue (triggering native GitHub email) and a PR queuing a `qctl` row in
+#   `tasks.yaml`, then fails the run.
+# - Transient transport or 408/429/5xx upstream outages across 3 retries log to
+#   the Step Summary without opening noise issues unless `fail_on_outage` is set.
+
+on:
+  schedule:
+    # Daily npm OpenAPI contract check (07:23 UTC).
+    - cron: "23 7 * * *"
+    # Weekly Monday crates.io OpenAPI contract check (07:17 UTC).
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      ecosystem:
+        description: Registry contract to verify
+        type: choice
+        default: all
+        options:
+          - all
+          - npm
+          - crates-io
+      fail_on_outage:
+        description: Fail the run when upstream suffers a transient outage
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.schedule || inputs.ecosystem || 'all' }}
+  cancel-in-progress: false
+
+env:
+  MISE_ENV: ci
+
+jobs:
+  plan:
+    name: Select contract matrix
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - name: Select ecosystems for this trigger
+        id: select
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          ECOSYSTEM: ${{ inputs.ecosystem }}
+        with:
+          script: |
+            const all = [
+              { ecosystem: "npm", task: "npm:contract", cron: "23 7 * * *" },
+              { ecosystem: "crates-io", task: "crates-io:contract", cron: "17 7 * * 1" },
+            ];
+            let selected = all;
+            if (process.env.EVENT_NAME === "schedule") {
+              selected = all.filter((entry) => entry.cron === process.env.SCHEDULE);
+            } else if (process.env.ECOSYSTEM && process.env.ECOSYSTEM !== "all") {
+              selected = all.filter((entry) => entry.ecosystem === process.env.ECOSYSTEM);
+            }
+            core.setOutput("matrix", JSON.stringify({ include: selected }));
+
+  contract:
+    name: ${{ matrix.ecosystem }} OpenAPI 3.1 contract
+    needs: plan
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Mint automation token
+        id: app_token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ secrets.CHANGESET_VERSION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CHANGESET_VERSION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: victor-software-house/actions/mise@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
+        with:
+          mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
+          mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
+          version: 2026.12.2
+          cache: true
+
+      - name: Install toolchain
+        run: mise install --locked
+
+      - name: Verify live ${{ matrix.ecosystem }} OpenAPI contract
+        id: verify
+        continue-on-error: true
+        env:
+          VERCTL_CONTRACT_REPORT_PATH: ${{ github.workspace }}/target/contract-${{ matrix.ecosystem }}.json
+        run: mise run ${{ matrix.task }}
+
+      - name: Classify contract report
+        id: classify
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ECOSYSTEM: ${{ matrix.ecosystem }}
+          REPORT_PATH: ${{ github.workspace }}/target/contract-${{ matrix.ecosystem }}.json
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        with:
+          script: |
+            const fs = require("node:fs");
+            const reportPath = process.env.REPORT_PATH;
+            const ecosystem = process.env.ECOSYSTEM;
+            if (!fs.existsSync(reportPath)) {
+              core.setFailed(`${ecosystem} contract check did not write ${reportPath} (outcome: ${process.env.VERIFY_OUTCOME})`);
+              return;
+            }
+            const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+            const status = report.status ?? "unknown";
+            const detail = report.detail ?? "";
+            const title = `Investigate ${ecosystem} OpenAPI contract drift`;
+            const ledgerText = fs.existsSync("tasks.yaml") ? fs.readFileSync("tasks.yaml", "utf8") : "";
+            const alreadyQueued = status === "drift" && ledgerText.includes(title);
+            core.setOutput("status", status);
+            core.setOutput("detail", detail);
+            core.setOutput("queue_drift", String(status === "drift" && !alreadyQueued));
+            const lines = [
+              `### ${ecosystem} OpenAPI 3.1 contract`,
+              "",
+              `- **Status:** \`${status}\``,
+              ...(detail ? ["", "```text", detail, "```"] : []),
+            ];
+            await core.summary.addRaw(lines.join("\n")).write();
+
+      - name: Queue drift task in tasks.yaml
+        if: steps.classify.outputs.queue_drift == 'true'
+        env:
+          QCTL_TITLE: "Investigate ${{ matrix.ecosystem }} OpenAPI contract drift"
+          QCTL_SCOPE: registry
+          QCTL_OUTCOME: "verctl-registry aligns with the live ${{ matrix.ecosystem }} OpenAPI 3.1 contract."
+          QCTL_ACCEPTANCE: "mise run ${{ matrix.task }} reports status clean against live upstream specs."
+          QCTL_NOTE: "Detected by registry-contracts workflow; see linked workflow run for exact schema diff."
+          QCTL_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: mise run q add
+
+      - name: Open or update drift queue PR
+        if: steps.classify.outputs.queue_drift == 'true'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          add-paths: tasks.yaml
+          branch: chore/contract-drift-${{ matrix.ecosystem }}
+          base: main
+          delete-branch: true
+          author: vsh-changeset-version[bot] <vsh-changeset-version[bot]@users.noreply.github.com>
+          committer: vsh-changeset-version[bot] <vsh-changeset-version[bot]@users.noreply.github.com>
+          commit-message: "chore(queue): record ${{ matrix.ecosystem }} OpenAPI contract drift"
+          title: "chore(queue): investigate ${{ matrix.ecosystem }} OpenAPI contract drift"
+          body: |
+            ## Summary
+
+            Live `${{ matrix.ecosystem }}` OpenAPI 3.1 verification detected schema drift.
+            Queues a `qctl` task row in `tasks.yaml` for investigation.
+
+      - name: Open or update operator-assigned drift issue
+        if: ${{ !cancelled() && steps.classify.outputs.status == 'drift' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ECOSYSTEM: ${{ matrix.ecosystem }}
+          REPORT_PATH: ${{ github.workspace }}/target/contract-${{ matrix.ecosystem }}.json
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          github-token: ${{ steps.app_token.outputs.token }}
+          script: |
+            const fs = require("node:fs");
+            const ecosystem = process.env.ECOSYSTEM;
+            const marker = `<!-- verctl-contract-drift:${ecosystem} -->`;
+            const report = fs.readFileSync(process.env.REPORT_PATH, "utf8");
+            const title = `${ecosystem} OpenAPI contract drift detected`;
+            const body = [
+              marker,
+              `Live \`${ecosystem}\` OpenAPI 3.1 contract verification detected breaking schema drift.`,
+              "",
+              `- **Workflow run:** ${process.env.RUN_URL}`,
+              "",
+              "```json",
+              report,
+              "```",
+            ].join("\n");
+            const { owner, repo } = context.repo;
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: "open",
+              per_page: 100,
+            });
+            const existing = openIssues.find(
+              (item) => !item.pull_request && typeof item.body === "string" && item.body.includes(marker),
+            );
+            if (existing) {
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: existing.number,
+                title,
+                body,
+                assignees: ["any-victor"],
+              });
+            } else {
+              await github.rest.issues.create({
+                owner,
+                repo,
+                title,
+                body,
+                assignees: ["any-victor"],
+              });
+            }
+            core.setFailed(`${ecosystem} OpenAPI contract drift detected.`);
+
+      - name: Fail on transient outage when requested
+        if: steps.classify.outputs.status == 'outage' && inputs.fail_on_outage
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ECOSYSTEM: ${{ matrix.ecosystem }}
+        with:
+          script: core.setFailed(`${process.env.ECOSYSTEM} upstream outage recorded and fail_on_outage was requested.`);

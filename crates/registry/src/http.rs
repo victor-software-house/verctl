@@ -1,9 +1,10 @@
 /// Post-quantum TLS host policy and client factory.
 pub mod tls;
 
+use std::thread;
 use std::time::{Duration, SystemTime};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Error, Result, anyhow, bail};
 use reqwest::StatusCode;
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use tokio::runtime::Builder;
@@ -133,9 +134,9 @@ pub(crate) fn sensitive(token: &str) -> Result<HeaderValue> {
 /// the index gave no answer. The request could not connect, which covers DNS,
 /// or it timed out. Or the body broke off while it was read: a reset, or a
 /// timeout reqwest 0.13 reports as a body error.
-pub(crate) fn unanswered(error: reqwest::Error, url: &str) -> anyhow::Error {
+pub(crate) fn unanswered(error: reqwest::Error, url: &str) -> Error {
     let no_answer = error.is_connect() || error.is_timeout() || error.is_body();
-    let error = anyhow::Error::new(error).context(format!("GET {url}"));
+    let error = Error::new(error).context(format!("GET {url}"));
     if no_answer { lookup::unavailable(error) } else { error }
 }
 
@@ -173,19 +174,58 @@ pub(crate) fn block<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
 /// Fetch `url` with the shared `verctl` HTTP client (applying the active PQ
 /// TLS policy) and return its UTF-8 body, failing on any non-2xx status.
 pub(crate) fn fetch_text(url: &str) -> Result<String> {
+    fetch_text_resilient(url, 1, Duration::ZERO)
+}
+
+/// Fetch `url` with up to `max_attempts` bounded retries on transient
+/// transport failures and HTTP `408`/`429`/`5xx` statuses.
+///
+/// Transient failures return [`lookup::Unavailable`] so scheduled contract
+/// workflows separate upstream outages from genuine schema drift.
+pub(crate) fn fetch_text_resilient(
+    url: &str,
+    max_attempts: usize,
+    base_delay: Duration,
+) -> Result<String> {
+    let attempts = max_attempts.max(1);
+    let mut last_error: Option<Error> = None;
+    for attempt in 0..attempts {
+        match fetch_text_once(url) {
+            Ok(body) => return Ok(body),
+            Err(err) if err.is::<lookup::Unavailable>() => {
+                last_error = Some(err);
+                if attempt + 1 < attempts && !base_delay.is_zero() {
+                    let shift = u32::try_from(attempt).unwrap_or(0);
+                    let factor = 1_u32.checked_shl(shift).unwrap_or(u32::MAX);
+                    thread::sleep(base_delay.saturating_mul(factor));
+                }
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| lookup::unavailable(anyhow!("GET {url}: no attempts"))))
+}
+
+fn fetch_text_once(url: &str) -> Result<String> {
     block(async move {
         let response = tls::http_client_for_url(url, INDEX_TIMEOUT)?
             .get(url)
             .send()
             .await
-            .with_context(|| format!("GET {url}"))?;
+            .map_err(|error| unanswered(error, url))?;
         let status = response.status();
+        if status == StatusCode::REQUEST_TIMEOUT
+            || status == StatusCode::TOO_MANY_REQUESTS
+            || status.is_server_error()
+        {
+            return Err(lookup::unavailable(anyhow!("GET {url}: {status}")));
+        }
         if !status.is_success() {
             bail!("GET {url}: {status}");
         }
         response
             .text()
             .await
-            .with_context(|| format!("read body from {url}"))
+            .map_err(|error| unanswered(error, url))
     })
 }

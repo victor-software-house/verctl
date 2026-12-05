@@ -8,12 +8,14 @@
 //! workflow (`npm-contract.yml`) runs [`fetch_and_verify`] against live
 //! upstream specs to detect drift early.
 
+use std::time::Duration;
+
 use anyhow::{Context, Result, bail};
 use ctl_core::input::Input;
 use serde_json::Value;
 
-use crate::fetch_text;
 use crate::openapi::{op_request_schema, op_response_schema, operation};
+use crate::{fetch_text, fetch_text_resilient};
 
 /// Base raw GitHub URL for npm's official `OpenAPI` 3.1 registry specs.
 pub const NPM_OPENAPI_BASE_URL: &str =
@@ -41,13 +43,38 @@ pub struct NpmOpenApiBundle {
 /// Returns an error when any HTTP fetch fails, YAML parsing fails, or upstream
 /// `OpenAPI` schemas drift from our client expectations.
 pub fn fetch_and_verify(base_url: &str) -> Result<()> {
+    fetch_and_verify_with(base_url, fetch_text)
+}
+
+/// Outage-resilient [`fetch_and_verify`] with bounded retries on transport
+/// errors and HTTP `408`/`429`/`5xx`, used by scheduled CI contract checks.
+///
+/// # Errors
+///
+/// Returns [`verctl_core::lookup::Unavailable`] on persistent upstream outages
+/// and a plain error when upstream schemas drift.
+pub fn fetch_and_verify_resilient(
+    base_url: &str,
+    max_attempts: usize,
+    base_delay: Duration,
+) -> Result<()> {
+    fetch_and_verify_with(base_url, |url| {
+        fetch_text_resilient(url, max_attempts, base_delay)
+    })
+}
+
+fn fetch_and_verify_with<F>(base_url: &str, fetch: F) -> Result<()>
+where
+    F: Fn(&str) -> Result<String>,
+{
     let base = base_url.trim_end_matches('/');
-    let oidc = fetch_yaml(&format!("{base}/oidc.yaml"), "oidc.yaml")?;
-    let publish = fetch_yaml(&format!("{base}/publish.yaml"), "publish.yaml")?;
-    let trust = fetch_yaml(&format!("{base}/trust.yaml"), "trust.yaml")?;
+    let oidc = fetch_yaml(&format!("{base}/oidc.yaml"), "oidc.yaml", &fetch)?;
+    let publish = fetch_yaml(&format!("{base}/publish.yaml"), "publish.yaml", &fetch)?;
+    let trust = fetch_yaml(&format!("{base}/trust.yaml"), "trust.yaml", &fetch)?;
     let version_status = fetch_yaml(
         &format!("{base}/package-version-status.yaml"),
         "package-version-status.yaml",
+        &fetch,
     )?;
     verify(&NpmOpenApiBundle {
         oidc,
@@ -81,8 +108,11 @@ pub fn verify(bundle: &NpmOpenApiBundle) -> Result<()> {
     Ok(())
 }
 
-fn fetch_yaml(url: &str, label: &str) -> Result<Value> {
-    let text = fetch_text(url)?;
+fn fetch_yaml<F>(url: &str, label: &str, fetch: &F) -> Result<Value>
+where
+    F: Fn(&str) -> Result<String>,
+{
+    let text = fetch(url)?;
     Input::new(label, &text)
         .parse::<Value>()
         .with_context(|| format!("parse npm OpenAPI YAML from {url}"))

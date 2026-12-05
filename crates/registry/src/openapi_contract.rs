@@ -8,13 +8,15 @@
 //! scheduled and manually dispatched workflow runs [`fetch_and_verify`]
 //! against the live crates.io schema.
 
+use std::time::Duration;
+
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
-use crate::fetch_text;
 use crate::openapi::{
     array_element_schema, property, request_schema, resolve_parameter, response_schema,
 };
+use crate::{fetch_text, fetch_text_resilient};
 
 /// Official live crates.io `OpenAPI` 3.1 endpoint.
 pub const CRATES_IO_OPENAPI_URL: &str = "https://crates.io/api/openapi.json";
@@ -28,6 +30,24 @@ pub const CRATES_IO_OPENAPI_URL: &str = "https://crates.io/api/openapi.json";
 /// contains invalid JSON, or violates any contract expectation.
 pub fn fetch_and_verify(url: &str) -> Result<()> {
     let text = fetch_text(url)?;
+    let spec: Value =
+        serde_json::from_str(&text).with_context(|| format!("parse OpenAPI JSON from {url}"))?;
+    verify(&spec)
+}
+
+/// Outage-resilient [`fetch_and_verify`] with bounded retries on transport
+/// errors and HTTP `408`/`429`/`5xx`, used by scheduled CI contract checks.
+///
+/// # Errors
+///
+/// Returns [`verctl_core::lookup::Unavailable`] on persistent upstream outages
+/// and a plain error when upstream schemas drift.
+pub fn fetch_and_verify_resilient(
+    url: &str,
+    max_attempts: usize,
+    base_delay: Duration,
+) -> Result<()> {
+    let text = fetch_text_resilient(url, max_attempts, base_delay)?;
     let spec: Value =
         serde_json::from_str(&text).with_context(|| format!("parse OpenAPI JSON from {url}"))?;
     verify(&spec)
