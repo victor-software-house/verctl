@@ -1,15 +1,18 @@
-- {% if pull_request or commit %}{% if summary_ends_with_colon %}{{ summary_before_colon | indent(2) }}{% else %}{{ summary_body | indent(2) }}{% endif %}{% else %}{{ summary | indent(2) }}{% endif -%}
-{%- if pull_request -%}
-{{ " " }}([#{{ pull_request.number }}]({{ pull_request.url }})
-{%- if pull_request.external_author -%}
-{{ " " }}by [@{{ pull_request.user }}]({{ pull_request.user_url }})
-{%- endif -%}
-){% if summary_ends_with_colon %}:{% else %}.{% endif %}
-{%- elif commit -%}
-{{ " " }}([`{{ commit.short }}`]({{ commit.url }})){% if summary_ends_with_colon %}:{% else %}.{% endif %}
+- {% if scope %}**{{ scope }}**: {% endif %}{% if pull_requests or commits %}{% if summary_ends_with_colon %}{{ summary_before_colon | indent(2) }}{% else %}{{ summary_body | indent(2) }}{% endif %}{% else %}{{ summary | indent(2) }}{% endif -%}
+{%- if pull_requests -%}
+{{ " " }}({% for pr in pull_requests %}{% if not loop.first %}, {% endif %}[#{{ pr.number }}]({{ pr.url }}){% if pr.external_author %} by [@{{ pr.user }}]({{ pr.user_url }}){% endif %}{% endfor %}){% if summary_ends_with_colon %}:{% else %}.{% endif %}
+{%- elif commits -%}
+{{ " " }}({% for commit in commits %}{% if not loop.first %}, {% endif %}[`{{ commit.short }}`]({{ commit.url }}){% endfor %}){% if summary_ends_with_colon %}:{% else %}.{% endif %}
 {%- elif not summary_has_terminal -%}
 .
 {%- endif %}
 {%- for line in continuations -%}
 {{ "\n  " ~ line if line else ("\n" if not loop.last else "") }}
 {%- endfor %}
+{%- if migration %}
+
+  **Migration:**
+{%- for line in migration %}
+{{ "  " ~ line if line else "" }}
+{%- endfor %}
+{%- endif %}

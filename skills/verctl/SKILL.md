@@ -94,11 +94,12 @@ There is no `verctl.toml`.
 
 ### Format
 
-Fragments are `.changeset/*.md` with YAML fences (quoted or unquoted keys).  
-An optional `verctl:group: added | changed | fixed` key files the entry under that heading.  
-Once one fragment in a section names a group, an ungrouped one goes under Changed.  
-`patch!` ships an API break as a patch: `semver` skips the package while the fragment is pending, and the entry goes under Breaking.  
-Changelog Markdown is rendered with minijinja.
+Fragments are `.changeset/*.md` with YAML fences (quoted or unquoted keys).
+An optional `verctl:group` key or `_:` metadata block (`kind`, `scope`, `highlight`, `prerelease_only`, `supersedes`, `stable_summary`, `migration`) classifies entries under eight ordered headings (`Security`, `Breaking`, `Deprecated`, `Removed`, `Added`, `Changed`, `Performance`, `Fixed`).
+Once one fragment in a section names a group, an ungrouped one goes under Changed.
+`patch!` ships an API break as a patch: `semver` skips the package while the fragment is pending, and the entry goes under Breaking.
+An optional `.changeset/RELEASE_HEADER.md` adds an editorial release summary and is consumed with the Version PR.
+All generated Markdown (`CHANGELOG.md`, Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY`) renders declaratively from minijinja templates.
 
 ### The first release
 
@@ -125,9 +126,11 @@ Static `prerelease: <tag>` in `.config/ver.toml` stays available for permanent p
 
 ## Changelog
 
-Each entry links the pull request or commit that added its fragment.  
-List maintainers and Apps in `changelog.internal_authors`.  
+Each section writes an ISO `YYYY-MM-DD` date (disable with `changelog.dates = false`) and a GitHub compare link when `origin` resolves, and each entry links the pull request or commit that added its fragment.
+List maintainers and Apps in `changelog.internal_authors`.
 Only an unlisted person whose pull request comes from a fork gets a byline.
+Version PR bodies render a package bump table, lifted breaking changes and highlights, collapsible multi-package previews, and neutralized issue links (`refs #N`).
+Customize templates with `changelog.template`, `proposal.template`, and `release_notes.template`.
 
 ## Release workflow
 
@@ -259,7 +262,7 @@ An option the publisher does not have fails the load.
 
 `tags.template` (default `v{version}`) names release tags.  
 `{name}` makes one tag and one Release per package; without it, differing versions refuse.  
-Each Release body is that package's CHANGELOG section.  
+Each Release body renders declaratively from its CHANGELOG section with shifted headings, optional `release_notes.headline`, workspace package table, verification notes, and compare link.
 The tag is created at HEAD and re-read; a tag that names another commit fails.
 
 ## Assets

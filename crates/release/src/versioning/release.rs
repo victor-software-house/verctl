@@ -1,12 +1,15 @@
-use std::collections::BTreeMap;
-use std::fmt::Write as _;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::{fs, iter, slice};
+use std::{fs, slice};
 
 use anyhow::{Context, Result, ensure};
-use ctl_core::{formatdoc, writedoc};
-use verctl_core::changelog::{self, Dependency, ReleaseInput};
+use ctl_core::formatdoc;
+use semver::Version;
+use verctl_core::changelog::{
+    self, ChangelogGroupInput, ChangelogSectionInput, Dependency, ReleaseEntryInput,
+    VersionPrRollup, VersionPrSection, neutralize_closing_keywords,
+};
 use verctl_core::config::Config;
 pub use verctl_core::env::{
     VERSION_BRANCH_PREFIX, env_token, is_version_branch, resolve_token, version_branch,
@@ -16,32 +19,28 @@ use verctl_core::fragment::{Bump, Fragment, Group};
 use crate::prepare::PlanEntry;
 
 mod body;
+mod notes;
 mod pr;
+mod rollup;
 
-pub use body::{PR_BODY_LIMIT, graduated_packages_in_body, pr_body, pr_body_with_graduated};
+pub use body::{
+    PR_BODY_LIMIT, graduated_packages_in_body, pr_body, pr_body_with_graduated, structured_pr_body,
+};
+pub use notes::{
+    HeadingMeta, ReleaseArtifacts, compare_urls_for, compare_urls_from, heading_date_for,
+    parse_heading_meta, render_github_release_notes,
+};
 use pr::Origin;
 pub use pr::{
     FragmentOrigin, PrAction, RecoveredFragment, VersionPr, close_stale_pr, close_stale_pr_for,
-    credits, open_or_update_pr, open_or_update_pr_with_graduated, origins, origins_from,
-    origins_with, recovered_fragments, recovered_fragments_from,
+    credits, open_or_update_pr, open_or_update_pr_with_body, open_or_update_pr_with_graduated,
+    origins, origins_from, origins_with, recovered_fragments, recovered_fragments_from,
 };
+pub use rollup::validate_supersedes_graph;
 
 /// Every package's version in the released tree.
 /// Each version is the one in the manifests now, with this release's bumps
 /// applied over it.
-///
-/// A pin moves only what the release names, because everything else in that
-/// file is already right.
-/// Yet a template renders a whole file, so it needs every version the file
-/// mentions.
-/// Without this map, a served file that mentions a package no fragment bumped
-/// would have nothing to render.
-///
-/// The map leaves out a manifest that cannot be read or resolved, instead of
-/// failing the release.
-/// That manifest matters to the release only when something serves it.
-/// A template that mentions a missing version fails at render time, and the
-/// error shows the template and the package.
 #[must_use]
 pub fn served_versions(
     root: &Path,
@@ -107,6 +106,38 @@ where
     Ok(())
 }
 
+/// Rendering options for `CHANGELOG.md` sections and structured Version PR
+/// previews.
+#[derive(Debug, Clone, Default)]
+pub struct SectionOptions<'a> {
+    /// Optional ISO `YYYY-MM-DD` date written in each section heading.
+    pub date: Option<&'a str>,
+    /// Per-package GitHub compare URLs (`.../compare/<prev>...<next>`).
+    pub compare_urls: &'a BTreeMap<String, String>,
+    /// Optional editorial release summary from `.changeset/RELEASE_HEADER.md`.
+    pub summary: Option<&'a str>,
+    /// Optional custom `changelog-section.jinja` template source.
+    pub template: Option<&'a str>,
+}
+
+/// Structured output of [`render_release_notes`] feeding both `CHANGELOG.md`
+/// writes and the declarative `version-pr.jinja` template.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RenderedRelease {
+    /// Concatenated `CHANGELOG.md` sections for every planned package.
+    pub changelog: String,
+    /// Per-package changelog previews with closing keywords neutralized.
+    pub sections: Vec<VersionPrSection>,
+    /// Lifted breaking-change bullets across all planned packages.
+    pub breaking: Vec<String>,
+    /// Package names carrying at least one breaking entry in this release.
+    pub breaking_packages: BTreeSet<String>,
+    /// Lifted highlight bullets across all planned packages.
+    pub highlights: Vec<String>,
+    /// Aggregated graduation rollup counts when any package graduated.
+    pub rollup: Option<VersionPrRollup>,
+}
+
 /// [`changelog_sections_with`] with no references.
 ///
 /// # Errors
@@ -119,20 +150,10 @@ pub fn changelog_sections(plan: &[PlanEntry], fragments: &[Fragment]) -> Result<
 /// One `## name version` section per plan entry, each fragment a bullet that
 /// links where it came from when `origins` contains the origin.
 ///
-/// A fragment's first paragraph is the bullet, so the link and the period
-/// follow its last line.
-/// Every later line is indented under the bullet.
-/// A second paragraph, a nested list, or a code fence therefore stays inside
-/// the entry ([CommonMark list items]).
-/// The GitHub Release body is the same section.
-///
-/// [CommonMark list items]: https://spec.commonmark.org/0.31.2/#list-items
-///
 /// # Errors
 ///
-/// Returns an error when a fragment's entry cannot be rendered.
-/// It also returns one when no fragment names the package of a plan entry,
-/// which leaves that section without a body.
+/// Returns an error when a fragment's entry cannot be rendered or no fragment
+/// names the package of a plan entry.
 pub fn changelog_sections_with(
     plan: &[PlanEntry],
     fragments: &[Fragment],
@@ -154,135 +175,261 @@ pub fn changelog_sections_with_dependencies(
     origins: &FragmentOrigin,
     dependencies: &BTreeMap<String, Vec<Dependency>>,
 ) -> Result<String> {
-    let mut sections = String::new();
+    let empty_urls = BTreeMap::new();
+    let options = SectionOptions {
+        date: None,
+        compare_urls: &empty_urls,
+        summary: None,
+        template: None,
+    };
+    Ok(render_release_notes(plan, fragments, origins, dependencies, &options)?.changelog)
+}
+
+/// Render every planned package's `CHANGELOG.md` section declaratively through
+/// `changelog-section.jinja` while collecting structured Version PR data
+/// (breaking changes, highlights, graduation rollup counts, and neutralized
+/// per-package previews).
+///
+/// # Errors
+///
+/// Returns an error when `_.supersedes` contains a cycle, a template fails to
+/// render, or a planned package produces no changelog bullets.
+pub fn render_release_notes(
+    plan: &[PlanEntry],
+    fragments: &[Fragment],
+    origins: &FragmentOrigin,
+    dependencies: &BTreeMap<String, Vec<Dependency>>,
+    options: &SectionOptions<'_>,
+) -> Result<RenderedRelease> {
+    validate_supersedes_graph(fragments)?;
+    let mut changelog = String::new();
+    let mut sections = Vec::new();
+    let mut breaking = Vec::new();
+    let mut breaking_packages = BTreeSet::new();
+    let mut highlights = Vec::new();
+    let mut rollup_totals = VersionPrRollup::default();
+    let mut any_graduated = false;
+
     for entry in plan {
-        let mut entries: Vec<Entry> = Vec::new();
-        for fragment in fragments {
-            let Some(named) = fragment
-                .packages
-                .iter()
-                .find(|package| package.name == entry.name)
-            else {
-                continue;
-            };
-            if fragment.summary.trim().is_empty() {
-                continue;
-            }
-            let origin = origins.by_path.get(&fragment.path);
-            let lines: Vec<&str> = fragment.summary.lines().collect();
-            let paragraph_end = lines
-                .iter()
-                .position(|line| line.trim().is_empty())
-                .unwrap_or(lines.len());
-            let (paragraph, rest) = lines.split_at(paragraph_end);
-            let mut line = changelog::render_release(&ReleaseInput {
-                summary: paragraph.join("\n"),
-                continuations: rest.iter().map(|line| (*line).to_owned()).collect(),
-                pull_request: match origin {
-                    Some(Origin::PullRequest(pull_request)) => Some(pull_request.clone()),
-                    Some(Origin::Commit(_)) | None => None,
-                },
-                commit: match origin {
-                    Some(Origin::Commit(commit)) => Some(commit.clone()),
-                    Some(Origin::PullRequest(_)) | None => None,
-                },
-            })?;
-            if !line.ends_with('\n') {
-                line.push('\n');
-            }
-            entries.push(Entry {
-                group: fragment.group,
-                breaking: named.breaking,
-                line,
-            });
+        let graduating = is_prerelease(&entry.from) && !is_prerelease(&entry.to);
+        let matching: Vec<&Fragment> = fragments
+            .iter()
+            .filter(|fragment| {
+                !fragment.summary.trim().is_empty()
+                    && fragment
+                        .packages
+                        .iter()
+                        .any(|package| package.name == entry.name)
+            })
+            .collect();
+        let resolved = if graduating {
+            any_graduated = true;
+            let rolled = rollup::resolve_graduation(&matching)?;
+            rollup_totals.kept += rolled.stats.kept;
+            rollup_totals.superseded += rolled.stats.superseded;
+            rollup_totals.prerelease_only += rolled.stats.prerelease_only;
+            rolled.entries
+        } else {
+            matching
+                .into_iter()
+                .map(|fragment| rollup::ResolvedEntry {
+                    fragment,
+                    summary: fragment.summary.as_str(),
+                    superseded_paths: Vec::new(),
+                })
+                .collect()
+        };
+
+        let breaking_before = breaking.len();
+        let mut entries =
+            render_package_entries(entry, &resolved, origins, &mut breaking, &mut highlights)?;
+        if breaking.len() > breaking_before {
+            breaking_packages.insert(entry.name.clone());
         }
         if let Some(deps) = dependencies.get(&entry.name)
             && !deps.is_empty()
         {
-            let mut line = changelog::render_dependencies(deps)?;
-            if !line.ends_with('\n') {
-                line.push('\n');
-            }
-            entries.push(Entry {
+            let line = changelog::render_dependencies(deps)?;
+            entries.push(RenderedBullet {
                 group: None,
                 breaking: false,
-                line,
+                line: line.trim_end().to_owned(),
             });
         }
-        let bullets = group_entries(&entries);
         ensure!(
-            !bullets.is_empty(),
+            !entries.is_empty(),
             "no changelog body for package {}",
             entry.name
         );
-        let name = entry.name.as_str();
-        let version = entry.to.as_str();
-        writedoc!(
-            sections,
-            "
-            ## {name} {version}
 
-            {bullets}
-            "
-        )?;
+        let (flat_entries, groups) = partition_entries(&entries);
+        let section_input = ChangelogSectionInput {
+            name: &entry.name,
+            version: &entry.to,
+            date: options.date,
+            compare_url: options.compare_urls.get(&entry.name).map(String::as_str),
+            summary: options.summary.filter(|text| !text.trim().is_empty()),
+            flat_entries: &flat_entries,
+            groups: &groups,
+        };
+        let rendered_section = match options.template {
+            Some(custom) => changelog::render_changelog_section_template(custom, &section_input)?,
+            None => changelog::render_changelog_section(&section_input)?,
+        };
+        let trimmed = rendered_section.trim_end();
+        changelog.push_str(trimmed);
+        changelog.push('\n');
+        changelog.push('\n');
+        sections.push(VersionPrSection {
+            name: entry.name.clone(),
+            from: entry.from.clone(),
+            to: entry.to.clone(),
+            body: neutralize_closing_keywords(trimmed),
+        });
     }
-    Ok(sections)
+
+    Ok(RenderedRelease {
+        changelog,
+        sections,
+        breaking,
+        breaking_packages,
+        highlights,
+        rollup: any_graduated.then_some(rollup_totals),
+    })
 }
 
-/// One fragment's rendered entry in one package's section.
-struct Entry {
-    /// The fragment's `verctl:group`.
+fn is_prerelease(version: &str) -> bool {
+    Version::parse(version).is_ok_and(|ver| !ver.pre.is_empty())
+}
+
+struct RenderedBullet {
     group: Option<Group>,
-    /// Whether the fragment bumps this section's package by `patch!`.
     breaking: bool,
-    /// The rendered bullet.
     line: String,
 }
 
-/// The heading over a `patch!` entry. It comes first and is not a [`Group`],
-/// so only the mark puts an entry under it.
+fn render_package_entries(
+    entry: &PlanEntry,
+    resolved: &[rollup::ResolvedEntry<'_>],
+    origins: &FragmentOrigin,
+    breaking_out: &mut Vec<String>,
+    highlights_out: &mut Vec<String>,
+) -> Result<Vec<RenderedBullet>> {
+    let mut rendered = Vec::new();
+    for resolved_entry in resolved {
+        let fragment = resolved_entry.fragment;
+        let Some(named) = fragment
+            .packages
+            .iter()
+            .find(|package| package.name == entry.name)
+        else {
+            continue;
+        };
+        let (pull_requests, commits) =
+            collect_origins(origins, &fragment.path, &resolved_entry.superseded_paths);
+        let lines: Vec<&str> = resolved_entry.summary.lines().collect();
+        let paragraph_end = lines
+            .iter()
+            .position(|line| line.trim().is_empty())
+            .unwrap_or(lines.len());
+        let (paragraph, rest) = lines.split_at(paragraph_end);
+        let migration: Vec<String> = fragment
+            .meta
+            .migration
+            .as_deref()
+            .map(|text| text.trim().lines().map(str::to_owned).collect())
+            .unwrap_or_default();
+        let bullet = changelog::render_release_entry(&ReleaseEntryInput {
+            scope: fragment.meta.scope.clone(),
+            summary: paragraph.join("\n"),
+            continuations: rest.iter().map(|line| (*line).to_owned()).collect(),
+            pull_requests,
+            commits,
+            migration,
+        })?;
+        let trimmed = bullet.trim_end().to_owned();
+        let is_breaking = named.breaking || fragment.group == Some(Group::Breaking);
+        if is_breaking {
+            breaking_out.push(neutralize_closing_keywords(&trimmed));
+        }
+        if fragment.meta.highlight {
+            highlights_out.push(neutralize_closing_keywords(&trimmed));
+        }
+        rendered.push(RenderedBullet {
+            group: fragment.group,
+            breaking: named.breaking,
+            line: trimmed,
+        });
+    }
+    Ok(rendered)
+}
+
+fn collect_origins(
+    origins: &FragmentOrigin,
+    primary: &Path,
+    superseded: &[&Path],
+) -> (Vec<changelog::PullRequest>, Vec<changelog::Commit>) {
+    let mut pull_requests = Vec::new();
+    let mut commits = Vec::new();
+    for path in std::iter::once(primary).chain(superseded.iter().copied()) {
+        match origins.by_path.get(path) {
+            Some(Origin::PullRequest(pr)) => {
+                if !pull_requests
+                    .iter()
+                    .any(|existing: &changelog::PullRequest| existing.number == pr.number)
+                {
+                    pull_requests.push(pr.clone());
+                }
+            }
+            Some(Origin::Commit(commit)) => {
+                if !commits
+                    .iter()
+                    .any(|existing: &changelog::Commit| existing.short == commit.short)
+                {
+                    commits.push(commit.clone());
+                }
+            }
+            None => {}
+        }
+    }
+    (pull_requests, commits)
+}
+
+/// The heading over a `patch!` or `breaking` entry.
 pub(crate) const BREAKING: &str = "Breaking";
 
-/// Join one section's entries. A section where no fragment names a group and
-/// none is `patch!` stays the flat list it always was, so existing changelogs
-/// render unchanged. Otherwise a `patch!` entry goes under [`BREAKING`], first,
-/// and every other entry under a [`Group`] heading, an ungrouped one under
-/// [`Group::Changed`].
-fn group_entries(entries: &[Entry]) -> String {
+fn partition_entries(entries: &[RenderedBullet]) -> (Vec<String>, Vec<ChangelogGroupInput>) {
     if entries
         .iter()
         .all(|entry| entry.group.is_none() && !entry.breaking)
     {
-        return entries.iter().map(|entry| entry.line.as_str()).collect();
+        return (
+            entries.iter().map(|entry| entry.line.clone()).collect(),
+            Vec::new(),
+        );
     }
-    let breaking = (
-        BREAKING,
-        entries
-            .iter()
-            .filter(|entry| entry.breaking)
-            .collect::<Vec<_>>(),
-    );
-    let grouped = Group::ALL.into_iter().map(|heading| {
-        (
-            heading.heading(),
-            entries
+    let groups: Vec<ChangelogGroupInput> = Group::ALL
+        .into_iter()
+        .filter_map(|heading| {
+            let bullets: Vec<String> = entries
                 .iter()
-                .filter(|entry| !entry.breaking && entry.group.unwrap_or(Group::Changed) == heading)
-                .collect::<Vec<_>>(),
-        )
-    });
-    iter::once(breaking)
-        .chain(grouped)
-        .filter(|(_, members)| !members.is_empty())
-        .map(|(heading, members)| {
-            let lines: String = members.iter().map(|entry| entry.line.as_str()).collect();
-            formatdoc! {"
-                ### {heading}
-
-                {lines}"}
+                .filter(|entry| {
+                    let effective = if entry.breaking {
+                        Group::Breaking
+                    } else {
+                        entry.group.unwrap_or(Group::Changed)
+                    };
+                    effective == heading
+                })
+                .map(|entry| entry.line.clone())
+                .collect();
+            (!bullets.is_empty()).then(|| ChangelogGroupInput {
+                heading: heading.heading().to_owned(),
+                entries: bullets,
+            })
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect();
+    (Vec::new(), groups)
 }
 
 /// [`write_changelogs_with`] with no references.
@@ -301,17 +448,10 @@ pub fn write_changelogs(
 
 /// Prepend each plan entry's section to its package CHANGELOG.md.
 ///
-/// Returns the changelog paths written.
-///
 /// # Errors
 ///
-/// Returns an error when:
-///
-/// - A plan entry names a package missing from the config.
-/// - Its section cannot be built (see [`changelog_sections_with`]).
-/// - Its changelog cannot be read or written.
-///
-/// Changelogs before the failing one are already written.
+/// Returns an error when a package is missing from config, its section cannot
+/// be built, or its changelog cannot be read or written.
 pub fn write_changelogs_with(
     config: &Config,
     root: &Path,
@@ -336,16 +476,52 @@ pub fn write_changelogs_with_dependencies(
     origins: &FragmentOrigin,
     dependencies: &BTreeMap<String, Vec<Dependency>>,
 ) -> Result<Vec<PathBuf>> {
+    let empty_urls = BTreeMap::new();
+    let options = SectionOptions {
+        date: None,
+        compare_urls: &empty_urls,
+        summary: None,
+        template: None,
+    };
+    write_changelogs_with_options(
+        config,
+        root,
+        plan,
+        fragments,
+        origins,
+        dependencies,
+        &options,
+    )
+}
+
+/// Like [`write_changelogs_with_dependencies`], rendering each package's
+/// section with [`SectionOptions`] (dates, compare URLs, editorial summary,
+/// and custom template override).
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`write_changelogs_with`].
+pub fn write_changelogs_with_options(
+    config: &Config,
+    root: &Path,
+    plan: &[PlanEntry],
+    fragments: &[Fragment],
+    origins: &FragmentOrigin,
+    dependencies: &BTreeMap<String, Vec<Dependency>>,
+    options: &SectionOptions<'_>,
+) -> Result<Vec<PathBuf>> {
     let mut written = Vec::new();
     for entry in plan {
         let spec = config.find(&entry.name)?;
         let path = spec.changelog_path(root);
-        let section = changelog_sections_with_dependencies(
+        let section = render_release_notes(
             slice::from_ref(entry),
             fragments,
             origins,
             dependencies,
-        )?;
+            options,
+        )?
+        .changelog;
         if section.is_empty() {
             continue;
         }
@@ -355,26 +531,26 @@ pub fn write_changelogs_with_dependencies(
     Ok(written)
 }
 
-/// The version of each `## name version` or `## version` heading in a
-/// changelog body, as written, newest first when the changelog is.
+/// The version of each `## name version` or `## version` heading (bare,
+/// compare-linked, or dated) in a changelog body, newest first.
 #[must_use]
 pub fn changelog_versions<'a>(body: &'a str, name: &str) -> Vec<&'a str> {
-    let named = format!("{name} ");
     body.lines()
-        .filter_map(|line| line.trim().strip_prefix("## "))
-        .map(|heading| heading.strip_prefix(&named).unwrap_or(heading))
+        .filter_map(|line| parse_heading_meta(line, name))
+        .map(|meta| meta.version)
         .collect()
 }
 
-/// First `## name version` or `## version` section from a changelog body.
+/// First `## name version` or `## version` section (bare, compare-linked, or
+/// dated) from a changelog body.
 #[must_use]
 pub fn changelog_section_for(body: &str, name: &str, version: &str) -> Option<String> {
-    let named = format!("## {name} {version}");
-    let bare = format!("## {version}");
     let mut lines = body.lines();
     while let Some(line) = lines.next() {
-        let heading = line.trim();
-        if heading != named && heading != bare {
+        let Some(meta) = parse_heading_meta(line, name) else {
+            continue;
+        };
+        if meta.version != version {
             continue;
         }
         let mut section = String::from(line);
@@ -391,9 +567,7 @@ pub fn changelog_section_for(body: &str, name: &str, version: &str) -> Option<St
     None
 }
 
-/// GitHub Release body: the matching changelog section for each package the
-/// caller passes. Pass one package for a per-package Release; pass several
-/// only when one Release covers them all.
+/// Plain concatenated `CHANGELOG.md` sections for each `(name, version)` pair.
 #[must_use]
 pub fn notes_for<'a>(
     config: &Config,
@@ -419,10 +593,8 @@ pub fn notes_for<'a>(
 ///
 /// # Errors
 ///
-/// Returns an error when a package is missing from the config.
-/// It also returns one when a package's changelog is unreadable or has no
-/// `## name version` or `## version` heading for it.
-/// The latter error lists every such package.
+/// Returns an error when a package is missing from the config or its changelog
+/// lacks a heading for the planned version.
 pub fn require_changelog_versions<'a>(
     config: &Config,
     root: &Path,
@@ -447,8 +619,6 @@ pub fn require_changelog_versions<'a>(
 }
 
 /// Add a changelog section above the existing entries, keeping the title.
-///
-/// A missing file is created with a `# Changelog` title.
 ///
 /// # Errors
 ///

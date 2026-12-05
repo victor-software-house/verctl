@@ -525,7 +525,7 @@ fn prepare_dry_run_writes_nothing() {
             │ demo ┆ 1.0.0 ┆ 1.0.1 ┆ patch │
             └──────┴───────┴───────┴───────┘
 
-            ## demo 1.0.1
+            ## demo 1.0.1 - 2026-12-05
 
             - Patch.
 

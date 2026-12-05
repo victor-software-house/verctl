@@ -105,16 +105,16 @@ fn two_candidates_then_stable_lists_both_in_the_stable_section() {
         indoc! {"
             # Changelog
 
-            ## demo 0.8.2
+            ## demo 0.8.2 - 2026-12-05
 
             - Read the new config.
             - Fix the tag.
 
-            ## demo 0.8.2-rc.2
+            ## demo 0.8.2-rc.2 - 2026-12-05
 
             - Fix the tag.
 
-            ## demo 0.8.2-rc.1
+            ## demo 0.8.2-rc.1 - 2026-12-05
 
             - Read the new config.
         "}
@@ -143,12 +143,12 @@ fn a_new_tag_with_no_fragment_lists_the_earlier_candidates() {
         read(&repo, "CHANGELOG.md").starts_with(indoc! {"
             # Changelog
 
-            ## demo 0.8.2-rc.1
+            ## demo 0.8.2-rc.1 - 2026-12-05
 
             - Add one.
             - Add two.
 
-            ## demo 0.8.2-beta.2
+            ## demo 0.8.2-beta.2 - 2026-12-05
         "}),
         "{}",
         read(&repo, "CHANGELOG.md")
@@ -177,7 +177,7 @@ fn a_reused_fragment_name_links_each_entry_to_its_own_pull_request() {
         read(&repo, "CHANGELOG.md").starts_with(indoc! {"
             # Changelog
 
-            ## demo 0.8.2
+            ## demo [0.8.2](https://github.com/acme/demo/compare/v0.8.2-rc.1...v0.8.2) - 2026-12-05
 
             - Fix the old bug ([#1](https://github.com/acme/demo/pull/1)).
             - Fix the new bug ([#3](https://github.com/acme/demo/pull/3)).
@@ -227,14 +227,160 @@ fn empty_body_graduate_fragment_rolls_up_candidates_cleanly() {
         read(&repo, "CHANGELOG.md").starts_with(indoc! {"
             # Changelog
 
-            ## demo 0.8.2
+            ## demo 0.8.2 - 2026-12-05
 
             - Add feature one.
 
-            ## demo 0.8.2-rc.1
+            ## demo 0.8.2-rc.1 - 2026-12-05
         "}),
         "{}",
         read(&repo, "CHANGELOG.md")
+    );
+}
+
+/// Graduation rollup omits `prerelease_only` fragments, omits superseded
+/// entries while merging their PR links onto the superseding bullet, and
+/// substitutes `stable_summary` with scope and migration instructions.
+#[test]
+fn graduation_rollup_resolves_supersedes_prerelease_only_and_stable_summary() {
+    let suite = Suite::new("candidates-structured-rollup");
+    let repo = released_repo(&suite, "rollup", "");
+    repo.file(
+        "CHANGELOG.md",
+        indoc! {"
+            # Changelog
+
+            ## demo 0.8.1 - 2026-12-01
+
+            - Initial release.
+        "},
+    );
+    repo.commit("docs: seed prior stable changelog");
+    repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/acme/demo.git",
+    ]);
+    repo.file(
+        ".changeset/add-foo.md",
+        indoc! {"
+            ---
+            demo: minor-rc
+            _:
+              kind: feat
+              scope: core
+            ---
+
+            Add Foo API.
+        "},
+    );
+    repo.commit("feat: add Foo (#1)");
+    release(&repo, "chore: release demo 0.9.0-rc.1 (#2)");
+
+    repo.file(
+        ".changeset/debug-rc.md",
+        indoc! {"
+            ---
+            demo: patch
+            _:
+              kind: fix
+              prerelease_only: true
+            ---
+
+            Fix RC-only debug print.
+        "},
+    );
+    repo.file(
+        ".changeset/rename-foo.md",
+        indoc! {r#"
+            ---
+            demo: patch
+            _:
+              kind: breaking
+              scope: core
+              highlight: true
+              supersedes:
+                - add-foo
+              stable_summary: "Add Bar API"
+              migration: |
+                Replace `Foo` with `Bar`.
+            ---
+
+            Rename Foo to Bar.
+        "#},
+    );
+    repo.commit("feat: rename Foo to Bar (#3)");
+    release(&repo, "chore: release demo 0.9.0-rc.2 (#4)");
+    release_args(&repo, &["--graduate"], "chore: release demo 0.9.0 (#5)");
+
+    assert!(
+        read(&repo, "CHANGELOG.md").starts_with(indoc! {"
+            # Changelog
+
+            ## demo [0.9.0](https://github.com/acme/demo/compare/v0.8.1...v0.9.0) - 2026-12-05
+
+            ### Breaking
+
+            - **core**: Add Bar API ([#3](https://github.com/acme/demo/pull/3), [#1](https://github.com/acme/demo/pull/1)).
+
+              **Migration:**
+              Replace `Foo` with `Bar`.
+
+            ## demo [0.9.0-rc.2](https://github.com/acme/demo/compare/v0.9.0-rc.1...v0.9.0-rc.2) - 2026-12-05
+        "}),
+        "{}",
+        read(&repo, "CHANGELOG.md")
+    );
+}
+
+/// Offline `check versions` replay keeps a Version PR valid across midnight
+/// UTC (preserving the valid ISO date from HEAD) and consumes
+/// `.changeset/RELEASE_HEADER.md`.
+#[test]
+fn version_check_preserves_date_across_midnight_and_consumes_release_header() {
+    let suite = Suite::new("candidates-date-across-midnight");
+    let repo = released_repo(&suite, "midnight", "");
+    repo.file(
+        ".changeset/RELEASE_HEADER.md",
+        indoc! {"
+            ---
+            headline: Structured notes
+            ---
+
+            Declarative templates across every Markdown surface.
+        "},
+    );
+    fragment(&repo, "feat.md", "Add templates.");
+    let tip = repo.commit("feat: add templates (#1)");
+    repo.git(&["update-ref", "refs/remotes/origin/main", &tip]);
+    repo.git(&["checkout", "-q", "-b", "verctl/release/main"]);
+    release(&repo, "chore: release demo 0.8.2");
+    assert!(!repo.path().join(".changeset/RELEASE_HEADER.md").exists());
+    assert!(
+        read(&repo, "CHANGELOG.md").starts_with(indoc! {"
+            # Changelog
+
+            ## demo 0.8.2 - 2026-12-05
+
+            Declarative templates across every Markdown surface.
+
+            - Add templates.
+        "}),
+        "{}",
+        read(&repo, "CHANGELOG.md")
+    );
+
+    let next_day = common::verctl()
+        .current_dir(repo.path())
+        .env("SOURCE_DATE_EPOCH", "1796515200")
+        .args(["check", "versions"])
+        .output()
+        .expect("check next day");
+    assert!(
+        next_day.status.success(),
+        "{}",
+        String::from_utf8_lossy(&next_day.stderr)
     );
 }
 

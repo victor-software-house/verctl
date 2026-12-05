@@ -12,7 +12,9 @@ use std::path::Path;
 
 use indoc::{formatdoc, indoc};
 use verctl::config::Config;
-use verctl::{content, fragment, git, pins, prepare, pull_request, release, templates, versions};
+use verctl::{
+    changelog, content, fragment, git, pins, prepare, pull_request, release, templates, versions,
+};
 
 use crate::common::{self, Suite, TestRepo};
 
@@ -85,13 +87,23 @@ impl<'suite> Repo<'suite> {
             templates::write(root, &config.templates, &config.pins, &versions, None)
                 .expect("render");
         }
-        release::write_changelogs_with_dependencies(
+        let date = config.changelog.dates.then(changelog::utc_date_today);
+        let compare_urls = release::compare_urls_for(&config, root, &plan);
+        let header = fragment::load_release_header(&root.join(".changeset")).expect("header");
+        let options = release::SectionOptions {
+            date: date.as_deref(),
+            compare_urls: &compare_urls,
+            summary: header.as_ref().map(|hdr| hdr.summary.as_str()),
+            template: None,
+        };
+        release::write_changelogs_with_options(
             &config,
             root,
             &plan,
             &shown,
             &origins,
             &dep_entries,
+            &options,
         )
         .expect("changelogs");
         release::consume_fragments(release::contributing_fragments(&plan, &fragments))
@@ -1107,15 +1119,10 @@ fn a_version_pr_that_adds_a_bullet_to_the_new_changelog_section_fails() {
     let repo = crate_repo(&suite, "bullet", Some("demo: patch"));
     repo.version_step();
     let tampered = repo.read("CHANGELOG.md").replace(
+        "- Change (",
         indoc! {"
-            ## demo 1.0.1
-
-        "},
-        indoc! {"
-            ## demo 1.0.1
-
             - Sneaky extra.
-        "},
+            - Change ("},
     );
     repo.write("CHANGELOG.md", &tampered);
     repo.commit();

@@ -84,7 +84,7 @@ fn version_pr<'suite>(suite: &'suite Suite, name: &str) -> TestRepo<'suite> {
         formatdoc! {"
             # Changelog
 
-            ## demo 1.0.1
+            ## demo [1.0.1](https://github.com/victor-software-house/verctl/compare/v1.0.0...v1.0.1) - 2026-12-05
 
             - Fix ([`{short}`](https://github.com/victor-software-house/verctl/commit/{sha})).
         "},

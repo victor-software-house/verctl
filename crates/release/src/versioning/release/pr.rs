@@ -404,6 +404,23 @@ pub fn open_or_update_pr_with_graduated(
     changelog: &str,
     graduated: &[String],
 ) -> Result<Option<PrAction>> {
+    let body = pr_body_with_graduated(changelog, graduated)?;
+    open_or_update_pr_with_body(root, token, pr, paths, &body)
+}
+
+/// Like [`open_or_update_pr`], sending a pre-rendered declarative pull request
+/// `body` (for example from [`super::structured_pr_body`]).
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`open_or_update_pr`].
+pub fn open_or_update_pr_with_body(
+    root: &Path,
+    token: &str,
+    pr: &VersionPr,
+    paths: &[PathBuf],
+    body: &str,
+) -> Result<Option<PrAction>> {
     let repo = forge::repo(root)?;
     let branch = version_branch(&pr.base);
     let Some(prepared) = git::prepare_branch_changes(root, paths)? else {
@@ -418,15 +435,14 @@ pub fn open_or_update_pr_with_graduated(
             git::PushOutcome::Pushed => {}
         }
     }
-    let body = pr_body_with_graduated(changelog, graduated)?;
     if let Some(existing) = github::existing_pr(token, &repo, &branch)? {
-        let url = github::update_pr(token, &repo, existing.number, &pr.title, &body)?;
+        let url = github::update_pr(token, &repo, existing.number, &pr.title, body)?;
         return Ok(Some(PrAction {
             number: existing.number,
             url,
         }));
     }
-    let created = github::create_pr(token, &repo, &pr.title, &branch, &pr.base, &body)?;
+    let created = github::create_pr(token, &repo, &pr.title, &branch, &pr.base, body)?;
     Ok(Some(PrAction {
         number: created.number,
         url: created.url,

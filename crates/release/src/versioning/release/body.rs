@@ -1,14 +1,24 @@
-//! Version PR body rendering and safe Markdown truncation at GitHub's
-//! 65,536-character pull request body limit.
+//! Version PR body rendering and safe multi-stage Markdown truncation under
+//! GitHub's 65,536-character pull request body limit.
 //!
 //! All Markdown structure lives declaratively in
 //! `crates/core/src/assets/version-pr.jinja` rendered through
-//! [`verctl_core::changelog::render_version_pr_body`]. This module handles
-//! only the line- and fence-safe truncation budget and parsing of the hidden
-//! graduation marker.
+//! [`verctl_core::changelog`]. This module handles truncation budgets and
+//! parsing of the hidden graduation marker.
+
+use std::collections::BTreeSet;
 
 use anyhow::Result;
-use verctl_core::changelog::{VersionPrBodyInput, render_version_pr_body};
+use semver::Version;
+use verctl_core::changelog::{
+    StructuredVersionPrInput, VersionPrBodyInput, VersionPrPackageRow,
+    render_structured_version_pr_body, render_structured_version_pr_body_template,
+    render_version_pr_body,
+};
+use verctl_core::fragment::Bump;
+
+use super::RenderedRelease;
+use crate::prepare::PlanEntry;
 
 /// The most characters GitHub accepts in a pull request body.
 ///
@@ -16,6 +26,10 @@ use verctl_core::changelog::{VersionPrBodyInput, render_version_pr_body};
 /// when the pull request is created or updated, as in the REST API's
 /// `POST /repos/{owner}/{repo}/pulls`.
 pub const PR_BODY_LIMIT: usize = 65_536;
+
+/// Target character budget for multi-stage structured Version PR truncation,
+/// leaving generous headroom below [`PR_BODY_LIMIT`].
+const STRUCTURED_BODY_BUDGET: usize = 60_000;
 
 /// Two newlines (`\n\n`) separating kept changelog text from the template's
 /// truncation note.
@@ -28,8 +42,8 @@ const GRADUATE_MARKER_PREFIX: &str = "<!-- verctl:graduate:";
 /// Hidden HTML marker suffix closing [`GRADUATE_MARKER_PREFIX`].
 const GRADUATE_MARKER_SUFFIX: &str = " -->";
 
-/// The PR body rendered through `version-pr.jinja` and safely truncated under
-/// [`PR_BODY_LIMIT`].
+/// The plain PR body rendered through `version-pr.jinja` and safely truncated
+/// under [`PR_BODY_LIMIT`].
 ///
 /// # Errors
 ///
@@ -78,6 +92,120 @@ pub fn pr_body_with_graduated(changelog: &str, graduated: &[String]) -> Result<S
     })
 }
 
+/// Render a structured Version PR body via `version-pr.jinja` (or a custom
+/// `template`), applying multi-stage truncation to stay within GitHub's
+/// 65,536-character pull request body limit.
+///
+/// Stage 1 keeps the full package bump table, lifted breaking changes and
+/// highlights, prerelease rollup counts, and per-package changelog previews.
+/// Stage 2 drops the per-package previews while keeping the summary table and
+/// callouts when Stage 1 exceeds 60,000 characters.
+/// Stage 3 applies line- and fence-safe truncation if Stage 2 still exceeds
+/// [`PR_BODY_LIMIT`].
+///
+/// # Errors
+///
+/// Returns an error when parsing or rendering the template fails.
+pub fn structured_pr_body(
+    rendered: &RenderedRelease,
+    plan: &[PlanEntry],
+    graduated: &[String],
+    template: Option<&str>,
+) -> Result<String> {
+    let names = normalized_graduated(graduated);
+    let rows = build_package_rows(plan, &rendered.breaking_packages);
+    let any_prerelease = plan
+        .iter()
+        .any(|entry| Version::parse(&entry.to).is_ok_and(|ver| !ver.pre.is_empty()));
+    let mode_banner = if !names.is_empty() {
+        Some("Graduating prerelease to stable.")
+    } else if any_prerelease {
+        Some("Prerelease train active.")
+    } else {
+        None
+    };
+    let stage_one = render_structured(
+        template,
+        &StructuredVersionPrInput {
+            mode_banner,
+            packages: &rows,
+            breaking: &rendered.breaking,
+            highlights: &rendered.highlights,
+            rollup: rendered.rollup,
+            sections: &rendered.sections,
+            omit_details: false,
+            truncated: false,
+            graduated: &names,
+        },
+    )?;
+    if stage_one.chars().count() <= STRUCTURED_BODY_BUDGET {
+        return Ok(stage_one);
+    }
+    let stage_two = render_structured(
+        template,
+        &StructuredVersionPrInput {
+            mode_banner,
+            packages: &rows,
+            breaking: &rendered.breaking,
+            highlights: &rendered.highlights,
+            rollup: rendered.rollup,
+            sections: &rendered.sections,
+            omit_details: true,
+            truncated: true,
+            graduated: &names,
+        },
+    )?;
+    if stage_two.chars().count() <= PR_BODY_LIMIT {
+        return Ok(stage_two);
+    }
+    pr_body_with_graduated(&stage_two, &names)
+}
+
+fn render_structured(
+    template: Option<&str>,
+    input: &StructuredVersionPrInput<'_>,
+) -> Result<String> {
+    match template {
+        Some(custom) => render_structured_version_pr_body_template(custom, input),
+        None => render_structured_version_pr_body(input),
+    }
+}
+
+fn build_package_rows(
+    plan: &[PlanEntry],
+    breaking_packages: &BTreeSet<String>,
+) -> Vec<VersionPrPackageRow> {
+    plan.iter()
+        .map(|entry| {
+            let from_pre = Version::parse(&entry.from).is_ok_and(|ver| !ver.pre.is_empty());
+            let to_pre = Version::parse(&entry.to).is_ok_and(|ver| !ver.pre.is_empty());
+            let bump = if from_pre && !to_pre && entry.bump == Bump::None {
+                "graduate".to_owned()
+            } else if to_pre && entry.bump == Bump::None {
+                "prerelease".to_owned()
+            } else {
+                entry.bump.as_str().to_owned()
+            };
+            let status = if from_pre && !to_pre {
+                "graduating"
+            } else if to_pre {
+                "prerelease"
+            } else if breaking_packages.contains(&entry.name) {
+                "breaking"
+            } else {
+                "stable"
+            };
+            VersionPrPackageRow {
+                name: entry.name.clone(),
+                from: entry.from.clone(),
+                to: entry.to.clone(),
+                bump,
+                status: status.to_owned(),
+            }
+        })
+        .collect()
+}
+
 fn normalized_graduated(graduated: &[String]) -> Vec<String> {
     let mut names: Vec<String> = graduated
         .iter()
@@ -110,10 +238,6 @@ pub fn graduated_packages_in_body(body: &str) -> Vec<String> {
 
 /// The byte offset at which to cut `body` so that what stays is whole lines
 /// ending at or before `budget_end`, or `0` when no line boundary is safe.
-///
-/// The cut is the start of the last line that begins within the budget with no
-/// fenced code block open. A heading left as the last line then goes too, so
-/// the body never ends on a heading with nothing under it.
 fn cut_point(body: &str, budget_end: usize) -> usize {
     let mut fence = None;
     let mut cut = 0;
@@ -158,11 +282,6 @@ type Fence = (char, usize);
 
 /// The fenced code block that is open after `line`, given the one open before
 /// it.
-///
-/// A fence is a run of three or more backticks or tildes. A backtick fence's
-/// opening line has no other backtick. A closing fence uses the same
-/// character, is at least as long, and has nothing after it. Indentation is
-/// ignored, so a fence nested in a list item counts.
 fn fence_after(open: Option<Fence>, line: &str) -> Option<Fence> {
     let text = line.trim();
     let Some(marker) = text.chars().next().filter(|&c| c == '`' || c == '~') else {

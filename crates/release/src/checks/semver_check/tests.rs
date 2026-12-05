@@ -5,7 +5,7 @@ use cargo_config2::ResolveOptions;
 use indoc::{formatdoc, indoc};
 use semver::Version;
 use verctl_core::config::Config;
-use verctl_core::fragment::{Bump, Fragment, PackageBump};
+use verctl_core::fragment::{Bump, Fragment, FragmentMeta, PackageBump};
 use verctl_core::members::parse_workspace_metadata;
 use verctl_git::FetchDefault;
 use verctl_test_support::{Root, Suite, TestRepo};
@@ -228,6 +228,7 @@ fn the_mark_counts_only_for_the_package_it_names() {
         ],
         summary: String::new(),
         group: None,
+        meta: FragmentMeta::default(),
     };
     let fragments = [fragment];
     assert!(marked_breaking(&fragments, "demo-core"));
@@ -328,6 +329,7 @@ fn the_largest_bump_for_the_package_wins() {
         }],
         summary: String::new(),
         group: None,
+        meta: FragmentMeta::default(),
     };
     let fragments = [
         fragment("demo", Bump::Patch),

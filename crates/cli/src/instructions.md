@@ -122,10 +122,12 @@ forkctl: patch
 What changed.
 ```
 
-An optional `verctl:group` key files the entry under a changelog heading: `added`, `changed`, or `fixed`.  
-The colon keeps it from naming a package.  
-A section where no fragment names a group stays a flat list.  
-Once one does, the section gets `### Added`, `### Changed`, and `### Fixed` headings in that order, and a fragment without the key goes under `### Changed`.
+An optional `verctl:group` key or `_:` metadata block files the entry under one of eight ordered headings: `security`, `breaking`, `deprecated` (`deprecate`), `removed` (`remove`), `added` (`feat`), `changed`, `performance` (`perf`), or `fixed` (`fix`).
+The colon or `_:` namespace keeps metadata from colliding with package names.
+`_:` also supports `scope`, `highlight`, `prerelease_only`, `supersedes` (merging superseded PR links on graduation), `stable_summary`, and `migration`.
+A section where no fragment names a group stays a flat list.
+Once one does, headings appear in canonical order above, and a fragment without a group goes under `### Changed`.
+An optional `.changeset/RELEASE_HEADER.md` adds an editorial summary paragraph to the next release section and is consumed with the Version PR.
 
 `patch!` in place of `patch` marks a patch that breaks the package's API on purpose.  
 While the fragment is pending, `semver` skips the package, and the entry goes under `### Breaking`, above the other headings.  
@@ -302,10 +304,13 @@ Repos may override the paths.
 
 ### Links and credits
 
-Each entry links where its fragment came from.  
-That is the pull request a trailing `(#N)` names in the subject of the first-parent commit that added the fragment, else that commit.  
-Links use the `origin` remote.  
+Each section writes an ISO `YYYY-MM-DD` date by default (set `changelog.dates = false` to omit dates) and links the version heading to the GitHub compare URL against the prior tag (comparing against the last stable tag on prerelease graduation).
+Each entry links where its fragment came from.
+That is the pull request a trailing `(#N)` names in the subject of the first-parent commit that added the fragment, else that commit.
+Links use the `origin` remote.
 A checkout without a GitHub `origin` writes bare entries.
+All generated Markdown (`CHANGELOG.md`, Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY`) renders declaratively from minijinja templates.
+Override the stock templates in `.config/ver.toml` with `changelog.template`, `proposal.template`, and `release_notes.template`.
 
 Release notes credit no maintainer.  
 List maintainers and the Apps that open pull requests in `changelog.internal_authors` in `.config/ver.toml`.  
@@ -843,7 +848,7 @@ The placeholders are `{version}` and `{name}`, the same vocabulary `patterns.mat
 A template with no `{name}` names one tag and refuses when the release has more than one distinct version.  
 A template with `{name}` names one tag and one Release per package.
 
-Each Release body is that package's own CHANGELOG section, from `packages[].changelog` (default `CHANGELOG.md` beside the manifest).  
+Each Release body renders declaratively from its CHANGELOG section (`packages[].changelog`, default `CHANGELOG.md` beside the manifest) via `github-release.jinja` (or `release_notes.template`), shifting subheadings for single-package releases and adding an optional `release_notes.headline`, workspace package table, artifact verification notes, and compare link.
 A template that would render the same tag for two packages fails at plan time.
 
 A Release whose version has a prerelease is created with `prerelease: true` and `make_latest: false`, so the repository's latest stays the stable one.

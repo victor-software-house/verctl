@@ -1,0 +1,42 @@
+> Graduating prerelease to stable.
+
+| Package | From | To | Bump | Status |
+|:--|:--|:--|:--|:--|
+| `core` | `0.8.0-rc.2` | `0.8.0` | minor | graduating |
+| `cli` | `0.4.0` | `0.4.1` | patch | stable |
+
+### Breaking Changes
+
+- **api**: refs #42 and refs #99.
+
+### Highlights
+
+- **api**: refs #42 and refs #99.
+
+### Prerelease Rollup
+
+Kept 1, superseded 0, omitted 0 prerelease-only.
+
+<details>
+<summary><code>core</code> <code>0.8.0-rc.2</code> → <code>0.8.0</code></summary>
+
+## core 0.8.0 - 2026-12-05
+
+### Breaking
+
+- **api**: refs #42 and refs #99.
+
+</details>
+
+<details>
+<summary><code>cli</code> <code>0.4.0</code> → <code>0.4.1</code></summary>
+
+## cli 0.4.1 - 2026-12-05
+
+### Fixed
+
+- refs: #7 in CLI help.
+
+</details>
+
+<!-- verctl:graduate:core -->

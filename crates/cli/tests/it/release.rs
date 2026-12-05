@@ -8,7 +8,7 @@ use serde_json::json;
 use tokio::task;
 use verctl::config::Config;
 use verctl::driver::{Driver, Format};
-use verctl::fragment::{self, Bump, Fragment, Group, PackageBump};
+use verctl::fragment::{self, Bump, Fragment, FragmentMeta, Group, PackageBump};
 use verctl::prepare::PlanEntry;
 use verctl::release;
 use wiremock::matchers::{body_partial_json, method, path, query_param};
@@ -28,6 +28,7 @@ fn contributing_fragments_skip_unused() {
         }],
         summary: "used".into(),
         group: None,
+        meta: FragmentMeta::default(),
     };
     let unused = Fragment {
         path: PathBuf::from("skip.md"),
@@ -39,6 +40,7 @@ fn contributing_fragments_skip_unused() {
         }],
         summary: "skip".into(),
         group: None,
+        meta: FragmentMeta::default(),
     };
     let plan = [PlanEntry {
         name: "demo".into(),
@@ -73,6 +75,7 @@ fn consume_fragments_deletes_the_files() {
         }],
         summary: "gone".into(),
         group: None,
+        meta: FragmentMeta::default(),
     };
     release::consume_fragments(&[fragment]).unwrap();
     assert!(!path.exists());
@@ -227,7 +230,7 @@ fn each_package_gets_its_own_changelog() {
         indoc! {"
             # Changelog
 
-            ## a 1.0.1
+            ## a 1.0.1 - 2026-12-05
 
             - Two crates.
         "}
@@ -237,7 +240,7 @@ fn each_package_gets_its_own_changelog() {
         indoc! {"
             # Changelog
 
-            ## b 2.1.0
+            ## b 2.1.0 - 2026-12-05
 
             - Two crates.
         "}
@@ -553,7 +556,7 @@ fn local_prepare_writes_changelog_and_consumes() {
         indoc! {"
             # Changelog
 
-            ## demo 1.0.1
+            ## demo 1.0.1 - 2026-12-05
 
             - Patch.
         "}
@@ -631,7 +634,7 @@ fn prepare_links_the_pull_request_or_commit_that_added_each_fragment() {
     insta::assert_snapshot!(log, @"
     # Changelog
 
-    ## demo 1.0.1
+    ## demo [1.0.1](https://github.com/acme/demo/compare/v1.0.0...v1.0.1) - 2026-12-05
 
     - Fix the reader ([`<short>`](https://github.com/acme/demo/commit/<direct>)).
     - Fix the parser ([#12](https://github.com/acme/demo/pull/12)).
@@ -763,6 +766,7 @@ fn demo_fragment(summary: &str, group: Option<Group>) -> Fragment {
         }],
         summary: summary.into(),
         group,
+        meta: FragmentMeta::default(),
     }
 }
 
@@ -888,6 +892,7 @@ fn a_patch_bang_entry_is_breaking_only_in_its_package() {
         ],
         summary: "Split the config type".into(),
         group: None,
+        meta: FragmentMeta::default(),
     };
     assert_eq!(
         release::changelog_sections(&[core, cli], &[fragment]).unwrap(),
@@ -1092,6 +1097,233 @@ async fn version_pr_preserves_open_graduation_pr_while_package_is_prerelease() {
     let value = run_version_pr_json(root.path(), &server).await;
     assert_eq!(value["pr"], "no-op");
     assert!(value.get("closed_pr").is_none(), "{value}");
+}
+
+#[test]
+fn structured_pr_body_renders_table_callouts_details_and_neutralizes_closes() {
+    let plan = vec![
+        PlanEntry {
+            name: "core".into(),
+            from: "0.8.0-rc.2".into(),
+            to: "0.8.0".into(),
+            bump: Bump::Minor,
+            path: PathBuf::from("crates/core/Cargo.toml"),
+            driver: Driver::Path {
+                format: Format::Toml,
+                keys: vec!["package.version".into()],
+                after: None,
+            },
+        },
+        PlanEntry {
+            name: "cli".into(),
+            from: "0.4.0".into(),
+            to: "0.4.1".into(),
+            bump: Bump::Patch,
+            path: PathBuf::from("crates/cli/Cargo.toml"),
+            driver: Driver::Path {
+                format: Format::Toml,
+                keys: vec!["package.version".into()],
+                after: None,
+            },
+        },
+    ];
+    let frag_a = fragment::parse_str(
+        indoc! {"
+            ---
+            core: patch!
+            _:
+              scope: api
+              highlight: true
+            ---
+
+            Fixes #42 and closes #99.
+        "},
+        ".changeset/break.md",
+    )
+    .expect("frag a");
+    let frag_b = fragment::parse_str(
+        indoc! {"
+            ---
+            cli: patch
+            _:
+              kind: fix
+            ---
+
+            Resolves: #7 in CLI help.
+        "},
+        ".changeset/cli-fix.md",
+    )
+    .expect("frag b");
+    let empty_urls = std::collections::BTreeMap::new();
+    let options = release::SectionOptions {
+        date: Some("2026-12-05"),
+        compare_urls: &empty_urls,
+        summary: None,
+        template: None,
+    };
+    let rendered = release::render_release_notes(
+        &plan,
+        &[frag_a, frag_b],
+        &release::FragmentOrigin::default(),
+        &std::collections::BTreeMap::new(),
+        &options,
+    )
+    .expect("render");
+    let body =
+        release::structured_pr_body(&rendered, &plan, &["core".to_owned()], None).expect("body");
+    assert_eq!(
+        body,
+        include_str!("../testdata/changelog/structured-version-pr.txt").trim_end()
+    );
+}
+
+#[test]
+fn github_release_notes_shifts_headings_adds_verification_and_compare_url() {
+    let suite = Suite::new("release-github-notes-template");
+    let root = suite.scenario("notes");
+    let config_path = common::write_config(
+        &root,
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+            assets:
+              linux-x64: {}
+            packslip: {}
+        "},
+    );
+    root.file(
+        "CHANGELOG.md",
+        indoc! {"
+            # Changelog
+
+            ## demo [0.10.0](https://github.com/acme/demo/compare/v0.9.0...v0.10.0) - 2026-12-05
+
+            ### Breaking
+
+            - Remove legacy flag.
+
+            ### Added
+
+            - Add structured templates.
+        "},
+    );
+    let config = Config::load(&config_path).expect("config");
+    let body = release::render_github_release_notes(
+        &config,
+        root.path(),
+        &[("demo", "0.10.0")],
+        release::ReleaseArtifacts::Packslip,
+    )
+    .expect("github release notes");
+    assert_eq!(
+        body,
+        indoc! {"
+            ## Breaking
+
+            - Remove legacy flag.
+
+            ## Added
+
+            - Add structured templates.
+
+            ## Verification
+
+            Release artifacts are signed in `packslip.sigstore.json` and attested via GitHub artifact attestations (`gh attestation verify`).
+
+            **Full Changelog**: https://github.com/acme/demo/compare/v0.9.0...v0.10.0
+        "}
+        .trim_end()
+    );
+}
+
+#[test]
+fn supersedes_cycle_is_rejected() {
+    let frag_a = fragment::parse_str(
+        indoc! {"
+            ---
+            demo: patch
+            _:
+              supersedes:
+                - b
+            ---
+
+            A.
+        "},
+        ".changeset/a.md",
+    )
+    .expect("a");
+    let frag_b = fragment::parse_str(
+        indoc! {"
+            ---
+            demo: patch
+            _:
+              supersedes:
+                - a
+            ---
+
+            B.
+        "},
+        ".changeset/b.md",
+    )
+    .expect("b");
+    let err = release::validate_supersedes_graph(&[frag_a, frag_b]).expect_err("cycle");
+    assert_eq!(
+        format!("{err:#}"),
+        "fragment `_.supersedes` forms a cycle: a -> b -> a"
+    );
+}
+
+#[test]
+fn structured_pr_body_drops_details_when_over_budget_while_keeping_summary_and_marker() {
+    let plan = demo_plan();
+    let items = std::iter::repeat_n("- item.", 9_000)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let long_body = formatdoc! {"
+        ## demo 1.0.1 - 2026-12-05
+
+        {items}
+    "};
+    let rendered = release::RenderedRelease {
+        changelog: long_body.clone(),
+        sections: vec![verctl::changelog::VersionPrSection {
+            name: "demo".into(),
+            from: "1.0.0".into(),
+            to: "1.0.1".into(),
+            body: long_body,
+        }],
+        breaking: vec!["- Breaking note.".into()],
+        breaking_packages: std::collections::BTreeSet::from(["demo".to_owned()]),
+        highlights: vec!["- Highlight note.".into()],
+        rollup: None,
+    };
+    let body =
+        release::structured_pr_body(&rendered, &plan, &["demo".to_owned()], None).expect("body");
+    assert!(body.chars().count() <= release::PR_BODY_LIMIT);
+    assert_eq!(
+        body,
+        indoc! {"
+            > Graduating prerelease to stable.
+
+            | Package | From | To | Bump | Status |
+            |:--|:--|:--|:--|:--|
+            | `demo` | `1.0.0` | `1.0.1` | patch | breaking |
+
+            ### Breaking Changes
+
+            - Breaking note.
+
+            ### Highlights
+
+            - Highlight note.
+
+            The rest of the changelog is in the changelog files in this pull request's diff.
+
+            <!-- verctl:graduate:demo -->
+        "}
+        .trim_end()
+    );
 }
 
 #[test]

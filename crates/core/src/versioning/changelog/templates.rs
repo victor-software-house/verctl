@@ -1,0 +1,519 @@
+//! Declarative minijinja template renderers for `CHANGELOG.md` sections,
+//! Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY`, plus
+//! deterministic UTC date formatting and closing-keyword neutralization.
+
+use std::env;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result};
+use minijinja::{Environment, context};
+use serde::Serialize;
+
+use crate::assets::{
+    CHANGELOG_SECTION_TEMPLATE, GITHUB_RELEASE_TEMPLATE, STEP_SUMMARY_TEMPLATE, VERSION_PR_TEMPLATE,
+};
+
+/// One semantic category block inside a `CHANGELOG.md` section.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChangelogGroupInput {
+    /// Capitalized heading (for example `Breaking` or `Added`).
+    pub heading: String,
+    /// Rendered bullet lines belonging to this group.
+    pub entries: Vec<String>,
+}
+
+/// Typed context rendered into `changelog-section.jinja`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChangelogSectionInput<'a> {
+    /// Package name.
+    pub name: &'a str,
+    /// Released version.
+    pub version: &'a str,
+    /// Optional ISO `YYYY-MM-DD` release date.
+    pub date: Option<&'a str>,
+    /// Optional GitHub compare URL (`.../compare/<prev>...<curr>`).
+    pub compare_url: Option<&'a str>,
+    /// Optional editorial release summary from `.changeset/RELEASE_HEADER.md`.
+    pub summary: Option<&'a str>,
+    /// Flat bullet lines when no entry declares a group or breaking mark.
+    pub flat_entries: &'a [String],
+    /// Ordered non-empty semantic groups when any entry is grouped or breaking.
+    pub groups: &'a [ChangelogGroupInput],
+}
+
+/// Render a full `CHANGELOG.md` package section with the stock template.
+///
+/// # Errors
+///
+/// Returns an error when the stock template fails to parse or render.
+pub fn render_changelog_section(input: &ChangelogSectionInput<'_>) -> Result<String> {
+    render_changelog_section_template(CHANGELOG_SECTION_TEMPLATE, input)
+}
+
+/// Render a full `CHANGELOG.md` package section with a custom `template`.
+///
+/// # Errors
+///
+/// Returns an error when `template` is invalid minijinja syntax or rendering
+/// fails.
+pub fn render_changelog_section_template(
+    template: &str,
+    input: &ChangelogSectionInput<'_>,
+) -> Result<String> {
+    let mut env = Environment::new();
+    env.add_template("changelog-section", template)
+        .context("parse changelog section template")?;
+    let tmpl = env.get_template("changelog-section")?;
+    tmpl.render(context! {
+        name => input.name,
+        version => input.version,
+        date => input.date,
+        compare_url => input.compare_url,
+        summary => input.summary,
+        flat_entries => input.flat_entries,
+        groups => input.groups,
+    })
+    .context("render changelog section")
+}
+
+/// Plain Version PR body context rendered through `version-pr.jinja`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VersionPrBodyInput<'a> {
+    /// Kept changelog text (empty when none exists or nothing fits).
+    pub changelog: &'a str,
+    /// Whether the changelog was truncated to stay within GitHub's pull
+    /// request body limit.
+    pub truncated: bool,
+    /// Sorted, deduplicated package names graduating from a prerelease to
+    /// stable.
+    pub graduated: &'a [String],
+}
+
+/// One row of the Version PR package bump summary table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VersionPrPackageRow {
+    /// Package name.
+    pub name: String,
+    /// Previous version.
+    pub from: String,
+    /// Planned version.
+    pub to: String,
+    /// Bump label (`major`, `minor`, `patch`, `graduate`, `prerelease`).
+    pub bump: String,
+    /// Release stage or compatibility note (`stable`, `prerelease`,
+    /// `graduating`, `breaking`).
+    pub status: String,
+}
+
+/// One package's preview section inside a structured Version PR body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VersionPrSection {
+    /// Package name.
+    pub name: String,
+    /// Previous version.
+    pub from: String,
+    /// Planned version.
+    pub to: String,
+    /// Rendered changelog section with closing keywords neutralized.
+    pub body: String,
+}
+
+/// Prerelease graduation rollup counts shown in a graduation Version PR.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct VersionPrRollup {
+    /// Candidate entries retained in the stable notes.
+    pub kept: usize,
+    /// Candidate entries replaced via `_.supersedes`.
+    pub superseded: usize,
+    /// Candidate entries dropped via `_.prerelease_only`.
+    pub prerelease_only: usize,
+}
+
+/// Structured Version PR body context rendered through `version-pr.jinja`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StructuredVersionPrInput<'a> {
+    /// Optional banner line for prerelease or graduation mode.
+    pub mode_banner: Option<&'a str>,
+    /// Package bump summary rows.
+    pub packages: &'a [VersionPrPackageRow],
+    /// Lifted breaking-change bullets shown above the fold.
+    pub breaking: &'a [String],
+    /// Lifted highlight bullets shown above the fold.
+    pub highlights: &'a [String],
+    /// Optional graduation rollup audit counts.
+    pub rollup: Option<VersionPrRollup>,
+    /// Per-package neutralized changelog previews.
+    pub sections: &'a [VersionPrSection],
+    /// Stage-2 truncation: omit per-package previews while keeping summary
+    /// tables and callouts.
+    pub omit_details: bool,
+    /// Whether content was truncated to fit GitHub's PR body limit.
+    pub truncated: bool,
+    /// Sorted, deduplicated package names graduating to stable.
+    pub graduated: &'a [String],
+}
+
+/// Render a plain Version PR body with the stock `version-pr.jinja` template.
+///
+/// # Errors
+///
+/// Returns an error when the stock template fails to parse or render.
+pub fn render_version_pr_body(input: &VersionPrBodyInput<'_>) -> Result<String> {
+    render_version_pr_body_template(VERSION_PR_TEMPLATE, input)
+}
+
+/// Render a plain Version PR body with a custom minijinja `template`.
+///
+/// # Errors
+///
+/// Returns an error when `template` is invalid minijinja syntax or rendering
+/// fails.
+pub fn render_version_pr_body_template(
+    template: &str,
+    input: &VersionPrBodyInput<'_>,
+) -> Result<String> {
+    let mut env = Environment::new();
+    env.add_template("version-pr", template)
+        .context("parse version PR template")?;
+    let tmpl = env.get_template("version-pr")?;
+    tmpl.render(context! {
+        structured => false,
+        changelog => input.changelog,
+        truncated => input.truncated,
+        graduated => input.graduated,
+    })
+    .context("render version PR body")
+}
+
+/// Render a structured Version PR body with the stock `version-pr.jinja`.
+///
+/// # Errors
+///
+/// Returns an error when the stock template fails to parse or render.
+pub fn render_structured_version_pr_body(input: &StructuredVersionPrInput<'_>) -> Result<String> {
+    render_structured_version_pr_body_template(VERSION_PR_TEMPLATE, input)
+}
+
+/// Render a structured Version PR body with a custom minijinja `template`.
+///
+/// # Errors
+///
+/// Returns an error when `template` is invalid minijinja syntax or rendering
+/// fails.
+pub fn render_structured_version_pr_body_template(
+    template: &str,
+    input: &StructuredVersionPrInput<'_>,
+) -> Result<String> {
+    let mut env = Environment::new();
+    env.add_template("version-pr", template)
+        .context("parse version PR template")?;
+    let tmpl = env.get_template("version-pr")?;
+    tmpl.render(context! {
+        structured => true,
+        mode_banner => input.mode_banner,
+        packages => input.packages,
+        breaking => input.breaking,
+        highlights => input.highlights,
+        rollup => input.rollup,
+        sections => input.sections,
+        omit_details => input.omit_details,
+        truncated => input.truncated,
+        graduated => input.graduated,
+    })
+    .context("render structured version PR body")
+}
+
+/// One package listed on a shared-tag GitHub Release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GithubReleasePackage {
+    /// Package name.
+    pub name: String,
+    /// Released version.
+    pub version: String,
+}
+
+/// One package's heading-shifted changelog body inside a GitHub Release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GithubReleaseSection {
+    /// Package name.
+    pub name: String,
+    /// Released version.
+    pub version: String,
+    /// Heading-shifted changelog body without the outer `## <name> <version>`.
+    pub body: String,
+}
+
+/// Typed context rendered into `github-release.jinja`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GithubReleaseInput<'a> {
+    /// Optional editorial release summary paragraph.
+    pub summary: Option<&'a str>,
+    /// Optional promoted highlight bullets.
+    pub highlights: &'a [String],
+    /// Per-package changelog sections rendered declaratively by the template.
+    pub sections: &'a [GithubReleaseSection],
+    /// Packages covered by this Release tag.
+    pub packages: &'a [GithubReleasePackage],
+    /// Whether this Release attaches a signed `packslip.sigstore.json` bundle.
+    pub has_packslip: bool,
+    /// Whether this Release attaches declared binary assets.
+    pub has_assets: bool,
+    /// Optional full-changelog compare URL.
+    pub compare_url: Option<&'a str>,
+}
+
+/// Render a GitHub Release body with the stock `github-release.jinja`
+/// template.
+///
+/// # Errors
+///
+/// Returns an error when the stock template fails to parse or render.
+pub fn render_github_release(input: &GithubReleaseInput<'_>) -> Result<String> {
+    render_github_release_template(GITHUB_RELEASE_TEMPLATE, input)
+}
+
+/// Render a GitHub Release body with a custom minijinja `template`.
+///
+/// # Errors
+///
+/// Returns an error when `template` is invalid minijinja syntax or rendering
+/// fails.
+pub fn render_github_release_template(
+    template: &str,
+    input: &GithubReleaseInput<'_>,
+) -> Result<String> {
+    let mut env = Environment::new();
+    env.add_template("github-release", template)
+        .context("parse GitHub Release template")?;
+    let tmpl = env.get_template("github-release")?;
+    tmpl.render(context! {
+        summary => input.summary,
+        highlights => input.highlights,
+        sections => input.sections,
+        packages => input.packages,
+        has_packslip => input.has_packslip,
+        has_assets => input.has_assets,
+        compare_url => input.compare_url,
+    })
+    .context("render GitHub Release body")
+}
+
+/// Outcome discriminator rendered by `step-summary.jinja`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StepSummaryOutcome {
+    /// Staged draft Release awaiting local first-publish bootstrap.
+    AwaitingBootstrap,
+    /// Deferred existing `trustpub_only` crates to OIDC CI.
+    DeferredToOidc,
+    /// Completed release.
+    Released,
+}
+
+/// One prerequisite crate published via OIDC during `--stage-missing`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StepSummaryPrereq {
+    /// Crate name.
+    pub name: String,
+    /// Published version.
+    pub version: String,
+}
+
+/// One package row in a completed `$GITHUB_STEP_SUMMARY` table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StepSummaryPackage {
+    /// Package name.
+    pub name: String,
+    /// Published version.
+    pub version: String,
+    /// Publisher label.
+    pub via: String,
+    /// Optional row note (empty string when none).
+    pub note: String,
+}
+
+/// Typed context rendered into `step-summary.jinja` for `$GITHUB_STEP_SUMMARY`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StepSummaryInput<'a> {
+    /// Release outcome rendered.
+    pub outcome: StepSummaryOutcome,
+    /// Release or draft URLs.
+    pub releases: &'a [String],
+    /// Prerequisite crates published via OIDC during staging.
+    pub published_prereqs: &'a [StepSummaryPrereq],
+    /// Crates missing from crates.io awaiting local bootstrap.
+    pub awaiting_bootstrap: &'a [String],
+    /// Published package rows for a completed release.
+    pub packages: &'a [StepSummaryPackage],
+}
+
+/// Render a `$GITHUB_STEP_SUMMARY` Markdown report from `step-summary.jinja`.
+///
+/// # Errors
+///
+/// Returns an error when the stock template fails to parse or render.
+pub fn render_step_summary(input: &StepSummaryInput<'_>) -> Result<String> {
+    let mut env = Environment::new();
+    env.set_keep_trailing_newline(true);
+    env.add_template("step-summary", STEP_SUMMARY_TEMPLATE)
+        .context("parse step summary template")?;
+    let tmpl = env.get_template("step-summary")?;
+    tmpl.render(context! {
+        outcome => input.outcome,
+        releases => input.releases,
+        published_prereqs => input.published_prereqs,
+        awaiting_bootstrap => input.awaiting_bootstrap,
+        packages => input.packages,
+    })
+    .context("render step summary")
+}
+
+/// Current UTC date formatted as ISO `YYYY-MM-DD`.
+///
+/// Reads `SOURCE_DATE_EPOCH` (Unix seconds) when set and valid so tests and
+/// reproducible builds produce deterministic dates; otherwise reads
+/// `SystemTime::now()`.
+#[must_use]
+pub fn utc_date_today() -> String {
+    let seconds = env::var("SOURCE_DATE_EPOCH")
+        .ok()
+        .and_then(|raw| raw.trim().parse::<i64>().ok())
+        .unwrap_or_else(|| {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| i64::try_from(duration.as_secs()).unwrap_or(0))
+        });
+    let days = seconds.div_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Howard Hinnant's proleptic Gregorian civil-date conversion from days since
+/// `1970-01-01` (zero external crate dependencies).
+const fn civil_from_days(days_since_epoch: i64) -> (i64, u64, u64) {
+    let z = days_since_epoch + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097).cast_unsigned();
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe.cast_signed() + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    (year, m, d)
+}
+
+/// Whether `text` is a valid calendar ISO `YYYY-MM-DD` date.
+#[must_use]
+pub fn is_valid_iso_date(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return false;
+    }
+    let (Ok(year), Ok(month), Ok(day)) = (
+        text[0..4].parse::<u32>(),
+        text[5..7].parse::<u32>(),
+        text[8..10].parse::<u32>(),
+    ) else {
+        return false;
+    };
+    if !(1..=12).contains(&month) || day == 0 {
+        return false;
+    }
+    let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    day <= max_day
+}
+
+/// GitHub auto-closing keywords neutralized inside Version PR descriptions so
+/// merging a Version PR never closes issues prematurely.
+const CLOSING_KEYWORDS: [&str; 9] = [
+    "closes", "closed", "close", "fixes", "fixed", "fix", "resolves", "resolved", "resolve",
+];
+
+/// Rewrite GitHub issue-closing keywords (`closes #N`, `fixes #N`,
+/// `resolves #N`, case-insensitive, optional `:`) to `refs #N` inside Version
+/// PR body previews without touching `CHANGELOG.md`.
+#[must_use]
+pub fn neutralize_closing_keywords(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let prev_is_word =
+            index > 0 && (bytes[index - 1].is_ascii_alphanumeric() || bytes[index - 1] == b'_');
+        if !prev_is_word && let Some((keyword_len, issue_end)) = match_closing_ref(text, index) {
+            out.push_str("refs");
+            out.push_str(&text[index + keyword_len..issue_end]);
+            index = issue_end;
+            continue;
+        }
+        let ch = text[index..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        index += ch.len_utf8();
+    }
+    out
+}
+
+fn match_closing_ref(text: &str, start: usize) -> Option<(usize, usize)> {
+    let tail = &text[start..];
+    let keyword_len = CLOSING_KEYWORDS.iter().find_map(|keyword| {
+        let len = keyword.len();
+        tail.get(..len)
+            .filter(|prefix| prefix.eq_ignore_ascii_case(keyword))
+            .map(|_| len)
+    })?;
+    let mut pos = start + keyword_len;
+    let bytes = text.as_bytes();
+    if pos < bytes.len() && bytes[pos] == b':' {
+        pos += 1;
+    }
+    let ws_start = pos;
+    while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t') {
+        pos += 1;
+    }
+    if pos == ws_start {
+        return None;
+    }
+    let issue_ref_end = match_issue_token(bytes, pos)?;
+    Some((keyword_len, issue_ref_end))
+}
+
+fn match_issue_token(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut pos = start;
+    if bytes.get(pos) != Some(&b'#') {
+        while pos < bytes.len()
+            && (bytes[pos].is_ascii_alphanumeric() || matches!(bytes[pos], b'-' | b'_' | b'.'))
+        {
+            pos += 1;
+        }
+        if bytes.get(pos) != Some(&b'/') {
+            return None;
+        }
+        pos += 1;
+        while pos < bytes.len()
+            && (bytes[pos].is_ascii_alphanumeric() || matches!(bytes[pos], b'-' | b'_' | b'.'))
+        {
+            pos += 1;
+        }
+        if bytes.get(pos) != Some(&b'#') {
+            return None;
+        }
+    }
+    pos += 1;
+    let digits_start = pos;
+    while pos < bytes.len() && bytes[pos].is_ascii_digit() {
+        pos += 1;
+    }
+    if pos == digits_start {
+        return None;
+    }
+    Some(pos)
+}

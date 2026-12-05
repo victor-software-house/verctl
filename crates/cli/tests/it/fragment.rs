@@ -264,17 +264,14 @@ fn an_unknown_group_fails() {
         indoc! {r#"
             ---
             demo: patch
-            "verctl:group": security
+            "verctl:group": misc
             ---
 
             Fix the parser.
         "#},
         "bad.md",
     ));
-    assert!(
-        text.contains(r#"unknown verctl:group "security""#),
-        "{text}"
-    );
+    assert!(text.contains(r#"unknown verctl:group "misc""#), "{text}");
 }
 
 #[test]
@@ -329,4 +326,89 @@ fn the_breaking_mark_goes_only_on_patch() {
     major!: break.md: demo: "major!": `!` goes only on patch: a minor or major already allows an API break, and none releases nothing
     none!: break.md: demo: "none!": `!` goes only on patch: a minor or major already allows an API break, and none releases nothing
     "#);
+}
+
+#[test]
+fn structured_meta_block_parses_all_fields_and_ignores_guide_files() {
+    let parsed = parse_str(
+        indoc! {r#"
+            ---
+            demo: minor
+            _:
+              kind: perf
+              scope: parser
+              highlight: true
+              prerelease_only: false
+              supersedes:
+                - old-parser
+              stable_summary: "Faster YAML parser"
+              migration: |
+                No manual steps required.
+            ---
+
+            Speed up YAML frontmatter parsing.
+        "#},
+        ".changeset/fast-parser.md",
+    )
+    .expect("meta fragment");
+    assert_eq!(parsed.group, Some(Group::Performance));
+    assert_eq!(parsed.meta.scope.as_deref(), Some("parser"));
+    assert!(parsed.meta.highlight);
+    assert!(!parsed.meta.prerelease_only);
+    assert_eq!(parsed.meta.supersedes, ["old-parser"]);
+    assert_eq!(
+        parsed.meta.stable_summary.as_deref(),
+        Some("Faster YAML parser")
+    );
+    assert_eq!(parsed.stem(), Some("fast-parser"));
+
+    let conflict = err_text(parse_str(
+        indoc! {r#"
+            ---
+            demo: patch
+            "verctl:group": fixed
+            _:
+              kind: security
+            ---
+
+            Both set.
+        "#},
+        "conflict.md",
+    ));
+    assert_eq!(
+        conflict,
+        "conflict.md: set either verctl:group or `_.kind`, not both"
+    );
+
+    let self_ref = err_text(parse_str(
+        indoc! {"
+            ---
+            demo: patch
+            _:
+              supersedes:
+                - same
+            ---
+
+            Self supersede.
+        "},
+        ".changeset/same.md",
+    ));
+    assert_eq!(
+        self_ref,
+        r#".changeset/same.md: _.supersedes cannot reference its own fragment "same""#
+    );
+
+    for ignored in [
+        ".changeset/README.md",
+        ".changeset/config.md",
+        ".changeset/RELEASE_HEADER.md",
+        ".changeset/AGENTS.md",
+        ".changeset/CLAUDE.md",
+        ".changeset/GEMINI.md",
+    ] {
+        assert!(!verctl::fragment::is_fragment_path(Path::new(ignored)));
+    }
+    assert!(verctl::fragment::is_fragment_path(Path::new(
+        ".changeset/real-fix.md"
+    )));
 }

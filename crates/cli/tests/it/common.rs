@@ -50,8 +50,12 @@ pub(crate) fn is_cleared(key: &OsStr) -> bool {
     })
 }
 
+/// Fixed UTC date (`2026-12-05`) passed via `SOURCE_DATE_EPOCH` so CLI
+/// changelog snapshots remain deterministic across calendar days.
+pub(crate) const TEST_DATE_EPOCH: &str = "1796428800";
+
 /// The verctl binary under test, with every variable that [`is_cleared`]
-/// matches removed.
+/// matches removed and `SOURCE_DATE_EPOCH` pinned for deterministic dates.
 pub(crate) fn verctl() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ver"));
     for (name, _) in env::vars_os() {
@@ -59,6 +63,7 @@ pub(crate) fn verctl() -> Command {
             command.env_remove(name);
         }
     }
+    command.env("SOURCE_DATE_EPOCH", TEST_DATE_EPOCH);
     command
 }
 

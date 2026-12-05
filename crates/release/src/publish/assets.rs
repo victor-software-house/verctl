@@ -300,13 +300,28 @@ impl TagRelease {
         head: &str,
         release_list: &github::ReleaseList,
     ) -> Result<Self> {
-        let notes = release::notes_for(
-            config,
-            root,
-            plan.packages
-                .iter()
-                .map(|entry| (entry.name.as_str(), entry.version.as_str())),
-        );
+        let packages: Vec<(&str, &str)> = plan
+            .packages
+            .iter()
+            .map(|entry| (entry.name.as_str(), entry.version.as_str()))
+            .collect();
+        let artifacts = if config.packslip.is_some() {
+            release::ReleaseArtifacts::Packslip
+        } else if config.assets.is_some() {
+            release::ReleaseArtifacts::Assets
+        } else {
+            release::ReleaseArtifacts::None
+        };
+        let notes = release::render_github_release_notes(config, root, &packages, artifacts)?;
+        let mut plan = plan.clone();
+        if let Some(headline) = config
+            .release_notes
+            .headline
+            .as_deref()
+            .filter(|text| !text.trim().is_empty())
+        {
+            plan.title = format!("{}: {}", plan.title, headline.trim());
+        }
         let stage = if plan
             .packages
             .iter()
@@ -319,7 +334,7 @@ impl TagRelease {
         let found =
             github::read_release_for(token, repo, &plan.tag, &plan.title, head, release_list)?;
         Ok(Self {
-            plan: plan.clone(),
+            plan,
             notes,
             stage,
             found,

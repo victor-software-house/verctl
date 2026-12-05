@@ -77,7 +77,9 @@ fn check_registry(
 /// name is declared, and no bump in them is refused.
 fn check_fragments(args: &CheckArgs, config: &Config, root: &Path) -> Result<CheckResult> {
     let fragments = fragment::load_dir(&args.dir)?;
+    let _ = fragment::load_release_header(&args.dir)?;
     if !fragments.is_empty() {
+        release::validate_supersedes_graph(&fragments)?;
         prepare::plan(config, &fragments, root)?;
     }
     Ok(CheckResult::Fragments {
