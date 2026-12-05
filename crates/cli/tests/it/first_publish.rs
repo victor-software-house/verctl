@@ -1605,7 +1605,7 @@ fn link_member_dep(root: &Root<'_>, member: &str, dep: &str) {
 }
 
 /// Shared mutable state behind [`staged_release`]'s GitHub mock routes.
-struct StagedState {
+struct StagedReleaseMock {
     uri: String,
     tag: String,
     head: String,
@@ -1613,7 +1613,7 @@ struct StagedState {
     published: Arc<AtomicBool>,
 }
 
-impl StagedState {
+impl StagedReleaseMock {
     fn tag_response(&self) -> ResponseTemplate {
         if !self.published.load(Ordering::SeqCst) {
             return gh_not_found();
@@ -1640,7 +1640,7 @@ impl StagedState {
         }
     }
 
-    fn release_item(&self) -> Value {
+    fn release_payload(&self) -> Value {
         if self.published.load(Ordering::SeqCst) {
             published_release_json(&self.uri, &self.tag, &self.head)
         } else {
@@ -1654,7 +1654,7 @@ impl StagedState {
 /// the draft in `GET /releases` until published and serving the tag at `head`
 /// once published.
 async fn staged_release(world: &World<'_>, tag: &str, head: &str) {
-    let state = Arc::new(StagedState {
+    let state = Arc::new(StagedReleaseMock {
         uri: world.github.uri(),
         tag: tag.to_owned(),
         head: head.to_owned(),
@@ -1675,7 +1675,7 @@ async fn staged_release(world: &World<'_>, tag: &str, head: &str) {
         .and(path(format!("/repos/acme/demo/releases/tags/{tag}")))
         .respond_with(move |_: &Request| {
             if s.published.load(Ordering::SeqCst) {
-                ResponseTemplate::new(200).set_body_json(s.release_item())
+                ResponseTemplate::new(200).set_body_json(s.release_payload())
             } else {
                 gh_not_found()
             }
@@ -1705,7 +1705,9 @@ async fn staged_release(world: &World<'_>, tag: &str, head: &str) {
     let s = Arc::clone(&state);
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/releases/1"))
-        .respond_with(move |_: &Request| ResponseTemplate::new(200).set_body_json(s.release_item()))
+        .respond_with(move |_: &Request| {
+            ResponseTemplate::new(200).set_body_json(s.release_payload())
+        })
         .mount(server)
         .await;
 
