@@ -250,7 +250,7 @@ queue:
 
   - id: VER-180
     title: Bootstrap new workspace crates that depend on trustpub_only members
-    scope: crates/verctl-release, .github/workflows/release.yml
+    scope: crates/release, .github/workflows/release.yml
     outcome: >-
       Adding a new crate pinned to an unreleased version of an existing trustpub_only
       workspace member completes release bootstrap without a mutual wait between CI
