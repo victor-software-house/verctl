@@ -10,6 +10,7 @@ use serde::de::value::MapAccessDeserializer;
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Serialize, de};
 
+use super::macos::MacosPackage;
 use super::validate_assets::{
     a_packslip_table, a_tarball_name, an_asset_name, asset_targets_are_sound,
     assets_attest_is_sound, at_least_one_target, binary_is_not_beside_files, dir_comes_with_files,
@@ -253,6 +254,13 @@ pub struct AssetTarget {
     /// Valid only when `macos_signing` is enabled.
     #[serde(default)]
     pub sign: Option<Vec<String>>,
+    /// Declarative Tier 2 (`bundle`) or Tier 3 (`xcode`) macOS packaging,
+    /// single-ticket notarization, `.mobileconfig`, and deep verification
+    /// configuration. Valid only for `format: raw` macOS targets with
+    /// `macos_signing` enabled.
+    #[serde(default)]
+    #[garde(dive)]
+    pub macos: Option<MacosPackage>,
 }
 
 /// How the Release's packslip is made: the committed file that names what

@@ -1,0 +1,22 @@
+packages:
+  - name: demo
+    path: Cargo.toml
+runners:
+  mac:
+    labels: [macos-26]
+assets:
+  macos-pkg:
+    runner: mac
+    os: darwin
+    arch: arm64
+    format: raw
+    macos_signing: installer
+    macos:
+      xcode:
+        project: Demo.xcodeproj
+        scheme: Demo
+        bundle_id: com.example.demo
+      pkg:
+        identifier: com.example.demo.pkg
+        pkg_name: demo-installer.pkg
+        app_zip: false

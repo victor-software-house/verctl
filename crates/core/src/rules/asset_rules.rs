@@ -8,6 +8,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{AssetTarget, Assets, RawOutput};
+use crate::macos_rules;
 
 /// Output format of an asset target under `assets.<id>.format`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -154,6 +155,9 @@ pub fn targets_problem(targets: &BTreeMap<String, AssetTarget>) -> Option<String
         if let Some(problem) = target_macos_signing_problem(id, spec) {
             return Some(problem);
         }
+        if let Some(problem) = macos_rules::macos_package_problem(id, spec) {
+            return Some(problem);
+        }
     }
     None
 }
@@ -222,7 +226,7 @@ fn target_format_problem(id: &str, spec: &AssetTarget) -> Option<String> {
                 }
             }
         } else {
-            if !spec.external && spec.file.is_none() {
+            if !spec.external && spec.file.is_none() && spec.macos.is_none() {
                 return Some(format!(
                     "assets.{id}.file (or outputs) is required when format is raw and external is false"
                 ));
@@ -498,6 +502,10 @@ pub fn asset_names(
             .iter()
             .map(|output| raw_output_name(id, output, bin, version, os, arch, triple))
             .collect();
+    }
+    if let Some(macos) = &spec.macos {
+        let derived = macos.derived_output_names();
+        return (!derived.is_empty()).then_some(derived);
     }
     asset_name(id, spec, bin, version, os, arch, triple).map(|name| vec![name])
 }

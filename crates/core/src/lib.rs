@@ -13,7 +13,7 @@ mod runtime;
 mod versioning;
 mod workspace;
 
-pub use rules::{asset_rules, ci, publisher_spec, runners};
+pub use rules::{asset_rules, ci, macos_rules, publisher_spec, runners};
 pub use runtime::{env, http_date, lookup, process, registry_token, repo, stop};
 pub use versioning::{bump, changelog, dependents, fragment, pins};
 pub use workspace::{cooldown, detect, graph, lockfile, members, opt_out};

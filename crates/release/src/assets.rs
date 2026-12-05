@@ -19,7 +19,7 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use verctl_core::asset_rules::{components, expand_one};
 use verctl_core::config::{
-    AssetFormat, AssetTarget, Assets, Attest, Config, Generated, MacosSigning,
+    AssetFormat, AssetTarget, Assets, Attest, Config, Generated, MacosPackage, MacosSigning,
 };
 use verctl_core::{process, runners};
 use verctl_git as git;
@@ -118,6 +118,9 @@ pub struct AssetsPlan {
     /// Optional custom `sign` argv declared for each target, by target id.
     #[serde(skip)]
     signs: BTreeMap<String, Vec<String>>,
+    /// Declarative macOS Tier 2/3 packaging specs, by target id.
+    #[serde(skip)]
+    macos_packages: BTreeMap<String, MacosPackage>,
     /// All resolved uploaded asset filenames for each target, by target id.
     #[serde(skip)]
     outputs: BTreeMap<String, Vec<String>>,
@@ -163,6 +166,13 @@ impl AssetsPlan {
     #[must_use]
     pub fn outputs_of(&self, id: &str) -> &[String] {
         self.outputs.get(id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Declarative macOS packaging specification for target `id`, if
+    /// configured.
+    #[must_use]
+    pub fn macos_package_of(&self, id: &str) -> Option<&MacosPackage> {
+        self.macos_packages.get(id)
     }
 
     /// Effective build provenance attestation mode for declared release
@@ -281,6 +291,7 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
     let mut macos_signing = BTreeMap::new();
     let mut info_plists = BTreeMap::new();
     let mut signs = BTreeMap::new();
+    let mut macos_packages = BTreeMap::new();
     let mut outputs = BTreeMap::new();
     for (id, spec) in &assets.targets {
         let (target, resolved_outputs) = staging::resolve_target(config, id, spec, &bin, &version)?;
@@ -295,6 +306,9 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         }
         if let Some(sign) = &spec.sign {
             signs.insert(id.clone(), sign.clone());
+        }
+        if let Some(macos) = &spec.macos {
+            macos_packages.insert(id.clone(), macos.clone());
         }
         if spec.external {
             external.insert(id.clone());
@@ -325,6 +339,7 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         macos_signing,
         info_plists,
         signs,
+        macos_packages,
         outputs,
         attest,
         package: package.name.clone(),
@@ -386,6 +401,17 @@ fn pack(assets: &Assets, id: &str, spec: &AssetTarget, resolved_outputs: &[Strin
                     file: output.file.display().to_string(),
                     asset: asset.clone(),
                     key: format!("assets.{id}.outputs[{index}].file"),
+                })
+                .collect();
+            return Pack::Raw { outputs: staged };
+        }
+        if spec.macos.is_some() {
+            let staged = resolved_outputs
+                .iter()
+                .map(|asset| RawStaged {
+                    file: asset.clone(),
+                    asset: asset.clone(),
+                    key: format!("assets.{id}.macos"),
                 })
                 .collect();
             return Pack::Raw { outputs: staged };
