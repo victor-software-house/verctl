@@ -205,7 +205,7 @@ fn tier3_xcode_argvs_match_contract() {
                 project: Demo.xcodeproj
                 scheme: Demo
                 bundle_id: com.example.demo
-                archive_args: ["MARKETING_VERSION={version}"]
+                archive_args: ['MARKETING_VERSION={version}']
               pkg:
                 identifier: com.example.demo.pkg
     "})
