@@ -106,13 +106,14 @@ impl Overrides {
     }
 
     fn resolved(&self, name: &str) -> Option<(&PrereleaseIntent, OverrideScope)> {
-        if let Some(intent) = self.per_package.get(name) {
-            Some((intent, OverrideScope::Named))
-        } else {
-            self.default
-                .as_ref()
-                .map(|intent| (intent, OverrideScope::All))
-        }
+        self.per_package.get(name).map_or_else(
+            || {
+                self.default
+                    .as_ref()
+                    .map(|intent| (intent, OverrideScope::All))
+            },
+            |intent| Some((intent, OverrideScope::Named)),
+        )
     }
 }
 

@@ -177,7 +177,8 @@ pub struct VersionPrBodyInput<'a> {
     /// Whether the changelog was truncated to stay within GitHub's pull
     /// request body limit.
     pub truncated: bool,
-    /// Sorted, deduplicated package names graduated with no pending fragments.
+    /// Sorted, deduplicated package names graduating from a prerelease to
+    /// stable.
     pub graduated: &'a [String],
 }
 
