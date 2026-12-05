@@ -657,34 +657,27 @@ fn publish_checked_with_listing(
     }
     let published =
         process::run_inherit_in_env(&upload.argv, upload_env.dir, &publish_env, PUBLISH_TIMEOUT);
-    let Err(error) = published else {
-        if !matches!(check, registry::Check::Unchecked) {
-            registry::wait_listed_with_token(
-                check,
-                index,
-                &coord,
-                &upload.version,
-                &query_env,
-                token,
-                delays,
-            )?;
+    let wait = || {
+        if matches!(check, registry::Check::Unchecked) {
+            return Ok(());
         }
+        registry::wait_listed_with_token(
+            check,
+            index,
+            &coord,
+            &upload.version,
+            &query_env,
+            token,
+            delays,
+        )
+    };
+    let Err(error) = published else {
+        wait()?;
         return Ok(None);
     };
     let message = format!("{error:#}");
     if already_published(&message) {
-        if !matches!(check, registry::Check::Unchecked) {
-            registry::wait_listed_with_token(
-                check,
-                index,
-                &coord,
-                &upload.version,
-                &query_env,
-                token,
-                delays,
-            )
-            .with_context(|| message.clone())?;
-        }
+        wait().with_context(|| message.clone())?;
         return Ok(already());
     }
     if let Some(limit) = rate_limited(&message) {

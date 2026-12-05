@@ -628,15 +628,11 @@ struct QueryContext<'a> {
 }
 
 #[cfg(test)]
-impl QueryContext<'static> {
-    const fn public() -> Self {
-        Self {
-            index: registry::CRATES_IO_INDEX,
-            env: &[],
-            token: None,
-        }
-    }
-}
+pub(super) const PUBLIC: QueryContext<'static> = QueryContext {
+    index: registry::CRATES_IO_INDEX,
+    env: &[],
+    token: None,
+};
 
 /// Whether every one of `uploads` is listed, as [`registry_lists`] answers
 /// it.
