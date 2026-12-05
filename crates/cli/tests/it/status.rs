@@ -1028,14 +1028,17 @@ fn help_leaves_out_the_removed_verbs() {
         .lines()
         .skip_while(|line| *line != "Commands")
         .skip(2)
-        .take_while(|line| line.starts_with('│'))
+        .take_while(|line| {
+            !line.starts_with('╰') && !line.starts_with('└') && !line.trim().is_empty()
+        })
+        .filter(|line| line.starts_with('│'))
         .filter_map(|line| line.split('┆').next())
         .map(|cell| cell.trim_start_matches('│').trim())
         .filter(|name| !name.is_empty())
         .collect();
     assert!(
         !listed_commands.is_empty(),
-        "Commands table missing:\n{text}"
+        "Commands table missing: {text}"
     );
     for removed in ["prepare", "pin", "publish", "assets"] {
         assert!(
