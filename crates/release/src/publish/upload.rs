@@ -172,6 +172,7 @@ impl UploadRunner<'_, '_> {
                 self.flush_created();
                 stopped(entry, upload, error)
             })?;
+        let was_deferred = matches!(&action, UploadAction::DeferToOidc(_));
         let note = match action {
             UploadAction::AlreadyListed => Some("already".to_owned()),
             UploadAction::DeferToOidc(name) => {
@@ -194,7 +195,9 @@ impl UploadRunner<'_, '_> {
                 uploaded
             }
         };
-        if let (true, registry::Check::CratesIo { name }) = (creating, &upload.check) {
+        if !was_deferred
+            && let (true, registry::Check::CratesIo { name }) = (creating, &upload.check)
+        {
             self.created.push(name.clone());
             self.pending_trust.push(name.clone());
         }

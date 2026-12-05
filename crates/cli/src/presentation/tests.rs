@@ -379,6 +379,47 @@ fn awaiting_bootstrap_renders_draft_crates_and_succeeds() {
 }
 
 #[test]
+fn awaiting_bootstrap_with_published_prerequisites_renders_table_and_fields() {
+    let report = Report::Release(ReleaseReport {
+        outcome: publish::Outcome::AwaitingBootstrap,
+        packages: vec![publish::Row {
+            name: "demo-core".into(),
+            version: "0.7.0".into(),
+            via: "cargo".into(),
+            note: None,
+        }],
+        releases: vec!["https://example.test/draft/1".into()],
+        allowed: Vec::new(),
+        dry_run: false,
+        notices: Vec::new(),
+        proof: Vec::new(),
+        trust: Vec::new(),
+        awaiting_bootstrap: vec!["demo-cli".into()],
+        steps: Vec::new(),
+    });
+    assert_eq!(report.outcome(), Outcome::Success);
+    let pretty = View::new(&format::PRETTY, ColorMode::Never)
+        .width(120)
+        .capture(&report)
+        .expect("pretty");
+    assert_eq!(
+        pretty.text(),
+        formatdoc! {"
+            ┌───────────┬─────────┬───────┐
+            │ name      ┆ version ┆ via   │
+            ╞═══════════╪═════════╪═══════╡
+            │ demo-core ┆ 0.7.0   ┆ cargo │
+            └───────────┴─────────┴───────┘
+
+              outcome  awaiting bootstrap
+                draft  https://example.test/draft/1
+            bootstrap  demo-cli
+                 next  verctl release bootstrap
+        "},
+    );
+}
+
+#[test]
 fn status_report_uses_one_model_for_table_and_json() {
     let report = Report::Status(StatusReport {
         pending: 1,

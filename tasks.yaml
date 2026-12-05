@@ -179,6 +179,7 @@ queue:
       - CI --stage-missing publishes eligible existing trustpub_only prerequisite crates via OIDC before exiting awaiting-bootstrap, or verctl supports a clean non-deadlocking bootstrap path when a new crate depends on an existing trustpub_only workspace member at the unreleased version
       - Local verctl release --new and verctl release bootstrap can create the new crate, register its GitHub trusted publisher, and enforce trustpub_only = true without manually toggling trustpub_only off on existing crates
       - Integration tests cover a workspace adding a new crate that depends on an existing trustpub_only workspace member
+    plan: openspec/changes/bootstrap-trustpub-deps/proposal.md
     notes:
       - '2026-12-04, encountered when adding a new workspace crate pinned with an exact version dependency on an existing trustpub_only = true workspace crate: CI --stage-missing exited before uploading the existing prerequisite crate, while local release --new deferred the existing crate and transitively deferred the new crate in bootstrap_defer.rs.'
 

@@ -38,14 +38,32 @@ fn release_summary_markdown(run: &publish::Run) -> Option<String> {
             for url in &run.published.releases {
                 let _ = writeln!(drafts, "- Draft Release: {url}");
             }
+            let published_prereqs: Vec<&publish::Row> = run
+                .published
+                .packages
+                .iter()
+                .filter(|row| row.note.is_none())
+                .collect();
             let mut rows = String::new();
+            for package in &published_prereqs {
+                let _ = writeln!(
+                    rows,
+                    "| `{}` | published `{}` via OIDC |",
+                    package.name, package.version
+                );
+            }
             for name in &run.awaiting_bootstrap {
                 let _ = writeln!(rows, "| `{name}` | missing from crates.io |");
             }
+            let lead = if published_prereqs.is_empty() {
+                "Mutable draft Release staged at HEAD with all built assets; no crates published and no tag created."
+            } else {
+                "Mutable draft Release staged at HEAD with all built assets and eligible existing crates published via OIDC; no tag created."
+            };
             Some(formatdoc! {"
                 ### Release staged — awaiting first-publish bootstrap
 
-                Mutable draft Release staged at HEAD with all built assets; no crates published and no tag created.
+                {lead}
 
                 {drafts}
                 | Crate | Status |

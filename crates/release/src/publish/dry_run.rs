@@ -1,9 +1,11 @@
 use anyhow::{Result, bail};
 use ctl_core::formatdoc;
+use verctl_core::registry_token::RegistryToken;
 use verctl_github as github;
 
 use super::assets::{DeclaredAssets, assets_of};
-use super::{Exemption, Outcome, Plan, ReleaseContext, Row, Run, Summary};
+use super::bootstrap_defer::eligible_stage_uploads;
+use super::{Exemption, Outcome, Plan, ReleaseContext, Row, Run, Scope, Summary};
 use crate::pending;
 use crate::registry_check::Proof;
 
@@ -133,17 +135,55 @@ pub(super) fn dry_run_of(reads: ReleaseContext<'_>, declared: &DeclaredAssets) -
 }
 
 /// What a dry run reports when `--stage-missing` would stage drafts for
-/// first-publish bootstrap instead of publishing crates or creating tags.
-pub(super) fn stage_dry_run(reads: ReleaseContext<'_>, declared: &DeclaredAssets) -> Run {
+/// first-publish bootstrap, including any eligible existing crates.io
+/// prerequisites that would publish via OIDC before stopping.
+pub(super) fn stage_dry_run(
+    reads: ReleaseContext<'_>,
+    registry_token: Option<&RegistryToken>,
+    scope: &Scope,
+) -> Run {
     let awaiting_bootstrap = reads.proof.missing_crates();
     let proof_rows = reads
         .proof
         .rows_after(&awaiting_bootstrap, &awaiting_bootstrap);
-    let mut run = dry_run_of(reads, declared);
-    run.outcome = Outcome::AwaitingBootstrap;
-    run.proof = proof_rows;
-    run.awaiting_bootstrap = awaiting_bootstrap;
-    run
+    let eligible =
+        eligible_stage_uploads(&reads.uploads, &awaiting_bootstrap, registry_token, scope);
+    let mut lines = Vec::new();
+    for (entry, runs) in &eligible {
+        lines.extend(runs.iter().map(|upload| Row {
+            name: upload.name.clone(),
+            version: upload.version.clone(),
+            via: entry.label.clone(),
+            note: None,
+        }));
+    }
+    let releases = reads
+        .tags
+        .iter()
+        .map(|tag| match &tag.found {
+            github::ExistingRelease::Published(_) => {
+                formatdoc!("would complete {tag}", tag = tag.plan.tag)
+            }
+            github::ExistingRelease::DraftState(_) => {
+                formatdoc!("would create draft {tag}", tag = tag.plan.tag)
+            }
+        })
+        .collect();
+    Run {
+        outcome: Outcome::AwaitingBootstrap,
+        published: Summary {
+            packages: reads.already.into_iter().chain(lines).collect(),
+            releases,
+        },
+        allowed: reads.allowed,
+        shortfalls: reads.shortfalls,
+        warnings: Vec::new(),
+        proof: proof_rows,
+        checked: None,
+        created: Vec::new(),
+        awaiting_bootstrap,
+        steps: Vec::new(),
+    }
 }
 
 /// The pending commit at `head`.

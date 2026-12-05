@@ -152,6 +152,46 @@ pub fn publish_order(config: &Config, root: &Path) -> Result<Vec<usize>> {
     Ok(topo_order_with_cycles(&deps))
 }
 
+/// Return publish-ordering Cargo dependencies for each publishing Cargo
+/// manifest declared in `config`, limited to other publishing Cargo crates in
+/// `config`.
+///
+/// Maps each package's canonicalized manifest path to the sorted, deduplicated
+/// crate names of sibling Cargo packages in `config` that must publish before
+/// it.
+///
+/// # Errors
+///
+/// Returns an error when any Cargo workspace manifest cannot be read or
+/// parsed.
+pub fn cargo_package_deps(config: &Config, root: &Path) -> Result<BTreeMap<PathBuf, Vec<String>>> {
+    let mut nodes = Vec::new();
+    collect_cargo_nodes(config, root, &mut nodes)?;
+    let publishing_crates: BTreeSet<&str> = nodes
+        .iter()
+        .filter(|node| node.publishes)
+        .map(|node| node.name.as_str())
+        .collect();
+    let mut deps_by_manifest = BTreeMap::new();
+    for node in &nodes {
+        if !node.publishes {
+            continue;
+        }
+        let deps: Vec<String> = node
+            .counting_deps
+            .iter()
+            .filter(|dep| {
+                dep.as_str() != node.name.as_str() && publishing_crates.contains(dep.as_str())
+            })
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        deps_by_manifest.insert(node.manifest.clone(), deps);
+    }
+    Ok(deps_by_manifest)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Stack {
     Cargo,
