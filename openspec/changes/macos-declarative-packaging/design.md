@@ -29,7 +29,7 @@ Every value has a sensible default and an opt-in override.
    - **Tier 2 (`bundle:`):** sets `app_name`, `bundle_id`, `binary` (path template), and `info_plist`.
      Optional fields cover `entitlements`, `icon_catalog`, `icon_name` (default `"AppIcon"`), `deployment_target` (default `"27.0"`), `embed_profile` (default `true` when `MACOS_PROFILE_PATH` exists), `launch_agents`, and `app_identity` (default `"Developer ID Application"`).
      `ver` assembles `<build_dir>/<app_name>.app` under `umask 022` (keeping `CodeResources` readable for `SMAppService`), compiles icons via `xcrun actool` when configured, and signs with hardened runtime and timestamp.
-   - **Tier 3 (`xcode:`):** sets `project`, `scheme`, and `bundle_id`, with optional `app_name` (defaults to `scheme`) and `archive_args`.
+   - **Tier 3 (`xcode:`):** sets `project`, `scheme`, and `bundle_id`, with optional `app_name` (defaults to `scheme`), `app_identity` (default `"Developer ID Application"`), and `archive_args`.
      Optional `generate_cmd` defaults to `["xcodegen", "generate"]` when `project.yml` exists, and an empty list disables generation.
      When `export_options` is omitted, `ver` generates `ExportOptions.plist` from `MACOS_TEAM_ID`, `MACOS_PROFILE_UUID`, optional `extra_profiles`, and optional `icloud_environment` (`Production` or `Development`).
      Optional `team_setting` and `profile_uuid_setting` default to `"DEVELOPMENT_TEAM"` and `"PROVISIONING_PROFILE_SPECIFIER"`.

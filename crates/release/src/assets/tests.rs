@@ -1212,3 +1212,43 @@ fn multi_file_raw_target_runs_build_once_and_stages_every_output() {
         "cfg"
     );
 }
+
+#[test]
+fn plan_derives_macos_package_outputs_and_packslip_declared() {
+    let root = tempfile::TempDir::new().unwrap();
+    write_cargo(root.path(), "1.2.3");
+    let config = with(indoc! {"
+        assets:
+          attest: true
+          macos-bundle:
+            runner: macos15
+            os: darwin
+            arch: arm64
+            format: raw
+            macos_signing: installer
+            macos:
+              xcode:
+                project: Demo.xcodeproj
+                scheme: Demo
+                bundle_id: com.example.demo
+              pkg:
+                identifier: com.example.demo.pkg
+              mobileconfig:
+                display_name: Demo Background Item
+    "})
+    .unwrap();
+    let planned = plan(&config, root.path()).unwrap();
+    assert!(planned.macos_package_of("macos-bundle").is_some());
+    assert_eq!(
+        planned.outputs_of("macos-bundle"),
+        ["Demo.pkg", "Demo.app.zip", "demo.mobileconfig"]
+    );
+    let packslip_names: Vec<String> = packslip::declared(&config, &planned)
+        .into_iter()
+        .map(|item| item.name)
+        .collect();
+    assert_eq!(
+        packslip_names,
+        ["Demo.pkg", "Demo.app.zip", "demo.mobileconfig"]
+    );
+}

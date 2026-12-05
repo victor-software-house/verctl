@@ -11,6 +11,7 @@ use crate::publisher_spec::PublisherSpec;
 mod artifact_table;
 mod assets;
 mod deserialize;
+mod macos;
 mod package;
 mod sections;
 mod steps;
@@ -22,6 +23,12 @@ pub use artifact_table::ArtifactTable;
 pub use assets::{
     AssetFormat, AssetTarget, Assets, Attest, Generated, Job, MacosSigning, Packslip, RawOutput,
     Runner, Vendored, VendoredTarget, read_packslip_manifest,
+};
+pub use macos::{
+    DEFAULT_APP_IDENTITY, DEFAULT_DEPLOYMENT_TARGET, DEFAULT_INSTALLER_IDENTITY, DistributionCheck,
+    EntitlementCheck, EntitlementMatcher, IcloudEnvironment, MacosAppSource, MacosBundle,
+    MacosMobileconfig, MacosPackage, MacosPkg, MacosVerify, MacosXcode, MobileconfigMode,
+    PayloadFile, PayloadOwnerCheck,
 };
 pub use package::{
     CommandField, Current, DriverSpec, PackageSpec, Prerelease, Publish, PublishOptions,

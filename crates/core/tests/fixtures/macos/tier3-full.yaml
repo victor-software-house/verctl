@@ -1,0 +1,41 @@
+packages:
+  - name: demo
+    path: Cargo.toml
+runners:
+  mac:
+    labels: [macos-26]
+assets:
+  macos-bundle:
+    runner: mac
+    os: darwin
+    arch: arm64
+    format: raw
+    macos_signing: installer
+    macos:
+      xcode:
+        project: App.xcodeproj
+        scheme: Demo
+        bundle_id: com.example.demo
+        icloud_environment: Production
+        extra_profiles:
+          com.example.demo.ext: 22222222-3333-4444-5555-666666666666
+      pkg:
+        identifier: com.example.demo.pkg
+        extra_payload:
+          - src: Bundle/daemon.plist
+            dest: Library/LaunchDaemons/com.example.demo.plist
+      mobileconfig:
+        template: Bundle/demo.mobileconfig
+        team_key_path: PayloadContent.0.Rules.0.TeamIdentifier
+      verify:
+        icon_name: AppIcon
+        entitlements:
+          - key: com.apple.security.app-sandbox
+            equals: 'true'
+          - key: keychain-access-groups
+            suffix_match: .com.example.demo
+        distribution:
+          title: Demo
+          min_os: '27.0'
+        payload_owners:
+          - path: ./Library/LaunchDaemons/com.example.demo.plist

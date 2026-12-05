@@ -1,0 +1,21 @@
+packages:
+  - name: daemon
+    path: Cargo.toml
+runners:
+  mac:
+    labels: [macos-26]
+assets:
+  macos-daemon:
+    runner: mac
+    os: darwin
+    arch: arm64
+    format: raw
+    macos_signing: app
+    macos:
+      bundle:
+        app_name: Daemon
+        bundle_id: com.example.daemon
+        binary: target/{triple}/release/{bin}
+        info_plist: packaging/Info.plist
+      mobileconfig:
+        display_name: Daemon Background Item
