@@ -17,12 +17,13 @@ pub fn setup_config_toml() -> String {
         [[packages]]
         name = "demo-core"
         path = "crates/core/Cargo.toml"
-        publish = "cargo"
+
+        [packages.publish]
+        verify = false
 
         [[packages]]
         name = "demo-cli"
         path = "crates/cli/Cargo.toml"
-        publish = "cargo"
 
         [patterns.core-req]
         match = 'demo-core = { path = "crates/core", version = "={version}" }'

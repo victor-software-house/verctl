@@ -294,11 +294,10 @@ fn write_files(root: &Path, files: &[(&str, &str)]) {
     }
 }
 
-fn cargo_metadata_via_cli(manifest: &Path) -> WorkspaceMetadata {
+fn cargo_metadata_via_cli(workspace_root: &Path, manifest: &Path) -> WorkspaceMetadata {
     let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let workdir = manifest.parent().unwrap_or_else(|| Path::new("."));
     let output = Command::new(&cargo)
-        .current_dir(workdir)
+        .current_dir(workspace_root)
         .args([
             "metadata",
             "--format-version",
@@ -379,10 +378,11 @@ fn normalize_workspace_metadata(meta: WorkspaceMetadata) -> NormalizedWorkspace 
 
 #[test]
 fn verctl_members_matches_pinned_cargo_metadata_on_fixture_and_self() {
-    let self_manifest = common::repo_root().join("Cargo.toml");
+    let self_root = common::repo_root();
+    let self_manifest = self_root.join("Cargo.toml");
     assert_eq!(
         normalize_workspace_metadata(members::workspace_metadata(&self_manifest).unwrap()),
-        normalize_workspace_metadata(cargo_metadata_via_cli(&self_manifest))
+        normalize_workspace_metadata(cargo_metadata_via_cli(&self_root, &self_manifest))
     );
 
     let dir = TempDir::new().unwrap();
@@ -497,13 +497,14 @@ fn verctl_members_matches_pinned_cargo_metadata_on_fixture_and_self() {
     let root_manifest = dir.path().join("Cargo.toml");
     assert_eq!(
         normalize_workspace_metadata(members::workspace_metadata(&root_manifest).unwrap()),
-        normalize_workspace_metadata(cargo_metadata_via_cli(&root_manifest))
+        normalize_workspace_metadata(cargo_metadata_via_cli(dir.path(), &root_manifest))
     );
     assert_eq!(
         normalize_workspace_metadata(
             members::workspace_metadata(&dir.path().join("crates/app/Cargo.toml")).unwrap()
         ),
         normalize_workspace_metadata(cargo_metadata_via_cli(
+            dir.path(),
             &dir.path().join("crates/app/Cargo.toml")
         ))
     );
