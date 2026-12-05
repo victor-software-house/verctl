@@ -1007,6 +1007,11 @@ fn an_unknown_check_exits_2_listing_the_checks() {
 #[test]
 fn help_leaves_out_the_removed_verbs() {
     let plain = common::verctl().args(["--help"]).output().expect("spawn");
+    assert!(
+        plain.status.success(),
+        "{}",
+        String::from_utf8_lossy(&plain.stderr)
+    );
     let no_color = common::verctl()
         .args(["--help", "--color", "never"])
         .output()
@@ -1018,6 +1023,26 @@ fn help_leaves_out_the_removed_verbs() {
     );
     assert!(!no_color.stdout.contains(&0x1b), "unexpected ANSI escape");
     assert_eq!(no_color.stdout, plain.stdout);
+    let text = String::from_utf8_lossy(&no_color.stdout);
+    let listed_commands: Vec<&str> = text
+        .lines()
+        .skip_while(|line| *line != "Commands")
+        .skip(2)
+        .take_while(|line| line.starts_with('│'))
+        .filter_map(|line| line.split('┆').next())
+        .map(|cell| cell.trim_start_matches('│').trim())
+        .filter(|name| !name.is_empty())
+        .collect();
+    assert!(
+        !listed_commands.is_empty(),
+        "Commands table missing:\n{text}"
+    );
+    for removed in ["prepare", "pin", "publish", "assets"] {
+        assert!(
+            !listed_commands.contains(&removed),
+            "removed verb `{removed}` listed in Commands: {listed_commands:?}"
+        );
+    }
 }
 
 /// The version report lists follow-up commands under `after`; 0.7 called
