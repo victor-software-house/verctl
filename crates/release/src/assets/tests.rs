@@ -1215,7 +1215,8 @@ fn multi_file_raw_target_runs_build_once_and_stages_every_output() {
 
 #[test]
 fn plan_derives_macos_package_outputs_and_packslip_declared() {
-    let root = project("demo", "1.2.3");
+    let root = tempfile::TempDir::new().unwrap();
+    write_cargo(root.path(), "1.2.3");
     let config = with(indoc! {"
         assets:
           attest: true

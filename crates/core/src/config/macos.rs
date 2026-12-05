@@ -176,7 +176,7 @@ pub struct MacosBundle {
     /// `MACOS_PROFILE_PATH` is set.
     #[serde(default)]
     pub embed_profile: Option<bool>,
-    /// Optional repository-relative LaunchAgent plist files copied into
+    /// Optional repository-relative `LaunchAgent` plist files copied into
     /// `Contents/Library/LaunchAgents/`. Omit when none are bundled.
     #[serde(default)]
     #[garde(inner(custom(inside_the_repo)))]
@@ -193,15 +193,15 @@ impl MacosBundle {
     }
 }
 
-/// CloudKit / iCloud container environment written into generated
+/// `CloudKit` / iCloud container environment written into generated
 /// `ExportOptions.plist`.
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "PascalCase")]
 #[non_exhaustive]
 pub enum IcloudEnvironment {
-    /// Production CloudKit container environment.
+    /// Production `CloudKit` container environment.
     Production,
-    /// Development CloudKit container environment.
+    /// Development `CloudKit` container environment.
     Development,
 }
 
@@ -260,7 +260,7 @@ pub struct MacosXcode {
     #[serde(default)]
     pub extra_profiles: BTreeMap<String, String>,
     /// Optional `iCloudContainerEnvironment` written into generated
-    /// `ExportOptions.plist`. Omit when the app does not use CloudKit.
+    /// `ExportOptions.plist`. Omit when the app does not use `CloudKit`.
     #[serde(default)]
     pub icloud_environment: Option<IcloudEnvironment>,
     /// Xcode build setting key receiving `MACOS_TEAM_ID`. Defaults to
@@ -394,7 +394,8 @@ pub enum MobileconfigMode<'a> {
     Template {
         /// Repository-relative plist template path.
         template: &'a Path,
-        /// Dot-separated PlistBuddy key path patched with the verified Team ID.
+        /// Dot-separated `PlistBuddy` key path patched with the verified Team
+        /// ID.
         team_key_path: &'a str,
     },
     /// Generate a built-in `com.apple.servicemanagement` configuration profile.

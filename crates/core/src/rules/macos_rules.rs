@@ -243,7 +243,10 @@ fn validate_pkg(id: &str, pkg: &MacosPkg) -> Option<String> {
         if let Some(problem) = validate_plain_name(name, &key) {
             return Some(problem);
         }
-        if !name.ends_with(".pkg") {
+        if !Path::new(name)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("pkg"))
+        {
             return Some(format!("{key} ({name:?}) must end in .pkg"));
         }
     }
@@ -336,7 +339,10 @@ fn validate_mobileconfig(id: &str, mc: &MacosMobileconfig) -> Option<String> {
         if let Some(problem) = validate_plain_name(name, &name_key) {
             return Some(problem);
         }
-        if !name.ends_with(".mobileconfig") {
+        if !Path::new(name)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mobileconfig"))
+        {
             return Some(format!("{name_key} ({name:?}) must end in .mobileconfig"));
         }
     }
