@@ -76,6 +76,42 @@ fn run_inherit_times_out_and_kills() {
     );
 }
 
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn wait_polling_fallback_handles_exit_timeout_and_exceeded() {
+    use super::wait::{AbortSignal, WaitOutcome, wait_polling};
+
+    let (abort, _reader) = AbortSignal::new().expect("abort signal");
+    let mut fast = Command::new("true").spawn().expect("spawn true");
+    assert!(matches!(
+        wait_polling(&mut fast, Duration::from_secs(2), &abort).expect("poll exit"),
+        WaitOutcome::Exited(status) if status.success()
+    ));
+
+    let mut slow = Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .expect("spawn sleep");
+    assert!(matches!(
+        wait_polling(&mut slow, Duration::from_millis(30), &abort).expect("poll timeout"),
+        WaitOutcome::TimedOut
+    ));
+    let _ = slow.kill();
+    let _ = slow.wait();
+
+    abort.trigger_exceeded();
+    let mut aborted = Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .expect("spawn sleep");
+    assert!(matches!(
+        wait_polling(&mut aborted, Duration::from_secs(2), &abort).expect("poll exceeded"),
+        WaitOutcome::Exceeded
+    ));
+    let _ = aborted.kill();
+    let _ = aborted.wait();
+}
+
 #[test]
 fn filter_times_out_and_kills_detached_grandchild_process_group() {
     let start = Instant::now();

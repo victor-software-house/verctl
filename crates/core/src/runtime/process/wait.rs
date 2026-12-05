@@ -11,28 +11,34 @@ use std::os::unix::process::CommandExt as _;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(target_os = "macos"))]
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Places `cmd` in its own process group on Unix so timeout and output-cap
-/// kills terminate detached grandchildren as well as the direct child.
-pub(super) fn isolate_process_group(cmd: &mut Command) {
+/// Whether a child inherits the caller's process group (for interactive
+/// commands that need terminal `SIGINT`) or runs in its own isolated group
+/// (for non-interactive commands whose descendants must be killed on timeout).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ProcessGroup {
+    Inherited,
+    Isolated,
+}
+
+/// Applies `group` isolation to `cmd` on Unix.
+pub(super) fn configure_process_group(cmd: &mut Command, group: ProcessGroup) {
     #[cfg(unix)]
-    {
+    if group == ProcessGroup::Isolated {
         cmd.process_group(0);
     }
     #[cfg(not(unix))]
-    {
-        let _ = cmd;
-    }
+    let _ = (cmd, group);
 }
 
-/// Kills `child` (and its isolated process group when `isolated` is true), then
-/// reaps `child`.
-pub(super) fn kill_and_reap(child: &mut Child, isolated: bool) {
+/// Kills `child` (and its isolated process group when `group` is
+/// [`ProcessGroup::Isolated`]), then reaps `child`.
+pub(super) fn kill_and_reap(child: &mut Child, group: ProcessGroup) {
     #[cfg(unix)]
-    if isolated
+    if group == ProcessGroup::Isolated
         && let Ok(pid) = libc::pid_t::try_from(child.id())
         && pid > 0
     {
@@ -45,7 +51,7 @@ pub(super) fn kill_and_reap(child: &mut Child, isolated: bool) {
         let _ = unsafe { libc::kill(-pid, libc::SIGKILL) };
     }
     #[cfg(not(unix))]
-    let _ = isolated;
+    let _ = group;
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -90,25 +96,25 @@ pub(super) enum WaitOutcome {
 
 /// Waits for `child` to exit, time out, or be aborted by `abort`.
 ///
-/// On timeout or abort, kills `child` (and its process group when `isolated`)
+/// On timeout or abort, kills `child` (and its process group when isolated)
 /// and reaps `child` before returning.
 pub(super) fn wait_child(
     child: &mut Child,
     timeout: Duration,
     abort: &AbortSignal,
     abort_reader: PipeReader,
-    isolated: bool,
+    group: ProcessGroup,
 ) -> io::Result<WaitOutcome> {
     let outcome = wait_os(child, timeout, abort, &abort_reader)?;
     drop(abort_reader);
     match outcome {
         WaitOutcome::Exited(status) => Ok(WaitOutcome::Exited(status)),
         WaitOutcome::TimedOut => {
-            kill_and_reap(child, isolated);
+            kill_and_reap(child, group);
             Ok(WaitOutcome::TimedOut)
         }
         WaitOutcome::Exceeded => {
-            kill_and_reap(child, isolated);
+            kill_and_reap(child, group);
             Ok(WaitOutcome::Exceeded)
         }
     }
@@ -267,6 +273,9 @@ fn wait_os(
         if err.raw_os_error() == Some(libc::ESRCH) {
             return Ok(WaitOutcome::Exited(child.wait()?));
         }
+        if matches!(err.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) {
+            return wait_polling(child, timeout, abort);
+        }
         return Err(err);
     }
     let pidfd_raw = RawFd::try_from(raw_pidfd).map_err(io::Error::other)?;
@@ -342,6 +351,15 @@ fn wait_os(
     timeout: Duration,
     abort: &AbortSignal,
     _abort_reader: &PipeReader,
+) -> io::Result<WaitOutcome> {
+    wait_polling(child, timeout, abort)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn wait_polling(
+    child: &mut Child,
+    timeout: Duration,
+    abort: &AbortSignal,
 ) -> io::Result<WaitOutcome> {
     let deadline = Instant::now() + timeout;
     loop {
