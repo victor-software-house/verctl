@@ -299,9 +299,7 @@ pub struct VersionArgs {
 }
 
 fn parse_prerelease_tag(raw: &str) -> Result<Prerelease, String> {
-    Prerelease::new(raw).map_err(|_| {
-        format!("prerelease tag {raw:?} must contain only lowercase ASCII letters (such as `rc`)")
-    })
+    Prerelease::new(raw).map_err(|error| format!("{error:#}"))
 }
 
 impl VersionArgs {

@@ -277,7 +277,7 @@ fn version_check_replays_config_free_graduation_and_rejects_forged_jump() {
         .expect("check forged");
     assert!(!forged.status.success());
     let stderr = String::from_utf8_lossy(&forged.stderr);
-    assert!(stderr.contains("0.8.2"), "{stderr}");
+    assert!(stderr.contains("package.version"), "{stderr}");
 }
 
 /// `release.yml` sets `VERCTL_PRERELEASE` beside `VERCTL_GRADUATE=false`:

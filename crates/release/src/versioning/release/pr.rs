@@ -404,7 +404,7 @@ pub fn open_or_update_pr_with_graduated(
         git::PushOutcome::Empty => return Ok(None),
         git::PushOutcome::Pushed => {}
     }
-    let body = pr_body_with_graduated(changelog, graduated);
+    let body = pr_body_with_graduated(changelog, graduated)?;
     if let Some(existing) = github::existing_pr(token, &repo, &branch)? {
         let url = github::update_pr(token, &repo, existing.number, &pr.title, &body)?;
         return Ok(Some(PrAction {

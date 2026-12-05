@@ -1230,8 +1230,12 @@ fn manifest_carried_prerelease_continues_graduates_and_rejects_conflicts() {
     assert_eq!(continued.len(), 1);
     assert_eq!(continued[0].to, "0.8.0-rc.3");
 
-    let scoped = Overrides::for_action(&config, Some(VersionAction::Graduate), &["core".into()])
-        .expect("scoped");
+    let scoped = Overrides::for_action(
+        &config,
+        Some(VersionAction::Graduate),
+        &[" core ".into(), String::new()],
+    )
+    .expect("scoped");
     let (graduated, _) =
         prepare::plan_with_overrides(&config, &[], root.path(), &scoped).expect("graduate");
     assert_eq!(graduated.len(), 1);
@@ -1299,6 +1303,42 @@ fn static_prerelease_pin_refuses_graduation() {
     assert_eq!(
         format!("{pinned_err:#}"),
         r#"package demo: cannot graduate while config sets `prerelease = "rc"`; remove `prerelease` from config first"#
+    );
+
+    let stable_root = suite.scenario("stable-none-rc");
+    let stable_path = common::write_config(
+        &stable_root,
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "},
+    );
+    stable_root.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.8.0"
+        "#},
+    );
+    let stable_cfg = Config::load(&stable_path).expect("stable");
+    let none_rc = parse_str(
+        indoc! {"
+            ---
+            demo: none-rc
+            ---
+
+            Switch tag.
+        "},
+        "none-rc.md",
+    )
+    .expect("none-rc");
+    let none_rc_err =
+        prepare::plan(&stable_cfg, &[none_rc], stable_root.path()).expect_err("none-rc on stable");
+    assert_eq!(
+        format!("{none_rc_err:#}"),
+        r#"package demo (0.8.0) is not a prerelease; use a bump such as `patch-rc` or `minor-rc` to enter prerelease "rc""#
     );
 }
 

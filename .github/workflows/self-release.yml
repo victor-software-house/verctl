@@ -102,9 +102,9 @@ jobs:
       # crates.io lists this repository and self-release.yml as verctl's
       # trusted publisher.
       crates-io-trusted-publishing: true
-      prerelease: ${{ inputs.prerelease }}
-      graduate: ${{ inputs.graduate }}
-      packages: ${{ inputs.packages }}
+      prerelease: ${{ inputs.prerelease || '' }}
+      graduate: ${{ inputs.graduate == true }}
+      packages: ${{ inputs.packages || '' }}
     secrets:
       app-client-id: ${{ secrets.CHANGESET_VERSION_APP_CLIENT_ID }}
       app-private-key: ${{ secrets.CHANGESET_VERSION_APP_PRIVATE_KEY }}

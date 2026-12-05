@@ -73,7 +73,12 @@ impl Overrides {
             VersionAction::Prerelease(tag) => PrereleaseIntent::Tag(tag),
             VersionAction::Graduate => PrereleaseIntent::Graduate,
         };
-        if packages.is_empty() {
+        let trimmed: Vec<String> = packages
+            .iter()
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty())
+            .collect();
+        if trimmed.is_empty() {
             return Ok(Self {
                 per_package: BTreeMap::new(),
                 default: Some(intent),
@@ -85,14 +90,14 @@ impl Overrides {
             .map(|spec| spec.name.as_str())
             .collect();
         let mut per_package = BTreeMap::new();
-        for name in packages {
-            if config.find(name).is_err() {
+        for name in trimmed {
+            if config.find(&name).is_err() {
                 bail!(
                     "unknown package {name:?}; declared packages: {}",
                     known.join(", ")
                 );
             }
-            per_package.insert(name.clone(), intent.clone());
+            per_package.insert(name, intent.clone());
         }
         Ok(Self {
             per_package,
@@ -195,6 +200,15 @@ pub fn plan_with_overrides(
         )?;
         let is_prerelease = is_counted_or_raw_prerelease(&current.version);
         if demand.bump == Bump::None && !is_prerelease {
+            if let Some(PrereleaseIntent::Tag(tag)) = &demand.intent {
+                bail!(
+                    "package {name} ({}) is not a prerelease; use a bump such as `patch-{}` or `minor-{}` to enter prerelease {:?}",
+                    current.version,
+                    tag.as_str(),
+                    tag.as_str(),
+                    tag.as_str(),
+                );
+            }
             continue;
         }
         let first = if spec.first_minor {

@@ -151,7 +151,7 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     release::consume_fragments(consumed)?;
     let mut pr = None;
     if let Some((token, version_pr)) = &target {
-        let graduated = graduated_names(&plan, &fragments);
+        let graduated = graduated_names(&plan);
         let opened = release::open_or_update_pr_with_graduated(
             root,
             token,
@@ -175,10 +175,7 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     })
 }
 
-fn graduated_names(plan: &[prepare::PlanEntry], fragments: &[fragment::Fragment]) -> Vec<String> {
-    if !fragments.is_empty() {
-        return Vec::new();
-    }
+fn graduated_names(plan: &[prepare::PlanEntry]) -> Vec<String> {
     plan.iter()
         .filter(|entry| {
             Version::parse(&entry.from).is_ok_and(|ver| !ver.pre.is_empty())

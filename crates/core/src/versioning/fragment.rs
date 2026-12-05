@@ -102,8 +102,8 @@ impl PackageBump {
         }
         let (bump_raw, prerelease) = match raw.split_once('-') {
             Some((left, tag_raw)) => {
-                let tag = Prerelease::new(tag_raw).map_err(|_| {
-                    anyhow::anyhow!(
+                let tag = Prerelease::new(tag_raw).with_context(|| {
+                    format!(
                         "{name}: {raw:?}: prerelease tag {tag_raw:?} must contain only lowercase ASCII letters"
                     )
                 })?;

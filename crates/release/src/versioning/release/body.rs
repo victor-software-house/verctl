@@ -1,5 +1,14 @@
-//! Version PR body formatting and safe Markdown truncation at GitHub's
+//! Version PR body rendering and safe Markdown truncation at GitHub's
 //! 65,536-character pull request body limit.
+//!
+//! All Markdown structure lives declaratively in
+//! `crates/core/src/assets/version-pr.jinja` rendered through
+//! [`verctl_core::changelog::render_version_pr_body`]. This module handles
+//! only the line- and fence-safe truncation budget and parsing of the hidden
+//! graduation marker.
+
+use anyhow::Result;
+use verctl_core::changelog::{VersionPrBodyInput, render_version_pr_body};
 
 /// The most characters GitHub accepts in a pull request body.
 ///
@@ -8,73 +17,76 @@
 /// `POST /repos/{owner}/{repo}/pulls`.
 pub const PR_BODY_LIMIT: usize = 65_536;
 
-/// The line a cut body ends with, so a reader knows where the rest is.
-///
-/// A Version PR's changelog is one section per package, and each package
-/// keeps its own changelog file, so the line names no single file.
-const CUT_NOTE: &str = "The rest of the changelog is in the changelog files in this pull \
-                        request's diff.";
-
-/// Two newlines (`\n\n`) separating the kept changelog from [`CUT_NOTE`].
+/// Two newlines (`\n\n`) separating kept changelog text from the template's
+/// truncation note.
 const CUT_SEPARATOR_LEN: usize = 2;
 
-/// Hidden HTML marker prefix recording graduated package names on a
-/// fragment-free graduation Version PR so unrelated default-branch pushes do
-/// not close it prematurely.
+/// Hidden HTML marker prefix emitted by `version-pr.jinja` for graduation
+/// Version PRs.
 const GRADUATE_MARKER_PREFIX: &str = "<!-- verctl:graduate:";
 
 /// Hidden HTML marker suffix closing [`GRADUATE_MARKER_PREFIX`].
 const GRADUATE_MARKER_SUFFIX: &str = " -->";
 
-/// The PR body: the changelog, trimmed, or a stock line when it is empty.
+/// The PR body rendered through `version-pr.jinja` and safely truncated under
+/// [`PR_BODY_LIMIT`].
 ///
-/// A changelog longer than [`PR_BODY_LIMIT`] is cut at a line boundary and
-/// ends with a line that points at the changelog files in the diff. The cut
-/// keeps every whole line that fits, never cuts inside a fenced code block,
-/// and drops a heading that would end the body with nothing under it.
-#[must_use]
-pub fn pr_body(changelog: &str) -> String {
+/// # Errors
+///
+/// Returns an error when rendering the stock `version-pr.jinja` template
+/// fails.
+pub fn pr_body(changelog: &str) -> Result<String> {
     pr_body_with_graduated(changelog, &[])
 }
 
-/// Like [`pr_body`], appending a hidden graduation marker when `graduated` is
-/// non-empty so `close_stale_pr_for` keeps an open graduation Version PR alive
-/// across unrelated default-branch pushes.
-#[must_use]
-pub fn pr_body_with_graduated(changelog: &str, graduated: &[String]) -> String {
-    let marker = graduate_marker(graduated);
+/// Like [`pr_body`], passing `graduated` package names to `version-pr.jinja`
+/// so `close_stale_pr_for` keeps an open graduation Version PR alive across
+/// unrelated default-branch pushes.
+///
+/// # Errors
+///
+/// Returns an error when rendering the stock `version-pr.jinja` template
+/// fails.
+pub fn pr_body_with_graduated(changelog: &str, graduated: &[String]) -> Result<String> {
+    let names = normalized_graduated(graduated);
     let body = changelog.trim();
-    let nl = '\n';
-    if body.is_empty() {
-        let stock = "Prepared by verctl.";
-        return match marker {
-            Some(tag) => format!("{stock}{nl}{nl}{tag}"),
-            None => stock.to_owned(),
-        };
+    let full = render_version_pr_body(&VersionPrBodyInput {
+        changelog: body,
+        truncated: false,
+        graduated: &names,
+    })?;
+    if body.is_empty() || full.chars().count() <= PR_BODY_LIMIT {
+        return Ok(full);
     }
-    let suffix_len = marker
-        .as_ref()
-        .map_or(0, |tag| CUT_SEPARATOR_LEN + tag.len());
-    let limit = PR_BODY_LIMIT.saturating_sub(suffix_len);
-    let base = if body.chars().count() <= limit {
-        body.to_owned()
-    } else {
-        let cut_budget = limit.saturating_sub(CUT_SEPARATOR_LEN + CUT_NOTE.len());
-        let budget_end = body
-            .char_indices()
-            .nth(cut_budget)
-            .map_or(body.len(), |(index, _)| index);
-        let kept = body[..cut_point(body, budget_end)].trim_end();
-        if kept.is_empty() {
-            CUT_NOTE.to_owned()
-        } else {
-            format!("{kept}{nl}{nl}{CUT_NOTE}")
-        }
-    };
-    match marker {
-        Some(tag) => format!("{base}{nl}{nl}{tag}"),
-        None => base,
-    }
+    let shell_len = render_version_pr_body(&VersionPrBodyInput {
+        changelog: "",
+        truncated: true,
+        graduated: &names,
+    })?
+    .chars()
+    .count();
+    let cut_budget = PR_BODY_LIMIT.saturating_sub(shell_len + CUT_SEPARATOR_LEN);
+    let budget_end = body
+        .char_indices()
+        .nth(cut_budget)
+        .map_or(body.len(), |(index, _)| index);
+    let kept = body[..cut_point(body, budget_end)].trim_end();
+    render_version_pr_body(&VersionPrBodyInput {
+        changelog: kept,
+        truncated: true,
+        graduated: &names,
+    })
+}
+
+fn normalized_graduated(graduated: &[String]) -> Vec<String> {
+    let mut names: Vec<String> = graduated
+        .iter()
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
 /// Extract package names listed in a `<!-- verctl:graduate:... -->` marker
@@ -94,23 +106,6 @@ pub fn graduated_packages_in_body(body: &str) -> Vec<String> {
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
         .collect()
-}
-
-fn graduate_marker(graduated: &[String]) -> Option<String> {
-    let mut names: Vec<&str> = graduated
-        .iter()
-        .map(String::as_str)
-        .filter(|name| !name.is_empty())
-        .collect();
-    if names.is_empty() {
-        return None;
-    }
-    names.sort_unstable();
-    names.dedup();
-    Some(format!(
-        "{GRADUATE_MARKER_PREFIX}{}{GRADUATE_MARKER_SUFFIX}",
-        names.join(",")
-    ))
 }
 
 /// The byte offset at which to cut `body` so that what stays is whole lines

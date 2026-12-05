@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use minijinja::{Environment, context};
 use serde::Serialize;
 
-use crate::assets::{DEPENDENCY_TEMPLATE, RELEASE_TEMPLATE};
+use crate::assets::{DEPENDENCY_TEMPLATE, RELEASE_TEMPLATE, VERSION_PR_TEMPLATE};
 
 /// A pull request an entry links to.
 #[derive(Debug, Clone, Serialize)]
@@ -167,4 +167,47 @@ pub fn render_dependencies(dependencies: &[Dependency]) -> Result<String> {
     let tmpl = env.get_template("deps")?;
     tmpl.render(context! { dependencies => dependencies })
         .context("render dependency changelog")
+}
+
+/// Typed context rendered into the Version PR body via `version-pr.jinja`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VersionPrBodyInput<'a> {
+    /// Kept changelog text (empty when none exists or nothing fits).
+    pub changelog: &'a str,
+    /// Whether the changelog was truncated to stay within GitHub's pull
+    /// request body limit.
+    pub truncated: bool,
+    /// Sorted, deduplicated package names graduated with no pending fragments.
+    pub graduated: &'a [String],
+}
+
+/// Renders `input` with the stock Version PR body template.
+///
+/// # Errors
+///
+/// Returns an error when the stock template fails to parse or render.
+pub fn render_version_pr_body(input: &VersionPrBodyInput<'_>) -> Result<String> {
+    render_version_pr_body_template(VERSION_PR_TEMPLATE, input)
+}
+
+/// Renders `input` with a custom minijinja `template` for the Version PR body.
+///
+/// # Errors
+///
+/// Returns an error when `template` is invalid minijinja syntax or rendering
+/// fails.
+pub fn render_version_pr_body_template(
+    template: &str,
+    input: &VersionPrBodyInput<'_>,
+) -> Result<String> {
+    let mut env = Environment::new();
+    env.add_template("version-pr", template)
+        .context("parse version PR template")?;
+    let tmpl = env.get_template("version-pr")?;
+    tmpl.render(context! {
+        changelog => input.changelog,
+        truncated => input.truncated,
+        graduated => input.graduated,
+    })
+    .context("render version PR body")
 }
