@@ -4,12 +4,13 @@
 use std::fs;
 use std::path::PathBuf;
 
+use ctl_core::input::{Input, TOML};
 use indoc::indoc;
-use tempfile::TempDir;
+use serde_json::{Value, json};
 use verctl::config::Config;
 use verctl::{assets, ci, pins, publish};
 
-use crate::common;
+use crate::common::{self, Root, Suite};
 
 fn example() -> PathBuf {
     common::repo_root().as_path().join("examples/ver.yaml")
@@ -17,32 +18,26 @@ fn example() -> PathBuf {
 
 /// The example declares manifests it does not ship. Give it the tree it
 /// describes so both planners can run against the file as written.
-fn planted() -> TempDir {
-    let root = TempDir::new().expect("tmp");
-    let config = root.path().join(common::TEST_CONFIG_FILE);
-    fs::create_dir_all(config.parent().expect("parent")).expect("dir");
-    fs::copy(example(), &config).expect("copy");
-    fs::write(
-        root.path().join("Cargo.toml"),
+fn planted<'suite>(suite: &'suite Suite, name: &str) -> Root<'suite> {
+    let root = suite.scenario(name);
+    let _ = common::write_config(&root, &fs::read_to_string(example()).expect("read example"));
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "verctl"
             version = "4.5.6"
         "#},
-    )
-    .expect("cargo");
-    fs::write(
-        root.path().join("package.json"),
+    );
+    root.file(
+        "package.json",
         indoc! {r#"
             { "name": "@org/pkg", "version": "4.5.6" }
         "#},
-    )
-    .expect("npm");
-    fs::write(root.path().join("release.txt"), "4.5.6\n").expect("plain");
-    let skill = root.path().join("skills/verctl/SKILL.md");
-    fs::create_dir_all(skill.parent().expect("parent")).expect("skill dir");
-    fs::write(
-        &skill,
+    );
+    root.file("release.txt", "4.5.6\n");
+    root.file(
+        "skills/verctl/SKILL.md",
         indoc! {"
             ---
             name: verctl
@@ -51,8 +46,7 @@ fn planted() -> TempDir {
 
             A bundled skill. Writing version: 9.9.9 here is prose, not the key.
         "},
-    )
-    .expect("skill");
+    );
     root
 }
 
@@ -111,7 +105,8 @@ fn the_example_declares_nothing_a_package_does_not_use() {
 /// table escapes.
 #[test]
 fn the_example_resolves_every_driver_and_publisher_it_declares() {
-    let root = planted();
+    let suite = Suite::new("examples-resolve");
+    let root = planted(&suite, "example");
     let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("parse");
     let plan = publish::plan(&config, root.path()).expect("plan the publish");
     let resolved: Vec<(&str, &str, &str, Vec<&str>)> = plan
@@ -208,7 +203,8 @@ fn the_example_ci_table_plans_the_checks_it_documents() {
 
 #[test]
 fn the_example_assets_table_plans_the_targets_it_documents() {
-    let root = planted();
+    let suite = Suite::new("examples-assets");
+    let root = planted(&suite, "example");
     let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("parse");
     let plan = assets::plan(&config, root.path()).expect("plan");
     let targets: Vec<(&str, String, &str, &str)> = plan
@@ -255,7 +251,8 @@ fn the_example_assets_table_plans_the_targets_it_documents() {
 
 #[test]
 fn the_example_vendored_set_plans_the_archives_it_documents() {
-    let root = planted();
+    let suite = Suite::new("examples-vendored");
+    let root = planted(&suite, "example");
     let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("parse");
     let plan = assets::plan_vendored(&config, "libexample").expect("plan");
     assert_eq!(plan.tag, "libexample-1.4.0");
@@ -292,11 +289,11 @@ fn the_example_vendored_set_plans_the_archives_it_documents() {
 /// and a `package` naming nothing is skipped without touching the file.
 #[test]
 fn the_example_pin_rewrites_the_file_it_names() {
-    let root = planted();
+    let suite = Suite::new("examples-pins");
+    let root = planted(&suite, "example");
     let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).expect("parse");
-    fs::create_dir_all(root.path().join("examples")).expect("examples dir");
-    fs::write(
-        root.path().join("examples/mise.toml"),
+    root.file(
+        "examples/mise.toml",
         indoc! {r#"
             [tools]
             "packslip:victor-software-house/verctl" = "0.0.1"
@@ -306,24 +303,20 @@ fn the_example_pin_rewrites_the_file_it_names() {
               "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v0.0.1",
             ]
         "#},
-    )
-    .expect("pin file");
-    fs::write(
-        root.path().join("README.md"),
+    );
+    root.file(
+        "README.md",
         indoc! {"
             Install: mise x packslip:victor-software-house/verctl@0.0.1 -- verctl
             Pin `verctl@0.0.1` in CI, and `verctl@0.0.1` locally.
         "},
-    )
-    .expect("doc");
-    fs::create_dir_all(root.path().join("docs")).expect("docs dir");
-    fs::write(
-        root.path().join("docs/install.md"),
+    );
+    root.file(
+        "docs/install.md",
         indoc! {"
             One line: mise x packslip:victor-software-house/verctl@0.0.1 -- verctl
         "},
-    )
-    .expect("second doc");
+    );
     let versions = pins::current_versions(root.path(), &config).expect("read versions");
     let written = pins::write(root.path(), &config.pins, &versions).expect("rewrite the pins");
     assert_eq!(
@@ -336,7 +329,7 @@ fn the_example_pin_rewrites_the_file_it_names() {
         ]
     );
     assert_eq!(
-        fs::read_to_string(root.path().join("README.md")).expect("reread"),
+        root.read("README.md"),
         indoc! {"
             Install: mise x packslip:victor-software-house/verctl@4.5.6 -- verctl
             Pin `verctl@4.5.6` in CI, and `verctl@4.5.6` locally.
@@ -344,15 +337,14 @@ fn the_example_pin_rewrites_the_file_it_names() {
         "every spelling this file lists moves, at the arity the pattern declares"
     );
     assert_eq!(
-        fs::read_to_string(root.path().join("docs/install.md")).expect("reread"),
+        root.read("docs/install.md"),
         indoc! {"
             One line: mise x packslip:victor-software-house/verctl@4.5.6 -- verctl
         "},
         "the shared pattern moves in the second file that lists it too"
     );
-    let body = fs::read_to_string(root.path().join("examples/mise.toml")).expect("reread");
     assert_eq!(
-        body,
+        root.read("examples/mise.toml"),
         indoc! {r#"
             [tools]
             "packslip:victor-software-house/verctl" = "4.5.6"
@@ -365,7 +357,7 @@ fn the_example_pin_rewrites_the_file_it_names() {
         "the tool pin and the ?ref= move together, and nothing else moves"
     );
     assert_eq!(
-        fs::read_to_string(root.path().join("skills/verctl/SKILL.md")).expect("reread"),
+        root.read("skills/verctl/SKILL.md"),
         indoc! {"
             ---
             name: verctl
@@ -382,27 +374,14 @@ fn the_example_pin_rewrites_the_file_it_names() {
 fn example_mise_toml_declares_direct_packslip_lazy_tool() {
     let raw = fs::read_to_string(common::repo_root().as_path().join("examples/mise.toml"))
         .expect("read examples/mise.toml");
-    let active_lines: Vec<&str> = raw
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect();
+    let parsed: Value = Input::new_with_format("examples/mise.toml", &raw, &TOML)
+        .parse()
+        .unwrap_or_else(|error| panic!("parse examples/mise.toml: {error}"));
+    let tool = &parsed["tools"]["packslip:victor-software-house/verctl"];
+    assert_eq!(tool["lazy"], json!(true), "{raw}");
+    assert_eq!(tool["lazy_bins"], json!(["ver"]), "{raw}");
     assert!(
-        active_lines.contains(&"[tools]"),
-        "examples/mise.toml must declare [tools]: {raw}"
-    );
-    let collapsed = active_lines.join(" ");
-    assert!(
-        collapsed.contains(r#""packslip:victor-software-house/verctl""#)
-            && collapsed.contains("lazy = true")
-            && collapsed.contains("lazy_bins = [")
-            && collapsed.contains(r#""ver""#),
-        "examples/mise.toml must declare lazy packslip:victor-software-house/verctl for ver: {raw}"
-    );
-    assert!(
-        !active_lines
-            .iter()
-            .any(|line| line.contains("git::https://github.com/victor-software-house/verctl.git")),
-        "examples/mise.toml must not use a remote git:: task include: {raw}"
+        parsed.get("task_config").is_none(),
+        "examples/mise.toml must not declare a remote task_config include: {raw}"
     );
 }

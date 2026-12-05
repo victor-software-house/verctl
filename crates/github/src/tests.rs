@@ -1,9 +1,9 @@
-use std::fs;
 use std::time::Duration;
 
 use indoc::indoc;
 use octocrab::service::middleware::retry::RetryConfig;
 use verctl_core::stop::{Record, Stop};
+use verctl_test_support::Suite;
 use wiremock::matchers::{body_partial_json, header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -706,8 +706,7 @@ async fn a_tag_on_another_commit_fails_before_any_write() {
         .mount(&server)
         .await;
     let message = format!("{:#}", found(&server).await.unwrap_err());
-    assert!(message.contains(OTHER), "{message}");
-    assert!(message.contains(PUBLISHED), "{message}");
+    insta::assert_snapshot!(message, @"tag v1.0.0 names bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, not HEAD aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 }
 
 #[tokio::test]
@@ -776,8 +775,7 @@ async fn a_release_published_elsewhere_with_no_tag_fails() {
         .mount(&server)
         .await;
     let message = format!("{:#}", found(&server).await.unwrap_err());
-    assert!(message.contains(OTHER), "{message}");
-    assert!(message.contains(PUBLISHED), "{message}");
+    insta::assert_snapshot!(message, @"release v1.0.0 is published at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, not HEAD aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, and GitHub serves no tag v1.0.0");
 }
 
 /// A stale draft is deleted before the draft at HEAD is created.
@@ -883,9 +881,7 @@ async fn the_tag_proof_fails_after_five_404s() {
     let error = super::prove_tag_with(&crab(&server.uri()), &repo(), TAG, PUBLISHED, &NO_WAIT)
         .await
         .unwrap_err();
-    let message = format!("{error:#}");
-    assert!(message.contains(&format!("no tag {TAG}")), "{message}");
-    assert!(message.contains("after 5 reads"), "{message}");
+    insta::assert_snapshot!(format!("{error:#}"), @"GitHub serves no tag v1.0.0 after 5 reads, though its Release is published; rerun release to read the tag again");
     assert_eq!(reads_of_the_tag(&server).await, 5);
 }
 
@@ -923,9 +919,7 @@ async fn the_tag_proof_fails_on_a_tag_at_another_commit() {
     let error = super::prove_tag_with(&crab(&server.uri()), &repo(), TAG, PUBLISHED, &NO_WAIT)
         .await
         .unwrap_err();
-    let message = format!("{error:#}");
-    assert!(message.contains(OTHER), "{message}");
-    assert!(message.contains(PUBLISHED), "{message}");
+    insta::assert_snapshot!(format!("{error:#}"), @"tag v1.0.0 names bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, not HEAD aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 }
 
 fn other_releases(count: usize) -> Vec<serde_json::Value> {
@@ -1129,8 +1123,10 @@ async fn a_forbidden_release_names_the_workflows_permission() {
     .await
     .unwrap_err();
     let message = format!("{error:#}");
-    assert!(message.contains("workflows: write"), "{message}");
-    assert!(message.contains(PUBLISHED), "{message}");
+    insta::assert_snapshot!(message, @"
+    GitHub refused to create v1.0.0 at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. When that commit's .github/workflows differ from the default branch, the Releases API also needs workflows: write, which GITHUB_TOKEN lacks; rerun verctl release at that commit with a token that has it: create GitHub release: GitHub: Resource not accessible by integration
+    Documentation URL: https://docs.github.com/rest/releases/releases#create-a-release
+    ");
     assert!(
         error.downcast_ref::<super::ReleaseRefused>().is_some(),
         "{message}"
@@ -1152,9 +1148,7 @@ async fn create_fails_when_the_tag_lands_elsewhere() {
     )
     .await
     .unwrap_err();
-    let message = format!("{error:#}");
-    assert!(message.contains(OTHER), "{message}");
-    assert!(message.contains(PUBLISHED), "{message}");
+    insta::assert_snapshot!(format!("{error:#}"), @"tag v1.0.0 names bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, not the published commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 }
 
 #[tokio::test]
@@ -1186,9 +1180,7 @@ async fn existing_release_at_another_commit_fails() {
     )
     .await
     .unwrap_err();
-    let message = format!("{error:#}");
-    assert!(message.contains(OTHER), "{message}");
-    assert!(message.contains(PUBLISHED), "{message}");
+    insta::assert_snapshot!(format!("{error:#}"), @"tag v1.0.0 names bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, not the published commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 }
 
 #[tokio::test]
@@ -1667,7 +1659,8 @@ async fn a_draft_asset_downloads_through_the_redirect_without_the_token() {
         .expect(1)
         .mount(&server)
         .await;
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("github-download");
+    let dir = suite.scenario("ok");
     let saved = super::download_release_assets_with(
         &crab(&uri),
         "token",
@@ -1681,7 +1674,7 @@ async fn a_draft_asset_downloads_through_the_redirect_without_the_token() {
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].name, "app.tar.gz");
     assert_eq!(saved[0].sha256, "abc123");
-    assert_eq!(fs::read(dir.path().join("app.tar.gz")).unwrap(), b"tarball");
+    assert_eq!(dir.read_bytes("app.tar.gz"), b"tarball");
 }
 
 /// Storage that redirects again is refused: the client follows no
@@ -1716,7 +1709,8 @@ async fn a_second_redirect_fails_the_download() {
         )
         .mount(&server)
         .await;
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("github-download");
+    let dir = suite.scenario("second-redirect");
     let error = super::download_release_assets_with(
         &crab(&uri),
         "token",
@@ -1731,7 +1725,7 @@ async fn a_second_redirect_fails_the_download() {
         format!("{error:#}").contains("unexpected status 302"),
         "{error:#}"
     );
-    assert!(!dir.path().join("app.tar.gz").exists());
+    assert!(!dir.exists("app.tar.gz"));
 }
 
 #[tokio::test]

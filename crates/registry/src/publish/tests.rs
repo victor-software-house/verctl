@@ -6,8 +6,8 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use indoc::indoc;
 use serde_json::json;
-use tempfile::TempDir;
 use tokio::task::spawn_blocking;
+use verctl_test_support::Suite;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -35,7 +35,8 @@ fn make_crate_tarball(dir: &Path, name: &str, version: &str, files: &[(&str, &st
 
 #[test]
 fn read_new_crate_parses_metadata_readme_and_dependencies() {
-    let dir = TempDir::new().unwrap();
+    let suite = Suite::new("registry-publish");
+    let dir = suite.scenario("read-new-crate");
     let manifest = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/publish/full-crate.toml"
@@ -84,7 +85,8 @@ fn read_new_crate_parses_metadata_readme_and_dependencies() {
 
 #[tokio::test]
 async fn crates_io_publish_handles_200_warnings_and_429_retry_after_header() {
-    let dir = TempDir::new().unwrap();
+    let suite = Suite::new("registry-publish");
+    let dir = suite.scenario("warnings-and-retry-after");
     let manifest = indoc! {r#"
         [package]
         name = "demo"

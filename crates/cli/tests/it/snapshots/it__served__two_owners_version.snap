@@ -1,0 +1,7 @@
+---
+source: crates/cli/tests/it/served.rs
+expression: stderr(&output)
+---
+ver: tools.toml has two owners: template .config/templates/tools.toml.jinja
+renders it, and the pins entry for tools.toml (package demo) rewrites it; keep
+one

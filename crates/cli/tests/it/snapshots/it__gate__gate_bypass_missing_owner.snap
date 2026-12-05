@@ -1,0 +1,12 @@
+---
+source: crates/cli/tests/it/gate.rs
+expression: raw_output(&output)
+---
+registry	failed, 1 of 1 crate(s)
+
+crate	state	owners	trusted
+demo	lacks owner	alice	not trusted
+
+warning	`demo@0.4.0` is not fully released on the default branch; the label `verctl: bypass-gate` bypasses the release gate
+
+error	demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml

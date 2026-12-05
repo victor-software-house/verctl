@@ -1,0 +1,12 @@
+---
+source: crates/cli/tests/it/gate.rs
+expression: raw_output(&output)
+---
+registry	ok, 1 crate(s)
+
+crate	state	owners	trusted
+demo	ok	any-victor	not trusted
+
+warning	demo: owner proof skipped; set owners in .config/ver.toml to prove them
+
+warning	`demo@0.4.0` is not fully released on the default branch; a pull request or merge group fails on it, and this run only reports it

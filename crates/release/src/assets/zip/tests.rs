@@ -1,9 +1,10 @@
-use std::fs;
+use std::fs::{Permissions, set_permissions};
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 
 use flate2::read::DeflateDecoder;
 use indoc::indoc;
+use verctl_test_support::Suite;
 
 use super::{UNIX_REGULAR_EXEC, UNIX_REGULAR_PLAIN, write_zip};
 
@@ -17,23 +18,21 @@ fn le_u32(bytes: &[u8]) -> u32 {
 
 #[test]
 fn writes_valid_deflated_entries_preserving_unix_executable_bits() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let bin = dir.path().join("demo");
-    let doc = dir.path().join("share/README.txt");
+    let suite = Suite::new("release-zip");
+    let dir = suite.scenario("deflated-entries");
     let script = indoc! {"
         #!/bin/sh
         echo hi
     "};
-    fs::create_dir_all(doc.parent().unwrap()).unwrap();
-    fs::write(&bin, script).unwrap();
-    fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::write(&doc, b"hello zip").unwrap();
-    fs::set_permissions(&doc, fs::Permissions::from_mode(0o644)).unwrap();
+    let bin = dir.file("demo", script);
+    set_permissions(&bin, Permissions::from_mode(0o755)).unwrap();
+    let doc = dir.file("share/README.txt", b"hello zip");
+    set_permissions(&doc, Permissions::from_mode(0o644)).unwrap();
 
     let archive = dir.path().join("demo.zip");
     write_zip(&archive, dir.path(), &["demo".into(), "share".into()]).unwrap();
 
-    let bytes = fs::read(&archive).unwrap();
+    let bytes = dir.read_bytes("demo.zip");
     assert!(bytes.len() > 22);
     let eocd = bytes.len() - 22;
     assert_eq!(le_u32(&bytes[eocd..eocd + 4]), 0x0605_4b50);

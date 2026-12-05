@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::{fs, process, slice};
+use std::{fs, slice};
 
 use ctl_core::input::Input;
 use indoc::{formatdoc, indoc};
@@ -9,6 +9,7 @@ use verctl_core::stop::Record;
 use verctl_git::{self as git, VersionCommit};
 use verctl_github::ReleaseState;
 use verctl_registry::{CRATES_IO_INDEX, Check};
+use verctl_test_support::{Root, Suite, TestRepo};
 
 use super::{
     AssetJob, Count, DeclaredTargets, Package, PackageState, Plan, QueryContext, Registry,
@@ -100,34 +101,32 @@ enum Answer {
 
 /// An upload named `name` whose query appends `name` to `dir/calls`, then
 /// answers as `answer` specifies.
-fn upload(dir: &Path, name: &str, answer: Answer) -> Upload {
-    let script = dir.join(format!("{name}.sh"));
+fn upload(dir: &Root<'_>, name: &str, answer: Answer) -> Upload {
     let reply = match answer {
         Answer::Listed => "echo 0.4.0",
         Answer::Unlisted | Answer::Fails => "exit 1",
     };
-    fs::write(
-        &script,
+    let script = dir.file(
+        format!("{name}.sh"),
         formatdoc! {r#"
             echo {name} >> "{calls}"
             {reply}
-        "#, calls = dir.join("calls").display()},
-    )
-    .unwrap();
+        "#, calls = dir.path().join("calls").display()},
+    );
     let argv = match answer {
         Answer::Listed | Answer::Unlisted => {
             vec!["sh".to_owned(), script.display().to_string()]
         }
-        Answer::Fails => vec![dir.join("no-such-query").display().to_string()],
+        Answer::Fails => vec![dir.path().join("no-such-query").display().to_string()],
     };
     Upload {
         name: name.into(),
         version: "0.4.0".into(),
-        manifest: dir.join("Cargo.toml"),
+        manifest: dir.path().join("Cargo.toml"),
         argv: vec!["true".into()],
         check: Check::Query {
             argv,
-            dir: dir.to_path_buf(),
+            dir: dir.path().to_path_buf(),
         },
         workspace_deps: Vec::new(),
     }
@@ -141,11 +140,12 @@ fn calls(dir: &Path) -> String {
 /// stops at the first unlisted upload and the rest are never asked.
 #[test]
 fn a_release_not_started_asks_up_to_its_first_unlisted_upload() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-not-started");
+    let dir = suite.scenario("uploads");
     let uploads = [
-        upload(dir.path(), "a", Answer::Listed),
-        upload(dir.path(), "b", Answer::Unlisted),
-        upload(dir.path(), "c", Answer::Listed),
+        upload(&dir, "a", Answer::Listed),
+        upload(&dir, "b", Answer::Unlisted),
+        upload(&dir, "c", Answer::Listed),
     ];
     let listed = uploads_listed(&uploads, "crate", &ReleaseState::default(), PUBLIC, None).unwrap();
     assert!(!listed);
@@ -162,11 +162,12 @@ fn a_release_not_started_asks_up_to_its_first_unlisted_upload() {
 /// three live is partial, and their shared noun names them.
 #[test]
 fn some_crates_live_is_a_partial_release() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-partial");
+    let dir = suite.scenario("uploads");
     let uploads = [
-        upload(dir.path(), "a", Answer::Listed),
-        upload(dir.path(), "b", Answer::Unlisted),
-        upload(dir.path(), "c", Answer::Unlisted),
+        upload(&dir, "a", Answer::Listed),
+        upload(&dir, "b", Answer::Unlisted),
+        upload(&dir, "c", Answer::Unlisted),
     ];
     let mut count = Count::default();
     let listed = uploads_listed(&uploads, "crate", &draft(&[]), PUBLIC, Some(&mut count)).unwrap();
@@ -181,11 +182,12 @@ fn some_crates_live_is_a_partial_release() {
 /// unknown, and the plan goes on: the release is incomplete either way.
 #[test]
 fn a_started_release_still_plans_when_a_later_lookup_fails() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-later-fail");
+    let dir = suite.scenario("uploads");
     let uploads = [
-        upload(dir.path(), "a", Answer::Listed),
-        upload(dir.path(), "b", Answer::Unlisted),
-        upload(dir.path(), "c", Answer::Fails),
+        upload(&dir, "a", Answer::Listed),
+        upload(&dir, "b", Answer::Unlisted),
+        upload(&dir, "c", Answer::Fails),
     ];
     let mut count = Count::default();
     let listed = uploads_listed(&uploads, "crate", &draft(&[]), PUBLIC, Some(&mut count)).unwrap();
@@ -198,15 +200,16 @@ fn a_started_release_still_plans_when_a_later_lookup_fails() {
 /// sharing the tag that is live still reads as listed.
 #[test]
 fn a_failed_lookup_leaves_later_packages_asked() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-failed-lookup");
+    let dir = suite.scenario("uploads");
     let release = draft(&[]);
     let mut count = Count::default();
     let first = [
-        upload(dir.path(), "a", Answer::Unlisted),
-        upload(dir.path(), "b", Answer::Fails),
+        upload(&dir, "a", Answer::Unlisted),
+        upload(&dir, "b", Answer::Fails),
     ];
     assert!(!uploads_listed(&first, "crate", &release, PUBLIC, Some(&mut count)).unwrap());
-    let second = [upload(dir.path(), "c", Answer::Listed)];
+    let second = [upload(&dir, "c", Answer::Listed)];
     assert!(uploads_listed(&second, "crate", &release, PUBLIC, Some(&mut count)).unwrap());
     assert_eq!(
         calls(dir.path()),
@@ -222,10 +225,11 @@ fn a_failed_lookup_leaves_later_packages_asked() {
 /// An unknown count with no upload known to be live is not partial.
 #[test]
 fn an_unknown_count_with_nothing_live_is_not_partial() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-unknown-count");
+    let dir = suite.scenario("uploads");
     let uploads = [
-        upload(dir.path(), "a", Answer::Unlisted),
-        upload(dir.path(), "b", Answer::Fails),
+        upload(&dir, "a", Answer::Unlisted),
+        upload(&dir, "b", Answer::Fails),
     ];
     let mut count = Count::default();
     uploads_listed(&uploads, "crate", &draft(&[]), PUBLIC, Some(&mut count)).unwrap();
@@ -235,8 +239,9 @@ fn an_unknown_count_with_nothing_live_is_not_partial() {
 /// Before any upload is unlisted, a failed lookup still fails the plan.
 #[test]
 fn a_failed_first_lookup_fails_the_plan() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let uploads = [upload(dir.path(), "a", Answer::Fails)];
+    let suite = Suite::new("pending-first-fail");
+    let dir = suite.scenario("uploads");
+    let uploads = [upload(&dir, "a", Answer::Fails)];
     let mut count = Count::default();
     uploads_listed(&uploads, "crate", &draft(&[]), PUBLIC, Some(&mut count)).unwrap_err();
 }
@@ -244,11 +249,12 @@ fn a_failed_first_lookup_fails_the_plan() {
 /// Mixed nouns under one tag read as packages.
 #[test]
 fn mixed_nouns_are_packages() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-mixed-nouns");
+    let dir = suite.scenario("uploads");
     let mut count = Count::default();
     let release = draft(&[]);
     uploads_listed(
-        &[upload(dir.path(), "a", Answer::Listed)],
+        &[upload(&dir, "a", Answer::Listed)],
         "crate",
         &release,
         PUBLIC,
@@ -256,7 +262,7 @@ fn mixed_nouns_are_packages() {
     )
     .unwrap();
     uploads_listed(
-        &[upload(dir.path(), "b", Answer::Unlisted)],
+        &[upload(&dir, "b", Answer::Unlisted)],
         "package",
         &release,
         PUBLIC,
@@ -269,12 +275,10 @@ fn mixed_nouns_are_packages() {
 
 #[test]
 fn none_or_every_upload_live_is_not_partial() {
-    for answer in [Answer::Listed, Answer::Unlisted] {
-        let dir = tempfile::TempDir::new().unwrap();
-        let uploads = [
-            upload(dir.path(), "a", answer),
-            upload(dir.path(), "b", answer),
-        ];
+    let suite = Suite::new("pending-none-or-all");
+    for (index, answer) in [Answer::Listed, Answer::Unlisted].into_iter().enumerate() {
+        let dir = suite.scenario(&format!("case-{index}"));
+        let uploads = [upload(&dir, "a", answer), upload(&dir, "b", answer)];
         let mut count = Count::default();
         uploads_listed(&uploads, "crate", &draft(&[]), PUBLIC, Some(&mut count)).unwrap();
         assert!(count.partial("v1.0.0".into(), Record::Absent).is_none());
@@ -628,7 +632,8 @@ fn a_registry_that_lacks_the_version_is_incomplete() {
 
 #[test]
 fn the_plan_writes_commits_pending_and_assets() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-github-output");
+    let dir = suite.scenario("basic");
     let path = dir.path().join("output");
     let pending = group(vec![incomplete("demo", "0.4.6", at("aaa", 0))]);
     write_github_output(&pending, &path).unwrap();
@@ -660,7 +665,8 @@ fn the_plan_writes_commits_pending_and_assets() {
 /// plans no asset job, and declares the bundle with the tarballs.
 #[test]
 fn a_draft_without_its_bundle_is_pending_and_plans_no_asset_job() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-draft-no-bundle");
+    let dir = suite.scenario("output");
     let path = dir.path().join("output");
     let declared = [target("darwin-arm64"), target("linux-x64")];
     let state = state_of(
@@ -678,13 +684,13 @@ fn a_draft_without_its_bundle_is_pending_and_plans_no_asset_job() {
     assert_eq!(pending.assets, Vec::new());
     write_github_output(&pending, &path).unwrap();
     let written = fs::read_to_string(&path).unwrap();
-    assert!(
-        written.contains(
-            "declared=demo-darwin-arm64.tar.gz,demo-linux-x64.tar.gz,packslip.sigstore.json"
-        ),
-        "{written}"
-    );
-    assert!(!written.contains("uploaded"), "{written}");
+    insta::assert_snapshot!(written, @r#"
+    commits=["bbb"]
+    pending=true
+    assets={"include":[]}
+    declared=demo-darwin-arm64.tar.gz,demo-linux-x64.tar.gz,packslip.sigstore.json
+    commit=bbb
+    "#);
 }
 
 /// With no Release yet, the bundle is still declared for the Release the
@@ -776,7 +782,8 @@ fn a_packslip_added_after_a_release_does_not_reopen_it() {
 /// names more.
 #[test]
 fn the_plan_hands_the_legs_the_expected_assets() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-expected-assets");
+    let dir = suite.scenario("output");
     let path = dir.path().join("output");
     let declared = [target("darwin-arm64"), target("linux-x64")];
     let state = state_of(
@@ -799,7 +806,8 @@ fn the_plan_hands_the_legs_the_expected_assets() {
 
 #[test]
 fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-external-targets");
+    let dir = suite.scenario("output");
     let path = dir.path().join("output");
     let built = target("linux-x64");
     let external_target = MatrixTarget {
@@ -837,11 +845,22 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
     write_github_output(&pending, &path).unwrap();
     let written = fs::read_to_string(&path).unwrap();
     assert!(
-        written.contains("declared=demo-linux-x64.tar.gz,App.pkg"),
+        written.contains("declared=demo-linux-x64.tar.gz,App.pkg\n"),
         "{written}"
     );
-    assert!(written.contains(r#""linux-x64""#), "{written}");
-    assert!(!written.contains(r#""macos-pkg""#), "{written}");
+    let assets_line = written
+        .lines()
+        .find(|line| line.starts_with("assets="))
+        .unwrap();
+    let json: serde_json::Value =
+        serde_json::from_str(assets_line.trim_start_matches("assets=")).unwrap();
+    let matrix_ids: Vec<&str> = json["include"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(matrix_ids, ["linux-x64"]);
 
     // Only external missing on a published immutable Release: shortfall
     // names App.pkg.
@@ -885,7 +904,8 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
 
 #[test]
 fn pending_github_output_emits_per_target_macos_signing_modes() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-macos-signing");
+    let dir = suite.scenario("output");
     let path = dir.path().join("output");
     let declared = [
         target("linux-x64"),
@@ -944,7 +964,8 @@ fn pending_github_output_emits_per_target_macos_signing_modes() {
 
 #[test]
 fn pending_github_output_emits_target_triples() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-triples");
+    let dir = suite.scenario("output");
     let path = dir.path().join("output");
     let declared = [
         MatrixTarget {
@@ -1001,7 +1022,8 @@ fn pending_github_output_emits_target_triples() {
 
 #[test]
 fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-multi-raw");
+    let dir = suite.scenario("output");
     let path = dir.path().join("output");
     let bundle = MatrixTarget {
         id: "macos-bundle".to_owned(),
@@ -1118,10 +1140,11 @@ fn target_ids_skips_assets_attest_setting() {
 /// `Count` on a draft release.
 #[test]
 fn a_workspace_member_added_after_a_release_does_not_reopen_it() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("pending-added-member");
+    let dir = suite.scenario("uploads");
     let uploads = [
-        upload(dir.path(), "demo", Answer::Listed),
-        upload(dir.path(), "demo-core", Answer::Unlisted),
+        upload(&dir, "demo", Answer::Listed),
+        upload(&dir, "demo-core", Answer::Unlisted),
     ];
     let mut count = Count::default();
     let listed = uploads_listed_with(
@@ -1148,153 +1171,108 @@ fn a_workspace_member_added_after_a_release_does_not_reopen_it() {
 /// workspace conversions and moved crate directories.
 #[test]
 fn cargo_packages_at_handles_refactors_and_moved_crates() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let root = dir.path();
-    let git = |args: &[&str]| {
-        let status = process::Command::new("git")
-            .args(args)
-            .current_dir(root)
-            .env("GIT_AUTHOR_NAME", "test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com")
-            .status()
-            .expect("run git");
-        assert!(status.success(), "git {args:?} failed");
-    };
-    git(&["init"]);
+    let suite = Suite::new("pending-cargo-packages");
+    let repo = TestRepo::init(suite.scenario("refactors"));
+    let root = repo.path();
     let root_manifest = root.join("Cargo.toml");
-    fs::write(
-        &root_manifest,
+    repo.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.1.0"
         "#},
-    )
-    .unwrap();
-    git(&["add", "."]);
-    git(&["commit", "-m", "v0.1.0"]);
+    );
+    repo.commit("v0.1.0");
     let single_sha = git::head_sha(root).unwrap();
 
-    let demo_manifest = root.join("crates/demo/Cargo.toml");
-    let core_manifest = root.join("crates/demo-core/Cargo.toml");
-    let nested_fixture = root.join("crates/demo-core/tests/fixtures/nested/Cargo.toml");
-    let fixture_manifest = root.join("tests/fixtures/demo-extra/Cargo.toml");
-    let excluded_manifest = root.join("crates/demo-excluded/Cargo.toml");
-    let excluded_sub = root.join("crates/demo-excluded/sub/Cargo.toml");
-    let private_manifest = root.join("crates/demo-private/Cargo.toml");
-    for path in [
-        &demo_manifest,
-        &core_manifest,
-        &nested_fixture,
-        &fixture_manifest,
-        &excluded_manifest,
-        &excluded_sub,
-        &private_manifest,
-    ] {
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-    }
-    fs::write(
-        &root_manifest,
+    repo.file(
+        "Cargo.toml",
         indoc! {r#"
             [workspace]
             members = ["crates/*", "crates/demo-excluded/*"]
             exclude = ["crates/demo-excluded"]
         "#},
-    )
-    .unwrap();
-    fs::write(
-        &demo_manifest,
+    );
+    repo.file(
+        "crates/demo/Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.1.0"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        &core_manifest,
+    );
+    repo.file(
+        "crates/demo-core/Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo-core"
             version = "0.1.0"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        &nested_fixture,
+    );
+    repo.file(
+        "crates/demo-core/tests/fixtures/nested/Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo-nested-fixture"
             version = "0.1.0"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        &fixture_manifest,
+    );
+    repo.file(
+        "tests/fixtures/demo-extra/Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo-extra"
             version = "0.1.0"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        &excluded_manifest,
+    );
+    repo.file(
+        "crates/demo-excluded/Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo-excluded"
             version = "0.1.0"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        &excluded_sub,
+    );
+    repo.file(
+        "crates/demo-excluded/sub/Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo-excluded-sub"
             version = "0.1.0"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        &private_manifest,
+    );
+    repo.file(
+        "crates/demo-private/Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo-private"
             version = "0.1.0"
             publish = false
         "#},
-    )
-    .unwrap();
-    git(&["add", "."]);
-    git(&["commit", "-m", "extract demo-core"]);
+    );
+    repo.commit("extract demo-core");
     let workspace_sha = git::head_sha(root).unwrap();
 
     let single_names = cargo_packages_at(root, &single_sha, &root_manifest).unwrap();
-    assert!(single_names.contains("demo"));
-    assert!(!single_names.contains("demo-core"));
+    assert_eq!(single_names, BTreeSet::from(["demo".to_owned()]));
 
     // Non-members (nested and top-level fixtures), excluded directories and
     // their children, and `publish = false` members are excluded. A
     // publishable member that later moves to another directory still
     // matches by crate name.
     let workspace_names = cargo_packages_at(root, &workspace_sha, &root_manifest).unwrap();
-    assert!(workspace_names.contains("demo"));
-    assert!(workspace_names.contains("demo-core"));
-    assert!(!workspace_names.contains("demo-nested-fixture"));
-    assert!(!workspace_names.contains("demo-extra"));
-    assert!(!workspace_names.contains("demo-excluded"));
-    assert!(!workspace_names.contains("demo-excluded-sub"));
-    assert!(!workspace_names.contains("demo-private"));
+    assert_eq!(
+        workspace_names,
+        BTreeSet::from(["demo".to_owned(), "demo-core".to_owned()])
+    );
 
     // A crate that existed at `workspace_sha` and is still missing from the
     // registry causes `uploads_listed_with` to report the release
     // incomplete.
     let uploads = [
-        upload(root, "demo", Answer::Listed),
-        upload(root, "demo-core", Answer::Unlisted),
+        upload(repo.root(), "demo", Answer::Listed),
+        upload(repo.root(), "demo-core", Answer::Unlisted),
     ];
     let listed = uploads_listed_with(&uploads, "crate", &finished(&[]), PUBLIC, None, |item| {
         Ok(workspace_names.contains(&item.name))

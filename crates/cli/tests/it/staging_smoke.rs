@@ -5,13 +5,11 @@
 //! `mise run staging:smoke` or `.github/workflows/staging-smoke.yml` with
 //! `STAGING_CRATES_IO_TOKEN` set to a token minted on staging.crates.io.
 
-use std::path::Path;
+use std::env;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
-use std::{env, fs};
 
 use indoc::{formatdoc, indoc};
-use tempfile::TempDir;
 use verctl::registry::publish::{PublishOutcome, crates_io_publish, read_new_crate};
 use verctl::registry::{
     Check, CreateOutcome, LISTING_DELAYS, PublishAccess, TrustpubOnlyOutcome,
@@ -21,24 +19,24 @@ use verctl::registry::{
 };
 use verctl_core::repo::Repo;
 
+use crate::common::{Root, Suite};
+
 const STAGING_API: &str = "https://staging.crates.io/api/v1";
 const STAGING_INDEX: &str = "https://index.staging.crates.io";
 const SMOKE_CRATE: &str = "verctl-staging-smoke";
 
-fn write_smoke_crate(root: &Path, version: &str) {
-    fs::create_dir_all(root.join("src")).unwrap();
-    fs::write(root.join("src/lib.rs"), "pub fn smoke() -> u8 { 1 }\n").unwrap();
-    fs::write(
-        root.join("README.md"),
+fn write_smoke_crate(root: &Root<'_>, version: &str) {
+    root.file("src/lib.rs", "pub fn smoke() -> u8 { 1 }\n");
+    root.file(
+        "README.md",
         indoc! {"
             # verctl-staging-smoke
 
             Automated staging smoke fixture.
         "},
-    )
-    .unwrap();
-    fs::write(
-        root.join("Cargo.toml"),
+    );
+    root.file(
+        "Cargo.toml",
         formatdoc! {r#"
             [package]
             name = "{SMOKE_CRATE}"
@@ -49,8 +47,7 @@ fn write_smoke_crate(root: &Path, version: &str) {
             repository = "https://github.com/victor-software-house/verctl"
             readme = "README.md"
         "#},
-    )
-    .unwrap();
+    );
 }
 
 struct SmokeGuard<'a> {
@@ -144,8 +141,9 @@ fn live_staging_crates_io_publish_index_and_trust_smoke() {
         .as_secs();
     let version = format!("0.0.1-smoke.{run_id}");
 
-    let dir = TempDir::new().unwrap();
-    write_smoke_crate(dir.path(), &version);
+    let suite = Suite::new("staging-smoke");
+    let dir = suite.scenario("crate");
+    write_smoke_crate(&dir, &version);
 
     let reset =
         crates_io_set_trustpub_only(STAGING_API, SMOKE_CRATE, &token, PublishAccess::AllowTokens)

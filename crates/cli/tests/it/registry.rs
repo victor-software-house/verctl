@@ -7,12 +7,10 @@
     reason = "fixture setup unwraps; a broken fixture fails the test"
 )]
 
-use std::fs;
 use std::path::Path;
 
 use indoc::{formatdoc, indoc};
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use tokio::task;
 use verctl::config::Config;
 use verctl::github::{self, Repo};
@@ -22,7 +20,7 @@ use verctl::{trust_check, versions};
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common;
+use crate::common::{self, Root, Suite};
 
 /// The repository [`common::on_default_branch`] names as `origin`.
 fn acme_demo() -> Repo {
@@ -30,32 +28,42 @@ fn acme_demo() -> Repo {
 }
 
 /// A crate manifest at `<dir>/Cargo.toml` that names `name`.
-fn write_crate(root: &Path, dir: &str, name: &str, version: &str) {
-    let manifest = root.join(dir).join("Cargo.toml");
-    fs::create_dir_all(manifest.parent().unwrap()).unwrap();
-    fs::write(
-        manifest,
+fn write_crate(root: &Root<'_>, dir: &str, name: &str, version: &str) {
+    root.file(
+        format!("{dir}/Cargo.toml"),
         formatdoc! {r#"
             [package]
             name = "{name}"
             version = "{version}"
             edition = "2024"
         "#},
-    )
-    .unwrap();
+    );
 }
 
 /// [`repository_at`] with each default-branch package at `0.1.0`.
-fn repository(top: &str, existing: &[&str], added: &[&str]) -> TempDir {
-    repository_at(top, existing, added, "0.1.0")
+fn repository<'suite>(
+    suite: &'suite Suite,
+    name: &str,
+    top: &str,
+    existing: &[&str],
+    added: &[&str],
+) -> Root<'suite> {
+    repository_at(suite, name, top, existing, added, "0.1.0")
 }
 
 /// A repository whose default branch has a package for each of `existing`,
 /// at `<name>/Cargo.toml` and `existing_version`, and whose working tree adds
 /// one at `0.0.0` for each of `added`, as a pull request would. `.ctl/ver.yaml`
 /// declares them all, after the top-level `top`.
-fn repository_at(top: &str, existing: &[&str], added: &[&str], existing_version: &str) -> TempDir {
-    let dir = TempDir::new().unwrap();
+fn repository_at<'suite>(
+    suite: &'suite Suite,
+    name: &str,
+    top: &str,
+    existing: &[&str],
+    added: &[&str],
+    existing_version: &str,
+) -> Root<'suite> {
+    let dir = suite.scenario(name);
     let packages: String = existing
         .iter()
         .chain(added)
@@ -66,33 +74,33 @@ fn repository_at(top: &str, existing: &[&str], added: &[&str], existing_version:
             "}
         })
         .collect();
-    common::write_config(
-        dir.path(),
+    let _ = common::write_config(
+        &dir,
         &formatdoc! {"
             {top}
             packages:
             {packages}"},
     );
-    for name in existing {
-        write_crate(dir.path(), name, name, existing_version);
+    for pkg in existing {
+        write_crate(&dir, pkg, pkg, existing_version);
     }
-    common::on_default_branch(dir.path());
-    for name in added {
-        write_crate(dir.path(), name, name, "0.0.0");
+    common::on_default_branch(&dir);
+    for pkg in added {
+        write_crate(&dir, pkg, pkg, "0.0.0");
     }
     dir
 }
 
 /// A virtual workspace at `root` whose members are `members`, each at the
 /// shared version `0.7.0`.
-fn write_workspace(root: &Path, members: &[&str]) {
+fn write_workspace(root: &Root<'_>, members: &[&str]) {
     let listed = members
         .iter()
         .map(|name| format!(r#""{name}""#))
         .collect::<Vec<_>>()
         .join(", ");
-    fs::write(
-        root.join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         formatdoc! {r#"
             [workspace]
             resolver = "3"
@@ -102,22 +110,18 @@ fn write_workspace(root: &Path, members: &[&str]) {
             version = "0.7.0"
             edition = "2024"
         "#},
-    )
-    .unwrap();
+    );
     for name in members {
-        let member = root.join(name);
-        fs::create_dir_all(member.join("src")).unwrap();
-        fs::write(member.join("src/lib.rs"), "").unwrap();
-        fs::write(
-            member.join("Cargo.toml"),
+        root.file(format!("{name}/src/lib.rs"), "");
+        root.file(
+            format!("{name}/Cargo.toml"),
             formatdoc! {r#"
                 [package]
                 name = "{name}"
                 version.workspace = true
                 edition.workspace = true
             "#},
-        )
-        .unwrap();
+        );
     }
 }
 
@@ -274,7 +278,14 @@ async fn trust(server: &MockServer, crates: Vec<Crate>, workflow: &str) -> trust
 /// version's trusted publishing is evidence only, so a token upload passes.
 #[tokio::test]
 async fn every_crate_is_ready() {
-    let repo = repository("owners: [any-victor]", &["demo", "demo-core"], &[]);
+    let suite = Suite::new("registry-every-crate");
+    let repo = repository(
+        &suite,
+        "ready",
+        "owners: [any-victor]",
+        &["demo", "demo-core"],
+        &[],
+    );
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["Any-Victor", "alice"]).await;
     owned_by(&server, "demo-core", &["any-victor"]).await;
@@ -331,7 +342,8 @@ async fn every_crate_is_ready() {
 /// the owners crates.io found.
 #[tokio::test]
 async fn an_owner_is_missing() {
-    let repo = repository("owners: [any-victor]", &["demo"], &[]);
+    let suite = Suite::new("registry-missing-owner");
+    let repo = repository(&suite, "missing", "owners: [any-victor]", &["demo"], &[]);
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["alice"]).await;
     newest(&server, "demo", Value::Null).await;
@@ -348,7 +360,8 @@ async fn an_owner_is_missing() {
 /// passes whoever owns it.
 #[tokio::test]
 async fn no_owners_skips_the_owner_proof() {
-    let repo = repository("", &["demo"], &[]);
+    let suite = Suite::new("registry-no-owners");
+    let repo = repository(&suite, "no-owners", "", &["demo"], &[]);
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["alice"]).await;
     newest(&server, "demo", Value::Null).await;
@@ -362,10 +375,10 @@ async fn no_owners_skips_the_owner_proof() {
 
 /// A workspace whose default branch has member `demo`, and whose working
 /// tree adds member `demo-extra` at `0.0.0`, as a pull request would.
-fn workspace_adding_a_member() -> TempDir {
-    let dir = TempDir::new().unwrap();
-    common::write_config(
-        dir.path(),
+fn workspace_adding_a_member<'suite>(suite: &'suite Suite, name: &str) -> Root<'suite> {
+    let dir = suite.scenario(name);
+    let _ = common::write_config(
+        &dir,
         indoc! {"
             owners: [any-victor]
             packages:
@@ -384,19 +397,13 @@ fn workspace_adding_a_member() -> TempDir {
             edition = "2024"
         "#}
     };
-    fs::write(dir.path().join("Cargo.toml"), root(r#""demo""#)).unwrap();
-    write_crate(dir.path(), "demo", "demo", "0.1.0");
-    fs::create_dir_all(dir.path().join("demo/src")).unwrap();
-    fs::write(dir.path().join("demo/src/lib.rs"), "").unwrap();
-    common::on_default_branch(dir.path());
-    fs::write(
-        dir.path().join("Cargo.toml"),
-        root(r#""demo", "demo-extra""#),
-    )
-    .unwrap();
-    write_crate(dir.path(), "demo-extra", "demo-extra", "0.0.0");
-    fs::create_dir_all(dir.path().join("demo-extra/src")).unwrap();
-    fs::write(dir.path().join("demo-extra/src/lib.rs"), "").unwrap();
+    dir.file("Cargo.toml", root(r#""demo""#));
+    write_crate(&dir, "demo", "demo", "0.1.0");
+    dir.file("demo/src/lib.rs", "");
+    common::on_default_branch(&dir);
+    dir.file("Cargo.toml", root(r#""demo", "demo-extra""#));
+    write_crate(&dir, "demo-extra", "demo-extra", "0.0.0");
+    dir.file("demo-extra/src/lib.rs", "");
     dir
 }
 
@@ -405,7 +412,8 @@ fn workspace_adding_a_member() -> TempDir {
 /// bootstrap once it lands.
 #[tokio::test]
 async fn a_new_crate_on_a_pull_request() {
-    let repo = workspace_adding_a_member();
+    let suite = Suite::new("registry-new-crate-pr");
+    let repo = workspace_adding_a_member(&suite, "pr");
     let crates = crates_of(repo.path());
     let placed: Vec<(&str, Origin)> = crates
         .iter()
@@ -437,7 +445,14 @@ async fn a_new_crate_on_a_pull_request() {
 /// bootstrap notice.
 #[tokio::test]
 async fn a_new_crate_with_owners_set() {
-    let repo = repository("owners: [any-victor]", &["demo"], &["demo-extra"]);
+    let suite = Suite::new("registry-new-crate-owners");
+    let repo = repository(
+        &suite,
+        "new",
+        "owners: [any-victor]",
+        &["demo"],
+        &["demo-extra"],
+    );
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["any-victor"]).await;
     newest(&server, "demo", Value::Null).await;
@@ -453,7 +468,14 @@ async fn a_new_crate_with_owners_set() {
 /// other crate, so `alice`'s crate fails.
 #[tokio::test]
 async fn a_new_crate_whose_name_crates_io_has() {
-    let repo = repository("owners: [any-victor]", &[], &["demo-extra"]);
+    let suite = Suite::new("registry-name-taken");
+    let repo = repository(
+        &suite,
+        "taken",
+        "owners: [any-victor]",
+        &[],
+        &["demo-extra"],
+    );
     let server = MockServer::start().await;
     owned_by(&server, "demo-extra", &["alice"]).await;
     newest(&server, "demo-extra", Value::Null).await;
@@ -473,7 +495,15 @@ async fn a_new_crate_whose_name_crates_io_has() {
 /// the fix.
 #[tokio::test]
 async fn a_crate_the_default_branch_has_and_the_registry_lacks() {
-    let repo = repository_at("owners: [any-victor]", &["demo-extra"], &[], "0.0.0");
+    let suite = Suite::new("registry-default-missing");
+    let repo = repository_at(
+        &suite,
+        "missing",
+        "owners: [any-victor]",
+        &["demo-extra"],
+        &[],
+        "0.0.0",
+    );
     let server = MockServer::start().await;
     absent(&server, "demo-extra").await;
     let report = registry(&server, crates_of(repo.path())).await;
@@ -491,7 +521,10 @@ async fn a_crate_the_default_branch_has_and_the_registry_lacks() {
 /// `0.0.0`, and says `verctl release bootstrap` publishes it there.
 #[tokio::test]
 async fn registry_fails_a_new_standalone_crate_off_zero() {
+    let suite = Suite::new("registry-off-zero");
     let repo = repository(
+        &suite,
+        "off-zero",
         indoc! {r#"
             owners: [any-victor]
             tags:
@@ -500,7 +533,7 @@ async fn registry_fails_a_new_standalone_crate_off_zero() {
         &["demo"],
         &["demo-extra"],
     );
-    write_crate(repo.path(), "demo-extra", "demo-extra", "0.2.0");
+    write_crate(&repo, "demo-extra", "demo-extra", "0.2.0");
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["any-victor"]).await;
     newest(&server, "demo", Value::Null).await;
@@ -526,18 +559,19 @@ async fn registry_fails_a_new_standalone_crate_off_zero() {
 /// lacks passes with the bootstrap notice, both at `0.7.0`.
 #[tokio::test]
 async fn registry_exempts_a_workspace_member() {
-    let dir = TempDir::new().unwrap();
-    common::write_config(
-        dir.path(),
+    let suite = Suite::new("registry-exempt-member");
+    let dir = suite.scenario("workspace");
+    let _ = common::write_config(
+        &dir,
         indoc! {"
             packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    write_workspace(dir.path(), &["demo-core"]);
-    common::on_default_branch(dir.path());
-    write_workspace(dir.path(), &["demo-core", "demo-cli"]);
+    write_workspace(&dir, &["demo-core"]);
+    common::on_default_branch(&dir);
+    write_workspace(&dir, &["demo-core", "demo-cli"]);
     let crates = crates_of(dir.path());
     assert_eq!(crates.len(), 2);
     for listed in &crates {
@@ -570,7 +604,15 @@ async fn registry_exempts_a_workspace_member() {
 /// every request and passes.
 #[tokio::test]
 async fn a_rerun_repeats_the_proof() {
-    let repo = repository_at("owners: [any-victor]", &["demo-extra"], &[], "0.0.0");
+    let suite = Suite::new("registry-rerun");
+    let repo = repository_at(
+        &suite,
+        "rerun",
+        "owners: [any-victor]",
+        &["demo-extra"],
+        &[],
+        "0.0.0",
+    );
     let server = MockServer::start().await;
     absent(&server, "demo-extra").await;
     assert_eq!(
@@ -592,7 +634,14 @@ async fn a_rerun_repeats_the_proof() {
 /// that file. An entry that names it passes.
 #[tokio::test]
 async fn trust_with_a_missing_entry() {
-    let repo = repository("owners: [any-victor]", &["demo", "demo-core"], &[]);
+    let suite = Suite::new("registry-trust-missing");
+    let repo = repository(
+        &suite,
+        "trust",
+        "owners: [any-victor]",
+        &["demo", "demo-core"],
+        &[],
+    );
     let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     assert_eq!(config.release_workflow, "release.yml");
     let server = MockServer::start().await;
@@ -627,7 +676,14 @@ async fn trust_with_a_missing_entry() {
 /// names only the refused crate and crates.io's reason.
 #[tokio::test]
 async fn trust_with_a_refused_crate_still_checks_the_next() {
-    let repo = repository("owners: [any-victor]", &["demo", "demo-core"], &[]);
+    let suite = Suite::new("registry-trust-refused");
+    let repo = repository(
+        &suite,
+        "refused",
+        "owners: [any-victor]",
+        &["demo", "demo-core"],
+        &[],
+    );
     let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["any-victor"]).await;
@@ -662,7 +718,14 @@ async fn trust_with_a_refused_crate_still_checks_the_next() {
 /// entry naming that file passes.
 #[tokio::test]
 async fn trust_looks_for_the_release_workflow() {
-    let repo = repository("release_workflow: self-release.yml", &["demo"], &[]);
+    let suite = Suite::new("registry-trust-workflow");
+    let repo = repository(
+        &suite,
+        "workflow",
+        "release_workflow: self-release.yml",
+        &["demo"],
+        &[],
+    );
     let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["any-victor"]).await;
@@ -675,7 +738,8 @@ async fn trust_looks_for_the_release_workflow() {
 /// request to `/api/v1/trusted_publishing/github_configs`, or anywhere.
 #[tokio::test]
 async fn trust_with_no_token_sends_no_request() {
-    let repo = repository("owners: [any-victor]", &["demo"], &[]);
+    let suite = Suite::new("registry-trust-no-token");
+    let repo = repository(&suite, "no-token", "owners: [any-victor]", &["demo"], &[]);
     let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
     entries(&server, "demo", &["release.yml"]).await;
@@ -706,7 +770,8 @@ async fn trust_with_no_token_sends_no_request() {
 /// `.ctl/ver.yaml` requires trusted publishing only (the default).
 #[tokio::test]
 async fn registry_fails_when_trustpub_only_is_disabled() {
-    let repo = repository("owners: [any-victor]", &["demo"], &[]);
+    let suite = Suite::new("registry-trustpub-disabled");
+    let repo = repository(&suite, "disabled", "owners: [any-victor]", &["demo"], &[]);
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["any-victor"]).await;
     allow_token_publishes(&server, "demo").await;
@@ -714,14 +779,7 @@ async fn registry_fails_when_trustpub_only_is_disabled() {
     let report = registry(&server, crates_of(repo.path())).await;
     let failures = report.failures();
     assert_eq!(failures.len(), 1, "{failures:?}");
-    assert!(
-        failures[0].contains("verctl release trust demo"),
-        "{failures:?}"
-    );
-    assert!(
-        failures[0].contains("trusted_publishing_only = false"),
-        "{failures:?}"
-    );
+    insta::assert_snapshot!(failures[0], @"demo: accepts API-token publishes on crates.io (`trustpub_only` is false); run `verctl release trust demo` to require trusted publishing only, or set `trusted_publishing_only = false` in .config/ver.toml");
     assert!(
         matches!(
             &report.crates[0].state,
@@ -743,7 +801,10 @@ async fn registry_fails_when_trustpub_only_is_disabled() {
 /// `check trust`.
 #[tokio::test]
 async fn trusted_publishing_only_false_allows_token_publishes() {
+    let suite = Suite::new("registry-trustpub-false");
     let repo = repository(
+        &suite,
+        "allowed",
         indoc! {"
             owners: [any-victor]
             trusted_publishing_only: false
@@ -779,7 +840,14 @@ async fn trusted_publishing_only_false_allows_token_publishes() {
 /// but crates.io still reports `trustpub_only: false` under default settings.
 #[tokio::test]
 async fn trust_fails_when_trustpub_only_is_disabled() {
-    let repo = repository("owners: [any-victor]", &["demo", "demo-core"], &[]);
+    let suite = Suite::new("registry-trust-disabled");
+    let repo = repository(
+        &suite,
+        "disabled",
+        "owners: [any-victor]",
+        &["demo", "demo-core"],
+        &[],
+    );
     let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["any-victor"]).await;
@@ -812,11 +880,12 @@ async fn trust_fails_when_trustpub_only_is_disabled() {
 /// lands on the default branch.
 #[tokio::test]
 async fn pr_introducing_ver_yaml_marks_existing_crates_as_pull_request() {
-    let dir = TempDir::new().unwrap();
-    write_workspace(dir.path(), &["demo-core", "demo-cli"]);
-    common::on_default_branch(dir.path());
-    common::write_config(
-        dir.path(),
+    let suite = Suite::new("registry-pr-ver-yaml");
+    let dir = suite.scenario("workspace");
+    write_workspace(&dir, &["demo-core", "demo-cli"]);
+    common::on_default_branch(&dir);
+    let _ = common::write_config(
+        &dir,
         indoc! {"
             owners: [any-victor]
             packages:
@@ -848,9 +917,10 @@ async fn pr_introducing_ver_yaml_marks_existing_crates_as_pull_request() {
 /// already on the default branch classifies it as `Origin::PullRequest`.
 #[tokio::test]
 async fn pr_making_unpublishable_crate_publishable_marks_it_as_pull_request() {
-    let dir = TempDir::new().unwrap();
-    common::write_config(
-        dir.path(),
+    let suite = Suite::new("registry-pr-unpublishable");
+    let dir = suite.scenario("workspace");
+    let _ = common::write_config(
+        &dir,
         indoc! {"
             owners: [any-victor]
             packages:
@@ -858,9 +928,9 @@ async fn pr_making_unpublishable_crate_publishable_marks_it_as_pull_request() {
                 path: Cargo.toml
         "},
     );
-    write_workspace(dir.path(), &["demo-core", "demo-extra"]);
-    fs::write(
-        dir.path().join("demo-extra/Cargo.toml"),
+    write_workspace(&dir, &["demo-core", "demo-extra"]);
+    dir.file(
+        "demo-extra/Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo-extra"
@@ -868,19 +938,17 @@ async fn pr_making_unpublishable_crate_publishable_marks_it_as_pull_request() {
             edition.workspace = true
             publish = false
         "#},
-    )
-    .unwrap();
-    common::on_default_branch(dir.path());
-    fs::write(
-        dir.path().join("demo-extra/Cargo.toml"),
+    );
+    common::on_default_branch(&dir);
+    dir.file(
+        "demo-extra/Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo-extra"
             version.workspace = true
             edition.workspace = true
         "#},
-    )
-    .unwrap();
+    );
     let crates = crates_of(dir.path());
     let placed: Vec<(&str, Origin)> = crates
         .iter()
@@ -911,9 +979,10 @@ async fn pr_making_unpublishable_crate_publishable_marks_it_as_pull_request() {
 /// classifies its crates as `Origin::PullRequest`.
 #[tokio::test]
 async fn pr_enabling_publisher_from_none_marks_crate_as_pull_request() {
-    let dir = TempDir::new().unwrap();
-    common::write_config(
-        dir.path(),
+    let suite = Suite::new("registry-pr-enable-pub");
+    let dir = suite.scenario("workspace");
+    let _ = common::write_config(
+        &dir,
         indoc! {"
             owners: [any-victor]
             packages:
@@ -922,10 +991,10 @@ async fn pr_enabling_publisher_from_none_marks_crate_as_pull_request() {
                 publisher: none
         "},
     );
-    write_crate(dir.path(), "demo", "demo", "0.0.0");
-    common::on_default_branch(dir.path());
-    common::write_config(
-        dir.path(),
+    write_crate(&dir, "demo", "demo", "0.0.0");
+    common::on_default_branch(&dir);
+    let _ = common::write_config(
+        &dir,
         indoc! {"
             owners: [any-victor]
             packages:

@@ -1,0 +1,77 @@
+---
+source: crates/cli/tests/it/status.rs
+expression: "String::from_utf8_lossy(&output.stdout)"
+---
+Usage: ver version [OPTIONS]
+
+Apply fragment bumps. `--pr` opens the Version PR. `--dry-run` previews
+
+Options
+┌────┬──────────────────┬─────────┬────────────────────────────────────────────┐
+│ -d ┆ --dir            ┆ DIR     ┆ Directory of fragments. Defaults to        │
+│    ┆                  ┆         ┆ .changeset [default: .changeset] [env:     │
+│    ┆                  ┆         ┆ VERCTL_DIR]                                │
+│ -c ┆ --config         ┆ CONFIG  ┆ Package map. Discovers                     │
+│    ┆                  ┆         ┆ .config/ver.{toml,yaml,yml,jsonc,json}     │
+│    ┆                  ┆         ┆ when omitted [env: VERCTL_CONFIG]          │
+│ -p ┆ --pr             ┆         ┆ Open or update the Version PR. Uses        │
+│    ┆                  ┆         ┆ `GITHUB_TOKEN` / `GH_TOKEN` (not `gh`)     │
+│    ┆                  ┆         ┆ [env: VERCTL_PR]                           │
+│ -P ┆ --no-pr          ┆         ┆ Write files only. This is the default.     │
+│    ┆                  ┆         ┆ Opposite of --pr                           │
+│    ┆ --min-version    ┆ VERSION ┆ Fail before any command runs when this     │
+│    ┆                  ┆         ┆ verctl is older than `<VERSION>`, in       │
+│    ┆                  ┆         ┆ semver order, where a candidate such as    │
+│    ┆                  ┆         ┆ `0.8.6-rc.14` orders below `0.8.6`. A      │
+│    ┆                  ┆         ┆ release workflow passes it as a flag: a    │
+│    ┆                  ┆         ┆ verctl that predates the option fails on   │
+│    ┆                  ┆         ┆ the unknown flag, where it would ignore an │
+│    ┆                  ┆         ┆ unknown variable [env: VERCTL_MIN_VERSION] │
+│    ┆ --no-mise-notice ┆         ┆ Suppress the notice emitted when           │
+│    ┆                  ┆         ┆ tool-invoking commands run outside a       │
+│    ┆                  ┆         ┆ `mise` environment [env:                   │
+│    ┆                  ┆         ┆ VERCTL_NO_MISE_NOTICE]                     │
+└────┴──────────────────┴─────────┴────────────────────────────────────────────┘
+
+Execution
+┌────┬───────────┬──┬──────────────────────────────────────────────────┐
+│ -n ┆ --dry-run ┆  ┆ Validate and print the plan. Write nothing [env: │
+│    ┆           ┆  ┆ VERCTL_DRY_RUN]                                  │
+└────┴───────────┴──┴──────────────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────────────┬───────────────────────────┐
+│ -f ┆ --format   ┆ [pretty|json|tsv|csv|markdown] ┆ Output representation     │
+│    ┆            ┆                                ┆ [env: VERCTL_FORMAT]      │
+│ -q ┆ --quiet    ┆                                ┆ Suppress successful       │
+│    ┆            ┆                                ┆ pretty output [env:       │
+│    ┆            ┆                                ┆ VERCTL_QUIET]             │
+│    ┆ --stream   ┆                                ┆ Write each record when    │
+│    ┆            ┆                                ┆ the command produces it   │
+│    ┆            ┆                                ┆ [env: VERCTL_STREAM]      │
+│    ┆ --json     ┆                                ┆ Shorthand for `--format   │
+│    ┆            ┆                                ┆ json` [env: VERCTL_JSON]  │
+│    ┆ --color    ┆ [auto|always|never]            ┆ Pretty-output colour      │
+│    ┆            ┆                                ┆ policy. JSON never        │
+│    ┆            ┆                                ┆ contains ANSI [default:   │
+│    ┆            ┆                                ┆ auto] [env: VERCTL_COLOR] │
+│    ┆ --no-color ┆                                ┆ Force colourless pretty   │
+│    ┆            ┆                                ┆ output. Wins over         │
+│    ┆            ┆                                ┆ `--color`                 │
+└────┴────────────┴────────────────────────────────┴───────────────────────────┘
+
+Input
+┌──┬────────────────┬────────────────────────┬─────────────────────────────────┐
+│  ┆ --input        ┆ FILE                   ┆ Fill this command's arguments   │
+│  ┆                ┆                        ┆ from a document; `-` reads      │
+│  ┆                ┆                        ┆ stdin [env: VERCTL_INPUT]       │
+│  ┆ --input-format ┆ [toml|yaml|jsonc|json] ┆ The document's format, which    │
+│  ┆                ┆                        ┆ stdin needs; a file's extension │
+│  ┆                ┆                        ┆ names it otherwise [env:        │
+│  ┆                ┆                        ┆ VERCTL_INPUT_FORMAT]            │
+└──┴────────────────┴────────────────────────┴─────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬─────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see more with '--help') │
+└────┴────────┴──┴─────────────────────────────────────┘

@@ -32,7 +32,9 @@ toml_edit.workspace = true
 
 [dev-dependencies]
 indoc.workspace = true
-tempfile.workspace = true
+insta.workspace = true
+rstest.workspace = true
+verctl-test-support.workspace = true
 
 [lints]
 workspace = true

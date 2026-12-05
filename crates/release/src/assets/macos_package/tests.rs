@@ -3,8 +3,8 @@ use std::fs;
 use std::path::Path;
 
 use indoc::indoc;
-use tempfile::TempDir;
 use verctl_core::config::{Config, IcloudEnvironment, MacosAppSource};
+use verctl_test_support::Suite;
 
 use super::bundle::{actool_argv, check_arm64_archs, codesign_argv, lipo_archs_argv};
 use super::mobileconfig::{cms_sign_argv, plutil_lint_argv};
@@ -71,9 +71,7 @@ fn servicemanagement_mobileconfig_renders_valid_team_and_key_paths() {
         "22222222-2222-2222-2222-222222222222",
     )
     .unwrap();
-    assert!(rendered.contains("<string>com.apple.servicemanagement</string>"));
-    assert!(rendered.contains("<string>TEAM123456</string>"));
-    assert!(rendered.contains("<string>Demo Background Item</string>"));
+    insta::assert_snapshot!("servicemanagement_mobileconfig", rendered);
 
     assert_eq!(
         plist_buddy_key_path("PayloadContent.0.Rules.0.TeamIdentifier").unwrap(),
@@ -189,8 +187,9 @@ fn tier2_bundle_checks_arm64_and_builds_expected_argvs() {
 
 #[test]
 fn tier3_xcode_argvs_match_contract() {
-    let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join("project.yml"), "name: Demo\n").unwrap();
+    let suite = Suite::new("macos-xcode-argvs");
+    let dir = suite.scenario("xcode");
+    dir.file("project.yml", "name: Demo\n");
 
     let config = Config::parse(indoc! {"
         packages:

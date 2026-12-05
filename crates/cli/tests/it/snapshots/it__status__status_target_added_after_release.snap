@@ -1,0 +1,18 @@
+---
+source: crates/cli/tests/it/status.rs
+expression: "written.replace(env!(\"CARGO_PKG_VERSION\"), \"<version>\")"
+---
+has_assets=true
+tag=v0.4.6
+matrix={"include":[{"id":"linux-x64","labels":["ubuntu-26.04"],"macos_signing":"none"}]}
+version=0.4.6
+packslip=
+packslip-attest=
+assets-attest=
+commits=[]
+pending=false
+assets={"include":[]}
+declared=
+commit=
+verctl-version=<version>
+crates-io=false

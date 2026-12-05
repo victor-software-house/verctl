@@ -1,7 +1,7 @@
 use std::os::unix::fs::symlink;
 
 use indoc::indoc;
-use tempfile::TempDir;
+use verctl_test_support::Suite;
 
 use super::*;
 use crate::config::Occurrences;
@@ -33,10 +33,11 @@ const BEFORE: &str = indoc! {r#"
     Floating: verctl@latest.
 "#};
 
-/// What a release does to `BEFORE`: the exact bytes, or the failure.
+/// What a release does to `BEFORE`: the exact bytes, or a failure captured in
+/// the snapshot below.
 enum Outcome {
     Serves(&'static str),
-    Fails(&'static str),
+    Fails,
 }
 
 fn versions(to: &str) -> Vec<(String, String)> {
@@ -72,19 +73,13 @@ fn pattern_pin(file: &str, patterns: &[(&str, Occurrences)]) -> Pin {
     }
 }
 
-fn write_file(root: &TempDir, file: &str, body: &str) -> PathBuf {
-    let path = root.path().join(file);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(&path, body).unwrap();
-    path
-}
-
 /// `check` lists each pin left behind: one that names another version,
 /// and one whose pattern does not match at its declared count.
 #[test]
 fn stale_names_each_pin_left_behind() {
-    let root = TempDir::new().unwrap();
-    write_file(&root, DOC, BEFORE);
+    let suite = Suite::new("pins");
+    let root = suite.scenario("stale");
+    root.file(DOC, BEFORE);
     let current = [
         pattern_pin(DOC, &[("verctl@{version} in CI", Occurrences::Once)]),
         pattern_pin(DOC, &[("Floating: verctl@{version}.", Occurrences::Once)]),
@@ -94,17 +89,16 @@ fn stale_names_each_pin_left_behind() {
         Vec::<Stale>::new()
     );
     let found = stale(root.path(), &current, &versions("0.0.2"));
-    assert_eq!(found.len(), 2, "{found:?}");
-    assert!(
-        found.iter().all(|pin| pin.file == Path::new(DOC)),
-        "{found:?}"
-    );
-    assert!(
-        found[0].problem.contains("other than verctl 0.0.2"),
-        "{found:?}"
-    );
-    assert!(found[1].problem.contains("matches 0 times"), "{found:?}");
-    assert_eq!(fs::read_to_string(root.path().join(DOC)).unwrap(), BEFORE);
+    let root_text = root.path().display().to_string();
+    let summary: Vec<String> = found
+        .iter()
+        .map(|pin| format!("{}: {}", pin.file.display(), pin.problem).replace(&root_text, "<root>"))
+        .collect();
+    insta::assert_snapshot!(summary.join("\n"), @r#"
+    README.md: names a version other than verctl 0.0.2
+    README.md: pin <root>/README.md: pattern "Floating: verctl@{version}." matches 0 times, expected exactly once
+    "#);
+    assert_eq!(root.read(DOC), BEFORE);
 }
 
 /// One before, many pattern sets and versions, each asserted whole.
@@ -232,37 +226,37 @@ fn one_document_pins_every_release_exactly() {
             "the same spelling left at the default arity fails",
             &[(bare, Occurrences::Once)][..],
             "1.2.3",
-            Outcome::Fails("matches 2 times, expected exactly once"),
+            Outcome::Fails,
         ),
         (
             "a spelling declared more often than the file says it fails",
             &[(tarball, Occurrences::Exactly(2))][..],
             "0.0.2",
-            Outcome::Fails("matches 1 times, expected exactly 2 times"),
+            Outcome::Fails,
         ),
         (
             "one mention does not clear a floor of two",
             &[(tarball, Occurrences::AtLeast(2))][..],
             "0.0.2",
-            Outcome::Fails("matches 1 times, expected 2 or more times"),
+            Outcome::Fails,
         ),
         (
             "a spelling the file lost fails",
             &[("verctl@{version} in production", Occurrences::Once)][..],
             "0.0.2",
-            Outcome::Fails("matches 0 times, expected exactly once"),
+            Outcome::Fails,
         ),
         (
             "a spelling declared as many, with none left, fails",
             &[("verctl@{version} in production", Occurrences::Many)][..],
             "0.0.2",
-            Outcome::Fails("matches 0 times, expected one or more"),
+            Outcome::Fails,
         ),
         (
             "a retired spelling that came back fails",
             &[(tarball, Occurrences::Never)][..],
             "0.0.2",
-            Outcome::Fails("matches 1 times, expected never"),
+            Outcome::Fails,
         ),
         (
             "a retired spelling that stayed gone is satisfied",
@@ -274,24 +268,26 @@ fn one_document_pins_every_release_exactly() {
             "a pattern with no placeholder fails",
             &[("verctl@0.0.1", Occurrences::Once)][..],
             "0.0.2",
-            Outcome::Fails("has no {version}"),
+            Outcome::Fails,
         ),
         (
             "a pattern with two placeholders fails",
             &[("verctl@{version}-{version}", Occurrences::Once)][..],
             "0.0.2",
-            Outcome::Fails("has more than one {version}"),
+            Outcome::Fails,
         ),
         (
             "a floating pin is not a version and cannot be tracked",
             &[("verctl@{version}.\n", Occurrences::Once)][..],
             "0.0.2",
-            Outcome::Fails("matches 0 times, expected exactly once"),
+            Outcome::Fails,
         ),
     ];
-    for (label, patterns, version, outcome) in cases {
-        let root = TempDir::new().unwrap();
-        let path = write_file(&root, DOC, BEFORE);
+    let suite = Suite::new("pins");
+    let mut failures = Vec::new();
+    for (index, (label, patterns, version, outcome)) in cases.into_iter().enumerate() {
+        let root = suite.scenario(&format!("case-{index}"));
+        let path = root.file(DOC, BEFORE);
         let result = write(
             root.path(),
             &[pattern_pin(DOC, patterns)],
@@ -299,24 +295,26 @@ fn one_document_pins_every_release_exactly() {
         );
         match outcome {
             Outcome::Serves(after) => {
-                assert_eq!(result.unwrap(), [path.clone()][..], "{label}");
-                assert_eq!(fs::read_to_string(&path).unwrap(), after, "{label}");
+                assert_eq!(result.unwrap(), [path][..], "{label}");
+                assert_eq!(root.read(DOC), after, "{label}");
             }
-            Outcome::Fails(complaint) => {
-                let report = format!("{:#}", result.unwrap_err());
-                assert!(report.contains(complaint), "{label}: {report}");
-                assert!(report.contains(DOC), "{label}: {report}");
-                assert_eq!(fs::read_to_string(&path).unwrap(), BEFORE, "{label}");
+            Outcome::Fails => {
+                let report = format!("{:#}", result.unwrap_err())
+                    .replace(&root.path().display().to_string(), "<root>");
+                failures.push(format!("{label}: {report}"));
+                assert_eq!(root.read(DOC), BEFORE, "{label}");
             }
         }
     }
+    insta::assert_snapshot!("pin_write_failures", failures.join("\n"));
 }
 
 /// A version verctl never writes, with a `-linux` part or build metadata,
 /// matches nothing, so the pin fails before it half-rewrites one.
 #[test]
 fn a_version_verctl_never_writes_fails_the_pin() {
-    for (before, pattern) in [
+    let suite = Suite::new("pins");
+    for (index, (before, pattern)) in [
         (
             "Get tool-1.2.3-linux-x64 today.\n",
             "tool-{version}-x64 today",
@@ -325,16 +323,19 @@ fn a_version_verctl_never_writes_fails_the_pin() {
             "Install verctl@1.0.0+build.5 today.\n",
             "verctl@{version} today",
         ),
-    ] {
-        let root = TempDir::new().unwrap();
-        let path = write_file(&root, DOC, before);
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let root = suite.scenario(&format!("non-semver-{index}"));
+        root.file(DOC, before);
         let pins = [pattern_pin(DOC, &[(pattern, Occurrences::Once)])];
         let error = write(root.path(), &pins, &versions("1.3.0")).unwrap_err();
         assert!(
             format!("{error:#}").contains("matches 0 times"),
             "{error:#}"
         );
-        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+        assert_eq!(root.read(DOC), before);
     }
 }
 
@@ -342,7 +343,8 @@ fn a_version_verctl_never_writes_fails_the_pin() {
 /// a stable one drops the tail.
 #[test]
 fn a_prerelease_pin_moves_whole_to_the_next_version() {
-    for (before, next, after) in [
+    let suite = Suite::new("pins");
+    for (index, (before, next, after)) in [
         (
             "Install verctl@1.0.0-rc.1 today.\n",
             "1.0.0-rc.2",
@@ -353,69 +355,69 @@ fn a_prerelease_pin_moves_whole_to_the_next_version() {
             "1.0.0",
             "Install verctl@1.0.0 today.\n",
         ),
-    ] {
-        let root = TempDir::new().unwrap();
-        let path = write_file(&root, DOC, before);
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let root = suite.scenario(&format!("prerelease-{index}"));
+        root.file(DOC, before);
         let pins = [pattern_pin(
             DOC,
             &[("verctl@{version} today", Occurrences::Once)],
         )];
         write(root.path(), &pins, &versions(next)).unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), after, "{before}");
+        assert_eq!(root.read(DOC), after, "{before}");
     }
 }
 
 /// Two pins in the same file, back to back, with nothing between them.
 #[test]
 fn adjacent_matches_both_move() {
-    let root = TempDir::new().unwrap();
-    let path = write_file(&root, DOC, "verctl@0.0.1verctl@0.0.1\n");
+    let suite = Suite::new("pins");
+    let root = suite.scenario("adjacent");
+    root.file(DOC, "verctl@0.0.1verctl@0.0.1\n");
     let pins = [pattern_pin(
         DOC,
         &[("verctl@{version}", Occurrences::Exactly(2))],
     )];
     write(root.path(), &pins, &versions("0.0.2")).unwrap();
-    assert_eq!(
-        fs::read_to_string(&path).unwrap(),
-        "verctl@0.0.2verctl@0.0.2\n"
-    );
+    assert_eq!(root.read(DOC), "verctl@0.0.2verctl@0.0.2\n");
 }
 
 /// `$1` is a valid capture reference, so an expanding replacement would
 /// swallow it. A served task file passes `"$1"` right beside its pin.
 #[test]
 fn a_dollar_sign_in_the_pattern_stays_a_dollar_sign() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("pins");
+    let root = suite.scenario("dollar-sign");
     let before = "exec verctl@0.0.1 \"$1\"\n";
-    let path = write_file(&root, "tasks/ver/ver", before);
+    root.file("tasks/ver/ver", before);
     let pins = [pattern_pin(
         "tasks/ver/ver",
         &[(r#"verctl@{version} "$1""#, Occurrences::Once)],
     )];
     write(root.path(), &pins, &versions("0.0.2")).unwrap();
-    assert_eq!(
-        fs::read_to_string(&path).unwrap(),
-        "exec verctl@0.0.2 \"$1\"\n"
-    );
+    assert_eq!(root.read("tasks/ver/ver"), "exec verctl@0.0.2 \"$1\"\n");
 }
 
 /// The text around the version is literal: `.`, `?`, and `//` mean
 /// themselves, so a line spelled with other characters is not a match.
 #[test]
 fn the_text_around_the_version_is_literal_not_a_regex() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("pins");
+    let root = suite.scenario("literal");
     let before = indoc! {"
         verctl.git//tasks/ver?ref=v0.0.1
         verctlxgitZZtasksZverYrefZv0.0.1
     "};
-    let path = write_file(&root, DOC, before);
+    root.file(DOC, before);
     let pins = [pattern_pin(
         DOC,
         &[("verctl.git//tasks/ver?ref=v{version}", Occurrences::Once)],
     )];
     write(root.path(), &pins, &versions("0.0.2")).unwrap();
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        root.read(DOC),
         indoc! {"
             verctl.git//tasks/ver?ref=v0.0.2
             verctlxgitZZtasksZverYrefZv0.0.1
@@ -426,14 +428,15 @@ fn the_text_around_the_version_is_literal_not_a_regex() {
 /// A file that parses as nothing: the served task is a bash script.
 #[test]
 fn rewrites_a_pin_in_a_file_that_is_not_toml() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("pins");
+    let root = suite.scenario("non-toml");
     let before = indoc! {r#"
         #!/usr/bin/env bash
         #MISE tools = { "github:victor-software-house/verctl" = "0.0.1" }
 
         exec verctl "$@"
     "#};
-    let path = write_file(&root, "tasks/ver/ver", before);
+    root.file("tasks/ver/ver", before);
     let pins = [pattern_pin(
         "tasks/ver/ver",
         &[(
@@ -443,7 +446,7 @@ fn rewrites_a_pin_in_a_file_that_is_not_toml() {
     )];
     write(root.path(), &pins, &versions("0.0.2")).unwrap();
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        root.read("tasks/ver/ver"),
         indoc! {r#"
             #!/usr/bin/env bash
             #MISE tools = { "github:victor-software-house/verctl" = "0.0.2" }
@@ -455,37 +458,39 @@ fn rewrites_a_pin_in_a_file_that_is_not_toml() {
 
 #[test]
 fn a_pattern_pin_on_a_package_no_fragment_bumped_stays_put() {
-    let root = TempDir::new().unwrap();
-    let path = write_file(&root, DOC, BEFORE);
+    let suite = Suite::new("pins");
+    let root = suite.scenario("unbumped-pattern");
+    root.file(DOC, BEFORE);
     let mut pin = pattern_pin(DOC, &[("verctl@{version} in CI", Occurrences::Once)]);
     pin.package = "other".into();
     assert_eq!(
         write(root.path(), &[pin], &versions("0.0.2")).unwrap(),
         Vec::<PathBuf>::new()
     );
-    assert_eq!(fs::read_to_string(&path).unwrap(), BEFORE);
+    assert_eq!(root.read(DOC), BEFORE);
 }
 
 #[test]
 fn a_dry_run_reports_the_file_without_writing_it() {
-    let root = TempDir::new().unwrap();
-    let path = write_file(&root, DOC, BEFORE);
+    let suite = Suite::new("pins");
+    let root = suite.scenario("dry-run");
+    let path = root.file(DOC, BEFORE);
     let pins = [pattern_pin(
         DOC,
         &[("verctl@{version} in CI", Occurrences::Once)],
     )];
     assert_eq!(
         plan(root.path(), &pins, &versions("0.0.2")).unwrap(),
-        [path.clone()][..]
+        [path][..]
     );
-    assert_eq!(fs::read_to_string(&path).unwrap(), BEFORE);
+    assert_eq!(root.read(DOC), BEFORE);
 }
 
 #[test]
 fn updates_the_named_tool_and_keeps_siblings() {
-    let root = TempDir::new().unwrap();
-    let path = write_file(
-        &root,
+    let suite = Suite::new("pins");
+    let root = suite.scenario("tool-siblings");
+    root.file(
         "mise.release.toml",
         indoc! {r#"
             [tools]
@@ -496,7 +501,7 @@ fn updates_the_named_tool_and_keeps_siblings() {
     let pins = [tool_pin("mise.release.toml", "verctl")];
     write(root.path(), &pins, &versions("0.0.2")).unwrap();
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        root.read("mise.release.toml"),
         indoc! {r#"
             [tools]
             leftover = "1"
@@ -509,9 +514,9 @@ fn updates_the_named_tool_and_keeps_siblings() {
 /// version.
 #[test]
 fn a_tool_entry_with_options_and_comments_keeps_them() {
-    let root = TempDir::new().unwrap();
-    let path = write_file(
-        &root,
+    let suite = Suite::new("pins");
+    let root = suite.scenario("tool-options");
+    root.file(
         "mise.release.toml",
         indoc! {r#"
             [tools]
@@ -523,7 +528,7 @@ fn a_tool_entry_with_options_and_comments_keeps_them() {
     let pins = [tool_pin("mise.release.toml", "verctl")];
     write(root.path(), &pins, &versions("0.0.2")).unwrap();
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        root.read("mise.release.toml"),
         indoc! {r#"
             [tools]
             # the release tool
@@ -535,9 +540,9 @@ fn a_tool_entry_with_options_and_comments_keeps_them() {
 
 #[test]
 fn a_tool_table_keeps_its_options() {
-    let root = TempDir::new().unwrap();
-    let path = write_file(
-        &root,
+    let suite = Suite::new("pins");
+    let root = suite.scenario("tool-table");
+    root.file(
         "mise.release.toml",
         indoc! {r#"
             [tools."github:victor-software-house/verctl"]
@@ -548,7 +553,7 @@ fn a_tool_table_keeps_its_options() {
     let pins = [tool_pin("mise.release.toml", "verctl")];
     write(root.path(), &pins, &versions("0.0.2")).unwrap();
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        root.read("mise.release.toml"),
         indoc! {r#"
             [tools."github:victor-software-house/verctl"]
             version = "0.0.2" # pinned
@@ -559,27 +564,28 @@ fn a_tool_table_keeps_its_options() {
 
 #[test]
 fn skips_when_the_package_is_not_in_the_plan() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("pins");
+    let root = suite.scenario("unbumped-tool");
     let before = indoc! {r#"
         [tools]
         "github:victor-software-house/verctl" = "0.0.1"
     "#};
-    let path = write_file(&root, "mise.release.toml", before);
+    root.file("mise.release.toml", before);
     let pins = [tool_pin("mise.release.toml", "other")];
     assert_eq!(
         write(root.path(), &pins, &versions("0.0.2")).unwrap(),
         Vec::<PathBuf>::new()
     );
-    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    assert_eq!(root.read("mise.release.toml"), before);
 }
 
 /// A tool entry and the includes that fetch it, in one file, at once.
 /// A sibling repo's include in that file is not ours to move.
 #[test]
 fn a_tool_entry_and_its_own_includes_move_together() {
-    let root = TempDir::new().unwrap();
-    let path = write_file(
-        &root,
+    let suite = Suite::new("pins");
+    let root = suite.scenario("tool-includes");
+    root.file(
         "mise.toml",
         indoc! {r#"
             [tools]
@@ -595,7 +601,7 @@ fn a_tool_entry_and_its_own_includes_move_together() {
     let pins = [tool_pin("mise.toml", "verctl")];
     write(root.path(), &pins, &versions("0.0.2")).unwrap();
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        root.read("mise.toml"),
         indoc! {r#"
             [tools]
             "github:victor-software-house/verctl" = "0.0.2"
@@ -613,9 +619,9 @@ fn a_tool_entry_and_its_own_includes_move_together() {
 /// moves it to the new version and no tail of the old one stays behind.
 #[test]
 fn an_include_with_a_prerelease_ref_moves_whole_to_the_next_version() {
-    let root = TempDir::new().unwrap();
-    let path = write_file(
-        &root,
+    let suite = Suite::new("pins");
+    let root = suite.scenario("prerelease-ref");
+    root.file(
         "mise.toml",
         indoc! {r#"
             [tools]
@@ -634,7 +640,7 @@ fn an_include_with_a_prerelease_ref_moves_whole_to_the_next_version() {
     )
     .unwrap();
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        root.read("mise.toml"),
         indoc! {r#"
             [tools]
             "github:victor-software-house/verctl" = "0.8.0"
@@ -652,7 +658,8 @@ fn an_include_with_a_prerelease_ref_moves_whole_to_the_next_version() {
 /// another release. So the pin fails and the file stays as it was.
 #[test]
 fn an_include_with_a_ref_that_is_not_a_version_fails_instead_of_half_rewriting() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("pins");
+    let root = suite.scenario("bad-ref");
     let before = indoc! {r#"
         [tools]
         "github:victor-software-house/verctl" = "0.0.1"
@@ -662,26 +669,25 @@ fn an_include_with_a_ref_that_is_not_a_version_fails_instead_of_half_rewriting()
           "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v1.2.3_local",
         ]
     "#};
-    let path = write_file(&root, "mise.toml", before);
+    root.file("mise.toml", before);
     let err = write(
         root.path(),
         &[tool_pin("mise.toml", "verctl")],
         &versions("0.0.2"),
     )
     .unwrap_err();
-    let report = format!("{err:#}");
-    assert!(report.contains("v1.2.3_local"), "{report}");
-    assert!(report.contains("mise.toml"), "{report}");
-    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    let err = format!("{err:#}").replace(&root.path().display().to_string(), "<root>");
+    insta::assert_snapshot!(err, @r#"pin <root>/mise.toml: "/verctl.git//tasks/ver?ref=v1.2.3_local" pins v1.2.3_local, which is not a version this rewrites"#);
+    assert_eq!(root.read("mise.toml"), before);
 }
 
 /// The ref ends at the next query separator: a parameter after it is
 /// not part of the version and stays as it was.
 #[test]
 fn a_ref_ends_at_the_next_query_separator() {
-    let root = TempDir::new().unwrap();
-    let path = write_file(
-        &root,
+    let suite = Suite::new("pins");
+    let root = suite.scenario("query-separator");
+    root.file(
         "mise.toml",
         indoc! {r#"
             [tools]
@@ -702,7 +708,7 @@ fn a_ref_ends_at_the_next_query_separator() {
     )
     .unwrap();
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        root.read("mise.toml"),
         indoc! {r#"
             [tools]
             "github:victor-software-house/verctl" = "0.0.2"
@@ -721,9 +727,9 @@ fn a_ref_ends_at_the_next_query_separator() {
 /// separate our include from the next repo's.
 #[test]
 fn one_include_ends_where_the_next_begins() {
-    let root = TempDir::new().unwrap();
-    let path = write_file(
-        &root,
+    let suite = Suite::new("pins");
+    let root = suite.scenario("tight-array");
+    root.file(
         "mise.toml",
         indoc! {r#"
             [tools]
@@ -735,7 +741,7 @@ fn one_include_ends_where_the_next_begins() {
     let pins = [tool_pin("mise.toml", "verctl")];
     write(root.path(), &pins, &versions("0.0.2")).unwrap();
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        root.read("mise.toml"),
         indoc! {r#"
             [tools]
             "github:victor-software-house/verctl" = "0.0.2"
@@ -810,9 +816,10 @@ fn a_whole_line_pattern_owns_its_line_and_nothing_else() {
             Err("matches 0 times"),
         ),
     ];
+    let suite = Suite::new("pins");
     for (scenario, before, expected) in cases {
-        let root = TempDir::new().unwrap();
-        let path = write_file(&root, "SKILL.md", before);
+        let root = suite.scenario("whole-line");
+        root.file("SKILL.md", before);
         let pins = [Pin {
             file: PathBuf::from("SKILL.md"),
             tool: None,
@@ -826,13 +833,13 @@ fn a_whole_line_pattern_owns_its_line_and_nothing_else() {
         }];
         match (write(root.path(), &pins, &versions("0.0.2")), expected) {
             (Ok(_), Ok(after)) => {
-                assert_eq!(fs::read_to_string(&path).unwrap(), after, "{scenario}");
+                assert_eq!(root.read("SKILL.md"), after, "{scenario}");
             }
             (Err(error), Err(needle)) => {
                 let text = format!("{error:#}");
                 assert!(text.contains(needle), "{scenario}: {text}");
                 assert_eq!(
-                    fs::read_to_string(&path).unwrap(),
+                    root.read("SKILL.md"),
                     before,
                     "{scenario}: nothing is written when the pin cannot be rewritten"
                 );
@@ -845,13 +852,14 @@ fn a_whole_line_pattern_owns_its_line_and_nothing_else() {
 /// Owning a line does not set how many lines match. The arity does.
 #[test]
 fn a_whole_line_pattern_counts_lines_the_way_its_arity_says() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("pins");
+    let root = suite.scenario("whole-line-arity");
     let before = indoc! {"
         version: 0.0.1
         not the line: version: 0.0.1
         version: 0.0.1
     "};
-    let path = write_file(&root, "pinned.md", before);
+    root.file("pinned.md", before);
     let two = |occurrences| {
         [Pin {
             file: PathBuf::from("pinned.md"),
@@ -868,7 +876,7 @@ fn a_whole_line_pattern_counts_lines_the_way_its_arity_says() {
     let err = write(root.path(), &two(Occurrences::Once), &versions("0.0.2")).unwrap_err();
     assert!(format!("{err:#}").contains("matches 2 times"), "{err:#}");
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        root.read("pinned.md"),
         before,
         "an arity the file breaks writes nothing"
     );
@@ -880,7 +888,7 @@ fn a_whole_line_pattern_counts_lines_the_way_its_arity_says() {
     )
     .unwrap();
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        root.read("pinned.md"),
         indoc! {"
             version: 0.0.2
             not the line: version: 0.0.1
@@ -894,9 +902,9 @@ fn a_whole_line_pattern_counts_lines_the_way_its_arity_says() {
 /// mise owns, the pattern for the prose beside it.
 #[test]
 fn a_tool_and_a_pattern_in_one_pin_both_apply() {
-    let root = TempDir::new().unwrap();
-    let path = write_file(
-        &root,
+    let suite = Suite::new("pins");
+    let root = suite.scenario("tool-and-pattern");
+    root.file(
         "mise.toml",
         indoc! {r#"
             [tools]
@@ -918,7 +926,7 @@ fn a_tool_and_a_pattern_in_one_pin_both_apply() {
     }];
     write(root.path(), &pins, &versions("0.0.2")).unwrap();
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        root.read("mise.toml"),
         indoc! {r#"
             [tools]
             "github:victor-software-house/verctl" = "0.0.2"
@@ -930,12 +938,13 @@ fn a_tool_and_a_pattern_in_one_pin_both_apply() {
 
 #[test]
 fn a_tool_pin_needs_the_table_it_names() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("pins");
+    let root = suite.scenario("missing-table");
     let before = indoc! {r#"
         [tools]
         leftover = "1"
     "#};
-    let path = write_file(&root, "mise.release.toml", before);
+    root.file("mise.release.toml", before);
     let err = write(
         root.path(),
         &[tool_pin("mise.release.toml", "verctl")],
@@ -943,7 +952,7 @@ fn a_tool_pin_needs_the_table_it_names() {
     )
     .unwrap_err();
     assert!(format!("{err:#}").contains("has no tools."), "{err:#}");
-    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    assert_eq!(root.read("mise.release.toml"), before);
 }
 
 #[test]
@@ -954,9 +963,9 @@ fn rejects_parent_dir_pins() {
 
 #[test]
 fn rejects_symlink_pins() {
-    let root = TempDir::new().unwrap();
-    let target = root.path().join("outside.txt");
-    fs::write(&target, "x\n").unwrap();
+    let suite = Suite::new("pins");
+    let root = suite.scenario("symlink");
+    let target = root.file("outside.txt", "x\n");
     let link = root.path().join("mise.release.toml");
     symlink(&target, &link).unwrap();
     let err = ensure_inside(root.path(), Path::new("mise.release.toml")).unwrap_err();

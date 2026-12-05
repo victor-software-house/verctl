@@ -1,6 +1,6 @@
-use std::fs;
-
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
+use verctl_test_support::Suite;
 
 use super::*;
 use crate::asset_rules;
@@ -103,25 +103,30 @@ fn packslip_is_a_mapping_and_the_path_form_shows_it() {
 /// A `pubkey` with no text in it fails the load, naming the field.
 #[test]
 fn a_blank_pubkey_fails_the_load() {
-    for blank in ["''", "'  '"] {
-        let error = load(&formatdoc! {"
-            {PACKAGE}
-            assets:
-              linux-x64: {{}}
-            packslip: {{ pubkey: {blank} }}
-        "})
-        .expect_err(blank);
-        let report = format!("{error:#}");
-        assert!(report.contains("packslip.pubkey"), "{blank}: {report}");
-        assert!(report.contains("cannot be empty"), "{blank}: {report}");
-    }
+    let reports: Vec<String> = ["''", "'  '"]
+        .into_iter()
+        .map(|blank| {
+            let error = load(&formatdoc! {"
+                {PACKAGE}
+                assets:
+                  linux-x64: {{}}
+                packslip: {{ pubkey: {blank} }}
+            "})
+            .expect_err(blank);
+            format!("{blank}: {error:#}")
+        })
+        .collect();
+    insta::assert_snapshot!(reports.join("\n"), @"
+    '': .config/ver.yaml:7:21: packslip.pubkey: cannot be empty — it is the line of the release.pub that `packslip keygen` wrote
+    '  ': .config/ver.yaml:7:21: packslip.pubkey: cannot be empty — it is the line of the release.pub that `packslip keygen` wrote
+    ");
 }
 
 /// An `attest` that is not `true`, `link`, or `false` names the field and
 /// the three values.
 #[test]
 fn an_unknown_attest_mode_names_the_three_values() {
-    for snippet in [
+    let reports: Vec<String> = [
         indoc! {"
             assets:
               linux-x64: {}
@@ -132,12 +137,17 @@ fn an_unknown_attest_mode_names_the_three_values() {
               attest: maybe
               linux-x64: {}
         "},
-    ] {
+    ]
+    .into_iter()
+    .map(|snippet| {
         let error = load(&format!("{PACKAGE}{snippet}")).expect_err("maybe is no mode");
-        let report = format!("{error:#}");
-        assert!(report.contains("attest must be"), "{report}");
-        assert!(report.contains("true, link, or false"), "{report}");
-    }
+        format!("{error:#}")
+    })
+    .collect();
+    insta::assert_snapshot!(reports.join("\n"), @r#"
+    .config/ver.yaml:6:21: attest must be true, link, or false, not "maybe"
+    .config/ver.yaml:5:11: attest must be true, link, or false, not "maybe"
+    "#);
 }
 
 /// A target's `packslip` table is kept as written, and renders as TOML.
@@ -205,21 +215,28 @@ fn a_prerelease_is_lowercase_letters() {
         let spec = config.find("demo").expect("demo");
         assert_eq!(spec.prerelease.as_ref().map(Prerelease::as_str), Some(tag));
     }
-    for tag in ["rc1", "RC", "rc.1", "1", "x", "latest", r#""""#] {
-        let error = load(&formatdoc! {"
-            packages:
-              - name: demo
-                path: Cargo.toml
-                prerelease: {tag}
-        "})
-        .expect_err(tag);
-        let message = format!("{error:#}");
-        assert!(
-            message.contains(r#"package "demo" has prerelease"#)
-                && message.contains("lowercase ASCII letters"),
-            "{tag}: {message}"
-        );
-    }
+    let rejected: Vec<String> = ["rc1", "RC", "rc.1", "1", "x", "latest", r#""""#]
+        .into_iter()
+        .map(|tag| {
+            let error = load(&formatdoc! {"
+                packages:
+                  - name: demo
+                    path: Cargo.toml
+                    prerelease: {tag}
+            "})
+            .expect_err(tag);
+            format!("{tag}: {error:#}")
+        })
+        .collect();
+    insta::assert_snapshot!(rejected.join("\n"), @r#"
+    rc1: .config/ver.yaml:2:3: packages: package "demo" has prerelease "rc1", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
+    RC: .config/ver.yaml:2:3: packages: package "demo" has prerelease "RC", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
+    rc.1: .config/ver.yaml:2:3: packages: package "demo" has prerelease "rc.1", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
+    1: .config/ver.yaml:2:3: packages: package "demo" has prerelease "1", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
+    x: .config/ver.yaml:2:3: packages: package "demo" has prerelease "x", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
+    latest: .config/ver.yaml:2:3: packages: package "demo" has prerelease "latest", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
+    "": .config/ver.yaml:2:3: packages: package "demo" has prerelease "", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
+    "#);
 }
 
 /// `marker: true` already marks where the version is. A driver beside it
@@ -1176,38 +1193,39 @@ fn a_commit_message_differs_from_the_title() {
     assert_eq!(config.proposal.commit_message(), "chore: release [skip ci]");
 }
 
-#[test]
-fn a_version_label_is_refused_with_what_to_do() {
-    for value in [" release", "", " ~", " null"] {
-        let error = load(&formatdoc! {"
-            {ONE_PACKAGE}prepare:
-              version_label:{value}
-        "})
-        .unwrap_err();
-        let error = format!("{error:#}");
-        assert!(
-            error.contains("prepare.version_label is removed"),
-            "{value:?}: {error}"
-        );
-        assert!(error.contains("no longer labeled"), "{value:?}: {error}");
-        assert!(error.contains("delete this key"), "{value:?}: {error}");
-    }
+#[rstest]
+#[case(" release")]
+#[case("")]
+#[case(" ~")]
+#[case(" null")]
+fn a_version_label_is_refused_with_what_to_do(#[case] value: &str) {
+    let error = load(&formatdoc! {"
+        {ONE_PACKAGE}prepare:
+          version_label:{value}
+    "})
+    .unwrap_err();
+    let error = format!("{error:#}");
+    assert!(
+        error.contains(
+            "prepare.version_label is removed: the Version PR is no longer labeled; delete this key"
+        ),
+        "{value:?}: {error}"
+    );
 }
 
 /// A misspelled key under a package, whether its own or a flattened
 /// driver field, fails the load and names the key and the package.
 #[test]
 fn an_unknown_key_under_a_package_fails() {
-    for (line, key) in [
-        ("publsher: none", "publsher"),
-        ("foramt: toml", "foramt"),
-        (
-            indoc! {"
-                keys: [package.version]
-                    kes: [x]"},
-            "kes",
-        ),
-    ] {
+    let reports: Vec<String> = [
+        "publsher: none",
+        "foramt: toml",
+        indoc! {"
+            keys: [package.version]
+                kes: [x]"},
+    ]
+    .into_iter()
+    .map(|line| {
         let error = load(&formatdoc! {"
             packages:
               - name: demo
@@ -1215,10 +1233,14 @@ fn an_unknown_key_under_a_package_fails() {
                 {line}
         "})
         .unwrap_err();
-        let error = format!("{error:#}");
-        assert!(error.contains(key), "{line}: {error}");
-        assert!(error.contains(r#""demo""#), "{line}: {error}");
-    }
+        format!("{error:#}")
+    })
+    .collect();
+    insta::assert_snapshot!(reports.join("\n"), @r#"
+    .config/ver.yaml:2:3: packages: package "demo" has a key verctl does not read: publsher; check the spelling
+    .config/ver.yaml:2:3: packages: package "demo" has a key verctl does not read: foramt; check the spelling
+    .config/ver.yaml:2:3: packages: package "demo" has a key verctl does not read: kes; check the spelling
+    "#);
     load(indoc! {"
         packages:
           - name: demo
@@ -2293,6 +2315,7 @@ fn all_supported_config_formats_parse_identically() {
         }
     "#};
 
+    let suite = Suite::new("config-discovery");
     let mut rendered: Vec<(&str, String)> = Vec::new();
     for (ext, body) in [
         ("toml", toml_doc),
@@ -2301,11 +2324,8 @@ fn all_supported_config_formats_parse_identically() {
         ("jsonc", commented_json),
         ("json", strict_json),
     ] {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let cfg_dir = dir.path().join(DIR);
-        fs::create_dir_all(&cfg_dir).expect("mkdir .config");
-        let file = cfg_dir.join(format!("{STEM}.{ext}"));
-        fs::write(&file, body).expect("write config");
+        let dir = suite.scenario(ext);
+        let file = dir.file(format!("{DIR}/{STEM}.{ext}"), body);
         let resolved = resolve_in(dir.path(), None).expect("resolve discovered config");
         assert_eq!(resolved, file);
         let parsed = Config::load(&resolved).expect("load config");
@@ -2322,29 +2342,28 @@ fn all_supported_config_formats_parse_identically() {
 
 #[test]
 fn config_discovery_rejects_duplicate_stems_and_reports_missing_toml() {
-    let dir = tempfile::tempdir().expect("tempdir");
+    let suite = Suite::new("config-discovery");
+    let dir = suite.scenario("duplicates");
+    let root = dir.path().display().to_string();
     assert_eq!(discover(dir.path()).expect("discover empty"), None);
 
-    let missing = format!("{:#}", resolve_in(dir.path(), None).expect_err("missing"));
-    assert!(missing.contains("ver.toml"), "{missing}");
+    let missing = format!("{:#}", resolve_in(dir.path(), None).expect_err("missing"))
+        .replace(&root, "<root>");
+    insta::assert_snapshot!(missing, @"<root>/.config/ver.toml: config file not found; name the file *.json, *.jsonc, *.toml, *.yaml, or *.yml");
 
-    let cfg_dir = dir.path().join(DIR);
-    fs::create_dir_all(&cfg_dir).expect("mkdir .config");
-    fs::write(cfg_dir.join("ver.toml"), "").expect("write toml");
-    fs::write(cfg_dir.join("ver.yaml"), "").expect("write yaml");
+    dir.file(format!("{DIR}/ver.toml"), "");
+    dir.file(format!("{DIR}/ver.yaml"), "");
 
-    let dup = format!("{:#}", resolve_in(dir.path(), None).expect_err("duplicate"));
-    assert!(
-        dup.contains("ver.toml") && dup.contains("ver.yaml"),
-        "{dup}"
-    );
+    let dup = format!("{:#}", resolve_in(dir.path(), None).expect_err("duplicate"))
+        .replace(&root, "<root>");
+    insta::assert_snapshot!(dup, @"<root>/.config/ver: multiple config files found: <root>/.config/ver.toml, <root>/.config/ver.yaml; keep only one");
 }
 
 #[test]
 fn config_load_rejects_unsupported_extension() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let bad = dir.path().join("ver.txt");
-    fs::write(&bad, "packages = []").expect("write txt");
+    let suite = Suite::new("config-discovery");
+    let dir = suite.scenario("unsupported-ext");
+    let bad = dir.file("ver.txt", "packages = []");
     let error = format!("{:#}", Config::load(&bad).expect_err("unsupported ext"));
     assert!(error.contains("ver.txt"), "{error}");
 }

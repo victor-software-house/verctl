@@ -17,11 +17,10 @@ use std::{env, fs};
 
 use indoc::{formatdoc, indoc};
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
-use crate::common;
+use crate::common::{self, Root, Suite, TestRepo};
 
 /// The owner's token, which the entry requests carry as `Authorization`.
 const OWNER_TOKEN: &str = "t0ken";
@@ -34,9 +33,9 @@ const BOTH: [(&str, &str); 2] = [
 
 /// Everything a test talks to: the repository, a `cargo` that records its
 /// calls, and one server each for the crates.io API, its index, and GitHub.
-struct World {
-    root: TempDir,
-    tools: TempDir,
+struct World<'suite> {
+    repo: TestRepo<'suite>,
+    tools: Root<'suite>,
     api: MockServer,
     index: MockServer,
     github: MockServer,
@@ -71,7 +70,7 @@ impl PublishResponder {
             .open(self.tools.join("tokens.log"))
             .unwrap();
         writeln!(log, "{name} {token}").unwrap();
-        fs::write(self.tools.join(format!("{name}.up")), "").unwrap();
+        fs::File::create(self.tools.join(format!("{name}.up"))).unwrap();
         ResponseTemplate::new(200).set_body_json(json!({
             "warnings": {
                 "invalid_categories": [],
@@ -88,9 +87,9 @@ impl Respond for PublishResponder {
     }
 }
 
-impl World {
-    async fn new() -> Self {
-        let tools = TempDir::new().unwrap();
+impl<'suite> World<'suite> {
+    async fn new(suite: &'suite Suite) -> Self {
+        let tools = suite.scenario("tools");
         let api = MockServer::start().await;
         Mock::given(method("PUT"))
             .and(path("/crates/new"))
@@ -101,7 +100,7 @@ impl World {
             .mount(&api)
             .await;
         Self {
-            root: TempDir::new().unwrap(),
+            repo: TestRepo::init(suite.scenario("repo")),
             tools,
             api,
             index: MockServer::start().await,
@@ -109,13 +108,27 @@ impl World {
         }
     }
 
+    fn root(&self) -> &Root<'suite> {
+        self.repo.root()
+    }
+
     fn repo(&self) -> &Path {
-        self.root.path()
+        self.repo.path()
+    }
+
+    fn commit(&self, subject: &str) -> String {
+        self.repo.commit(subject)
     }
 
     /// The file whose presence marks `name` as published.
     fn marker(&self, name: &str) -> PathBuf {
         self.tools.path().join(format!("{name}.up"))
+    }
+
+    /// Touch the marker file for `name` so the mock index and API treat it as
+    /// already published.
+    fn mark_live(&self, name: &str) {
+        self.tools.file(format!("{name}.up"), "");
     }
 
     /// The arguments of each `cargo` call that was not `cargo metadata`.
@@ -153,17 +166,14 @@ impl World {
         ))
         .replace("__REAL__", &real)
         .replace("__TOOLS__", &tools);
-        let bin = self.tools.path().join("bin");
-        fs::create_dir_all(&bin).unwrap();
-        let cargo = bin.join("cargo");
-        fs::write(&cargo, script).unwrap();
+        let cargo = self.tools.file("bin/cargo", script);
         fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
     }
 }
 
 /// Standalone crates, each a package at `<name>/Cargo.toml`, committed as the
 /// tip of `main`.
-fn standalone(root: &Path, crates: &[(&str, &str)]) {
+fn standalone(root: &Root<'_>, crates: &[(&str, &str)]) {
     let packages: String = crates
         .iter()
         .map(|(name, _)| {
@@ -173,7 +183,7 @@ fn standalone(root: &Path, crates: &[(&str, &str)]) {
             "}
         })
         .collect();
-    common::write_config(
+    let _ = common::write_config(
         root,
         &formatdoc! {"
             packages:
@@ -181,26 +191,24 @@ fn standalone(root: &Path, crates: &[(&str, &str)]) {
         },
     );
     for (name, version) in crates {
-        fs::create_dir_all(root.join(name).join("src")).unwrap();
-        fs::write(root.join(name).join("src/lib.rs"), "").unwrap();
-        fs::write(
-            root.join(name).join("Cargo.toml"),
+        root.file(format!("{name}/src/lib.rs"), "");
+        root.file(
+            format!("{name}/Cargo.toml"),
             formatdoc! {r#"
                 [package]
                 name = "{name}"
                 version = "{version}"
                 edition = "2024"
             "#},
-        )
-        .unwrap();
+        );
     }
     common::on_default_branch(root);
 }
 
 /// A virtual workspace, one package `demo` at `Cargo.toml`, whose members
 /// share the version `0.7.0`, committed as the tip of `main`.
-fn workspace(root: &Path, members: &[&str]) {
-    common::write_config(
+fn workspace(root: &Root<'_>, members: &[&str]) {
+    let _ = common::write_config(
         root,
         indoc! {"
             packages:
@@ -208,8 +216,8 @@ fn workspace(root: &Path, members: &[&str]) {
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.join("CHANGELOG.md"),
+    root.file(
+        "CHANGELOG.md",
         indoc! {"
             # Changelog
 
@@ -217,15 +225,14 @@ fn workspace(root: &Path, members: &[&str]) {
 
             - First.
         "},
-    )
-    .unwrap();
+    );
     let listed = members
         .iter()
         .map(|name| format!(r#""{name}""#))
         .collect::<Vec<_>>()
         .join(", ");
-    fs::write(
-        root.join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         formatdoc! {r#"
             [workspace]
             resolver = "3"
@@ -235,21 +242,18 @@ fn workspace(root: &Path, members: &[&str]) {
             version = "0.7.0"
             edition = "2024"
         "#},
-    )
-    .unwrap();
+    );
     for name in members {
-        fs::create_dir_all(root.join(name).join("src")).unwrap();
-        fs::write(root.join(name).join("src/lib.rs"), "").unwrap();
-        fs::write(
-            root.join(name).join("Cargo.toml"),
+        root.file(format!("{name}/src/lib.rs"), "");
+        root.file(
+            format!("{name}/Cargo.toml"),
             formatdoc! {r#"
                 [package]
                 name = "{name}"
                 version.workspace = true
                 edition.workspace = true
             "#},
-        )
-        .unwrap();
+        );
     }
     common::on_default_branch(root);
 }
@@ -273,14 +277,14 @@ impl Respond for After {
 /// `name` at `version` on crates.io from the start, in both the API and the
 /// index, with `trustpub_only: true` by default (override with
 /// [`allow_token_publishes`]).
-async fn live_on_crates_io(world: &World, name: &str, version: &str) {
-    fs::write(world.marker(name), "").unwrap();
+async fn live_on_crates_io(world: &World<'_>, name: &str, version: &str) {
+    world.mark_live(name);
     known_on_crates_io(world, name, version).await;
 }
 
 /// `name` at `version` on crates.io once the stand-in `cargo` publishes it,
 /// starting with `trustpub_only: false` as crates.io initializes new crates.
-async fn pending_on_crates_io(world: &World, name: &str, version: &str) {
+async fn pending_on_crates_io(world: &World<'_>, name: &str, version: &str) {
     let owners = json!({
         "users": [{
             "id": 1,
@@ -315,7 +319,7 @@ async fn pending_on_crates_io(world: &World, name: &str, version: &str) {
 /// `name` is on crates.io, with another version or none listed: its owners
 /// and crate metadata (`trustpub_only: true`) answer from the start, and
 /// `version` appears in the index once the stand-in `cargo` publishes it.
-async fn known_on_crates_io(world: &World, name: &str, version: &str) {
+async fn known_on_crates_io(world: &World<'_>, name: &str, version: &str) {
     let owners = json!({
         "users": [{
             "id": 1,
@@ -370,7 +374,7 @@ async fn accepts_trustpub_only(server: &MockServer, name: &str) {
 }
 
 /// The index lists `version` of `name` once its marker exists.
-async fn index_after_publish(world: &World, name: &str, version: &str) {
+async fn index_after_publish(world: &World<'_>, name: &str, version: &str) {
     let record = json!({ "name": name, "vers": version }).to_string();
     Mock::given(method("GET"))
         .and(path(format!("/{}/{}/{name}", &name[..2], &name[2..4])))
@@ -384,7 +388,7 @@ async fn index_after_publish(world: &World, name: &str, version: &str) {
 
 /// The newest version of `name`, which the registry proof reads as evidence,
 /// came by a token.
-async fn newest_version(world: &World, name: &str, version: &str) {
+async fn newest_version(world: &World<'_>, name: &str, version: &str) {
     Mock::given(method("GET"))
         .and(path(format!("/crates/{name}/versions")))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -396,7 +400,7 @@ async fn newest_version(world: &World, name: &str, version: &str) {
 }
 
 /// `name` is not on crates.io: its metadata and owners are 404 for good.
-async fn absent(world: &World, name: &str) {
+async fn absent(world: &World<'_>, name: &str) {
     Mock::given(method("GET"))
         .and(path(format!("/crates/{name}/owners")))
         .respond_with(ResponseTemplate::new(404))
@@ -485,7 +489,7 @@ fn off_actions() -> Command {
 
 /// `release <step> <extra...>` in the world's repository, with the stand-in
 /// `cargo` first on `PATH`, the API at the world's servers, and `envs` set.
-fn run(world: &World, step: &str, envs: &[(&str, &str)], extra: &[&str]) -> Output {
+fn run(world: &World<'_>, step: &str, envs: &[(&str, &str)], extra: &[&str]) -> Output {
     let mut command = base(world, envs);
     command
         .args(["--format", "json", "--color", "never", "release", step])
@@ -499,7 +503,7 @@ fn run(world: &World, step: &str, envs: &[(&str, &str)], extra: &[&str]) -> Outp
 
 /// `release <extra...>`, the run itself, in the world's repository, reading
 /// both crates.io servers.
-fn release(world: &World, envs: &[(&str, &str)], extra: &[&str]) -> Output {
+fn release(world: &World<'_>, envs: &[(&str, &str)], extra: &[&str]) -> Output {
     let mut command = base(world, envs);
     command
         .args(["--format", "json", "--color", "never", "release"])
@@ -511,7 +515,7 @@ fn release(world: &World, envs: &[(&str, &str)], extra: &[&str]) -> Output {
 
 /// verctl in the world's repository, with the stand-in `cargo` first on
 /// `PATH`, GitHub at the world's server, and `envs` set.
-fn base(world: &World, envs: &[(&str, &str)]) -> Command {
+fn base(world: &World<'_>, envs: &[(&str, &str)]) -> Command {
     let path = format!(
         "{}:{}",
         world.tools.path().join("bin").display(),
@@ -527,24 +531,29 @@ fn base(world: &World, envs: &[(&str, &str)]) -> Command {
     command
 }
 
-fn trust(world: &World, envs: &[(&str, &str)], extra: &[&str]) -> Output {
+fn trust(world: &World<'_>, envs: &[(&str, &str)], extra: &[&str]) -> Output {
     run(world, "trust", envs, extra)
 }
 
-fn bootstrap(world: &World, envs: &[(&str, &str)], extra: &[&str]) -> Output {
+fn bootstrap(world: &World<'_>, envs: &[(&str, &str)], extra: &[&str]) -> Output {
     run(world, "bootstrap", envs, extra)
 }
 
-/// stdout and stderr of `output`, with every run of whitespace one space.
-fn printed(output: &Output) -> String {
+/// Combined stdout and stderr of `output`, uncollapsed, for snapshot review.
+fn raw_output(output: &Output) -> String {
     format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     )
-    .split_whitespace()
-    .collect::<Vec<_>>()
-    .join(" ")
+}
+
+/// stdout and stderr of `output`, with every run of whitespace one space.
+fn printed(output: &Output) -> String {
+    raw_output(output)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The rows of a report that printed JSON on stdout.
@@ -607,8 +616,9 @@ async fn assert_only_reads(server: &MockServer) {
 /// A crate with no entry gets one `POST` with the exact body.
 #[tokio::test]
 async fn trust_adds_a_missing_entry() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.1.0")]);
+    let suite = Suite::new("first-publish-trust-adds-missing");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.1.0")]);
     live_on_crates_io(&world, "demo", "0.1.0").await;
     entries(&world.api, "demo", Vec::new()).await;
     accepts(&world.api, "demo").await;
@@ -621,8 +631,9 @@ async fn trust_adds_a_missing_entry() {
 /// second run sends no `POST`.
 #[tokio::test]
 async fn trust_leaves_a_matching_entry() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.1.0")]);
+    let suite = Suite::new("first-publish-trust-leaves-matching");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.1.0")]);
     live_on_crates_io(&world, "demo", "0.1.0").await;
     entries(
         &world.api,
@@ -642,8 +653,9 @@ async fn trust_leaves_a_matching_entry() {
 /// added beside it: no `DELETE` and no `PATCH` is sent.
 #[tokio::test]
 async fn trust_adds_beside_a_foreign_entry() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.1.0")]);
+    let suite = Suite::new("first-publish-trust-beside-foreign");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.1.0")]);
     live_on_crates_io(&world, "demo", "0.1.0").await;
     entries(
         &world.api,
@@ -662,8 +674,9 @@ async fn trust_adds_beside_a_foreign_entry() {
 /// `--dry-run` lists the entry it would add and sends no `POST`.
 #[tokio::test]
 async fn trust_dry_run_sends_no_post() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.1.0")]);
+    let suite = Suite::new("first-publish-trust-dry-run");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.1.0")]);
     live_on_crates_io(&world, "demo", "0.1.0").await;
     entries(&world.api, "demo", Vec::new()).await;
     let output = trust(
@@ -682,8 +695,9 @@ async fn trust_dry_run_sends_no_post() {
 /// naming the crate and the limit, and sends no `POST` for it.
 #[tokio::test]
 async fn trust_fails_a_crate_at_the_limit() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.1.0")]);
+    let suite = Suite::new("first-publish-trust-at-limit");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.1.0")]);
     live_on_crates_io(&world, "demo", "0.1.0").await;
     let foreign = (1..=5)
         .map(|id| entry("other", &format!("tool-{id}"), "release.yml", id))
@@ -692,12 +706,17 @@ async fn trust_fails_a_crate_at_the_limit() {
     accepts(&world.api, "demo").await;
     let output = trust(&world, &[("VERCTL_OWNER_TOKEN", OWNER_TOKEN)], &[]);
     assert!(!output.status.success(), "{}", printed(&output));
-    let text = printed(&output);
-    assert!(
-        text.contains("demo: has 5 trusted publisher entries"),
-        "{text}"
-    );
-    assert!(text.contains("the crates.io limit of 5"), "{text}");
+    insta::assert_snapshot!(raw_output(&output), @r#"
+    {
+      "crates": [
+        {
+          "name": "demo",
+          "state": "failed",
+          "message": "demo: has 5 trusted publisher entries, the crates.io limit of 5, and none names acme/demo and release.yml; remove one on crates.io"
+        }
+      ]
+    }
+    "#);
     assert_eq!(count(&world.api, "POST").await, 0);
 }
 
@@ -705,8 +724,9 @@ async fn trust_fails_a_crate_at_the_limit() {
 /// request, a dry run included.
 #[tokio::test]
 async fn trust_needs_the_owner_token() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.1.0")]);
+    let suite = Suite::new("first-publish-trust-needs-token");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.1.0")]);
     live_on_crates_io(&world, "demo", "0.1.0").await;
     for extra in [&[][..], &["--dry-run"][..]] {
         let output = trust(&world, &[], extra);
@@ -724,8 +744,9 @@ async fn trust_needs_the_owner_token() {
 /// the crates after it are still handled.
 #[tokio::test]
 async fn trust_fails_a_missing_crate() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.0.0")]);
+    let suite = Suite::new("first-publish-trust-missing-crate");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.0.0")]);
     absent(&world, "demo").await;
     let output = trust(&world, &[("VERCTL_OWNER_TOKEN", OWNER_TOKEN)], &[]);
     assert!(!output.status.success(), "{}", printed(&output));
@@ -781,7 +802,7 @@ fn release_json(uri: &str, tag: &str, target: &str, draft: &Value) -> Value {
 /// GitHub has no tag and no Release for `tag`. It takes a new draft, id 1,
 /// and the update that publishes it, and serves the tag at `head` once the
 /// plan and the run have read it missing.
-async fn new_release(world: &World, tag: &str, head: &str) {
+async fn new_release(world: &World<'_>, tag: &str, head: &str) {
     let uri = world.github.uri();
     let server = &world.github;
     Mock::given(method("GET"))
@@ -854,9 +875,10 @@ fn report(output: &Output) -> Value {
 /// trusted one, notes the creation, and passes the proof with a notice.
 #[tokio::test]
 async fn new_run_creates_a_missing_member_with_the_registry_token() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-new-creates-missing");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    workspace(world.root(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     known_on_crates_io(&world, "demo-core", "0.7.0").await;
     pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
@@ -894,9 +916,10 @@ async fn new_run_creates_a_missing_member_with_the_registry_token() {
 /// Release publishes last and creates tag `v0.0.0`.
 #[tokio::test]
 async fn new_run_plans_a_new_standalone_package() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-new-standalone");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    standalone(world.repo(), &[("demo", "0.0.0")]);
+    standalone(world.root(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
@@ -928,9 +951,10 @@ async fn new_run_plans_a_new_standalone_package() {
 /// upload runs, and the run publishes its draft, which creates the tag.
 #[tokio::test]
 async fn a_listed_zero_without_a_tag_is_planned() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-listed-zero");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    standalone(world.repo(), &[("demo", "0.0.0")]);
+    standalone(world.root(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     live_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
@@ -948,9 +972,10 @@ async fn a_listed_zero_without_a_tag_is_planned() {
 /// draft: nothing is uploaded and GitHub takes no write.
 #[tokio::test]
 async fn without_new_a_missing_crate_still_fails_the_proof() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-without-new-fails");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    workspace(world.root(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     known_on_crates_io(&world, "demo-core", "0.7.0").await;
     absent(&world, "demo-cli").await;
@@ -964,9 +989,10 @@ async fn without_new_a_missing_crate_still_fails_the_proof() {
         &[],
     );
     assert!(!output.status.success(), "{}", printed(&output));
-    let text = printed(&output);
-    assert!(text.contains("the release proof failed"), "{text}");
-    assert!(text.contains("demo-cli: missing from crates.io"), "{text}");
+    insta::assert_snapshot!(
+        "first_publish_without_new_missing_crate",
+        raw_output(&output)
+    );
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(count(&world.github, "POST").await, 0);
     assert_eq!(count(&world.github, "PATCH").await, 0);
@@ -977,20 +1003,34 @@ async fn without_new_a_missing_crate_still_fails_the_proof() {
 /// token is set.
 #[tokio::test]
 async fn new_needs_the_registry_token() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-new-needs-token");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    standalone(world.repo(), &[("demo", "0.0.0")]);
+    standalone(world.root(), &[("demo", "0.0.0")]);
     absent(&world, "demo").await;
+    let mut first_error = None;
     for envs in [
         &[][..],
         &[("VERCTL_TRUSTED_PUBLISHING_TOKEN", "trust3d")][..],
     ] {
         let output = release(&world, envs, &["--new"]);
         assert!(!output.status.success(), "{}", printed(&output));
-        let text = printed(&output);
-        assert!(text.contains("VERCTL_REGISTRY_TOKEN"), "{text}");
-        assert!(text.contains("verctl release bootstrap"), "{text}");
+        let text = raw_output(&output);
+        match &first_error {
+            None => first_error = Some(text),
+            Some(expected) => assert_eq!(&text, expected),
+        }
     }
+    insta::assert_snapshot!(first_error.unwrap(), @r#"
+    {
+      "status": "err",
+      "schema_version": 1,
+      "error": {
+        "bin": "ver",
+        "message": "--new needs VERCTL_REGISTRY_TOKEN: set it locally to the crates.io token that creates new crates (run `verctl release bootstrap` locally; CI uses OIDC trusted publishing only)"
+      }
+    }
+    "#);
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(received(&world.api).await, no_requests());
     assert_eq!(received(&world.github).await, no_requests());
@@ -1003,9 +1043,10 @@ async fn new_needs_the_registry_token() {
 /// `registry` notice, which the run resolved, does not.
 #[tokio::test]
 async fn new_run_passes_the_trust_proof_for_a_crate_it_creates() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-new-trust-proof");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    standalone(world.repo(), &[("demo", "0.0.0")]);
+    standalone(world.root(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
@@ -1042,8 +1083,9 @@ async fn new_run_passes_the_trust_proof_for_a_crate_it_creates() {
 /// It reads GitHub for the tag and the Release, and writes nothing there.
 #[tokio::test]
 async fn dry_run_new_plans_what_the_run_plans() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.0.0")]);
+    let suite = Suite::new("first-publish-dry-run-new-plans");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
@@ -1065,14 +1107,19 @@ async fn dry_run_new_plans_what_the_run_plans() {
         "message": "demo: crates.io lacks it; this run creates it with the registry token",
     });
     assert!(
-        planned["proof"].as_array().unwrap().contains(&notice),
+        planned["proof"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row == &notice),
         "{}",
         planned["proof"]
     );
     assert!(
         received(&world.index)
             .await
-            .contains(&("GET".to_owned(), "/de/mo/demo".to_owned()))
+            .iter()
+            .any(|(verb, route)| verb == "GET" && route == "/de/mo/demo")
     );
     let plain = report(&release(
         &world,
@@ -1090,8 +1137,9 @@ async fn dry_run_new_plans_what_the_run_plans() {
 /// the tag and the Release.
 #[tokio::test]
 async fn dry_run_new_needs_no_registry_token() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.0.0")]);
+    let suite = Suite::new("first-publish-dry-run-new-no-token");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
@@ -1104,16 +1152,19 @@ async fn dry_run_new_needs_no_registry_token() {
     assert_eq!(planned["packages"][0]["name"], "demo");
     let notices = planned["notices"].as_array().unwrap();
     assert_eq!(notices.len(), 1, "{notices:?}");
-    assert!(
-        notices[0]
-            .as_str()
-            .unwrap()
-            .contains("VERCTL_REGISTRY_TOKEN"),
-        "{notices:?}"
-    );
+    insta::assert_snapshot!(notices[0].as_str().unwrap(), @"a real run would fail: --new needs VERCTL_REGISTRY_TOKEN: set it locally to the crates.io token that creates new crates (run `verctl release bootstrap` locally; CI uses OIDC trusted publishing only)");
     let real = release(&world, &[], &["--new"]);
     assert!(!real.status.success(), "{}", printed(&real));
-    assert!(printed(&real).contains("VERCTL_REGISTRY_TOKEN"));
+    insta::assert_snapshot!(raw_output(&real), @r#"
+    {
+      "status": "err",
+      "schema_version": 1,
+      "error": {
+        "bin": "ver",
+        "message": "--new needs VERCTL_REGISTRY_TOKEN: set it locally to the crates.io token that creates new crates (run `verctl release bootstrap` locally; CI uses OIDC trusted publishing only)"
+      }
+    }
+    "#);
 }
 
 /// `release bootstrap` creates the missing member with the registry token and
@@ -1122,9 +1173,10 @@ async fn dry_run_new_needs_no_registry_token() {
 /// `VERCTL_TRUSTED_PUBLISHING_TOKEN` is set, leaving the draft Release open.
 #[tokio::test]
 async fn bootstrap_creates_a_crate_and_trusts_it() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-bootstrap-creates-trusts");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    workspace(world.root(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     known_on_crates_io(&world, "demo-core", "0.7.0").await;
     pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
@@ -1171,17 +1223,13 @@ async fn bootstrap_creates_a_crate_and_trusts_it() {
         proof_notices(&report, "trust", "demo-cli"),
         Vec::<&Value>::new()
     );
-    assert!(
-        report["notices"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|notice| notice
-                .as_str()
-                .is_some_and(|text| text.contains("demo-core") && text.contains("OIDC"))),
-        "{}",
-        report["notices"]
-    );
+    let notices: Vec<&str> = report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|notice| notice.as_str().unwrap())
+        .collect();
+    insta::assert_snapshot!(notices.join("\n"), @"left draft Release unpublished because demo-core enforce trustpub_only on crates.io and require OIDC trusted publishing; rerun the release workflow in CI to publish them and finalize the tag");
     assert_eq!(count(&world.api, "POST").await, 1);
     assert_eq!(count(&world.api, "PATCH").await, 1);
     assert_eq!(count(&world.github, "PATCH").await, 0);
@@ -1193,9 +1241,10 @@ async fn bootstrap_creates_a_crate_and_trusts_it() {
 /// and finalizes the draft Release.
 #[tokio::test]
 async fn bootstrap_publishes_existing_trustpub_only_member_when_oidc_token_is_set() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-bootstrap-oidc-token");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    workspace(world.root(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     known_on_crates_io(&world, "demo-core", "0.7.0").await;
     pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
@@ -1238,11 +1287,12 @@ async fn bootstrap_publishes_existing_trustpub_only_member_when_oidc_token_is_se
 /// missing crate (`demo-leaf`) is still created and trusted.
 #[tokio::test]
 async fn bootstrap_defers_transitive_workspace_dependents() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-bootstrap-transitive-defer");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    workspace(world.repo(), &["demo-core", "demo-mid", "demo-leaf"]);
-    common::write_config(
-        world.repo(),
+    workspace(world.root(), &["demo-core", "demo-mid", "demo-leaf"]);
+    let _ = common::write_config(
+        world.root(),
         indoc! {"
             trusted_publishing_only: false
             packages:
@@ -1250,8 +1300,8 @@ async fn bootstrap_defers_transitive_workspace_dependents() {
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        world.repo().join("demo-mid/Cargo.toml"),
+    world.root().file(
+        "demo-mid/Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo-mid"
@@ -1261,9 +1311,8 @@ async fn bootstrap_defers_transitive_workspace_dependents() {
             [dependencies]
             demo-core = { path = "../demo-core", version = "=0.7.0" }
         "#},
-    )
-    .unwrap();
-    let head = common::commit_all(world.repo(), "feat: link workspace dependency");
+    );
+    let head = world.commit("feat: link workspace dependency");
     common::git(
         world.repo(),
         &["update-ref", "refs/remotes/origin/main", &head],
@@ -1311,9 +1360,10 @@ async fn bootstrap_defers_transitive_workspace_dependents() {
 /// Two crates named in one run are both created, and both get their entry.
 #[tokio::test]
 async fn bootstrap_creates_two_named_crates_in_one_run() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-bootstrap-two-named");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    workspace(world.root(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo-core", "0.7.0").await;
     pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
@@ -1343,9 +1393,10 @@ async fn bootstrap_creates_two_named_crates_in_one_run() {
 /// the proof as it does without `--new`, and nothing is uploaded.
 #[tokio::test]
 async fn bootstrap_creates_only_the_crates_it_names() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-bootstrap-only-named");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    workspace(world.root(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     absent(&world, "demo-core").await;
     pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
@@ -1356,9 +1407,10 @@ async fn bootstrap_creates_only_the_crates_it_names() {
         &["demo-cli"],
     );
     assert!(!output.status.success(), "{}", printed(&output));
-    let text = printed(&output);
-    assert!(text.contains("the release proof failed"), "{text}");
-    assert!(text.contains("demo-core: missing from crates.io"), "{text}");
+    insta::assert_snapshot!(
+        "first_publish_bootstrap_only_named_fails",
+        raw_output(&output)
+    );
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(count(&world.github, "POST").await, 0);
 }
@@ -1367,15 +1419,22 @@ async fn bootstrap_creates_only_the_crates_it_names() {
 /// the crates it has.
 #[tokio::test]
 async fn bootstrap_refuses_an_unknown_name() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-bootstrap-unknown-name");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    workspace(world.root(), &["demo-core", "demo-cli"]);
     let output = bootstrap(&world, &BOTH, &["nosuch"]);
     assert!(!output.status.success(), "{}", printed(&output));
-    let text = printed(&output);
-    assert!(text.contains("no crate named nosuch"), "{text}");
-    assert!(text.contains("demo-core"), "{text}");
-    assert!(text.contains("demo-cli"), "{text}");
+    insta::assert_snapshot!(raw_output(&output), @r#"
+    {
+      "status": "err",
+      "schema_version": 1,
+      "error": {
+        "bin": "ver",
+        "message": "no crate named nosuch goes to crates.io from this repository; its crates are demo-core, demo-cli"
+      }
+    }
+    "#);
     assert_eq!(received(&world.api).await, no_requests());
     assert_eq!(received(&world.github).await, no_requests());
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
@@ -1385,19 +1444,25 @@ async fn bootstrap_refuses_an_unknown_name() {
 /// each missing one.
 #[tokio::test]
 async fn bootstrap_needs_both_tokens() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-bootstrap-needs-tokens");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    standalone(world.repo(), &[("demo", "0.0.0")]);
+    standalone(world.root(), &[("demo", "0.0.0")]);
     absent(&world, "demo").await;
-    for (present, missing) in [(BOTH[1], BOTH[0].0), (BOTH[0], BOTH[1].0)] {
-        let output = bootstrap(&world, &[present], &[]);
+    let mut outputs = Vec::new();
+    for (label, envs) in [
+        ("owner_only", &[BOTH[1]][..]),
+        ("registry_only", &[BOTH[0]][..]),
+        ("neither", &[][..]),
+    ] {
+        let output = bootstrap(&world, envs, &[]);
         assert!(!output.status.success(), "{}", printed(&output));
-        assert!(printed(&output).contains(missing), "{}", printed(&output));
+        outputs.push(format!("{label}: {}", raw_output(&output).trim()));
     }
-    let output = bootstrap(&world, &[], &[]);
-    let text = printed(&output);
-    assert!(text.contains(BOTH[0].0), "{text}");
-    assert!(text.contains(BOTH[1].0), "{text}");
+    insta::assert_snapshot!(
+        "first_publish_bootstrap_needs_both_tokens",
+        outputs.join("\n")
+    );
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(received(&world.api).await, no_requests());
 }
@@ -1407,9 +1472,10 @@ async fn bootstrap_needs_both_tokens() {
 /// release and the entry of each crate it would create, and writes nothing.
 #[tokio::test]
 async fn bootstrap_dry_run_needs_no_crates_io_token_and_lists_both_steps() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-bootstrap-dry-run");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    standalone(world.repo(), &[("demo", "0.0.0")]);
+    standalone(world.root(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
@@ -1436,8 +1502,9 @@ async fn bootstrap_dry_run_needs_no_crates_io_token_and_lists_both_steps() {
 /// `--bootstrap` is no option of `release`.
 #[tokio::test]
 async fn the_bootstrap_flag_is_gone() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.0.0")]);
+    let suite = Suite::new("first-publish-bootstrap-flag-gone");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.0.0")]);
     let output = release(&world, &[], &["--bootstrap"]);
     assert_eq!(output.status.code(), Some(2), "{}", printed(&output));
 }
@@ -1452,9 +1519,10 @@ async fn the_bootstrap_flag_is_gone() {
 /// `awaiting-bootstrap`.
 #[tokio::test]
 async fn stage_missing_opens_draft_and_writes_summary_without_publishing_or_tagging() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-stage-missing-draft");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    workspace(world.root(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     live_on_crates_io(&world, "demo-core", "0.6.0").await;
     entries(
@@ -1517,44 +1585,42 @@ async fn stage_missing_opens_draft_and_writes_summary_without_publishing_or_tagg
     assert!(output.status.success(), "{}", printed(&output));
     let parsed = report(&output);
     assert_eq!(parsed["outcome"], "awaiting-bootstrap", "{parsed}");
-    assert_eq!(
-        parsed["awaiting_bootstrap"],
-        json!(["demo-cli"]),
-        "{parsed}"
-    );
+    assert_eq!(parsed["awaiting_bootstrap"], json!(["demo-cli"]));
     assert_eq!(
         parsed["releases"],
         json!(["https://github.com/acme/demo/releases/tag/v0.7.0"]),
-        "{parsed}"
     );
+    assert_eq!(world.token_calls(), Vec::<String>::new());
+    assert_eq!(count(&world.github, "PATCH").await, 0);
+    assert_eq!(world.tools.read("github-output"), "staged=true\n");
     assert_eq!(
-        world.token_calls(),
-        Vec::<String>::new(),
-        "no crate should publish"
+        world.tools.read("github-summary.md"),
+        indoc! {"
+            ### Release staged — awaiting first-publish bootstrap
+
+            Mutable draft Release staged at HEAD with all built assets; no crates published and no tag created.
+
+            - Draft Release: https://github.com/acme/demo/releases/tag/v0.7.0
+
+            | Crate | Status |
+            |:--|:--|
+            | `demo-cli` | missing from crates.io |
+
+            Run locally on the default branch to create the missing crates, register OIDC trusted publishing, and publish the staged draft:
+
+            ```sh
+            verctl release bootstrap
+            ```
+        "}
     );
-    assert_eq!(
-        count(&world.github, "PATCH").await,
-        0,
-        "draft must stay draft"
-    );
-    assert_eq!(fs::read_to_string(&gh_output).unwrap(), "staged=true\n");
-    let summary = fs::read_to_string(&gh_summary).unwrap();
-    assert!(
-        summary.contains("awaiting first-publish bootstrap"),
-        "{summary}"
-    );
-    assert!(
-        summary.contains("| `demo-cli` | missing from crates.io |"),
-        "{summary}"
-    );
-    assert!(summary.contains("verctl release bootstrap"), "{summary}");
 }
 
 /// `--new` and `--stage-missing` cannot both be enabled in one run.
 #[tokio::test]
 async fn stage_missing_and_new_cannot_be_combined() {
-    let world = World::new().await;
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    let suite = Suite::new("first-publish-stage-missing-conflict");
+    let world = World::new(&suite).await;
+    workspace(world.root(), &["demo-core", "demo-cli"]);
     let conflict = release(
         &world,
         &[("GITHUB_TOKEN", "gh-token")],
@@ -1573,11 +1639,12 @@ async fn stage_missing_and_new_cannot_be_combined() {
 /// existing crate lacking a declared owner).
 #[tokio::test]
 async fn stage_missing_still_fails_when_an_owner_proof_fails() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-stage-missing-owner-fails");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
-    common::write_config(
-        world.repo(),
+    workspace(world.root(), &["demo-core", "demo-cli"]);
+    let _ = common::write_config(
+        world.root(),
         indoc! {"
             owners: [any-victor]
             packages:
@@ -1585,7 +1652,7 @@ async fn stage_missing_still_fails_when_an_owner_proof_fails() {
                 path: Cargo.toml
         "},
     );
-    let head = common::commit_all(world.repo(), "chore: declare owners");
+    let head = world.commit("chore: declare owners");
     common::git(
         world.repo(),
         &["update-ref", "refs/remotes/origin/main", &head],
@@ -1610,7 +1677,7 @@ async fn stage_missing_still_fails_when_an_owner_proof_fails() {
         )
         .mount(&world.api)
         .await;
-    fs::write(world.marker("demo-core"), "").unwrap();
+    world.mark_live("demo-core");
     index_after_publish(&world, "demo-core", "0.6.0").await;
     newest_version(&world, "demo-core", "0.6.0").await;
     pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
@@ -1653,8 +1720,9 @@ async fn stage_missing_still_fails_when_an_owner_proof_fails() {
 /// the production defaults the verb's own options use.
 #[tokio::test]
 async fn bootstrap_uses_the_options_written_before_the_verb() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.0.0")]);
+    let suite = Suite::new("first-publish-bootstrap-options-before");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
@@ -1674,12 +1742,14 @@ async fn bootstrap_uses_the_options_written_before_the_verb() {
     assert!(
         received(&world.api)
             .await
-            .contains(&("GET".to_owned(), "/crates/demo/owners".to_owned()))
+            .iter()
+            .any(|(verb, route)| verb == "GET" && route == "/crates/demo/owners")
     );
     assert!(
         received(&world.index)
             .await
-            .contains(&("GET".to_owned(), "/de/mo/demo".to_owned()))
+            .iter()
+            .any(|(verb, route)| verb == "GET" && route == "/de/mo/demo")
     );
 }
 
@@ -1688,11 +1758,12 @@ async fn bootstrap_uses_the_options_written_before_the_verb() {
 /// published, and still gets its trusted publisher entry.
 #[tokio::test]
 async fn bootstrap_trusts_a_crate_the_index_already_lists() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-bootstrap-index-lists");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    workspace(world.root(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
-    fs::write(world.marker("demo-core"), "").unwrap();
+    world.mark_live("demo-core");
     index_after_publish(&world, "demo-core", "0.7.0").await;
     Mock::given(method("GET"))
         .and(path("/crates/demo-core/owners"))
@@ -1749,13 +1820,13 @@ async fn bootstrap_trusts_a_crate_the_index_already_lists() {
 /// verb when invoked directly via `ver`.
 #[tokio::test]
 async fn bootstrap_runs_directly_via_ver_with_options_before_the_verb() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.0.0")]);
+    let suite = Suite::new("first-publish-bootstrap-direct-ver");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
-    let bin = world.tools.path().join("served-bin");
-    fs::create_dir_all(&bin).unwrap();
+    let bin = world.tools.dir("served-bin");
     symlink(env!("CARGO_BIN_EXE_ver"), bin.join("ver")).unwrap();
     let mut command = Command::new(bin.join("ver"));
     for (key, _) in env::vars_os() {
@@ -1848,7 +1919,8 @@ impl Respond for FailCrate {
 /// `demo-cli`, and publishes the draft Release into its tag.
 #[tokio::test]
 async fn bootstrap_trusts_created_batch_and_resumes_after_rate_limit() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-bootstrap-rate-limit-resume");
+    let world = World::new(&suite).await;
     world.fake_cargo();
     Mock::given(method("PUT"))
         .and(path("/crates/new"))
@@ -1861,7 +1933,7 @@ async fn bootstrap_trusts_created_batch_and_resumes_after_rate_limit() {
         .with_priority(1)
         .mount(&world.api)
         .await;
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    workspace(world.root(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo-core", "0.7.0").await;
     pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
@@ -1895,14 +1967,11 @@ async fn bootstrap_trusts_created_batch_and_resumes_after_rate_limit() {
     assert_eq!(count(&world.api, "PUT").await, 3);
     assert_eq!(count(&world.api, "POST").await, 2);
     assert_eq!(count(&world.github, "PATCH").await, 1);
-    assert!(
-        stderr.contains("registered trusted publishing for 1 crate(s)"),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains("try again after Sat, 19 Oct 2024 01:23:45 GMT)"),
-        "{stderr}"
-    );
+    let verctl_lines: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("verctl:"))
+        .collect();
+    insta::assert_snapshot!(verctl_lines.join("\n"), @"verctl: demo-cli@0.7.0 hit crates.io rate limit (try again after Sat, 19 Oct 2024 01:23:45 GMT); registered trusted publishing for 1 crate(s), waiting 0s before retrying");
 }
 
 /// When a later upload fails fatally during `release bootstrap`, crates already
@@ -1910,7 +1979,8 @@ async fn bootstrap_trusts_created_batch_and_resumes_after_rate_limit() {
 /// before the command exits non-zero.
 #[tokio::test]
 async fn bootstrap_trusts_created_crates_even_when_a_later_upload_fails() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-bootstrap-partial-failure");
+    let world = World::new(&suite).await;
     world.fake_cargo();
     Mock::given(method("PUT"))
         .and(path("/crates/new"))
@@ -1921,7 +1991,7 @@ async fn bootstrap_trusts_created_crates_even_when_a_later_upload_fails() {
         .with_priority(1)
         .mount(&world.api)
         .await;
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    workspace(world.root(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo-core", "0.7.0").await;
     pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
@@ -1949,8 +2019,9 @@ async fn bootstrap_trusts_created_crates_even_when_a_later_upload_fails() {
 /// `PATCH /crates/{name}` (0 `POST`) and reports `enforced`.
 #[tokio::test]
 async fn trust_enforces_trustpub_only_when_entry_already_exists() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.1.0")]);
+    let suite = Suite::new("first-publish-trust-enforces-existing");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.1.0")]);
     live_on_crates_io(&world, "demo", "0.1.0").await;
     allow_token_publishes(&world.api, "demo").await;
     entries(
@@ -1988,8 +2059,9 @@ async fn trust_enforces_trustpub_only_when_entry_already_exists() {
 /// crate out.
 #[tokio::test]
 async fn trust_adds_entry_before_enforcing_trustpub_only() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.1.0")]);
+    let suite = Suite::new("first-publish-trust-post-before-patch");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.1.0")]);
     live_on_crates_io(&world, "demo", "0.1.0").await;
     allow_token_publishes(&world.api, "demo").await;
     entries(&world.api, "demo", Vec::new()).await;
@@ -2019,8 +2091,9 @@ async fn trust_adds_entry_before_enforcing_trustpub_only() {
 /// `trustpub_only` unchanged.
 #[tokio::test]
 async fn trust_opt_outs_skip_enforcing_trustpub_only() {
-    let world = World::new().await;
-    standalone(world.repo(), &[("demo", "0.1.0")]);
+    let suite = Suite::new("first-publish-trust-opt-outs");
+    let world = World::new(&suite).await;
+    standalone(world.root(), &[("demo", "0.1.0")]);
     live_on_crates_io(&world, "demo", "0.1.0").await;
     allow_token_publishes(&world.api, "demo").await;
     entries(
@@ -2053,8 +2126,8 @@ async fn trust_opt_outs_skip_enforcing_trustpub_only() {
         [json!({ "name": "demo", "state": "already-set" })]
     );
 
-    common::write_config(
-        world.repo(),
+    let _ = common::write_config(
+        world.root(),
         indoc! {"
             trusted_publishing_only: false
             packages:
@@ -2076,9 +2149,10 @@ async fn trust_opt_outs_skip_enforcing_trustpub_only() {
 /// `demo-core`. With `--allow-token-publish`, it skips the `PATCH`.
 #[tokio::test]
 async fn bootstrap_only_touches_newly_created_member_and_respects_allow_token_publish() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-bootstrap-only-new-member");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    workspace(world.repo(), &["demo-core", "demo-cli"]);
+    workspace(world.root(), &["demo-core", "demo-cli"]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     live_on_crates_io(&world, "demo-core", "0.7.0").await;
     pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
@@ -2116,8 +2190,8 @@ async fn bootstrap_only_touches_newly_created_member_and_respects_allow_token_pu
 
 /// A virtual workspace at `0.0.0` with no CHANGELOG, committed as the tip of
 /// `main`. `extra_config` appends top-level sections such as `assets:`.
-fn zero_workspace(root: &Path, members: &[&str], extra_config: &str) {
-    common::write_config(
+fn zero_workspace(root: &Root<'_>, members: &[&str], extra_config: &str) {
+    let _ = common::write_config(
         root,
         &formatdoc! {"
             packages:
@@ -2130,8 +2204,8 @@ fn zero_workspace(root: &Path, members: &[&str], extra_config: &str) {
         .map(|name| format!(r#""{name}""#))
         .collect::<Vec<_>>()
         .join(", ");
-    fs::write(
-        root.join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         formatdoc! {r#"
             [workspace]
             resolver = "3"
@@ -2141,21 +2215,18 @@ fn zero_workspace(root: &Path, members: &[&str], extra_config: &str) {
             version = "0.0.0"
             edition = "2024"
         "#},
-    )
-    .unwrap();
+    );
     for name in members {
-        fs::create_dir_all(root.join(name).join("src")).unwrap();
-        fs::write(root.join(name).join("src/lib.rs"), "").unwrap();
-        fs::write(
-            root.join(name).join("Cargo.toml"),
+        root.file(format!("{name}/src/lib.rs"), "");
+        root.file(
+            format!("{name}/Cargo.toml"),
             formatdoc! {r#"
                 [package]
                 name = "{name}"
                 version.workspace = true
                 edition.workspace = true
             "#},
-        )
-        .unwrap();
+        );
     }
     common::on_default_branch(root);
 }
@@ -2165,10 +2236,11 @@ fn zero_workspace(root: &Path, members: &[&str], extra_config: &str) {
 /// `v0.0.0` without requiring declared binary assets.
 #[tokio::test]
 async fn bootstrap_creates_a_zero_workspace_and_trusts_every_member() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-bootstrap-zero-workspace");
+    let world = World::new(&suite).await;
     world.fake_cargo();
     zero_workspace(
-        world.repo(),
+        world.root(),
         &["demo-core", "demo-cli"],
         indoc! {"
             assets:
@@ -2215,9 +2287,10 @@ async fn bootstrap_creates_a_zero_workspace_and_trusts_every_member() {
 /// every crate it would create and trust.
 #[tokio::test]
 async fn unbootstrapped_zero_workspace_stays_out_without_new() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-unbootstrapped-zero-ws");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    zero_workspace(world.repo(), &["demo-core", "demo-cli"], "");
+    zero_workspace(world.root(), &["demo-core", "demo-cli"], "");
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo-core", "0.0.0").await;
     pending_on_crates_io(&world, "demo-cli", "0.0.0").await;
@@ -2253,9 +2326,10 @@ async fn unbootstrapped_zero_workspace_stays_out_without_new() {
 /// re-uploading any crate.
 #[tokio::test]
 async fn a_listed_zero_workspace_without_a_tag_is_planned() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-listed-zero-ws");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    zero_workspace(world.repo(), &["demo-core", "demo-cli"], "");
+    zero_workspace(world.root(), &["demo-core", "demo-cli"], "");
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     live_on_crates_io(&world, "demo-core", "0.0.0").await;
     live_on_crates_io(&world, "demo-cli", "0.0.0").await;
@@ -2276,9 +2350,10 @@ async fn a_listed_zero_workspace_without_a_tag_is_planned() {
 /// the missing member.
 #[tokio::test]
 async fn partially_listed_zero_workspace_requires_new_for_missing_members() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-partial-zero-ws");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    zero_workspace(world.repo(), &["demo-core", "demo-cli"], "");
+    zero_workspace(world.root(), &["demo-core", "demo-cli"], "");
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     live_on_crates_io(&world, "demo-core", "0.0.0").await;
     pending_on_crates_io(&world, "demo-cli", "0.0.0").await;
@@ -2318,9 +2393,11 @@ async fn partially_listed_zero_workspace_requires_new_for_missing_members() {
 /// cargo call.
 #[tokio::test]
 async fn ci_refuses_static_registry_token_for_crates_io_before_upload() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-ci-refuses-static-token");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    standalone(world.repo(), &[("demo", "0.1.0")]);
+    standalone(world.root(), &[("demo", "0.1.0")]);
+    let mut first_error = None;
     for ci_env in [("CI", "true"), ("GITHUB_ACTIONS", "true")] {
         for extra in [&[][..], &["--allow-static-registry-token"][..]] {
             let output = release(
@@ -2333,12 +2410,23 @@ async fn ci_refuses_static_registry_token_for_crates_io_before_upload() {
                 extra,
             );
             assert!(!output.status.success(), "{}", printed(&output));
-            let text = printed(&output);
-            assert!(text.contains("VERCTL_REGISTRY_TOKEN"), "{text}");
-            assert!(text.contains("VERCTL_TRUSTED_PUBLISHING_TOKEN"), "{text}");
-            assert!(!text.contains("r3gistry"), "{text}");
+            let text = raw_output(&output);
+            match &first_error {
+                None => first_error = Some(text),
+                Some(expected) => assert_eq!(&text, expected),
+            }
         }
     }
+    insta::assert_snapshot!(first_error.unwrap(), @r#"
+    {
+      "status": "err",
+      "schema_version": 1,
+      "error": {
+        "bin": "ver",
+        "message": "VERCTL_REGISTRY_TOKEN is not allowed for crates.io uploads in CI: publish crates.io packages from CI with OIDC trusted publishing (VERCTL_TRUSTED_PUBLISHING_TOKEN) and run `verctl release bootstrap` locally for new crates"
+      }
+    }
+    "#);
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(received(&world.api).await, no_requests());
     assert_eq!(received(&world.github).await, no_requests());
@@ -2349,9 +2437,12 @@ async fn ci_refuses_static_registry_token_for_crates_io_before_upload() {
 /// call.
 #[tokio::test]
 async fn ci_refuses_new_and_bootstrap_before_upload() {
-    let world = World::new().await;
+    let suite = Suite::new("first-publish-ci-refuses-new-bootstrap");
+    let world = World::new(&suite).await;
     world.fake_cargo();
-    standalone(world.repo(), &[("demo", "0.0.0")]);
+    standalone(world.root(), &[("demo", "0.0.0")]);
+    let mut new_error = None;
+    let mut bootstrap_error = None;
     for ci_env in [("CI", "true"), ("GITHUB_ACTIONS", "true")] {
         for args in [&["--new"][..], &["--new", "--dry-run"][..]] {
             let output = release(
@@ -2364,9 +2455,11 @@ async fn ci_refuses_new_and_bootstrap_before_upload() {
                 args,
             );
             assert!(!output.status.success(), "{}", printed(&output));
-            let text = printed(&output);
-            assert!(text.contains("verctl release bootstrap"), "{text}");
-            assert!(!text.contains("r3gistry"), "{text}");
+            let text = raw_output(&output);
+            match &new_error {
+                None => new_error = Some(text),
+                Some(expected) => assert_eq!(&text, expected),
+            }
         }
         for args in [&[][..], &["--dry-run"][..]] {
             let output = bootstrap(
@@ -2380,11 +2473,33 @@ async fn ci_refuses_new_and_bootstrap_before_upload() {
                 args,
             );
             assert!(!output.status.success(), "{}", printed(&output));
-            let text = printed(&output);
-            assert!(text.contains("verctl release bootstrap"), "{text}");
-            assert!(!text.contains("r3gistry"), "{text}");
+            let text = raw_output(&output);
+            match &bootstrap_error {
+                None => bootstrap_error = Some(text),
+                Some(expected) => assert_eq!(&text, expected),
+            }
         }
     }
+    insta::assert_snapshot!(new_error.unwrap(), @r#"
+    {
+      "status": "err",
+      "schema_version": 1,
+      "error": {
+        "bin": "ver",
+        "message": "creating new crates on crates.io (`--new` / `bootstrap`) is not allowed in CI: run `verctl release bootstrap` locally and let CI publish existing crates through OIDC trusted publishing"
+      }
+    }
+    "#);
+    insta::assert_snapshot!(bootstrap_error.unwrap(), @r#"
+    {
+      "status": "err",
+      "schema_version": 1,
+      "error": {
+        "bin": "ver",
+        "message": "creating new crates on crates.io (`--new` / `bootstrap`) is not allowed in CI: run `verctl release bootstrap` locally and let CI publish existing crates through OIDC trusted publishing"
+      }
+    }
+    "#);
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(received(&world.api).await, no_requests());
     assert_eq!(received(&world.github).await, no_requests());
@@ -2394,9 +2509,10 @@ async fn ci_refuses_new_and_bootstrap_before_upload() {
 /// still pass `VERCTL_REGISTRY_TOKEN` in CI when explicitly opted in.
 #[tokio::test]
 async fn ci_allows_static_registry_token_for_non_crates_io_registry() {
-    let world = World::new().await;
-    common::write_config(
-        world.repo(),
+    let suite = Suite::new("first-publish-ci-allows-custom-token");
+    let world = World::new(&suite).await;
+    let _ = common::write_config(
+        world.root(),
         indoc! {r#"
             packages:
               - name: demo
@@ -2404,17 +2520,16 @@ async fn ci_allows_static_registry_token_for_non_crates_io_registry() {
                 query: ["sh", "-c", 'test "$REGISTRY_TOKEN" = t0ken && echo 0.1.0']
         "#},
     );
-    fs::write(
-        world.repo().join("Cargo.toml"),
+    world.root().file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.1.0"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        world.repo().join("CHANGELOG.md"),
+    );
+    world.root().file(
+        "CHANGELOG.md",
         indoc! {"
             # Changelog
 
@@ -2422,9 +2537,8 @@ async fn ci_allows_static_registry_token_for_non_crates_io_registry() {
 
             - First.
         "},
-    )
-    .unwrap();
-    common::on_default_branch(world.repo());
+    );
+    common::on_default_branch(world.root());
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/git/ref/tags/v0.1.0"))
@@ -2463,16 +2577,16 @@ async fn ci_allows_static_registry_token_for_non_crates_io_registry() {
         &["--registry-token-env", "REGISTRY_TOKEN"],
     );
     assert!(!refused.status.success(), "{}", printed(&refused));
-    let refused_text = printed(&refused);
-    assert!(
-        refused_text.contains("VERCTL_REGISTRY_TOKEN"),
-        "{refused_text}"
-    );
-    assert!(
-        refused_text.contains("--allow-static-registry-token"),
-        "{refused_text}"
-    );
-    assert!(!refused_text.contains("t0ken"), "{refused_text}");
+    insta::assert_snapshot!(raw_output(&refused), @r#"
+    {
+      "status": "err",
+      "schema_version": 1,
+      "error": {
+        "bin": "ver",
+        "message": "VERCTL_REGISTRY_TOKEN in CI requires explicit opt-in (--allow-static-registry-token or VERCTL_ALLOW_STATIC_REGISTRY_TOKEN=true) for non-crates.io registries without OIDC trusted publishing"
+      }
+    }
+    "#);
 
     let output = release(
         &world,

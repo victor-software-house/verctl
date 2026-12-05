@@ -459,6 +459,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctl-fixture"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "873a0fcd773d6b18a6bd23815ddecd4a7ac0f5559b67f925f83b8332e0c8f0a4"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "ctl-input"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1802,6 +1811,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
+name = "globset"
+version = "0.4.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71217a07f20b48b4938c14203b77b610f8a7fa6762c3f75394a10c5f31e5aee0"
+dependencies = [
+ "aho-corasick",
+ "bstr",
+ "log",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "granit-parser"
 version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2137,6 +2159,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a37b2691796cffeb8a8cd305ac66e65841559f147f4e63231d0eafa4db5384d1"
 dependencies = [
  "rustversion",
+]
+
+[[package]]
+name = "insta"
+version = "1.49.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b67d3d2e287e4b86c10b3f3b641033d1f89b74bdb39d05f34952e2b9a6fe21cd"
+dependencies = [
+ "globset",
+ "once_cell",
+ "regex",
+ "similar",
+ "strip-ansi-escapes",
+ "tempfile",
+ "walkdir",
 ]
 
 [[package]]
@@ -2760,6 +2797,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "relative-path"
+version = "1.9.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba39f3699c378cd8970968dcbff9c43159ea4cfbd88d43c00b22f2ef10a435d2"
+
+[[package]]
 name = "reqwest"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2811,6 +2854,32 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rstest"
+version = "0.29.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ddccc32d6bd1be19116efd2c550447d9bfc8f1751afa298ca10b97cf843dbcc7"
+dependencies = [
+ "rstest_macros",
+]
+
+[[package]]
+name = "rstest_macros"
+version = "0.29.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "25018259fbc1cbcb0d01b5b3bc2296c1bbe2e20d0e72efe81dde11e860b7e3b4"
+dependencies = [
+ "cfg-if",
+ "glob",
+ "proc-macro2",
+ "quote",
+ "regex",
+ "relative-path",
+ "rustc_version",
+ "syn 3.0.10",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -3159,6 +3228,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
+name = "similar"
+version = "2.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3212,6 +3287,15 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "strip-ansi-escapes"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2a8f8038e7e7969abb3f1b7c2a811225e9296da208539e0f79c5251d6cac0025"
+dependencies = [
+ "vte",
+]
 
 [[package]]
 name = "strsim"
@@ -3618,11 +3702,12 @@ dependencies = [
  "clap",
  "ctl-core",
  "indoc",
+ "insta",
  "minijinja",
+ "rstest",
  "semver",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
  "verctl-core",
  "verctl-git",
@@ -3645,15 +3730,17 @@ dependencies = [
  "garde",
  "glob",
  "indoc",
+ "insta",
  "jsonc-parser",
  "minijinja",
  "os_pipe",
  "regex",
+ "rstest",
  "semver",
  "serde",
  "serde_json",
- "tempfile",
  "toml_edit",
+ "verctl-test-support",
 ]
 
 [[package]]
@@ -3664,8 +3751,9 @@ dependencies = [
  "gix",
  "glob",
  "indoc",
+ "insta",
+ "rstest",
  "semver",
- "tempfile",
  "tokio",
  "verctl-core",
  "verctl-test-support",
@@ -3680,13 +3768,14 @@ dependencies = [
  "bytes",
  "http",
  "indoc",
+ "insta",
  "octocrab",
  "reqwest",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
  "verctl-core",
+ "verctl-test-support",
  "wiremock",
 ]
 
@@ -3699,15 +3788,16 @@ dependencies = [
  "flate2",
  "http",
  "indoc",
+ "insta",
  "reqwest",
  "semver",
  "serde",
  "serde_json",
  "tar",
- "tempfile",
  "tokio",
  "toml_edit",
  "verctl-core",
+ "verctl-test-support",
  "wiremock",
 ]
 
@@ -3723,7 +3813,9 @@ dependencies = [
  "garde",
  "glob",
  "indoc",
+ "insta",
  "minijinja",
+ "rstest",
  "semver",
  "serde",
  "serde_json",
@@ -3743,6 +3835,10 @@ dependencies = [
 [[package]]
 name = "verctl-test-support"
 version = "0.10.0-rc.2"
+dependencies = [
+ "ctl-fixture",
+ "indoc",
+]
 
 [[package]]
 name = "version_check"
@@ -3762,6 +3858,15 @@ dependencies = [
  "num-traits",
  "serde_core",
  "smallvec",
+]
+
+[[package]]
+name = "vte"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "231fdcd7ef3037e8330d8e17e61011a2c244126acc0a982f4040ac3f9f0bc077"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]

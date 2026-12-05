@@ -9,10 +9,9 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use indoc::{formatdoc, indoc};
-use tempfile::TempDir;
 use verctl::assets;
 
-use crate::common;
+use crate::common::{self, Root, Suite, TestRepo};
 
 fn run(root: &Path, args: &[&str]) -> Output {
     common::verctl()
@@ -51,9 +50,10 @@ fn entries(path: &Path) -> Vec<String> {
 /// over a binary already in place, so only the packing is under test.
 #[test]
 fn a_package_target_plans_and_packs_as_before() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("assets-package-target");
+    let root = suite.scenario("package");
+    let _ = common::write_config(
+        &root,
         indoc! {r#"
             packages:
               - name: demo
@@ -64,17 +64,15 @@ fn a_package_target_plans_and_packs_as_before() {
               linux-x64: {}
         "#},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.2.3"
         "#},
-    )
-    .expect("cargo");
-    fs::create_dir_all(root.path().join("out")).expect("out");
-    fs::write(root.path().join("out/demo"), "binary").expect("binary");
+    );
+    root.file("out/demo", "binary");
     let report = json(&run(
         root.path(),
         &[
@@ -131,24 +129,24 @@ fn entry_bytes(path: &Path, name: &str) -> Vec<u8> {
 /// target compiles, and `true` turns it on.
 #[test]
 fn prebuilt_self_packs_this_verctl_only_for_its_own_triple() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("assets-prebuilt-self");
+    let root = suite.scenario("prebuilt");
+    let _ = common::write_config(
+        &root,
         &include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/assets/prebuilt-self.yaml"
         ))
         .replace("__TRIPLE__", assets::BUILD_TARGET),
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         formatdoc! {r#"
             [package]
             name = "demo"
             version = "{version}"
         "#, version = env!("CARGO_PKG_VERSION")},
-    )
-    .expect("cargo");
+    );
     let version = env!("CARGO_PKG_VERSION");
     let own = fs::read(env!("CARGO_BIN_EXE_ver")).expect("ver");
     let build = |target: &str, prebuilt_self: &str| {
@@ -173,9 +171,10 @@ fn prebuilt_self_packs_this_verctl_only_for_its_own_triple() {
 /// verctl's, before it builds anything.
 #[test]
 fn prebuilt_self_refuses_another_version() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("assets-prebuilt-wrong-version");
+    let root = suite.scenario("wrong-version");
+    let _ = common::write_config(
+        &root,
         indoc! {r#"
             packages:
               - name: demo
@@ -186,15 +185,14 @@ fn prebuilt_self_refuses_another_version() {
               linux-x64: {}
         "#},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "9.9.9"
         "#},
-    )
-    .expect("cargo");
+    );
     let output = run(
         root.path(),
         &["release", "asset", "linux-x64", "--prebuilt-self"],
@@ -208,7 +206,7 @@ fn prebuilt_self_refuses_another_version() {
         )),
         "{stderr}"
     );
-    assert!(!root.path().join("demo_9.9.9_linux_x64.tar.gz").exists());
+    assert!(!root.exists("demo_9.9.9_linux_x64.tar.gz"));
 }
 
 /// No command verctl starts inherits a registry token's variable: only the
@@ -216,9 +214,10 @@ fn prebuilt_self_refuses_another_version() {
 /// environment it sees.
 #[test]
 fn a_build_inherits_no_registry_token() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("assets-no-registry-token");
+    let root = suite.scenario("env");
+    let _ = common::write_config(
+        &root,
         indoc! {r#"
             packages:
               - name: demo
@@ -229,17 +228,15 @@ fn a_build_inherits_no_registry_token() {
               linux-x64: {}
         "#},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.2.3"
         "#},
-    )
-    .expect("cargo");
-    fs::create_dir_all(root.path().join("out")).expect("out");
-    fs::write(root.path().join("out/demo"), "binary").expect("binary");
+    );
+    root.file("out/demo", "binary");
     let output = common::verctl()
         .current_dir(root.path())
         .env("VERCTL_REGISTRY_TOKEN", "registry-token-value")
@@ -256,19 +253,30 @@ fn a_build_inherits_no_registry_token() {
         .output()
         .expect("spawn");
     json(&output);
-    let seen = fs::read_to_string(root.path().join("seen")).expect("seen");
-    assert!(seen.contains("BUILD_SEES=this"), "{seen}");
-    assert!(!seen.contains("VERCTL_REGISTRY_TOKEN"), "{seen}");
-    assert!(!seen.contains("VERCTL_TRUSTED_PUBLISHING_TOKEN"), "{seen}");
-    assert!(!seen.contains("-token-value"), "{seen}");
+    let seen = root.read("seen");
+    let lines: Vec<&str> = seen.lines().collect();
+    let build_sees: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|line| line.starts_with("BUILD_SEES="))
+        .collect();
+    assert_eq!(build_sees, ["BUILD_SEES=this"], "{seen}");
+    assert!(
+        !lines.iter().any(|line| {
+            line.starts_with("VERCTL_REGISTRY_TOKEN=")
+                || line.starts_with("VERCTL_TRUSTED_PUBLISHING_TOKEN=")
+                || line.ends_with("-token-value")
+        }),
+        "{seen}"
+    );
 }
 
 /// A package whose release is two executables, a service unit, and a licence,
 /// all already in place under the triple's directory.
-fn files_root() -> TempDir {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+fn files_root<'suite>(suite: &'suite Suite, name: &str) -> Root<'suite> {
+    let root = suite.scenario(name);
+    let _ = common::write_config(
+        &root,
         indoc! {r#"
             packages:
               - name: demo
@@ -281,26 +289,24 @@ fn files_root() -> TempDir {
               linux-x64: {}
         "#},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.2.3"
         "#},
-    )
-    .expect("cargo");
-    let out = root.path().join("out/x86_64-unknown-linux-gnu");
-    fs::create_dir_all(&out).expect("out");
+    );
     for file in ["demo", "demod", "demod@.service", "LICENSE"] {
-        fs::write(out.join(file), file).expect("file");
+        root.file(format!("out/x86_64-unknown-linux-gnu/{file}"), file);
     }
     root
 }
 
 #[test]
 fn a_package_target_packs_the_listed_files() {
-    let root = files_root();
+    let suite = Suite::new("assets-listed-files");
+    let root = files_root(&suite, "files");
     let report = json(&run(
         root.path(),
         &[
@@ -325,7 +331,8 @@ fn a_package_target_packs_the_listed_files() {
 /// run.
 #[test]
 fn a_package_tarball_is_built_and_never_uploaded() {
-    let root = files_root();
+    let suite = Suite::new("assets-never-uploaded");
+    let root = files_root(&suite, "files");
     let output = common::verctl()
         .current_dir(root.path())
         .env("GITHUB_API_URL", "http://127.0.0.1:9")
@@ -346,7 +353,8 @@ fn a_package_tarball_is_built_and_never_uploaded() {
 /// fail the run.
 #[test]
 fn a_dry_run_before_asset_uploads_no_vendored_archive() {
-    let root = vendored_root();
+    let suite = Suite::new("assets-dry-run-vendored");
+    let root = vendored_root(&suite, "vendored");
     let report = json(&run(
         root.path(),
         &[
@@ -368,7 +376,8 @@ fn a_dry_run_before_asset_uploads_no_vendored_archive() {
 /// when it names the default path.
 #[test]
 fn a_config_after_asset_wins_over_one_before_it() {
-    let root = files_root();
+    let suite = Suite::new("assets-config-precedence");
+    let root = files_root(&suite, "files");
     let report = json(&run(
         root.path(),
         &[
@@ -391,9 +400,10 @@ fn a_config_after_asset_wins_over_one_before_it() {
 /// write contents, and sees neither GitHub credential.
 #[test]
 fn an_asset_build_sees_no_github_credential() {
-    let root = files_root();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("assets-no-github-cred");
+    let root = files_root(&suite, "files");
+    let _ = common::write_config(
+        &root,
         indoc! {r#"
             packages:
               - name: demo
@@ -414,20 +424,14 @@ fn an_asset_build_sees_no_github_credential() {
         .output()
         .expect("spawn");
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(
-        fs::read_to_string(root.path().join("seen")).expect("seen"),
-        "[][]"
-    );
+    assert_eq!(root.read("seen"), "[][]");
 }
 
 #[test]
 fn a_package_file_missing_after_the_build_is_named() {
-    let root = files_root();
-    fs::remove_file(
-        root.path()
-            .join("out/x86_64-unknown-linux-gnu/demod@.service"),
-    )
-    .expect("remove");
+    let suite = Suite::new("assets-missing-file");
+    let root = files_root(&suite, "files");
+    root.remove("out/x86_64-unknown-linux-gnu/demod@.service");
     let output = run(root.path(), &["release", "asset", "linux-x64", "--dry-run"]);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -436,10 +440,10 @@ fn a_package_file_missing_after_the_build_is_named() {
 
 /// [`files_root`], with `linux-x64` listing its own files in place of the
 /// shared list.
-fn target_files_root() -> TempDir {
-    let root = files_root();
-    common::write_config(
-        root.path(),
+fn target_files_root<'suite>(suite: &'suite Suite, name: &str) -> Root<'suite> {
+    let root = files_root(suite, name);
+    let _ = common::write_config(
+        &root,
         indoc! {r#"
             packages:
               - name: demo
@@ -458,7 +462,8 @@ fn target_files_root() -> TempDir {
 
 #[test]
 fn a_target_packs_its_own_files() {
-    let root = target_files_root();
+    let suite = Suite::new("assets-target-files");
+    let root = target_files_root(&suite, "target");
     json(&run(
         root.path(),
         &[
@@ -478,18 +483,17 @@ fn a_target_packs_its_own_files() {
 
 #[test]
 fn a_target_file_missing_after_the_build_names_its_list() {
-    let root = target_files_root();
-    fs::remove_file(root.path().join("out/x86_64-unknown-linux-gnu/LICENSE")).expect("remove");
+    let suite = Suite::new("assets-target-missing");
+    let root = target_files_root(&suite, "target");
+    root.remove("out/x86_64-unknown-linux-gnu/LICENSE");
     let output = run(root.path(), &["release", "asset", "linux-x64", "--dry-run"]);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(
-        stderr.contains("assets.linux-x64.files: ") && stderr.contains("LICENSE is missing"),
-        "{stderr}"
-    );
+        .replace(&root.path().display().to_string(), "<root>");
+    insta::assert_snapshot!(stderr, @"
+    ver: assets.linux-x64.files: ./out/x86_64-unknown-linux-gnu/LICENSE is missing
+    after the build
+    ");
 }
 
 const VENDORED: &str = indoc! {r"
@@ -510,15 +514,12 @@ const VENDORED: &str = indoc! {r"
             runner: macos
 "};
 
-fn vendored_root() -> TempDir {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(root.path(), VENDORED);
-    let out = root.path().join("out/linux-x64");
-    fs::create_dir_all(out.join("lib")).expect("lib");
-    fs::create_dir_all(out.join("include/example")).expect("include");
-    fs::write(out.join("lib/libexample.a"), "archive").expect("lib");
-    fs::write(out.join("include/example/vt.h"), "header").expect("header");
-    fs::write(out.join("LICENSE"), "MIT").expect("license");
+fn vendored_root<'suite>(suite: &'suite Suite, name: &str) -> Root<'suite> {
+    let root = suite.scenario(name);
+    let _ = common::write_config(&root, VENDORED);
+    root.file("out/linux-x64/lib/libexample.a", "archive");
+    root.file("out/linux-x64/include/example/vt.h", "header");
+    root.file("out/linux-x64/LICENSE", "MIT");
     root
 }
 
@@ -526,7 +527,8 @@ fn vendored_root() -> TempDir {
 /// variable selects the set as the flag would.
 #[test]
 fn a_vendored_target_packs_the_listed_files() {
-    let root = vendored_root();
+    let suite = Suite::new("assets-vendored-pack");
+    let root = vendored_root(&suite, "vendored");
     let output = common::verctl()
         .current_dir(root.path())
         .args([
@@ -565,8 +567,9 @@ fn a_vendored_target_packs_the_listed_files() {
 
 #[test]
 fn a_vendored_file_missing_after_the_build_is_named() {
-    let root = vendored_root();
-    fs::remove_file(root.path().join("out/linux-x64/LICENSE")).expect("remove");
+    let suite = Suite::new("assets-vendored-missing");
+    let root = vendored_root(&suite, "vendored");
+    root.remove("out/linux-x64/LICENSE");
     let output = run(
         root.path(),
         &[
@@ -592,12 +595,12 @@ fn a_vendored_file_missing_after_the_build_is_named() {
 /// those would fail the run.
 #[test]
 fn a_vendored_set_writes_the_same_step_outputs() {
-    let root = vendored_root();
-    common::init(root.path());
-    common::commit_all(root.path(), "chore: vendor");
-    let out = root.path().join("github-output");
+    let suite = Suite::new("assets-vendored-outputs");
+    let repo = TestRepo::init(vendored_root(&suite, "vendored"));
+    repo.commit("chore: vendor");
+    let out = repo.path().join("github-output");
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .env("GITHUB_REPOSITORY", "acme/demo")
         .env("GITHUB_API_URL", "http://127.0.0.1:9")
         .args([
@@ -611,7 +614,7 @@ fn a_vendored_set_writes_the_same_step_outputs() {
         .expect("spawn");
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
-        fs::read_to_string(&out).expect("output"),
+        repo.root().read("github-output"),
         indoc! {r#"
             has_assets=true
             tag=libexample-1.4.0
@@ -624,7 +627,8 @@ fn a_vendored_set_writes_the_same_step_outputs() {
 /// vendored set declares its own.
 #[test]
 fn release_asset_takes_no_tag() {
-    let root = files_root();
+    let suite = Suite::new("assets-no-tag");
+    let root = files_root(&suite, "files");
     let output = run(
         root.path(),
         &["release", "asset", "linux-x64", "--tag", "v1.0.0"],
@@ -636,7 +640,8 @@ fn release_asset_takes_no_tag() {
 
 #[test]
 fn an_undeclared_vendored_set_lists_the_declared_ones() {
-    let root = vendored_root();
+    let suite = Suite::new("assets-undeclared-vendored");
+    let root = vendored_root(&suite, "vendored");
     let output = run(
         root.path(),
         &["release", "asset", "linux-x64", "--vendored", "nope"],
@@ -658,11 +663,11 @@ fn indented(text: &str, spaces: usize) -> String {
 /// A package whose config has `generated`, the `assets.generated` list
 /// written at the left margin, with the built binary a script that prints a
 /// line, already in place.
-fn generated_root(generated: &str) -> TempDir {
-    let root = TempDir::new().expect("tmp");
+fn generated_root<'suite>(suite: &'suite Suite, name: &str, generated: &str) -> Root<'suite> {
+    let root = suite.scenario(name);
     let generated = indented(generated, 2);
-    common::write_config(
-        root.path(),
+    let _ = common::write_config(
+        &root,
         &formatdoc! {r#"
             packages:
               - name: demo
@@ -673,25 +678,21 @@ fn generated_root(generated: &str) -> TempDir {
             {generated}  linux-x64: {{}}
         "#},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.2.3"
         "#},
-    )
-    .expect("cargo");
-    fs::create_dir_all(root.path().join("out")).expect("out");
-    let binary = root.path().join("out/demo");
-    fs::write(
-        &binary,
+    );
+    let binary = root.file(
+        "out/demo",
         indoc! {"
             #!/bin/sh
             echo spec of demo
         "},
-    )
-    .expect("binary");
+    );
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).expect("chmod");
     root
 }
@@ -700,11 +701,16 @@ fn generated_root(generated: &str) -> TempDir {
 /// beside the binary.
 #[test]
 fn a_generated_file_is_packed_beside_the_binary() {
-    let root = generated_root(indoc! {r#"
-        generated:
-          - path: share/usage/{bin}.kdl
-            run: ["{binary}"]
-    "#});
+    let suite = Suite::new("assets-generated-pack");
+    let root = generated_root(
+        &suite,
+        "generated",
+        indoc! {r#"
+            generated:
+              - path: share/usage/{bin}.kdl
+                run: ["{binary}"]
+        "#},
+    );
     json(&run(
         root.path(),
         &["release", "asset", "linux-x64", "--format", "json"],
@@ -721,9 +727,10 @@ fn a_generated_file_is_packed_beside_the_binary() {
 /// a prebuilt tarball contain the same files.
 #[test]
 fn a_prebuilt_run_packs_the_spec_of_the_staged_binary() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("assets-prebuilt-spec");
+    let root = suite.scenario("prebuilt");
+    let _ = common::write_config(
+        &root,
         &formatdoc! {r#"
             packages:
               - name: demo
@@ -744,15 +751,14 @@ fn a_prebuilt_run_packs_the_spec_of_the_staged_binary() {
         "#, triple = assets::BUILD_TARGET},
     );
     let version = env!("CARGO_PKG_VERSION");
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         formatdoc! {r#"
             [package]
             name = "demo"
             version = "{version}"
         "#},
-    )
-    .expect("cargo");
+    );
     let output = common::verctl()
         .current_dir(root.path())
         .args([
@@ -779,27 +785,37 @@ fn a_prebuilt_run_packs_the_spec_of_the_staged_binary() {
 /// is written.
 #[test]
 fn a_failing_generated_command_names_its_path_and_writes_no_tarball() {
-    let root = generated_root(indoc! {r#"
-        generated:
-          - path: share/x.kdl
-            run: ["false"]
-    "#});
+    let suite = Suite::new("assets-generated-fail");
+    let root = generated_root(
+        &suite,
+        "generated",
+        indoc! {r#"
+            generated:
+              - path: share/x.kdl
+                run: ["false"]
+        "#},
+    );
     let output = run(root.path(), &["release", "asset", "linux-x64"]);
     assert!(!output.status.success(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("share/x.kdl"), "{stderr}");
-    assert!(!root.path().join("demo_1.2.3_linux_x64.tar.gz").exists());
+    assert!(!root.exists("demo_1.2.3_linux_x64.tar.gz"));
 }
 
 /// A second `release asset` in the same tree finds the file the first one
 /// wrote, replaces it, and packs the fresh output.
 #[test]
 fn a_second_run_in_the_same_tree_packs_the_fresh_output() {
-    let root = generated_root(indoc! {r#"
-        generated:
-          - path: share/usage/{bin}.kdl
-            run: ["{binary}"]
-    "#});
+    let suite = Suite::new("assets-second-run");
+    let root = generated_root(
+        &suite,
+        "generated",
+        indoc! {r#"
+            generated:
+              - path: share/usage/{bin}.kdl
+                run: ["{binary}"]
+        "#},
+    );
     let tarball = root.path().join("demo_1.2.3_linux_x64.tar.gz");
     json(&run(
         root.path(),
@@ -809,14 +825,13 @@ fn a_second_run_in_the_same_tree_packs_the_fresh_output() {
         entry_bytes(&tarball, "share/usage/demo.kdl"),
         b"spec of demo\n"
     );
-    fs::write(
-        root.path().join("out/demo"),
+    root.file(
+        "out/demo",
         indoc! {"
             #!/bin/sh
             echo newer spec of demo
         "},
-    )
-    .expect("binary");
+    );
     json(&run(
         root.path(),
         &["release", "asset", "linux-x64", "--format", "json"],
@@ -831,46 +846,59 @@ fn a_second_run_in_the_same_tree_packs_the_fresh_output() {
 /// by that path.
 #[test]
 fn a_directory_at_a_generated_path_is_refused() {
-    let root = generated_root(indoc! {r#"
-        generated:
-          - path: share/usage/demo.kdl
-            run: ["echo", spec]
-    "#});
-    fs::create_dir_all(root.path().join("out/share/usage/demo.kdl")).expect("directory");
+    let suite = Suite::new("assets-generated-dir");
+    let root = generated_root(
+        &suite,
+        "generated",
+        indoc! {r#"
+            generated:
+              - path: share/usage/demo.kdl
+                run: ["echo", spec]
+        "#},
+    );
+    root.dir("out/share/usage/demo.kdl");
     let output = run(root.path(), &["release", "asset", "linux-x64"]);
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("share/usage/demo.kdl"), "{stderr}");
-    assert!(stderr.contains("not a regular file"), "{stderr}");
-    assert!(!root.path().join("demo_1.2.3_linux_x64.tar.gz").exists());
+    let stderr = String::from_utf8_lossy(&output.stderr)
+        .replace(&root.path().display().to_string(), "<root>");
+    insta::assert_snapshot!(stderr, @"
+    ver: assets.generated share/usage/demo.kdl: ./out/share/usage/demo.kdl is a
+    link, a directory, or a device, not a regular file an earlier run left
+    ");
+    assert!(!root.exists("demo_1.2.3_linux_x64.tar.gz"));
 }
 
 /// A directory the build left as a link could send the file outside the
 /// tarball's directory, so the build refuses it by name.
 #[test]
 fn a_link_in_the_generated_directory_is_refused() {
-    let root = generated_root(indoc! {r#"
-        generated:
-          - path: share/usage/demo.kdl
-            run: ["echo", spec]
-    "#});
-    fs::create_dir_all(root.path().join("elsewhere")).expect("elsewhere");
+    let suite = Suite::new("assets-generated-link");
+    let root = generated_root(
+        &suite,
+        "generated",
+        indoc! {r#"
+            generated:
+              - path: share/usage/demo.kdl
+                run: ["echo", spec]
+        "#},
+    );
+    root.dir("elsewhere");
     symlink("../elsewhere", root.path().join("out/share")).expect("link");
     let output = run(root.path(), &["release", "asset", "linux-x64"]);
     assert!(!output.status.success(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("share"), "{stderr}");
-    assert!(!root.path().join("demo_1.2.3_linux_x64.tar.gz").exists());
-    assert!(!root.path().join("elsewhere/usage").exists());
+    assert!(!root.exists("demo_1.2.3_linux_x64.tar.gz"));
+    assert!(!root.exists("elsewhere/usage"));
 }
 
 /// A package whose `assets` mapping is `assets`, written at the left
 /// margin, over an `out/` directory that has a `LICENSE`.
-fn dir_root(assets: &str) -> TempDir {
-    let root = TempDir::new().expect("tmp");
+fn dir_root<'suite>(suite: &'suite Suite, name: &str, assets: &str) -> Root<'suite> {
+    let root = suite.scenario(name);
     let assets = indented(assets, 2);
-    common::write_config(
-        root.path(),
+    let _ = common::write_config(
+        &root,
         &formatdoc! {"
             packages:
               - name: demo
@@ -879,17 +907,15 @@ fn dir_root(assets: &str) -> TempDir {
             {assets}  linux-x64: {{}}
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.2.3"
         "#},
-    )
-    .expect("cargo");
-    fs::create_dir_all(root.path().join("out")).expect("out");
-    fs::write(root.path().join("out/LICENSE"), "license").expect("license");
+    );
+    root.file("out/LICENSE", "license");
     root
 }
 
@@ -898,31 +924,44 @@ fn dir_root(assets: &str) -> TempDir {
 /// the path and `assets.generated` before it runs anything.
 #[test]
 fn a_generated_command_names_the_missing_binary_of_a_files_target() {
-    let root = dir_root(indoc! {r#"
-        build: ["true"]
-        dir: out
-        files: [LICENSE]
-        generated:
-          - path: share/x.kdl
-            run: ["{binary}"]
-    "#});
+    let suite = Suite::new("assets-missing-binary");
+    let root = dir_root(
+        &suite,
+        "dir",
+        indoc! {r#"
+            build: ["true"]
+            dir: out
+            files: [LICENSE]
+            generated:
+              - path: share/x.kdl
+                run: ["{binary}"]
+        "#},
+    );
     let output = run(root.path(), &["release", "asset", "linux-x64"]);
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("assets.generated"), "{stderr}");
-    assert!(stderr.contains("out/demo"), "{stderr}");
-    assert!(!root.path().join("demo_1.2.3_linux_x64.tar.gz").exists());
+    let stderr = String::from_utf8_lossy(&output.stderr)
+        .replace(&root.path().display().to_string(), "<root>");
+    insta::assert_snapshot!(stderr, @"
+    ver: assets.generated share/x.kdl: ./out/demo is not a file, and its `run` uses
+    it as {binary}
+    ");
+    assert!(!root.exists("demo_1.2.3_linux_x64.tar.gz"));
 }
 
 /// The tarball stores the path the way the file system keeps it, with no
 /// `.` component and no repeated separator, and its case as written.
 #[test]
 fn a_generated_file_is_packed_under_its_plain_path() {
-    let root = generated_root(indoc! {r#"
-        generated:
-          - path: ./Share//usage/{bin}.kdl
-            run: ["{binary}"]
-    "#});
+    let suite = Suite::new("assets-plain-path");
+    let root = generated_root(
+        &suite,
+        "generated",
+        indoc! {r#"
+            generated:
+              - path: ./Share//usage/{bin}.kdl
+                run: ["{binary}"]
+        "#},
+    );
     json(&run(
         root.path(),
         &["release", "asset", "linux-x64", "--format", "json"],
@@ -934,12 +973,17 @@ fn a_generated_file_is_packed_under_its_plain_path() {
 /// A packed name that starts with `-` reaches tar as a file name.
 #[test]
 fn a_packed_name_that_starts_with_a_dash_is_not_an_option() {
-    let root = dir_root(indoc! {r#"
-        build: ["true"]
-        dir: out
-        files: ["-notes.txt"]
-    "#});
-    fs::write(root.path().join("out/-notes.txt"), "notes").expect("notes");
+    let suite = Suite::new("assets-dash-name");
+    let root = dir_root(
+        &suite,
+        "dir",
+        indoc! {r#"
+            build: ["true"]
+            dir: out
+            files: ["-notes.txt"]
+        "#},
+    );
+    root.file("out/-notes.txt", "notes");
     json(&run(
         root.path(),
         &["release", "asset", "linux-x64", "--format", "json"],
@@ -949,10 +993,10 @@ fn a_packed_name_that_starts_with_a_dash_is_not_an_option() {
 }
 
 /// A repository that signs a packslip: one target, and a manifest git tracks.
-fn packslip_root() -> TempDir {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+fn packslip_root<'suite>(suite: &'suite Suite, name: &str) -> TestRepo<'suite> {
+    let repo = TestRepo::init(suite.scenario(name));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: app
@@ -962,23 +1006,17 @@ fn packslip_root() -> TempDir {
               linux-x64: {}
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    repo.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "app"
             version = "1.2.0"
         "#},
     )
-    .expect("cargo");
-    fs::write(
-        root.path().join(".config/packslip.toml"),
-        "bin = [\"app\"]\n",
-    )
-    .expect("manifest");
-    common::init(root.path());
-    common::commit_all(root.path(), "chore: packslip");
-    root
+    .file(".config/packslip.toml", "bin = [\"app\"]\n");
+    repo.commit("chore: packslip");
+    repo
 }
 
 /// `release packslip` in `root`, with the plan values in the variables the
@@ -998,18 +1036,19 @@ fn packslip(root: &Path) -> Command {
 
 #[test]
 fn release_packslip_without_packslip_on_path_says_so() {
-    let root = packslip_root();
-    let empty = root.path().join("empty");
-    fs::create_dir_all(&empty).expect("dir");
-    let output = packslip(root.path())
+    let suite = Suite::new("assets-packslip-missing-bin");
+    let repo = packslip_root(&suite, "packslip");
+    let empty = repo.root().dir("empty");
+    let output = packslip(repo.path())
         .env("VERCTL_PACKSLIP_KEY", "key text")
         .env("PATH", &empty)
         .output()
         .expect("spawn");
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("packslip is not on PATH"), "{stderr}");
-    assert!(!stderr.contains("key text"), "{stderr}");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
+    ver: packslip is not on PATH: run `release packslip` through `mise run ver`,
+    whose task installs it, or install packslip
+    ");
 }
 
 /// A key-signed bundle is verified against `packslip.pubkey`, which packslip
@@ -1017,54 +1056,51 @@ fn release_packslip_without_packslip_on_path_says_so() {
 /// before any request.
 #[test]
 fn release_packslip_with_a_key_and_no_public_key_refuses() {
-    let root = packslip_root();
-    let bin = root.path().join("bin");
-    fs::create_dir_all(&bin).expect("bin");
-    let stub = bin.join("packslip");
-    fs::write(&stub, "#!/bin/sh\n").expect("stub");
+    let suite = Suite::new("assets-packslip-no-pubkey");
+    let repo = packslip_root(&suite, "packslip");
+    let stub = repo.root().file("bin/packslip", "#!/bin/sh\n");
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod");
-    let output = packslip(root.path())
+    let output = packslip(repo.path())
         .env("VERCTL_PACKSLIP_KEY", "key text")
-        .env("PATH", &bin)
+        .env("PATH", repo.path().join("bin"))
         .output()
         .expect("spawn");
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("packslip.pubkey is unset"), "{stderr}");
-    assert!(!stderr.contains("key text"), "{stderr}");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
+    ver: packslip.pubkey is unset: set it to the line of the release.pub that
+    `packslip keygen` wrote, so the signed bundle can be verified
+    ");
 }
 
 /// A keyless signature needs the job's OIDC token, so a run without the two
 /// variables the runner sets fails before any request, naming both.
 #[test]
 fn release_packslip_keyless_without_the_oidc_variables_refuses() {
-    let root = packslip_root();
-    let bin = root.path().join("bin");
-    fs::create_dir_all(&bin).expect("bin");
-    let stub = bin.join("packslip");
-    fs::write(&stub, "#!/bin/sh\n").expect("stub");
+    let suite = Suite::new("assets-packslip-no-oidc");
+    let repo = packslip_root(&suite, "packslip");
+    let stub = repo.root().file("bin/packslip", "#!/bin/sh\n");
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod");
-    let output = packslip(root.path())
-        .env("PATH", &bin)
+    let output = packslip(repo.path())
+        .env("PATH", repo.path().join("bin"))
         .env_remove("ACTIONS_ID_TOKEN_REQUEST_URL")
         .env_remove("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
         .output()
         .expect("spawn");
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("ACTIONS_ID_TOKEN_REQUEST_URL"), "{stderr}");
-    assert!(
-        stderr.contains("ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
-        "{stderr}"
-    );
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
+    ver: keyless signing needs the job's OIDC token, and
+    ACTIONS_ID_TOKEN_REQUEST_URL or ACTIONS_ID_TOKEN_REQUEST_TOKEN is unset: run on
+    GitHub Actions with `id-token: write`, or sign with VERCTL_PACKSLIP_KEY
+    ");
 }
 
 /// A blank secret would sign keyless and write the release to the public
 /// log, so the run fails instead.
 #[test]
 fn release_packslip_with_a_blank_key_refuses() {
-    let root = packslip_root();
-    let output = packslip(root.path())
+    let suite = Suite::new("assets-packslip-blank-key");
+    let repo = packslip_root(&suite, "packslip");
+    let output = packslip(repo.path())
         .env("VERCTL_PACKSLIP_KEY", "  ")
         .output()
         .expect("spawn");
@@ -1075,7 +1111,8 @@ fn release_packslip_with_a_blank_key_refuses() {
 
 #[test]
 fn release_packslip_without_a_packslip_in_the_config_says_so() {
-    let root = files_root();
+    let suite = Suite::new("assets-packslip-unset");
+    let root = files_root(&suite, "files");
     let output = packslip(root.path()).output().expect("spawn");
     assert!(!output.status.success(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1084,9 +1121,10 @@ fn release_packslip_without_a_packslip_in_the_config_says_so() {
 
 #[test]
 fn release_asset_stages_raw_file_rejects_symlinks_builds_zip_and_refuses_external() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("assets-raw-zip-external");
+    let root = suite.scenario("formats");
+    let _ = common::write_config(
+        &root,
         indoc! {r#"
             packages:
               - name: demo
@@ -1110,53 +1148,51 @@ fn release_asset_stages_raw_file_rejects_symlinks_builds_zip_and_refuses_externa
                 name: Signed.pkg
         "#},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.2.3"
         "#},
-    )
-    .expect("cargo");
-    fs::create_dir_all(root.path().join("out")).expect("out");
-    let binary = root.path().join("out/demo");
-    fs::write(
-        &binary,
+    );
+    let binary = root.file(
+        "out/demo",
         indoc! {"
             #!/bin/sh
             echo ok
         "},
-    )
-    .expect("bin");
+    );
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).expect("chmod");
-    fs::create_dir_all(root.path().join("build")).expect("build");
-    fs::write(root.path().join("build/App.pkg"), b"raw-installer").expect("pkg");
+    root.file("build/App.pkg", b"raw-installer");
 
     let raw_out = run(root.path(), &["release", "asset", "macos-pkg"]);
     assert!(raw_out.status.success(), "{raw_out:?}");
-    assert_eq!(
-        fs::read(root.path().join("App.pkg")).expect("staged"),
-        b"raw-installer"
-    );
+    assert_eq!(root.read_bytes("App.pkg"), b"raw-installer");
 
     let zip_out = run(root.path(), &["release", "asset", "darwin-arm64"]);
     assert!(zip_out.status.success(), "{zip_out:?}");
-    let zip_bytes = fs::read(root.path().join("demo_1.2.3_macos_arm64.zip")).expect("zip");
+    let zip_bytes = root.read_bytes("demo_1.2.3_macos_arm64.zip");
     assert_eq!(&zip_bytes[..4], b"PK\x03\x04");
 
     let ext_out = run(root.path(), &["release", "asset", "external-pkg"]);
     assert!(!ext_out.status.success(), "{ext_out:?}");
-    let ext_err = String::from_utf8_lossy(&ext_out.stderr);
-    assert!(ext_err.contains("external"), "{ext_err}");
+    insta::assert_snapshot!(String::from_utf8_lossy(&ext_out.stderr), @r#"
+    ver: target "external-pkg" is external; build it in its own job and pass it to
+    `verctl release --assets-dir`
+    "#);
 
-    let outside = TempDir::new().expect("outside");
-    let escape = outside.path().join("escape.pkg");
-    fs::write(&escape, b"escape").expect("escape");
-    fs::remove_file(root.path().join("build/App.pkg")).expect("rm");
+    let outside = suite.scenario("outside");
+    let escape = outside.file("escape.pkg", b"escape");
+    root.remove("build/App.pkg");
     symlink(&escape, root.path().join("build/App.pkg")).expect("symlink");
     let sym_out = run(root.path(), &["release", "asset", "macos-pkg"]);
     assert!(!sym_out.status.success(), "{sym_out:?}");
-    let sym_err = String::from_utf8_lossy(&sym_out.stderr);
-    assert!(sym_err.contains("symlink"), "{sym_err}");
+    let sym_err = String::from_utf8_lossy(&sym_out.stderr)
+        .replace(&root.path().display().to_string(), "<root>")
+        .replace(&outside.path().display().to_string(), "<outside>");
+    insta::assert_snapshot!(sym_err, @"
+    ver: assets.macos-pkg.file: ./build/App.pkg is a symlink; raw targets accept
+    only a regular file
+    ");
 }

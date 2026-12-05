@@ -7,6 +7,7 @@ use std::{env, fs};
 use anyhow::Result;
 use indoc::indoc;
 use verctl_core::config::{Attest, Config, MacosSigning};
+use verctl_test_support::{Root, Suite};
 
 use super::{STOCK_BUILD, STOCK_PREPARE, plan, strings};
 use crate::packslip;
@@ -42,20 +43,20 @@ fn with(extra: &str) -> Result<Config> {
     load(&format!("{REGISTRY}{extra}"))
 }
 
-fn write_cargo(root: &Path, version: &str) {
-    fs::write(
-        root.join("Cargo.toml"),
+fn write_cargo(root: &Root<'_>, version: &str) {
+    root.file(
+        "Cargo.toml",
         indoc::formatdoc! {r#"
             [package]
             version = "{version}"
         "#},
-    )
-    .unwrap();
+    );
 }
 
 fn planned(config: &Config, version: &str) -> Result<super::AssetsPlan> {
-    let root = tempfile::TempDir::new().unwrap();
-    write_cargo(root.path(), version);
+    let suite = Suite::new("assets-plan");
+    let root = suite.scenario("plan");
+    write_cargo(&root, version);
     plan(config, root.path())
 }
 
@@ -174,10 +175,7 @@ fn a_partial_unknown_target_no_longer_builds_an_empty_triple() {
     "})
     .unwrap();
     let err = planned(&config, "0.0.1").unwrap_err();
-    assert!(
-        format!("{err:#}").contains("runner, os, arch, triple"),
-        "{err:#}"
-    );
+    insta::assert_snapshot!(format!("{err:#}"), @r#"unknown asset target "freebsd-x64" needs runner, os, arch, triple (or use darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl)"#);
 }
 
 #[test]
@@ -188,12 +186,7 @@ fn an_unknown_target_alone_names_the_built_ins() {
     "})
     .unwrap();
     let err = planned(&config, "0.0.1").unwrap_err();
-    let text = format!("{err:#}");
-    assert!(text.contains("runner, os, arch, triple"), "{text}");
-    assert!(
-        text.contains("darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl"),
-        "{text}"
-    );
+    insta::assert_snapshot!(format!("{err:#}"), @r#"unknown asset target "windows-x64" needs runner, os, arch, triple (or use darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl)"#);
 }
 
 #[test]
@@ -303,9 +296,7 @@ fn an_undeclared_machine_is_rejected() {
     "})
     .unwrap();
     let err = planned(&config, "0.0.1").unwrap_err();
-    let text = format!("{err:#}");
-    assert!(text.contains("not declared in runners"), "{text}");
-    assert!(text.contains("arm, big, macos15"), "{text}");
+    insta::assert_snapshot!(format!("{err:#}"), @r#"asset target "linux-x64": machine "nope" is not declared in runners (declared: arm, big, macos15)"#);
 }
 
 #[test]
@@ -362,7 +353,7 @@ fn a_target_packs_its_own_files() {
     let plan = planned(&config, "0.0.1").unwrap();
     let files = |dir: &str, files: &[&str], list: &str| super::Pack::Files {
         dir: dir.to_owned(),
-        files: super::strings(files),
+        files: strings(files),
         list: list.to_owned(),
     };
     assert_eq!(
@@ -388,8 +379,9 @@ fn github_matrix_is_only_id_and_labels() {
           darwin-arm64: {}
     "})
     .unwrap();
-    let root = tempfile::TempDir::new().unwrap();
-    write_cargo(root.path(), "0.0.1");
+    let suite = Suite::new("assets-github-matrix");
+    let root = suite.scenario("matrix");
+    write_cargo(&root, "0.0.1");
     let plan = plan(&config, root.path()).unwrap();
     let out = root.path().join("out");
     super::write_github_output(&plan, &out).unwrap();
@@ -417,27 +409,37 @@ fn github_output_is_one_assignment_per_line() {
             path: Cargo.toml
     "})
     .unwrap();
-    let root = tempfile::TempDir::new().unwrap();
-    write_cargo(root.path(), "0.0.1");
+    let suite = Suite::new("assets-github-output");
+    let root = suite.scenario("output");
+    write_cargo(&root, "0.0.1");
     let plan = plan(&config, root.path()).unwrap();
     let out = root.path().join("out");
     super::write_github_output(&plan, &out).unwrap();
-    let text = fs::read_to_string(&out).unwrap();
-    assert!(text.contains("has_assets=false\n"), "{text}");
-    assert!(text.contains("tag=v0.0.1\n"), "{text}");
-    assert!(text.contains(r#"matrix={"include":[]}"#), "{text}");
-    assert!(!text.contains("triple"), "{text}");
+    insta::assert_snapshot!(
+        fs::read_to_string(&out).unwrap(),
+        @r#"
+        has_assets=false
+        tag=v0.0.1
+        matrix={"include":[]}
+        version=0.0.1
+        packslip=
+        packslip-attest=
+        assets-attest=
+        "#
+    );
 }
 
 /// A root containing `config`'s plan and a prebuilt file that is not
 /// executable, so a mode of `0755` in the tarball comes from `build`.
-fn prebuilt_root(extra: &str) -> (tempfile::TempDir, super::AssetsPlan, PathBuf) {
+fn prebuilt_root<'suite>(
+    suite: &'suite Suite,
+    extra: &str,
+) -> (Root<'suite>, super::AssetsPlan, PathBuf) {
     let config = with(extra).unwrap();
-    let root = tempfile::TempDir::new().unwrap();
-    write_cargo(root.path(), "1.2.3");
+    let root = suite.scenario("prebuilt");
+    write_cargo(&root, "1.2.3");
     let planned = plan(&config, root.path()).unwrap();
-    let prebuilt = root.path().join("input-verctl");
-    fs::write(&prebuilt, "binary").unwrap();
+    let prebuilt = root.file("input-verctl", "binary");
     (root, planned, prebuilt)
 }
 
@@ -454,12 +456,16 @@ fn listing(tarball: &Path) -> String {
 /// A build recipe that fails proves `prepare` and `build` never ran.
 #[test]
 fn a_prebuilt_binary_is_packed_without_a_build() {
-    let (root, planned, prebuilt) = prebuilt_root(indoc::indoc! {r#"
-        assets:
-          build: ["false"]
-          binary: out/{bin}
-          linux-x64: {}
-    "#});
+    let suite = Suite::new("assets-prebuilt-pack");
+    let (root, planned, prebuilt) = prebuilt_root(
+        &suite,
+        indoc::indoc! {r#"
+            assets:
+              build: ["false"]
+              binary: out/{bin}
+              linux-x64: {}
+        "#},
+    );
     let tarball = super::build(&planned, "linux-x64", root.path(), Some(&prebuilt)).unwrap();
     assert_eq!(tarball, root.path().join("verctl_1.2.3_linux_x64.tar.gz"));
     let listed = listing(&tarball);
@@ -471,33 +477,38 @@ fn a_prebuilt_binary_is_packed_without_a_build() {
 
 #[test]
 fn a_prebuilt_binary_replaces_only_the_one_binary_pack() {
-    let (root, planned, prebuilt) = prebuilt_root(indoc::indoc! {r#"
-        assets:
-          build: ["false"]
-          dir: out/{triple}
-          files: [verctl, LICENSE]
-          linux-x64: {}
-    "#});
+    let suite = Suite::new("assets-prebuilt-files");
+    let (root, planned, prebuilt) = prebuilt_root(
+        &suite,
+        indoc::indoc! {r#"
+            assets:
+              build: ["false"]
+              dir: out/{triple}
+              files: [verctl, LICENSE]
+              linux-x64: {}
+        "#},
+    );
     let err = super::build(&planned, "linux-x64", root.path(), Some(&prebuilt)).unwrap_err();
-    let text = format!("{err:#}");
-    assert!(text.contains(r#""linux-x64""#), "{text}");
-    assert!(text.contains("--prebuilt-self"), "{text}");
+    insta::assert_snapshot!(format!("{err:#}"), @r#"target "linux-x64" packs files under dir, and --prebuilt-self replaces only the one-binary pack"#);
     assert!(!root.path().join("verctl_1.2.3_linux_x64.tar.gz").exists());
 }
 
 #[test]
 fn a_missing_prebuilt_path_is_rejected() {
-    let (root, planned, _) = prebuilt_root(indoc::indoc! {r#"
-        assets:
-          build: ["false"]
-          binary: out/{bin}
-          linux-x64: {}
-    "#});
+    let suite = Suite::new("assets-prebuilt-missing");
+    let (root, planned, _) = prebuilt_root(
+        &suite,
+        indoc::indoc! {r#"
+            assets:
+              build: ["false"]
+              binary: out/{bin}
+              linux-x64: {}
+        "#},
+    );
     let missing = root.path().join("absent");
     let err = super::build(&planned, "linux-x64", root.path(), Some(&missing)).unwrap_err();
-    let text = format!("{err:#}");
-    assert!(text.contains("is not a file"), "{text}");
-    assert!(text.contains("absent"), "{text}");
+    let text = format!("{err:#}").replace(&root.path().display().to_string(), "<root>");
+    insta::assert_snapshot!(text, @"--prebuilt-self: <root>/absent is not a file");
 }
 
 fn extract(tarball: &Path, name: &str) -> String {
@@ -516,8 +527,9 @@ fn extract(tarball: &Path, name: &str) -> String {
 /// musl target of the same os and arch compiles with its own recipe.
 #[test]
 fn a_musl_target_ignores_a_glibc_prebuilt_and_compiles() {
-    let root = tempfile::TempDir::new().unwrap();
-    write_cargo(root.path(), "1.2.3");
+    let suite = Suite::new("assets-musl-prebuilt");
+    let root = suite.scenario("musl");
+    write_cargo(&root, "1.2.3");
     let out = root.path().join("out");
     let config = with(&indoc::formatdoc! {r#"
         assets:
@@ -534,8 +546,7 @@ fn a_musl_target_ignores_a_glibc_prebuilt_and_compiles() {
     "#, out = out.display()})
     .unwrap();
     let planned = plan(&config, root.path()).unwrap();
-    let prebuilt = root.path().join("input-verctl");
-    fs::write(&prebuilt, "glibc").unwrap();
+    let prebuilt = root.file("input-verctl", "glibc");
     let glibc = "x86_64-unknown-linux-gnu";
 
     let for_glibc = super::prebuilt_for(&planned, "linux-x64", Some(&prebuilt), glibc).unwrap();
@@ -557,11 +568,15 @@ fn a_musl_target_ignores_a_glibc_prebuilt_and_compiles() {
 /// lacks fails, naming it.
 #[test]
 fn no_prebuilt_compiles_and_an_unknown_target_fails() {
-    let (_root, planned, prebuilt) = prebuilt_root(indoc::indoc! {r"
-        assets:
-          binary: out/{bin}
-          linux-x64: {}
-    "});
+    let suite = Suite::new("assets-prebuilt-unknown");
+    let (_root, planned, prebuilt) = prebuilt_root(
+        &suite,
+        indoc::indoc! {r"
+            assets:
+              binary: out/{bin}
+              linux-x64: {}
+        "},
+    );
     let none =
         super::prebuilt_for(&planned, "linux-x64", None, "x86_64-unknown-linux-gnu").unwrap();
     assert_eq!(none, None);
@@ -584,14 +599,15 @@ fn own_build_packs_only_at_its_own_version() {
           linux-x64: {}
     "})
     .unwrap();
-    let root = tempfile::TempDir::new().unwrap();
-    write_cargo(root.path(), env!("CARGO_PKG_VERSION"));
+    let suite = Suite::new("assets-own-build");
+    let root = suite.scenario("own");
+    write_cargo(&root, env!("CARGO_PKG_VERSION"));
     let planned = plan(&config, root.path()).unwrap();
     assert_eq!(
         super::own_build(&planned).unwrap(),
         env::current_exe().unwrap()
     );
-    write_cargo(root.path(), "9.9.9");
+    write_cargo(&root, "9.9.9");
     let planned = plan(&config, root.path()).unwrap();
     let text = format!("{:#}", super::own_build(&planned).unwrap_err());
     assert!(
@@ -627,9 +643,12 @@ fn two_targets_with_one_tarball_name_fail_the_load_naming_both() {
     "})
     .expect_err("the default name is shared");
     let text = format!("{error:#}");
-    assert!(text.contains("assets.linux-x64"), "{text}");
-    assert!(text.contains("assets.linux-x64-alt"), "{text}");
-    assert!(text.contains("verctl_{version}_linux_x64.tar.gz"), "{text}");
+    assert!(
+        text.contains(
+            "assets.linux-x64 and assets.linux-x64-alt both write verctl_{version}_linux_x64.tar.gz: set `name` on one of them"
+        ),
+        "{text}"
+    );
 }
 
 #[test]
@@ -683,30 +702,43 @@ fn a_tarball_template_is_a_plain_tar_gz_name_with_known_placeholders() {
 
 #[test]
 fn a_packslip_adds_its_manifest_to_the_github_output() {
+    let suite = Suite::new("assets-packslip-output");
+    let root = suite.scenario("packslip");
+    write_cargo(&root, "1.2.3");
     let config = with(indoc::indoc! {"
         assets:
           linux-x64: {}
         packslip: { manifest: .config/packslip.toml }
     "})
     .unwrap();
-    let plan = planned(&config, "1.2.3").unwrap();
-    let manifest = plan
+    let planned = plan(&config, root.path()).unwrap();
+    let manifest = planned
         .packslip
         .as_ref()
         .and_then(|packslip| packslip.manifest.as_deref());
     assert!(
         manifest.is_some_and(|path| path.ends_with("/.config/packslip.toml")),
         "{:?}",
-        plan.packslip
+        planned.packslip
     );
-    let dir = tempfile::TempDir::new().unwrap();
-    let out = dir.path().join("out");
-    super::write_github_output(&plan, &out).unwrap();
-    let text = fs::read_to_string(&out).unwrap();
-    assert!(text.contains("version=1.2.3"), "{text}");
-    assert!(text.contains("/.config/packslip.toml\n"), "{text}");
-    assert!(text.contains("packslip-attest=true\n"), "{text}");
-    let none = planned(
+    let out = root.path().join("out");
+    super::write_github_output(&planned, &out).unwrap();
+    let text = fs::read_to_string(&out)
+        .unwrap()
+        .replace(&root.path().display().to_string(), "<root>");
+    insta::assert_snapshot!(
+        text,
+        @r#"
+        has_assets=true
+        tag=v1.2.3
+        matrix={"include":[{"id":"linux-x64","labels":["ubuntu-26.04"],"macos_signing":"none"}]}
+        version=1.2.3
+        packslip=<root>/.config/packslip.toml
+        packslip-attest=true
+        assets-attest=true
+        "#
+    );
+    let none = self::planned(
         &with(indoc::indoc! {"
             assets:
               linux-x64: {}
@@ -830,35 +862,37 @@ fn a_packslip_without_a_manifest_still_names_its_mode() {
     "})
     .unwrap();
     let plan = planned(&config, "1.2.3").unwrap();
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("assets-packslip-no-manifest");
+    let dir = suite.scenario("output");
     let out = dir.path().join("out");
     super::write_github_output(&plan, &out).unwrap();
-    let text = fs::read_to_string(&out).unwrap();
-    assert!(text.lines().any(|line| line == "packslip="), "{text}");
-    assert!(
-        text.lines().any(|line| line == "packslip-attest=link"),
-        "{text}"
-    );
+    insta::assert_snapshot!(fs::read_to_string(&out).unwrap(), @r#"
+    has_assets=true
+    tag=v1.2.3
+    matrix={"include":[{"id":"linux-x64","labels":["ubuntu-26.04"],"macos_signing":"none"}]}
+    version=1.2.3
+    packslip=
+    packslip-attest=link
+    assets-attest=link
+    "#);
 }
 
 /// Each refusal names the entry's path and what is wrong with it.
 #[test]
 fn a_generated_path_that_leaves_the_tarball_fails_the_load() {
-    for (path, said) in [
-        ("../share/x.kdl", "has a .. component"),
-        ("share/../../x", "has a .. component"),
-        ("/etc/x", "is absolute"),
-        ("-x/y.kdl", "starts with '-'"),
-        ("share/--help", "starts with '-'"),
-        ("share/", "ends in /"),
-        ("", "is empty"),
-        (".", "names the tarball's directory"),
-        ("share\\x.kdl", "use only ASCII"),
-        ("share/caf\u{e9}.kdl", "use only ASCII"),
-        (
-            "share/{version}.kdl",
-            "not {bin}, {id}, {os}, {arch}, {triple}",
-        ),
+    let mut lines = Vec::new();
+    for path in [
+        "../share/x.kdl",
+        "share/../../x",
+        "/etc/x",
+        "-x/y.kdl",
+        "share/--help",
+        "share/",
+        "",
+        ".",
+        "share\\x.kdl",
+        "share/caf\u{e9}.kdl",
+        "share/{version}.kdl",
     ] {
         let error = with(&indoc::formatdoc! {r"
             assets:
@@ -868,27 +902,24 @@ fn a_generated_path_that_leaves_the_tarball_fails_the_load() {
               linux-x64: {{}}
         "})
         .expect_err(path);
-        let text = format!("{error:#}");
-        assert!(text.contains("assets.generated[0].path"), "{path}: {text}");
-        assert!(text.contains(said), "{path}: {text}");
+        lines.push(format!("{path:?}: {error:#}"));
     }
+    insta::assert_snapshot!("invalid_generated_paths", lines.join("\n"));
 }
 
 /// A path that equals, contains, or sits under another one, or replaces
 /// the binary, however it is spelled, fails the load.
 #[test]
 fn generated_paths_name_distinct_files() {
-    for (paths, said) in [
-        (
-            &["share/a.kdl", "./share//a.kdl"][..],
-            "assets.generated[0]",
-        ),
-        (&["share/a.kdl", "Share/A.kdl"][..], "assets.generated[0]"),
-        (&["share", "share/a.kdl"][..], "assets.generated[0]"),
-        (&["share/a.kdl", "share"][..], "assets.generated[0]"),
-        (&["./demo"][..], r#""demo""#),
-        (&["Demo"][..], r#""demo""#),
-        (&["demo/x"][..], r#""demo""#),
+    let mut lines = Vec::new();
+    for paths in [
+        &["share/a.kdl", "./share//a.kdl"][..],
+        &["share/a.kdl", "Share/A.kdl"][..],
+        &["share", "share/a.kdl"][..],
+        &["share/a.kdl", "share"][..],
+        &["./demo"][..],
+        &["Demo"][..],
+        &["demo/x"][..],
     ] {
         let listed: String = paths
             .iter()
@@ -909,10 +940,17 @@ fn generated_paths_name_distinct_files() {
             {listed}  linux-x64: {{}}
         "})
         .expect_err(&listed);
-        let text = format!("{error:#}");
-        assert!(text.contains(said), "{listed}: {text}");
-        assert!(text.contains("target linux-x64"), "{listed}: {text}");
+        lines.push(format!("{paths:?}: {error:#}"));
     }
+    insta::assert_snapshot!(lines.join("\n"), @r#"
+    ["share/a.kdl", "./share//a.kdl"]: .config/ver.yaml:15:5: assets.generated: assets.generated[1].path "./share//a.kdl" (target linux-x64) equals, contains, or sits under assets.generated[0].path: each names its own file
+    ["share/a.kdl", "Share/A.kdl"]: .config/ver.yaml:15:5: assets.generated: assets.generated[1].path "Share/A.kdl" (target linux-x64) equals, contains, or sits under assets.generated[0].path: each names its own file
+    ["share", "share/a.kdl"]: .config/ver.yaml:15:5: assets.generated: assets.generated[1].path "share/a.kdl" (target linux-x64) equals, contains, or sits under assets.generated[0].path: each names its own file
+    ["share/a.kdl", "share"]: .config/ver.yaml:15:5: assets.generated: assets.generated[1].path "share" (target linux-x64) equals, contains, or sits under assets.generated[0].path: each names its own file
+    ["./demo"]: .config/ver.yaml:15:5: assets.generated: assets.generated[0].path "./demo" (target linux-x64) would replace "demo", which the tarball already packs
+    ["Demo"]: .config/ver.yaml:15:5: assets.generated: assets.generated[0].path "Demo" (target linux-x64) would replace "demo", which the tarball already packs
+    ["demo/x"]: .config/ver.yaml:15:5: assets.generated: assets.generated[0].path "demo/x" (target linux-x64) would replace "demo", which the tarball already packs
+    "#);
 }
 
 /// A path with `{id}` names a file per target, so two targets that share
@@ -948,9 +986,7 @@ fn a_generated_path_may_not_replace_a_listed_file() {
           linux-x64: {}
     "})
     .expect_err("license is LICENSE");
-    let text = format!("{error:#}");
-    assert!(text.contains("assets.generated[0].path"), "{text}");
-    assert!(text.contains(r#""LICENSE""#), "{text}");
+    insta::assert_snapshot!(format!("{error:#}"), @r#".config/ver.yaml:16:5: assets.generated: assets.generated[0].path "license" (target linux-x64) would replace "LICENSE", which the tarball already packs"#);
 }
 
 #[test]
@@ -964,10 +1000,10 @@ fn raw_target_stages_file_without_tar_and_keeps_in_place_file_intact() {
             file: build/App.pkg
     "#})
     .unwrap();
-    let root = tempfile::TempDir::new().unwrap();
-    write_cargo(root.path(), "1.2.3");
-    fs::create_dir_all(root.path().join("build")).unwrap();
-    fs::write(root.path().join("build/App.pkg"), b"pkg-payload").unwrap();
+    let suite = Suite::new("assets-raw-stage");
+    let root = suite.scenario("raw");
+    write_cargo(&root, "1.2.3");
+    root.file("build/App.pkg", b"pkg-payload");
 
     let planned = plan(&config, root.path()).unwrap();
     let staged = super::build(&planned, "macos-pkg", root.path(), None).unwrap();
@@ -990,7 +1026,7 @@ fn raw_target_stages_file_without_tar_and_keeps_in_place_file_intact() {
 }
 
 #[test]
-fn raw_target_rejects_missing_file_and_source_or_destination_symlinks() {
+fn raw_target_rejects_missing_file() {
     let config = with(indoc::indoc! {r#"
         assets:
           macos-pkg:
@@ -1000,35 +1036,52 @@ fn raw_target_rejects_missing_file_and_source_or_destination_symlinks() {
             file: build/App.pkg
     "#})
     .unwrap();
-    let root = tempfile::TempDir::new().unwrap();
-    write_cargo(root.path(), "1.2.3");
+    let suite = Suite::new("assets-raw-missing");
+    let root = suite.scenario("missing");
+    write_cargo(&root, "1.2.3");
     let planned = plan(&config, root.path()).unwrap();
 
     let missing = super::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
-    let missing_text = format!("{missing:#}");
-    assert!(
-        missing_text.contains("assets.macos-pkg.file"),
-        "{missing_text}"
-    );
-    assert!(missing_text.contains("App.pkg"), "{missing_text}");
+    let missing_text = format!("{missing:#}").replace(&root.path().display().to_string(), "<root>");
+    insta::assert_snapshot!(missing_text, @"assets.macos-pkg.file: <root>/build/App.pkg is missing after the build");
+}
 
-    let outside = tempfile::TempDir::new().unwrap();
-    let secret = outside.path().join("secret.pkg");
-    fs::write(&secret, b"outside").unwrap();
-    fs::create_dir_all(root.path().join("build")).unwrap();
+#[test]
+fn raw_target_rejects_source_or_destination_symlinks() {
+    let config = with(indoc::indoc! {r#"
+        assets:
+          macos-pkg:
+            runner: big
+            format: raw
+            build: ["true"]
+            file: build/App.pkg
+    "#})
+    .unwrap();
+    let suite = Suite::new("assets-raw-symlinks");
+    let root = suite.scenario("raw");
+    write_cargo(&root, "1.2.3");
+    let planned = plan(&config, root.path()).unwrap();
+
+    let outside = suite.scenario("outside");
+    let secret = outside.file("secret.pkg", b"outside");
+    root.dir("build");
     symlink(&secret, root.path().join("build/App.pkg")).unwrap();
 
     let src_link = super::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
-    let src_text = format!("{src_link:#}");
-    assert!(src_text.contains("symlink"), "{src_text}");
+    let src_text = format!("{src_link:#}")
+        .replace(&root.path().display().to_string(), "<root>")
+        .replace(&outside.path().display().to_string(), "<outside>");
+    insta::assert_snapshot!(src_text, @"assets.macos-pkg.file: <root>/build/App.pkg is a symlink; raw targets accept only a regular file");
 
-    fs::remove_file(root.path().join("build/App.pkg")).unwrap();
-    fs::write(root.path().join("build/App.pkg"), b"legit").unwrap();
+    root.remove("build/App.pkg");
+    root.file("build/App.pkg", b"legit");
     symlink(&secret, root.path().join("App.pkg")).unwrap();
 
     let dest_link = super::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
-    let dest_text = format!("{dest_link:#}");
-    assert!(dest_text.contains("symlink"), "{dest_text}");
+    let dest_text = format!("{dest_link:#}")
+        .replace(&root.path().display().to_string(), "<root>")
+        .replace(&outside.path().display().to_string(), "<outside>");
+    insta::assert_snapshot!(dest_text, @"destination <root>/App.pkg is a symlink; refusing to stage raw asset");
     assert_eq!(fs::read(&secret).unwrap(), b"outside");
 }
 
@@ -1042,19 +1095,16 @@ fn zip_target_packs_zip_archive_with_executable_bits() {
             format: zip
     "#})
     .unwrap();
-    let root = tempfile::TempDir::new().unwrap();
-    write_cargo(root.path(), "1.2.3");
-    let out = root.path().join("out");
-    fs::create_dir_all(&out).unwrap();
-    let bin = out.join("verctl");
-    fs::write(
-        &bin,
+    let suite = Suite::new("assets-zip-target");
+    let root = suite.scenario("zip");
+    write_cargo(&root, "1.2.3");
+    let bin = root.file(
+        "out/verctl",
         indoc::indoc! {"
             #!/bin/sh
             echo zip
         "},
-    )
-    .unwrap();
+    );
     fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
 
     let planned = plan(&config, root.path()).unwrap();
@@ -1075,18 +1125,27 @@ fn external_target_omits_matrix_row_and_refuses_release_asset_build() {
             name: App.pkg
     "})
     .unwrap();
-    let root = tempfile::TempDir::new().unwrap();
-    write_cargo(root.path(), "1.2.3");
+    let suite = Suite::new("assets-external-target");
+    let root = suite.scenario("external");
+    write_cargo(&root, "1.2.3");
     let planned = plan(&config, root.path()).unwrap();
     assert!(planned.is_external("macos-pkg"));
     assert!(!planned.is_external("linux-x64"));
 
     let out = root.path().join("out");
     super::write_github_output(&planned, &out).unwrap();
-    let text = fs::read_to_string(&out).unwrap();
-    assert!(text.contains("has_assets=true\n"), "{text}");
-    assert!(text.contains(r#""linux-x64""#), "{text}");
-    assert!(!text.contains(r#""macos-pkg""#), "{text}");
+    insta::assert_snapshot!(
+        fs::read_to_string(&out).unwrap(),
+        @r#"
+        has_assets=true
+        tag=v1.2.3
+        matrix={"include":[{"id":"linux-x64","labels":["ubuntu-26.04"],"macos_signing":"none"}]}
+        version=1.2.3
+        packslip=
+        packslip-attest=
+        assets-attest=
+        "#
+    );
 
     let external_only = with(indoc::indoc! {"
         assets:
@@ -1099,14 +1158,21 @@ fn external_target_omits_matrix_row_and_refuses_release_asset_build() {
     let ext_plan = plan(&external_only, root.path()).unwrap();
     let ext_out = root.path().join("ext-out");
     super::write_github_output(&ext_plan, &ext_out).unwrap();
-    let ext_text = fs::read_to_string(&ext_out).unwrap();
-    assert!(ext_text.contains("has_assets=false\n"), "{ext_text}");
-    assert!(ext_text.contains("matrix={\"include\":[]}\n"), "{ext_text}");
+    insta::assert_snapshot!(
+        fs::read_to_string(&ext_out).unwrap(),
+        @r#"
+        has_assets=false
+        tag=v1.2.3
+        matrix={"include":[]}
+        version=1.2.3
+        packslip=
+        packslip-attest=
+        assets-attest=
+        "#
+    );
 
     let err = super::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
-    let msg = format!("{err:#}");
-    assert!(msg.contains("external"), "{msg}");
-    assert!(msg.contains("--assets-dir"), "{msg}");
+    insta::assert_snapshot!(format!("{err:#}"), @r#"target "macos-pkg" is external; build it in its own job and pass it to `verctl release --assets-dir`"#);
 }
 
 #[test]
@@ -1119,12 +1185,10 @@ fn macos_signing_archive_aborts_before_packing_when_notary_env_is_missing() {
             prepare: []
     "#})
     .unwrap();
-    let root = tempfile::TempDir::new().unwrap();
-    write_cargo(root.path(), "1.2.3");
-    let bin_dir = root.path().join("target/aarch64-apple-darwin/release");
-    fs::create_dir_all(&bin_dir).unwrap();
-    let bin = bin_dir.join("verctl");
-    fs::write(&bin, "binary").unwrap();
+    let suite = Suite::new("assets-macos-signing");
+    let root = suite.scenario("missing-notary");
+    write_cargo(&root, "1.2.3");
+    let bin = root.file("target/aarch64-apple-darwin/release/verctl", "binary");
     fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
 
     let planned = plan(&config, root.path()).unwrap();
@@ -1137,12 +1201,12 @@ fn macos_signing_archive_aborts_before_packing_when_notary_env_is_missing() {
 
 #[test]
 fn multi_file_raw_target_runs_build_once_and_stages_every_output() {
-    let root = tempfile::TempDir::new().unwrap();
-    write_cargo(root.path(), "1.2.3");
-    let build_script = root.path().join("build-bundle.sh");
+    let suite = Suite::new("assets-multi-raw");
+    let root = suite.scenario("multi");
+    write_cargo(&root, "1.2.3");
     let counter = root.path().join("build-count");
-    fs::write(
-        &build_script,
+    let build_script = root.file(
+        "build-bundle.sh",
         indoc::formatdoc! {r#"
             #!/bin/sh
             set -eu
@@ -1152,8 +1216,7 @@ fn multi_file_raw_target_runs_build_once_and_stages_every_output() {
             printf 'app' > "{root}/build/Demo.app.zip"
             printf 'cfg' > "{root}/build/demo.mobileconfig"
         "#, counter = counter.display(), root = root.path().display()},
-    )
-    .unwrap();
+    );
     fs::set_permissions(&build_script, fs::Permissions::from_mode(0o755)).unwrap();
 
     let config = with(&indoc::formatdoc! {r#"
@@ -1182,9 +1245,15 @@ fn multi_file_raw_target_runs_build_once_and_stages_every_output() {
 
     let out = root.path().join("out");
     super::write_github_output(&planned, &out).unwrap();
-    let text = fs::read_to_string(&out).unwrap();
-    assert!(text.contains("packslip-attest=\n"), "{text}");
-    assert!(text.contains("assets-attest=true\n"), "{text}");
+    insta::assert_snapshot!(fs::read_to_string(&out).unwrap(), @r#"
+    has_assets=true
+    tag=v1.2.3
+    matrix={"include":[{"id":"macos-bundle","labels":["macos-15"],"macos_signing":"none"}]}
+    version=1.2.3
+    packslip=
+    packslip-attest=
+    assets-attest=true
+    "#);
 
     let packslip_items = packslip::declared(&config, &planned);
     let packslip_names: Vec<&str> = packslip_items
@@ -1215,8 +1284,9 @@ fn multi_file_raw_target_runs_build_once_and_stages_every_output() {
 
 #[test]
 fn plan_derives_macos_package_outputs_and_packslip_declared() {
-    let root = tempfile::TempDir::new().unwrap();
-    write_cargo(root.path(), "1.2.3");
+    let suite = Suite::new("assets-macos-plan");
+    let root = suite.scenario("macos");
+    write_cargo(&root, "1.2.3");
     let config = with(indoc! {"
         assets:
           attest: true

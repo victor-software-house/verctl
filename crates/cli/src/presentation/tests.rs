@@ -153,14 +153,25 @@ fn a_drifted_version_fails_the_check_report() {
     });
     assert_eq!(report.outcome(), Outcome::Error);
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
-        .width(120)
+        .width(160)
         .capture(&report)
         .expect("pretty report");
     assert_eq!(pretty.stream(), Destination::Stderr);
-    let text = pretty.text();
-    assert!(text.contains("  served  ok"), "{text}");
-    assert!(text.contains("versions  differ"), "{text}");
-    assert!(text.contains("demo 1.0.0 -> 1.0.1"), "{text}");
+    assert_eq!(
+        pretty.text(),
+        formatdoc! {"
+              served  ok
+            versions  differ
+
+            ┌──────┬─────────┬───────┐
+            │ name ┆ default ┆ local │
+            ╞══════╪═════════╪═══════╡
+            │ demo ┆ 1.0.0   ┆ 1.0.1 │
+            └──────┴─────────┴───────┘
+
+            error · manifest versions differ from the merge-base of the default branch (demo 1.0.0 -> 1.0.1); write a .changeset fragment instead of editing versions
+        "}
+    );
 }
 
 fn sample_registry_report() -> Report {
@@ -254,8 +265,10 @@ fn empty_version_dry_run_reports_both_states() {
         .width(80)
         .capture(&report)
         .expect("version report");
-    assert!(pretty.text().contains("no version-changing fragments"));
-    assert!(pretty.text().contains("nothing written"));
+    insta::assert_snapshot!(pretty.text(), @"
+      no-op  no version-changing fragments
+    dry-run  nothing written
+    ");
 }
 
 #[test]
@@ -276,9 +289,12 @@ fn closed_stale_version_pr_renders_closed_row() {
         .width(80)
         .capture(&report)
         .expect("version report");
-    assert!(pretty.text().contains("closed"), "{}", pretty.text());
-    assert!(pretty.text().contains(url), "{}", pretty.text());
-    assert!(!pretty.text().contains("no-op"), "{}", pretty.text());
+    assert_eq!(
+        pretty.text(),
+        formatdoc! {"
+            closed  {url}
+        "}
+    );
 }
 
 /// A release URL is copied out of CI logs, so the fallback width must not
@@ -302,11 +318,7 @@ fn release_urls_stay_whole_at_the_fallback_width() {
         .width(80)
         .capture(&report)
         .expect("publish report");
-    assert!(
-        pretty.text().lines().any(|line| line.contains(url)),
-        "{}",
-        pretty.text()
-    );
+    insta::assert_snapshot!(pretty.text(), @"release  https://github.com/victor-software-house/example-repository/releases/tag/example-package@12.34.56");
 }
 
 #[test]

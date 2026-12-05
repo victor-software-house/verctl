@@ -1,22 +1,21 @@
-use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use indoc::{formatdoc, indoc};
-use tempfile::TempDir;
+use verctl_test_support::Suite;
 
 use super::{cargo_opts_out, opt_out};
 
 #[test]
 fn a_private_package_json_opts_out() {
-    let dir = TempDir::new().expect("tempdir");
-    let manifest = dir.path().join("package.json");
-    fs::write(&manifest, r#"{"name": "web", "private": true}"#).expect("write");
+    let suite = Suite::new("workspace-opt-out");
+    let dir = suite.scenario("private-package-json");
+    let manifest = dir.file("package.json", r#"{"name": "web", "private": true}"#);
     assert_eq!(
         opt_out(&manifest, dir.path()).expect("json"),
         Some(r#"package.json sets "private": true"#)
     );
-    fs::write(&manifest, r#"{"name": "web"}"#).expect("write");
+    dir.file("package.json", r#"{"name": "web"}"#);
     assert_eq!(opt_out(&manifest, dir.path()).expect("json"), None);
     assert_eq!(
         opt_out(&dir.path().join("missing/Cargo.toml"), dir.path()).expect("missing"),
@@ -60,12 +59,13 @@ fn publish_false_and_an_empty_list_opt_out() {
 /// as Cargo does.
 #[test]
 fn an_inherited_publish_reads_the_workspace_root() {
-    let dir = TempDir::new().expect("tempdir");
+    let suite = Suite::new("workspace-opt-out");
+    let dir = suite.scenario("inherited-publish");
+    dir.dir("crates/a");
     let member = dir.path().join("crates/a/Cargo.toml");
-    fs::create_dir_all(member.parent().expect("parent")).expect("dir");
-    let root = |line: &str| {
-        fs::write(
-            dir.path().join("Cargo.toml"),
+    let write_root = |line: &str| {
+        dir.file(
+            "Cargo.toml",
             formatdoc! {r#"
                 [workspace]
                 members = ["crates/a"]
@@ -73,21 +73,20 @@ fn an_inherited_publish_reads_the_workspace_root() {
                 [workspace.package]
                 {line}
             "#},
-        )
-        .expect("write");
+        );
     };
     let text = indoc! {r#"
         [package]
         name = "a"
         publish.workspace = true
     "#};
-    root("publish = false");
+    write_root("publish = false");
     assert!(
         cargo_opts_out(&member, text, dir.path())
             .expect("toml")
             .is_some()
     );
-    root(r#"edition = "2024""#);
+    write_root(r#"edition = "2024""#);
     assert!(
         cargo_opts_out(&member, text, dir.path())
             .expect("toml")
@@ -99,32 +98,31 @@ fn an_inherited_publish_reads_the_workspace_root() {
 /// count, and a malformed one does not fail the check.
 #[test]
 fn the_workspace_search_stops_at_the_tree() {
-    let dir = TempDir::new().expect("tempdir");
+    let suite = Suite::new("workspace-opt-out");
+    let dir = suite.scenario("stops-at-tree");
+    dir.dir("repo/crates/a");
     let tree = dir.path().join("repo");
     let member = tree.join("crates/a/Cargo.toml");
-    fs::create_dir_all(member.parent().expect("parent")).expect("dir");
     let text = indoc! {r#"
         [package]
         name = "a"
         publish.workspace = true
     "#};
-    let above = dir.path().join("Cargo.toml");
-    fs::write(
-        &above,
+    dir.file(
+        "Cargo.toml",
         indoc! {"
             [workspace]
 
             [workspace.package]
             publish = false
         "},
-    )
-    .expect("write");
+    );
     assert!(
         cargo_opts_out(&member, text, &tree)
             .expect("toml")
             .is_none()
     );
-    fs::write(&above, "[workspace").expect("write");
+    dir.file("Cargo.toml", "[workspace");
     assert!(
         cargo_opts_out(&member, text, &tree)
             .expect("toml")
@@ -136,21 +134,20 @@ fn the_workspace_search_stops_at_the_tree() {
 /// workspace outside the tree does not count, as in the merge-base copy.
 #[test]
 fn a_symlinked_workspace_manifest_is_skipped() {
-    let dir = TempDir::new().expect("tempdir");
+    let suite = Suite::new("workspace-opt-out");
+    let dir = suite.scenario("symlink-manifest");
+    dir.dir("repo/crates/a");
     let tree = dir.path().join("repo");
     let member = tree.join("crates/a/Cargo.toml");
-    fs::create_dir_all(member.parent().expect("parent")).expect("dir");
-    let outside = dir.path().join("outside.toml");
-    fs::write(
-        &outside,
+    let outside = dir.file(
+        "outside.toml",
         indoc! {"
             [workspace]
 
             [workspace.package]
             publish = false
         "},
-    )
-    .expect("write");
+    );
     symlink(&outside, tree.join("Cargo.toml")).expect("symlink");
     let text = indoc! {r#"
         [package]
@@ -162,7 +159,7 @@ fn a_symlinked_workspace_manifest_is_skipped() {
             .expect("toml")
             .is_none()
     );
-    fs::write(&outside, "[workspace").expect("write");
+    dir.file("outside.toml", "[workspace");
     assert!(
         cargo_opts_out(&member, text, &tree)
             .expect("toml")
@@ -176,21 +173,21 @@ fn a_symlinked_workspace_manifest_is_skipped() {
 /// no links.
 #[test]
 fn a_workspace_behind_a_directory_symlink_is_skipped() {
-    let dir = TempDir::new().expect("tempdir");
-    let tree = dir.path().join("repo");
-    let real = tree.join("real");
-    fs::create_dir_all(real.join("a")).expect("dir");
-    fs::create_dir_all(tree.join("crates/a")).expect("dir");
-    fs::write(
-        real.join("Cargo.toml"),
+    let suite = Suite::new("workspace-opt-out");
+    let dir = suite.scenario("symlink-dir");
+    dir.dir("repo/real/a");
+    dir.dir("repo/crates/a");
+    dir.file(
+        "repo/real/Cargo.toml",
         indoc! {"
             [workspace]
 
             [workspace.package]
             publish = false
         "},
-    )
-    .expect("write");
+    );
+    let tree = dir.path().join("repo");
+    let real = tree.join("real");
     symlink("real", tree.join("linked")).expect("symlink");
     symlink("../real/a", tree.join("crates/b")).expect("symlink");
     let named = |workspace: &str| {

@@ -1,12 +1,10 @@
 //! Fragment consumption, changelog writing, and Version PR notes, including
 //! pull request and commit links.
 
-use std::fs;
 use std::path::PathBuf;
 
 use indoc::{formatdoc, indoc};
 use serde_json::json;
-use tempfile::TempDir;
 use tokio::task;
 use verctl::config::Config;
 use verctl::driver::{Driver, Format};
@@ -16,7 +14,7 @@ use verctl::release;
 use wiremock::matchers::{body_partial_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common;
+use crate::common::{self, Suite, TestRepo};
 
 #[test]
 fn contributing_fragments_skip_unused() {
@@ -60,9 +58,9 @@ fn contributing_fragments_skip_unused() {
 
 #[test]
 fn consume_fragments_deletes_the_files() {
-    let root = TempDir::new().unwrap();
-    let path = root.path().join("gone.md");
-    fs::write(&path, "x").unwrap();
+    let suite = Suite::new("release-consume-fragments");
+    let root = suite.scenario("consume");
+    let path = root.file("gone.md", "x");
     let fragment = Fragment {
         path: path.clone(),
         packages: vec![PackageBump {
@@ -79,7 +77,8 @@ fn consume_fragments_deletes_the_files() {
 
 #[test]
 fn prepend_changelog_creates_and_inserts() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("release-prepend-changelog");
+    let root = suite.scenario("prepend");
     let path = root.path().join("CHANGELOG.md");
     release::prepend_changelog(
         &path,
@@ -91,7 +90,7 @@ fn prepend_changelog_creates_and_inserts() {
         "},
     )
     .unwrap();
-    let first = fs::read_to_string(&path).unwrap();
+    let first = root.read("CHANGELOG.md");
     assert!(
         first.starts_with(indoc! {"
             # Changelog
@@ -110,7 +109,7 @@ fn prepend_changelog_creates_and_inserts() {
         "},
     )
     .unwrap();
-    let next = fs::read_to_string(&path).unwrap();
+    let next = root.read("CHANGELOG.md");
     assert!(next.contains("## demo 1.0.2"), "{next}");
     assert!(
         next.find("1.0.2").unwrap() < next.find("1.0.1").unwrap(),
@@ -120,8 +119,8 @@ fn prepend_changelog_creates_and_inserts() {
 
 #[test]
 fn write_changelogs_renders_fragment_summaries() {
-    let root = TempDir::new().unwrap();
-    let changelog = root.path().join("CHANGELOG.md");
+    let suite = Suite::new("release-write-changelogs");
+    let root = suite.scenario("render");
     let frag_path = root.path().join("note.md");
     let fragment = fragment::parse_str(
         indoc! {"
@@ -146,28 +145,35 @@ fn write_changelogs_renders_fragment_summaries() {
             after: None,
         },
     }];
-    common::write_config(
-        root.path(),
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).unwrap();
+    let config = Config::load(&config_path).unwrap();
     release::write_changelogs(&config, root.path(), &plan, &[fragment]).unwrap();
-    let body = fs::read_to_string(&changelog).unwrap();
-    assert!(body.contains("## demo 1.0.1"), "{body}");
-    assert!(body.contains("Local prepare writes versions"), "{body}");
+    let body = root.read("CHANGELOG.md");
+    assert_eq!(
+        body,
+        indoc! {"
+            # Changelog
+
+            ## demo 1.0.1
+
+            - Local prepare writes versions.
+        "}
+    );
 }
 
 #[test]
 fn each_package_gets_its_own_changelog() {
-    let root = TempDir::new().unwrap();
-    fs::create_dir_all(root.path().join("crates/a")).unwrap();
-    fs::create_dir_all(root.path().join("crates/b")).unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("release-per-package-changelog");
+    let root = suite.scenario("multi");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: a
@@ -176,28 +182,24 @@ fn each_package_gets_its_own_changelog() {
                 path: crates/b/Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("crates/a/Cargo.toml"),
+    root.file(
+        "crates/a/Cargo.toml",
         indoc! {r#"
             [package]
             name = "a"
             version = "1.0.0"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        root.path().join("crates/b/Cargo.toml"),
+    );
+    root.file(
+        "crates/b/Cargo.toml",
         indoc! {r#"
             [package]
             name = "b"
             version = "2.0.0"
         "#},
-    )
-    .unwrap();
-    let changes = root.path().join(".changeset");
-    fs::create_dir_all(&changes).unwrap();
-    fs::write(
-        changes.join("both.md"),
+    );
+    root.file(
+        ".changeset/both.md",
         indoc! {"
             ---
             a: patch
@@ -206,8 +208,7 @@ fn each_package_gets_its_own_changelog() {
 
             Two crates.
         "},
-    )
-    .unwrap();
+    );
     let output = common::verctl()
         .current_dir(root.path())
         .args(["version", "--no-pr"])
@@ -218,21 +219,34 @@ fn each_package_gets_its_own_changelog() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let a = fs::read_to_string(root.path().join("crates/a/CHANGELOG.md")).unwrap();
-    let b = fs::read_to_string(root.path().join("crates/b/CHANGELOG.md")).unwrap();
-    assert!(a.contains("## a 1.0.1"), "{a}");
-    assert!(b.contains("## b 2.1.0"), "{b}");
-    assert!(!a.contains("## b "), "{a}");
-    assert!(!b.contains("## a "), "{b}");
+    assert_eq!(
+        root.read("crates/a/CHANGELOG.md"),
+        indoc! {"
+            # Changelog
+
+            ## a 1.0.1
+
+            - Two crates.
+        "}
+    );
+    assert_eq!(
+        root.read("crates/b/CHANGELOG.md"),
+        indoc! {"
+            # Changelog
+
+            ## b 2.1.0
+
+            - Two crates.
+        "}
+    );
 }
 
 #[test]
 fn notes_for_reads_each_package_changelog() {
-    let root = TempDir::new().unwrap();
-    fs::create_dir_all(root.path().join("crates/a")).unwrap();
-    fs::create_dir_all(root.path().join("crates/b")).unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("release-notes-for");
+    let root = suite.scenario("notes");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: a
@@ -241,8 +255,8 @@ fn notes_for_reads_each_package_changelog() {
                 path: crates/b/Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("crates/a/CHANGELOG.md"),
+    root.file(
+        "crates/a/CHANGELOG.md",
         indoc! {"
             # Changelog
 
@@ -254,10 +268,9 @@ fn notes_for_reads_each_package_changelog() {
 
             - Birth.
         "},
-    )
-    .unwrap();
-    fs::write(
-        root.path().join("crates/b/CHANGELOG.md"),
+    );
+    root.file(
+        "crates/b/CHANGELOG.md",
         indoc! {"
             # Changelog
 
@@ -265,28 +278,37 @@ fn notes_for_reads_each_package_changelog() {
 
             - Second crate.
         "},
-    )
-    .unwrap();
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).unwrap();
+    );
+    let config = Config::load(&config_path).unwrap();
     let notes = release::notes_for(&config, root.path(), [("a", "1.0.1"), ("b", "2.1.0")]);
-    assert!(notes.contains("## a 1.0.1"), "{notes}");
-    assert!(notes.contains("First crate"), "{notes}");
-    assert!(notes.contains("## b 2.1.0"), "{notes}");
-    assert!(!notes.contains("## a 1.0.0"), "{notes}");
+    assert_eq!(
+        notes,
+        indoc! {"
+            ## a 1.0.1
+
+            - First crate.
+
+
+            ## b 2.1.0
+
+            - Second crate.
+        "}
+    );
 }
 
 #[test]
 fn missing_changelog_section_fails_closed() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("release-missing-changelog");
+    let root = suite.scenario("missing");
+    let config_path = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    let config = Config::load(&root.path().join(common::TEST_CONFIG_FILE)).unwrap();
+    let config = Config::load(&config_path).unwrap();
     let err =
         release::require_changelog_versions(&config, root.path(), [("demo", "1.0.1")]).unwrap_err();
     assert!(format!("{err:#}").contains("demo@1.0.1"), "{err:#}");
@@ -481,29 +503,26 @@ fn named_or_bare_heading_covers_the_version() {
 
 #[test]
 fn local_prepare_writes_changelog_and_consumes() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("release-local-prepare");
+    let root = suite.scenario("local");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.0.0"
         "#},
-    )
-    .unwrap();
-    let changes = root.path().join(".changeset");
-    fs::create_dir_all(&changes).unwrap();
-    let frag = changes.join("bump.md");
-    fs::write(
-        &frag,
+    );
+    let frag = root.file(
+        ".changeset/bump.md",
         indoc! {"
             ---
             demo: patch
@@ -511,8 +530,7 @@ fn local_prepare_writes_changelog_and_consumes() {
 
             Patch.
         "},
-    )
-    .unwrap();
+    );
     let output = common::verctl()
         .current_dir(root.path())
         .args(["version", "--no-pr"])
@@ -527,49 +545,49 @@ fn local_prepare_writes_changelog_and_consumes() {
         !frag.exists(),
         "version consumes fragments after writing CHANGELOG"
     );
-    let log = fs::read_to_string(root.path().join("CHANGELOG.md")).unwrap();
-    assert!(log.contains("# Changelog"), "{log}");
-    assert!(log.contains("## demo 1.0.1"), "{log}");
-    assert!(log.contains("Patch."), "{log}");
+    assert_eq!(
+        root.read("CHANGELOG.md"),
+        indoc! {"
+            # Changelog
+
+            ## demo 1.0.1
+
+            - Patch.
+        "}
+    );
 }
 
 /// A squash-merged fragment links its pull request, and one pushed straight
 /// to the branch links its commit.
 #[test]
 fn prepare_links_the_pull_request_or_commit_that_added_each_fragment() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("release-changelog-links");
+    let repo = TestRepo::init(suite.scenario("links"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    repo.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.0.0"
         "#},
-    )
-    .unwrap();
-    common::init(root.path());
-    common::git(
-        root.path(),
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://github.com/acme/demo.git",
-        ],
     );
-    common::commit_all(root.path(), "chore: start");
-    let changes = root.path().join(".changeset");
-    fs::create_dir_all(&changes).unwrap();
-    fs::write(
-        changes.join("parser.md"),
+    repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/acme/demo.git",
+    ]);
+    repo.commit("chore: start");
+    repo.file(
+        ".changeset/parser.md",
         indoc! {"
             ---
             demo: patch
@@ -577,11 +595,10 @@ fn prepare_links_the_pull_request_or_commit_that_added_each_fragment() {
 
             Fix the parser
         "},
-    )
-    .unwrap();
-    common::commit_all(root.path(), "fix: the parser (#12)");
-    fs::write(
-        changes.join("direct.md"),
+    );
+    repo.commit("fix: the parser (#12)");
+    repo.file(
+        ".changeset/direct.md",
         indoc! {"
             ---
             demo: patch
@@ -589,11 +606,10 @@ fn prepare_links_the_pull_request_or_commit_that_added_each_fragment() {
 
             Fix the reader
         "},
-    )
-    .unwrap();
-    let direct = common::commit_all(root.path(), "fix: the reader");
+    );
+    let direct = repo.commit("fix: the reader");
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .env_remove("GITHUB_TOKEN")
         .env_remove("GH_TOKEN")
         .args(["version", "--no-pr"])
@@ -604,55 +620,50 @@ fn prepare_links_the_pull_request_or_commit_that_added_each_fragment() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let log = fs::read_to_string(root.path().join("CHANGELOG.md")).unwrap();
-    assert!(
-        log.contains("- Fix the parser ([#12](https://github.com/acme/demo/pull/12))."),
-        "{log}"
-    );
-    let short = &direct[..7];
-    assert!(
-        log.contains(&format!(
-            "- Fix the reader ([`{short}`](https://github.com/acme/demo/commit/{direct}))."
-        )),
-        "{log}"
-    );
+    let log = repo
+        .root()
+        .read("CHANGELOG.md")
+        .replace(&direct, "<direct>")
+        .replace(&direct[..7], "<short>");
+    insta::assert_snapshot!(log, @"
+    # Changelog
+
+    ## demo 1.0.1
+
+    - Fix the reader ([`<short>`](https://github.com/acme/demo/commit/<direct>)).
+    - Fix the parser ([#12](https://github.com/acme/demo/pull/12)).
+    ");
 }
 
 #[test]
 fn changelog_links_honor_github_server_url() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("release-changelog-server-url");
+    let repo = TestRepo::init(suite.scenario("server-url"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    repo.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.0.0"
         "#},
-    )
-    .unwrap();
-    common::init(root.path());
-    common::git(
-        root.path(),
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://github.example.com/acme/demo.git",
-        ],
     );
-    common::commit_all(root.path(), "chore: start");
-    let changes = root.path().join(".changeset");
-    fs::create_dir_all(&changes).unwrap();
-    fs::write(
-        changes.join("parser.md"),
+    repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.example.com/acme/demo.git",
+    ]);
+    repo.commit("chore: start");
+    repo.file(
+        ".changeset/parser.md",
         indoc! {"
             ---
             demo: patch
@@ -660,11 +671,10 @@ fn changelog_links_honor_github_server_url() {
 
             Fix the parser
         "},
-    )
-    .unwrap();
-    common::commit_all(root.path(), "fix: the parser (#12)");
+    );
+    repo.commit("fix: the parser (#12)");
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .env("GITHUB_SERVER_URL", "https://github.example.com/")
         .args(["version", "--no-pr"])
         .output()
@@ -674,7 +684,7 @@ fn changelog_links_honor_github_server_url() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let log = fs::read_to_string(root.path().join("CHANGELOG.md")).unwrap();
+    let log = repo.root().read("CHANGELOG.md");
     assert!(
         log.contains("- Fix the parser ([#12](https://github.example.com/acme/demo/pull/12))."),
         "{log}"
@@ -686,20 +696,17 @@ fn changelog_links_honor_github_server_url() {
 /// opening the Version PR against `main`.
 #[test]
 fn prepare_pr_without_a_known_base_fails_before_writing() {
-    let root = common::demo_root();
-    common::init(root.path());
-    common::git(
-        root.path(),
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://github.com/acme/demo.git",
-        ],
-    );
-    common::commit_all(root.path(), "chore: start");
+    let suite = Suite::new("release-pr-unknown-base");
+    let repo = TestRepo::init(common::demo_root(&suite));
+    repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/acme/demo.git",
+    ]);
+    repo.commit("chore: start");
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .env("GITHUB_TOKEN", "unused")
         .env_remove("GH_TOKEN")
         .env_remove("GITHUB_REF_NAME")
@@ -709,13 +716,22 @@ fn prepare_pr_without_a_known_base_fails_before_writing() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    assert!(stderr.contains("cannot tell which branch"), "{stderr}");
+    insta::assert_snapshot!(stderr, @"
+    ver: cannot tell which branch the Version PR targets: set VERCTL_DEFAULT_BRANCH,
+    or run `git remote set-head origin --auto`
+    ");
     assert!(
-        root.path().join(".changeset/bump.md").exists(),
+        repo.root().exists(".changeset/bump.md"),
         "the fragment stays"
     );
-    let manifest = fs::read_to_string(root.path().join("Cargo.toml")).unwrap();
-    assert!(manifest.contains(r#"version = "1.0.0""#), "{manifest}");
+    assert_eq!(
+        repo.root().read("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "1.0.0"
+        "#}
+    );
 }
 
 fn demo_plan() -> [PlanEntry; 1] {
@@ -886,9 +902,10 @@ fn a_patch_bang_entry_is_breaking_only_in_its_package() {
 
 #[tokio::test]
 async fn version_pr_closes_stale_open_pr_with_release_commit_comment() {
-    let root = TempDir::new().unwrap();
-    common::write_demo_package(root.path());
-    common::on_default_branch(root.path());
+    let suite = Suite::new("release-close-stale-pr");
+    let root = suite.scenario("stale");
+    common::write_demo_package(&root);
+    common::on_default_branch(&root);
     let head = common::git(root.path(), &["rev-parse", "HEAD"]);
     let pr_url = "https://github.com/acme/demo/pull/42";
     let server = MockServer::start().await;
@@ -969,9 +986,10 @@ async fn version_pr_closes_stale_open_pr_with_release_commit_comment() {
 
 #[tokio::test]
 async fn version_pr_noops_when_no_stale_pr_is_open() {
-    let root = TempDir::new().unwrap();
-    common::write_demo_package(root.path());
-    common::on_default_branch(root.path());
+    let suite = Suite::new("release-no-stale-pr");
+    let root = suite.scenario("noop");
+    common::write_demo_package(&root);
+    common::on_default_branch(&root);
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/pulls"))
@@ -1010,9 +1028,10 @@ async fn version_pr_noops_when_no_stale_pr_is_open() {
 
 #[tokio::test]
 async fn version_pr_does_not_close_pr_based_on_newer_commit() {
-    let root = TempDir::new().unwrap();
-    common::write_demo_package(root.path());
-    common::on_default_branch(root.path());
+    let suite = Suite::new("release-keep-newer-pr");
+    let root = suite.scenario("newer");
+    common::write_demo_package(&root);
+    common::on_default_branch(&root);
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/pulls"))
@@ -1071,8 +1090,9 @@ async fn version_pr_does_not_close_pr_based_on_newer_commit() {
 
 #[test]
 fn version_pr_noops_with_token_when_no_github_remote() {
-    let root = TempDir::new().unwrap();
-    common::write_demo_package(root.path());
+    let suite = Suite::new("release-no-remote-pr");
+    let root = suite.scenario("local");
+    common::write_demo_package(&root);
     let output = common::verctl()
         .current_dir(root.path())
         .env("GITHUB_TOKEN", "test-token")
