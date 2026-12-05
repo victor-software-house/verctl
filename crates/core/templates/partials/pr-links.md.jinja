@@ -1,0 +1,5 @@
+{%- for pr in pull_requests -%}
+  {%- if !loop.first %}, {% endif -%}
+  [#{{ pr.number }}]({{ pr.url }})
+  {%- if let Some((user, url)) = pr.external_credit() %} by [@{{ user }}]({{ url }}){% endif -%}
+{%- endfor -%}

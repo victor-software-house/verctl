@@ -9,17 +9,9 @@ description: structured multi-package Version PR body with graduation banner, ca
 | `core` | `0.8.0-rc.2` | `0.8.0` | minor | graduating |
 | `cli` | `0.4.0` | `0.4.1` | patch | stable |
 
-### Breaking Changes
-
-- **api**: refs #42 and refs #99.
-
 ### Highlights
 
 - **api**: refs #42 and refs #99.
-
-### Prerelease Rollup
-
-Kept 1, superseded 0, omitted 0 prerelease-only.
 
 <details>
 <summary><code>core</code> <code>0.8.0-rc.2</code> → <code>0.8.0</code></summary>
@@ -42,5 +34,9 @@ Kept 1, superseded 0, omitted 0 prerelease-only.
 - refs: #7 in CLI help.
 
 </details>
+
+### Breaking Changes
+
+- **api**: refs #42 and refs #99.
 
 <!-- verctl:graduate:core -->

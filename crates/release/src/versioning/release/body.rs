@@ -115,16 +115,17 @@ pub fn structured_pr_body(
 ) -> Result<String> {
     let names = normalized_graduated(graduated);
     let rows = build_package_rows(plan, &rendered.breaking_packages);
-    let any_prerelease = plan
-        .iter()
-        .any(|entry| Version::parse(&entry.to).is_ok_and(|ver| !ver.pre.is_empty()));
-    let mode_banner = if !names.is_empty() {
-        Some("Graduating prerelease to stable.")
-    } else if any_prerelease {
-        Some("Prerelease train active.")
+    let prerelease_tag = plan.iter().find_map(|entry| {
+        let ver = Version::parse(&entry.to).ok()?;
+        let pre = ver.pre.as_str();
+        (!pre.is_empty()).then(|| pre.split('.').next().unwrap_or(pre).to_owned())
+    });
+    let mode_banner_owned = if !names.is_empty() {
+        Some("Graduating prerelease to stable.".to_owned())
     } else {
-        None
+        prerelease_tag.map(|tag| format!("Prerelease train active (`{tag}`)."))
     };
+    let mode_banner = mode_banner_owned.as_deref();
     let stage_one = render_structured(
         template,
         &StructuredVersionPrInput {
@@ -132,7 +133,7 @@ pub fn structured_pr_body(
             packages: &rows,
             breaking: &rendered.breaking,
             highlights: &rendered.highlights,
-            rollup: rendered.rollup,
+            rollup: rendered.rollup.as_ref(),
             sections: &rendered.sections,
             omit_details: false,
             truncated: false,
@@ -149,7 +150,7 @@ pub fn structured_pr_body(
             packages: &rows,
             breaking: &rendered.breaking,
             highlights: &rendered.highlights,
-            rollup: rendered.rollup,
+            rollup: rendered.rollup.as_ref(),
             sections: &rendered.sections,
             omit_details: true,
             truncated: true,

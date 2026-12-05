@@ -18,7 +18,7 @@ All generated Markdown surfaces in `verctl` (`CHANGELOG.md`, Version PR bodies, 
 
 2. **Backward-compatible Changesets v3 `_:` metadata alongside `verctl:group`.**
    Parse fragment frontmatter through `ctl_core::input::Input` into package bumps plus an optional `_:` mapping (`FragmentMeta` with `#[serde(deny_unknown_fields)]`) supporting `kind`, `scope`, `highlight`, `prerelease_only`, `supersedes`, `stable_summary`, and `migration`.
-   Expand `Group` to `Security`, `Breaking`, `Deprecated`, `Removed`, `Added`, `Changed`, `Performance`, and `Fixed` (keeping ungrouped releases as flat lists when no fragment sets a group or breaking mark).
+   Expand `Group` to `Added`, `Changed`, `Performance`, `Fixed`, `Deprecated`, `Removed`, `Security`, and `Breaking` (keeping ungrouped releases as flat lists when no fragment sets a group or breaking mark).
    Reject setting both `verctl:group` and `_: { kind: ... }` on the same fragment, self-superseding fragments, and cycles in `supersedes`.
    - *Alternative considered*: Replace `verctl:group` and break existing fragments.
      That alternative lost because existing repositories already carry plain and `verctl:group` fragments.

@@ -8,12 +8,12 @@ use templates::render_custom_template;
 pub use templates::{
     ChangelogGroupInput, ChangelogSectionInput, GithubReleaseInput, GithubReleasePackage,
     GithubReleaseSection, StepSummaryInput, StepSummaryOutcome, StepSummaryPackage,
-    StepSummaryPrereq, StructuredVersionPrInput, VersionPrBodyInput, VersionPrPackageRow,
-    VersionPrRollup, VersionPrSection, is_valid_iso_date, neutralize_closing_keywords,
-    render_changelog_section, render_changelog_section_template, render_github_release,
-    render_github_release_template, render_step_summary, render_structured_version_pr_body,
-    render_structured_version_pr_body_template, render_version_pr_body,
-    render_version_pr_body_template, utc_date_today,
+    StepSummaryPrereq, StructuredVersionPrInput, SupersededEntry, VersionPrBodyInput,
+    VersionPrPackageRow, VersionPrRollup, VersionPrSection, is_valid_iso_date,
+    neutralize_closing_keywords, render_changelog_section, render_changelog_section_template,
+    render_github_release, render_github_release_template, render_step_summary,
+    render_structured_version_pr_body, render_structured_version_pr_body_template,
+    render_version_pr_body, render_version_pr_body_template, utc_date_today,
 };
 
 /// A pull request an entry links to.
@@ -30,6 +30,18 @@ pub struct PullRequest {
     /// The author is outside `internal_authors`, so the entry credits them by
     /// name.
     pub external_author: bool,
+}
+
+impl PullRequest {
+    /// External author `(login, profile_url)` when this pull request earns a
+    /// contributor credit.
+    #[must_use]
+    pub fn external_credit(&self) -> Option<(&str, &str)> {
+        if !self.external_author {
+            return None;
+        }
+        Some((self.user.as_deref()?, self.user_url.as_deref()?))
+    }
 }
 
 /// A commit an entry links to when no pull request is known.
@@ -146,6 +158,20 @@ impl<'a> ChangelogEntryTemplate<'a> {
             summary_has_terminal: summary_has_terminal(&input.summary),
             summary_ends_with_colon: summary_ends_with_colon(&input.summary),
         }
+    }
+
+    fn lead_text(&self) -> &str {
+        if self.pull_requests.is_empty() && self.commits.is_empty() {
+            self.summary
+        } else if self.summary_ends_with_colon {
+            self.summary_before_colon
+        } else {
+            self.summary_body
+        }
+    }
+
+    const fn reference_punct(&self) -> &'static str {
+        if self.summary_ends_with_colon { ":" } else { "." }
     }
 }
 

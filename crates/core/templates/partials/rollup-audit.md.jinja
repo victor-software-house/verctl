@@ -1,0 +1,12 @@
+<details>
+<summary>Prerelease rollup audit: kept {{ stats.kept }}, superseded {{ stats.superseded }}, omitted {{ stats.prerelease_only }} prerelease-only</summary>
+{%- for entry in stats.superseded_fragments %}
+{% if loop.first %}
+{% endif %}- Superseded: `{{ entry.stem }}` (merged into `{{ entry.by_stem }}`)
+{%- endfor %}
+{%- for stem in stats.omitted_stems %}
+{% if loop.first && stats.superseded_fragments.is_empty() %}
+{% endif %}- Omitted (`prerelease_only`): `{{ stem }}`
+{%- endfor %}
+
+</details>

@@ -3,7 +3,7 @@
 ### Requirement: A fragment may name a changelog group
 
 verctl SHALL read optional `verctl:group` or `_:` metadata (`kind`, `scope`, `highlight`, `prerelease_only`, `supersedes`, `stable_summary`, `migration`) from fragment frontmatter.
-It SHALL accept `security`, `breaking`, `deprecated`, `removed`, `added`, `changed`, `performance`, and `fixed` (plus `deprecate`, `remove`, `feat`, `perf`, `fix`), reject unknown values or setting both `verctl:group` and `_.kind`, and never treat either key as a package.
+It SHALL accept `added`, `changed`, `performance`, `fixed`, `deprecated`, `removed`, `security`, and `breaking` (plus `feat`, `perf`, `fix`, `deprecate`, `remove`), reject unknown values or setting both `verctl:group` and `_.kind`, and never treat either key as a package.
 
 #### Scenario: Grouped fragment
 
@@ -23,7 +23,7 @@ It SHALL accept `security`, `breaking`, `deprecated`, `removed`, `added`, `chang
 ### Requirement: Grouped sections render under headings
 
 A changelog section where no fragment names a group or breaking mark SHALL render as a flat list.
-A section where any fragment names a group or breaking mark SHALL render non-empty headings in order: `### Security`, `### Breaking`, `### Deprecated`, `### Removed`, `### Added`, `### Changed`, `### Performance`, and `### Fixed`, placing ungrouped entries under `### Changed`.
+A section where any fragment names a group or breaking mark SHALL render non-empty headings in order: `### Added`, `### Changed`, `### Performance`, `### Fixed`, `### Deprecated`, `### Removed`, `### Security`, and `### Breaking`, placing ungrouped entries under `### Changed`.
 
 #### Scenario: No group
 

@@ -1,0 +1,4 @@
+{%- for commit in commits -%}
+  {%- if !loop.first %}, {% endif -%}
+  [`{{ commit.short }}`]({{ commit.url }})
+{%- endfor -%}

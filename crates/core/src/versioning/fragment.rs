@@ -128,21 +128,13 @@ impl PackageBump {
 }
 
 /// The changelog heading a fragment's entry goes under, from `verctl:group` or
-/// `_.kind`. Headings follow security and breaking priority, then
-/// [Keep a Changelog]'s semantic order.
+/// `_.kind`. Headings follow [Keep a Changelog]'s user-facing order and place
+/// `Breaking` last.
 ///
 /// [Keep a Changelog]: https://keepachangelog.com/en/1.1.0/
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[non_exhaustive]
 pub enum Group {
-    /// Security fixes and advisories.
-    Security,
-    /// Breaking API or behavior changes.
-    Breaking,
-    /// Features scheduled for removal.
-    Deprecated,
-    /// Removed features or flags.
-    Removed,
     /// New functionality.
     Added,
     /// Changed behaviour.
@@ -151,6 +143,14 @@ pub enum Group {
     Performance,
     /// Bug fixes.
     Fixed,
+    /// Features scheduled for removal.
+    Deprecated,
+    /// Removed features or flags.
+    Removed,
+    /// Security fixes and advisories.
+    Security,
+    /// Breaking API or behavior changes.
+    Breaking,
 }
 
 impl Group {
@@ -158,16 +158,16 @@ impl Group {
     /// package name, so the key never shadows a package.
     pub const KEY: &'static str = "verctl:group";
 
-    /// Every group, in heading order.
+    /// Every group, in canonical heading order (`Breaking` last).
     pub const ALL: [Self; 8] = [
-        Self::Security,
-        Self::Breaking,
-        Self::Deprecated,
-        Self::Removed,
         Self::Added,
         Self::Changed,
         Self::Performance,
         Self::Fixed,
+        Self::Deprecated,
+        Self::Removed,
+        Self::Security,
+        Self::Breaking,
     ];
 
     /// Read a group name or shorthand alias.
@@ -177,16 +177,16 @@ impl Group {
     /// Returns an error when `raw` is any other string.
     pub fn parse(raw: &str) -> Result<Self> {
         match raw {
-            "security" => Ok(Self::Security),
-            "breaking" => Ok(Self::Breaking),
-            "deprecated" | "deprecate" => Ok(Self::Deprecated),
-            "removed" | "remove" => Ok(Self::Removed),
             "added" | "feat" => Ok(Self::Added),
             "changed" => Ok(Self::Changed),
             "performance" | "perf" => Ok(Self::Performance),
             "fixed" | "fix" => Ok(Self::Fixed),
+            "deprecated" | "deprecate" => Ok(Self::Deprecated),
+            "removed" | "remove" => Ok(Self::Removed),
+            "security" => Ok(Self::Security),
+            "breaking" => Ok(Self::Breaking),
             other => bail!(
-                "unknown {} {other:?} (expected security, breaking, deprecated, removed, added, changed, performance, or fixed)",
+                "unknown {} {other:?} (expected added, changed, performance, fixed, deprecated, removed, security, or breaking)",
                 Self::KEY
             ),
         }
@@ -196,14 +196,14 @@ impl Group {
     #[must_use]
     pub fn heading(self) -> &'static str {
         match self {
-            Self::Security => "Security",
-            Self::Breaking => "Breaking",
-            Self::Deprecated => "Deprecated",
-            Self::Removed => "Removed",
             Self::Added => "Added",
             Self::Changed => "Changed",
             Self::Performance => "Performance",
             Self::Fixed => "Fixed",
+            Self::Deprecated => "Deprecated",
+            Self::Removed => "Removed",
+            Self::Security => "Security",
+            Self::Breaking => "Breaking",
         }
     }
 }
@@ -224,9 +224,9 @@ impl<'de> Deserialize<'de> for Group {
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct FragmentMeta {
-    /// Semantic changelog group (`security`, `breaking`, `deprecated`,
-    /// `removed`, `added`/`feat`, `changed`, `performance`/`perf`,
-    /// `fixed`/`fix`).
+    /// Semantic changelog group (`added`/`feat`, `changed`,
+    /// `performance`/`perf`, `fixed`/`fix`, `deprecated`/`deprecate`,
+    /// `removed`/`remove`, `security`, `breaking`).
     #[serde(default)]
     pub kind: Option<Group>,
     /// Optional subsystem prefix rendered bold before the summary

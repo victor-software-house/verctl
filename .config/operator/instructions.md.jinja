@@ -103,7 +103,7 @@ forkctl: patch
 What changed.
 ```
 
-An optional `verctl:group` key or `_:` metadata block files the entry under one of eight ordered headings: `security`, `breaking`, `deprecated` (`deprecate`), `removed` (`remove`), `added` (`feat`), `changed`, `performance` (`perf`), or `fixed` (`fix`).
+An optional `verctl:group` key or `_:` metadata block files the entry under one of eight ordered headings: `added` (`feat`), `changed`, `performance` (`perf`), `fixed` (`fix`), `deprecated` (`deprecate`), `removed` (`remove`), `security`, or `breaking`.
 The colon or `_:` namespace keeps metadata from colliding with package names.
 `_:` also supports `scope`, `highlight`, `prerelease_only`, `supersedes` (merging superseded PR links on graduation), `stable_summary`, and `migration`.
 A section where no fragment names a group stays a flat list.

@@ -1,11 +1,14 @@
 //! Fragment consumption, changelog writing, and Version PR notes, including
 //! pull request and commit links.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::iter;
 use std::path::{Path, PathBuf};
 
 use indoc::{formatdoc, indoc};
 use serde_json::json;
 use tokio::task;
+use verctl::changelog::VersionPrSection;
 use verctl::config::Config;
 use verctl::driver::{Driver, Format};
 use verctl::fragment::{self, Bump, Fragment, FragmentMeta, Group, PackageBump};
@@ -840,7 +843,7 @@ fn an_ungrouped_fragment_lands_in_the_default_group() {
 }
 
 #[test]
-fn a_patch_bang_entry_comes_first_under_breaking() {
+fn a_patch_bang_entry_lands_under_breaking_after_other_groups() {
     let mut breaking = demo_fragment("Replace a public field", None);
     breaking.packages[0].breaking = true;
     let fragments = [breaking, demo_fragment("Fix the parser", None)];
@@ -849,13 +852,13 @@ fn a_patch_bang_entry_comes_first_under_breaking() {
         indoc! {"
             ## demo 1.0.1
 
-            ### Breaking
-
-            - Replace a public field.
-
             ### Changed
 
             - Fix the parser.
+
+            ### Breaking
+
+            - Replace a public field.
 
         "}
     );
@@ -1154,7 +1157,7 @@ fn structured_pr_body_renders_table_callouts_details_and_neutralizes_closes() {
         ".changeset/cli-fix.md",
     )
     .expect("frag b");
-    let empty_urls = std::collections::BTreeMap::new();
+    let empty_urls = BTreeMap::new();
     let options = release::SectionOptions {
         date: Some("2026-12-05"),
         compare_urls: &empty_urls,
@@ -1165,7 +1168,7 @@ fn structured_pr_body_renders_table_callouts_details_and_neutralizes_closes() {
         &plan,
         &[frag_a, frag_b],
         &release::FragmentOrigin::default(),
-        &std::collections::BTreeMap::new(),
+        &BTreeMap::new(),
         &options,
     )
     .expect("render");
@@ -1200,13 +1203,13 @@ fn github_release_notes_shifts_headings_adds_verification_and_compare_url() {
 
             ## demo [0.10.0](https://github.com/acme/demo/compare/v0.9.0...v0.10.0) - 2026-12-05
 
-            ### Breaking
-
-            - Remove legacy flag.
-
             ### Added
 
             - Add structured templates.
+
+            ### Breaking
+
+            - Remove legacy flag.
         "},
     );
     let config = Config::load(&config_path).expect("config");
@@ -1266,7 +1269,7 @@ fn supersedes_cycle_is_rejected() {
 #[test]
 fn structured_pr_body_drops_details_when_over_budget_while_keeping_summary_and_marker() {
     let plan = demo_plan();
-    let items = std::iter::repeat_n("- item.", 9_000)
+    let items = iter::repeat_n("- item.", 9_000)
         .collect::<Vec<_>>()
         .join("\n");
     let long_body = formatdoc! {"
@@ -1276,14 +1279,14 @@ fn structured_pr_body_drops_details_when_over_budget_while_keeping_summary_and_m
     "};
     let rendered = release::RenderedRelease {
         changelog: long_body.clone(),
-        sections: vec![verctl::changelog::VersionPrSection {
+        sections: vec![VersionPrSection {
             name: "demo".into(),
             from: "1.0.0".into(),
             to: "1.0.1".into(),
             body: long_body,
         }],
         breaking: vec!["- Breaking note.".into()],
-        breaking_packages: std::collections::BTreeSet::from(["demo".to_owned()]),
+        breaking_packages: BTreeSet::from(["demo".to_owned()]),
         highlights: vec!["- Highlight note.".into()],
         rollup: None,
     };
@@ -1297,6 +1300,143 @@ fn structured_pr_body_drops_details_when_over_budget_while_keeping_summary_and_m
         .omit_expression()
         .bind_to_scope();
     insta::assert_snapshot!("release_structured_version_pr_truncated", body);
+}
+
+#[test]
+fn structured_pr_body_single_package_omits_duplicate_breaking_callout() {
+    let plan = demo_plan();
+    let feat = fragment::parse_str(
+        indoc! {"
+            ---
+            demo: minor
+            _:
+              kind: feat
+              scope: templates
+              highlight: true
+            ---
+
+            Compile built-in templates with Askama.
+        "},
+        ".changeset/askama.md",
+    )
+    .expect("feat");
+    let breaking = fragment::parse_str(
+        indoc! {"
+            ---
+            demo: patch!
+            _:
+              scope: cli
+              migration: |
+                Replace `ver version` with `ver bump`.
+            ---
+
+            Rename `ver version` to `ver bump`.
+        "},
+        ".changeset/rename.md",
+    )
+    .expect("breaking");
+    let empty_urls = BTreeMap::new();
+    let options = release::SectionOptions {
+        date: Some("2026-12-05"),
+        compare_urls: &empty_urls,
+        summary: None,
+        template: None,
+    };
+    let rendered = release::render_release_notes(
+        &plan,
+        &[feat, breaking],
+        &release::FragmentOrigin::default(),
+        &BTreeMap::new(),
+        &options,
+    )
+    .expect("render");
+    let body = release::structured_pr_body(&rendered, &plan, &[], None).expect("body");
+    let _guard = SnapshotScope::new()
+        .description("single-package Version PR renders Highlights at top and keeps Breaking inline without duplication")
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!("release_structured_version_pr_single_package", body);
+}
+
+#[test]
+fn structured_pr_body_renders_collapsible_rollup_audit_when_filtered() {
+    let plan = [PlanEntry {
+        name: "demo".into(),
+        from: "0.10.0-rc.2".into(),
+        to: "0.10.0".into(),
+        bump: Bump::None,
+        path: PathBuf::from("Cargo.toml"),
+        driver: Driver::Path {
+            format: Format::Toml,
+            keys: vec!["package.version".into()],
+            after: None,
+        },
+    }];
+    let add_foo = fragment::parse_str(
+        indoc! {"
+            ---
+            demo: minor-rc
+            _:
+              kind: feat
+            ---
+
+            Add Foo API.
+        "},
+        ".changeset/add-foo.md",
+    )
+    .expect("add_foo");
+    let debug_rc = fragment::parse_str(
+        indoc! {"
+            ---
+            demo: patch
+            _:
+              kind: fix
+              prerelease_only: true
+            ---
+
+            Temporary RC debug output.
+        "},
+        ".changeset/rc-debug.md",
+    )
+    .expect("debug_rc");
+    let rename_foo = fragment::parse_str(
+        indoc! {r#"
+            ---
+            demo: patch
+            _:
+              kind: feat
+              supersedes:
+                - add-foo
+              stable_summary: "Add Bar API"
+            ---
+
+            Rename Foo to Bar.
+        "#},
+        ".changeset/rename-foo.md",
+    )
+    .expect("rename_foo");
+    let empty_urls = BTreeMap::new();
+    let options = release::SectionOptions {
+        date: Some("2026-12-05"),
+        compare_urls: &empty_urls,
+        summary: None,
+        template: None,
+    };
+    let rendered = release::render_release_notes(
+        &plan,
+        &[add_foo, debug_rc, rename_foo],
+        &release::FragmentOrigin::default(),
+        &BTreeMap::new(),
+        &options,
+    )
+    .expect("render");
+    let body =
+        release::structured_pr_body(&rendered, &plan, &["demo".to_owned()], None).expect("body");
+    let _guard = SnapshotScope::new()
+        .description("graduation Version PR shows collapsible rollup audit when fragments were superseded or omitted")
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!("release_structured_version_pr_rollup_audit", body);
 }
 
 #[test]

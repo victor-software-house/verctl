@@ -124,8 +124,19 @@ pub struct VersionPrSection {
     pub body: String,
 }
 
-/// Prerelease graduation rollup counts shown in a graduation Version PR.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+/// One candidate fragment replaced during prerelease graduation via
+/// `_.supersedes`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SupersededEntry {
+    /// File stem of the superseded fragment.
+    pub stem: String,
+    /// File stem of the active fragment that superseded it.
+    pub by_stem: String,
+}
+
+/// Prerelease graduation rollup audit shown in a collapsible `<details>` block
+/// when candidate entries were superseded or omitted as `prerelease_only`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct VersionPrRollup {
     /// Candidate entries retained in the stable notes.
     pub kept: usize,
@@ -133,6 +144,18 @@ pub struct VersionPrRollup {
     pub superseded: usize,
     /// Candidate entries dropped via `_.prerelease_only`.
     pub prerelease_only: usize,
+    /// Superseded fragment stems and the superseding fragment stems.
+    pub superseded_fragments: Vec<SupersededEntry>,
+    /// File stems omitted via `_.prerelease_only: true`.
+    pub omitted_stems: Vec<String>,
+}
+
+impl VersionPrRollup {
+    /// Whether any candidate entry was filtered out during graduation.
+    #[must_use]
+    pub const fn has_filtered(&self) -> bool {
+        self.superseded > 0 || self.prerelease_only > 0
+    }
 }
 
 /// Compile-time typed structured Version PR body context rendered by
@@ -145,12 +168,13 @@ pub struct StructuredVersionPrInput<'a> {
     pub mode_banner: Option<&'a str>,
     /// Package bump summary rows.
     pub packages: &'a [VersionPrPackageRow],
-    /// Lifted breaking-change bullets shown above the fold.
+    /// Lifted breaking-change bullets shown at the bottom for multi-package or
+    /// truncated pull requests.
     pub breaking: &'a [String],
-    /// Lifted highlight bullets shown above the fold.
+    /// Lifted highlight bullets shown above the changelog preview(s).
     pub highlights: &'a [String],
-    /// Optional graduation rollup audit counts.
-    pub rollup: Option<VersionPrRollup>,
+    /// Optional graduation rollup audit counts and filtered stems.
+    pub rollup: Option<&'a VersionPrRollup>,
     /// Per-package neutralized changelog previews.
     pub sections: &'a [VersionPrSection],
     /// Stage-2 truncation: omit per-package previews while keeping summary
@@ -160,6 +184,23 @@ pub struct StructuredVersionPrInput<'a> {
     pub truncated: bool,
     /// Sorted, deduplicated package names graduating to stable.
     pub graduated: &'a [String],
+}
+
+impl StructuredVersionPrInput<'_> {
+    /// Lift a dedicated `### Breaking Changes` section at the bottom only when
+    /// per-package changelogs are collapsed (`sections.len() > 1`) or omitted
+    /// by truncation, avoiding duplicate bullets on single-package inline PRs.
+    #[must_use]
+    pub const fn show_lifted_breaking(&self) -> bool {
+        !self.breaking.is_empty() && (self.sections.len() > 1 || self.omit_details)
+    }
+
+    /// Return the graduation rollup audit only when at least one candidate
+    /// entry was superseded or omitted as `prerelease_only`.
+    #[must_use]
+    pub fn filtered_rollup(&self) -> Option<&VersionPrRollup> {
+        self.rollup.filter(|rollup| rollup.has_filtered())
+    }
 }
 
 /// Render a plain Version PR body with the compiled stock template.

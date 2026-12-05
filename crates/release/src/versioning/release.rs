@@ -228,6 +228,12 @@ pub fn render_release_notes(
             rollup_totals.kept += rolled.stats.kept;
             rollup_totals.superseded += rolled.stats.superseded;
             rollup_totals.prerelease_only += rolled.stats.prerelease_only;
+            rollup_totals
+                .superseded_fragments
+                .extend(rolled.stats.superseded_fragments);
+            rollup_totals
+                .omitted_stems
+                .extend(rolled.stats.omitted_stems);
             rolled.entries
         } else {
             matching

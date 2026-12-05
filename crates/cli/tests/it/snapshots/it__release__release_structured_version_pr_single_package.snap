@@ -1,0 +1,24 @@
+---
+source: crates/cli/tests/it/release.rs
+description: single-package Version PR renders Highlights at top and keeps Breaking inline without duplication
+---
+| Package | From | To | Bump | Status |
+|:--|:--|:--|:--|:--|
+| `demo` | `1.0.0` | `1.0.1` | patch | breaking |
+
+### Highlights
+
+- **templates**: Compile built-in templates with Askama.
+
+## demo 1.0.1 - 2026-12-05
+
+### Added
+
+- **templates**: Compile built-in templates with Askama.
+
+### Breaking
+
+- **cli**: Rename `ver version` to `ver bump`.
+
+  **Migration:**
+  Replace `ver version` with `ver bump`.

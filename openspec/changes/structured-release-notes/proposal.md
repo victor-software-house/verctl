@@ -7,7 +7,7 @@ Queue row: `VER-179`
 `verctl` previously rendered only individual changelog bullets and `Updated dependencies:` entries from minijinja templates, while `CHANGELOG.md` headings, Version PR bodies, GitHub Release descriptions, and `$GITHUB_STEP_SUMMARY` reports were assembled in Rust strings.
 That left four gaps across the release surfaces:
 
-1. `CHANGELOG.md` headings lacked ISO `YYYY-MM-DD` release dates, previous-tag compare links, expanded semantic categories (`Security`, `Breaking`, `Deprecated`, `Removed`, `Added`, `Changed`, `Performance`, `Fixed`), and optional editorial summaries.
+1. `CHANGELOG.md` headings lacked ISO `YYYY-MM-DD` release dates, previous-tag compare links, expanded semantic categories (`Added`, `Changed`, `Performance`, `Fixed`, `Deprecated`, `Removed`, `Security`, `Breaking`), and optional editorial summaries.
 2. Version PR bodies dumped raw concatenated changelogs with no package bump summary table, no above-the-fold breaking-change or highlight callout, no collapsible `<details>` sections on multi-package workspaces, and no closing-keyword neutralization (`closes #N` -> `refs #N`).
 3. GitHub Release descriptions copied raw `CHANGELOG.md` sections verbatim with no auto-shifted headings, highlights, workspace package table, artifact verification notes, or `Full Changelog` compare URL.
 4. Prerelease graduations replayed raw candidate fragments verbatim, leaking contradictory intermediate notes into stable releases.

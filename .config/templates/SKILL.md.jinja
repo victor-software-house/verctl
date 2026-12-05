@@ -77,7 +77,7 @@ There is no `verctl.toml`.
 ### Format
 
 Fragments are `.changeset/*.md` with YAML fences (quoted or unquoted keys).
-An optional `verctl:group` key or `_:` metadata block (`kind`, `scope`, `highlight`, `prerelease_only`, `supersedes`, `stable_summary`, `migration`) classifies entries under eight ordered headings (`Security`, `Breaking`, `Deprecated`, `Removed`, `Added`, `Changed`, `Performance`, `Fixed`).
+An optional `verctl:group` key or `_:` metadata block (`kind`, `scope`, `highlight`, `prerelease_only`, `supersedes`, `stable_summary`, `migration`) classifies entries under eight ordered headings (`Added`, `Changed`, `Performance`, `Fixed`, `Deprecated`, `Removed`, `Security`, `Breaking`).
 Once one fragment in a section names a group, an ungrouped one goes under Changed.
 `patch!` ships an API break as a patch: `semver` skips the package while the fragment is pending, and the entry goes under Breaking.
 An optional `.changeset/RELEASE_HEADER.md` adds an editorial release summary and is consumed with the Version PR.

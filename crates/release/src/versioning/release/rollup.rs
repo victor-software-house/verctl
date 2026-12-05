@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Result, bail};
-use verctl_core::changelog::VersionPrRollup;
+use verctl_core::changelog::{SupersededEntry, VersionPrRollup};
 use verctl_core::fragment::Fragment;
 
 /// One surviving fragment after graduation rollup resolution.
@@ -105,10 +105,14 @@ pub(super) fn resolve_graduation<'a>(fragments: &[&'a Fragment]) -> Result<Rollu
         .collect();
     validate_supersedes_graph(&owned_check)?;
     let mut prerelease_only = 0usize;
+    let mut omitted_stems = Vec::new();
     let mut active: Vec<&'a Fragment> = Vec::new();
     for &fragment in fragments {
         if fragment.meta.prerelease_only {
             prerelease_only += 1;
+            if let Some(stem) = fragment.stem() {
+                omitted_stems.push(stem.to_owned());
+            }
             continue;
         }
         active.push(fragment);
@@ -120,6 +124,7 @@ pub(super) fn resolve_graduation<'a>(fragments: &[&'a Fragment]) -> Result<Rollu
         }
     }
     let mut superseded_indices = BTreeSet::new();
+    let mut superseded_fragments = Vec::new();
     let mut merged_paths: BTreeMap<usize, Vec<&'a Path>> = BTreeMap::new();
     for (idx, fragment) in active.iter().enumerate() {
         if let Some(stem) = fragment.stem()
@@ -127,6 +132,11 @@ pub(super) fn resolve_graduation<'a>(fragments: &[&'a Fragment]) -> Result<Rollu
             && winner_idx != idx
         {
             superseded_indices.insert(idx);
+            let by_stem = active[winner_idx].stem().unwrap_or("?").to_owned();
+            superseded_fragments.push(SupersededEntry {
+                stem: stem.to_owned(),
+                by_stem,
+            });
             merged_paths
                 .entry(winner_idx)
                 .or_default()
@@ -158,6 +168,8 @@ pub(super) fn resolve_graduation<'a>(fragments: &[&'a Fragment]) -> Result<Rollu
             kept,
             superseded,
             prerelease_only,
+            superseded_fragments,
+            omitted_stems,
         },
     })
 }

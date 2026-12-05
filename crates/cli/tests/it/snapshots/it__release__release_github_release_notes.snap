@@ -2,13 +2,13 @@
 source: crates/cli/tests/it/release.rs
 description: GitHub Release body with shifted headings, packslip verification notes, and compare URL
 ---
-## Breaking
-
-- Remove legacy flag.
-
 ## Added
 
 - Add structured templates.
+
+## Breaking
+
+- Remove legacy flag.
 
 ## Verification
 
