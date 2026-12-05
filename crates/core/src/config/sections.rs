@@ -442,21 +442,44 @@ impl fmt::Display for Occurrences {
     }
 }
 
-/// Whose names changelog entries never credit. Release notes credit no
-/// maintainer, and only this list identifies who one is: GitHub's
-/// `author_association` reads a private organization member as `CONTRIBUTOR`
-/// through an App token.
-#[derive(Debug, Clone, Default, Deserialize)]
+/// Changelog configuration: excluded internal authors, release date headings,
+/// and optional custom template override.
+#[derive(Debug, Clone, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
+#[garde(context(Config as config))]
+#[garde(allow_unvalidated)]
 #[non_exhaustive]
 pub struct Changelog {
     /// GitHub logins never credited: maintainers and the Apps that open pull
     /// requests. Omit to list no one.
     #[serde(default)]
     pub internal_authors: Vec<String>,
+    /// Include ISO `YYYY-MM-DD` release dates in `CHANGELOG.md` headings.
+    /// Defaults to `true` when omitted; set `false` for bare headings.
+    #[serde(default = "Changelog::default_dates")]
+    pub dates: bool,
+    /// Optional repo-relative minijinja template overriding the stock
+    /// `changelog-section.jinja` template. Omit to use the built-in template.
+    #[serde(default)]
+    #[garde(inner(custom(inside_the_repo)))]
+    pub template: Option<PathBuf>,
+}
+
+impl Default for Changelog {
+    fn default() -> Self {
+        Self {
+            internal_authors: Vec::new(),
+            dates: Self::default_dates(),
+            template: None,
+        }
+    }
 }
 
 impl Changelog {
+    const fn default_dates() -> bool {
+        true
+    }
+
     /// Whether `login` is listed, ignoring case as GitHub logins do.
     #[must_use]
     pub fn is_internal(&self, login: &str) -> bool {
@@ -517,12 +540,14 @@ pub struct PublishHooks {
     pub after: Option<Vec<String>>,
 }
 
-/// The Version PR's title and commit message.
+/// The Version PR's title, commit message, and optional body template.
 ///
-/// Both default to what verctl wrote before the block existed, so a
-/// repository that sets neither sees the same pull request.
-#[derive(Debug, Clone, Default, Deserialize)]
+/// Both title and commit message default to what verctl wrote before the block
+/// existed, so a repository that sets neither sees the same pull request.
+#[derive(Debug, Clone, Default, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
+#[garde(context(Config as config))]
+#[garde(allow_unvalidated)]
 #[non_exhaustive]
 pub struct Proposal {
     /// The pull request title. Unset or empty means
@@ -533,6 +558,31 @@ pub struct Proposal {
     /// resolved title.
     #[serde(default)]
     pub commit_message: Option<String>,
+    /// Optional repo-relative minijinja template overriding the stock
+    /// `version-pr.jinja` template. Omit to use the built-in template.
+    #[serde(default)]
+    #[garde(inner(custom(inside_the_repo)))]
+    pub template: Option<PathBuf>,
+}
+
+/// GitHub Release notes configuration: optional body template override and
+/// optional default headline.
+#[derive(Debug, Clone, Default, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+#[garde(context(Config as config))]
+#[garde(allow_unvalidated)]
+#[non_exhaustive]
+pub struct ReleaseNotes {
+    /// Optional repo-relative minijinja template overriding the stock
+    /// `github-release.jinja` template. Omit to use the built-in template.
+    #[serde(default)]
+    #[garde(inner(custom(inside_the_repo)))]
+    pub template: Option<PathBuf>,
+    /// Optional headline appended to the GitHub Release title (`<tag>:
+    /// <headline>`) when `.changeset/RELEASE_HEADER.md` does not set one. Omit
+    /// for the tag title alone.
+    #[serde(default)]
+    pub headline: Option<String>,
 }
 
 impl Proposal {

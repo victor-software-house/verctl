@@ -1,0 +1,17 @@
+---
+source: crates/cli/tests/it/release.rs
+description: GitHub Release body with shifted headings, packslip verification notes, and compare URL
+---
+## Added
+
+- Add structured templates.
+
+## Breaking
+
+- Remove legacy flag.
+
+## Verification
+
+Release artifacts are signed in `packslip.sigstore.json` and attested via GitHub artifact attestations (`gh attestation verify`).
+
+**Full Changelog**: https://github.com/acme/demo/compare/v0.9.0...v0.10.0

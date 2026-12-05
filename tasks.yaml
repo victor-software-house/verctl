@@ -149,6 +149,7 @@ queue:
 
   - id: VER-179
     title: Structured release notes across CHANGELOG.md, Version PRs, and GitHub Releases
+    plan: openspec/changes/structured-release-notes/proposal.md
     scope: >-
       crates/core/src/assets, crates/core/src/versioning,
       crates/release/src/versioning, crates/release/src/publish.rs
@@ -167,6 +168,33 @@ queue:
       - '2026-12-04, research benchmarks: Keep a Changelog 2.0 (YYYY-MM-DD dates, reference compare links, optional release summary), Common Changelog, astral-sh/uv (rooster categorized sections and release date line), jdx/mise (headline title, summary paragraph, Highlights, Breaking Changes), and release-plz (typed pr_body with package table, semver status, and breaking changes callout).'
       - '2026-12-04, current gaps: verctl writes bare version headings with no date or compare link, only groups added/changed/fixed plus patch! Breaking, renders Version PR bodies as raw concatenated changelogs (truncating on multi-crate workspaces), copies single-package sections verbatim to GitHub Releases, and concatenates candidate fragments raw on prerelease graduation.'
       - '2026-12-04, primary-source analysis across 10 open-source projects and 9 release tools recorded in docs/research/2026-12-04-release-notes.md (three-surface projection model, Changesets v3 _: metadata namespace, closes-to-refs PR safeguard, 60k-char multi-stage truncation, and contradiction-free prerelease graduation via prerelease_only, supersedes, and stable_summary).'
+
+  - id: VER-186
+    title: Rename ver version command to ver bump with no compatibility alias
+    scope: crates/cli, .github/workflows, actions, docs, skills
+    outcome: >-
+      The version-bump command is renamed from ver version to ver bump with zero
+      backwards-compatibility alias across CLI, actions, reusable workflows, templates, specs, and
+      operator docs
+    blocked_by: []
+    acceptance:
+      - Old ver version subcommand is removed with no alias or fallback
+      - New ver bump command is adopted consistently across CLI, actions/version-pr, release.yml, tests, specs, skills, and instructions
+    notes:
+      - 2026-12-05, operator ruled that ver version is not an unambiguous verb and chose ver bump as a breaking change with zero back-compat in a stacked PR right after VER-179.
+
+  - id: VER-187
+    title: Address workspace-wide IntelliJ IDEA inspections and deduplicate code
+    scope: crates/core, crates/git, crates/github, crates/registry, crates/release, crates/cli
+    outcome: >-
+      Every source file across the verctl workspace is inspected with IntelliJ IDEA diagnostics,
+      addressing all real issues and removing all code duplications without exception
+    blocked_by: []
+    acceptance:
+      - All Rust source files across every workspace crate pass IntelliJ IDEA lint_files inspection with real findings resolved
+      - All code duplications flagged by IntelliJ IDEA across the workspace are eliminated without exception
+    notes:
+      - 2026-12-05, operator directed inspecting all source files in IntelliJ IDEA and stacking a dedicated PR addressing all real issues and all duplications without exception.
 
   - id: VER-180
     title: Bootstrap new workspace crates that depend on trustpub_only members

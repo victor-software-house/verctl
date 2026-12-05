@@ -1,0 +1,21 @@
+---
+source: crates/cli/tests/it/release.rs
+description: Stage-2 truncated structured Version PR body keeping bump table, callouts, and graduation marker
+---
+> Graduating prerelease to stable.
+
+| Package | From | To | Bump | Status |
+|:--|:--|:--|:--|:--|
+| `demo` | `1.0.0` | `1.0.1` | patch | breaking |
+
+### Highlights
+
+- Highlight note.
+
+The rest of the changelog is in the changelog files in this pull request's diff.
+
+### Breaking Changes
+
+- Breaking note.
+
+<!-- verctl:graduate:demo -->

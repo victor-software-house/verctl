@@ -88,10 +88,14 @@ Remove the key, and the next Version PR writes `0.8.2`, whose CHANGELOG section 
 
 ## Changelog
 
-Rendered with [minijinja](https://crates.io/crates/minijinja) 2.x from these defaults (override either path):
+Built-in templates compile with [Askama](https://crates.io/crates/askama) from [`crates/core/templates/`](crates/core/templates/), and custom repository overrides render with [minijinja](https://crates.io/crates/minijinja):
 
-- [`crates/core/src/assets/changelog.jinja`](crates/core/src/assets/changelog.jinja)
-- [`crates/core/src/assets/dependency-changelog.jinja`](crates/core/src/assets/dependency-changelog.jinja)
+- [`crates/core/templates/changelog-entry.md.jinja`](crates/core/templates/changelog-entry.md.jinja)
+- [`crates/core/templates/dependency-changelog.md.jinja`](crates/core/templates/dependency-changelog.md.jinja)
+- [`crates/core/templates/changelog-section.md.jinja`](crates/core/templates/changelog-section.md.jinja)
+- [`crates/core/templates/version-pr.md.jinja`](crates/core/templates/version-pr.md.jinja)
+- [`crates/core/templates/github-release.md.jinja`](crates/core/templates/github-release.md.jinja)
+- [`crates/core/templates/step-summary.md.jinja`](crates/core/templates/step-summary.md.jinja)
 
 Default release line:
 

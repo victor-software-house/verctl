@@ -15,6 +15,7 @@ rustdoc-args = ["--cap-lints", "warn"]
 
 [dependencies]
 anyhow.workspace = true
+askama.workspace = true
 cargo-config2.workspace = true
 cargo_toml.workspace = true
 ctl-core = { workspace = true, features = ["input"] }

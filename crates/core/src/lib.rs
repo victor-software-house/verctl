@@ -3,7 +3,6 @@
 //!
 //! This crate has no git, GitHub, HTTP, or CLI dependencies.
 
-mod assets;
 /// The `.config/ver.toml` schema.
 pub mod config;
 /// Reading and writing a version in a manifest.

@@ -273,6 +273,12 @@ impl Replay {
                 .with_context(|| format!("remove {}", consumed.path.display()))?;
             written.insert(relative(&consumed.path, scratch)?);
         }
+        let header_path = scratch.join(&dir_rel).join(fragment::RELEASE_HEADER_FILE);
+        if !plan.is_empty() && header_path.is_file() {
+            fs::remove_file(&header_path)
+                .with_context(|| format!("remove {}", header_path.display()))?;
+            written.insert(relative(&header_path, scratch)?);
+        }
         let mut moved = Vec::new();
         for entry in &plan {
             let manifest = relative(&entry.path, scratch)?;

@@ -1,0 +1,19 @@
+- {% if let Some(s) = scope %}**{{ s }}**: {% endif %}{{ self.lead_text() | indent(2) }}
+{%- if !pull_requests.is_empty() %} (
+  {%- include "partials/pr-links.md.jinja" -%}
+){{ self.reference_punct() }}
+{%- else if !commits.is_empty() %} (
+  {%- include "partials/commit-links.md.jinja" -%}
+){{ self.reference_punct() }}
+{%- else if !summary_has_terminal %}.
+{%- endif %}
+{%- for line in continuations -%}
+  {% if !line.is_empty() %}{{ "\n  " }}{{ line }}{% else if !loop.last %}{{ "\n" }}{% endif %}
+{%- endfor %}
+{%- if !migration.is_empty() %}
+
+  **Migration:**
+  {%- for line in migration %}
+{% if !line.is_empty() %}  {{ line }}{% endif %}
+  {%- endfor %}
+{%- endif %}

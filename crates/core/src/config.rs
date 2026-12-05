@@ -38,7 +38,7 @@ pub use package::{
 use sections::ARITY;
 pub use sections::{
     Changelog, DIR, FILE, NAME_PLACEHOLDER, Occurrences, PLACEHOLDER, Pin, PinPattern, Prepare,
-    Proposal, PublishHooks, ReleaseCheck, STEM, Tags, Templates, root_of,
+    Proposal, PublishHooks, ReleaseCheck, ReleaseNotes, STEM, Tags, Templates, root_of,
 };
 pub use steps::{AttachPoints, EcosystemSpec, StepSpec};
 use validate::{
@@ -158,13 +158,21 @@ pub struct Config {
     #[serde(default)]
     #[garde(dive)]
     pub publish: PublishHooks,
-    /// The Version PR's title and commit message. Omit for
-    /// `chore(release): version packages` as both.
+    /// The Version PR's title, commit message, and optional template override.
+    /// Omit for `chore(release): version packages` and the stock template.
     #[serde(default)]
+    #[garde(dive)]
     pub proposal: Proposal,
-    /// Whose names changelog entries never credit. Omit to list no one.
+    /// Changelog settings: excluded internal authors, release date headings,
+    /// and optional template override. Omit for defaults (`dates = true`).
     #[serde(default)]
+    #[garde(dive)]
     pub changelog: Changelog,
+    /// GitHub Release notes template override and optional headline. Omit for
+    /// the stock `github-release.jinja` template.
+    #[serde(default)]
+    #[garde(dive)]
+    pub release_notes: ReleaseNotes,
     /// Where served-file templates live. Omit for the convention.
     #[serde(default)]
     #[garde(dive)]

@@ -1,14 +1,15 @@
 use std::collections::BTreeMap;
-use std::env;
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use anyhow::{Context, Result, ensure};
 use ctl_core::formatdoc;
 use semver::Version;
-use verctl::changelog::Dependency;
+use verctl::changelog::{self, Dependency};
 use verctl::cli::{self, VersionArgs};
 use verctl::config::{self, Config};
 use verctl::prepare::{Overrides, VersionAction};
+use verctl::release::SectionOptions;
 use verctl::steps::{self, StepPlan, StepPlanPackage, StepTarget, WritePolicy};
 use verctl::{Writes, forge, fragment, git, github, pins, prepare, release, templates};
 
@@ -119,6 +120,7 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         .context("the working directory")?;
     let steps = prepare::steps_for_config(&config, &plan, &cwd);
     let declared_commands = declared_version_commands(&config, &plan)?;
+    let note_assets = ReleaseNoteAssets::load(&config, root, &args.dir, &plan)?;
     if dry_run {
         let mut after = step_commands(&steps);
         after.extend(declared_commands);
@@ -127,13 +129,15 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
             pinned,
             after,
             open_pr: args.open_pr(),
+            options: note_assets.section_options(),
         };
         return preview_report(root, &plan, &fragments, &recovered, &dep_entries, preview);
     }
     let origins = release::origins_with(root, token, &config.changelog, &fragments, &recovered)?;
     let shown = shown_fragments(&recovered, &fragments);
-    let changelog =
-        release::changelog_sections_with_dependencies(&plan, &shown, &origins, &dep_entries)?;
+    let section_options = note_assets.section_options();
+    let rendered =
+        release::render_release_notes(&plan, &shown, &origins, &dep_entries, &section_options)?;
     let consumed = release::contributing_fragments(&plan, &fragments);
     let applied = apply_version_writes(VersionWriteInput {
         config: &config,
@@ -144,26 +148,27 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         shown: &shown,
         origins: &origins,
         dep_entries: &dep_entries,
+        section_options: &section_options,
+        header_path: note_assets.header_path.as_deref(),
         steps,
         declared_commands,
         consumed: &consumed,
     })?;
     release::consume_fragments(consumed)?;
-    let mut pr = None;
-    if let Some((token, version_pr)) = &target {
-        let graduated = graduated_names(&plan);
-        let opened = release::open_or_update_pr_with_graduated(
-            root,
-            token,
-            version_pr,
-            &applied.paths,
-            &changelog,
-            &graduated,
-        )?;
-        pr = opened.map(|opened| opened.url);
+    if let Some(header_path) = &note_assets.header_path {
+        fs::remove_file(header_path)
+            .with_context(|| format!("delete {}", header_path.display()))?;
     }
+    let pr = open_version_pr(
+        target.as_ref(),
+        root,
+        &rendered,
+        &plan,
+        &applied.paths,
+        note_assets.proposal_template.as_deref(),
+    )?;
     Ok(VersionReport {
-        changelog,
+        changelog: rendered.changelog,
         consume: applied.consume,
         pins: display_paths(applied.pinned),
         pr,
@@ -173,6 +178,76 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         bumps,
         notices: Vec::new(),
     })
+}
+
+fn open_version_pr(
+    target: Option<&(String, release::VersionPr)>,
+    root: &Path,
+    rendered: &release::RenderedRelease,
+    plan: &[prepare::PlanEntry],
+    paths: &[PathBuf],
+    proposal_template: Option<&str>,
+) -> Result<Option<String>> {
+    let Some((token, version_pr)) = target else {
+        return Ok(None);
+    };
+    let graduated = graduated_names(plan);
+    let body = release::structured_pr_body(rendered, plan, &graduated, proposal_template)?;
+    Ok(
+        release::open_or_update_pr_with_body(root, token, version_pr, paths, &body)?
+            .map(|opened| opened.url),
+    )
+}
+
+struct ReleaseNoteAssets {
+    date: Option<String>,
+    compare_urls: BTreeMap<String, String>,
+    header_path: Option<PathBuf>,
+    header_summary: Option<String>,
+    changelog_template: Option<String>,
+    proposal_template: Option<String>,
+}
+
+impl ReleaseNoteAssets {
+    fn load(config: &Config, root: &Path, dir: &Path, plan: &[prepare::PlanEntry]) -> Result<Self> {
+        let header = fragment::load_release_header(dir)?;
+        let header_path = header
+            .as_ref()
+            .map(|_| dir.join(fragment::RELEASE_HEADER_FILE));
+        let header_summary = header
+            .map(|hdr| hdr.summary)
+            .filter(|text| !text.trim().is_empty());
+        let changelog_template =
+            read_optional_template(root, config.changelog.template.as_deref())?;
+        let proposal_template = read_optional_template(root, config.proposal.template.as_deref())?;
+        let date = config.changelog.dates.then(changelog::utc_date_today);
+        let compare_urls = release::compare_urls_for(config, root, plan);
+        Ok(Self {
+            date,
+            compare_urls,
+            header_path,
+            header_summary,
+            changelog_template,
+            proposal_template,
+        })
+    }
+
+    fn section_options(&self) -> SectionOptions<'_> {
+        SectionOptions {
+            date: self.date.as_deref(),
+            compare_urls: &self.compare_urls,
+            summary: self.header_summary.as_deref(),
+            template: self.changelog_template.as_deref(),
+        }
+    }
+}
+
+fn read_optional_template(root: &Path, path: Option<&Path>) -> Result<Option<String>> {
+    path.map(|rel| {
+        let full = root.join(rel);
+        fs::read_to_string(&full).with_context(|| format!("read template {}", full.display()))
+    })
+    .transpose()
 }
 
 fn graduated_names(plan: &[prepare::PlanEntry]) -> Vec<String> {
@@ -194,6 +269,8 @@ struct VersionWriteInput<'a> {
     shown: &'a [fragment::Fragment],
     origins: &'a release::FragmentOrigin,
     dep_entries: &'a BTreeMap<String, Vec<Dependency>>,
+    section_options: &'a SectionOptions<'a>,
+    header_path: Option<&'a Path>,
     steps: Vec<prepare::Step>,
     declared_commands: Vec<String>,
     consumed: &'a [&'a fragment::Fragment],
@@ -223,6 +300,8 @@ fn apply_version_writes(input: VersionWriteInput<'_>) -> Result<AppliedVersion> 
         shown,
         origins,
         dep_entries,
+        section_options,
+        header_path,
         mut steps,
         declared_commands,
         consumed,
@@ -251,13 +330,14 @@ fn apply_version_writes(input: VersionWriteInput<'_>) -> Result<AppliedVersion> 
         served,
         Some(&cli::operator_surface()),
     )?);
-    let changelogs = release::write_changelogs_with_dependencies(
+    let changelogs = release::write_changelogs_with_options(
         config,
         root,
         plan,
         shown,
         origins,
         dep_entries,
+        section_options,
     )?;
     prepare::run_steps(&legacy_after)?;
     let consume = file_names(consumed);
@@ -266,6 +346,9 @@ fn apply_version_writes(input: VersionWriteInput<'_>) -> Result<AppliedVersion> 
     paths.extend(pinned.iter().cloned());
     paths.extend(changelogs);
     paths.extend(consumed.iter().map(|fragment| fragment.path.clone()));
+    if let Some(header) = header_path {
+        paths.push(header.to_path_buf());
+    }
     paths.extend(owner_steps.iter().filter_map(|step| step.lockfile.clone()));
     paths.extend(step_written);
     let ignored = if config.prepare.stage_ignored {
@@ -520,11 +603,12 @@ pub(super) fn display_paths(paths: Vec<PathBuf>) -> Vec<String> {
 }
 
 /// What `version --dry-run` reports beside the changelog it renders.
-struct Preview {
+struct Preview<'a> {
     bumps: Vec<VersionBump>,
     pinned: Vec<PathBuf>,
     after: Vec<String>,
     open_pr: bool,
+    options: SectionOptions<'a>,
 }
 
 fn preview_report(
@@ -533,13 +617,14 @@ fn preview_report(
     fragments: &[fragment::Fragment],
     recovered: &[release::RecoveredFragment],
     dep_entries: &BTreeMap<String, Vec<Dependency>>,
-    preview: Preview,
+    preview: Preview<'_>,
 ) -> Result<VersionReport> {
     let Preview {
         bumps,
         pinned,
         after,
         open_pr,
+        options,
     } = preview;
     let origins = release::origins_with(
         root,
@@ -548,12 +633,14 @@ fn preview_report(
         fragments,
         recovered,
     )?;
-    let changelog = release::changelog_sections_with_dependencies(
+    let changelog = release::render_release_notes(
         plan,
         &shown_fragments(recovered, fragments),
         &origins,
         dep_entries,
-    )?;
+        &options,
+    )?
+    .changelog;
     let consume = if open_pr {
         let refs: Vec<&fragment::Fragment> = fragments.iter().collect();
         file_names(&refs)

@@ -5,7 +5,7 @@ description: "`version --pr --preview` output outside GitHub Actions"
 name	from	to	bump
 demo	1.0.0	1.0.1	patch
 
-## demo 1.0.1
+## demo 1.0.1 - 2026-12-05
 
 - Patch.
 

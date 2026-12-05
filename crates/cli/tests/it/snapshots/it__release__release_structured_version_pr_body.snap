@@ -1,0 +1,42 @@
+---
+source: crates/cli/tests/it/release.rs
+description: structured multi-package Version PR body with graduation banner, callouts, collapsible details, and closing-keyword neutralization
+---
+> Graduating prerelease to stable.
+
+| Package | From | To | Bump | Status |
+|:--|:--|:--|:--|:--|
+| `core` | `0.8.0-rc.2` | `0.8.0` | minor | graduating |
+| `cli` | `0.4.0` | `0.4.1` | patch | stable |
+
+### Highlights
+
+- **api**: refs #42 and refs #99.
+
+<details>
+<summary><code>core</code> <code>0.8.0-rc.2</code> → <code>0.8.0</code></summary>
+
+## core 0.8.0 - 2026-12-05
+
+### Breaking
+
+- **api**: refs #42 and refs #99.
+
+</details>
+
+<details>
+<summary><code>cli</code> <code>0.4.0</code> → <code>0.4.1</code></summary>
+
+## cli 0.4.1 - 2026-12-05
+
+### Fixed
+
+- refs: #7 in CLI help.
+
+</details>
+
+### Breaking Changes
+
+- **api**: refs #42 and refs #99.
+
+<!-- verctl:graduate:core -->

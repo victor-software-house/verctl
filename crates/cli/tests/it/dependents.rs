@@ -109,7 +109,7 @@ fn version_rewrites_out_of_range_cargo_dependent_bumps_patch_and_writes_changelo
         indoc! {"
             # Changelog
 
-            ## app 0.1.1
+            ## app 0.1.1 - 2026-12-05
 
             - Updated dependencies:
               - core@0.4.0
@@ -254,7 +254,7 @@ fn version_rewrites_explicit_npm_range_and_leaves_workspace_star_alone() {
         indoc! {"
             # Changelog
 
-            ## app 1.0.1
+            ## app 1.0.1 - 2026-12-05
 
             - Updated dependencies:
               - core@2.0.0
@@ -280,7 +280,7 @@ fn version_dry_run_previews_dependent_patch_bump_and_changelog_without_writing()
     let changelog = report["changelog"].as_str().unwrap_or_default();
     assert!(
         changelog.contains(indoc! {"
-            ## app 0.1.1
+            ## app 0.1.1 - 2026-12-05
 
             - Updated dependencies:
               - core@0.4.0

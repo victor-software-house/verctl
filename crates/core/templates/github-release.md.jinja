@@ -1,0 +1,55 @@
+{%- if let Some(text) = summary -%}
+{{ text }}
+{%- endif %}
+{%- if !highlights.is_empty() -%}
+{%- if summary.is_some() %}
+
+{% endif -%}
+## Highlights
+
+{{ highlights | join("\n") }}
+{%- endif %}
+{%- if sections.len() == 1 -%}
+{%- if !sections[0].body.is_empty() -%}
+{%- if summary.is_some() || !highlights.is_empty() %}
+
+{% endif -%}
+{{ sections[0].body }}
+{%- endif -%}
+{%- else if sections.len() > 1 -%}
+{%- for section in sections -%}
+{%- if !loop.first || summary.is_some() || !highlights.is_empty() %}
+
+{% endif -%}
+## {{ section.name }} {{ section.version }}
+{%- if !section.body.is_empty() %}
+
+{{ section.body }}
+{%- endif -%}
+{%- endfor -%}
+{%- endif %}
+{%- if packages.len() > 1 %}
+
+## Packages
+
+| Package | Version |
+|:--|:--|
+{%- for pkg in packages %}
+| `{{ pkg.name }}` | `{{ pkg.version }}` |
+{%- endfor %}
+{%- endif %}
+{%- if has_packslip %}
+
+## Verification
+
+Release artifacts are signed in `packslip.sigstore.json` and attested via GitHub artifact attestations (`gh attestation verify`).
+{%- else if has_assets %}
+
+## Verification
+
+Verify downloaded artifacts with `gh attestation verify` against this repository.
+{%- endif %}
+{%- if let Some(url) = compare_url %}
+
+**Full Changelog**: {{ url }}
+{%- endif %}

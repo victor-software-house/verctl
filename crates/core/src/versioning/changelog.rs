@@ -1,8 +1,20 @@
 use anyhow::{Context, Result};
-use minijinja::{Environment, context};
+use askama::Template;
 use serde::Serialize;
 
-use crate::assets::{DEPENDENCY_TEMPLATE, RELEASE_TEMPLATE, VERSION_PR_TEMPLATE};
+mod templates;
+
+use templates::render_custom_template;
+pub use templates::{
+    ChangelogGroupInput, ChangelogSectionInput, GithubReleaseInput, GithubReleasePackage,
+    GithubReleaseSection, StepSummaryInput, StepSummaryOutcome, StepSummaryPackage,
+    StepSummaryPrereq, StructuredVersionPrInput, SupersededEntry, VersionPrBodyInput,
+    VersionPrPackageRow, VersionPrRollup, VersionPrSection, is_valid_iso_date,
+    neutralize_closing_keywords, render_changelog_section, render_changelog_section_template,
+    render_github_release, render_github_release_template, render_step_summary,
+    render_structured_version_pr_body, render_structured_version_pr_body_template,
+    render_version_pr_body, render_version_pr_body_template, utc_date_today,
+};
 
 /// A pull request an entry links to.
 #[derive(Debug, Clone, Serialize)]
@@ -18,6 +30,18 @@ pub struct PullRequest {
     /// The author is outside `internal_authors`, so the entry credits them by
     /// name.
     pub external_author: bool,
+}
+
+impl PullRequest {
+    /// External author `(login, profile_url)` when this pull request earns a
+    /// contributor credit.
+    #[must_use]
+    pub fn external_credit(&self) -> Option<(&str, &str)> {
+        if !self.external_author {
+            return None;
+        }
+        Some((self.user.as_deref()?, self.user_url.as_deref()?))
+    }
 }
 
 /// A commit an entry links to when no pull request is known.
@@ -65,6 +89,98 @@ impl ReleaseInput {
         }
         self
     }
+}
+
+/// Structured single-entry context supporting optional subsystem scopes,
+/// merged pull request links (from superseded candidate fragments), and
+/// migration instructions.
+#[derive(Debug, Clone, Default)]
+pub struct ReleaseEntryInput {
+    /// Optional subsystem prefix rendered bold before the summary.
+    pub scope: Option<String>,
+    /// The fragment's first paragraph.
+    pub summary: String,
+    /// Fragment body lines after the first paragraph.
+    pub continuations: Vec<String>,
+    /// Pull requests linked at the end of the summary line.
+    pub pull_requests: Vec<PullRequest>,
+    /// Commits linked when no pull request is known.
+    pub commits: Vec<Commit>,
+    /// Optional migration guide lines rendered indented beneath the bullet.
+    pub migration: Vec<String>,
+}
+
+impl From<&ReleaseInput> for ReleaseEntryInput {
+    fn from(input: &ReleaseInput) -> Self {
+        Self {
+            scope: None,
+            summary: input.summary.clone(),
+            continuations: input.continuations.clone(),
+            pull_requests: input.pull_request.iter().cloned().collect(),
+            commits: input.commit.iter().cloned().collect(),
+            migration: Vec::new(),
+        }
+    }
+}
+
+/// Compile-time typed context rendered by `templates/changelog-entry.md.jinja`
+/// and serialized directly for custom minijinja overrides.
+#[derive(Debug, Serialize, Template)]
+#[template(path = "changelog-entry.md.jinja", escape = "none")]
+struct ChangelogEntryTemplate<'a> {
+    scope: Option<&'a str>,
+    summary: &'a str,
+    continuations: &'a [String],
+    pull_request: Option<&'a PullRequest>,
+    pull_requests: &'a [PullRequest],
+    commit: Option<&'a Commit>,
+    commits: &'a [Commit],
+    migration: &'a [String],
+    summary_body: &'a str,
+    summary_before_colon: &'a str,
+    summary_has_terminal: bool,
+    summary_ends_with_colon: bool,
+}
+
+impl<'a> ChangelogEntryTemplate<'a> {
+    fn from_input(input: &'a ReleaseEntryInput) -> Self {
+        Self {
+            scope: input.scope.as_deref(),
+            summary: &input.summary,
+            continuations: &input.continuations,
+            pull_request: input.pull_requests.first(),
+            pull_requests: &input.pull_requests,
+            commit: input.commits.first(),
+            commits: &input.commits,
+            migration: &input.migration,
+            summary_body: summary_body(&input.summary),
+            summary_before_colon: summary_before_colon(&input.summary),
+            summary_has_terminal: summary_has_terminal(&input.summary),
+            summary_ends_with_colon: summary_ends_with_colon(&input.summary),
+        }
+    }
+
+    fn lead_text(&self) -> &str {
+        if self.pull_requests.is_empty() && self.commits.is_empty() {
+            self.summary
+        } else if self.summary_ends_with_colon {
+            self.summary_before_colon
+        } else {
+            self.summary_body
+        }
+    }
+
+    const fn reference_punct(&self) -> &'static str {
+        if self.summary_ends_with_colon { ":" } else { "." }
+    }
+}
+
+/// Compile-time typed context rendered by
+/// `templates/dependency-changelog.md.jinja`.
+#[derive(Debug, Template)]
+#[template(path = "dependency-changelog.md.jinja", escape = "none")]
+struct DependencyChangelogTemplate<'a> {
+    dependencies: &'a [Dependency],
 }
 
 /// Whether the summary ends with a single prose colon.
@@ -118,97 +234,62 @@ pub fn summary_body(summary: &str) -> &str {
     summary.strip_suffix('.').unwrap_or(summary)
 }
 
-/// Renders `input` with the stock release template.
+/// Renders `input` with the compiled stock release template.
 ///
 /// # Errors
 ///
-/// Returns an error when the stock template fails to render, which a test
-/// guards against.
+/// Returns an error when the stock template fails to format.
 pub fn render_release(input: &ReleaseInput) -> Result<String> {
-    render_release_template(RELEASE_TEMPLATE, input)
+    render_release_entry(&ReleaseEntryInput::from(input))
 }
 
-/// Renders `input` with `template` instead of the stock release template.
+/// Renders `input` with a custom minijinja `template` instead of the stock
+/// release template.
 ///
 /// # Errors
 ///
 /// Returns an error when `template` is not valid minijinja syntax, or when
 /// rendering it fails, for example on an unknown filter or a failed call.
 pub fn render_release_template(template: &str, input: &ReleaseInput) -> Result<String> {
-    let mut env = Environment::new();
-    env.add_template("changelog", template)
-        .context("parse changelog template")?;
-    let tmpl = env.get_template("changelog")?;
-    let rendered = tmpl
-        .render(context! {
-            summary => input.summary,
-            continuations => input.continuations,
-            pull_request => input.pull_request,
-            commit => input.commit,
-            summary_body => summary_body(&input.summary),
-            summary_before_colon => summary_before_colon(&input.summary),
-            summary_has_terminal => summary_has_terminal(&input.summary),
-            summary_ends_with_colon => summary_ends_with_colon(&input.summary),
-        })
-        .context("render changelog")?;
-    Ok(rendered)
+    render_release_entry_template(template, &ReleaseEntryInput::from(input))
+}
+
+/// Renders a structured [`ReleaseEntryInput`] with the compiled stock bullet
+/// template.
+///
+/// # Errors
+///
+/// Returns an error when the stock template fails to format.
+pub fn render_release_entry(input: &ReleaseEntryInput) -> Result<String> {
+    ChangelogEntryTemplate::from_input(input)
+        .render()
+        .context("render changelog")
+}
+
+/// Renders a structured [`ReleaseEntryInput`] with a custom minijinja
+/// `template`.
+///
+/// # Errors
+///
+/// Returns an error when `template` is invalid minijinja syntax or fails to
+/// render.
+pub fn render_release_entry_template(template: &str, input: &ReleaseEntryInput) -> Result<String> {
+    render_custom_template(
+        "changelog",
+        template,
+        &ChangelogEntryTemplate::from_input(input),
+    )
 }
 
 /// Renders the `Updated dependencies:` entry for `dependencies`.
 ///
 /// # Errors
 ///
-/// Returns an error when the built-in dependency template fails to parse or
-/// render, which a test guards against.
+/// Returns an error when the compiled dependency template fails to format.
 pub fn render_dependencies(dependencies: &[Dependency]) -> Result<String> {
-    let mut env = Environment::new();
-    env.add_template("deps", DEPENDENCY_TEMPLATE)
-        .context("parse dependency template")?;
-    let tmpl = env.get_template("deps")?;
-    tmpl.render(context! { dependencies => dependencies })
-        .context("render dependency changelog")
-}
-
-/// Typed context rendered into the Version PR body via `version-pr.jinja`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct VersionPrBodyInput<'a> {
-    /// Kept changelog text (empty when none exists or nothing fits).
-    pub changelog: &'a str,
-    /// Whether the changelog was truncated to stay within GitHub's pull
-    /// request body limit.
-    pub truncated: bool,
-    /// Sorted, deduplicated package names graduating from a prerelease to
-    /// stable.
-    pub graduated: &'a [String],
-}
-
-/// Renders `input` with the stock Version PR body template.
-///
-/// # Errors
-///
-/// Returns an error when the stock template fails to parse or render.
-pub fn render_version_pr_body(input: &VersionPrBodyInput<'_>) -> Result<String> {
-    render_version_pr_body_template(VERSION_PR_TEMPLATE, input)
-}
-
-/// Renders `input` with a custom minijinja `template` for the Version PR body.
-///
-/// # Errors
-///
-/// Returns an error when `template` is invalid minijinja syntax or rendering
-/// fails.
-pub fn render_version_pr_body_template(
-    template: &str,
-    input: &VersionPrBodyInput<'_>,
-) -> Result<String> {
-    let mut env = Environment::new();
-    env.add_template("version-pr", template)
-        .context("parse version PR template")?;
-    let tmpl = env.get_template("version-pr")?;
-    tmpl.render(context! {
-        changelog => input.changelog,
-        truncated => input.truncated,
-        graduated => input.graduated,
-    })
-    .context("render version PR body")
+    let mut rendered = DependencyChangelogTemplate { dependencies }
+        .render()
+        .context("render dependency changelog")?;
+    rendered.push('\n');
+    Ok(rendered)
 }

@@ -13,17 +13,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::{fs, slice};
 
-use anyhow::Result;
-use verctl_core::changelog::Dependency;
+use anyhow::{Context as _, Result};
+use verctl_core::changelog::{Dependency, utc_date_today};
 use verctl_core::config::{Changelog, Config};
 use verctl_core::env::github_server_url;
-use verctl_core::fragment::Fragment;
+use verctl_core::fragment::{self, Fragment};
 use verctl_core::repo::parse_remote_on;
 use verctl_git::{self as git, MergeBase};
 
 use super::relative;
 use crate::prepare::PlanEntry;
-use crate::release;
+use crate::release::{self, SectionOptions};
 
 /// Inputs needed to render and compare every planned package's CHANGELOG
 /// section against HEAD.
@@ -68,6 +68,20 @@ pub(super) fn replay(ctx: &Context<'_>, written: &mut BTreeSet<String>) -> Resul
         .ok()
         .and_then(|url| parse_remote_on(&url, &server).ok())
         .map(|repo| format!("{server}/{}/{}/pull/", repo.owner, repo.name));
+    let scratch_dir = ctx.scratch.join(ctx.dir_rel);
+    let header = fragment::load_release_header(&scratch_dir)?;
+    let custom_template = ctx
+        .config
+        .changelog
+        .template
+        .as_ref()
+        .map(|path| {
+            let full = ctx.replay_root.join(path);
+            fs::read_to_string(&full)
+                .with_context(|| format!("read changelog template {}", full.display()))
+        })
+        .transpose()?;
+    let compare_urls = release::compare_urls_from(ctx.config, workdir, ctx.replay_root, ctx.plan);
     let mut problems = Vec::new();
     for entry in ctx.plan {
         let path = ctx
@@ -75,13 +89,27 @@ pub(super) fn replay(ctx: &Context<'_>, written: &mut BTreeSet<String>) -> Resul
             .find(&entry.name)?
             .changelog_path(ctx.replay_root);
         let rel = relative(&path, ctx.scratch)?;
-        let expected = release::changelog_sections_with_dependencies(
+        let head = fs::read_to_string(workdir.join(&rel)).unwrap_or_default();
+        let fallback_date = ctx.config.changelog.dates.then(utc_date_today);
+        let date = if ctx.config.changelog.dates {
+            release::heading_date_for(&head, &entry.name, &entry.to).or(fallback_date.as_deref())
+        } else {
+            None
+        };
+        let options = SectionOptions {
+            date,
+            compare_urls: &compare_urls,
+            summary: header.as_ref().map(|hdr| hdr.summary.as_str()),
+            template: custom_template.as_deref(),
+        };
+        let expected = release::render_release_notes(
             slice::from_ref(entry),
             &shown,
             &origins,
             ctx.dependencies,
-        )?;
-        let head = fs::read_to_string(workdir.join(&rel)).unwrap_or_default();
+            &options,
+        )?
+        .changelog;
         match release::changelog_section_for(&head, &entry.name, &entry.to) {
             Some(actual) => {
                 let section = matched_or_expected(
@@ -126,8 +154,8 @@ fn with_section_gap(section: &str) -> String {
 }
 
 /// Remove verified external-author credits (` by [@login](<server>/login)`)
-/// inside pull-request references `([#N](<pr_base>N) by
-/// [@login](<server>/login))` when `login` is not in
+/// inside pull-request references `[#N](<pr_base>N) by
+/// [@login](<server>/login)` when `login` is not in
 /// `changelog.internal_authors`.
 fn strip_pr_external_credits(
     text: &str,
@@ -140,31 +168,31 @@ fn strip_pr_external_credits(
     };
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(start) = rest.find("([#") {
+    while let Some(start) = rest.find("[#") {
         out.push_str(&rest[..start]);
         let candidate = &rest[start..];
         if let Some((clean, consumed)) = parse_credited_pr(candidate, pr_base, server, changelog) {
             out.push_str(&clean);
             rest = &candidate[consumed..];
         } else {
-            out.push_str("([#");
-            rest = &candidate[3..];
+            out.push_str("[#");
+            rest = &candidate[2..];
         }
     }
     out.push_str(rest);
     out
 }
 
-/// If `candidate` begins with `([#<N>](<pr_base><N>) by
-/// [@<login>](<server>/<login>))` for a non-internal GitHub login, return the
-/// uncredited `([#<N>](<pr_base><N>))` and the number of bytes consumed.
+/// If `candidate` begins with `[#<N>](<pr_base><N>) by
+/// [@<login>](<server>/<login>)` for a non-internal GitHub login, return the
+/// uncredited `[#<N>](<pr_base><N>)` and the number of bytes consumed.
 fn parse_credited_pr(
     candidate: &str,
     pr_base: &str,
     server: &str,
     changelog: &Changelog,
 ) -> Option<(String, usize)> {
-    let after_open = candidate.strip_prefix("([#")?;
+    let after_open = candidate.strip_prefix("[#")?;
     let (number, after_num) = after_open.split_once("](")?;
     if number.is_empty() || !number.as_bytes().iter().all(u8::is_ascii_digit) {
         return None;
@@ -180,8 +208,8 @@ fn parse_credited_pr(
     {
         return None;
     }
-    let expected_user_url = format!("{server}/{login}))");
+    let expected_user_url = format!("{server}/{login})");
     let remainder = after_login.strip_prefix(&expected_user_url)?;
     let consumed = candidate.len() - remainder.len();
-    Some((format!("([#{number}]({pr_base}{number}))"), consumed))
+    Some((format!("[#{number}]({pr_base}{number})"), consumed))
 }
