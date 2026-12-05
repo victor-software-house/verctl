@@ -1462,3 +1462,55 @@ fn version_pr_noops_with_token_when_no_github_remote() {
     assert_eq!(value["pr"], "no-op");
     assert!(value.get("closed_pr").is_none(), "{value}");
 }
+
+#[test]
+fn structured_pr_body_stage_three_truncates_oversized_callouts_under_limit() {
+    let plan = demo_plan();
+    let huge_breaking = iter::repeat_n("- Breaking API change across module.", 2_500)
+        .map(str::to_owned)
+        .collect();
+    let rendered = release::RenderedRelease {
+        changelog: String::new(),
+        sections: Vec::new(),
+        breaking: huge_breaking,
+        breaking_packages: BTreeSet::from(["demo".to_owned()]),
+        highlights: Vec::new(),
+        rollup: None,
+    };
+    let body =
+        release::structured_pr_body(&rendered, &plan, &["demo".to_owned()], None).expect("body");
+    assert!(body.chars().count() <= release::PR_BODY_LIMIT);
+    assert!(body.ends_with("<!-- verctl:promote:demo -->"));
+}
+
+#[test]
+fn open_or_update_pr_returns_none_when_paths_unchanged() {
+    let suite = Suite::new("release-open-pr-noop");
+    let repo = TestRepo::init(suite.scenario("noop"));
+    repo.file("README.md", "hello\n");
+    repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/acme/demo.git",
+    ]);
+    repo.commit("init");
+    let version_pr = release::VersionPr {
+        title: "chore(release): version packages".into(),
+        message: "chore(release): version packages".into(),
+        base: "main".into(),
+    };
+    let action = release::open_or_update_pr(
+        repo.path(),
+        "unused-token",
+        &version_pr,
+        &[repo.path().join("README.md")],
+        indoc! {"
+            ## demo 1.0.1
+
+            - Patch.
+        "},
+    )
+    .expect("noop");
+    assert!(action.is_none());
+}
