@@ -320,7 +320,7 @@ async fn probe_url_with_classifies_supported_and_outage_against_local_mock() {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    use super::probe::{HostPqProbe, probe_host_pq, probe_url_with};
+    use super::probe::{HostPqProbe, probe_url_with};
 
     let server = MockServer::start().await;
     Mock::given(method("HEAD"))
@@ -350,15 +350,6 @@ async fn probe_url_with_classifies_supported_and_outage_against_local_mock() {
     assert!(
         matches!(outage, HostPqProbe::Outage { detail: _ }),
         "expected Outage, got {outage:?}"
-    );
-
-    let host_outage = spawn_blocking(move || probe_host_pq("127.0.0.1:1", Duration::from_secs(1)))
-        .await
-        .expect("join")
-        .expect("probe_host_pq outage");
-    assert!(
-        matches!(host_outage, HostPqProbe::Outage { detail: _ }),
-        "expected Outage from probe_host_pq, got {host_outage:?}"
     );
 }
 

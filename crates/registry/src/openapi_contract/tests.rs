@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::{CRATES_IO_OPENAPI_URL, fetch_and_verify, verify};
+use super::{CRATES_IO_OPENAPI_URL, verify};
 
 fn sample_spec() -> Value {
     serde_json::from_str(include_str!(concat!(
@@ -62,8 +62,50 @@ fn resolves_path_level_ref_parameters_and_guards_cyclic_refs() {
     assert!(verify(&spec).is_err());
 }
 
+#[tokio::test]
+async fn fetch_and_verify_resilient_reads_mock_crates_io_spec() {
+    use std::time::Duration;
+
+    use tokio::task::spawn_blocking;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use super::fetch_and_verify_resilient;
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/openapi.json"))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/openapi.json"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(sample_spec()))
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/api/openapi.json", server.uri());
+    spawn_blocking(move || fetch_and_verify_resilient(&url, 2, Duration::ZERO))
+        .await
+        .expect("join")
+        .expect("second attempt verifies crates.io OpenAPI spec");
+}
+
 #[test]
 #[ignore = "contacts live https://crates.io/api/openapi.json; run in scheduled workflow"]
 fn live_crates_io_openapi_matches_contract() {
-    fetch_and_verify(CRATES_IO_OPENAPI_URL).unwrap();
+    use std::time::Duration;
+
+    use super::fetch_and_verify_resilient;
+    use crate::openapi::{ContractReport, ContractStatus};
+
+    let result = fetch_and_verify_resilient(CRATES_IO_OPENAPI_URL, 3, Duration::from_secs(2));
+    let report = ContractReport::from_result("crates-io", result);
+    report
+        .write_if_env_configured()
+        .expect("write contract report");
+    if let ContractStatus::Drift { detail } = report.status {
+        panic!("crates.io OpenAPI contract drift: {detail}");
+    }
 }

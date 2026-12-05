@@ -1,7 +1,94 @@
-//! Shared `OpenAPI` 3.1 schema navigation helpers used by both
-//! [`crate::openapi_contract`] (crates.io) and [`crate::npm_contract`] (npm).
+//! Shared `OpenAPI` 3.1 schema navigation and outage-resilient contract
+//! reporting helpers used by both [`crate::openapi_contract`] (crates.io) and
+//! [`crate::npm_contract`] (npm).
 
+use std::path::Path;
+use std::{env, fs};
+
+use anyhow::{Context as _, Result};
+use serde::Serialize;
 use serde_json::Value;
+use verctl_core::lookup;
+
+/// Classified result of verifying a live upstream `OpenAPI` contract.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ContractStatus {
+    /// Upstream `OpenAPI` schema matches every expectation.
+    Clean,
+    /// Upstream `OpenAPI` schema drifted from our client expectations.
+    Drift {
+        /// Human-readable list of drifted paths, headers, or schema fields.
+        detail: String,
+    },
+    /// Upstream host or CDN suffered a transient outage across retries.
+    Outage {
+        /// Transport or HTTP status error detail.
+        detail: String,
+    },
+}
+
+/// Machine-readable report written for
+/// `.github/workflows/registry-contracts.yml`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ContractReport {
+    /// Ecosystem identifier (`"crates-io"` or `"npm"`).
+    pub ecosystem: String,
+    /// Classified outcome (`clean`, `drift`, or `outage`).
+    #[serde(flatten)]
+    pub status: ContractStatus,
+}
+
+impl ContractReport {
+    /// Classify a contract verification `Result` into a [`ContractReport`],
+    /// separating transient [`lookup::Unavailable`] outages from real schema
+    /// drift.
+    #[must_use]
+    pub fn from_result(ecosystem: impl Into<String>, result: Result<()>) -> Self {
+        let status = match result {
+            Ok(()) => ContractStatus::Clean,
+            Err(err) if err.is::<lookup::Unavailable>() => ContractStatus::Outage {
+                detail: format!("{err:#}"),
+            },
+            Err(err) => ContractStatus::Drift {
+                detail: format!("{err:#}"),
+            },
+        };
+        Self {
+            ecosystem: ecosystem.into(),
+            status,
+        }
+    }
+
+    /// Serialize this report as pretty JSON and write it to `path`, creating
+    /// missing parent directories first.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if serialization, directory creation, or writing fails.
+    pub fn write_json(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+        }
+        let json = serde_json::to_string_pretty(self).context("serialize contract report")?;
+        fs::write(path, json).with_context(|| format!("write {}", path.display()))
+    }
+
+    /// Write this report to the path named by `VERCTL_CONTRACT_REPORT_PATH`
+    /// when set and non-empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if serialization, directory creation, or writing fails.
+    pub fn write_if_env_configured(&self) -> Result<()> {
+        if let Ok(path) = env::var("VERCTL_CONTRACT_REPORT_PATH")
+            && !path.is_empty()
+        {
+            self.write_json(Path::new(&path))?;
+        }
+        Ok(())
+    }
+}
 
 /// Follow `#/components/schemas/<name>` `$ref` links up to a bounded depth.
 pub(crate) fn resolve_schema<'a>(spec: &'a Value, mut node: &'a Value) -> Option<&'a Value> {
@@ -87,3 +174,6 @@ pub(crate) fn array_element_schema<'a>(spec: &'a Value, schema: &'a Value) -> Op
     let items = resolve_schema(spec, schema)?.get("items")?;
     resolve_schema(spec, items)
 }
+
+#[cfg(test)]
+mod tests;

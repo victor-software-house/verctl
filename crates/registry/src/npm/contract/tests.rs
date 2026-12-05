@@ -1,7 +1,11 @@
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use verctl_test_support::SnapshotScope;
 
-use super::{NPM_OPENAPI_BASE_URL, NpmOpenApiBundle, fetch_and_verify, verify};
+use super::{
+    NPM_OPENAPI_BASE_URL, NpmOpenApiBundle, fetch_and_verify, fetch_and_verify_resilient, verify,
+};
 
 fn sample_oidc() -> Value {
     json!({
@@ -199,10 +203,14 @@ async fn fetch_and_verify_reads_all_four_yaml_specs_over_http() {
             .await;
     }
     let uri = server.uri();
-    spawn_blocking(move || fetch_and_verify(&uri))
-        .await
-        .expect("join")
-        .expect("fetch_and_verify passes against mock specs");
+    let uri_resilient = uri.clone();
+    spawn_blocking(move || {
+        fetch_and_verify(&uri)?;
+        fetch_and_verify_resilient(&uri_resilient, 2, Duration::ZERO)
+    })
+    .await
+    .expect("join")
+    .expect("fetch_and_verify passes against mock specs");
 
     let fail_server = MockServer::start().await;
     Mock::given(method("GET"))
@@ -243,5 +251,17 @@ async fn fetch_and_verify_reads_all_four_yaml_specs_over_http() {
 #[test]
 #[ignore = "hits live github.com npm/api-documentation OpenAPI 3.1 specs"]
 fn live_npm_openapi_matches_contract() {
-    fetch_and_verify(NPM_OPENAPI_BASE_URL).unwrap();
+    use std::time::Duration;
+
+    use super::fetch_and_verify_resilient;
+    use crate::openapi::{ContractReport, ContractStatus};
+
+    let result = fetch_and_verify_resilient(NPM_OPENAPI_BASE_URL, 3, Duration::from_secs(2));
+    let report = ContractReport::from_result("npm", result);
+    report
+        .write_if_env_configured()
+        .expect("write contract report");
+    if let ContractStatus::Drift { detail } = report.status {
+        panic!("npm OpenAPI contract drift: {detail}");
+    }
 }
