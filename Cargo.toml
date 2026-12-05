@@ -27,42 +27,28 @@ verctl-registry = { path = "crates/registry", version = "=0.10.0-rc.3" }
 verctl-release = { path = "crates/release", version = "=0.10.0-rc.3" }
 verctl-test-support = { path = "crates/test-support" }
 
-anyhow = "1.0.105"
-# The payload of the OIDC token `release packslip` reads the signing workflow
-# from. reqwest already builds this version, so declaring it adds no crate.
-base64 = "0.23.1"
-bytes = "1.12.2"
+anyhow = { version = "1.0.105", default-features = false, features = ["std"] }
+base64 = { version = "0.23.1", default-features = false, features = ["std"] }
+bytes = { version = "1.12.2", default-features = false, features = ["std"] }
 clap = { version = "4.6.10", default-features = false, features = [
-  # clap does not build without it.
   "std",
-  # The `#[derive(Parser)]` grammar in `crates/verctl/src/cli.rs`.
   "derive",
-  # `env_prefix` binds each long option to a `VERCTL_*` variable.
   "env",
-  # A parse error names the argument and its valid values.
   "error-context",
-  # A parse error suggests the nearest flag or verb.
   "suggestions",
 ] }
-# Official transport-agnostic crates.io API types and upload framing from rust-lang/cargo.
-# Reads Cargo configuration (.cargo/config.toml and CARGO_* env) in-process.
 cargo-config2 = "0.1.45"
-# Parses Cargo.toml manifests and resolves workspace inheritance in-process.
 cargo_toml = "1.0.1"
 crates-io = "0.41.3"
-ctl-core = { version = "0.8.0", default-features = false }
-ctl-fixture = { version = "0.8.0", features = ["git"] }
-duct = "1.1.1"
-# Streaming gzip decompression for `.crate` archives (reuses workspace `zlib-rs`).
+ctl-core = { version = "0.8.1-rc.1", default-features = false }
+ctl-fixture = { version = "0.8.1-rc.1", features = ["git"] }
 flate2 = { version = "1.1.11", default-features = false, features = [
   "zlib-rs",
 ] }
-garde = { version = "0.23.0", features = ["derive"] }
+garde = { version = "0.23.0", default-features = false, features = ["derive"] }
 glob = "0.3.3"
-# Shared HTTP types for `crates_io::HttpClient` (already in Cargo.lock via reqwest).
-http = "1.6.0"
-# Minimal feature set: no encoding-* tables (saves ~1.4 MB) and no unstable re-exports.
-# `pack-cache-lru-dynamic` reuses `clru` already enabled by gix's object cache.
+http = { version = "1.6.0", default-features = false, features = ["std"] }
+# No encoding-* tables (~1.4 MB) and no unstable re-exports; `pack-cache-lru-dynamic` reuses `clru`.
 gix = { version = "0.91.0", default-features = false, features = [
   "attributes",
   "auto-chain-error",
@@ -73,45 +59,56 @@ gix = { version = "0.91.0", default-features = false, features = [
   "sha1",
   "status",
 ] }
-indoc = "2.0.7"
-# Pinned exactly so snapshot formatting changes never slip in silently.
+indoc = "2.0.8"
 insta = { version = "=1.49.0", default-features = false, features = [
   "filters",
   "glob",
 ] }
 jsonc-parser = { version = "0.34.2", features = ["cst"] }
-minijinja = { version = "2.24.0", features = ["deserialization", "serde"] }
-# verctl authenticates with a personal token only, so octocrab's JWT backends stay off.
+libc = { version = "0.2.191", default-features = false }
+minijinja = { version = "2.24.0", default-features = false, features = [
+  "builtins",
+  "macros",
+  "multi_template",
+  "serde",
+] }
+# Personal token only (no JWT); `rustls-aws-lc-rs` shares reqwest/gix's crypto backend.
 octocrab = { version = "0.55.0", default-features = false, features = [
   "default-client",
   "follow-redirect",
   "retry",
   "rustls",
-  "rustls-ring",
+  "rustls-aws-lc-rs",
   "timeout",
-  "tracing",
 ] }
-os_pipe = "1.2.3"
-regex = "1.13.2"
-# The crates.io sparse index reads. gix's HTTP transport
-# already builds this version with rustls, so declaring it adds no crate.
+# Dev-only (`verctl-test-support`); production `ver` compiles without `regex`.
+regex = { version = "1.13.2", default-features = false, features = [
+  "std",
+  "perf",
+] }
 reqwest = { version = "0.13.5", default-features = false, features = [
   "rustls",
 ] }
 rstest = { version = "0.29.1", default-features = false }
-semver = "1.0.28"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
-# The digests `release packslip` links each tarball's provenance by. octocrab
-# already builds this version, so declaring it adds no crate.
-sha2 = "0.10.9"
-# The private directory that contains the packslip key for `release packslip`. gix
-# already builds this version, so declaring it adds no crate.
-tempfile = "3.27.0"
-# Streaming `.crate` archive reader for building `crates_io::NewCrate`.
+semver = { version = "1.0.28", default-features = false, features = ["std"] }
+serde = { version = "1.0.229", default-features = false, features = [
+  "std",
+  "derive",
+] }
+serde_json = { version = "1.0.154", default-features = false, features = [
+  "std",
+] }
+sha2 = { version = "0.10.9", default-features = false, features = ["std"] }
+tempfile = { version = "3.27.0", default-features = false, features = [
+  "getrandom",
+] }
 tar = { version = "0.4.46", default-features = false }
-tokio = { version = "1.54.1", features = ["rt", "macros", "time", "net"] }
-toml_edit = "0.25.21"
+# `macros` stays dev-only so production builds omit `tokio-macros`.
+tokio = { version = "1.54.1", features = ["rt", "time", "net"] }
+toml_edit = { version = "0.25.21", default-features = false, features = [
+  "parse",
+  "display",
+] }
 wiremock = "0.6"
 
 [workspace.lints.rust]

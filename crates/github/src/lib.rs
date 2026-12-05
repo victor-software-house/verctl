@@ -4,8 +4,8 @@
 use std::{env, io};
 
 use anyhow::{Context, Result};
+use http::HeaderValue;
 use octocrab::Octocrab;
-use reqwest::header::HeaderValue;
 use tokio::runtime::Builder;
 pub use verctl_core::env::{
     default_branch_of, event_default_branch, event_is_merge_group, is_merge_group,

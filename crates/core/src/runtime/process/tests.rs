@@ -1,6 +1,7 @@
+use std::process::Command;
 use std::time::{Duration, Instant};
 
-use super::{argv, command, filter, filter_limited, run_inherit};
+use super::{apply_env, filter, filter_limited, run_inherit};
 
 #[test]
 fn a_failed_command_reports_its_stderr() {
@@ -62,6 +63,76 @@ fn filter_times_out_and_kills() {
 }
 
 #[test]
+fn run_inherit_times_out_and_kills() {
+    let start = Instant::now();
+    let error = run_inherit(&["sleep".into(), "30".into()], Duration::from_millis(200))
+        .expect_err("timeout");
+    let message = format!("{error:#}");
+    assert!(message.contains("timed out"), "{message}");
+    assert!(
+        start.elapsed() < Duration::from_secs(3),
+        "inherit timeout did not kill promptly: {:?}",
+        start.elapsed()
+    );
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn wait_polling_fallback_handles_exit_timeout_and_exceeded() {
+    use super::wait::{AbortSignal, WaitOutcome, wait_polling};
+
+    let (abort, _reader) = AbortSignal::new().expect("abort signal");
+    let mut fast = Command::new("true").spawn().expect("spawn true");
+    assert!(matches!(
+        wait_polling(&mut fast, Duration::from_secs(2), &abort).expect("poll exit"),
+        WaitOutcome::Exited(status) if status.success()
+    ));
+
+    let mut slow = Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .expect("spawn sleep");
+    assert!(matches!(
+        wait_polling(&mut slow, Duration::from_millis(30), &abort).expect("poll timeout"),
+        WaitOutcome::TimedOut
+    ));
+    let _ = slow.kill();
+    let _ = slow.wait();
+
+    abort.trigger_exceeded();
+    let mut aborted = Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .expect("spawn sleep");
+    assert!(matches!(
+        wait_polling(&mut aborted, Duration::from_secs(2), &abort).expect("poll exceeded"),
+        WaitOutcome::Exceeded
+    ));
+    let _ = aborted.kill();
+    let _ = aborted.wait();
+}
+
+#[test]
+fn filter_times_out_and_kills_detached_grandchild_process_group() {
+    let start = Instant::now();
+    let error = filter_limited(
+        &["sh".into(), "-c".into(), "sleep 30 & wait".into()],
+        "",
+        &[],
+        Duration::from_millis(200),
+        1024,
+    )
+    .expect_err("timeout");
+    let message = format!("{error:#}");
+    assert!(message.contains("timed out"), "{message}");
+    assert!(
+        start.elapsed() < Duration::from_secs(3),
+        "grandchild kept pipes open after timeout: {:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
 fn filter_rejects_oversized_stdout_without_buffering_it() {
     let start = Instant::now();
     let error = filter_limited(
@@ -113,11 +184,13 @@ fn filter_reports_the_stderr_of_a_failed_command() {
 /// `given` is what verctl hands the child.
 fn seen_by_child(inherited: &[(&str, &str)], given: &[(&str, &str)]) -> String {
     let script = r#"printf '[%s][%s][%s][%s][%s]' "$GITHUB_TOKEN" "$GH_TOKEN" "$VERCTL_REGISTRY_TOKEN" "$VERCTL_OWNER_TOKEN" "$VERCTL_PACKSLIP_KEY""#;
-    let mut expression = command(&argv(&["sh", "-c", script]), given);
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", script]);
     for (key, value) in inherited {
-        expression = expression.env(key, value);
+        cmd.env(key, value);
     }
-    let output = expression.stdout_capture().run().expect("run");
+    apply_env(&mut cmd, given);
+    let output = cmd.output().expect("run");
     String::from_utf8(output.stdout).expect("UTF-8")
 }
 

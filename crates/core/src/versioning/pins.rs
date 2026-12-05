@@ -4,19 +4,72 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use regex::{NoExpand, Regex, escape};
 use toml_edit::{DocumentMut, Formatted, Item, Value};
 
 use crate::config::{Config, PLACEHOLDER, Pin, PinPattern};
 
-/// A version as verctl writes one: digits and dots, then an optional
-/// candidate prerelease, `-<tag>.<count>`, such as `0.8.2-rc.1`.
+/// Byte length of a leading version token matching
+/// `[0-9]+(?:\.[0-9]+)*(?:-[a-z]+\.[0-9]+)?`, or `None` when `text` does not
+/// start with one.
 ///
-/// A pin names a version verctl wrote, so the pattern contains no other
-/// prerelease or build. A wider one would read `tool-1.2.3-linux-x64` against
-/// `tool-{version}-x64` as version `1.2.3-linux`, and the rewrite would drop
-/// `-linux`; this one matches nothing there, so the pin fails instead.
-const VERSION: &str = r"[0-9]+(?:\.[0-9]+)*(?:-[a-z]+\.[0-9]+)?";
+/// A pin names a version verctl wrote, so the grammar contains no other
+/// prerelease or build. A wider grammar would read `tool-1.2.3-linux-x64`
+/// against `tool-{version}-x64` as version `1.2.3-linux`, and the rewrite
+/// would drop `-linux`; this grammar matches nothing there, so the pin fails
+/// instead.
+fn parse_version_len(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut idx = 0;
+    while idx < bytes.len() && bytes[idx].is_ascii_digit() {
+        idx += 1;
+    }
+    if idx == 0 {
+        return None;
+    }
+    while idx + 1 < bytes.len() && bytes[idx] == b'.' && bytes[idx + 1].is_ascii_digit() {
+        idx += 1;
+        while idx < bytes.len() && bytes[idx].is_ascii_digit() {
+            idx += 1;
+        }
+    }
+    if idx < bytes.len() && bytes[idx] == b'-' {
+        let mut pre = idx + 1;
+        let tag_start = pre;
+        while pre < bytes.len() && bytes[pre].is_ascii_lowercase() {
+            pre += 1;
+        }
+        if pre > tag_start
+            && pre + 1 < bytes.len()
+            && bytes[pre] == b'.'
+            && bytes[pre + 1].is_ascii_digit()
+        {
+            pre += 1;
+            while pre < bytes.len() && bytes[pre].is_ascii_digit() {
+                pre += 1;
+            }
+            idx = pre;
+        }
+    }
+    Some(idx)
+}
+
+/// Whether `text` is a single complete version token with no trailing bytes.
+fn is_whole_version(text: &str) -> bool {
+    parse_version_len(text) == Some(text.len())
+}
+
+/// Longest byte length of `<version><after>` starting at `text`, matching
+/// greedy leftmost-first semantics when `after` shares a prefix with the
+/// version grammar.
+fn match_version_followed_by(text: &str, after: &str) -> Option<usize> {
+    let max_len = parse_version_len(text)?;
+    for len in (1..=max_len).rev() {
+        if is_whole_version(&text[..len]) && text[len..].starts_with(after) {
+            return Some(len + after.len());
+        }
+    }
+    None
+}
 
 /// Current declared versions of every configured package.
 ///
@@ -230,26 +283,89 @@ fn rewrite_pattern(body: &str, pattern: &PinPattern, version: &str) -> Result<St
     if after.contains(PLACEHOLDER) {
         bail!("pattern {text:?} has more than one {PLACEHOLDER}");
     }
-    // `R` is carriage return and line feed (CRLF) mode. Without it `$` matches
-    // only before `\n`. A file checked out with CRLF endings has a `\r` between
-    // the version and the line end. It matches nothing, so a correct file stops
-    // a release.
-    let (open, close) = if pattern.whole_line { ("(?mR)^", "$") } else { ("", "") };
-    let finder = Regex::new(&format!(
-        "{open}{}{VERSION}{}{close}",
-        escape(before),
-        escape(after)
-    ))
-    .with_context(|| format!("pattern {text:?}"))?;
-    let found = finder.find_iter(body).count();
+    let (found, rewritten) = if pattern.whole_line {
+        rewrite_whole_lines(body, before, after, version)
+    } else {
+        rewrite_inline(body, before, after, version)
+    };
     if !pattern.occurrences.allows(found) {
         bail!(
             "pattern {text:?} matches {found} times, expected {}",
             pattern.occurrences
         );
     }
-    let pinned = format!("{before}{version}{after}");
-    Ok(finder.replace_all(body, NoExpand(&pinned)).into_owned())
+    Ok(rewritten)
+}
+
+/// Rewrites every line whose whole body (excluding `\n`, `\r\n`, or `\r`)
+/// matches `{before}<version>{after}`.
+fn rewrite_whole_lines(body: &str, before: &str, after: &str, version: &str) -> (usize, String) {
+    let mut found = 0;
+    let mut out = String::with_capacity(body.len());
+    let bytes = body.as_bytes();
+    let mut start = 0;
+    while start < bytes.len() {
+        let mut end = start;
+        while end < bytes.len() && bytes[end] != b'\n' && bytes[end] != b'\r' {
+            end += 1;
+        }
+        let line = &body[start..end];
+        let next = if end + 1 < bytes.len() && bytes[end] == b'\r' && bytes[end + 1] == b'\n' {
+            end + 2
+        } else if end < bytes.len() {
+            end + 1
+        } else {
+            end
+        };
+        if line
+            .strip_prefix(before)
+            .and_then(|rest| rest.strip_suffix(after))
+            .is_some_and(is_whole_version)
+        {
+            found += 1;
+            out.push_str(before);
+            out.push_str(version);
+            out.push_str(after);
+        } else {
+            out.push_str(line);
+        }
+        out.push_str(&body[end..next]);
+        start = next;
+    }
+    (found, out)
+}
+
+/// Rewrites every non-overlapping occurrence of `{before}<version>{after}`.
+fn rewrite_inline(body: &str, before: &str, after: &str, version: &str) -> (usize, String) {
+    let mut found = 0;
+    let mut out = String::with_capacity(body.len());
+    let mut copied = 0;
+    let mut cursor = 0;
+    while cursor <= body.len() {
+        let start = if before.is_empty() {
+            cursor
+        } else if let Some(offset) = body[cursor..].find(before) {
+            cursor + offset
+        } else {
+            break;
+        };
+        let ver_start = start + before.len();
+        if let Some(span_len) = match_version_followed_by(&body[ver_start..], after) {
+            found += 1;
+            out.push_str(&body[copied..start]);
+            out.push_str(before);
+            out.push_str(version);
+            out.push_str(after);
+            cursor = ver_start + span_len;
+            copied = cursor;
+        } else if let Some(ch) = body[start..].chars().next() {
+            cursor = start + ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out.push_str(&body[copied..]);
+    (found, out)
 }
 
 /// Every `?ref=v…` include that names this tool's own repository. A sibling
@@ -263,25 +379,57 @@ fn rewrite_pattern(body: &str, pattern: &PinPattern, version: &str) -> Result<St
 /// kept. A ref that does not start with a digit, such as a branch, is not a pin
 /// and stays put.
 fn rewrite_own_refs(body: &str, tool: &str, version: &str) -> Result<String> {
-    let name = escape(tool.rsplit(['/', ':']).next().unwrap_or(tool));
-    let finder = Regex::new(&format!(
-        r#"(?<include>/{name}(?:\.git)?//[^\s"',\]]*\?ref=v)(?<reference>[0-9][^\s"',\]&#;]*)"#
-    ))
-    .with_context(|| format!("tool {tool:?}"))?;
-    let whole = Regex::new(&format!("^{VERSION}$")).context("the version pattern")?;
-    if let Some(found) = finder
-        .captures_iter(body)
-        .find(|found| !whole.is_match(&found["reference"]))
-    {
-        bail!(
-            "{:?} pins v{}, which is not a version this rewrites",
-            &found[0],
-            &found["reference"]
-        );
+    let name = tool.rsplit(['/', ':']).next().unwrap_or(tool);
+    let needle = format!("/{name}");
+    let mut out = String::with_capacity(body.len());
+    let mut copied = 0;
+    let mut cursor = 0;
+    while let Some(offset) = body[cursor..].find(&needle) {
+        let start = cursor + offset;
+        let mut idx = start + needle.len();
+        if body[idx..].starts_with(".git") {
+            idx += 4;
+        }
+        if !body[idx..].starts_with("//") {
+            cursor = start + 1;
+            continue;
+        }
+        idx += 2;
+        let token_end = idx
+            + body[idx..]
+                .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ']'))
+                .unwrap_or(body.len() - idx);
+        let token = &body[idx..token_end];
+        let matched = token
+            .rmatch_indices("?ref=v")
+            .find_map(|(rel_pos, marker)| {
+                let ref_rel = rel_pos + marker.len();
+                let ref_tail = &token[ref_rel..];
+                if !ref_tail.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+                    return None;
+                }
+                let ref_len = ref_tail.find(['&', '#', ';']).unwrap_or(ref_tail.len());
+                Some((idx + ref_rel, idx + ref_rel + ref_len))
+            });
+        let Some((ref_start, ref_end)) = matched else {
+            cursor = start + 1;
+            continue;
+        };
+        let reference = &body[ref_start..ref_end];
+        if !is_whole_version(reference) {
+            bail!(
+                "{:?} pins v{}, which is not a version this rewrites",
+                &body[start..ref_end],
+                reference
+            );
+        }
+        out.push_str(&body[copied..ref_start]);
+        out.push_str(version);
+        copied = ref_end;
+        cursor = ref_end;
     }
-    Ok(finder
-        .replace_all(body, format!("${{include}}{version}"))
-        .into_owned())
+    out.push_str(&body[copied..]);
+    Ok(out)
 }
 
 #[cfg(test)]

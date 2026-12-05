@@ -18,17 +18,17 @@ anyhow.workspace = true
 cargo-config2.workspace = true
 cargo_toml.workspace = true
 ctl-core = { workspace = true, features = ["input"] }
-duct.workspace = true
 garde.workspace = true
 glob.workspace = true
 jsonc-parser.workspace = true
 minijinja.workspace = true
-os_pipe.workspace = true
-regex.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml_edit.workspace = true
+
+[target."cfg(unix)".dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 indoc.workspace = true

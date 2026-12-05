@@ -24,7 +24,7 @@ verctl-core.workspace = true
 indoc.workspace = true
 insta.workspace = true
 rstest.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros"] }
 verctl-test-support.workspace = true
 wiremock.workspace = true
 
