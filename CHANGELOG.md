@@ -1,5 +1,18 @@
 # Changelog
 
+## verctl 0.10.0-rc.4
+
+- Publish eligible existing crates.io prerequisites via OIDC during `ver release --stage-missing` so adding a new workspace crate that depends on an existing `trustpub_only` member completes bootstrap without deadlocking, and avoid requesting trusted publishing for deferred missing crates ([#578](https://github.com/victor-software-house/verctl/pull/578)).
+- Cut, advance, and graduate prerelease trains without editing `.config/ver.toml`.
+  Manifest prereleases continue their active tag automatically, fragments accept `<bump>-<tag>` and `graduate`, and `ver version` and `release.yml` accept `--prerelease`, `--graduate`, and `--package`.
+  `check versions` replays config-free transitions deterministically, and open graduation Version PRs stay open across unrelated commits ([#582](https://github.com/victor-software-house/verctl/pull/582)).
+- Unify TLS on `aws-lc-rs` by switching `octocrab` from `rustls-ring` to `rustls-aws-lc-rs`, drop unused `octocrab/tracing`, move `tokio/macros` to dev-dependencies, and set explicit minimal features across workspace dependencies.
+  Replace `duct`, `os_pipe`, and `regex` in `verctl-core` with `std::process::Command`, `std::io::pipe()`, and a deterministic ASCII version matcher in `pins`, removing `ring`, `regex`, `duct`, `os_pipe`, and three duplicate-version skips from `deny.toml` ([#579](https://github.com/victor-software-house/verctl/pull/579)).
+- Author Version PR commits natively without invoking `git push` ([#583](https://github.com/victor-software-house/verctl/pull/583)).
+
+  Eligible changes create GitHub-Verified commits through GraphQL `createCommitOnBranch` with a staging-ref force swap on existing branches.
+  Mode-changing executables and symlinks push over pure-Rust Git Smart HTTP `git-receive-pack` with optional caller-key SSH and OpenPGP signing.
+
 ## verctl 0.10.0-rc.3
 
 - Upgrade `ctl-core` dependency from `0.8.0-rc.7` to stable `0.8.0` and clean remaining `.ctl/` doc comments to `.config/` ([#571](https://github.com/victor-software-house/verctl/pull/571)).
