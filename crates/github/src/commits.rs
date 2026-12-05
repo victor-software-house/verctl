@@ -2,14 +2,15 @@
 //! `createCommitOnBranch`.
 //!
 //! Each commit is authored on a throwaway `verctl-staging/` ref before the
-//! target branch is created or force-updated, so concurrent runs never race
-//! and open Version PRs are never reset to their base.
+//! target branch is created or force-updated, so an open Version PR is never
+//! reset to its base. Target updates use last-writer-wins force semantics,
+//! matching Git Smart HTTP push.
 
 use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use octocrab::Octocrab;
@@ -59,8 +60,8 @@ pub struct BranchCommitRequest {
 /// The commit is always authored on a short-lived `verctl-staging/` ref rooted
 /// at `base_sha`, outside the target branch's namespace.
 /// `request.branch` is then created at that commit SHA, or force-updated via
-/// `PATCH /git/refs` when it already exists, and the staging ref is deleted on
-/// both success and failure.
+/// `PATCH /git/refs` (last-writer-wins) when it already exists, and the staging
+/// ref is deleted on both success and failure.
 ///
 /// # Errors
 ///
@@ -231,14 +232,6 @@ struct GraphqlDeletion<'a> {
 }
 
 #[derive(Deserialize)]
-struct GraphqlResponse {
-    #[serde(rename = "data")]
-    body: Option<CreateCommitBody>,
-    #[serde(default)]
-    errors: Vec<GraphqlError>,
-}
-
-#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CreateCommitBody {
     create_commit_on_branch: Option<CreateCommitPayload>,
@@ -252,11 +245,6 @@ struct CreateCommitPayload {
 #[derive(Deserialize)]
 struct CreatedCommit {
     oid: String,
-}
-
-#[derive(Deserialize)]
-struct GraphqlError {
-    message: String,
 }
 
 async fn create_verified_commit(
@@ -298,24 +286,12 @@ async fn create_verified_commit(
         },
     };
 
-    let response: GraphqlResponse = crab
+    let response: CreateCommitBody = crab
         .graphql(&payload)
         .await
         .with_context(|| format!("createCommitOnBranch on {branch}"))?;
-    if !response.errors.is_empty() {
-        let reasons: Vec<&str> = response
-            .errors
-            .iter()
-            .map(|err| err.message.as_str())
-            .collect();
-        bail!(
-            "GitHub createCommitOnBranch failed on {branch}: {}",
-            reasons.join("; ")
-        );
-    }
     response
-        .body
-        .and_then(|body| body.create_commit_on_branch)
+        .create_commit_on_branch
         .and_then(|payload| payload.commit)
         .map(|commit| commit.oid)
         .context("GitHub createCommitOnBranch returned no commit oid")
