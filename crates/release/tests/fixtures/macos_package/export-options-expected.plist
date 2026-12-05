@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>method</key>
+    <string>developer-id</string>
+    <key>signingStyle</key>
+    <string>manual</string>
+    <key>teamID</key>
+    <string>TEAM123456</string>
+    <key>signingCertificate</key>
+    <string>Developer ID Application</string>
+    <key>iCloudContainerEnvironment</key>
+    <string>Production</string>
+    <key>provisioningProfiles</key>
+    <dict>
+        <key>com.example.demo</key>
+        <string>11111111-2222-3333-4444-555555555555</string>
+        <key>com.example.demo.ext</key>
+        <string>aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</string>
+    </dict>
+</dict>
+</plist>

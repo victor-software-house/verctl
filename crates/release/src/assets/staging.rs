@@ -1,5 +1,6 @@
 //! Target resolution and `format: raw` staging helpers for release assets.
 
+use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -9,9 +10,9 @@ use anyhow::{Context, Result, bail};
 use tempfile::NamedTempFile;
 use verctl_core::asset_rules::{DeclaredTargets, KNOWN, asset_name, asset_names, known_ids};
 use verctl_core::config::{AssetFormat, AssetTarget, Config};
-use verctl_core::runners;
+use verctl_core::{process, runners};
 
-use super::{AssetsPlan, MatrixTarget, Pack, strings};
+use super::{AssetsPlan, BUILD_TIMEOUT, MatrixTarget, Pack, expand, macos_signing, strings};
 
 /// Writes `content` to `relative`, a path of plain components, under `dir` as
 /// a new regular file, making the directories on the way, and refuses a path
@@ -305,4 +306,66 @@ pub(super) fn resolve_target(
         },
         assets,
     ))
+}
+
+/// Runs the target's `prepare` and `build` commands.
+pub(super) fn run_recipe(
+    plan: &AssetsPlan,
+    target: &MatrixTarget,
+    root: &Path,
+    ctx: &BTreeMap<&str, String>,
+) -> Result<()> {
+    let recipe = plan
+        .recipes
+        .get(&target.id)
+        .with_context(|| format!("target {:?} is not in assets", target.id))?;
+    let mut ctx = ctx.clone();
+    let info_plist = match plan.macos.info_plists.get(&target.id) {
+        Some(rel) => {
+            let full = root.join(rel);
+            anyhow::ensure!(
+                full.is_file(),
+                "assets.{}.info_plist: {} is not a file",
+                target.id,
+                full.display()
+            );
+            let abs = fs::canonicalize(&full)
+                .with_context(|| format!("canonicalize {}", full.display()))?;
+            let text = abs
+                .to_str()
+                .with_context(|| format!("info_plist path {} is not valid UTF-8", abs.display()))?
+                .to_owned();
+            ctx.insert("info_plist", text);
+            Some(abs)
+        }
+        None => None,
+    };
+    if !recipe.prepare.is_empty() {
+        let prepare = expand(&recipe.prepare, &ctx);
+        process::run_inherit(&prepare, BUILD_TIMEOUT).context("assets.prepare")?;
+    }
+    if let Some(abs_plist) = info_plist.as_deref().filter(|_| !recipe.custom_build) {
+        if matches!(
+            plan.packs.get(&target.id),
+            Some(Pack::Files {
+                dir: _,
+                files: _,
+                list: _,
+            })
+        ) {
+            let stock = expand(&recipe.build, &ctx);
+            process::run_inherit(&stock, BUILD_TIMEOUT).context("assets.build")?;
+        }
+        let build = macos_signing::cargo_rustc_info_plist_argv(
+            &plan.package,
+            &target.triple,
+            &plan.bin,
+            abs_plist,
+        )?;
+        process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
+    } else {
+        let build = expand(&recipe.build, &ctx);
+        process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
+    }
+    Ok(())
 }
