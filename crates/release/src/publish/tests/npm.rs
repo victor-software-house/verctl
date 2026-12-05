@@ -408,3 +408,49 @@ async fn upload_packed_npm_covers_published_already_rate_limit_and_otp() {
             );
         });
 }
+
+#[test]
+fn bun_publisher_override_preserves_query_when_pnpm_lockfile_detected() {
+    use indoc::indoc;
+    use verctl_core::config::Config;
+    use verctl_core::publisher_spec::{NpmPacker, Publisher};
+
+    use crate::publisher::registry_check;
+
+    let suite = Suite::new("npm-bun-override-fallback");
+    let root = suite.scenario("pnpm-with-bun-override");
+    root.file(
+        "package.json",
+        r#"{"name": "@acme/pkg", "version": "1.0.0"}"#,
+    );
+    root.file("pnpm-lock.yaml", "");
+    let config = Config::parse(indoc! {"
+        packages:
+          - name: pkg
+            path: package.json
+        publishers:
+          bun:
+            query: [custom-query, '{name}@{version}']
+    "})
+    .expect("parse config");
+
+    let publisher = Publisher::of(&config, &config.packages[0], root.path()).expect("publisher");
+    let Publisher::Npm {
+        packer,
+        recipe: _,
+        options: _,
+    } = publisher
+    else {
+        panic!("expected Publisher::Npm, got {publisher:?}");
+    };
+    assert_eq!(packer, NpmPacker::Pnpm);
+
+    let check = registry_check(&config, &config.packages[0], root.path(), "1.0.0").expect("check");
+    assert_eq!(
+        check,
+        Check::Query {
+            argv: vec!["custom-query".to_owned(), "@acme/pkg@1.0.0".to_owned()],
+            dir: root.path().to_path_buf(),
+        }
+    );
+}

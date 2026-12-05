@@ -54,6 +54,20 @@ pub fn registry_check(
         config
             .publishers
             .get(name)
+            .or_else(|| {
+                (spec.publisher.is_none()
+                    && spec.ecosystem.is_none()
+                    && matches!(
+                        publisher,
+                        Publisher::Npm {
+                            packer: _,
+                            recipe: _,
+                            options: _
+                        }
+                    ))
+                .then(|| config.publishers.get("bun"))
+                .flatten()
+            })
             .and_then(|over| over.query.as_ref())
     });
     if let Some(argv) = declared {

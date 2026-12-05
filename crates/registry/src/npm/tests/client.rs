@@ -393,7 +393,41 @@ async fn mock_client_error_branches_and_head_probes() {
 }
 
 #[tokio::test]
-async fn mock_empty_error_bodies_and_fallback_token_env_coverage() {
+async fn npm_check_sends_only_known_token_env_vars() {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+    Mock::given(method("GET"))
+        .and(path("/@acme%2fcustom"))
+        .and(header("authorization", "Bearer val"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "versions": { "1.0.0": {} }
+        })))
+        .mount(&server)
+        .await;
+
+    let req_uri = uri.clone();
+    spawn_blocking(move || {
+        let check = Check::Npm {
+            registry: req_uri,
+            name: "@acme/custom".to_owned(),
+        };
+        assert!(
+            !check
+                .lists("", "1.0.0", &[("CUSTOM_TOKEN", "val")])
+                .expect("unrelated env var is not sent as npm token")
+        );
+        assert!(
+            check
+                .lists("", "1.0.0", &[("NODE_AUTH_TOKEN", "val")])
+                .expect("known npm token env var authenticates")
+        );
+    })
+    .await
+    .expect("join");
+}
+
+#[tokio::test]
+async fn mock_empty_error_bodies() {
     let server = MockServer::start().await;
     let uri = server.uri();
 
@@ -418,14 +452,6 @@ async fn mock_empty_error_bodies_and_fallback_token_env_coverage() {
             .mount(&server)
             .await;
     }
-    Mock::given(method("GET"))
-        .and(path("/@acme%2fcustom"))
-        .and(header("authorization", "Bearer val"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "versions": { "1.0.0": {} }
-        })))
-        .mount(&server)
-        .await;
 
     let suite = Suite::new("registry-npm-put500");
     let dir = suite.scenario("p");
@@ -447,20 +473,6 @@ async fn mock_empty_error_bodies_and_fallback_token_env_coverage() {
 
     let req_uri = uri.clone();
     let summary = spawn_blocking(move || {
-        let check = Check::Npm {
-            registry: req_uri.clone(),
-            name: "@acme/custom".to_owned(),
-        };
-        assert!(
-            !check
-                .lists("", "1.0.0", &[("CUSTOM_TOKEN", "val")])
-                .expect("unrelated env var is not sent as npm token")
-        );
-        assert!(
-            check
-                .lists("", "1.0.0", &[("NODE_AUTH_TOKEN", "val")])
-                .expect("known npm token env var authenticates")
-        );
         let p503 = npm_packument_lists(&req_uri, "@acme/p503", "1.0.0", None).unwrap_err();
         assert!(p503.is::<Unavailable>(), "{p503:#}");
         let p403 = npm_packument_lists(&req_uri, "@acme/p403", "1.0.0", None).unwrap_err();

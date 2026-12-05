@@ -1,5 +1,5 @@
 //! End-to-end integration tests exercising real `bun`, `pnpm`, `npm`, and
-//! `yarn` packers against a local wiremock CouchDB registry.
+//! `yarn` packers against a local wiremock `CouchDB` registry.
 
 use std::fs;
 use std::path::{Path, PathBuf};
