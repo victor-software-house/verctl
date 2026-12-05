@@ -391,30 +391,8 @@ pub fn open_or_update_pr(
         return Ok(None);
     };
     if prepared.is_github_graphql_eligible() {
-        let mut additions = Vec::new();
-        let mut deletions = Vec::new();
-        for change in prepared.changes {
-            match change {
-                git::BranchChange::AddOrUpdate {
-                    path,
-                    contents,
-                    mode: _,
-                    previous_mode: _,
-                } => additions.push(github::FileAddition { path, contents }),
-                git::BranchChange::Delete { path } => deletions.push(path),
-            }
-        }
-        github::commit_on_branch(
-            token,
-            &repo,
-            &github::BranchCommitRequest {
-                branch: branch.clone(),
-                base_sha: prepared.parent_sha,
-                message: pr.message.clone(),
-                additions,
-                deletions,
-            },
-        )?;
+        let request = build_graphql_commit_request(branch.clone(), pr.message.clone(), prepared);
+        github::commit_on_branch(token, &repo, &request)?;
     } else {
         match git::commit_branch_and_push(root, &branch, &pr.message, token, &repo, paths)? {
             git::PushOutcome::Empty => return Ok(None),
@@ -465,3 +443,33 @@ pub fn close_stale_pr(root: &Path, token: &str, pr: &VersionPr) -> Result<Option
         url,
     }))
 }
+
+fn build_graphql_commit_request(
+    branch: String,
+    message: String,
+    prepared: git::PreparedBranchCommit,
+) -> github::BranchCommitRequest {
+    let mut additions = Vec::new();
+    let mut deletions = Vec::new();
+    for change in prepared.changes {
+        match change {
+            git::BranchChange::AddOrUpdate {
+                path,
+                contents,
+                mode: _,
+                previous_mode: _,
+            } => additions.push(github::FileAddition { path, contents }),
+            git::BranchChange::Delete { path } => deletions.push(path),
+        }
+    }
+    github::BranchCommitRequest {
+        branch,
+        base_sha: prepared.parent_sha,
+        message,
+        additions,
+        deletions,
+    }
+}
+
+#[cfg(test)]
+mod tests;

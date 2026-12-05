@@ -276,3 +276,118 @@ async fn graphql_error_cleans_up_staging_ref_without_touching_target_branch() {
         "{err:#}"
     );
 }
+
+#[tokio::test]
+async fn validation_rejects_empty_branch_base_or_changes() {
+    let base_sha = "1111111111111111111111111111111111111111";
+    let octo = crab("http://127.0.0.1:1");
+
+    let empty_branch = BranchCommitRequest {
+        branch: String::new(),
+        base_sha: base_sha.into(),
+        message: "chore: version".into(),
+        additions: Vec::new(),
+        deletions: vec![".changeset/a.md".into()],
+    };
+    let _ = commit_on_branch_with(&octo, &repo(), &empty_branch)
+        .await
+        .unwrap_err();
+
+    let empty_base = BranchCommitRequest {
+        branch: "verctl/release/main".into(),
+        base_sha: String::new(),
+        message: "chore: version".into(),
+        additions: Vec::new(),
+        deletions: vec![".changeset/a.md".into()],
+    };
+    let _ = commit_on_branch_with(&octo, &repo(), &empty_base)
+        .await
+        .unwrap_err();
+
+    let empty_changes = BranchCommitRequest {
+        branch: "verctl/release/main".into(),
+        base_sha: base_sha.into(),
+        message: "chore: version".into(),
+        additions: Vec::new(),
+        deletions: Vec::new(),
+    };
+    let _ = commit_on_branch_with(&octo, &repo(), &empty_changes)
+        .await
+        .unwrap_err();
+}
+
+#[tokio::test]
+async fn non_duplicate_422_surfaces_error_and_retries_staging_cleanup() {
+    let server = MockServer::start().await;
+    let base_sha = "1111111111111111111111111111111111111111";
+    let signed_sha = "2222222222222222222222222222222222222222";
+    let octo = crab(&server.uri());
+
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/repos/acme/demo/git/refs"))
+        .and(matchers::body_partial_json(json!({ "sha": base_sha })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"ok": true})))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/graphql"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "createCommitOnBranch": {
+                    "commit": { "oid": signed_sha }
+                }
+            }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/repos/acme/demo/git/refs"))
+        .and(matchers::body_json(json!({
+            "ref": "refs/heads/verctl/release/main",
+            "sha": signed_sha,
+        })))
+        .respond_with(ResponseTemplate::new(422).set_body_json(json!({
+            "message": "Object does not exist",
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(matchers::method("DELETE"))
+        .and(matchers::path_regex(
+            r"^/repos/acme/demo/git/refs/heads/verctl-staging/verctl/release/main/11111111-",
+        ))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({"message": "retry"})))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(matchers::method("DELETE"))
+        .and(matchers::path_regex(
+            r"^/repos/acme/demo/git/refs/heads/verctl-staging/verctl/release/main/11111111-",
+        ))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let req = BranchCommitRequest {
+        branch: "verctl/release/main".into(),
+        base_sha: base_sha.into(),
+        message: "chore: version".into(),
+        additions: Vec::new(),
+        deletions: vec![".changeset/a.md".into()],
+    };
+    let err = commit_on_branch_with(&octo, &repo(), &req)
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("create branch refs/heads/verctl/release/main"),
+        "{err:#}"
+    );
+}
