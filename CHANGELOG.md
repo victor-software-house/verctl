@@ -1,5 +1,14 @@
 # Changelog
 
+## verctl 0.10.0-rc.3
+
+- Upgrade `ctl-core` dependency from `0.8.0-rc.7` to stable `0.8.0` and clean remaining `.ctl/` doc comments to `.config/` ([#571](https://github.com/victor-software-house/verctl/pull/571)).
+- Add declarative Tier 2 (`bundle`) and Tier 3 (`xcode`) macOS packaging and verification under `assets.<id>.macos`.
+  Rename the shipped executable to `ver` (keeping crate `verctl` and `VERCTL_*` environment variables) and retire served `tasks/ver/ver` in favor of direct `packslip:` `[tools]` entries with `lazy = true`.
+  Emit one notice when tool-invoking commands run outside `mise` ([#570](https://github.com/victor-software-house/verctl/pull/570)).
+- Upgrade `gix` to 0.91.0 with explicit minimal features (`attributes`, `auto-chain-error`, `pack-cache-lru-dynamic`) and switch `verctl-git` to `Repository::is_ancestor`, `is_ancestor_with_graph`, the discovery trust callback, and a 4 MiB object cache.
+  Upgrade workspace dependencies (`octocrab` 0.55.0 dropping `chrono`, `ctl-core` 0.8.0, `tokio` 1.54.1, `clap` 4.6.10, `jsonc-parser` 0.34.2, and patch updates) and remove the `RUSTSEC-2026-0543` advisory exception ([#573](https://github.com/victor-software-house/verctl/pull/573)).
+
 ## verctl 0.10.0-rc.2
 
 ### Breaking
