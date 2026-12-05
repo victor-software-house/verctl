@@ -19,7 +19,6 @@ fn release_plumbing_paths_are_admitted_and_package_files_are_refused() {
         ".config/ver.yaml",
         ".config/packslip.toml",
         ".config/templates/ver.jinja",
-        ".config/operator/instructions.md.jinja",
         ".ctl/hakkiri.yaml",
         ".config/mise/conf.d/rust.toml",
         "mise.toml",

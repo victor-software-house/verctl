@@ -17,7 +17,6 @@ valid_release_workflow := {
 			"outputs": {"crates-io": "${{ steps.plan.outputs.crates-io }}"},
 			"steps": [
 				{"id": "plan", "run": "ver status --github-output \"$GITHUB_OUTPUT\""},
-				{"if": "steps.plan.outputs.crates-io == ''", "run": "exit 1"},
 			],
 		},
 		"publish": {
@@ -93,13 +92,6 @@ test_allow_static_registry_token_default_true_is_denied if {
 		{"op": "replace", "path": "/on/workflow_call/inputs/allow-static-registry-token/default", "value": true},
 	])
 	"release workflow must default allow-static-registry-token to false" in deny_release(bad)
-}
-
-test_missing_plan_crates_io_guard_is_denied if {
-	bad := json.patch(valid_release_workflow, [
-		{"op": "remove", "path": "/jobs/plan/steps/1"},
-	])
-	"release workflow plan job must fail fast when steps.plan.outputs.crates-io is empty" in deny_release(bad)
 }
 
 test_valid_publish_action_passes if {

@@ -27,8 +27,8 @@ Queue row: [VER-170][ver-170].
 [assets]: ../../../../crates/release/src/assets.rs
 [config]: ../../../../crates/core/src/config.rs
 [github]: ../../../../crates/github/src/lib.rs
-[instructions]: ../../../../crates/cli/src/instructions.md
+[instructions]: ../../../../crates/cli/templates/instructions.md.jinja
 [readme]: ../../../../README.md
 [release-yml]: ../../../../.github/workflows/release.yml
-[skill]: ../../../../skills/verctl/SKILL.md
+[skill]: ../../../../crates/cli/templates/SKILL.md.jinja
 [ver-170]: ../../../../tasks.yaml

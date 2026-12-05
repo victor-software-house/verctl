@@ -303,6 +303,48 @@ queue:
       - mise run check:structure passes with an empty [test_files] table in structure-baseline.toml.
       - No test file grows above 800 lines.
 
+  - id: VER-194
+    title: >-
+      Parse dated and compare-linked CHANGELOG headings in
+      pull_request::section_bodies
+    scope: crates/release/src/checks/pull_request.rs
+    outcome: >-
+      Non-Version PRs that hand-add a dated or compare-linked CHANGELOG heading (##
+      pkg [ver](url) - YYYY-MM-DD) are rejected by check versions just like plain
+      headings
+    blocked_by: []
+    acceptance:
+      - pull_request::section_bodies parses plain, dated, and compare-linked CHANGELOG headings through the same version extractor as release::changelog_section_for
+      - Unit and integration tests cover hand-added dated and compare-linked CHANGELOG headings on non-Version PRs
+    notes:
+      - section_bodies currently inspects only heading.split_whitespace().last(), which reads the ISO date instead of the version on VER-179 headings.
+
+  - id: VER-195
+    title: Auto-refresh excluded path-dependent Cargo lockfiles during ver bump
+    scope: crates/core, crates/release
+    outcome: >-
+      ver bump automatically refreshes excluded nested Cargo.lock files (such as
+      bench/Cargo.lock) that path-depend on bumped workspace crates so rust_perf repos stay
+      locked without per-repo custom steps
+    blocked_by: []
+    acceptance:
+      - ver bump discovers and updates excluded Cargo workspaces whose Cargo.lock records a path dependency on a bumped crate, and check versions validates those lockfile changes cleanly
+      - Remove [steps.bench-lock], [at] version = ["bench-lock"], and every TODO(VER-195) reference from .config/ver.toml
+      - Integration tests cover a workspace with an excluded bench/Cargo.toml path-depending on a bumped member crate
+
+  - id: VER-196
+    title: >-
+      Replace mise-tasks/consumers shell scripts with clean Nushell or drop redundant
+      smoke checks
+    scope: mise-tasks/consumers/, .github/workflows/consumers.yml
+    outcome: >-
+      Post-release consumer smoke checks no longer rely on seven ad-hoc bash scripts
+      with plain echo logging and mise-exec/alpine workarounds
+    blocked_by: []
+    acceptance:
+      - Audit mise-tasks/consumers/*.sh against what packslip and release CI already prove; remove redundant scripts and rewrite remaining consumer checks cleanly in Nushell with structured output
+      - Remove the workflow_scripts exception for consumers.yml from .github/workflow-policy/config.yaml if Alpine shell checkout is replaced or retired
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all

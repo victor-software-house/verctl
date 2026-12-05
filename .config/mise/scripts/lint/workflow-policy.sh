@@ -55,7 +55,7 @@ files=$(git ls-files \
   ':(exclude,glob)**/tests/fixtures/**' \
   ':(exclude,glob)**/testdata/**') || exit 1
 [ -n "$files" ] || exit 0
-commit=19b41ad86cec3b06843d419a9bef72a99cb284bd
+commit=6c425dafde7e586eaf7d48bac1ae5926ea8aed5e
 policy=$(git rev-parse --git-path "workflow-policy/$commit") || exit 1
 texts=$(git rev-parse --git-path "workflow-texts.$$.yaml") || exit 1
 trap 'rm -f "$texts"' EXIT
@@ -77,7 +77,7 @@ if [ ! -d "$policy" ]; then
   trap 'rm -rf "${policy:?}.part"; rmdir "$policy.lock" 2>/dev/null; rm -f "$texts"' EXIT
   if [ ! -d "$policy" ]; then
     rm -rf "${policy:?}.part"
-    url='git::https://github.com/victor-software-house/actions.git//policy?ref=19b41ad86cec3b06843d419a9bef72a99cb284bd'
+    url='git::https://github.com/victor-software-house/actions.git//policy?ref=6c425dafde7e586eaf7d48bac1ae5926ea8aed5e'
     if conftest pull --absolute-paths -p "$policy.part" "$url"; then
       mv "$policy.part" "$policy"
     fi

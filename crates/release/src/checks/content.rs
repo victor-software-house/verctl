@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::{fmt, fs};
 
 use anyhow::{Context, Result, bail};
-use ctl_core::{Surface, formatdoc};
+use ctl_core::formatdoc;
 use semver::Version;
 use verctl_core::config::Config;
 use verctl_core::fragment::PrereleaseIntent;
@@ -61,7 +61,6 @@ pub(super) const KEYS_NAMED: usize = 8;
 pub struct Inputs {
     pub(crate) config: PathBuf,
     pub(crate) dir: PathBuf,
-    pub(crate) surface: Option<Surface>,
 }
 
 impl Inputs {
@@ -72,16 +71,7 @@ impl Inputs {
         Self {
             config: config.into(),
             dir: dir.into(),
-            surface: None,
         }
-    }
-
-    /// Attach a CLI surface for served-file templates that render operator
-    /// docs.
-    #[must_use]
-    pub fn with_surface(mut self, surface: Surface) -> Self {
-        self.surface = Some(surface);
-        self
     }
 }
 
@@ -169,7 +159,7 @@ fn problems(root: &Path, head: &Config, inputs: &Inputs, base: &MergeBase) -> Re
     let replay = Replay::run(scratch.path(), base, root, inputs)?;
     let mut problems = replay.problems.clone();
     let root = root.canonicalize().context("the config root")?;
-    let served = served(&root, head, workdir, inputs.surface.as_ref(), &mut problems)?;
+    let served = served(&root, head, workdir, &mut problems)?;
     let mut locks = Vec::new();
     let paths: BTreeSet<&String> = base.changed().iter().chain(&replay.written).collect();
     for path in paths {
@@ -416,21 +406,20 @@ fn served(
     root: &Path,
     head: &Config,
     workdir: &Path,
-    surface: Option<&Surface>,
     problems: &mut Vec<String>,
 ) -> Result<BTreeSet<String>> {
     if !templates::any(root, &head.templates)? {
         return Ok(BTreeSet::new());
     }
     let versions = release::served_versions(root, head, &[]);
-    for drift in templates::drift(root, &head.templates, &head.pins, &versions, surface)? {
+    for drift in templates::drift(root, &head.templates, &head.pins, &versions)? {
         problems.push(format!(
             "{}: differs from what {} renders",
             drift.target.display(),
             drift.template.display()
         ));
     }
-    templates::plan(root, &head.templates, &head.pins, &versions, surface)?
+    templates::plan(root, &head.templates, &head.pins, &versions)?
         .iter()
         .map(|path| relative(path, workdir))
         .collect()

@@ -98,7 +98,6 @@ pub(super) fn is_release_plumbing(path: &str) -> bool {
         || path.starts_with(".ctl/")
         || path.starts_with(".config/mise/")
         || path.starts_with(".config/templates/")
-        || path.starts_with(".config/operator/")
         || is_config_declarations_file(path)
         || path == ".config/packslip.toml"
         || path.starts_with("mise-tasks/")

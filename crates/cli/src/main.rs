@@ -15,10 +15,7 @@ use commands::{
     asset_report, bootstrap_report, bump_report, check_report, ci_report, packslip_report,
     release_report, render_report, semver_report, status_report, trust_report, vendored_report,
 };
-use presentation::{InstructionsReport, Report};
-
-#[path = "assets.rs"]
-mod embedded_assets;
+use presentation::{InstructionsReport, Report, SkillReport};
 
 fn main() -> ExitCode {
     App::<Cli>::new("ver")
@@ -40,7 +37,10 @@ fn execute(cli: Cli) -> Result<Report> {
         !cli.no_mise_notice && invokes_external_tools(&cli.command) && !ver_env::is_in_mise();
     let mut report = match cli.command {
         Command::Instructions => Ok(Report::Instructions(InstructionsReport::new(
-            embedded_assets::INSTRUCTIONS,
+            verctl::docs::render_instructions()?,
+        ))),
+        Command::Skill => Ok(Report::Skill(SkillReport::new(
+            verctl::docs::render_skill()?
         ))),
         Command::Status(args) => status_report(&args).map(Report::Status),
         Command::Check(args) => check_report(&args).map(Report::Check),
@@ -73,6 +73,7 @@ const fn invokes_external_tools(command: &Command) -> bool {
         Command::Bump(_) | Command::Semver(_) => true,
         Command::Release(args) => !matches!(args.step, Some(ReleaseStep::Trust(_))),
         Command::Instructions
+        | Command::Skill
         | Command::Status(_)
         | Command::Check(_)
         | Command::Render(_)

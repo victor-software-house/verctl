@@ -69,7 +69,7 @@ The evidence below comes from one run of `mise run verify` and the workflow lint
 
 - [x] 5.1 The operator instructions, the skill, the README and `examples/ver.yaml` describe `packslip` and `tarball`.
   Verify: `cargo test operator_docs` passes in CI.
-  - 2026-11-29 (UTC), box run: `operator_docs` passes against the re-rendered [skill](../../../../skills/verctl/SKILL.md) and [instructions](../../../../crates/cli/src/instructions.md).
+  - 2026-11-29 (UTC), box run: `operator_docs` passes against the re-rendered [skill](../../../../crates/cli/templates/SKILL.md.jinja) and [instructions](../../../../crates/cli/templates/instructions.md.jinja).
 - [ ] 5.2 The workflow header, the README, the operator instructions, the skill and `examples/workflows/release.yml` describe `packslip-key`, `release sign`, the `mise lock` a caller runs, `pubkey` and `allow_unlogged`.
   Verify: `cargo test operator_docs` passes in CI.
   The templates and the committed renders were edited by hand with the same text, so CI is the first check of the match.

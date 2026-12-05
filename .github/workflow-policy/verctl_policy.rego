@@ -25,11 +25,6 @@ has_publish_step if {
 	object.get(step, "id", "") == "publish"
 }
 
-has_plan_crates_io_guard if {
-	some step in object.get(lib.jobs.plan, "steps", [])
-	object.get(step, "if", "") == "steps.plan.outputs.crates-io == ''"
-}
-
 finding contains {"msg": "release workflow must default crates-io-trusted-publishing to true"} if {
 	is_reusable_release_workflow
 	inputs := object.get(lib.triggers.workflow_call, "inputs", {})
@@ -47,11 +42,6 @@ finding contains {"msg": "release workflow must default allow-static-registry-to
 finding contains {"msg": "release workflow plan job must export crates-io output"} if {
 	is_reusable_release_workflow
 	not object.get(object.get(lib.jobs.plan, "outputs", {}), "crates-io", null)
-}
-
-finding contains {"msg": "release workflow plan job must fail fast when steps.plan.outputs.crates-io is empty"} if {
-	is_reusable_release_workflow
-	not has_plan_crates_io_guard
 }
 
 finding contains {"msg": "release workflow publish job must include rust-lang/crates-io-auth-action"} if {

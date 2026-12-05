@@ -1,10 +1,9 @@
 use std::path::PathBuf;
 
 use clap::builder::BoolishValueParser;
-use clap::{ArgAction, Args, CommandFactory, Parser, Subcommand, ValueEnum};
+use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 use ctl_core::completion::CompletionCommand;
-use ctl_core::format::Formats;
-use ctl_core::{ColorLong, DryRunArgs, EnvPrefix, FormatArgs, Surface};
+use ctl_core::{ColorLong, DryRunArgs, EnvPrefix, FormatArgs};
 use semver::Version;
 use verctl_core::config::Prerelease;
 use verctl_release::Writes;
@@ -58,13 +57,6 @@ pub struct Cli {
     pub command: Command,
 }
 
-/// The CLI surface verctl's operator documents describe: the root command with
-/// the output flags and formats ctl-core's `App` adds, mounted as `ver`.
-#[must_use]
-pub fn operator_surface() -> Surface {
-    Surface::from_command(Formats::builtin().augment(Cli::command()), "ver")
-}
-
 /// The verctl commands.
 #[derive(Debug, Subcommand)]
 #[expect(
@@ -74,6 +66,8 @@ pub fn operator_surface() -> Surface {
 pub enum Command {
     /// Print the installed-version operator contract.
     Instructions,
+    /// Print the installed-version Agent Skill (`SKILL.md`).
+    Skill,
     /// List pending fragments, the asset plan, and HEAD's incomplete
     /// releases. `--github-output` writes the release workflow's plan.
     Status(StatusArgs),

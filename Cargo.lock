@@ -477,7 +477,6 @@ dependencies = [
  "erased-serde",
  "garde",
  "indoc",
- "minijinja",
  "serde",
  "serde_json",
 ]
@@ -3599,12 +3598,12 @@ name = "verctl"
 version = "0.10.0-rc.5"
 dependencies = [
  "anyhow",
+ "askama",
  "base64 0.23.1",
  "clap",
  "ctl-core",
  "indoc",
  "insta",
- "minijinja",
  "rstest",
  "semver",
  "serde",

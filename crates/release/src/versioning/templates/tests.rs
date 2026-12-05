@@ -97,13 +97,7 @@ fn one_template_serves_every_release_exactly() {
             &format!("case-{index}"),
             &[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)],
         );
-        let result = write(
-            root.path(),
-            &Templates::default(),
-            &[],
-            &versions(pairs),
-            None,
-        );
+        let result = write(root.path(), &Templates::default(), &[], &versions(pairs));
         match outcome {
             Outcome::Serves(after) => {
                 assert_eq!(result.unwrap(), [root.path().join(SERVED)], "{label}");
@@ -130,9 +124,9 @@ fn rendering_twice_serves_the_same_bytes() {
         &[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)],
     );
     let moved = versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]);
-    write(root.path(), &Templates::default(), &[], &moved, None).unwrap();
+    write(root.path(), &Templates::default(), &[], &moved).unwrap();
     let once = read(&root, SERVED);
-    write(root.path(), &Templates::default(), &[], &moved, None).unwrap();
+    write(root.path(), &Templates::default(), &[], &moved).unwrap();
     assert_eq!(read(&root, SERVED), once);
 }
 
@@ -150,7 +144,6 @@ fn a_plan_reports_the_served_file_without_writing_it() {
             &Templates::default(),
             &[],
             &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
-            None,
         )
         .unwrap(),
         [root.path().join(SERVED)]
@@ -171,7 +164,6 @@ fn a_broken_template_fails_before_writing_the_served_file() {
         &Templates::default(),
         &[],
         &versions(&[("verctl", "0.0.2")]),
-        None,
     )
     .unwrap_err();
     assert!(
@@ -193,7 +185,7 @@ fn drift_names_each_served_file_that_differs() {
         &[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)],
     );
     assert_eq!(
-        drift(root.path(), &Templates::default(), &[], &current, None).unwrap(),
+        drift(root.path(), &Templates::default(), &[], &current).unwrap(),
         Vec::<Drift>::new()
     );
     root.file(SERVED, BEFORE.replace("0.0.1", "0.0.9"));
@@ -202,12 +194,12 @@ fn drift_names_each_served_file_that_differs() {
         template: PathBuf::from(TEMPLATE_PATH),
     }];
     assert_eq!(
-        drift(root.path(), &Templates::default(), &[], &current, None).unwrap(),
+        drift(root.path(), &Templates::default(), &[], &current).unwrap(),
         expected
     );
     root.root().remove(SERVED);
     assert_eq!(
-        drift(root.path(), &Templates::default(), &[], &current, None).unwrap(),
+        drift(root.path(), &Templates::default(), &[], &current).unwrap(),
         expected
     );
 }
@@ -248,7 +240,6 @@ fn a_target_a_pin_also_rewrites_is_refused() {
             &Templates::default(),
             &parsed.pins,
             &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
-            None,
         )
         .unwrap_err();
         assert_eq!(
@@ -271,14 +262,7 @@ fn an_untracked_template_stops_the_run_and_one_outside_is_ignored() {
 
     let stray_template = repo(&suite, "stray", &[(SERVED, BEFORE)]);
     stray_template.file(TEMPLATE_PATH, TEMPLATE);
-    let error = write(
-        stray_template.path(),
-        &Templates::default(),
-        &[],
-        &moved,
-        None,
-    )
-    .unwrap_err();
+    let error = write(stray_template.path(), &Templates::default(), &[], &moved).unwrap_err();
     insta::assert_snapshot!(format!("{error:#}"), @"a template git does not track renders nothing: .config/templates/ver.jinja — commit it or delete it");
     assert_eq!(
         read(&stray_template, SERVED),
@@ -292,7 +276,7 @@ fn an_untracked_template_stops_the_run_and_one_outside_is_ignored() {
         &[("templates/changelog.jinja", "# {{ anything }}\n")],
     );
     assert_eq!(
-        write(outside.path(), &Templates::default(), &[], &moved, None).unwrap(),
+        write(outside.path(), &Templates::default(), &[], &moved).unwrap(),
         Vec::<PathBuf>::new()
     );
     assert_eq!(
@@ -320,7 +304,6 @@ fn every_untracked_template_is_named_at_whatever_depth_it_sits() {
         &Templates::default(),
         &[],
         &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
-        None,
     )
     .unwrap_err();
     insta::assert_snapshot!(
@@ -354,7 +337,6 @@ fn the_schema_places_valid_templates(#[case] declaration: &str, #[case] target: 
         &Templates::default(),
         &[],
         &versions(&[("verctl", "0.0.2")]),
-        None,
     );
     assert_eq!(result.unwrap(), [root.path().join(target)]);
     assert_eq!(read(&root, target), "served\n");
@@ -384,7 +366,6 @@ fn the_schema_refuses_invalid_declarations() {
             &Templates::default(),
             &[],
             &versions(&[("verctl", "0.0.2")]),
-            None,
         )
         .unwrap_err();
         lines.push(format!("{label}: {error:#}"));
@@ -425,7 +406,6 @@ fn an_export_the_schema_does_not_know_is_the_templates_own() {
         &Templates::default(),
         &[],
         &versions(&[("verctl", "0.0.2")]),
-        None,
     )
     .unwrap();
     assert_eq!(
@@ -460,7 +440,6 @@ fn a_flat_template_names_a_target_at_any_depth() {
         &Templates::default(),
         &[],
         &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
-        None,
     )
     .unwrap();
     rendered.sort();
@@ -508,7 +487,6 @@ fn a_template_declares_the_one_mode_bit_git_records() {
         &Templates::default(),
         &[],
         &versions(&[("verctl", "0.0.2")]),
-        None,
     )
     .unwrap();
     let mode = |path: &str| {
@@ -544,7 +522,6 @@ fn a_template_that_says_nothing_about_mode_serves_0644() {
         &Templates::default(),
         &[],
         &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
-        None,
     )
     .unwrap();
     assert_eq!(
@@ -573,7 +550,6 @@ fn the_source_tree_and_suffix_are_configurable() {
         &config,
         &[],
         &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
-        None,
     )
     .unwrap();
     assert_eq!(rendered, [root.path().join(SERVED)]);
@@ -610,7 +586,6 @@ fn a_project_below_the_repository_root_serves_its_own_templates() {
             &Templates::default(),
             &[],
             &versions(&[("verctl", "0.0.2"), ("ctl-core", "0.1.0")]),
-            None,
         )
         .unwrap(),
         [project.join(SERVED)],
@@ -637,7 +612,7 @@ fn a_repo_with_no_template_serves_nothing() {
 
 fn assert_write_noop(root: &Path, pairs: &[(&str, &str)]) {
     assert_eq!(
-        write(root, &Templates::default(), &[], &versions(pairs), None).unwrap(),
+        write(root, &Templates::default(), &[], &versions(pairs)).unwrap(),
         Vec::<PathBuf>::new()
     );
 }
@@ -712,7 +687,6 @@ fn two_templates_targeting_one_file_are_refused() {
         &Templates::default(),
         &[],
         &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
-        None,
     )
     .unwrap_err();
     insta::assert_snapshot!(
@@ -762,7 +736,6 @@ fn a_template_owned_by_another_cli_is_skipped() {
         &Templates::default(),
         &[],
         &versions(&[("verctl", "0.0.2")]),
-        None,
     )
     .unwrap();
     assert_eq!(written, [root.path().join(SERVED)]);
@@ -788,7 +761,6 @@ fn an_empty_owner_declaration_fails_validation() {
         &Templates::default(),
         &[],
         &versions(&[("verctl", "0.0.2")]),
-        None,
     )
     .unwrap_err();
     insta::assert_snapshot!(format!("{error:#}"), @".config/templates/bad.jinja: declarations: owner: cannot be empty — omit owner for verctl, or name the CLI that owns this template");

@@ -38,7 +38,7 @@ jobs:
       actions: read
       contents: read
       id-token: write
-    uses: victor-software-house/actions/.github/workflows/rust-perf.yml@19b41ad86cec3b06843d419a9bef72a99cb284bd # main, 2026-12-05
+    uses: victor-software-house/actions/.github/workflows/rust-perf.yml@6c425dafde7e586eaf7d48bac1ae5926ea8aed5e # main, 2026-12-05
     with:
       mise-version: 2026.12.2
       manifest-path: bench/Cargo.toml

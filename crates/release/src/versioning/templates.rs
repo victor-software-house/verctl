@@ -28,8 +28,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use ctl_core::Surface;
-use ctl_core::surface::add_fragments;
 use ctl_core::validate::{cannot_be_empty, inside_the_repo, one_file_name};
 use garde::Validate;
 use minijinja::value::Value;
@@ -95,9 +93,8 @@ pub fn write(
     config: &Templates,
     pins: &[Pin],
     versions: &[(String, String)],
-    surface: Option<&Surface>,
 ) -> Result<Vec<PathBuf>> {
-    let rendered = render(root, config, pins, versions, surface)?;
+    let rendered = render(root, config, pins, versions)?;
     for served in &rendered {
         let path = root.join(&served.target);
         if let Some(parent) = path.parent() {
@@ -140,9 +137,8 @@ pub fn plan(
     config: &Templates,
     pins: &[Pin],
     versions: &[(String, String)],
-    surface: Option<&Surface>,
 ) -> Result<Vec<PathBuf>> {
-    Ok(render(root, config, pins, versions, surface)?
+    Ok(render(root, config, pins, versions)?
         .into_iter()
         .map(|served| root.join(served.target))
         .collect())
@@ -170,10 +166,9 @@ pub fn drift(
     config: &Templates,
     pins: &[Pin],
     versions: &[(String, String)],
-    surface: Option<&Surface>,
 ) -> Result<Vec<Drift>> {
     let mut drifted = Vec::new();
-    for served in render(root, config, pins, versions, surface)? {
+    for served in render(root, config, pins, versions)? {
         let path = root.join(&served.target);
         let matches = match fs::read(&path) {
             Ok(bytes) => bytes == served.body.as_bytes(),
@@ -209,29 +204,17 @@ fn render(
     config: &Templates,
     pins: &[Pin],
     versions: &[(String, String)],
-    surface: Option<&Surface>,
 ) -> Result<Vec<Served>> {
     let versions_map: BTreeMap<_, _> = versions
         .iter()
         .map(|(name, version)| (name.clone(), version.clone()))
         .collect();
-    let context = surface.map_or_else(
-        || {
-            context! {
-                versions => versions_map,
-            }
-        },
-        |verctl_surface| {
-            context! {
-                versions => versions_map,
-                verctl_surface,
-            }
-        },
-    );
+    let context = context! {
+        versions => versions_map,
+    };
     let mut environment = Environment::new();
     environment.set_undefined_behavior(UndefinedBehavior::Strict);
     environment.set_keep_trailing_newline(true);
-    add_fragments(&mut environment).context("register ctl-core operator fragments")?;
 
     let mut rendered = Vec::new();
     for template in sources(root, config)? {
@@ -280,9 +263,6 @@ fn is_foreign_template(name: &str, source: &str) -> bool {
     let mut probe = Environment::new();
     probe.set_undefined_behavior(UndefinedBehavior::Chainable);
     probe.set_keep_trailing_newline(true);
-    if add_fragments(&mut probe).is_err() {
-        return false;
-    }
     let Ok(compiled) = probe.template_from_named_str(name, source) else {
         return false;
     };

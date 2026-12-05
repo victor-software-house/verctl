@@ -18,4 +18,9 @@ spec=$(mise where "$tool")/share/usage/ver.kdl
   echo "✘ the installed tree has no $spec" >&2
   exit 1
 }
-echo "✔ the skill is listed and $spec exists"
+skill=$(mise where "$tool")/share/skills/verctl/SKILL.md
+[ -f "$skill" ] || {
+  echo "✘ the installed tree has no $skill" >&2
+  exit 1
+}
+echo "✔ the skill is listed and $spec + $skill exist"
