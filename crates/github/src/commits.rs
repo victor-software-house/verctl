@@ -100,7 +100,9 @@ pub(crate) async fn commit_on_branch_with(
         Ok(oid)
     }
     .await;
-    let _ = delete_ref(crab, repo, &staging).await;
+    if delete_ref(crab, repo, &staging).await.is_err() {
+        let _ = delete_ref(crab, repo, &staging).await;
+    }
     outcome
 }
 
