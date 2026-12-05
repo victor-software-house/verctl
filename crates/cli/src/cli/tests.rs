@@ -7,7 +7,7 @@ use clap::{CommandFactory, FromArgMatches};
 use ctl_core::flags;
 use ctl_core::format::{FormatName, Formats};
 use semver::Version;
-use verctl_core::config::Attest;
+use verctl_core::config::{Attest, Prerelease};
 use verctl_registry::CRATES_IO_API;
 
 use super::{Check, Cli, Command, DefaultedOption, ReleaseStep, SubcommandOverrides};
@@ -798,4 +798,31 @@ fn ci_only_flags_stay_long_only() {
         ],
     );
     assert_long_only(&["release", "trust"], &["crates-io-api"]);
+}
+
+#[test]
+fn version_prerelease_graduate_and_package_flags_and_env() {
+    let args = version_from(&["--prerelease", "rc", "--package", "core,cli"]);
+    assert_eq!(args.prerelease.as_ref().map(Prerelease::as_str), Some("rc"));
+    assert!(!args.graduate);
+    assert_eq!(args.packages, ["core", "cli"]);
+
+    let args = version_from(&["--graduate", "--package", "core"]);
+    assert!(args.graduate);
+    assert!(args.prerelease.is_none());
+    assert_eq!(args.packages, ["core"]);
+
+    let root = Cli::command();
+    let version = root.find_subcommand("version").expect("version");
+    for (long_name, env_name) in [
+        ("prerelease", "VERCTL_PRERELEASE"),
+        ("graduate", "VERCTL_GRADUATE"),
+        ("package", "VERCTL_PACKAGE"),
+    ] {
+        let arg = version
+            .get_arguments()
+            .find(|arg| arg.get_long() == Some(long_name))
+            .unwrap_or_else(|| panic!("missing --{long_name}"));
+        assert_eq!(arg.get_env(), Some(OsString::from(env_name).as_os_str()));
+    }
 }

@@ -18,11 +18,13 @@ const CUT_NOTE: &str = "The rest of the changelog is in the changelog files in t
 /// Two newlines (`\n\n`) separating the kept changelog from [`CUT_NOTE`].
 const CUT_SEPARATOR_LEN: usize = 2;
 
-/// The characters of changelog a cut body keeps, leaving room for the note.
-///
-/// `len` counts bytes, and a byte count is never below a character count, so
-/// the budget only errs towards keeping less.
-const CUT_BUDGET: usize = PR_BODY_LIMIT - CUT_SEPARATOR_LEN - CUT_NOTE.len();
+/// Hidden HTML marker prefix recording graduated package names on a
+/// fragment-free graduation Version PR so unrelated default-branch pushes do
+/// not close it prematurely.
+const GRADUATE_MARKER_PREFIX: &str = "<!-- verctl:graduate:";
+
+/// Hidden HTML marker suffix closing [`GRADUATE_MARKER_PREFIX`].
+const GRADUATE_MARKER_SUFFIX: &str = " -->";
 
 /// The PR body: the changelog, trimmed, or a stock line when it is empty.
 ///
@@ -32,24 +34,83 @@ const CUT_BUDGET: usize = PR_BODY_LIMIT - CUT_SEPARATOR_LEN - CUT_NOTE.len();
 /// and drops a heading that would end the body with nothing under it.
 #[must_use]
 pub fn pr_body(changelog: &str) -> String {
+    pr_body_with_graduated(changelog, &[])
+}
+
+/// Like [`pr_body`], appending a hidden graduation marker when `graduated` is
+/// non-empty so `close_stale_pr_for` keeps an open graduation Version PR alive
+/// across unrelated default-branch pushes.
+#[must_use]
+pub fn pr_body_with_graduated(changelog: &str, graduated: &[String]) -> String {
+    let marker = graduate_marker(graduated);
     let body = changelog.trim();
+    let nl = '\n';
     if body.is_empty() {
-        return "Prepared by verctl.".into();
+        let stock = "Prepared by verctl.";
+        return match marker {
+            Some(tag) => format!("{stock}{nl}{nl}{tag}"),
+            None => stock.to_owned(),
+        };
     }
-    if body.chars().count() <= PR_BODY_LIMIT {
-        return body.to_owned();
-    }
-    let budget_end = body
-        .char_indices()
-        .nth(CUT_BUDGET)
-        .map_or(body.len(), |(index, _)| index);
-    let kept = body[..cut_point(body, budget_end)].trim_end();
-    if kept.is_empty() {
-        CUT_NOTE.to_owned()
+    let suffix_len = marker
+        .as_ref()
+        .map_or(0, |tag| CUT_SEPARATOR_LEN + tag.len());
+    let limit = PR_BODY_LIMIT.saturating_sub(suffix_len);
+    let base = if body.chars().count() <= limit {
+        body.to_owned()
     } else {
-        let nl = '\n';
-        format!("{kept}{nl}{nl}{CUT_NOTE}")
+        let cut_budget = limit.saturating_sub(CUT_SEPARATOR_LEN + CUT_NOTE.len());
+        let budget_end = body
+            .char_indices()
+            .nth(cut_budget)
+            .map_or(body.len(), |(index, _)| index);
+        let kept = body[..cut_point(body, budget_end)].trim_end();
+        if kept.is_empty() {
+            CUT_NOTE.to_owned()
+        } else {
+            format!("{kept}{nl}{nl}{CUT_NOTE}")
+        }
+    };
+    match marker {
+        Some(tag) => format!("{base}{nl}{nl}{tag}"),
+        None => base,
     }
+}
+
+/// Extract package names listed in a `<!-- verctl:graduate:... -->` marker
+/// from a pull request body.
+#[must_use]
+pub fn graduated_packages_in_body(body: &str) -> Vec<String> {
+    let Some(start) = body.rfind(GRADUATE_MARKER_PREFIX) else {
+        return Vec::new();
+    };
+    let rest = &body[start + GRADUATE_MARKER_PREFIX.len()..];
+    let Some(end) = rest.find(GRADUATE_MARKER_SUFFIX) else {
+        return Vec::new();
+    };
+    rest[..end]
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn graduate_marker(graduated: &[String]) -> Option<String> {
+    let mut names: Vec<&str> = graduated
+        .iter()
+        .map(String::as_str)
+        .filter(|name| !name.is_empty())
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    names.sort_unstable();
+    names.dedup();
+    Some(format!(
+        "{GRADUATE_MARKER_PREFIX}{}{GRADUATE_MARKER_SUFFIX}",
+        names.join(",")
+    ))
 }
 
 /// The byte offset at which to cut `body` so that what stays is whole lines

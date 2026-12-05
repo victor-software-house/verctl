@@ -18,12 +18,12 @@ use crate::prepare::PlanEntry;
 mod body;
 mod pr;
 
-pub use body::{PR_BODY_LIMIT, pr_body};
+pub use body::{PR_BODY_LIMIT, graduated_packages_in_body, pr_body, pr_body_with_graduated};
 use pr::Origin;
 pub use pr::{
-    FragmentOrigin, PrAction, RecoveredFragment, VersionPr, close_stale_pr, credits,
-    open_or_update_pr, origins, origins_from, origins_with, recovered_fragments,
-    recovered_fragments_from,
+    FragmentOrigin, PrAction, RecoveredFragment, VersionPr, close_stale_pr, close_stale_pr_for,
+    credits, open_or_update_pr, open_or_update_pr_with_graduated, origins, origins_from,
+    origins_with, recovered_fragments, recovered_fragments_from,
 };
 
 /// Every package's version in the released tree.
@@ -165,6 +165,9 @@ pub fn changelog_sections_with_dependencies(
             else {
                 continue;
             };
+            if fragment.summary.trim().is_empty() {
+                continue;
+            }
             let origin = origins.by_path.get(&fragment.path);
             let lines: Vec<&str> = fragment.summary.lines().collect();
             let paragraph_end = lines

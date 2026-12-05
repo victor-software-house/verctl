@@ -24,6 +24,7 @@ fn contributing_fragments_skip_unused() {
             name: "demo".into(),
             bump: Bump::Patch,
             breaking: false,
+            prerelease: None,
         }],
         summary: "used".into(),
         group: None,
@@ -34,6 +35,7 @@ fn contributing_fragments_skip_unused() {
             name: "other".into(),
             bump: Bump::Patch,
             breaking: false,
+            prerelease: None,
         }],
         summary: "skip".into(),
         group: None,
@@ -67,6 +69,7 @@ fn consume_fragments_deletes_the_files() {
             name: "demo".into(),
             bump: Bump::Patch,
             breaking: false,
+            prerelease: None,
         }],
         summary: "gone".into(),
         group: None,
@@ -756,6 +759,7 @@ fn demo_fragment(summary: &str, group: Option<Group>) -> Fragment {
             name: "demo".into(),
             bump: Bump::Patch,
             breaking: false,
+            prerelease: None,
         }],
         summary: summary.into(),
         group,
@@ -873,11 +877,13 @@ fn a_patch_bang_entry_is_breaking_only_in_its_package() {
                 name: "demo-core".into(),
                 bump: Bump::Patch,
                 breaking: true,
+                prerelease: None,
             },
             PackageBump {
                 name: "demo-cli".into(),
                 bump: Bump::Patch,
                 breaking: false,
+                prerelease: None,
             },
         ],
         summary: "Split the config type".into(),
@@ -1030,6 +1036,52 @@ async fn version_pr_does_not_close_pr_based_on_newer_commit() {
                 "ffffffffffffffffffffffffffffffffffffffff",
             )),
         )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let value = run_version_pr_json(root.path(), &server).await;
+    assert_eq!(value["pr"], "no-op");
+    assert!(value.get("closed_pr").is_none(), "{value}");
+}
+
+#[tokio::test]
+async fn version_pr_preserves_open_graduation_pr_while_package_is_prerelease() {
+    let suite = Suite::new("release-keep-graduation-pr");
+    let root = suite.scenario("grad");
+    let _ = common::write_config(
+        &root,
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "},
+    );
+    root.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.8.0-rc.2"
+        "#},
+    );
+    common::on_default_branch(&root);
+    let head = common::git(root.path(), &["rev-parse", "HEAD"]);
+    let mut pr = open_version_pr_json("https://github.com/acme/demo/pull/42", &head);
+    pr[0]["body"] = json!(release::pr_body_with_graduated(
+        indoc! {"
+            ## demo 0.8.0
+
+            - Ready.
+        "},
+        &["demo".to_owned()],
+    ));
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/pulls"))
+        .and(query_param("state", "open"))
+        .and(query_param("head", "acme:verctl/release/main"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(pr))
         .expect(1)
         .mount(&server)
         .await;

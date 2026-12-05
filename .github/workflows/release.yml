@@ -213,6 +213,25 @@ on:
           assets matrix job ran.
         type: string
         default: ""
+      prerelease:
+        description: >-
+          Start or switch targeted packages to this prerelease tag (for example
+          rc) on the Version PR when propose runs. Empty keeps each package's
+          current train.
+        type: string
+        default: ""
+      graduate:
+        description: >-
+          Graduate targeted prerelease packages back to stable on the Version
+          PR when propose runs. Cannot be combined with prerelease.
+        type: boolean
+        default: false
+      packages:
+        description: >-
+          Optional comma-separated package names scoping prerelease or
+          graduate. Empty applies to all declared packages.
+        type: string
+        default: ""
     secrets:
       app-client-id:
         description: >-
@@ -763,4 +782,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           VERCTL_PR: "true"
+          VERCTL_PRERELEASE: ${{ inputs.prerelease }}
+          VERCTL_GRADUATE: ${{ inputs.graduate }}
+          VERCTL_PACKAGE: ${{ inputs.packages }}
         run: mise exec -- ver version

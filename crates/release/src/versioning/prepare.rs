@@ -3,13 +3,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use semver::Version;
 use verctl_core::changelog::Dependency;
-use verctl_core::config::Config;
+use verctl_core::config::{Config, PackageSpec, Prerelease};
 use verctl_core::detect::Owner;
 use verctl_core::driver::Driver;
-use verctl_core::fragment::{Bump, Fragment};
+use verctl_core::fragment::{Bump, Fragment, PrereleaseIntent};
 use verctl_core::lockfile::{self, Kind, Lockfile, Member};
 use verctl_core::{bump, dependents, detect, process};
 
@@ -30,29 +30,111 @@ pub struct PlanEntry {
     pub driver: Driver,
 }
 
+/// CLI or workflow-dispatch prerelease action requested for a `version` run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VersionAction {
+    /// Start or switch targeted packages to this prerelease tag.
+    Prerelease(Prerelease),
+    /// Graduate targeted prerelease packages back to stable.
+    Graduate,
+}
+
+/// Explicit prerelease transitions requested for one `version` run, scoped
+/// either to named packages or to every package in the config.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Overrides {
+    /// Explicit prerelease transition per package name.
+    pub per_package: BTreeMap<String, PrereleaseIntent>,
+    /// Transition applied to every package not listed in `per_package`.
+    pub default: Option<PrereleaseIntent>,
+}
+
+impl Overrides {
+    /// Build validated overrides for a CLI or workflow-dispatch `version`
+    /// action and optional `--package` filter.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `packages` is non-empty without an `action`, or
+    /// when any package name is not declared in `config`.
+    pub fn for_action(
+        config: &Config,
+        action: Option<VersionAction>,
+        packages: &[String],
+    ) -> Result<Self> {
+        let Some(action) = action else {
+            ensure!(
+                packages.is_empty(),
+                "--package requires --prerelease or --graduate"
+            );
+            return Ok(Self::default());
+        };
+        let intent = match action {
+            VersionAction::Prerelease(tag) => PrereleaseIntent::Tag(tag),
+            VersionAction::Graduate => PrereleaseIntent::Graduate,
+        };
+        if packages.is_empty() {
+            return Ok(Self {
+                per_package: BTreeMap::new(),
+                default: Some(intent),
+            });
+        }
+        let known: Vec<&str> = config
+            .packages
+            .iter()
+            .map(|spec| spec.name.as_str())
+            .collect();
+        let mut per_package = BTreeMap::new();
+        for name in packages {
+            if config.find(name).is_err() {
+                bail!(
+                    "unknown package {name:?}; declared packages: {}",
+                    known.join(", ")
+                );
+            }
+            per_package.insert(name.clone(), intent.clone());
+        }
+        Ok(Self {
+            per_package,
+            default: None,
+        })
+    }
+
+    fn resolved(&self, name: &str) -> Option<(&PrereleaseIntent, OverrideScope)> {
+        if let Some(intent) = self.per_package.get(name) {
+            Some((intent, OverrideScope::Named))
+        } else {
+            self.default
+                .as_ref()
+                .map(|intent| (intent, OverrideScope::All))
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OverrideScope {
+    Named,
+    All,
+}
+
 /// Fold the fragments into one bump per package, and leave out each package
 /// whose version stays.
 ///
-/// A package no fragment bumps still moves in two cases, both read from its
-/// manifest and the config:
-///
-/// - its version is a prerelease and `prerelease` is omitted: the stable
-///   release;
-/// - its version is a prerelease of another tag than `prerelease`: the first
-///   candidate of the new tag.
-///
-/// Such an entry has [`Bump::None`] and a `to` that differs from its `from`.
-/// Only a version that parses as semver and contains a prerelease is read this
-/// way, so a package whose version is not semver fails the plan only when a
-/// fragment names it. A prerelease of `0.0.0`, such as `0.0.0-dev`, is the
-/// placeholder of a package that has not released ([`bump::unreleased`]), so
-/// it moves only when a fragment names it.
+/// When `.config/ver.toml` omits `prerelease`, a manifest already on a counted
+/// prerelease (`<base>-<tag>.<count>`) stays on `<tag>` automatically across
+/// subsequent bumps and stays unchanged when no fragment is pending.
+/// A package moves without a pending bump when its static `prerelease` tag
+/// advances, a fragment requests `<bump>-<tag>` or `graduate`, or `version`
+/// receives `--prerelease` or `--graduate`.
 ///
 /// # Errors
 ///
 /// Returns an error when:
 ///
 /// - a fragment names a package the config does not declare,
+/// - fragments carry conflicting prerelease intents for one package,
+/// - graduation is requested on a non-prerelease package or a package whose
+///   `.config/ver.toml` statically pins `prerelease`,
 /// - a package's driver or manifest cannot be resolved or read,
 /// - its current version cannot be read, or
 /// - [`verctl_core::bump::apply_with`] refuses the bump.
@@ -82,26 +164,37 @@ pub fn plan_with_dependencies(
     fragments: &[Fragment],
     root: &Path,
 ) -> Result<(Vec<PlanEntry>, DependentRewrites)> {
-    let mut by_name: BTreeMap<&str, Bump> = BTreeMap::new();
-    for fragment in fragments {
-        for package in &fragment.packages {
-            let bump = by_name.entry(package.name.as_str()).or_insert(Bump::None);
-            if package.bump > *bump {
-                *bump = package.bump;
-            }
-        }
-    }
-    for spec in &config.packages {
-        by_name.entry(spec.name.as_str()).or_insert(Bump::None);
-    }
+    plan_with_overrides(config, fragments, root, &Overrides::default())
+}
+
+/// Like [`plan_with_dependencies`], applying explicit prerelease [`Overrides`]
+/// from CLI flags, workflow inputs, or Version PR replay.
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`plan_with_dependencies`], or
+/// when `overrides` requests `--graduate` while no targeted package is on a
+/// prerelease version.
+pub fn plan_with_overrides(
+    config: &Config,
+    fragments: &[Fragment],
+    root: &Path,
+    overrides: &Overrides,
+) -> Result<(Vec<PlanEntry>, DependentRewrites)> {
+    let folded = fold_fragments(config, fragments)?;
     let mut entries: BTreeMap<String, PlanEntry> = BTreeMap::new();
-    for (name, bump) in by_name {
-        let spec = config.find(name)?;
+    let mut graduated_any = false;
+    for (name, demand) in folded {
+        let spec = config.find(&name)?;
         let current = spec.current(config, root)?;
-        if bump == Bump::None
-            && (bump::unreleased(&current.version)
-                || !Version::parse(&current.version).is_ok_and(|version| !version.pre.is_empty()))
-        {
+        let target = resolve_prerelease_target(
+            spec,
+            &current.version,
+            demand.intent.as_ref(),
+            overrides.resolved(&name),
+        )?;
+        let is_prerelease = is_counted_or_raw_prerelease(&current.version);
+        if demand.bump == Bump::None && !is_prerelease {
             continue;
         }
         let first = if spec.first_minor {
@@ -109,29 +202,150 @@ pub fn plan_with_dependencies(
         } else {
             bump::FirstRelease::Patch
         };
-        let to = bump::apply_with(&current.version, bump, first, spec.prerelease.as_ref())
+        let to = bump::apply_with(&current.version, demand.bump, first, target.as_ref())
             .with_context(|| format!("package {name}"))?;
         if to == current.version {
             continue;
+        }
+        if is_prerelease && target.is_none() {
+            graduated_any = true;
         }
         current
             .driver
             .accepts(&current.raw, &to)
             .with_context(|| format!("package {name}: {}", current.path.display()))?;
         entries.insert(
-            name.to_owned(),
+            name.clone(),
             PlanEntry {
-                name: name.to_owned(),
+                name,
                 from: current.version,
                 to,
-                bump,
+                bump: demand.bump,
                 path: current.path,
                 driver: current.driver,
             },
         );
     }
-    let rewrites = cascade_dependents(config, root, &mut entries)?;
+    if overrides.default == Some(PrereleaseIntent::Graduate) && !graduated_any {
+        bail!("no package is currently on a prerelease version to graduate");
+    }
+    let rewrites = cascade_dependents(config, root, overrides, &mut entries)?;
     Ok((entries.into_values().collect(), rewrites))
+}
+
+struct FragmentDemand {
+    bump: Bump,
+    intent: Option<PrereleaseIntent>,
+    intent_source: Option<PathBuf>,
+}
+
+fn fold_fragments(
+    config: &Config,
+    fragments: &[Fragment],
+) -> Result<BTreeMap<String, FragmentDemand>> {
+    let mut by_name: BTreeMap<String, FragmentDemand> = BTreeMap::new();
+    for fragment in fragments {
+        for package in &fragment.packages {
+            let demand = by_name
+                .entry(package.name.clone())
+                .or_insert(FragmentDemand {
+                    bump: Bump::None,
+                    intent: None,
+                    intent_source: None,
+                });
+            if package.bump > demand.bump {
+                demand.bump = package.bump;
+            }
+            if let Some(next_intent) = &package.prerelease {
+                merge_intent(demand, &package.name, next_intent, &fragment.path)?;
+            }
+        }
+    }
+    for spec in &config.packages {
+        by_name.entry(spec.name.clone()).or_insert(FragmentDemand {
+            bump: Bump::None,
+            intent: None,
+            intent_source: None,
+        });
+    }
+    Ok(by_name)
+}
+
+fn merge_intent(
+    demand: &mut FragmentDemand,
+    package: &str,
+    next: &PrereleaseIntent,
+    source: &Path,
+) -> Result<()> {
+    match (&demand.intent, next) {
+        (None, _) => {
+            demand.intent = Some(next.clone());
+            demand.intent_source = Some(source.to_path_buf());
+        }
+        (Some(PrereleaseIntent::Graduate), PrereleaseIntent::Graduate) => {}
+        (Some(PrereleaseIntent::Tag(existing)), PrereleaseIntent::Tag(incoming)) => {
+            if incoming.as_str() > existing.as_str() {
+                demand.intent = Some(PrereleaseIntent::Tag(incoming.clone()));
+                demand.intent_source = Some(source.to_path_buf());
+            }
+        }
+        (Some(_), _) => {
+            let first = demand
+                .intent_source
+                .as_deref()
+                .map_or_else(String::new, |path| path.display().to_string());
+            bail!(
+                "package {package}: conflicting prerelease intents in {first} and {}",
+                source.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+fn is_counted_or_raw_prerelease(version: &str) -> bool {
+    !bump::unreleased(version) && Version::parse(version).is_ok_and(|ver| !ver.pre.is_empty())
+}
+
+fn resolve_prerelease_target(
+    spec: &PackageSpec,
+    current_version: &str,
+    fragment_intent: Option<&PrereleaseIntent>,
+    cli_override: Option<(&PrereleaseIntent, OverrideScope)>,
+) -> Result<Option<Prerelease>> {
+    let is_prerelease = is_counted_or_raw_prerelease(current_version);
+    let requested =
+        cli_override.or_else(|| fragment_intent.map(|intent| (intent, OverrideScope::Named)));
+    if let Some((intent, scope)) = requested {
+        return match intent {
+            PrereleaseIntent::Tag(tag) => Ok(Some(tag.clone())),
+            PrereleaseIntent::Graduate => {
+                if let Some(pinned) = &spec.prerelease
+                    && (scope == OverrideScope::Named || is_prerelease)
+                {
+                    bail!(
+                        "package {}: cannot graduate while config sets `prerelease = {:?}`; remove `prerelease` from config first",
+                        spec.name,
+                        pinned.as_str()
+                    );
+                }
+                if !is_prerelease {
+                    if scope == OverrideScope::Named {
+                        bail!(
+                            "package {} ({current_version}) is not a prerelease, so it cannot graduate",
+                            spec.name
+                        );
+                    }
+                    return Ok(spec.prerelease.clone());
+                }
+                Ok(None)
+            }
+        };
+    }
+    if let Some(pinned) = &spec.prerelease {
+        return Ok(Some(pinned.clone()));
+    }
+    Ok(bump::current_prerelease(current_version))
 }
 
 /// Deduplicated [`Dependency`] list per package for rendering changelog
@@ -181,6 +395,7 @@ fn bumped_map(entries: &[PlanEntry]) -> BTreeMap<String, Version> {
 fn cascade_dependents(
     config: &Config,
     root: &Path,
+    overrides: &Overrides,
     entries: &mut BTreeMap<String, PlanEntry>,
 ) -> Result<DependentRewrites> {
     let mut all_rewrites = BTreeMap::new();
@@ -212,13 +427,14 @@ fn cascade_dependents(
                 } else {
                     bump::FirstRelease::Patch
                 };
-                let to = bump::apply_with(
+                let target = resolve_prerelease_target(
+                    spec,
                     &current.version,
-                    Bump::Patch,
-                    first,
-                    spec.prerelease.as_ref(),
-                )
-                .with_context(|| format!("package {}", spec.name))?;
+                    None,
+                    overrides.resolved(&spec.name),
+                )?;
+                let to = bump::apply_with(&current.version, Bump::Patch, first, target.as_ref())
+                    .with_context(|| format!("package {}", spec.name))?;
                 if to != current.version {
                     current.driver.accepts(&current.raw, &to).with_context(|| {
                         format!("package {}: {}", spec.name, current.path.display())

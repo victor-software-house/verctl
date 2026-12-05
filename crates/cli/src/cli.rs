@@ -6,6 +6,7 @@ use ctl_core::completion::CompletionCommand;
 use ctl_core::format::Formats;
 use ctl_core::{ColorLong, DryRunArgs, EnvPrefix, FormatArgs, Surface};
 use semver::Version;
+use verctl_core::config::Prerelease;
 use verctl_release::Writes;
 
 mod release;
@@ -283,6 +284,24 @@ pub struct VersionArgs {
     /// Write files only. This is the default. Opposite of --pr.
     #[arg(short = 'P', long, overrides_with = "pr")]
     pub no_pr: bool,
+    /// Start or switch targeted packages to this prerelease tag (lowercase
+    /// ASCII letters, such as `rc`). Cannot be combined with `--graduate`.
+    #[arg(long, value_name = "TAG", value_parser = parse_prerelease_tag)]
+    pub prerelease: Option<Prerelease>,
+    /// Graduate targeted prerelease packages back to their stable versions.
+    /// Cannot be combined with `--prerelease`.
+    #[arg(long)]
+    pub graduate: bool,
+    /// Scope `--prerelease` or `--graduate` to named packages (repeatable or
+    /// comma-separated). Applies to all declared packages when omitted.
+    #[arg(long = "package", value_name = "NAME", value_delimiter = ',')]
+    pub packages: Vec<String>,
+}
+
+fn parse_prerelease_tag(raw: &str) -> Result<Prerelease, String> {
+    Prerelease::new(raw).map_err(|_| {
+        format!("prerelease tag {raw:?} must contain only lowercase ASCII letters (such as `rc`)")
+    })
 }
 
 impl VersionArgs {

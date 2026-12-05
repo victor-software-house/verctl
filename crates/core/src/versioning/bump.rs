@@ -13,6 +13,20 @@ pub fn unreleased(version: &str) -> bool {
         .is_ok_and(|version| (version.major, version.minor, version.patch) == (0, 0, 0))
 }
 
+/// The active prerelease tag of `version` when it is a counted candidate
+/// (`<base>-<tag>.<count>`) above `0.0.0`, or `None` for stable, `0.0.0-*`, or
+/// non-counted prerelease versions.
+#[must_use]
+pub fn current_prerelease(version: &str) -> Option<Prerelease> {
+    if unreleased(version) {
+        return None;
+    }
+    let parsed = Version::parse(version).ok()?;
+    let (tag, count) = parsed.pre.as_str().split_once('.')?;
+    count.parse::<u64>().ok()?;
+    Prerelease::new(tag).ok()
+}
+
 /// Whether a `0.0.0` package opens at `0.0.1` or `0.1.0`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum FirstRelease {

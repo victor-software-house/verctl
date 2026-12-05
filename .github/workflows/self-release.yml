@@ -16,6 +16,19 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Start or switch targeted packages to this prerelease tag (for example rc)
+        type: string
+        default: ""
+      graduate:
+        description: Graduate targeted prerelease packages back to stable on the Version PR
+        type: boolean
+        default: false
+      packages:
+        description: Optional comma-separated package names scoping prerelease or graduate
+        type: string
+        default: ""
 
 # One self-release at a time. A newer run waits instead of cancelling one that
 # may be publishing; release.yml plans every unreleased version commit, so the
@@ -89,6 +102,9 @@ jobs:
       # crates.io lists this repository and self-release.yml as verctl's
       # trusted publisher.
       crates-io-trusted-publishing: true
+      prerelease: ${{ inputs.prerelease }}
+      graduate: ${{ inputs.graduate }}
+      packages: ${{ inputs.packages }}
     secrets:
       app-client-id: ${{ secrets.CHANGESET_VERSION_APP_CLIENT_ID }}
       app-private-key: ${{ secrets.CHANGESET_VERSION_APP_PRIVATE_KEY }}

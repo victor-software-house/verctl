@@ -143,6 +143,7 @@ queue:
       - Cutting or graduating a prerelease train requires no hand edit or toggle PR against .config/ver.toml
       - Version PRs remain deterministic from repository state, roll up candidate changelog entries cleanly on graduation, and preserve OIDC and immutable GitHub Release proofs
       - Design is documented in an OpenSpec change covering workflow ergonomics, multi-package repos, and edge cases before implementation
+    plan: openspec/changes/ergonomic-rc-prereleases/proposal.md
     notes:
       - 2026-12-04, operator flagged that toggling prerelease in repository config to cut or graduate an RC is poor ergonomics; design a cleaner zero-trade-off approach.
 

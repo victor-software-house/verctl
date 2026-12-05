@@ -25,12 +25,14 @@ use std::{fmt, fs};
 
 use anyhow::{Context, Result, bail};
 use ctl_core::{Surface, formatdoc};
+use semver::Version;
 use verctl_core::config::Config;
+use verctl_core::fragment::PrereleaseIntent;
 use verctl_core::lockfile::{self, Kind, Member};
-use verctl_core::{detect, fragment, members, pins};
+use verctl_core::{bump, detect, fragment, members, pins};
 use verctl_git::{self as git, MergeBase};
 
-use crate::prepare::{self, PlanEntry};
+use crate::prepare::{self, Overrides, PlanEntry};
 use crate::{release, templates};
 
 mod changelog;
@@ -221,13 +223,16 @@ pub(super) struct FileDelta {
 impl Replay {
     fn run(scratch: &Path, base: &MergeBase, root: &Path, inputs: &Inputs) -> Result<Self> {
         let workdir = base.workdir();
-        let replay_root = scratch.join(inside(workdir, root)?);
+        let root_rel = inside(workdir, root)?;
+        let replay_root = scratch.join(&root_rel);
+        let head_root = workdir.join(&root_rel);
         let config = Config::load(&scratch.join(inside(workdir, &inputs.config)?))
             .context(BaseConfigFailed)?;
         let dir_rel = inside(workdir, &inputs.dir)?;
         let fragments = fragment::load_dir(&scratch.join(&dir_rel))?;
+        let overrides = infer_prerelease_overrides(&config, &replay_root, &head_root);
         let (plan, dep_rewrites) =
-            prepare::plan_with_dependencies(&config, &fragments, &replay_root)
+            prepare::plan_with_overrides(&config, &fragments, &replay_root, &overrides)
                 .context("the plan of the fragments at the merge-base")?;
         let dep_entries = prepare::changelog_dependencies(&dep_rewrites);
         let consumed = release::contributing_fragments(&plan, &fragments);
@@ -301,6 +306,49 @@ impl Replay {
             moved,
             problems,
         })
+    }
+}
+
+/// Infer only the target prerelease mode (`Tag` or `Graduate`) for packages
+/// whose merge-base config omits `prerelease`, based on the prerelease tag
+/// change between the merge-base manifest and HEAD.
+///
+/// Numeric versions, candidate counts, changelogs, pins, templates, and
+/// lockfiles are still recomputed strictly from the merge-base tree.
+fn infer_prerelease_overrides(config: &Config, replay_root: &Path, head_root: &Path) -> Overrides {
+    let mut per_package = BTreeMap::new();
+    for spec in &config.packages {
+        if spec.marker || spec.prerelease.is_some() {
+            continue;
+        }
+        let (Ok(base_cur), Ok(head_cur)) = (
+            spec.current(config, replay_root),
+            spec.current(config, head_root),
+        ) else {
+            continue;
+        };
+        if base_cur.version == head_cur.version {
+            continue;
+        }
+        let (Ok(base_ver), Ok(head_ver)) = (
+            Version::parse(&base_cur.version),
+            Version::parse(&head_cur.version),
+        ) else {
+            continue;
+        };
+        let base_is_pre = !bump::unreleased(&base_cur.version) && !base_ver.pre.is_empty();
+        if base_is_pre && head_ver.pre.is_empty() {
+            per_package.insert(spec.name.clone(), PrereleaseIntent::Graduate);
+        } else if !head_ver.pre.is_empty()
+            && let Some(head_tag) = bump::current_prerelease(&head_cur.version)
+            && Some(&head_tag) != bump::current_prerelease(&base_cur.version).as_ref()
+        {
+            per_package.insert(spec.name.clone(), PrereleaseIntent::Tag(head_tag));
+        }
+    }
+    Overrides {
+        per_package,
+        default: None,
     }
 }
 

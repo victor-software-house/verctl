@@ -3,13 +3,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use verctl_core::changelog::{Commit, PullRequest};
-use verctl_core::config::{Changelog, Proposal};
+use verctl_core::config::{Changelog, Config, Proposal};
 use verctl_core::env::{github_server_url, version_branch};
 use verctl_core::fragment::{self, Fragment};
 use verctl_git::{self as git, pull_request_number};
 use verctl_github as github;
 
-use super::pr_body;
+use super::{graduated_packages_in_body, pr_body_with_graduated};
 use crate::forge;
 use crate::prepare::PlanEntry;
 
@@ -254,10 +254,11 @@ fn recovered_fragments_at(
     let mut recovered = Vec::new();
     for entry in plan {
         let named = pending.iter().any(|fragment| {
-            fragment
-                .packages
-                .iter()
-                .any(|package| package.name == entry.name)
+            !fragment.summary.trim().is_empty()
+                && fragment
+                    .packages
+                    .iter()
+                    .any(|package| package.name == entry.name)
         });
         let after_candidates = prerelease(&entry.from) && !prerelease(&entry.to);
         if named && !after_candidates {
@@ -379,13 +380,31 @@ pub fn open_or_update_pr(
     paths: &[PathBuf],
     changelog: &str,
 ) -> Result<Option<PrAction>> {
+    open_or_update_pr_with_graduated(root, token, pr, paths, changelog, &[])
+}
+
+/// Like [`open_or_update_pr`], recording `graduated` package names in the PR
+/// body when the Version PR graduates prerelease packages with no pending
+/// fragments.
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`open_or_update_pr`].
+pub fn open_or_update_pr_with_graduated(
+    root: &Path,
+    token: &str,
+    pr: &VersionPr,
+    paths: &[PathBuf],
+    changelog: &str,
+    graduated: &[String],
+) -> Result<Option<PrAction>> {
     let repo = forge::repo(root)?;
     let branch = version_branch(&pr.base);
     match git::commit_branch_and_push(root, &branch, &pr.message, token, &repo, paths)? {
         git::PushOutcome::Empty => return Ok(None),
         git::PushOutcome::Pushed => {}
     }
-    let body = pr_body(changelog);
+    let body = pr_body_with_graduated(changelog, graduated);
     if let Some(existing) = github::existing_pr(token, &repo, &branch)? {
         let url = github::update_pr(token, &repo, existing.number, &pr.title, &body)?;
         return Ok(Some(PrAction {
@@ -410,6 +429,30 @@ pub fn open_or_update_pr(
 /// Returns an error when the repository remote, `HEAD` commit, pull-request
 /// lookup, comment, or close request fails.
 pub fn close_stale_pr(root: &Path, token: &str, pr: &VersionPr) -> Result<Option<PrAction>> {
+    close_stale_pr_impl(root, token, pr, None)
+}
+
+/// Like [`close_stale_pr`], leaving an open graduation Version PR open while
+/// any package it graduates is still on a prerelease version at `HEAD`.
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`close_stale_pr`].
+pub fn close_stale_pr_for(
+    root: &Path,
+    token: &str,
+    pr: &VersionPr,
+    config: &Config,
+) -> Result<Option<PrAction>> {
+    close_stale_pr_impl(root, token, pr, Some(config))
+}
+
+fn close_stale_pr_impl(
+    root: &Path,
+    token: &str,
+    pr: &VersionPr,
+    config: Option<&Config>,
+) -> Result<Option<PrAction>> {
     let repo = forge::repo(root)?;
     let branch = version_branch(&pr.base);
     let Some(existing) = github::existing_pr(token, &repo, &branch)? else {
@@ -417,6 +460,18 @@ pub fn close_stale_pr(root: &Path, token: &str, pr: &VersionPr) -> Result<Option
     };
     if !git::head_contains_commit(root, &existing.base_sha)? {
         return Ok(None);
+    }
+    if let (Some(config), Some(body)) = (config, existing.body.as_deref()) {
+        let graduated = graduated_packages_in_body(body);
+        if graduated.iter().any(|name| {
+            config
+                .find(name)
+                .ok()
+                .and_then(|spec| spec.current(config, root).ok())
+                .is_some_and(|current| prerelease(&current.version))
+        }) {
+            return Ok(None);
+        }
     }
     let head = git::head_sha(root)?;
     let comment = format!(
