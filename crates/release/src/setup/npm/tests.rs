@@ -428,6 +428,13 @@ fn trust_run_at_handles_npm_only_repo_dry_run_without_crates_io_token() {
     built
         .repo()
         .git(&["remote", "add", "origin", "https://github.com/acme/web.git"]);
+    for branch in verctl_git::comparison_branches() {
+        built.repo().git(&[
+            "update-ref",
+            &format!("refs/remotes/origin/{branch}"),
+            "HEAD",
+        ]);
+    }
     built
         .repo()
         .git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);

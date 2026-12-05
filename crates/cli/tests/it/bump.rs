@@ -10,7 +10,7 @@ use verctl::driver::{CommandSpec, Driver, Format};
 use verctl::fragment::{Bump, PrereleaseIntent, parse_str};
 use verctl::prepare::{self, Overrides, VersionAction};
 
-use crate::common::{self, Suite};
+use crate::common::{self, SnapshotScope, Suite};
 
 #[test]
 fn patch_and_minor() {
@@ -694,8 +694,15 @@ fn a_dynamic_python_version_fails_the_plan() {
     )
     .expect("frag");
     let error = prepare::plan(&config, &[fragment], root.path()).expect_err("dynamic");
-    let message = format!("{error:#}").replace(&root.path().display().to_string(), "<root>");
-    insta::assert_snapshot!(message, @"package demo: <root>/pyproject.toml: project.dynamic lists version, so the build backend sets it and verctl cannot; write a static project.version, keep the version in a VERSION file, or declare a driver");
+    SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .omit_expression()
+        .bind(|| {
+            insta::assert_snapshot!(
+                format!("{error:#}"),
+                @"package demo: <root>/pyproject.toml: project.dynamic lists version, so the build backend sets it and verctl cannot; write a static project.version, keep the version in a VERSION file, or declare a driver"
+            );
+        });
 }
 
 /// Plan and apply one `bump` fragment for `demo`, whose version lives in
@@ -877,8 +884,15 @@ fn a_version_file_in_a_missing_directory_fails() {
     )
     .expect("frag");
     let error = prepare::plan(&config, &[fragment], root.path()).expect_err("plan");
-    let message = format!("{error:#}").replace(&root.path().display().to_string(), "<root>");
-    insta::assert_snapshot!(message, @"package setup: <root>/actions/setup/VERSION: <root>/actions/setup/VERSION: No such file or directory (os error 2)");
+    SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .omit_expression()
+        .bind(|| {
+            insta::assert_snapshot!(
+                format!("{error:#}"),
+                @"package setup: <root>/actions/setup/VERSION: <root>/actions/setup/VERSION: No such file or directory (os error 2)"
+            );
+        });
 }
 
 /// A reusable workflow is a package of one file: `marker: true` moves its one

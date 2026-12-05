@@ -283,9 +283,10 @@ pub fn render_release_notes(
             None => changelog::render_changelog_section(&section_input)?,
         };
         let trimmed = rendered_section.trim_end();
-        changelog.push_str(trimmed);
-        changelog.push('\n');
-        changelog.push('\n');
+        changelog.push_str(&formatdoc! {"
+            {trimmed}
+
+        "});
         sections.push(VersionPrSection {
             name: entry.name.clone(),
             from: entry.from.clone(),

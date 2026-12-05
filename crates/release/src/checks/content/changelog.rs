@@ -14,6 +14,7 @@ use std::path::Path;
 use std::{fs, slice};
 
 use anyhow::{Context as _, Result};
+use ctl_core::formatdoc;
 use verctl_core::changelog::{Dependency, utc_date_today};
 use verctl_core::config::{Changelog, Config};
 use verctl_core::env::github_server_url;
@@ -147,10 +148,11 @@ fn matched_or_expected(
 }
 
 fn with_section_gap(section: &str) -> String {
-    let mut out = section.trim_end().to_owned();
-    out.push('\n');
-    out.push('\n');
-    out
+    let trimmed = section.trim_end();
+    formatdoc! {"
+        {trimmed}
+
+    "}
 }
 
 /// Remove verified external-author credits (` by [@login](<server>/login)`)

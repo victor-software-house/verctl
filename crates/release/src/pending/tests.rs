@@ -244,7 +244,12 @@ fn a_failed_first_lookup_fails_the_plan() {
     let dir = suite.scenario("uploads");
     let uploads = [upload(&dir, "a", Answer::Fails)];
     let mut count = Count::default();
-    uploads_listed(&uploads, "crate", &draft(&[]), PUBLIC, Some(&mut count)).unwrap_err();
+    let error =
+        uploads_listed(&uploads, "crate", &draft(&[]), PUBLIC, Some(&mut count)).unwrap_err();
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @"spawn driver command: No such file or directory (os error 2)"
+    );
 }
 
 /// Mixed nouns under one tag read as packages.

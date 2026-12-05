@@ -428,7 +428,11 @@ fn an_unknown_arity_is_not_silently_a_default() {
             package: demo
             patterns: [wrong]
     "#});
-    let _ = broken.expect_err("unknown occurrences");
+    let error = broken.expect_err("unknown occurrences");
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @".config/ver.yaml:8:18: must be once, many, never, {exactly: N}, or {at_least: N}"
+    );
 }
 
 /// One spelling, named once, carried by two files: what ids are for.

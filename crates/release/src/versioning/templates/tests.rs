@@ -166,7 +166,7 @@ fn a_broken_template_fails_before_writing_the_served_file() {
         "broken",
         &[(TEMPLATE_PATH, "pin {{ versions[\n"), (SERVED, BEFORE)],
     );
-    write(
+    let error = write(
         root.path(),
         &Templates::default(),
         &[],
@@ -174,6 +174,10 @@ fn a_broken_template_fails_before_writing_the_served_file() {
         None,
     )
     .unwrap_err();
+    assert!(
+        format!("{error:#}").contains(TEMPLATE_PATH),
+        "broken template error must name {TEMPLATE_PATH}: {error:#}"
+    );
     assert_eq!(read(&root, SERVED), BEFORE);
 }
 
