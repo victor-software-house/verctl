@@ -6,7 +6,7 @@
 //! lists every login `owners` expects. As evidence and not as proof, it
 //! reports how the newest version reached crates.io.
 //!
-//! The command adds the release gate of [`crate::gate`] to the report
+//! The command adds the release gate of [`gate`] to the report
 //! ([`Report::gate`]); [`prove`], which `release` runs, leaves it
 //! out, because that run is the release the gate waits for.
 //!
@@ -291,8 +291,8 @@ pub(crate) fn crates_from_env(
 /// `check registry`: each crate of `config` against the crates.io API at
 /// `api`, which needs no token. It fetches and resolves the default branch as
 /// `check versions` does, and reads the repository from
-/// [`crate::forge::repo`]. The report contains no gate: the command adds it
-/// with [`crate::gate::check`].
+/// [`forge::repo`]. The report contains no gate: the command adds it
+/// with [`gate::check`].
 ///
 /// # Errors
 ///
@@ -326,7 +326,7 @@ pub fn registry(config: &Config, root: &Path, api: &str) -> Result<Report> {
 /// # Errors
 ///
 /// Returns an error under the conditions of [`registry()`] and
-/// [`crate::gate::check`].
+/// [`gate::check`].
 pub fn registry_with_gate(
     config: &Config,
     config_path: &Path,

@@ -55,6 +55,15 @@ pub(super) struct UploadPolicy<'a> {
     pub(super) new_crates: &'a NewCrates,
 }
 
+fn crate_or_package_name(upload: &Upload) -> String {
+    match &upload.check {
+        registry::Check::CratesIo { name } => name.clone(),
+        registry::Check::Query { argv: _, dir: _ } | registry::Check::Unchecked => {
+            upload.name.clone()
+        }
+    }
+}
+
 /// Inspect whether `upload` is already listed, must be deferred to OIDC CI
 /// because it targets an existing `trustpub_only` crate without an OIDC token
 /// (or transitively depends on a deferred workspace crate), or should be
@@ -80,13 +89,7 @@ pub(super) fn upload_action(
         .iter()
         .any(|dep| deferred.contains(dep))
     {
-        let name = match &upload.check {
-            registry::Check::CratesIo { name } => name.clone(),
-            registry::Check::Query { argv: _, dir: _ } | registry::Check::Unchecked => {
-                upload.name.clone()
-            }
-        };
-        return Ok(UploadAction::DeferToOidc(name));
+        return Ok(UploadAction::DeferToOidc(crate_or_package_name(upload)));
     }
     if matches!(slot, CrateSlot::Update)
         && let Some(name) = deferred_trustpub_only_crate(
@@ -141,13 +144,7 @@ pub(super) fn eligible_stage_uploads<'a>(
             if is_eligible {
                 kept.push(upload.clone());
             } else {
-                let name = match &upload.check {
-                    registry::Check::CratesIo { name } => name.clone(),
-                    registry::Check::Query { argv: _, dir: _ } | registry::Check::Unchecked => {
-                        upload.name.clone()
-                    }
-                };
-                blocked.insert(name);
+                blocked.insert(crate_or_package_name(upload));
             }
         }
         if !kept.is_empty() {

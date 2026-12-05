@@ -28,6 +28,12 @@ thread_local! {
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
 }
 
+fn record_alloc() {
+    if COUNTING.get() {
+        ALLOCATIONS.set(ALLOCATIONS.get().saturating_add(1));
+    }
+}
+
 #[expect(
     unsafe_code,
     reason = "delegates GlobalAlloc straight to std::alloc::System while counting on the current thread"
@@ -36,11 +42,7 @@ thread_local! {
 // memory rules.
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        COUNTING.with(|active| {
-            if active.get() {
-                ALLOCATIONS.with(|count| count.set(count.get().saturating_add(1)));
-            }
-        });
+        record_alloc();
         // SAFETY: forwards unchanged layout directly to the system allocator.
         unsafe { System.alloc(layout) }
     }
@@ -51,11 +53,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        COUNTING.with(|active| {
-            if active.get() {
-                ALLOCATIONS.with(|count| count.set(count.get().saturating_add(1)));
-            }
-        });
+        record_alloc();
         // SAFETY: forwards unchanged pointer, layout, and new_size directly to
         // System.
         unsafe { System.realloc(ptr, layout, new_size) }
@@ -66,11 +64,11 @@ unsafe impl GlobalAlloc for CountingAllocator {
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 fn count_allocs<T>(f: impl FnOnce() -> T) -> (usize, T) {
-    ALLOCATIONS.with(|count| count.set(0));
-    COUNTING.with(|active| active.set(true));
+    ALLOCATIONS.set(0);
+    COUNTING.set(true);
     let out = f();
-    COUNTING.with(|active| active.set(false));
-    let n = ALLOCATIONS.with(Cell::get);
+    COUNTING.set(false);
+    let n = ALLOCATIONS.get();
     (n, out)
 }
 

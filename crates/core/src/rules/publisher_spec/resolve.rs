@@ -392,8 +392,6 @@ pub fn check_options(config: &Config, spec: &PackageSpec) -> Result<(), String> 
 /// `latest`. Any other first identifier gives `next`, the dist-tag npm's docs
 /// use for upcoming versions. Only a hand-written version, such as `1.0.0-0`
 /// or `1.0.0-v1.1`, has one.
-///
-/// [`Prerelease::is_valid`]: crate::config::Prerelease::is_valid
 #[must_use]
 pub fn prerelease_tag(version: &str) -> Option<String> {
     let version = semver::Version::parse(version).ok()?;

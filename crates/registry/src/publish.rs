@@ -3,8 +3,8 @@
 //!
 //! `verctl` runs `cargo package` once to produce the normalized `.crate`
 //! tarball, streams `Cargo.toml` and any declared `README` out of the archive
-//! via `flate2` (`zlib-rs`) + `tar`, constructs [`crates_io::NewCrate`], and
-//! uploads through [`crates_io::Registry::publish`] over [`reqwest`]. That
+//! via `flate2` (`zlib-rs`) + `tar`, constructs [`NewCrate`], and
+//! uploads through [`Registry::publish`] over [`reqwest`]. That
 //! keeps real HTTP status codes, real `Retry-After` headers, `cargo_compat`
 //! `200 OK` error handling, and registry warnings without parsing `cargo
 //! publish` stderr prose.
@@ -202,7 +202,7 @@ pub fn read_new_crate(tarball: &Path, name: &str, version: &str) -> Result<Packa
 }
 
 /// Upload a packaged `.crate` file directly to `<base>/crates/new` via
-/// [`crates_io::Registry::publish`] over [`reqwest`].
+/// [`Registry::publish`] over [`reqwest`].
 ///
 /// `base` is the API root (for example `https://crates.io/api/v1`,
 /// `https://staging.crates.io/api/v1`, or a local mock URL).
@@ -317,7 +317,7 @@ enum ApiPath {
     RootOnly,
 }
 
-/// [`crates_io::HttpClient`] backed by [`reqwest`] with rustls and sensitive
+/// [`HttpClient`] backed by [`reqwest`] with rustls and sensitive
 /// `Authorization` headers.
 struct ReqwestTransport {
     client: reqwest::Client,

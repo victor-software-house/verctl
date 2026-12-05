@@ -9,7 +9,7 @@
 //!
 //! The replay runs no lockfile owner and no `prepare.after` command, and
 //! reaches no network, so it gives the same answer with or without a
-//! registry. The check reads a lockfile through [`verctl_core::lockfile`]
+//! registry. The check reads a lockfile through [`lockfile`]
 //! instead: only the workspace versions the plan moves may change in it.
 //!
 //! Each served file must equal its template's render at the versions on HEAD.

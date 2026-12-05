@@ -50,9 +50,7 @@ async fn index_answers(
     let base = server.uri();
     let name = name.to_owned();
     let version = version.to_owned();
-    task::spawn_blocking(move || crates_io_lists(&base, &name, &version))
-        .await
-        .unwrap()
+    task::spawn_blocking(move || crates_io_lists(&base, &name, &version)).await?
 }
 
 /// A rate limit or a 5xx is no answer, so `status` reports the check as
@@ -290,9 +288,7 @@ async fn the_trusted_publishers_of_a_crate_follow_every_page() {
 /// `crates_io_github_configs` for `demo` against `base`, with the token
 /// `t0ken`, off the async runtime as the command runs it.
 async fn publishers_of_demo(base: String) -> anyhow::Result<TrustedPublishers> {
-    task::spawn_blocking(move || crates_io_github_configs(&base, "demo", "t0ken"))
-        .await
-        .unwrap()
+    task::spawn_blocking(move || crates_io_github_configs(&base, "demo", "t0ken")).await?
 }
 
 /// A page with no entries ends the paging, whatever its `next_page` shows,
@@ -452,8 +448,7 @@ async fn add_entry(server: &MockServer) -> anyhow::Result<CreateOutcome> {
             "release.yml",
         )
     })
-    .await
-    .unwrap()
+    .await?
 }
 
 /// `POST /trusted_publishing/github_configs` with the token and the body

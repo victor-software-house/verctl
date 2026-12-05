@@ -65,7 +65,7 @@ impl<'a> Request<'a> {
 /// `trustpub_only = true` when both `request.policy` and the crate's config
 /// require it. A crate that fails does not stop the others.
 ///
-/// The repository comes from [`crate::forge::repo`], the workflow from
+/// The repository comes from [`forge::repo`], the workflow from
 /// `config.release_workflow`, and the entry names no environment.
 ///
 /// # Errors

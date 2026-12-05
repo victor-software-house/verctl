@@ -5,9 +5,19 @@ use verctl_github as github;
 
 use super::assets::{DeclaredAssets, assets_of};
 use super::bootstrap_defer::eligible_stage_uploads;
-use super::{Exemption, Outcome, Plan, ReleaseContext, Row, Run, Scope, Summary};
+use super::{Entry, Exemption, Outcome, Plan, ReleaseContext, Row, Run, Scope, Summary};
 use crate::pending;
+use crate::publisher::Upload;
 use crate::registry_check::Proof;
+
+fn dry_run_upload_rows<'a>(entry: &'a Entry, runs: &'a [Upload]) -> impl Iterator<Item = Row> + 'a {
+    runs.iter().map(|upload| Row {
+        name: upload.name.clone(),
+        version: upload.version.clone(),
+        via: entry.label.clone(),
+        note: None,
+    })
+}
 
 /// A run that found nothing to release.
 pub(super) fn nothing_to_release(
@@ -94,12 +104,7 @@ pub(super) fn dry_run_of(reads: ReleaseContext<'_>, declared: &DeclaredAssets) -
             lines.push(Row::from(*entry));
             continue;
         }
-        lines.extend(runs.iter().map(|upload| Row {
-            name: upload.name.clone(),
-            version: upload.version.clone(),
-            via: entry.label.clone(),
-            note: None,
-        }));
+        lines.extend(dry_run_upload_rows(entry, runs));
     }
     let releases = tags
         .iter()
@@ -150,12 +155,7 @@ pub(super) fn stage_dry_run(
         eligible_stage_uploads(&reads.uploads, &awaiting_bootstrap, registry_token, scope);
     let mut lines = Vec::new();
     for (entry, runs) in &eligible {
-        lines.extend(runs.iter().map(|upload| Row {
-            name: upload.name.clone(),
-            version: upload.version.clone(),
-            via: entry.label.clone(),
-            note: None,
-        }));
+        lines.extend(dry_run_upload_rows(entry, runs));
     }
     let releases = reads
         .tags
