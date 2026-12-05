@@ -889,6 +889,67 @@ fn collect_push_objects_skips_unchanged_subtrees_in_o_changed() {
 }
 
 #[test]
+fn collect_push_objects_diffs_nested_directory_without_repacking_siblings() {
+    let suite = Suite::new("git-pack-nested-diff");
+    let built = GitScenario::new(suite.scenario("src"))
+        .step("base", "init", |repo| {
+            repo.file("crates/app/Cargo.toml", "version = \"0.1.0\"\n");
+            repo.file("crates/app/src/lib.rs", "pub fn ok() {}\n");
+            repo.file("unchanged/deep/a.txt", "alpha\n");
+        })
+        .build();
+    let base_oid = gix::ObjectId::from_hex(built.sha("base").as_bytes()).unwrap();
+
+    let bare = suite.scenario("bare");
+    git(
+        bare.path(),
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            built.path().to_str().expect("utf8"),
+            ".",
+        ],
+    );
+
+    let nested_manifest = built
+        .root()
+        .file("crates/app/Cargo.toml", "version = \"0.1.1\"\n");
+    let repo = discover(built.path()).unwrap();
+    let workdir = absolute_workdir(&repo).unwrap();
+    let parent = repo.head_commit().unwrap();
+    let new_oid = write_commit_on_branch(
+        &repo,
+        &workdir,
+        &parent,
+        "verctl/release/main",
+        "chore(release): bump nested manifest",
+        &[nested_manifest],
+    )
+    .unwrap()
+    .expect("commit oid");
+
+    let objects = pack::collect_push_objects(&repo, new_oid, &BTreeSet::from([base_oid])).unwrap();
+    let kinds: Vec<u8> = objects.iter().map(|object| object.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![1, 2, 2, 2, 3],
+        "must pack only commit, root/crates/app trees, and updated manifest blob"
+    );
+
+    let pack_bytes = pack::encode_pack_v2(&objects, repo.object_hash()).unwrap();
+    unpack_strict(bare.path(), &pack_bytes);
+    assert_eq!(
+        tree_entries(bare.path(), &new_oid.to_string()),
+        vec![
+            ("100644".to_owned(), "crates/app/Cargo.toml".to_owned()),
+            ("100644".to_owned(), "crates/app/src/lib.rs".to_owned()),
+            ("100644".to_owned(), "unchanged/deep/a.txt".to_owned()),
+        ]
+    );
+}
+
+#[test]
 fn collect_push_objects_peels_annotated_remote_tag() {
     let suite = Suite::new("git-pack-annotated-tag");
     let built = GitScenario::new(suite.scenario("src"))
