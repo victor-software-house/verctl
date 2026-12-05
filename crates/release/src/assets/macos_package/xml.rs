@@ -79,10 +79,10 @@ pub(super) fn render_export_options_plist(
         );
     }
     let icloud_block = icloud_environment.map_or_else(String::new, |env| {
-        formatdoc! {"
-                <key>iCloudContainerEnvironment</key>
-                <string>{env}</string>
-        ", env = xml_escape(env.as_str())}
+        let mut out = String::new();
+        let _ = writeln!(out, "    <key>iCloudContainerEnvironment</key>");
+        let _ = writeln!(out, "    <string>{}</string>", xml_escape(env.as_str()));
+        out
     });
     Ok(formatdoc! {r#"
         <?xml version="1.0" encoding="UTF-8"?>
