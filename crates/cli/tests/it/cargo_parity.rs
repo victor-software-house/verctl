@@ -296,7 +296,9 @@ fn write_files(root: &Path, files: &[(&str, &str)]) {
 
 fn cargo_metadata_via_cli(manifest: &Path) -> WorkspaceMetadata {
     let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let workdir = manifest.parent().unwrap_or_else(|| Path::new("."));
     let output = Command::new(&cargo)
+        .current_dir(workdir)
         .args([
             "metadata",
             "--format-version",
