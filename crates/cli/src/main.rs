@@ -6,7 +6,7 @@ use ctl_core::prelude::*;
 use ctl_core::shell;
 use semver::Version;
 use verctl::cli::{Cli, Command, ReleaseStep};
-use verctl::env as ver_env;
+use verctl::{docs, env as ver_env};
 
 mod commands;
 mod presentation;
@@ -37,11 +37,9 @@ fn execute(cli: Cli) -> Result<Report> {
         !cli.no_mise_notice && invokes_external_tools(&cli.command) && !ver_env::is_in_mise();
     let mut report = match cli.command {
         Command::Instructions => Ok(Report::Instructions(InstructionsReport::new(
-            verctl::docs::render_instructions()?,
+            docs::render_instructions()?,
         ))),
-        Command::Skill => Ok(Report::Skill(SkillReport::new(
-            verctl::docs::render_skill()?
-        ))),
+        Command::Skill => Ok(Report::Skill(SkillReport::new(docs::render_skill()?))),
         Command::Status(args) => status_report(&args).map(Report::Status),
         Command::Check(args) => check_report(&args).map(Report::Check),
         Command::Bump(args) => bump_report(&args).map(Report::Bump),

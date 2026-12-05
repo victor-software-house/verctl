@@ -39,10 +39,10 @@ name: Release
 # to the draft, publishes to the registries, and publishes the draft last,
 # which creates the tag. Then it opens or updates the Version PR. Every job
 # checks out that one commit.
-# With packslip set in .config/ver.toml, publish runs `mise run ver release
-# packslip`, which signs the tarballs, the ones this run built and the ones
-# the draft already has, into packslip.sigstore.json beside them, and release
-# uploads it with them. packslip.attest in .config/ver.toml decides who attests
+# With packslip set in .config/ver.toml, publish runs `ver release packslip`,
+# which signs the tarballs, the ones this run built and the ones the draft
+# already has, into packslip.sigstore.json beside them, and release uploads
+# it with them. packslip.attest in .config/ver.toml decides who attests
 # the tarballs' build provenance: with true, publish attests the ones this run
 # built; with link, each asset job attests its own; with false, no job does.
 # The signature is keyless by default: the certificate and the Sigstore log
@@ -57,12 +57,9 @@ name: Release
 # verifies the bundle against packslip.pubkey from .config/ver.toml, the line of
 # the release.pub that keygen wrote. The attestations use GitHub's private
 # Sigstore instance for a private repository, which GitHub offers on
-# Enterprise Cloud. A verctl that predates `crates-io` output fails fast in
-# plan before any asset job runs, and a verctl without `release packslip`
-# writes no packslip-attest output, so publish fails naming that verctl when
-# .config/ver.toml sets a packslip manifest. The served ver task installs
-# packslip, which the caller's lock must list, so the caller runs `mise lock`
-# when it moves the pin and the include. A consumer of a key-signed packslip
+# Enterprise Cloud. Callers pin a matching `ver` release in `mise.toml` (and
+# `packslip` when `.config/ver.toml` declares a packslip manifest) alongside
+# this workflow commit. A consumer of a key-signed packslip
 # pins the key in its mise config, with the public-key line of the release.pub
 # that keygen wrote, and accepts the missing log entry:
 #

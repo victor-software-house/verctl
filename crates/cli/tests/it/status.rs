@@ -9,6 +9,7 @@ use common::demo_root;
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 use tokio::runtime::Builder;
+use verctl::docs;
 use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -450,7 +451,7 @@ fn instructions_preserve_the_installed_markdown() {
         .expect("spawn");
     assert!(output.status.success());
     assert_eq!(output.stderr, Vec::<u8>::new());
-    let expected = verctl::docs::render_instructions().expect("render instructions");
+    let expected = docs::render_instructions().expect("render instructions");
     assert_eq!(String::from_utf8(output.stdout).expect("utf-8"), expected);
 }
 
@@ -459,7 +460,7 @@ fn skill_prints_the_installed_agent_skill() {
     let output = common::verctl().arg("skill").output().expect("spawn");
     assert!(output.status.success());
     assert_eq!(output.stderr, Vec::<u8>::new());
-    let expected = verctl::docs::render_skill().expect("render skill");
+    let expected = docs::render_skill().expect("render skill");
     assert_eq!(String::from_utf8(output.stdout).expect("utf-8"), expected);
 }
 
