@@ -55,7 +55,7 @@ files=$(git ls-files \
   ':(exclude,glob)**/tests/fixtures/**' \
   ':(exclude,glob)**/testdata/**') || exit 1
 [ -n "$files" ] || exit 0
-commit=a2d093f28f3eee5b8a578390160140a45836a485
+commit=19b41ad86cec3b06843d419a9bef72a99cb284bd
 policy=$(git rev-parse --git-path "workflow-policy/$commit") || exit 1
 texts=$(git rev-parse --git-path "workflow-texts.$$.yaml") || exit 1
 trap 'rm -f "$texts"' EXIT
@@ -77,7 +77,7 @@ if [ ! -d "$policy" ]; then
   trap 'rm -rf "${policy:?}.part"; rmdir "$policy.lock" 2>/dev/null; rm -f "$texts"' EXIT
   if [ ! -d "$policy" ]; then
     rm -rf "${policy:?}.part"
-    url='git::https://github.com/victor-software-house/actions.git//policy?ref=a2d093f28f3eee5b8a578390160140a45836a485'
+    url='git::https://github.com/victor-software-house/actions.git//policy?ref=19b41ad86cec3b06843d419a9bef72a99cb284bd'
     if conftest pull --absolute-paths -p "$policy.part" "$url"; then
       mv "$policy.part" "$policy"
     fi
@@ -108,7 +108,7 @@ set -- "$@" --namespace workflow_macos_signing
 set -- "$@" --namespace workflow_mise_pins
 set -- "$@" --namespace verctl_policy
 if [ -d "$settings" ] && find "$settings" -type f -name '*_test.rego' | grep -q .; then
-  conftest verify -p "$policy" -p "$settings" --data "$policy/defaults.yaml" || exit 1
+  conftest verify --strict -p "$policy" -p "$settings" --data "$policy/defaults.yaml" || exit 1
 fi
 git ls-files -z \
   ':(glob).github/workflows/*.yml' \
@@ -119,4 +119,4 @@ git ls-files -z \
   ':(glob)**/action.yaml' \
   ':(exclude,glob)**/tests/fixtures/**' \
   ':(exclude,glob)**/testdata/**' |
-  xargs -0 conftest test "$@"
+  xargs -0 conftest test --strict "$@"
