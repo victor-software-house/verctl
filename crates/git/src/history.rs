@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, anyhow, bail};
 use gix::bstr::ByteSlice;
 use gix::objs::tree::EntryKind;
+use gix::shallow::Commits;
 use semver::Version;
 use verctl_core::lookup;
 
@@ -555,7 +556,7 @@ fn merged_release(
     }))
 }
 
-fn is_shallow_boundary(boundary: Option<&gix::shallow::Commits>, id: gix::ObjectId) -> bool {
+fn is_shallow_boundary(boundary: Option<&Commits>, id: gix::ObjectId) -> bool {
     boundary.is_some_and(|commits| commits.iter().any(|&commit| commit == id))
 }
 
