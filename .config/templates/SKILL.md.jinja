@@ -81,7 +81,7 @@ An optional `verctl:group` key or `_:` metadata block (`kind`, `scope`, `highlig
 Once one fragment in a section names a group, an ungrouped one goes under Changed.
 `patch!` ships an API break as a patch: `semver` skips the package while the fragment is pending, and the entry goes under Breaking.
 An optional `.changeset/RELEASE_HEADER.md` adds an editorial release summary and is consumed with the Version PR.
-All generated Markdown (`CHANGELOG.md`, Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY`) renders declaratively from minijinja templates.
+All generated Markdown (`CHANGELOG.md`, Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY`) renders declaratively from compile-time typed Askama templates, with minijinja for custom repository overrides.
 
 ### The first release
 

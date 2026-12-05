@@ -14,7 +14,7 @@ use verctl::release;
 use wiremock::matchers::{body_partial_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common::{self, Suite, TestRepo};
+use crate::common::{self, SnapshotScope, Suite, TestRepo};
 
 #[test]
 fn contributing_fragments_skip_unused() {
@@ -1171,10 +1171,11 @@ fn structured_pr_body_renders_table_callouts_details_and_neutralizes_closes() {
     .expect("render");
     let body =
         release::structured_pr_body(&rendered, &plan, &["core".to_owned()], None).expect("body");
-    assert_eq!(
-        body,
-        include_str!("../testdata/changelog/structured-version-pr.txt").trim_end()
-    );
+    let _guard = SnapshotScope::new()
+        .description("structured multi-package Version PR body with graduation banner, callouts, collapsible details, and closing-keyword neutralization")
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!("release_structured_version_pr_body", body);
 }
 
 #[test]
@@ -1216,25 +1217,13 @@ fn github_release_notes_shifts_headings_adds_verification_and_compare_url() {
         release::ReleaseArtifacts::Packslip,
     )
     .expect("github release notes");
-    assert_eq!(
-        body,
-        indoc! {"
-            ## Breaking
-
-            - Remove legacy flag.
-
-            ## Added
-
-            - Add structured templates.
-
-            ## Verification
-
-            Release artifacts are signed in `packslip.sigstore.json` and attested via GitHub artifact attestations (`gh attestation verify`).
-
-            **Full Changelog**: https://github.com/acme/demo/compare/v0.9.0...v0.10.0
-        "}
-        .trim_end()
-    );
+    let _guard = SnapshotScope::new()
+        .description(
+            "GitHub Release body with shifted headings, packslip verification notes, and compare URL",
+        )
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!("release_github_release_notes", body);
 }
 
 #[test]
@@ -1301,29 +1290,13 @@ fn structured_pr_body_drops_details_when_over_budget_while_keeping_summary_and_m
     let body =
         release::structured_pr_body(&rendered, &plan, &["demo".to_owned()], None).expect("body");
     assert!(body.chars().count() <= release::PR_BODY_LIMIT);
-    assert_eq!(
-        body,
-        indoc! {"
-            > Graduating prerelease to stable.
-
-            | Package | From | To | Bump | Status |
-            |:--|:--|:--|:--|:--|
-            | `demo` | `1.0.0` | `1.0.1` | patch | breaking |
-
-            ### Breaking Changes
-
-            - Breaking note.
-
-            ### Highlights
-
-            - Highlight note.
-
-            The rest of the changelog is in the changelog files in this pull request's diff.
-
-            <!-- verctl:graduate:demo -->
-        "}
-        .trim_end()
-    );
+    let _guard = SnapshotScope::new()
+        .description(
+            "Stage-2 truncated structured Version PR body keeping bump table, callouts, and graduation marker",
+        )
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!("release_structured_version_pr_truncated", body);
 }
 
 #[test]

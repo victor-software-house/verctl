@@ -1,0 +1,15 @@
+{%- if !changelog.is_empty() -%}
+{{ changelog }}
+{%- if truncated %}
+
+The rest of the changelog is in the changelog files in this pull request's diff.
+{%- endif -%}
+{%- else if truncated -%}
+The rest of the changelog is in the changelog files in this pull request's diff.
+{%- else -%}
+Prepared by verctl.
+{%- endif -%}
+{%- if !graduated.is_empty() %}
+
+<!-- verctl:graduate:{{ graduated | join(",") }} -->
+{%- endif %}

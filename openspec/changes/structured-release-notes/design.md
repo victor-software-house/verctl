@@ -7,11 +7,13 @@ All generated Markdown surfaces in `verctl` (`CHANGELOG.md`, Version PR bodies, 
 
 ## Decisions
 
-1. **Five declarative minijinja templates in `crates/core/src/assets/`, zero new crate dependencies.**
-   Embed stock templates (`changelog.jinja`, `dependency-changelog.jinja`, `changelog-section.jinja`, `version-pr.jinja`, `github-release.jinja`, `step-summary.jinja`) in `verctl-core` and render every surface through typed `Serialize` structs using the existing `minijinja` dependency.
+1. **Compile-time typed Askama templates in `crates/core/templates/`, plus minijinja for runtime user overrides.**
+   Derive `askama::Template` (`askama 0.16.1`, `default-features = false, features = ["derive", "std"]`, adding zero new transitive crates to `Cargo.lock`) directly on the domain structs for all built-in Markdown templates (`changelog-entry.md.jinja`, `dependency-changelog.md.jinja`, `changelog-section.md.jinja`, `version-pr.md.jinja`, `version-pr-plain.md.jinja`, `github-release.md.jinja`, `step-summary.md.jinja`).
+   Use exhaustive `{% match %}` over `StepSummaryOutcome` and `{% if let Some(...) %}` over `Option` fields so the compiler catches template drift at build time.
+   Reuse `minijinja` via one shared `render_custom_template(&impl Serialize)` helper solely for optional user-supplied `.jinja` overrides (`changelog.template`, `proposal.template`, `release_notes.template`).
    Format UTC `YYYY-MM-DD` dates with pure integer civil-date arithmetic (reading optional `SOURCE_DATE_EPOCH` for reproducible tests) rather than adding `chrono` or `time` to `verctl-core`.
-   - *Alternative considered*: Keep assembling headings, Version PR tables, GitHub Release sections, and `$GITHUB_STEP_SUMMARY` with `formatdoc!` and `writeln!` in Rust.
-     That alternative lost because imperative Markdown assembly violates the repository's declarative template rule and blocks per-repository customization.
+   - *Alternative considered*: Keep rendering built-in templates at runtime with `minijinja` `Environment` and `context!{}` macros, or assemble Markdown with `formatdoc!` and `writeln!` in Rust.
+     That alternative lost because imperative assembly violates the declarative template rule and runtime-only built-in templates miss compile-time field and enum exhaustiveness checks.
    - *Override and disable path*: Repositories can override `changelog.template`, `proposal.template`, or `release_notes.template` with a repo-relative `.jinja` file in `.config/ver.toml`, and set `changelog.dates = false` to omit dates from headings.
 
 2. **Backward-compatible Changesets v3 `_:` metadata alongside `verctl:group`.**

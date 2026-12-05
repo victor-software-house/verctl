@@ -280,7 +280,7 @@ Do not infer bumps from `feat:` / `fix:` commit subjects.
 ### Templates
 
 Render through minijinja (Jinja2) files.  
-Defaults live in `crates/core/src/assets/` (`changelog.jinja`, `dependency-changelog.jinja`).
+Defaults live in `crates/core/templates/` (`changelog-entry.md.jinja`, `dependency-changelog.md.jinja`, `changelog-section.md.jinja`, `version-pr.md.jinja`, `version-pr-plain.md.jinja`, `github-release.md.jinja`, `step-summary.md.jinja`).
 Repos may override the paths.
 
 ### Links and credits
@@ -290,7 +290,7 @@ Each entry links where its fragment came from.
 That is the pull request a trailing `(#N)` names in the subject of the first-parent commit that added the fragment, else that commit.
 Links use the `origin` remote.
 A checkout without a GitHub `origin` writes bare entries.
-All generated Markdown (`CHANGELOG.md`, Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY`) renders declaratively from minijinja templates.
+All generated Markdown (`CHANGELOG.md`, Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY`) renders declaratively from compile-time typed Askama templates, with minijinja for custom repository overrides.
 Override the stock templates in `.config/ver.toml` with `changelog.template`, `proposal.template`, and `release_notes.template`.
 
 Release notes credit no maintainer.  

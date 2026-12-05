@@ -1,0 +1,18 @@
+- {% if let Some(s) = scope %}**{{ s }}**: {% endif %}{% if !pull_requests.is_empty() || !commits.is_empty() %}{% if summary_ends_with_colon %}{{ summary_before_colon | indent(2) }}{% else %}{{ summary_body | indent(2) }}{% endif %}{% else %}{{ summary | indent(2) }}{% endif -%}
+{%- if !pull_requests.is_empty() -%}
+{{ " " }}({% for pr in pull_requests %}{% if !loop.first %}, {% endif %}[#{{ pr.number }}]({{ pr.url }}){% if pr.external_author %}{% if let (Some(u), Some(uu)) = (pr.user.as_deref(), pr.user_url.as_deref()) %} by [@{{ u }}]({{ uu }}){% endif %}{% endif %}{% endfor %}){% if summary_ends_with_colon %}:{% else %}.{% endif %}
+{%- else if !commits.is_empty() -%}
+{{ " " }}({% for commit in commits %}{% if !loop.first %}, {% endif %}[`{{ commit.short }}`]({{ commit.url }}){% endfor %}){% if summary_ends_with_colon %}:{% else %}.{% endif %}
+{%- else if !summary_has_terminal -%}
+.
+{%- endif %}
+{%- for line in continuations -%}
+{% if !line.is_empty() %}{{ "\n  " }}{{ line }}{% else if !loop.last %}{{ "\n" }}{% endif %}
+{%- endfor %}
+{%- if !migration.is_empty() %}
+
+  **Migration:**
+{%- for line in migration %}
+{% if !line.is_empty() %}  {{ line }}{% endif %}
+{%- endfor %}
+{%- endif %}

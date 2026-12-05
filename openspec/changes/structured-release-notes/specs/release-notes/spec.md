@@ -1,13 +1,13 @@
 ## ADDED Requirements
 
-### Requirement: All generated Markdown surfaces render declaratively from minijinja templates
+### Requirement: All generated Markdown surfaces render declaratively from typed templates
 
-`verctl` SHALL render `CHANGELOG.md` sections, Version PR bodies, GitHub Release bodies, and `$GITHUB_STEP_SUMMARY` reports from typed minijinja templates in `crates/core/src/assets/`, with optional repo-relative overrides in `.config/ver.toml` (`changelog.template`, `proposal.template`, `release_notes.template`).
+`verctl` SHALL render built-in `CHANGELOG.md` sections, Version PR bodies, GitHub Release bodies, and `$GITHUB_STEP_SUMMARY` reports from compile-time typed Askama templates in `crates/core/templates/`, with optional repo-relative minijinja overrides in `.config/ver.toml` (`changelog.template`, `proposal.template`, `release_notes.template`).
 
-#### Scenario: `$GITHUB_STEP_SUMMARY` renders through `step-summary.jinja`
+#### Scenario: `$GITHUB_STEP_SUMMARY` renders through `step-summary.md.jinja`
 
 - **WHEN** `ver release --stage-missing` runs with `GITHUB_STEP_SUMMARY` set
-- **THEN** it renders the Markdown summary through `step-summary.jinja` from a typed context
+- **THEN** it renders the Markdown summary through the compiled `StepSummaryInput` Askama template
 
 ### Requirement: `CHANGELOG.md` sections include ISO dates, compare links, and editorial summaries
 

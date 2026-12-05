@@ -2,9 +2,10 @@
 //! GitHub's 65,536-character pull request body limit.
 //!
 //! All Markdown structure lives declaratively in
-//! `crates/core/src/assets/version-pr.jinja` rendered through
-//! [`verctl_core::changelog`]. This module handles truncation budgets and
-//! parsing of the hidden graduation marker.
+//! `crates/core/templates/version-pr.md.jinja` and
+//! `version-pr-plain.md.jinja` rendered through [`verctl_core::changelog`].
+//! This module handles truncation budgets and parsing of the hidden graduation
+//! marker.
 
 use std::collections::BTreeSet;
 

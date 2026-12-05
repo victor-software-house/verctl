@@ -1,12 +1,13 @@
-{%- if outcome == "awaiting-bootstrap" -%}
+{%- match outcome -%}
+{%- when StepSummaryOutcome::AwaitingBootstrap -%}
 ### Release staged — awaiting first-publish bootstrap
 
-{% if published_prereqs -%}
+{% if !published_prereqs.is_empty() -%}
 Mutable draft Release staged at HEAD with all built assets and eligible existing crates published via OIDC; no tag created.
 {%- else -%}
 Mutable draft Release staged at HEAD with all built assets; no crates published and no tag created.
 {%- endif %}
-{%- if releases %}
+{%- if !releases.is_empty() %}
 {% for url in releases %}
 - Draft Release: {{ url }}
 {%- endfor %}
@@ -26,31 +27,31 @@ Run locally on the default branch to create the missing crates, register OIDC tr
 ```sh
 verctl release bootstrap
 ```
-{%- elif outcome == "deferred-to-oidc" -%}
+{%- when StepSummaryOutcome::DeferredToOidc -%}
 ### Release deferred to OIDC CI
 
 Existing `trustpub_only` crates were left for OIDC trusted publishing, and the draft Release stays unpublished.
-{%- if releases %}
+{%- if !releases.is_empty() %}
 {% for url in releases %}
 - Draft Release: {{ url }}
 {%- endfor %}
 {%- endif %}
 
 Rerun the release workflow in CI to publish the remaining crates and finalize the tag.
-{%- elif outcome == "released" -%}
+{%- when StepSummaryOutcome::Released -%}
 <details>
-<summary>verctl published {{ packages | length }} package(s)</summary>
+<summary>verctl published {{ packages.len() }} package(s)</summary>
 
 | Package | Version | Via | Note |
 |:--|:--|:--|:--|
 {%- for pkg in packages %}
 | `{{ pkg.name }}` | `{{ pkg.version }}` | {{ pkg.via }} | {{ pkg.note }} |
 {%- endfor %}
-{%- if releases %}
+{%- if !releases.is_empty() %}
 {% for url in releases %}
 - Release: {{ url }}
 {%- endfor %}
 {%- endif %}
 
 </details>
-{%- endif %}
+{%- endmatch %}

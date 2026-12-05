@@ -15,7 +15,7 @@ That left four gaps across the release surfaces:
 ## Changes
 
 1. Parse optional Changesets v3 `_:` fragment metadata (`kind`, `scope`, `highlight`, `prerelease_only`, `supersedes`, `stable_summary`, `migration`), expand `Group` to all eight semantic headings, ignore guide files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `RELEASE_HEADER.md`), and read optional `.changeset/RELEASE_HEADER.md`.
-2. Ship five declarative minijinja templates in `crates/core/src/assets/` (`changelog.jinja`, `dependency-changelog.jinja`, `changelog-section.jinja`, `version-pr.jinja`, `github-release.jinja`, and `step-summary.jinja`) fed by typed contexts, removing all Markdown assembly from Rust (including `$GITHUB_STEP_SUMMARY`).
+2. Ship compile-time typed Askama templates in `crates/core/templates/` (`changelog-entry.md.jinja`, `dependency-changelog.md.jinja`, `changelog-section.md.jinja`, `version-pr.md.jinja`, `version-pr-plain.md.jinja`, `github-release.md.jinja`, and `step-summary.md.jinja`), using minijinja only for user-supplied runtime overrides and removing all Markdown assembly from Rust.
 3. Add optional repo-relative template overrides on `[changelog]`, `[proposal]`, and `[release_notes]` in `.config/ver.toml`, deterministic ISO `YYYY-MM-DD` release dates (honoring `SOURCE_DATE_EPOCH` and preserved across midnight during offline Version PR replay), and previous-tag compare URLs.
 4. Upgrade Version PR body rendering with a mode banner, package bump summary table, lifted breaking changes and highlights, graduation rollup audit, and collapsible multi-package `<details>` blocks.
    Neutralize issue-closing keywords and apply multi-stage 60,000-character truncation below GitHub's 65,536-character cap.

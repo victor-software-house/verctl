@@ -1,0 +1,16 @@
+## {{ name }} {% if let Some(url) = compare_url %}[{{ version }}]({{ url }}){% else %}{{ version }}{% endif %}{% if let Some(d) = date %} - {{ d }}{% endif %}
+{%- if let Some(text) = summary %}
+
+{{ text }}
+{%- endif %}
+{%- if !flat_entries.is_empty() %}
+
+{{ flat_entries | join("\n") }}
+{%- else %}
+{%- for group in groups %}
+
+### {{ group.heading }}
+
+{{ group.entries | join("\n") }}
+{%- endfor %}
+{%- endif %}

@@ -1,11 +1,10 @@
 use anyhow::{Context, Result};
-use minijinja::{Environment, context};
+use askama::Template;
 use serde::Serialize;
-
-use crate::assets::{DEPENDENCY_TEMPLATE, RELEASE_TEMPLATE};
 
 mod templates;
 
+use templates::render_custom_template;
 pub use templates::{
     ChangelogGroupInput, ChangelogSectionInput, GithubReleaseInput, GithubReleasePackage,
     GithubReleaseSection, StepSummaryInput, StepSummaryOutcome, StepSummaryPackage,
@@ -112,6 +111,52 @@ impl From<&ReleaseInput> for ReleaseEntryInput {
     }
 }
 
+/// Compile-time typed context rendered by `templates/changelog-entry.md.jinja`
+/// and serialized directly for custom minijinja overrides.
+#[derive(Debug, Serialize, Template)]
+#[template(path = "changelog-entry.md.jinja", escape = "none")]
+struct ChangelogEntryTemplate<'a> {
+    scope: Option<&'a str>,
+    summary: &'a str,
+    continuations: &'a [String],
+    pull_request: Option<&'a PullRequest>,
+    pull_requests: &'a [PullRequest],
+    commit: Option<&'a Commit>,
+    commits: &'a [Commit],
+    migration: &'a [String],
+    summary_body: &'a str,
+    summary_before_colon: &'a str,
+    summary_has_terminal: bool,
+    summary_ends_with_colon: bool,
+}
+
+impl<'a> ChangelogEntryTemplate<'a> {
+    fn from_input(input: &'a ReleaseEntryInput) -> Self {
+        Self {
+            scope: input.scope.as_deref(),
+            summary: &input.summary,
+            continuations: &input.continuations,
+            pull_request: input.pull_requests.first(),
+            pull_requests: &input.pull_requests,
+            commit: input.commits.first(),
+            commits: &input.commits,
+            migration: &input.migration,
+            summary_body: summary_body(&input.summary),
+            summary_before_colon: summary_before_colon(&input.summary),
+            summary_has_terminal: summary_has_terminal(&input.summary),
+            summary_ends_with_colon: summary_ends_with_colon(&input.summary),
+        }
+    }
+}
+
+/// Compile-time typed context rendered by
+/// `templates/dependency-changelog.md.jinja`.
+#[derive(Debug, Template)]
+#[template(path = "dependency-changelog.md.jinja", escape = "none")]
+struct DependencyChangelogTemplate<'a> {
+    dependencies: &'a [Dependency],
+}
+
 /// Whether the summary ends with a single prose colon.
 ///
 /// A lone `:`, a double colon (`::`), or a `:shortcode:` token stays intact
@@ -163,17 +208,17 @@ pub fn summary_body(summary: &str) -> &str {
     summary.strip_suffix('.').unwrap_or(summary)
 }
 
-/// Renders `input` with the stock release template.
+/// Renders `input` with the compiled stock release template.
 ///
 /// # Errors
 ///
-/// Returns an error when the stock template fails to render, which a test
-/// guards against.
+/// Returns an error when the stock template fails to format.
 pub fn render_release(input: &ReleaseInput) -> Result<String> {
     render_release_entry(&ReleaseEntryInput::from(input))
 }
 
-/// Renders `input` with `template` instead of the stock release template.
+/// Renders `input` with a custom minijinja `template` instead of the stock
+/// release template.
 ///
 /// # Errors
 ///
@@ -183,56 +228,42 @@ pub fn render_release_template(template: &str, input: &ReleaseInput) -> Result<S
     render_release_entry_template(template, &ReleaseEntryInput::from(input))
 }
 
-/// Renders a structured [`ReleaseEntryInput`] with the stock bullet template.
+/// Renders a structured [`ReleaseEntryInput`] with the compiled stock bullet
+/// template.
 ///
 /// # Errors
 ///
-/// Returns an error when the stock template fails to parse or render.
+/// Returns an error when the stock template fails to format.
 pub fn render_release_entry(input: &ReleaseEntryInput) -> Result<String> {
-    render_release_entry_template(RELEASE_TEMPLATE, input)
+    ChangelogEntryTemplate::from_input(input)
+        .render()
+        .context("render changelog")
 }
 
-/// Renders a structured [`ReleaseEntryInput`] with a custom `template`.
+/// Renders a structured [`ReleaseEntryInput`] with a custom minijinja
+/// `template`.
 ///
 /// # Errors
 ///
 /// Returns an error when `template` is invalid minijinja syntax or fails to
 /// render.
 pub fn render_release_entry_template(template: &str, input: &ReleaseEntryInput) -> Result<String> {
-    let mut env = Environment::new();
-    env.add_template("changelog", template)
-        .context("parse changelog template")?;
-    let tmpl = env.get_template("changelog")?;
-    let pull_request = input.pull_requests.first();
-    let commit = input.commits.first();
-    tmpl.render(context! {
-        scope => input.scope,
-        summary => input.summary,
-        continuations => input.continuations,
-        pull_request => pull_request,
-        pull_requests => input.pull_requests,
-        commit => commit,
-        commits => input.commits,
-        migration => input.migration,
-        summary_body => summary_body(&input.summary),
-        summary_before_colon => summary_before_colon(&input.summary),
-        summary_has_terminal => summary_has_terminal(&input.summary),
-        summary_ends_with_colon => summary_ends_with_colon(&input.summary),
-    })
-    .context("render changelog")
+    render_custom_template(
+        "changelog",
+        template,
+        &ChangelogEntryTemplate::from_input(input),
+    )
 }
 
 /// Renders the `Updated dependencies:` entry for `dependencies`.
 ///
 /// # Errors
 ///
-/// Returns an error when the built-in dependency template fails to parse or
-/// render, which a test guards against.
+/// Returns an error when the compiled dependency template fails to format.
 pub fn render_dependencies(dependencies: &[Dependency]) -> Result<String> {
-    let mut env = Environment::new();
-    env.add_template("deps", DEPENDENCY_TEMPLATE)
-        .context("parse dependency template")?;
-    let tmpl = env.get_template("deps")?;
-    tmpl.render(context! { dependencies => dependencies })
-        .context("render dependency changelog")
+    let mut rendered = DependencyChangelogTemplate { dependencies }
+        .render()
+        .context("render dependency changelog")?;
+    rendered.push('\n');
+    Ok(rendered)
 }

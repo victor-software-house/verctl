@@ -1,9 +1,10 @@
 //! Fragments in the Changesets format, with their front matter and groups.
 
 use std::fmt;
+use std::path::Path;
 
 use indoc::{formatdoc, indoc};
-use verctl::fragment::{Bump, Fragment, Group, load_dir, parse_str};
+use verctl::fragment::{Bump, Fragment, Group, is_fragment_path, load_dir, parse_str};
 
 use crate::common::Suite;
 
@@ -406,9 +407,7 @@ fn structured_meta_block_parses_all_fields_and_ignores_guide_files() {
         ".changeset/CLAUDE.md",
         ".changeset/GEMINI.md",
     ] {
-        assert!(!verctl::fragment::is_fragment_path(Path::new(ignored)));
+        assert!(!is_fragment_path(Path::new(ignored)));
     }
-    assert!(verctl::fragment::is_fragment_path(Path::new(
-        ".changeset/real-fix.md"
-    )));
+    assert!(is_fragment_path(Path::new(".changeset/real-fix.md")));
 }

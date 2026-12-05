@@ -1,5 +1,5 @@
 //! GitHub Actions step summary rendering for `verctl release`, driven
-//! declaratively by `crates/core/src/assets/step-summary.jinja`.
+//! declaratively by `crates/core/templates/step-summary.md.jinja`.
 
 use std::env;
 use std::fs::OpenOptions;

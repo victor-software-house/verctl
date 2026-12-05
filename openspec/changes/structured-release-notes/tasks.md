@@ -4,8 +4,8 @@
 
 - [x] 1.1 Expand `Group` (8 categories + aliases), add `FragmentMeta` (`_:` namespace) and `ReleaseHeader` (`.changeset/RELEASE_HEADER.md`), ignore guide files in `is_fragment_path`, and validate metadata and `supersedes` in `crates/core/src/versioning/fragment.rs`.
   Proof: Implemented in `crates/core/src/versioning/fragment.rs` with unit/integration coverage in `crates/cli/tests/it/fragment.rs`.
-- [x] 1.2 Add declarative templates `changelog-section.jinja`, `github-release.jinja`, `step-summary.jinja`, and upgrade `changelog.jinja` and `version-pr.jinja` in `crates/core/src/assets/` with typed renderers and pure-Rust UTC date formatting in `crates/core/src/versioning/changelog.rs`.
-  Proof: Implemented in `crates/core/src/assets/*.jinja` and `crates/core/src/versioning/changelog/templates.rs`.
+- [x] 1.2 Add compile-time typed Askama templates in `crates/core/templates/` (`changelog-entry.md.jinja`, `dependency-changelog.md.jinja`, `changelog-section.md.jinja`, `version-pr.md.jinja`, `version-pr-plain.md.jinja`, `github-release.md.jinja`, `step-summary.md.jinja`) with `#[derive(Template)]` structs, shared minijinja override helper, and pure-Rust UTC date formatting in `crates/core/src/versioning/changelog.rs`.
+  Proof: Implemented in `crates/core/templates/*.md.jinja`, `crates/core/src/versioning/changelog.rs`, and `crates/core/src/versioning/changelog/templates.rs`, with `insta` file snapshots in `crates/cli/tests/it/snapshots/`.
 - [x] 1.3 Add optional template overrides and `changelog.dates` / `[release_notes]` config fields in `crates/core/src/config/sections.rs` and `crates/core/src/config/validate.rs`.
   Proof: Implemented with `#[garde(inner(custom(inside_the_repo)))]` validation in `crates/core/src/config/sections.rs` and `crates/core/src/config.rs`.
 

@@ -1,17 +1,29 @@
-//! Declarative minijinja template renderers for `CHANGELOG.md` sections,
-//! Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY`, plus
-//! deterministic UTC date formatting and closing-keyword neutralization.
+//! Compile-time typed Askama templates for stock `CHANGELOG.md` sections,
+//! Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY`, with a
+//! single shared minijinja runtime adapter for optional repository overrides,
+//! deterministic UTC date formatting, and closing-keyword neutralization.
 
 use std::env;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use minijinja::{Environment, context};
+use askama::Template;
+use minijinja::Environment;
 use serde::Serialize;
 
-use crate::assets::{
-    CHANGELOG_SECTION_TEMPLATE, GITHUB_RELEASE_TEMPLATE, STEP_SUMMARY_TEMPLATE, VERSION_PR_TEMPLATE,
-};
+/// Render a user-supplied runtime minijinja override `template` directly from
+/// a `Serialize` context without repeating field-by-field `context!{}` wiring.
+pub(super) fn render_custom_template<T: Serialize>(
+    name: &str,
+    template: &str,
+    ctx: &T,
+) -> Result<String> {
+    let mut env = Environment::new();
+    env.add_template(name, template)
+        .with_context(|| format!("parse {name} template"))?;
+    let tmpl = env.get_template(name)?;
+    tmpl.render(ctx).with_context(|| format!("render {name}"))
+}
 
 /// One semantic category block inside a `CHANGELOG.md` section.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -22,8 +34,11 @@ pub struct ChangelogGroupInput {
     pub entries: Vec<String>,
 }
 
-/// Typed context rendered into `changelog-section.jinja`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Compile-time typed context rendered by
+/// `templates/changelog-section.md.jinja` and serialized directly for custom
+/// `changelog.template` overrides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Template)]
+#[template(path = "changelog-section.md.jinja", escape = "none")]
 pub struct ChangelogSectionInput<'a> {
     /// Package name.
     pub name: &'a str,
@@ -41,16 +56,18 @@ pub struct ChangelogSectionInput<'a> {
     pub groups: &'a [ChangelogGroupInput],
 }
 
-/// Render a full `CHANGELOG.md` package section with the stock template.
+/// Render a full `CHANGELOG.md` package section with the compiled stock
+/// template.
 ///
 /// # Errors
 ///
-/// Returns an error when the stock template fails to parse or render.
+/// Returns an error when the stock template fails to format.
 pub fn render_changelog_section(input: &ChangelogSectionInput<'_>) -> Result<String> {
-    render_changelog_section_template(CHANGELOG_SECTION_TEMPLATE, input)
+    input.render().context("render changelog section")
 }
 
-/// Render a full `CHANGELOG.md` package section with a custom `template`.
+/// Render a full `CHANGELOG.md` package section with a custom minijinja
+/// `template`.
 ///
 /// # Errors
 ///
@@ -60,24 +77,13 @@ pub fn render_changelog_section_template(
     template: &str,
     input: &ChangelogSectionInput<'_>,
 ) -> Result<String> {
-    let mut env = Environment::new();
-    env.add_template("changelog-section", template)
-        .context("parse changelog section template")?;
-    let tmpl = env.get_template("changelog-section")?;
-    tmpl.render(context! {
-        name => input.name,
-        version => input.version,
-        date => input.date,
-        compare_url => input.compare_url,
-        summary => input.summary,
-        flat_entries => input.flat_entries,
-        groups => input.groups,
-    })
-    .context("render changelog section")
+    render_custom_template("changelog-section", template, input)
 }
 
-/// Plain Version PR body context rendered through `version-pr.jinja`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Compile-time typed plain Version PR body context rendered by
+/// `templates/version-pr-plain.md.jinja`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Template)]
+#[template(path = "version-pr-plain.md.jinja", escape = "none")]
 pub struct VersionPrBodyInput<'a> {
     /// Kept changelog text (empty when none exists or nothing fits).
     pub changelog: &'a str,
@@ -129,8 +135,11 @@ pub struct VersionPrRollup {
     pub prerelease_only: usize,
 }
 
-/// Structured Version PR body context rendered through `version-pr.jinja`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Compile-time typed structured Version PR body context rendered by
+/// `templates/version-pr.md.jinja` and serialized directly for custom
+/// `proposal.template` overrides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Template)]
+#[template(path = "version-pr.md.jinja", escape = "none")]
 pub struct StructuredVersionPrInput<'a> {
     /// Optional banner line for prerelease or graduation mode.
     pub mode_banner: Option<&'a str>,
@@ -153,13 +162,13 @@ pub struct StructuredVersionPrInput<'a> {
     pub graduated: &'a [String],
 }
 
-/// Render a plain Version PR body with the stock `version-pr.jinja` template.
+/// Render a plain Version PR body with the compiled stock template.
 ///
 /// # Errors
 ///
-/// Returns an error when the stock template fails to parse or render.
+/// Returns an error when the stock template fails to format.
 pub fn render_version_pr_body(input: &VersionPrBodyInput<'_>) -> Result<String> {
-    render_version_pr_body_template(VERSION_PR_TEMPLATE, input)
+    input.render().context("render version PR body")
 }
 
 /// Render a plain Version PR body with a custom minijinja `template`.
@@ -172,26 +181,16 @@ pub fn render_version_pr_body_template(
     template: &str,
     input: &VersionPrBodyInput<'_>,
 ) -> Result<String> {
-    let mut env = Environment::new();
-    env.add_template("version-pr", template)
-        .context("parse version PR template")?;
-    let tmpl = env.get_template("version-pr")?;
-    tmpl.render(context! {
-        structured => false,
-        changelog => input.changelog,
-        truncated => input.truncated,
-        graduated => input.graduated,
-    })
-    .context("render version PR body")
+    render_custom_template("version-pr", template, input)
 }
 
-/// Render a structured Version PR body with the stock `version-pr.jinja`.
+/// Render a structured Version PR body with the compiled stock template.
 ///
 /// # Errors
 ///
-/// Returns an error when the stock template fails to parse or render.
+/// Returns an error when the stock template fails to format.
 pub fn render_structured_version_pr_body(input: &StructuredVersionPrInput<'_>) -> Result<String> {
-    render_structured_version_pr_body_template(VERSION_PR_TEMPLATE, input)
+    input.render().context("render structured version PR body")
 }
 
 /// Render a structured Version PR body with a custom minijinja `template`.
@@ -204,23 +203,7 @@ pub fn render_structured_version_pr_body_template(
     template: &str,
     input: &StructuredVersionPrInput<'_>,
 ) -> Result<String> {
-    let mut env = Environment::new();
-    env.add_template("version-pr", template)
-        .context("parse version PR template")?;
-    let tmpl = env.get_template("version-pr")?;
-    tmpl.render(context! {
-        structured => true,
-        mode_banner => input.mode_banner,
-        packages => input.packages,
-        breaking => input.breaking,
-        highlights => input.highlights,
-        rollup => input.rollup,
-        sections => input.sections,
-        omit_details => input.omit_details,
-        truncated => input.truncated,
-        graduated => input.graduated,
-    })
-    .context("render structured version PR body")
+    render_custom_template("version-pr", template, input)
 }
 
 /// One package listed on a shared-tag GitHub Release.
@@ -243,8 +226,10 @@ pub struct GithubReleaseSection {
     pub body: String,
 }
 
-/// Typed context rendered into `github-release.jinja`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Compile-time typed context rendered by `templates/github-release.md.jinja`
+/// and serialized directly for custom `release_notes.template` overrides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Template)]
+#[template(path = "github-release.md.jinja", escape = "none")]
 pub struct GithubReleaseInput<'a> {
     /// Optional editorial release summary paragraph.
     pub summary: Option<&'a str>,
@@ -262,14 +247,13 @@ pub struct GithubReleaseInput<'a> {
     pub compare_url: Option<&'a str>,
 }
 
-/// Render a GitHub Release body with the stock `github-release.jinja`
-/// template.
+/// Render a GitHub Release body with the compiled stock template.
 ///
 /// # Errors
 ///
-/// Returns an error when the stock template fails to parse or render.
+/// Returns an error when the stock template fails to format.
 pub fn render_github_release(input: &GithubReleaseInput<'_>) -> Result<String> {
-    render_github_release_template(GITHUB_RELEASE_TEMPLATE, input)
+    input.render().context("render GitHub Release body")
 }
 
 /// Render a GitHub Release body with a custom minijinja `template`.
@@ -282,23 +266,11 @@ pub fn render_github_release_template(
     template: &str,
     input: &GithubReleaseInput<'_>,
 ) -> Result<String> {
-    let mut env = Environment::new();
-    env.add_template("github-release", template)
-        .context("parse GitHub Release template")?;
-    let tmpl = env.get_template("github-release")?;
-    tmpl.render(context! {
-        summary => input.summary,
-        highlights => input.highlights,
-        sections => input.sections,
-        packages => input.packages,
-        has_packslip => input.has_packslip,
-        has_assets => input.has_assets,
-        compare_url => input.compare_url,
-    })
-    .context("render GitHub Release body")
+    render_custom_template("github-release", template, input)
 }
 
-/// Outcome discriminator rendered by `step-summary.jinja`.
+/// Outcome discriminator exhaustively matched in
+/// `templates/step-summary.md.jinja`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StepSummaryOutcome {
@@ -332,8 +304,10 @@ pub struct StepSummaryPackage {
     pub note: String,
 }
 
-/// Typed context rendered into `step-summary.jinja` for `$GITHUB_STEP_SUMMARY`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Compile-time typed context rendered by `templates/step-summary.md.jinja`
+/// for `$GITHUB_STEP_SUMMARY`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Template)]
+#[template(path = "step-summary.md.jinja", escape = "none")]
 pub struct StepSummaryInput<'a> {
     /// Release outcome rendered.
     pub outcome: StepSummaryOutcome,
@@ -347,25 +321,16 @@ pub struct StepSummaryInput<'a> {
     pub packages: &'a [StepSummaryPackage],
 }
 
-/// Render a `$GITHUB_STEP_SUMMARY` Markdown report from `step-summary.jinja`.
+/// Render a `$GITHUB_STEP_SUMMARY` Markdown report from the compiled stock
+/// template, ending with a trailing newline for append-mode summary files.
 ///
 /// # Errors
 ///
-/// Returns an error when the stock template fails to parse or render.
+/// Returns an error when the stock template fails to format.
 pub fn render_step_summary(input: &StepSummaryInput<'_>) -> Result<String> {
-    let mut env = Environment::new();
-    env.set_keep_trailing_newline(true);
-    env.add_template("step-summary", STEP_SUMMARY_TEMPLATE)
-        .context("parse step summary template")?;
-    let tmpl = env.get_template("step-summary")?;
-    tmpl.render(context! {
-        outcome => input.outcome,
-        releases => input.releases,
-        published_prereqs => input.published_prereqs,
-        awaiting_bootstrap => input.awaiting_bootstrap,
-        packages => input.packages,
-    })
-    .context("render step summary")
+    let mut rendered = input.render().context("render step summary")?;
+    rendered.push('\n');
+    Ok(rendered)
 }
 
 /// Current UTC date formatted as ISO `YYYY-MM-DD`.

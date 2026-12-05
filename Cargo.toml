@@ -28,6 +28,10 @@ verctl-release = { path = "crates/release", version = "=0.10.0-rc.3" }
 verctl-test-support = { path = "crates/test-support" }
 
 anyhow = { version = "1.0.105", default-features = false, features = ["std"] }
+askama = { version = "0.16.1", default-features = false, features = [
+  "derive",
+  "std",
+] }
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 bytes = { version = "1.12.2", default-features = false, features = ["std"] }
 clap = { version = "4.6.10", default-features = false, features = [

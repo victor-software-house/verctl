@@ -1,3 +1,7 @@
+---
+source: crates/cli/tests/it/release.rs
+description: structured multi-package Version PR body with graduation banner, callouts, collapsible details, and closing-keyword neutralization
+---
 > Graduating prerelease to stable.
 
 | Package | From | To | Bump | Status |
