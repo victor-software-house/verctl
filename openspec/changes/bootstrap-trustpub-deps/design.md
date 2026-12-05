@@ -24,7 +24,7 @@ Publishing eligible existing prerequisite crates during that CI pass breaks the 
      That alternative lost because a failing pre-publish gate must never let real crates reach crates.io.
 
 3. **Unify `workspace_deps` across virtual workspaces and multi-package Cargo configs.**
-   Add `graph::cargo_package_deps` in `verctl-core` reusing `collect_cargo_nodes`, and populate `Upload::workspace_deps` for non-virtual Cargo packages in `publisher::uploads` with any other publishing Cargo crate declared in `.config/ver.toml` that they depend on.
+   Add `graph::cargo_package_deps` in `verctl-core` reusing `collect_cargo_nodes`, and populate `Upload::workspace_deps` once per release run inside `gather_uploads` for non-virtual Cargo packages that depend on another publishing Cargo crate declared in `.config/ver.toml`.
    - *Alternative considered*: Read `workspace_deps` only for virtual workspaces.
      That alternative lost because repositories that list individual Cargo workspace members as separate `packages` entries in `.config/ver.toml` would silently try to publish an existing dependent crate before its missing dependency during staging.
 

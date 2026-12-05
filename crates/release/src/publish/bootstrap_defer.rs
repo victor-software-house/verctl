@@ -11,7 +11,7 @@ use verctl_registry::{self as registry, PublishAccess};
 
 use super::assets::{Completion, DeclaredAssets, ReleaseHandle, TagRelease, finish_releases};
 use super::burst::CrateSlot;
-use super::{Entry, Exemption, Outcome, Row, Run, Summary};
+use super::{Entry, Exemption, Outcome, Row, Run, Scope, Summary};
 use crate::pending;
 use crate::publisher::Upload;
 use crate::registry_check::Proof;
@@ -114,9 +114,9 @@ pub(super) fn eligible_stage_uploads<'a>(
     uploads: &[(&'a Entry, Vec<Upload>)],
     missing: &[String],
     registry_token: Option<&RegistryToken>,
-    releases_only: bool,
+    scope: &Scope,
 ) -> Vec<(&'a Entry, Vec<Upload>)> {
-    if releases_only || !registry_token.is_some_and(RegistryToken::has_trusted_publishing) {
+    if scope.releases_only || !registry_token.is_some_and(RegistryToken::has_trusted_publishing) {
         return Vec::new();
     }
     let mut blocked: BTreeSet<String> = missing.iter().cloned().collect();

@@ -42,7 +42,7 @@ fn release_summary_markdown(run: &publish::Run) -> Option<String> {
                 .published
                 .packages
                 .iter()
-                .filter(|row| row.note.as_deref() != Some("already"))
+                .filter(|row| row.note.is_none())
                 .collect();
             let mut rows = String::new();
             for package in &published_prereqs {

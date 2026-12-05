@@ -1,13 +1,12 @@
 //! Package publish upload resolution and workspace member ordering.
 
-use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use verctl_core::config::{Config, PackageSpec};
+use verctl_core::members;
 pub use verctl_core::publisher_spec::*;
-use verctl_core::{graph, members};
 use verctl_registry::{self as registry, CargoEnv, CargoTarget, Check};
 
 use crate::publish;
@@ -130,24 +129,13 @@ pub fn uploads(
     let Some((recipe, options, members)) =
         Publisher::of(config, spec, root)?.workspace(config, spec, root)?
     else {
-        let workspace_deps = if config.packages.len() > 1
-            && manifest.file_name() == Some(OsStr::new("Cargo.toml"))
-            && manifest.is_file()
-        {
-            let canonical = manifest.canonicalize().unwrap_or_else(|_| manifest.clone());
-            graph::cargo_package_deps(config, root)?
-                .remove(&canonical)
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
         return Ok(vec![Upload {
             name: entry.name.clone(),
             version: entry.version.clone(),
             manifest,
             check: registry_check(config, spec, root, &entry.version)?,
             argv: entry.argv.clone(),
-            workspace_deps,
+            workspace_deps: Vec::new(),
         }]);
     };
     let (_, mut base) = recipe.render("cargo", &manifest, spec.registry.as_deref())?;

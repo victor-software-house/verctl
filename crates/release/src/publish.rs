@@ -528,9 +528,7 @@ pub(crate) fn run_pending_with_burst(
     };
     if mode.is_dry_run() {
         return Ok(match write_mode {
-            WriteMode::StageForBootstrap => {
-                stage_dry_run(reads, registry_token, scope.releases_only)
-            }
+            WriteMode::StageForBootstrap => stage_dry_run(reads, registry_token, scope),
             WriteMode::Release => dry_run_of(reads, &declared),
         });
     }
@@ -574,7 +572,7 @@ fn apply_release(
             &uploads,
             &proof.missing_crates(),
             inputs.registry_token,
-            inputs.scope.releases_only,
+            inputs.scope,
         ),
     };
     let mut executed_steps = Vec::new();

@@ -1,10 +1,12 @@
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, ensure};
 use ctl_core::formatdoc;
-use verctl_core::bump;
 use verctl_core::config::{Config, PackageSpec};
 use verctl_core::registry_token::NewCrates;
+use verctl_core::{bump, graph};
 use verctl_git as git;
 use verctl_github as github;
 use verctl_registry::CratesIo;
@@ -216,6 +218,7 @@ fn gather_uploads<'a>(
 ) -> Result<Gathered<'a>> {
     let mut uploads = Vec::new();
     let mut already = Vec::new();
+    let mut cargo_deps: Option<BTreeMap<PathBuf, Vec<String>>> = None;
     for (spec, entry) in selected {
         if !entry.argv.is_empty() && listed(here, &entry.name) {
             already.push(Row {
@@ -230,11 +233,29 @@ fn gather_uploads<'a>(
             name = entry.name,
             version = entry.version,
         );
-        let runs = if entry.argv.is_empty() {
+        let mut runs = if entry.argv.is_empty() {
             Vec::new()
         } else {
             publisher::uploads(config, spec, root, entry)?
         };
+        if config.packages.len() > 1
+            && runs.len() == 1
+            && runs[0].workspace_deps.is_empty()
+            && runs[0].manifest.file_name() == Some(OsStr::new("Cargo.toml"))
+            && runs[0].manifest.is_file()
+        {
+            let deps_map = match &cargo_deps {
+                Some(map) => map,
+                None => cargo_deps.insert(graph::cargo_package_deps(config, root)?),
+            };
+            let canonical = runs[0]
+                .manifest
+                .canonicalize()
+                .unwrap_or_else(|_| runs[0].manifest.clone());
+            if let Some(deps) = deps_map.get(&canonical) {
+                runs[0].workspace_deps.clone_from(deps);
+            }
+        }
         uploads.push((*entry, runs));
     }
     Ok((uploads, already))

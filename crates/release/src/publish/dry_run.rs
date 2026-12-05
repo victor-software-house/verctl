@@ -5,7 +5,7 @@ use verctl_github as github;
 
 use super::assets::{DeclaredAssets, assets_of};
 use super::bootstrap_defer::eligible_stage_uploads;
-use super::{Exemption, Outcome, Plan, ReleaseContext, Row, Run, Summary};
+use super::{Exemption, Outcome, Plan, ReleaseContext, Row, Run, Scope, Summary};
 use crate::pending;
 use crate::registry_check::Proof;
 
@@ -140,18 +140,14 @@ pub(super) fn dry_run_of(reads: ReleaseContext<'_>, declared: &DeclaredAssets) -
 pub(super) fn stage_dry_run(
     reads: ReleaseContext<'_>,
     registry_token: Option<&RegistryToken>,
-    releases_only: bool,
+    scope: &Scope,
 ) -> Run {
     let awaiting_bootstrap = reads.proof.missing_crates();
     let proof_rows = reads
         .proof
         .rows_after(&awaiting_bootstrap, &awaiting_bootstrap);
-    let eligible = eligible_stage_uploads(
-        &reads.uploads,
-        &awaiting_bootstrap,
-        registry_token,
-        releases_only,
-    );
+    let eligible =
+        eligible_stage_uploads(&reads.uploads, &awaiting_bootstrap, registry_token, scope);
     let mut lines = Vec::new();
     for (entry, runs) in &eligible {
         lines.extend(runs.iter().map(|upload| Row {

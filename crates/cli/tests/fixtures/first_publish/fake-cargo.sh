@@ -3,7 +3,7 @@ if [ "$1" = metadata ]; then exec "__REAL__" "$@"; fi
 echo "$*" >>"__TOOLS__/cargo.log"
 if [ "$1" = package ]; then
   shift
-  args=(package --no-verify --allow-dirty)
+  args=(package --no-verify --allow-dirty --exclude-lockfile)
   for arg in "$@"; do
     [ "$arg" = "--locked" ] || args+=("$arg")
   done
