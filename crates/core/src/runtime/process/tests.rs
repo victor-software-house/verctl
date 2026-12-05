@@ -1,6 +1,7 @@
+use std::process::Command;
 use std::time::{Duration, Instant};
 
-use super::{argv, command, filter, filter_limited, run_inherit};
+use super::{apply_env, filter, filter_limited, run_inherit};
 
 #[test]
 fn a_failed_command_reports_its_stderr() {
@@ -62,6 +63,26 @@ fn filter_times_out_and_kills() {
 }
 
 #[test]
+fn filter_times_out_and_kills_detached_grandchild_process_group() {
+    let start = Instant::now();
+    let error = filter_limited(
+        &["sh".into(), "-c".into(), "sleep 30 & wait".into()],
+        "",
+        &[],
+        Duration::from_millis(200),
+        1024,
+    )
+    .expect_err("timeout");
+    let message = format!("{error:#}");
+    assert!(message.contains("timed out"), "{message}");
+    assert!(
+        start.elapsed() < Duration::from_secs(3),
+        "grandchild kept pipes open after timeout: {:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
 fn filter_rejects_oversized_stdout_without_buffering_it() {
     let start = Instant::now();
     let error = filter_limited(
@@ -113,11 +134,13 @@ fn filter_reports_the_stderr_of_a_failed_command() {
 /// `given` is what verctl hands the child.
 fn seen_by_child(inherited: &[(&str, &str)], given: &[(&str, &str)]) -> String {
     let script = r#"printf '[%s][%s][%s][%s][%s]' "$GITHUB_TOKEN" "$GH_TOKEN" "$VERCTL_REGISTRY_TOKEN" "$VERCTL_OWNER_TOKEN" "$VERCTL_PACKSLIP_KEY""#;
-    let mut expression = command(&argv(&["sh", "-c", script]), given);
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", script]);
     for (key, value) in inherited {
-        expression = expression.env(key, value);
+        cmd.env(key, value);
     }
-    let output = expression.stdout_capture().run().expect("run");
+    apply_env(&mut cmd, given);
+    let output = cmd.output().expect("run");
     String::from_utf8(output.stdout).expect("UTF-8")
 }
 

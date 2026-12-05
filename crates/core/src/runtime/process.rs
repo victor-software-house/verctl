@@ -1,16 +1,19 @@
 use std::error::Error;
 use std::fmt;
-use std::io::{self, Read, Write};
+use std::io::{self, PipeReader, Read, Write};
 use std::path::Path;
-use std::process::ExitStatus;
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 
 use crate::{env, registry_token};
+
+mod wait;
+
+use wait::{AbortSignal, WaitOutcome, isolate_process_group, kill_and_reap, wait_child};
 
 /// How long a driver command may run.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_mins(1);
@@ -19,9 +22,10 @@ pub const DEFAULT_OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
 
 /// Run an argv with stdin piped and stdout captured.
 ///
-/// `duct` owns the pipe lifetime so a streaming child cannot deadlock
-/// the parent the way a sequential `write_all` + `wait_with_output` can.
-/// stdout/stderr are read incrementally and killed at `output_limit`.
+/// Dedicated threads stream stdin, stdout, and stderr over `std::io::pipe()`
+/// so a streaming child cannot deadlock.
+/// OS-native waiters (`kqueue` on macOS, `pidfd_open` and `poll` on Linux)
+/// enforce `timeout` and `output_limit` with zero polling.
 ///
 /// # Errors
 ///
@@ -68,24 +72,13 @@ pub fn run_limited(argv: &[String], env: &[(&str, &str)], timeout: Duration) -> 
 /// The most stderr [`run_inherit`] keeps for its error message.
 const STDERR_TAIL: usize = 64 * 1024;
 
-/// Stream the command's stdout and stderr to this process's stderr.
-/// Actions then show cargo/bun as they run, and stdout contains only verctl's
-/// own report, so `--format json` stays parseable.
-/// The error keeps the last 64 KiB of the streamed output.
-/// A caller such as `release` reads it to recognise an already-published
-/// version.
+/// Stream the command's stdout and stderr to this process's stderr, keeping
+/// the last 64 KiB for error diagnostics so JSON stdout stays parseable.
 ///
 /// # Errors
 ///
-/// Returns an error when:
-///
-/// - `argv` is empty.
-/// - The stderr pipe cannot be created.
-/// - The command cannot be spawned or waited on.
-/// - The command runs longer than `timeout`.
-/// - The command exits unsuccessfully.
-///
-/// A non-zero exit puts the joined argv and the stderr tail in the error.
+/// Returns an error when `argv` is empty, the pipe or process fails, the
+/// command times out, or it exits non-zero.
 pub fn run_inherit(argv: &[String], timeout: Duration) -> Result<()> {
     run_inherit_in(argv, None, timeout)
 }
@@ -132,27 +125,32 @@ pub fn run_inherit_in_env(
 /// None of them inherits one.
 const GITHUB_CREDENTIALS: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
 
-/// `argv[0]` with its arguments and `env`, without the variables a registry
-/// token arrives in ([`registry_token::SOURCES`]), the owner's token
-/// ([`registry_token::OWNER`]), a GitHub credential
-/// ([`GITHUB_CREDENTIALS`]), or the packslip key ([`env::PACKSLIP_KEY`]), so no
-/// command verctl starts inherits one.
-///
-/// A command that needs one gets it back through `env` under the variable it
-/// reads. `env` is set inside the removals, so a variable named in both stays
-/// set. duct applies the outermost call first, which makes the innermost win.
-fn command(argv: &[String], env: &[(&str, &str)]) -> duct::Expression {
-    let expression = env.iter().fold(
-        duct::cmd(&argv[0], &argv[1..]),
-        |expression, (key, value)| expression.env(key, value),
-    );
-    registry_token::SOURCES
+/// Removes every credential variable from `cmd`, then applies `env` overrides
+/// so a command that explicitly needs a token receives only that variable.
+fn apply_env(cmd: &mut Command, env: &[(&str, &str)]) {
+    for variable in registry_token::SOURCES
         .iter()
         .chain(&[registry_token::OWNER, env::PACKSLIP_KEY])
         .chain(&GITHUB_CREDENTIALS)
-        .fold(expression, |expression, variable| {
-            expression.env_remove(variable)
-        })
+    {
+        cmd.env_remove(variable);
+    }
+    for (key, value) in env {
+        cmd.env(key, value);
+    }
+}
+
+/// Builds a [`Command`] for `argv` in optional `dir` with credentials stripped,
+/// `env` applied, and an isolated process group on Unix.
+fn build_command(argv: &[String], dir: Option<&Path>, env: &[(&str, &str)]) -> Command {
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..]);
+    if let Some(dir) = dir {
+        cmd.current_dir(dir);
+    }
+    apply_env(&mut cmd, env);
+    isolate_process_group(&mut cmd);
+    cmd
 }
 
 fn inherit(
@@ -162,34 +160,39 @@ fn inherit(
     timeout: Duration,
 ) -> Result<()> {
     ensure!(!argv.is_empty(), "driver argv is empty");
-    let (stderr_r, stderr_w) = os_pipe::pipe().context("command stderr pipe")?;
-    let mut expression = command(argv, env);
-    if let Some(dir) = dir {
-        expression = expression.dir(dir);
-    }
-    // duct applies the outer redirect first, so stdout joins the pipe.
-    let handle = expression
-        .stdout_to_stderr()
-        .stderr_file(stderr_w)
-        .unchecked()
-        .start()
-        .context("spawn command")?;
+    let (stderr_r, stderr_w) = io::pipe().context("command stderr pipe")?;
+    let stdout_w = stderr_w.try_clone().context("clone command stderr pipe")?;
+    let (abort, abort_reader) = AbortSignal::new().context("command abort pipe")?;
+    let mut cmd = build_command(argv, dir, env);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::from(stdout_w))
+        .stderr(Stdio::from(stderr_w));
+    let mut guard = ChildGuard {
+        child: cmd.spawn().context("spawn command")?,
+        reaped: false,
+    };
+    drop(cmd);
+
     let tail = thread::spawn(move || stream_tail(stderr_r));
-    let waited = match handle.wait_timeout(timeout) {
-        Ok(output) => output.is_some(),
+    let outcome = match wait_child(&mut guard.child, timeout, &abort, abort_reader) {
+        Ok(outcome) => outcome,
         Err(error) => {
-            let _ = handle.kill();
-            let _ = handle.wait();
+            kill_and_reap(&mut guard.child);
+            guard.reaped = true;
             let _ = tail.join();
             return Err(error).context("command");
         }
     };
-    if !waited {
-        let _ = handle.kill();
-        let _ = handle.wait();
-        let _ = tail.join();
-        bail!("command timed out after {timeout:?}");
-    }
+    guard.reaped = true;
+
+    let status = match outcome {
+        WaitOutcome::Exited(status) => status,
+        WaitOutcome::TimedOut | WaitOutcome::Exceeded => {
+            let _ = tail.join();
+            bail!("command timed out after {timeout:?}");
+        }
+    };
+
     #[expect(
         clippy::map_err_ignore,
         reason = "a thread join error is a panic payload (`Box<dyn Any>`), not an `Error`, so it cannot be a source"
@@ -197,11 +200,6 @@ fn inherit(
     let stderr = tail
         .join()
         .map_err(|_| anyhow::anyhow!("stderr reader panicked"))?;
-    let status = handle
-        .try_wait()
-        .context("command")?
-        .context("command exited without a status")?
-        .status;
     if !status.success() {
         bail!(
             "command failed: {}: {}",
@@ -353,93 +351,89 @@ fn capture_streams(
     output_limit: usize,
 ) -> Result<CapturedOutput> {
     ensure!(!argv.is_empty(), "driver argv is empty");
-    let mut expr = command(argv, env);
-    if let Some(dir) = dir {
-        expr = expr.dir(dir);
-    }
-    let (stdout_r, stdout_w) = os_pipe::pipe().context("driver stdout pipe")?;
-    let (stderr_r, stderr_w) = os_pipe::pipe().context("driver stderr pipe")?;
-    let handle = Arc::new(
-        expr.stdin_bytes(stdin.as_bytes().to_vec())
-            .stdout_file(stdout_w)
-            .stderr_file(stderr_w)
-            .unchecked()
-            .start()
-            .context("spawn driver command")?,
-    );
+    let (stdout_r, stdout_w) = io::pipe().context("driver stdout pipe")?;
+    let (stderr_r, stderr_w) = io::pipe().context("driver stderr pipe")?;
+    let (abort, abort_reader) = AbortSignal::new().context("driver abort pipe")?;
+    let mut cmd = build_command(argv, dir, env);
+    cmd.stdin(if stdin.is_empty() { Stdio::null() } else { Stdio::piped() })
+        .stdout(Stdio::from(stdout_w))
+        .stderr(Stdio::from(stderr_w));
     let mut guard = ChildGuard {
-        handle: Arc::clone(&handle),
+        child: cmd.spawn().context("spawn driver command")?,
         reaped: false,
     };
-    let exceeded = Arc::new(AtomicBool::new(false));
-    let stdout_h = spawn_capped(
-        stdout_r,
-        output_limit,
-        Arc::clone(&handle),
-        Arc::clone(&exceeded),
-    );
-    let stderr_h = spawn_capped(
-        stderr_r,
-        output_limit,
-        Arc::clone(&handle),
-        Arc::clone(&exceeded),
-    );
+    drop(cmd);
 
-    let waited = match handle.wait_timeout(timeout) {
-        Ok(output) => output.is_some(),
+    let stdin_h = guard.child.stdin.take().map(|mut child_stdin| {
+        let payload = stdin.as_bytes().to_vec();
+        thread::spawn(move || {
+            let _ = child_stdin.write_all(&payload);
+        })
+    });
+
+    let stdout_h = spawn_capped(stdout_r, output_limit, Arc::clone(&abort));
+    let stderr_h = spawn_capped(stderr_r, output_limit, Arc::clone(&abort));
+
+    let outcome = match wait_child(&mut guard.child, timeout, &abort, abort_reader) {
+        Ok(outcome) => outcome,
         Err(error) => {
-            let _ = handle.kill();
-            let _ = handle.wait();
+            kill_and_reap(&mut guard.child);
+            guard.reaped = true;
+            if let Some(handle) = stdin_h {
+                let _ = handle.join();
+            }
             let _ = take_capped(stdout_h);
             let _ = take_capped(stderr_h);
-            guard.reaped = true;
             return Err(error).context("driver command");
         }
     };
-    if !waited {
-        let _ = handle.kill();
-        let _ = handle.wait();
-        let _ = take_capped(stdout_h);
-        let _ = take_capped(stderr_h);
-        guard.reaped = true;
-        return Err(TimedOut { timeout }.into());
-    }
-
-    let stdout = take_capped(stdout_h)?;
-    let stderr = take_capped(stderr_h)?;
     guard.reaped = true;
 
-    if exceeded.load(Ordering::SeqCst) {
-        bail!("driver command output exceeded {output_limit} bytes");
+    if let Some(handle) = stdin_h {
+        let _ = handle.join();
     }
-    let status = handle
-        .try_wait()
-        .context("driver command")?
-        .context("driver exited without a status")?
-        .status;
-    if !status.success() {
-        return Err(ExitFailure {
-            command: argv.join(" "),
-            status,
-            stderr: String::from_utf8_lossy(&stderr).trim().to_owned(),
+
+    match outcome {
+        WaitOutcome::TimedOut => {
+            let _ = take_capped(stdout_h);
+            let _ = take_capped(stderr_h);
+            return Err(TimedOut { timeout }.into());
         }
-        .into());
+        WaitOutcome::Exceeded => {
+            let _ = take_capped(stdout_h);
+            let _ = take_capped(stderr_h);
+            bail!("driver command output exceeded {output_limit} bytes");
+        }
+        WaitOutcome::Exited(status) => {
+            let stdout = take_capped(stdout_h)?;
+            let stderr = take_capped(stderr_h)?;
+            if abort.is_exceeded() {
+                bail!("driver command output exceeded {output_limit} bytes");
+            }
+            if !status.success() {
+                return Err(ExitFailure {
+                    command: argv.join(" "),
+                    status,
+                    stderr: String::from_utf8_lossy(&stderr).trim().to_owned(),
+                }
+                .into());
+            }
+            let stdout = String::from_utf8(stdout).context("driver stdout is not UTF-8")?;
+            let stderr = String::from_utf8_lossy(&stderr).into_owned();
+            Ok(CapturedOutput { stdout, stderr })
+        }
     }
-    let stdout = String::from_utf8(stdout).context("driver stdout is not UTF-8")?;
-    let stderr = String::from_utf8_lossy(&stderr).into_owned();
-    Ok(CapturedOutput { stdout, stderr })
 }
 
 struct ChildGuard {
-    handle: Arc<duct::Handle>,
+    child: Child,
     reaped: bool,
 }
 
 impl Drop for ChildGuard {
     fn drop(&mut self) {
         if !self.reaped {
-            let _ = self.handle.kill();
-            let _ = self.handle.try_wait();
+            kill_and_reap(&mut self.child);
         }
     }
 }
@@ -450,22 +444,20 @@ enum CapRead {
 }
 
 fn spawn_capped(
-    reader: os_pipe::PipeReader,
+    reader: PipeReader,
     limit: usize,
-    handle: Arc<duct::Handle>,
-    exceeded: Arc<AtomicBool>,
+    abort: Arc<AbortSignal>,
 ) -> JoinHandle<io::Result<CapRead>> {
     thread::spawn(move || {
         let result = read_capped(reader, limit);
         if matches!(result, Ok(CapRead::Exceeded)) {
-            exceeded.store(true, Ordering::SeqCst);
-            let _ = handle.kill();
+            abort.trigger_exceeded();
         }
         result
     })
 }
 
-fn read_capped(mut reader: os_pipe::PipeReader, limit: usize) -> io::Result<CapRead> {
+fn read_capped(mut reader: PipeReader, limit: usize) -> io::Result<CapRead> {
     let mut buf = Vec::new();
     let mut chunk = [0_u8; 8192];
     loop {
@@ -474,6 +466,7 @@ fn read_capped(mut reader: os_pipe::PipeReader, limit: usize) -> io::Result<CapR
             return Ok(CapRead::Bytes(buf));
         }
         if buf.len().saturating_add(n) > limit {
+            drop(reader);
             return Ok(CapRead::Exceeded);
         }
         buf.extend_from_slice(&chunk[..n]);

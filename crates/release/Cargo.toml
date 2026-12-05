@@ -21,7 +21,7 @@ ctl-core = { workspace = true, features = ["input", "surface"] }
 flate2.workspace = true
 garde.workspace = true
 glob.workspace = true
-minijinja.workspace = true
+minijinja = { workspace = true, features = ["deserialization"] }
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -38,7 +38,7 @@ verctl-registry.workspace = true
 indoc.workspace = true
 insta.workspace = true
 rstest.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros"] }
 verctl-test-support.workspace = true
 wiremock.workspace = true
 

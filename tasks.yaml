@@ -197,6 +197,16 @@ queue:
     notes:
       - 'Operator requirements (2026-12-04): active queue right after VER-181 and before stable 0.10.0 (stay on rc candidates until delivered); assume only mise is installed (not pre-installed ver); invoke via a mise one-liner inside an existing repo; avoid Copier CLI UX and standalone shell scripts; modern multi-step interactive option selection similar to bun create next-app.'
 
+  - id: VER-185
+    title: >-
+      Native Version PR push via GitHub Verified commits and pure-Rust Smart HTTP
+      git-receive-pack
+    scope: crates/git, crates/github, crates/release
+    outcome: "ver version --pr never shells out to the git binary: eligible Version PRs author GitHub Verified commits via GraphQL createCommitOnBranch with staging-ref swap, and verctl-git pushes natively via Smart HTTP git-receive-pack with optional caller-key SSH/GPG signing."
+    blocked_by: []
+    acceptance:
+      - OpenSpec change native-version-pr-push; verctl-git implements pure-Rust Smart HTTP git-receive-pack + PACK v2 + caller-key SSH/GPG signing honoring commit.gpgsign; verctl-github implements createCommitOnBranch + staging-ref force swap; verctl-release routes eligible PRs to Path B and non-0644/generic pushes to Path A; zero production git push subprocesses.
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
@@ -568,6 +578,18 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-184
+    title: Minimize workspace dependency features and replace duct, os_pipe, and regex
+    scope: Cargo.toml, crates/core, crates/github
+    outcome: >-
+      Production ver links one TLS crypto backend (aws-lc-rs), zero regex/Unicode
+      tables, zero proc-macro tokio/tracing waste, zero Windows-only duct/os_pipe crates,
+      and uses an OS-native kqueue/pidfd process waiter.
+    completed: 2026-12-05T04:43:33
+    evidence:
+      - Switched octocrab to rustls-aws-lc-rs without tracing, replaced regex in pins with a deterministic ASCII matcher, moved tokio/macros to dev-dependencies, replaced duct and os_pipe with std::process::Command + std::io::pipe() + kqueue/pidfd_open + process_group(0), dropped ring/duct/os_pipe/shared_child/sigchld/windows-0.101, and tightened default-features = false across workspace deps.
+    disposition: completed
+
   - id: VER-177
     title: >-
       Replace raw YAML string-scraping in workflow and action tests with OPA/Rego and
