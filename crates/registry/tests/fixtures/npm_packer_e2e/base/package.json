@@ -1,0 +1,7 @@
+{
+  "name": "@verctl-e2e/demo",
+  "version": "1.2.3",
+  "description": "Real packer E2E fixture",
+  "main": "index.js",
+  "files": ["index.js", "README.md"]
+}

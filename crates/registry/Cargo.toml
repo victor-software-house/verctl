@@ -8,10 +8,15 @@ license.workspace = true
 repository.workspace = true
 keywords = ["crates-io", "registry", "release"]
 categories = ["development-tools"]
+autotests = false
 
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cap-lints", "warn"]
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [dependencies]
 anyhow.workspace = true
