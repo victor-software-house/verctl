@@ -27,7 +27,8 @@ use tar::Archive;
 use toml_edit::{DocumentMut, Item, TableLike, Value};
 use verctl_core::http_date;
 
-use crate::{block, parse_retry_after, user_agent};
+use crate::tls::http_client_for_url;
+use crate::{block, parse_retry_after};
 
 /// How long one direct `.crate` upload HTTP request may run.
 const UPLOAD_TIMEOUT: Duration = Duration::from_mins(5);
@@ -225,7 +226,7 @@ pub fn crates_io_publish(
         || (trimmed.to_owned(), ApiPath::RootOnly),
         |root| (root.to_owned(), ApiPath::Standard),
     );
-    let transport = ReqwestTransport::new(api_path)?;
+    let transport = ReqwestTransport::new(&host, api_path)?;
     let mut registry = Registry::new_handle(host, Some(token.to_owned()), transport, true);
     let url = format!("{trimmed}/crates/new");
     match registry.publish(&metadata.inner, &file) {
@@ -329,11 +330,8 @@ impl fmt::Display for TransportError {
 impl StdError for TransportError {}
 
 impl ReqwestTransport {
-    fn new(api_path: ApiPath) -> Result<Self> {
-        let client = reqwest::Client::builder()
-            .user_agent(user_agent())
-            .timeout(UPLOAD_TIMEOUT)
-            .build()
+    fn new(host: &str, api_path: ApiPath) -> Result<Self> {
+        let client = http_client_for_url(host, UPLOAD_TIMEOUT)
             .context("build crates.io upload HTTP client")?;
         Ok(Self { client, api_path })
     }

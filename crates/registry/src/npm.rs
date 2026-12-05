@@ -7,6 +7,8 @@
 //! [`crate::npm_contract`]), and `bun-release`'s registry contract.
 
 mod client;
+/// Automated contract check against npm's official `OpenAPI` 3.1 YAML specs.
+pub mod contract;
 mod oidc;
 mod pack;
 /// Keyless Sigstore v0.3 provenance builder and Fulcio v2 / Rekor v1 signer.

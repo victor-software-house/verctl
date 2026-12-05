@@ -1,0 +1,228 @@
+name: Post-quantum TLS capability watch
+
+# Daily probe of every HTTPS host declared in
+# `crates/registry/src/http/tls/hosts.toml` for TLS 1.3 X25519MLKEM768 support.
+#
+# - Newly PQ-capable `legacy_fallback` hosts open or update a promotion PR.
+# - `strict_pq` regressions open or update an operator-assigned GitHub Issue
+#   (for native GitHub email) and a PR queuing a `qctl` row in `tasks.yaml`.
+# - Transient network outages after 3 retries log to the summary without paging.
+
+on:
+  schedule:
+    # Change this single line to adjust cadence (daily at 07:15 UTC).
+    - cron: "15 7 * * *"
+  workflow_dispatch:
+    inputs:
+      fail_on_outage:
+        description: Fail the run when any host suffers a transient outage
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  MISE_ENV: ci
+
+jobs:
+  watch:
+    name: Probe PQ TLS host ledger
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Mint automation token
+        id: app_token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ secrets.CHANGESET_VERSION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CHANGESET_VERSION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: victor-software-house/actions/mise@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
+        with:
+          mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
+          mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
+          version: 2026.12.2
+          cache: true
+
+      - name: Install toolchain
+        run: mise install --locked
+
+      - name: Probe PQ TLS host ledger
+        id: probe
+        continue-on-error: true
+        env:
+          VERCTL_PQ_REPORT_PATH: ${{ github.workspace }}/target/pq-tls-report.json
+          VERCTL_PQ_APPLY: "1"
+        run: mise run tls:probe
+
+      - name: Classify probe report
+        id: classify
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PROBE_OUTCOME: ${{ steps.probe.outcome }}
+          REPORT_PATH: ${{ github.workspace }}/target/pq-tls-report.json
+        with:
+          script: |
+            const fs = require("node:fs");
+            const path = process.env.REPORT_PATH;
+            if (!fs.existsSync(path)) {
+              core.setFailed(`PQ TLS probe did not write ${path} (step outcome: ${process.env.PROBE_OUTCOME})`);
+              return;
+            }
+            const report = JSON.parse(fs.readFileSync(path, "utf8"));
+            const promoted = report.promoted ?? [];
+            const regressed = report.regressed ?? [];
+            const outages = report.outages ?? [];
+            const regressedCsv = regressed.join(", ");
+            const ledgerText = fs.existsSync("tasks.yaml") ? fs.readFileSync("tasks.yaml", "utf8") : "";
+            const alreadyQueued = regressed.length > 0 && ledgerText.includes(`PQ TLS regression: ${regressedCsv}`);
+            core.setOutput("has_promoted", String(promoted.length > 0));
+            core.setOutput("has_regressed", String(regressed.length > 0));
+            core.setOutput("queue_regression", String(regressed.length > 0 && !alreadyQueued));
+            core.setOutput("has_outages", String(outages.length > 0));
+            core.setOutput("promoted_csv", promoted.join(", "));
+            core.setOutput("regressed_csv", regressedCsv);
+            const lines = [
+              "### Post-quantum TLS capability probe",
+              "",
+              `- **Promoted to strict_pq:** ${promoted.length > 0 ? promoted.join(", ") : "none"}`,
+              `- **Strict PQ regressions:** ${regressed.length > 0 ? regressed.join(", ") : "none"}`,
+              `- **Transient outages (ignored):** ${outages.length > 0 ? outages.map((o) => o.host).join(", ") : "none"}`,
+            ];
+            await core.summary.addRaw(lines.join("\n")).write();
+
+      - name: Open or update host promotion PR
+        if: steps.classify.outputs.has_promoted == 'true'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          add-paths: crates/registry/src/http/tls/hosts.toml
+          branch: chore/pq-tls-promote-hosts
+          base: main
+          delete-branch: true
+          author: vsh-changeset-version[bot] <vsh-changeset-version[bot]@users.noreply.github.com>
+          committer: vsh-changeset-version[bot] <vsh-changeset-version[bot]@users.noreply.github.com>
+          commit-message: "chore(registry): promote PQ-capable hosts to strict_pq"
+          title: "chore(registry): promote ${{ steps.classify.outputs.promoted_csv }} to strict PQ TLS"
+          body: |
+            ## Summary
+
+            Daily post-quantum TLS probe verified `TLS 1.3 X25519MLKEM768` handshake support on:
+
+            - `${{ steps.classify.outputs.promoted_csv }}`
+
+            This PR promotes them from `[legacy_fallback]` to `[strict_pq]` in `crates/registry/src/http/tls/hosts.toml`.
+
+      - name: Queue regression task in tasks.yaml
+        if: steps.classify.outputs.queue_regression == 'true'
+        env:
+          QCTL_TITLE: "Investigate PQ TLS regression: ${{ steps.classify.outputs.regressed_csv }}"
+          QCTL_SCOPE: registry
+          QCTL_OUTCOME: "Strict PQ TLS 1.3 handshake recovers on ${{ steps.classify.outputs.regressed_csv }} or hosts.toml documents the fallback."
+          QCTL_ACCEPTANCE: "mise run tls:probe exits zero with no unexpected strict_pq regressions."
+          QCTL_NOTE: "Detected by pq-tls-watch; strict X25519MLKEM768 handshake failed while classical fallback succeeded."
+          QCTL_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: mise run q add
+
+      - name: Open or update regression queue PR
+        if: steps.classify.outputs.queue_regression == 'true'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          add-paths: tasks.yaml
+          branch: chore/pq-tls-regression-queue
+          base: main
+          delete-branch: true
+          author: vsh-changeset-version[bot] <vsh-changeset-version[bot]@users.noreply.github.com>
+          committer: vsh-changeset-version[bot] <vsh-changeset-version[bot]@users.noreply.github.com>
+          commit-message: "chore(queue): record strict PQ TLS regression"
+          title: "chore(queue): investigate PQ TLS regression (${{ steps.classify.outputs.regressed_csv }})"
+          body: |
+            ## Summary
+
+            Strict `TLS 1.3 X25519MLKEM768` handshake regressed to classical-only TLS on:
+
+            - `${{ steps.classify.outputs.regressed_csv }}`
+
+            Queues a `qctl` row in `tasks.yaml` for investigation.
+
+      - name: Open or update operator-assigned regression issue
+        if: ${{ !cancelled() && steps.classify.outputs.has_regressed == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          REGRESSED: ${{ steps.classify.outputs.regressed_csv }}
+          REPORT_PATH: ${{ github.workspace }}/target/pq-tls-report.json
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          github-token: ${{ steps.app_token.outputs.token }}
+          script: |
+            const fs = require("node:fs");
+            const marker = "<!-- verctl-pq-tls-regression -->";
+            const report = fs.readFileSync(process.env.REPORT_PATH, "utf8");
+            const title = `PQ TLS regression: ${process.env.REGRESSED}`;
+            const body = [
+              marker,
+              "Strict `TLS 1.3 X25519MLKEM768` handshake failed while classical fallback succeeded.",
+              "",
+              `- **Hosts:** \`${process.env.REGRESSED}\``,
+              `- **Workflow run:** ${process.env.RUN_URL}`,
+              "",
+              "```json",
+              report,
+              "```",
+            ].join("\n");
+            const { owner, repo } = context.repo;
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: "open",
+              per_page: 100,
+            });
+            const existing = openIssues.find(
+              (item) => !item.pull_request && typeof item.body === "string" && item.body.includes(marker),
+            );
+            if (existing) {
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: existing.number,
+                title,
+                body,
+                assignees: ["any-victor"],
+              });
+            } else {
+              await github.rest.issues.create({
+                owner,
+                repo,
+                title,
+                body,
+                assignees: ["any-victor"],
+              });
+            }
+            core.setFailed(`Strict PQ TLS regression detected on: ${process.env.REGRESSED}`);
+
+      - name: Fail on transient outage when requested
+        if: >-
+          steps.classify.outputs.has_regressed == 'false'
+          && steps.classify.outputs.has_outages == 'true'
+          && inputs.fail_on_outage
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: core.setFailed("Transient PQ TLS probe outage recorded and fail_on_outage was requested.");

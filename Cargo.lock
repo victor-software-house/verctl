@@ -3760,6 +3760,8 @@ dependencies = [
  "insta",
  "reqwest",
  "rstest",
+ "rustls",
+ "rustls-platform-verifier",
  "semver",
  "serde",
  "serde_json",

@@ -6,7 +6,7 @@ use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER};
 use verctl_core::repo::Repo;
 use verctl_core::{http_date, lookup};
 
-use crate::http::{block, client, reason, sensitive, unanswered};
+use crate::http::{block, client_for, reason, sensitive, unanswered};
 use crate::trustpub_only::{self, ConfigPages, FirstPageBadRequest};
 
 /// One GitHub trusted publisher entry of a crate: the repository and the
@@ -205,7 +205,7 @@ pub fn crates_io_add_github_config(
 
 /// One request to add an entry, with `body` as its JSON.
 async fn post(url: &str, token: &str, body: &str) -> Result<HttpOutcome> {
-    let response = client()?
+    let response = client_for(url)?
         .post(url)
         .header(AUTHORIZATION, sensitive(token)?)
         .header(CONTENT_TYPE, "application/json")
