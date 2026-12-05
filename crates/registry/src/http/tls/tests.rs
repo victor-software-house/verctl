@@ -101,6 +101,16 @@ fn classify_url_enforces_strict_pq_on_capable_hosts_and_warns_on_legacy() {
         TlsDecision::PlainHttp
     );
     assert_eq!(
+        classify_url(
+            "https://127.registry.example/pkg",
+            PqPolicy::StrictAll,
+            ledger
+        ),
+        TlsDecision::StrictPq {
+            host: "127.registry.example".to_owned()
+        }
+    );
+    assert_eq!(
         classify_url("not a valid url", PqPolicy::StrictAll, ledger),
         TlsDecision::PlainHttp
     );

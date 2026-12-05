@@ -452,9 +452,14 @@ async fn mock_empty_error_bodies_and_fallback_token_env_coverage() {
             name: "@acme/custom".to_owned(),
         };
         assert!(
-            check
+            !check
                 .lists("", "1.0.0", &[("CUSTOM_TOKEN", "val")])
-                .expect("lists")
+                .expect("unrelated env var is not sent as npm token")
+        );
+        assert!(
+            check
+                .lists("", "1.0.0", &[("NODE_AUTH_TOKEN", "val")])
+                .expect("known npm token env var authenticates")
         );
         let p503 = npm_packument_lists(&req_uri, "@acme/p503", "1.0.0", None).unwrap_err();
         assert!(p503.is::<Unavailable>(), "{p503:#}");

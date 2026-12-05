@@ -67,6 +67,8 @@ jobs:
         run: mise install --locked
 
       - name: Run real bun, pnpm, npm, and yarn packer E2E
+        id: e2e
+        continue-on-error: true
         run: mise run npm:e2e
 
       - name: Run read-only npm and Sigstore Staging OIDC smoke check
@@ -126,4 +128,16 @@ jobs:
           WATCH_REPORT_PATH: ${{ github.workspace }}/target/contract-npm-smoke.json
           WATCH_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           WATCH_FAIL_MESSAGE: "npm / Sigstore Staging live smoke failed."
+        run: mise run watch:upsert-issue
+
+      - name: Open or update packer E2E alert issue
+        if: ${{ !cancelled() && steps.e2e.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          WATCH_REPO: ${{ github.repository }}
+          WATCH_MARKER: "<!-- verctl-npm-packer-e2e -->"
+          WATCH_TITLE: "npm real packer E2E failed"
+          WATCH_INTRO: "Daily real bun, pnpm, npm, and yarn packer E2E check failed."
+          WATCH_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WATCH_FAIL_MESSAGE: "npm real packer E2E failed."
         run: mise run watch:upsert-issue
