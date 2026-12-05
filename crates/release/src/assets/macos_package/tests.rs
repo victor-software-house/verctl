@@ -132,7 +132,8 @@ fn tier2_bundle_checks_arm64_and_builds_expected_argvs() {
                 entitlements: demo.entitlements
     "})
     .unwrap();
-    let Some(MacosAppSource::Bundle(bundle)) = config.assets.unwrap().targets["darwin-arm64"]
+    let assets = config.assets.unwrap();
+    let Some(MacosAppSource::Bundle(bundle)) = assets.targets["darwin-arm64"]
         .macos
         .as_ref()
         .unwrap()

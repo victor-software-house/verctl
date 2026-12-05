@@ -213,8 +213,7 @@ fn embed_provisioning_profile(bundle: &MacosBundle, contents: &Path) -> Result<(
             );
             copy_with_mode(&src, &contents.join("embedded.provisionprofile"), 0o644)?;
         }
-        (None, None) => {}
-        (Some(false), None) => {}
+        (None | Some(false), None) => {}
     }
     Ok(())
 }

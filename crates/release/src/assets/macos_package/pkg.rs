@@ -161,45 +161,15 @@ pub(super) fn build_and_notarize_pkg(
         copy_with_mode(&src, &payload_root.join(&extra.dest), mode)?;
     }
 
-    let component_plist = if let Some(rel) = &pkg.component_plist {
-        let path = root.join(rel);
-        ensure!(
-            path.is_file(),
-            "macos.pkg.component_plist: {} is not a file",
-            path.display()
-        );
-        path
-    } else {
-        let generated = work_dir.join("component.plist");
-        let analyze = pkgbuild_analyze_argv(&payload_root, &generated)?;
-        process::run_inherit(&analyze, SIGN_TIMEOUT).context("pkgbuild --analyze")?;
-        let set_non_relocatable = process::argv(&[
-            "/usr/libexec/PlistBuddy",
-            "-c",
-            "Set :0:BundleIsRelocatable false",
-            path_str(&generated, "component plist")?,
-        ]);
-        process::run_inherit(&set_non_relocatable, SIGN_TIMEOUT)
-            .context("PlistBuddy set BundleIsRelocatable=false")?;
-        generated
-    };
+    let component_plist = resolve_component_plist(pkg, root, &payload_root, work_dir)?;
 
-    let scripts_dir = pkg.scripts_dir.as_ref().map(|rel| root.join(rel));
-    if let Some(dir) = &scripts_dir {
-        ensure!(
-            dir.is_dir(),
-            "macos.pkg.scripts_dir: {} is not a directory",
-            dir.display()
-        );
-    }
-    let resources_dir = pkg.resources_dir.as_ref().map(|rel| root.join(rel));
-    if let Some(dir) = &resources_dir {
-        ensure!(
-            dir.is_dir(),
-            "macos.pkg.resources_dir: {} is not a directory",
-            dir.display()
-        );
-    }
+    let scripts_dir =
+        resolve_optional_dir(pkg.scripts_dir.as_deref(), root, "macos.pkg.scripts_dir")?;
+    let resources_dir = resolve_optional_dir(
+        pkg.resources_dir.as_deref(),
+        root,
+        "macos.pkg.resources_dir",
+    )?;
 
     let component_pkg_name = format!("{app_name}-component.pkg");
     let component_pkg = work_dir.join(&component_pkg_name);
@@ -213,21 +183,8 @@ pub(super) fn build_and_notarize_pkg(
     )?;
     process::run_inherit(&build_component, SIGN_TIMEOUT).context("pkgbuild")?;
 
-    let distribution_xml = if let Some(rel) = &pkg.distribution_xml {
-        let path = root.join(rel);
-        ensure!(
-            path.is_file(),
-            "macos.pkg.distribution_xml: {} is not a file",
-            path.display()
-        );
-        path
-    } else {
-        let generated = work_dir.join("Distribution.xml");
-        let xml =
-            render_distribution_xml(app_name, &pkg.identifier, &component_pkg_name, &pkg.min_os);
-        fs::write(&generated, xml).with_context(|| format!("write {}", generated.display()))?;
-        generated
-    };
+    let distribution_xml =
+        resolve_distribution_xml(pkg, app_name, &component_pkg_name, root, work_dir)?;
 
     let output_pkg = work_dir.join(pkg.resolved_pkg_name(app_name));
     let build_product = productbuild_argv(
@@ -291,4 +248,64 @@ pub(super) fn notarize_app_only(
         pkg: None,
         app_zip: Some(final_zip),
     })
+}
+
+fn resolve_component_plist(
+    pkg: &MacosPkg,
+    root: &Path,
+    payload_root: &Path,
+    work_dir: &Path,
+) -> Result<PathBuf> {
+    if let Some(rel) = &pkg.component_plist {
+        let path = root.join(rel);
+        ensure!(
+            path.is_file(),
+            "macos.pkg.component_plist: {} is not a file",
+            path.display()
+        );
+        return Ok(path);
+    }
+    let generated = work_dir.join("component.plist");
+    let analyze = pkgbuild_analyze_argv(payload_root, &generated)?;
+    process::run_inherit(&analyze, SIGN_TIMEOUT).context("pkgbuild --analyze")?;
+    let set_non_relocatable = process::argv(&[
+        "/usr/libexec/PlistBuddy",
+        "-c",
+        "Set :0:BundleIsRelocatable false",
+        path_str(&generated, "component plist")?,
+    ]);
+    process::run_inherit(&set_non_relocatable, SIGN_TIMEOUT)
+        .context("PlistBuddy set BundleIsRelocatable=false")?;
+    Ok(generated)
+}
+
+fn resolve_distribution_xml(
+    pkg: &MacosPkg,
+    app_name: &str,
+    component_pkg_name: &str,
+    root: &Path,
+    work_dir: &Path,
+) -> Result<PathBuf> {
+    if let Some(rel) = &pkg.distribution_xml {
+        let path = root.join(rel);
+        ensure!(
+            path.is_file(),
+            "macos.pkg.distribution_xml: {} is not a file",
+            path.display()
+        );
+        return Ok(path);
+    }
+    let generated = work_dir.join("Distribution.xml");
+    let xml = render_distribution_xml(app_name, &pkg.identifier, component_pkg_name, &pkg.min_os);
+    fs::write(&generated, xml).with_context(|| format!("write {}", generated.display()))?;
+    Ok(generated)
+}
+
+fn resolve_optional_dir(rel: Option<&Path>, root: &Path, key: &str) -> Result<Option<PathBuf>> {
+    let Some(rel) = rel else {
+        return Ok(None);
+    };
+    let dir = root.join(rel);
+    ensure!(dir.is_dir(), "{key}: {} is not a directory", dir.display());
+    Ok(Some(dir))
 }

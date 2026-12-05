@@ -312,13 +312,13 @@ pub(super) fn verify_entitlements(
                     "entitlement {:?} is {items:?}, expected single-element list [{expected:?}]",
                     check.key
                 ),
-                other => bail!(
+                other @ (EntitlementEntry::Bool(_) | EntitlementEntry::Scalar(_)) => bail!(
                     "entitlement {:?} is {other:?}, expected single-element list [{expected:?}]",
                     check.key
                 ),
             },
             EntitlementMatcher::SuffixMatch(suffix) => {
-                let matched = match value {
+                let found = match value {
                     EntitlementEntry::Scalar(text) => text.ends_with(suffix),
                     EntitlementEntry::Array(items) => {
                         items.iter().any(|item| item.ends_with(suffix))
@@ -326,7 +326,7 @@ pub(super) fn verify_entitlements(
                     EntitlementEntry::Bool(_) => false,
                 };
                 ensure!(
-                    matched,
+                    found,
                     "entitlement {:?} ({value:?}) has no entry ending with {suffix:?}",
                     check.key
                 );
