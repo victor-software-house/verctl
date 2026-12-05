@@ -320,6 +320,30 @@ async fn validation_rejects_empty_branch_base_or_changes() {
         format!("{err:#}"),
         "commit must include at least one addition or deletion"
     );
+
+    let duplicate_paths = BranchCommitRequest {
+        branch: "verctl/release/main".into(),
+        base_sha: base_sha.into(),
+        message: "chore: version".into(),
+        additions: vec![
+            FileAddition {
+                path: "Cargo.toml".into(),
+                contents: b"a".to_vec(),
+            },
+            FileAddition {
+                path: "Cargo.toml".into(),
+                contents: b"b".to_vec(),
+            },
+        ],
+        deletions: Vec::new(),
+    };
+    let err = commit_on_branch_with(&octo, &repo(), &duplicate_paths)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        format!("{err:#}"),
+        "duplicate path in GraphQL fileChanges: Cargo.toml"
+    );
 }
 
 #[tokio::test]

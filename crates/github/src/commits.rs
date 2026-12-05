@@ -6,6 +6,7 @@
 //! reset to its base. Target updates use last-writer-wins force semantics,
 //! matching Git Smart HTTP push.
 
+use std::collections::BTreeSet;
 use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -89,6 +90,18 @@ pub(crate) async fn commit_on_branch_with(
         !request.additions.is_empty() || !request.deletions.is_empty(),
         "commit must include at least one addition or deletion"
     );
+    let mut seen_paths = BTreeSet::new();
+    for path in request
+        .additions
+        .iter()
+        .map(|entry| entry.path.as_str())
+        .chain(request.deletions.iter().map(String::as_str))
+    {
+        ensure!(
+            seen_paths.insert(path),
+            "duplicate path in GraphQL fileChanges: {path}"
+        );
+    }
 
     let staging = staging_branch_name(&request.branch, &request.base_sha);
     create_ref(crab, repo, &staging, &request.base_sha)
