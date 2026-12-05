@@ -29,8 +29,10 @@ pub enum PushOutcome {
 
 /// Git tree entry mode for a staged Version PR file, keeping `gix` types
 /// private to `verctl-git`.
+///
+/// Not `#[non_exhaustive]`: `verctl-release` matches every variant
+/// exhaustively.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum EntryMode {
     /// Regular file (`100644`).
     Regular,
@@ -53,8 +55,10 @@ impl EntryMode {
 
 /// One working-tree mutation prepared for a Version PR branch commit after
 /// applying `.gitattributes` clean filters.
+///
+/// Not `#[non_exhaustive]`: `verctl-release` matches both variants
+/// exhaustively.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum BranchChange {
     /// Added or modified file/symlink relative to the repository workdir.
     AddOrUpdate {
@@ -63,10 +67,11 @@ pub enum BranchChange {
         /// Git entry mode (`100644`, `100755`, or `120000`).
         mode: EntryMode,
         /// Clean-filtered file contents (or symlink target bytes).
-        data: Vec<u8>,
+        contents: Vec<u8>,
         /// Whether `HEAD`'s tree already carried `100755` at `path` (GitHub
         /// GraphQL `FileAddition` preserves an existing `100755` mode on
-        /// updates, but cannot set `100755` on a new file).
+        /// updates, but cannot set `100755` on a new file or clear it back to
+        /// `100644`).
         existed_executable: bool,
     },
     /// Path deleted from the working tree relative to the repository workdir.
@@ -92,8 +97,10 @@ impl PreparedBranchCommit {
     /// Whether every change can be represented losslessly by GitHub's GraphQL
     /// `createCommitOnBranch` `FileAddition` / `FileDeletion` inputs.
     ///
-    /// Returns `false` when adding a new `100755` executable file or any
-    /// `120000` symlink, which must use Git Smart HTTP push to preserve mode.
+    /// Returns `false` when adding a new `100755` executable file, downgrading
+    /// an existing `100755` executable back to `100644`, or staging any
+    /// `120000` symlink, all of which require Git Smart HTTP push to preserve
+    /// mode.
     #[must_use]
     pub fn is_github_graphql_eligible(&self) -> bool {
         self.changes.iter().all(|change| match change {
@@ -101,10 +108,10 @@ impl PreparedBranchCommit {
             BranchChange::AddOrUpdate {
                 path: _,
                 mode,
-                data: _,
+                contents: _,
                 existed_executable,
             } => match mode {
-                EntryMode::Regular => true,
+                EntryMode::Regular => !*existed_executable,
                 EntryMode::Executable => *existed_executable,
                 EntryMode::Symlink => false,
             },
@@ -144,14 +151,14 @@ pub fn prepare_branch_changes(
             .to_owned();
         let abs = workdir.join(&rel);
         if abs.exists() {
-            let (kind, data) = worktree_entry(&mut filters, &index, &abs, &rel)?;
+            let (kind, contents) = worktree_entry(&mut filters, &index, &abs, &rel)?;
             let existed_executable = parent_tree
                 .lookup_entry_by_path(&rel)
                 .ok()
                 .flatten()
                 .is_some_and(|entry| entry.mode().kind() == EntryKind::BlobExecutable);
             let blob = repo
-                .write_blob(&data)
+                .write_blob(&contents)
                 .with_context(|| format!("git add {name}"))?;
             editor
                 .upsert(&name, kind, blob)
@@ -161,7 +168,7 @@ pub fn prepare_branch_changes(
             changes.push(BranchChange::AddOrUpdate {
                 path: name,
                 mode,
-                data,
+                contents,
                 existed_executable,
             });
         } else {

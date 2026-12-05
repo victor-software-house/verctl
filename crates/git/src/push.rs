@@ -2,7 +2,7 @@
 //! (`gitprotocol-http(5)` and `gitprotocol-pack(5)`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
+use std::io::Write as _;
 use std::str;
 use std::time::Duration;
 
@@ -50,13 +50,7 @@ pub(crate) fn push_branch(
         return Ok(());
     }
 
-    let remote_oids: BTreeSet<gix::ObjectId> = advertisement
-        .refs
-        .values()
-        .copied()
-        .filter(|oid| !oid.is_null())
-        .collect();
-    let objects = pack::collect_push_objects(repo, new_oid, &remote_oids)?;
+    let objects = pack::collect_push_objects(repo, new_oid, &advertisement.have_oids)?;
     let pack_bytes = pack::encode_pack_v2(&objects)?;
 
     let caps = ReceiveCaps {
@@ -113,9 +107,10 @@ struct ReceiveCaps {
 }
 
 #[derive(Debug)]
-struct RefAdvertisement {
-    refs: BTreeMap<String, gix::ObjectId>,
-    capabilities: BTreeSet<String>,
+pub(crate) struct RefAdvertisement {
+    pub(crate) refs: BTreeMap<String, gix::ObjectId>,
+    pub(crate) have_oids: BTreeSet<gix::ObjectId>,
+    pub(crate) capabilities: BTreeSet<String>,
 }
 
 fn discover_refs(
@@ -153,7 +148,7 @@ pub(crate) fn parse_ref_advertisement(body: &[u8]) -> Result<RefAdvertisement> {
     let mut iter = packets.into_iter().peekable();
 
     match iter.next() {
-        Some(PktLine::Data(line))
+        Some(PktLine::Payload(line))
             if line.strip_suffix(b"\n").unwrap_or(&line) == b"# service=git-receive-pack" => {}
         other => bail!("unexpected git-receive-pack header: {other:?}"),
     }
@@ -162,11 +157,12 @@ pub(crate) fn parse_ref_advertisement(body: &[u8]) -> Result<RefAdvertisement> {
     }
 
     let mut refs = BTreeMap::new();
+    let mut have_oids = BTreeSet::new();
     let mut capabilities = BTreeSet::new();
     let mut first_ref_line = true;
 
     for packet in iter {
-        let PktLine::Data(raw) = packet else {
+        let PktLine::Payload(raw) = packet else {
             break;
         };
         let line = raw.strip_suffix(b"\n").unwrap_or(&raw);
@@ -194,10 +190,19 @@ pub(crate) fn parse_ref_advertisement(body: &[u8]) -> Result<RefAdvertisement> {
         }
         let oid = gix::ObjectId::from_hex(hex_oid.as_bytes())
             .with_context(|| format!("invalid remote oid {hex_oid:?} for {ref_name}"))?;
-        refs.insert(ref_name.to_owned(), oid);
+        if !oid.is_null() {
+            have_oids.insert(oid);
+        }
+        if ref_name != ".have" {
+            refs.insert(ref_name.to_owned(), oid);
+        }
     }
 
-    Ok(RefAdvertisement { refs, capabilities })
+    Ok(RefAdvertisement {
+        refs,
+        have_oids,
+        capabilities,
+    })
 }
 
 fn build_receive_pack_body(
@@ -235,10 +240,10 @@ pub(crate) fn parse_receive_status(
 
     if sideband == Sideband::Enabled {
         for packet in packets {
-            let PktLine::Data(data) = packet else {
+            let PktLine::Payload(frame) = packet else {
                 continue;
             };
-            let Some((&channel, payload)) = data.split_first() else {
+            let Some((&channel, payload)) = frame.split_first() else {
                 continue;
             };
             match channel {
@@ -265,7 +270,7 @@ pub(crate) fn parse_receive_status(
     let mut ref_ok = false;
 
     for packet in inner {
-        let PktLine::Data(raw) = packet else {
+        let PktLine::Payload(raw) = packet else {
             continue;
         };
         let line = String::from_utf8_lossy(raw.strip_suffix(b"\n").unwrap_or(&raw)).into_owned();
@@ -310,7 +315,7 @@ pub(crate) enum PktLine {
     Flush,
     Delim,
     ResponseEnd,
-    Data(Vec<u8>),
+    Payload(Vec<u8>),
 }
 
 pub(crate) fn encode_pkt_line(payload: &[u8], out: &mut Vec<u8>) -> Result<()> {
@@ -351,7 +356,7 @@ pub(crate) fn parse_pkt_lines(mut input: &[u8]) -> Result<Vec<PktLine>> {
                     "truncated pkt-line payload: expected {n} bytes, got {}",
                     input.len()
                 );
-                packets.push(PktLine::Data(input[4..n].to_vec()));
+                packets.push(PktLine::Payload(input[4..n].to_vec()));
                 input = &input[n..];
             }
         }

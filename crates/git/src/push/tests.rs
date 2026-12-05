@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
+use std::io::Write as _;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -61,17 +62,41 @@ fn sideband_response(band2_msg: Option<&str>, status_lines: &[&str]) -> Vec<u8> 
     body
 }
 
+fn tree_entries(bare_dir: &Path, rev: &str) -> Vec<(String, String)> {
+    git(bare_dir, &["ls-tree", "-r", rev])
+        .lines()
+        .map(|line| {
+            let (meta, path) = line.split_once('\t').expect("ls-tree tab separator");
+            let mode = meta.split_whitespace().next().expect("ls-tree mode");
+            (mode.to_owned(), path.to_owned())
+        })
+        .collect()
+}
+
 #[test]
 fn pkt_line_roundtrip_and_ref_advertisement_parsing() {
     let sha = "1111111111111111111111111111111111111111";
+    let have_sha = "2222222222222222222222222222222222222222";
     let body = info_refs_body(
-        &[(sha, "refs/heads/main")],
+        &[(sha, "refs/heads/main"), (have_sha, ".have")],
         "report-status side-band-64k delete-refs",
     );
     let parsed = parse_ref_advertisement(&body).expect("parse refs");
+    assert_eq!(parsed.refs.len(), 1);
     assert_eq!(parsed.refs["refs/heads/main"].to_string(), sha);
-    assert!(parsed.capabilities.contains("report-status"));
-    assert!(parsed.capabilities.contains("side-band-64k"));
+    let have_hex: BTreeSet<String> = parsed.have_oids.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        have_hex,
+        BTreeSet::from([sha.to_owned(), have_sha.to_owned()])
+    );
+    assert_eq!(
+        parsed.capabilities,
+        BTreeSet::from([
+            "delete-refs".to_owned(),
+            "report-status".to_owned(),
+            "side-band-64k".to_owned(),
+        ])
+    );
 
     let empty = info_refs_body(
         &[(
@@ -82,7 +107,11 @@ fn pkt_line_roundtrip_and_ref_advertisement_parsing() {
     );
     let empty_parsed = parse_ref_advertisement(&empty).expect("parse empty repo");
     assert!(empty_parsed.refs.is_empty());
-    assert!(empty_parsed.capabilities.contains("report-status"));
+    assert!(empty_parsed.have_oids.is_empty());
+    assert_eq!(
+        empty_parsed.capabilities,
+        BTreeSet::from(["report-status".to_owned()])
+    );
 
     let lines = parse_pkt_lines(b"000000010002").expect("control packets");
     assert_eq!(
@@ -92,15 +121,25 @@ fn pkt_line_roundtrip_and_ref_advertisement_parsing() {
     assert!(parse_pkt_lines(b"0003").is_err());
 }
 
-/// Emitted PACK v2 bytes pass `git index-pack --strict --verify` and unpack
-/// cleanly into a real bare clone carrying the base commit.
+/// Emitted PACK v2 bytes pass `git unpack-objects --strict` into a real bare
+/// clone carrying the base commit and preserve `100644`, `100755`, `120000`,
+/// and deletions.
 #[test]
-fn pack_v2_validates_with_git_index_pack_and_unpacks_into_bare_repo() {
+fn pack_v2_validates_with_git_unpack_and_preserves_modes() {
     let suite = Suite::new("git-pack-v2");
     let built = GitScenario::new(suite.scenario("src"))
         .step("base", "init", |repo| {
             repo.file("Cargo.toml", "version = \"0.1.0\"\n");
-            repo.file(".changeset/bump.md", "---\ndemo: patch\n---\n\nFix.\n");
+            repo.file(
+                ".changeset/bump.md",
+                indoc! {"
+                    ---
+                    demo: patch
+                    ---
+
+                    Fix.
+                "},
+            );
         })
         .build();
     let base_sha = built.sha("base");
@@ -117,13 +156,17 @@ fn pack_v2_validates_with_git_index_pack_and_unpacks_into_bare_repo() {
         ],
     );
 
-    fs::write(built.path().join("Cargo.toml"), "version = \"0.1.1\"\n").unwrap();
-    let script = built.path().join("bin/run.sh");
-    fs::create_dir_all(script.parent().unwrap()).unwrap();
-    fs::write(&script, "#!/bin/sh\necho ok\n").unwrap();
+    built.root().file("Cargo.toml", "version = \"0.1.1\"\n");
+    let script = built.root().file(
+        "bin/run.sh",
+        indoc! {"
+            #!/bin/sh
+            echo ok
+        "},
+    );
     fs::set_permissions(&script, Permissions::from_mode(0o755)).unwrap();
     symlink("Cargo.toml", built.path().join("Cargo.link")).unwrap();
-    fs::remove_file(built.path().join(".changeset/bump.md")).unwrap();
+    built.root().remove(".changeset/bump.md");
 
     let repo = discover(built.path()).unwrap();
     let workdir = absolute_workdir(&repo).unwrap();
@@ -157,7 +200,6 @@ fn pack_v2_validates_with_git_index_pack_and_unpacks_into_bare_repo() {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn git unpack-objects");
-    use std::io::Write as _;
     unpack
         .stdin
         .take()
@@ -171,21 +213,94 @@ fn pack_v2_validates_with_git_index_pack_and_unpacks_into_bare_repo() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let new_hex = new_oid.to_string();
-    let tree = git(bare.path(), &["ls-tree", "-r", &new_hex]);
-    assert!(
-        tree.contains("100644 blob") && tree.contains("Cargo.toml"),
-        "{tree}"
+    let entries = tree_entries(bare.path(), &new_oid.to_string());
+    assert_eq!(
+        entries,
+        vec![
+            ("120000".to_owned(), "Cargo.link".to_owned()),
+            ("100644".to_owned(), "Cargo.toml".to_owned()),
+            ("100755".to_owned(), "bin/run.sh".to_owned()),
+        ]
     );
-    assert!(
-        tree.contains("100755 blob") && tree.contains("bin/run.sh"),
-        "{tree}"
+}
+
+#[test]
+fn collect_push_objects_stops_at_remote_ancestors_and_shallow_boundaries() {
+    let suite = Suite::new("git-pack-bounds");
+    let built = GitScenario::new(suite.scenario("src"))
+        .step("root", "root commit", |repo| {
+            repo.file("README.md", "root\n");
+            repo.file("Cargo.toml", "version = \"0.1.0\"\n");
+        })
+        .step("mid", "middle commit", |repo| {
+            repo.file("Cargo.toml", "version = \"0.1.1\"\n");
+        })
+        .step("tip", "tip commit", |repo| {
+            repo.file("Cargo.toml", "version = \"0.1.2\"\n");
+        })
+        .build();
+
+    let tip_oid = gix::ObjectId::from_hex(built.sha("tip").as_bytes()).unwrap();
+    git(built.path(), &["checkout", "-q", built.sha("mid")]);
+    built.root().file("Cargo.toml", "version = \"0.1.3\"\n");
+
+    let repo = discover(built.path()).unwrap();
+    let workdir = absolute_workdir(&repo).unwrap();
+    let mid_parent = repo.head_commit().unwrap();
+    let new_oid = write_commit_on_branch(
+        &repo,
+        &workdir,
+        &mid_parent,
+        "verctl/release/main",
+        "chore(release): version packages",
+        &[built.path().join("Cargo.toml")],
+    )
+    .unwrap()
+    .expect("commit oid");
+
+    let objects = pack::collect_push_objects(&repo, new_oid, &BTreeSet::from([tip_oid])).unwrap();
+    let commit_count = objects.iter().filter(|object| object.kind == 1).count();
+    assert_eq!(
+        commit_count, 1,
+        "ancestor of remote tip must not walk full history"
     );
-    assert!(
-        tree.contains("120000 blob") && tree.contains("Cargo.link"),
-        "{tree}"
+
+    let shallow_dir = suite.scenario("shallow");
+    let src_url = format!("file://{}", built.path().display());
+    git(
+        shallow_dir.path(),
+        &["clone", "-q", "--depth", "1", &src_url, "."],
     );
-    assert!(!tree.contains(".changeset/bump.md"), "{tree}");
+    shallow_dir.file("Cargo.toml", "version = \"0.2.0\"\n");
+
+    let shallow_repo = discover(shallow_dir.path()).unwrap();
+    let shallow_workdir = absolute_workdir(&shallow_repo).unwrap();
+    let shallow_parent = shallow_repo.head_commit().unwrap();
+    let shallow_new = write_commit_on_branch(
+        &shallow_repo,
+        &shallow_workdir,
+        &shallow_parent,
+        "verctl/release/main",
+        "chore(release): shallow push",
+        &[shallow_dir.path().join("Cargo.toml")],
+    )
+    .unwrap()
+    .expect("shallow commit oid");
+
+    let unknown_remote =
+        BTreeSet::from([
+            gix::ObjectId::from_hex(b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap(),
+        ]);
+    let shallow_objects =
+        pack::collect_push_objects(&shallow_repo, shallow_new, &unknown_remote).unwrap();
+    let shallow_commits = shallow_objects
+        .iter()
+        .filter(|object| object.kind == 1)
+        .count();
+    assert_eq!(
+        shallow_commits, 2,
+        "shallow clone must stop at shallow boundary instead of reading missing parent"
+    );
 }
 
 #[tokio::test]
@@ -197,7 +312,7 @@ async fn smart_http_push_discovers_refs_sends_pack_and_handles_rejections() {
         })
         .build();
     let base_sha = built.sha("base").to_owned();
-    fs::write(built.path().join("Cargo.toml"), "version = \"0.1.1\"\n").unwrap();
+    built.root().file("Cargo.toml", "version = \"0.1.1\"\n");
 
     let repo = discover(built.path()).unwrap();
     let workdir = absolute_workdir(&repo).unwrap();
@@ -290,9 +405,10 @@ async fn smart_http_push_discovers_refs_sends_pack_and_handles_rejections() {
         token,
     )
     .unwrap_err();
-    let msg = format!("{err:#}");
-    assert!(msg.contains("pre-receive hook declined"), "{msg}");
-    assert!(msg.contains("protected branch"), "{msg}");
+    assert_eq!(
+        format!("{err:#}"),
+        "git push rejected refs/heads/verctl/release/main pre-receive hook declined (remote: protected branch)"
+    );
 
     let mut band3 = vec![3_u8];
     band3.extend_from_slice(format!("fatal: denied {token}").as_bytes());
@@ -305,9 +421,10 @@ async fn smart_http_push_discovers_refs_sends_pack_and_handles_rejections() {
         token,
     )
     .unwrap_err();
-    let msg = format!("{err:#}");
-    assert!(msg.contains("<redacted>"), "{msg}");
-    assert!(!msg.contains(token), "{msg}");
+    assert_eq!(
+        format!("{err:#}"),
+        "git push remote error: fatal: denied <redacted>"
+    );
 }
 
 #[test]
@@ -343,7 +460,7 @@ fn ssh_commit_signing_produces_git_verified_signature_and_validates_config() {
         built.path(),
         &["config", "user.signingkey", key_path.to_str().unwrap()],
     );
-    fs::write(built.path().join("Cargo.toml"), "version = \"0.1.1\"\n").unwrap();
+    built.root().file("Cargo.toml", "version = \"0.1.1\"\n");
 
     let repo = discover(built.path()).unwrap();
     let workdir = absolute_workdir(&repo).unwrap();
@@ -365,9 +482,8 @@ fn ssh_commit_signing_produces_git_verified_signature_and_validates_config() {
         "{raw_commit}"
     );
 
-    let pubkey = fs::read_to_string(key_dir.path().join("id_ed25519.pub")).unwrap();
-    let allowed = key_dir.path().join("allowed_signers");
-    fs::write(&allowed, format!("* {pubkey}")).unwrap();
+    let pubkey = key_dir.read("id_ed25519.pub");
+    let allowed = key_dir.file("allowed_signers", format!("* {pubkey}"));
     let verify = Command::new("git")
         .current_dir(built.path())
         .args([
@@ -396,7 +512,10 @@ fn ssh_commit_signing_produces_git_verified_signature_and_validates_config() {
         &[built.path().join("Cargo.toml")],
     )
     .unwrap_err();
-    assert!(format!("{err:#}").contains("user.signingkey"), "{err:#}");
+    assert_eq!(
+        format!("{err:#}"),
+        "commit.gpgsign is true, but user.signingkey is unset"
+    );
 
     git(built.path(), &["config", "user.signingkey", "dummy"]);
     git(built.path(), &["config", "gpg.format", "x509"]);
@@ -411,9 +530,9 @@ fn ssh_commit_signing_produces_git_verified_signature_and_validates_config() {
         &[built.path().join("Cargo.toml")],
     )
     .unwrap_err();
-    assert!(
-        format!("{err:#}").contains("unsupported gpg.format"),
-        "{err:#}"
+    assert_eq!(
+        format!("{err:#}"),
+        r#"unsupported gpg.format "x509": expected "ssh" or "openpgp""#
     );
 }
 
@@ -423,8 +542,23 @@ fn prepare_branch_changes_classifies_github_graphql_eligibility() {
     let built = GitScenario::new(suite.scenario("repo"))
         .step("base", "init", |repo| {
             repo.file("Cargo.toml", "version = \"0.1.0\"\n");
-            repo.file(".changeset/a.md", "---\ndemo: patch\n---\n\nFix.\n");
-            repo.file("scripts/existing.sh", "#!/bin/sh\necho old\n");
+            repo.file(
+                ".changeset/a.md",
+                indoc! {"
+                    ---
+                    demo: patch
+                    ---
+
+                    Fix.
+                "},
+            );
+            repo.file(
+                "scripts/existing.sh",
+                indoc! {"
+                    #!/bin/sh
+                    echo old
+                "},
+            );
         })
         .build();
 
@@ -439,9 +573,15 @@ fn prepare_branch_changes_classifies_github_graphql_eligibility() {
             .is_none()
     );
 
-    fs::write(built.path().join("Cargo.toml"), "version = \"0.1.1\"\n").unwrap();
-    fs::write(&existing_exec, "#!/bin/sh\necho new\n").unwrap();
-    fs::remove_file(built.path().join(".changeset/a.md")).unwrap();
+    built.root().file("Cargo.toml", "version = \"0.1.1\"\n");
+    built.root().file(
+        "scripts/existing.sh",
+        indoc! {"
+            #!/bin/sh
+            echo new
+        "},
+    );
+    built.root().remove(".changeset/a.md");
 
     let eligible = prepare_branch_changes(
         built.path(),
@@ -460,7 +600,7 @@ fn prepare_branch_changes_classifies_github_graphql_eligibility() {
             path,
             mode: EntryMode::Executable,
             existed_executable: true,
-            data: _,
+            contents: _,
         } if path == "scripts/existing.sh"
     )));
     assert!(eligible.changes.iter().any(|change| matches!(
@@ -468,8 +608,23 @@ fn prepare_branch_changes_classifies_github_graphql_eligibility() {
         BranchChange::Delete { path } if path == ".changeset/a.md"
     )));
 
-    let new_exec = built.path().join("scripts/new.sh");
-    fs::write(&new_exec, "#!/bin/sh\necho hi\n").unwrap();
+    fs::set_permissions(&existing_exec, Permissions::from_mode(0o644)).unwrap();
+    let downgraded = prepare_branch_changes(built.path(), &[existing_exec.clone()])
+        .unwrap()
+        .expect("mode downgrade");
+    assert!(
+        !downgraded.is_github_graphql_eligible(),
+        "downgrading 100755 to 100644 must route through Smart HTTP"
+    );
+    fs::set_permissions(&existing_exec, Permissions::from_mode(0o755)).unwrap();
+
+    let new_exec = built.root().file(
+        "scripts/new.sh",
+        indoc! {"
+            #!/bin/sh
+            echo hi
+        "},
+    );
     fs::set_permissions(&new_exec, Permissions::from_mode(0o755)).unwrap();
     let with_new_exec = prepare_branch_changes(built.path(), &[new_exec])
         .unwrap()
@@ -492,16 +647,14 @@ fn ssh_key_literal_writes_0600_temp_file_for_program() {
             repo.file("Cargo.toml", "version = \"0.1.0\"\n");
         })
         .build();
-    let stub = suite.scenario("stub").path().join("fake-ssh-keygen.sh");
-    fs::write(
-        &stub,
+    let stub = suite.scenario("stub").file(
+        "fake-ssh-keygen.sh",
         indoc! {r#"
             #!/bin/sh
             cat >/dev/null
             printf '-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----\n'
         "#},
-    )
-    .unwrap();
+    );
     fs::set_permissions(&stub, Permissions::from_mode(0o755)).unwrap();
 
     git(built.path(), &["config", "commit.gpgsign", "true"]);
@@ -518,7 +671,7 @@ fn ssh_key_literal_writes_0600_temp_file_for_program() {
             "key::ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyLiteral",
         ],
     );
-    fs::write(built.path().join("Cargo.toml"), "version = \"0.1.1\"\n").unwrap();
+    built.root().file("Cargo.toml", "version = \"0.1.1\"\n");
 
     let repo = discover(built.path()).unwrap();
     let workdir = absolute_workdir(&repo).unwrap();

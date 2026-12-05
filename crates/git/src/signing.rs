@@ -66,7 +66,7 @@ pub(crate) fn sign_commit_if_configured(
                 .map_or_else(|| "gpg".to_owned(), |val| val.to_str_lossy().into_owned());
             sign_openpgp(&program, &signing_key, &payload)?
         }
-        other => bail!("unsupported gpg.format {other:?}: expected \"ssh\" or \"openpgp\""),
+        other => bail!(r#"unsupported gpg.format {other:?}: expected "ssh" or "openpgp""#),
     };
     Ok(Some(signature))
 }

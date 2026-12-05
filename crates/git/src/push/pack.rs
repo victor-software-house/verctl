@@ -1,7 +1,7 @@
 //! Minimal Git PACK v2 object collector and binary encoder
 //! (`gitformat-pack(5)`).
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 use std::io::Write as _;
 
 use anyhow::{Context, Result, bail};
@@ -21,53 +21,57 @@ const OBJ_TAG: u8 = 4;
 #[derive(Debug)]
 pub(super) struct PackObject {
     pub(super) kind: u8,
-    pub(super) data: Vec<u8>,
+    pub(super) bytes: Vec<u8>,
 }
 
 /// Collects the minimal set of commits, trees, and blobs reachable from
-/// `new_commit` that are not already advertised in `remote_oids`.
+/// `new_commit` that are not already reachable from `remote_oids`.
 ///
-/// Walks commits backwards from `new_commit` stopping at any commit present in
-/// `remote_oids`, and collects only tree/blob objects absent from the parent
-/// commits' trees.
+/// Uses `gix`'s commit revision walk with hidden remote tips so ancestors of
+/// advertised remote refs are excluded in O(new commits) and shallow clones
+/// stop cleanly at `repo.shallow_commits()` instead of failing on grafted
+/// parents.
 pub(super) fn collect_push_objects(
     repo: &gix::Repository,
     new_commit: gix::ObjectId,
     remote_oids: &BTreeSet<gix::ObjectId>,
 ) -> Result<Vec<PackObject>> {
-    let mut commits_to_send = Vec::new();
-    let mut visited_commits = BTreeSet::new();
-    let mut queue = VecDeque::from([new_commit]);
-    let mut boundary_trees = BTreeSet::new();
+    let local_remote_commits: Vec<gix::ObjectId> = remote_oids
+        .iter()
+        .filter_map(|oid| {
+            repo.find_object(*oid)
+                .ok()
+                .and_then(|object| object.peel_to_commit().ok())
+                .map(|commit| commit.id().detach())
+        })
+        .collect();
 
-    while let Some(oid) = queue.pop_front() {
-        if remote_oids.contains(&oid) {
-            if let Ok(commit) = repo.find_commit(oid)
-                && let Ok(tree_id) = commit.tree_id()
-            {
-                boundary_trees.insert(tree_id.detach());
-            }
-            continue;
+    let walk = repo
+        .rev_walk([new_commit])
+        .with_hidden(local_remote_commits)
+        .all()
+        .with_context(|| format!("walk commits from {new_commit} for push"))?;
+
+    let mut commits_to_send = Vec::new();
+    let mut sending_commits = BTreeSet::new();
+    let mut walk_parents: Vec<gix::ObjectId> = Vec::new();
+    for info in walk {
+        let info =
+            info.with_context(|| format!("read commit while walking {new_commit} for push"))?;
+        if sending_commits.insert(info.id) {
+            walk_parents.extend(info.parent_ids.iter().copied());
+            commits_to_send.push(info.id);
         }
-        if !visited_commits.insert(oid) {
-            continue;
+    }
+
+    let mut boundary_trees = BTreeSet::new();
+    for parent_oid in walk_parents {
+        if !sending_commits.contains(&parent_oid)
+            && let Ok(parent_commit) = repo.find_commit(parent_oid)
+            && let Ok(tree_id) = parent_commit.tree_id()
+        {
+            boundary_trees.insert(tree_id.detach());
         }
-        let commit = repo
-            .find_commit(oid)
-            .with_context(|| format!("read commit {oid} for push"))?;
-        let parents: Vec<gix::ObjectId> = commit.parent_ids().map(gix::Id::detach).collect();
-        for parent in &parents {
-            if remote_oids.contains(parent) {
-                if let Ok(parent_commit) = repo.find_commit(*parent)
-                    && let Ok(tree_id) = parent_commit.tree_id()
-                {
-                    boundary_trees.insert(tree_id.detach());
-                }
-            } else {
-                queue.push_back(*parent);
-            }
-        }
-        commits_to_send.push(oid);
     }
 
     let mut have_objects = BTreeSet::new();
@@ -171,7 +175,7 @@ fn push_raw_object(
     };
     out.push(PackObject {
         kind,
-        data: object.data.clone(),
+        bytes: object.data.clone(),
     });
     Ok(())
 }
@@ -186,10 +190,10 @@ pub(super) fn encode_pack_v2(objects: &[PackObject]) -> Result<Vec<u8>> {
     pack.extend_from_slice(&count.to_be_bytes());
 
     for object in objects {
-        write_entry_header(object.kind, object.data.len(), &mut pack)?;
+        write_entry_header(object.kind, object.bytes.len(), &mut pack)?;
         let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
         encoder
-            .write_all(&object.data)
+            .write_all(&object.bytes)
             .context("compress pack object")?;
         let compressed = encoder.finish().context("finish pack object compression")?;
         pack.extend_from_slice(&compressed);
