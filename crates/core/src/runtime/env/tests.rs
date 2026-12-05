@@ -1,4 +1,4 @@
-use super::{github_server_url_from, in_ci_from};
+use super::{MISE_ENV_MARKERS, github_server_url_from, in_ci_from, is_in_mise_from};
 
 #[test]
 fn github_server_url_defaults_to_github_com() {
@@ -34,4 +34,16 @@ fn in_ci_detects_ci_and_github_actions_values() {
     assert!(in_ci_from(None, Some("true")));
     assert!(in_ci_from(Some("false"), Some("TRUE")));
     assert!(in_ci_from(Some("0"), Some(" true ")));
+}
+
+#[test]
+fn is_in_mise_detects_each_marker_and_ignores_blank_values() {
+    assert!(!is_in_mise_from(|_| None));
+    assert!(!is_in_mise_from(|_| Some("   ".to_owned())));
+    for marker in MISE_ENV_MARKERS {
+        assert!(
+            is_in_mise_from(|key| (key == marker).then(|| "1".to_owned())),
+            "{marker}"
+        );
+    }
 }

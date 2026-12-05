@@ -22,20 +22,20 @@ fn stderr(output: &Output) -> String {
 }
 
 #[test]
-fn each_shell_registers_verctl_through_complete() {
+fn each_shell_registers_ver_through_complete() {
     for shell in ["bash", "zsh", "fish", "powershell", "pwsh", "elvish"] {
         let output = run(&["completion", shell], &[]);
         assert!(output.status.success(), "{shell}: {}", stderr(&output));
         let script = stdout(&output);
         assert!(script.contains("COMPLETE"), "{shell}: {script}");
-        assert!(script.contains("verctl"), "{shell}: {script}");
+        assert!(script.contains("ver"), "{shell}: {script}");
     }
 }
 
 #[test]
 fn complete_offers_status_for_a_prefix() {
     let output = run(
-        &["--", "verctl", "st"],
+        &["--", "ver", "st"],
         &[("COMPLETE", "bash"), ("_CLAP_COMPLETE_INDEX", "1")],
     );
     assert!(output.status.success(), "{}", stderr(&output));

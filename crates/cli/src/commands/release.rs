@@ -214,6 +214,7 @@ pub(crate) fn asset_report(args: &AssetArgs, release: &ReleaseArgs) -> Result<As
         plan: planned,
         tarball: staged.first().map(|path| path.display().to_string()),
         prebuilt: prebuilt.map(|path| path.display().to_string()),
+        notices: Vec::new(),
     })
 }
 
@@ -252,6 +253,7 @@ pub(crate) fn packslip_report(
     };
     Ok(PackslipReport {
         signed: packslip::run(&request, &context)?,
+        notices: Vec::new(),
     })
 }
 
@@ -276,5 +278,6 @@ pub(crate) fn vendored_report(
         plan: planned,
         archive: Some(archive.display().to_string()),
         uploaded,
+        notices: Vec::new(),
     })
 }

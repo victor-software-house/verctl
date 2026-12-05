@@ -2,6 +2,8 @@ use ctl_core::prelude::{Document, Fields, Present, Table};
 use serde::Serialize;
 use verctl::ci;
 
+use super::with_warnings;
+
 #[derive(Serialize)]
 pub(crate) struct InstructionsReport {
     instructions: String,
@@ -32,6 +34,8 @@ pub(crate) struct VersionReport {
     pub(crate) closed_pr: Option<String>,
     pub(crate) after: Vec<String>,
     pub(crate) dry_run: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) notices: Vec<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -56,7 +60,7 @@ impl Present for VersionReport {
             if self.dry_run {
                 fields = fields.row("dry-run", "nothing written");
             }
-            return Document::new().fields(fields);
+            return with_warnings(Document::new().fields(fields), &self.notices);
         }
         let mut document = Document::new();
         if !self.bumps.is_empty() {
@@ -95,7 +99,8 @@ impl Present for VersionReport {
         if self.dry_run {
             fields = fields.row("dry-run", "nothing written");
         }
-        if fields.is_empty() { document } else { document.fields(fields) }
+        let document = if fields.is_empty() { document } else { document.fields(fields) };
+        with_warnings(document, &self.notices)
     }
 }
 

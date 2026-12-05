@@ -379,7 +379,7 @@ fn the_example_pin_rewrites_the_file_it_names() {
 }
 
 #[test]
-fn example_mise_toml_declares_only_the_task_include_pin() {
+fn example_mise_toml_declares_direct_packslip_lazy_tool() {
     let raw = fs::read_to_string(common::repo_root().as_path().join("examples/mise.toml"))
         .expect("read examples/mise.toml");
     let active_lines: Vec<&str> = raw
@@ -388,17 +388,21 @@ fn example_mise_toml_declares_only_the_task_include_pin() {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .collect();
     assert!(
-        !active_lines
-            .iter()
-            .any(|line| *line == "[tools]" || line.starts_with("[tools.")),
-        "examples/mise.toml must not declare a duplicate [tools] pin: {raw}"
+        active_lines.iter().any(|line| *line == "[tools]"),
+        "examples/mise.toml must declare [tools]: {raw}"
     );
     assert!(
         active_lines.iter().any(|line| {
-            line.contains(
-                "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v",
-            )
+            line.contains(r#""packslip:victor-software-house/verctl""#)
+                && line.contains("lazy = true")
+                && line.contains(r#"lazy_bins = ["ver"]"#)
         }),
-        "examples/mise.toml must pin verctl through its ?ref= task include: {raw}"
+        "examples/mise.toml must declare lazy packslip:victor-software-house/verctl for ver: {raw}"
+    );
+    assert!(
+        !active_lines
+            .iter()
+            .any(|line| line.contains("git::https://github.com/victor-software-house/verctl.git")),
+        "examples/mise.toml must not use a remote git:: task include: {raw}"
     );
 }

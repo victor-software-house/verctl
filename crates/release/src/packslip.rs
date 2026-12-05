@@ -337,7 +337,9 @@ pub fn run(request: &Request<'_>, context: &Context) -> Result<Signed> {
         .map(|oidc| signer_identity(oidc, &context.server))
         .transpose()?;
     let create = create_argv(request, context, key.as_deref(), &release_toml, &artifacts)?;
-    process::run_inherit(&create, TIMEOUT).context("packslip create")?;
+    process::run_inherit(&create, TIMEOUT).context(
+        r#"packslip create (ensure packslip is on PATH, for example via [tools] packslip = { version = "1.11.5", lazy = true, lazy_bins = ["packslip"] } in mise.toml)"#,
+    )?;
     let bundle = request.assets_dir.join(assets::BUNDLE);
     ensure!(
         bundle.is_file(),

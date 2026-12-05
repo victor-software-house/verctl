@@ -3,16 +3,22 @@ use serde::Serialize;
 use verctl::{registry_check, semver_check, trust_check, versions};
 
 use super::registry::{registry_details, registry_summary, trust_details, trust_summary};
+use super::with_warnings;
 
 #[derive(Serialize)]
 pub(crate) struct SemverReport {
     pub(crate) crates: Vec<semver_check::Row>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) notices: Vec<String>,
 }
 
 impl Present for SemverReport {
     fn present(&self) -> Document {
         if self.crates.is_empty() {
-            return Document::new().fields(Fields::new().row("no-op", "no crates.io crate"));
+            return with_warnings(
+                Document::new().fields(Fields::new().row("no-op", "no crates.io crate")),
+                &self.notices,
+            );
         }
         let table = self.crates.iter().fold(
             Table::new(vec!["name", "version", "baseline", "semver"]).id_column(0),
@@ -33,7 +39,7 @@ impl Present for SemverReport {
                 ])
             },
         );
-        Document::new().table(table)
+        with_warnings(Document::new().table(table), &self.notices)
     }
 }
 

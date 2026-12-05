@@ -41,4 +41,4 @@ runs:
         VERCTL_DRY_RUN: ${{ inputs.dry-run }}
         VERCTL_ASSETS_DIR: ${{ inputs.assets-dir }}
         VERCTL_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-      run: exec verctl release
+      run: exec ver release

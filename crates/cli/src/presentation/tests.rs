@@ -248,6 +248,7 @@ fn empty_version_dry_run_reports_both_states() {
         closed_pr: None,
         after: Vec::new(),
         dry_run: true,
+        notices: Vec::new(),
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
         .width(80)
@@ -269,6 +270,7 @@ fn closed_stale_version_pr_renders_closed_row() {
         closed_pr: Some(url.to_owned()),
         after: Vec::new(),
         dry_run: false,
+        notices: Vec::new(),
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
         .width(80)

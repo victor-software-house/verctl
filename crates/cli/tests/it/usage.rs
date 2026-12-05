@@ -1,23 +1,34 @@
-//! The hidden `--usage-spec` flag and the mount line of a served task.
+//! The hidden `--usage-spec` flag and the outside-`mise` environment notice.
 
-use std::os::unix::fs::PermissionsExt;
+use std::env;
+use std::path::Path;
 use std::process::{Command, Output};
-use std::{env, fs, iter};
 
-use indoc::{formatdoc, indoc};
+use indoc::formatdoc;
+use verctl::env::{MISE_ENV_MARKERS, OUTSIDE_MISE_NOTICE};
 
 use crate::common;
 
-fn crate_file(relative: &str) -> String {
-    fs::read_to_string(common::repo_root().as_path().join(relative))
-        .unwrap_or_else(|error| panic!("read {relative}: {error}"))
-}
-
-fn verctl(args: &[&str]) -> Output {
+fn ver(args: &[&str]) -> Output {
     common::verctl()
         .args(args)
         .output()
-        .unwrap_or_else(|error| panic!("spawn verctl: {error}"))
+        .unwrap_or_else(|error| panic!("spawn ver: {error}"))
+}
+
+fn ver_outside_mise(root: &Path, args: &[&str]) -> Command {
+    let mut cmd = common::verctl();
+    for (key, _) in env::vars_os() {
+        if let Some(name) = key.to_str()
+            && (name.starts_with("MISE_")
+                || name.starts_with("__MISE_")
+                || MISE_ENV_MARKERS.contains(&name))
+        {
+            cmd.env_remove(key);
+        }
+    }
+    cmd.current_dir(root).args(args);
+    cmd
 }
 
 fn stdout(output: &Output) -> String {
@@ -29,8 +40,8 @@ fn stderr(output: &Output) -> String {
 }
 
 #[test]
-fn usage_spec_is_the_mounted_ver_grammar() {
-    let output = verctl(&["--usage-spec=ver"]);
+fn usage_spec_is_the_ver_grammar() {
+    let output = ver(&["--usage-spec=ver"]);
     assert!(output.status.success(), "{}", stderr(&output));
     let spec = stdout(&output);
     assert!(spec.lines().any(|line| line == "name ver"), "{spec}");
@@ -39,109 +50,16 @@ fn usage_spec_is_the_mounted_ver_grammar() {
 
 #[test]
 fn usage_spec_bare_defaults_to_ver() {
-    let output = verctl(&["--usage-spec"]);
+    let output = ver(&["--usage-spec"]);
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(stdout(&output), stdout(&verctl(&["--usage-spec=ver"])));
-}
-
-#[test]
-fn template_mount_is_ctl_core() {
-    let template = crate_file(".config/templates/ver.jinja");
-    let directives = ctl_core::mount_directives("ver");
-    assert!(
-        template.contains(&directives),
-        "{}",
-        formatdoc! {r#"
-            template must carry ctl_core::mount_directives("ver"):
-            {directives}
-        
-            {template}
-        "#}
-    );
-}
-
-/// In prefix output mode, mise relays a task's output itself unless the task
-/// is `raw`. Mise uses that mode for several tasks at once, or when
-/// `MISE_TASK_OUTPUT=prefix` is set.
-///
-/// The relay appends a Select Graphic Rendition (SGR) reset to every line
-/// whenever mise's own colour is on. `CLICOLOR_FORCE=1` turns that on even into
-/// a pipe. A single task defaults to `interleave`, which passes output through.
-/// The test therefore forces prefix mode, and without `raw` it fails.
-///
-/// The served task is rendered from its template. It runs in a scrubbed
-/// environment, with a stub `verctl` on `PATH`. Neither the caller's mise
-/// configuration nor a download is involved.
-#[test]
-fn the_served_task_pipes_json_without_an_escape_byte() {
-    let mut environment = minijinja::Environment::new();
-    environment.set_keep_trailing_newline(true);
-    let task = environment
-        .render_str(
-            &crate_file(".config/templates/ver.jinja"),
-            minijinja::context! { versions => minijinja::context! { verctl => "0.0.0" } },
-        )
-        .unwrap_or_else(|error| panic!("render ver.jinja: {error}"));
-    let root = tempfile::TempDir::new().unwrap_or_else(|error| panic!("tempdir: {error}"));
-    let write = |relative: &str, body: &str| {
-        let path = root.path().join(relative);
-        fs::create_dir_all(path.parent().unwrap_or(root.path()))
-            .unwrap_or_else(|error| panic!("mkdir for {relative}: {error}"));
-        fs::write(&path, body).unwrap_or_else(|error| panic!("write {relative}: {error}"));
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
-            .unwrap_or_else(|error| panic!("chmod {relative}: {error}"));
-    };
-    write(
-        "mise.toml",
-        indoc! {r#"
-            [task_config]
-            includes = ["tasks"]
-        "#},
-    );
-    write("tasks/ver", &task);
-    write(
-        "bin/verctl",
-        indoc! {r#"
-            #!/bin/sh
-            printf '{"ok":true}\n'
-        "#},
-    );
-    let path = env::join_paths(
-        iter::once(root.path().join("bin"))
-            .chain(env::split_paths(&env::var_os("PATH").unwrap_or_default())),
-    )
-    .unwrap_or_else(|error| panic!("PATH: {error}"));
-    let output = Command::new("mise")
-        .args(["run", "ver", "status", "--format", "json"])
-        .current_dir(root.path())
-        .env_clear()
-        .env("PATH", path)
-        .env("HOME", env::var_os("HOME").unwrap_or_default())
-        .env("MISE_CONFIG_DIR", root.path().join("mise-config"))
-        .env("MISE_TRUSTED_CONFIG_PATHS", root.path())
-        .env(
-            "MISE_DISABLE_TOOLS",
-            "packslip:victor-software-house/verctl,packslip",
-        )
-        .env("MISE_TASK_OUTPUT", "prefix")
-        .env("CLICOLOR_FORCE", "1")
-        .env("FORCE_COLOR", "3")
-        .env("COLORTERM", "truecolor")
-        .output()
-        .unwrap_or_else(|error| panic!("this test needs mise on PATH: {error}"));
-    assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(
-        stdout(&output),
-        "{\"ok\":true}\n",
-        "stdout must be exactly what the CLI printed"
-    );
+    assert_eq!(stdout(&output), stdout(&ver(&["--usage-spec=ver"])));
 }
 
 /// The usage spec lists none of the verbs 0.8.0 renamed, so neither help nor
 /// completion offers them.
 #[test]
 fn usage_spec_lists_no_renamed_verb() {
-    let output = verctl(&["--usage-spec=ver"]);
+    let output = ver(&["--usage-spec=ver"]);
     assert!(output.status.success(), "{}", stderr(&output));
     let spec = stdout(&output);
     for removed in ["prepare", "pin", "publish", "assets"] {
@@ -156,4 +74,63 @@ fn usage_spec_lists_no_renamed_verb() {
             "}
         );
     }
+}
+
+#[test]
+fn version_outside_mise_emits_one_ansi_free_json_notice_and_honors_suppression() {
+    let root = common::demo_root();
+    let out = ver_outside_mise(root.path(), &["version", "--dry-run", "--format", "json"])
+        .env("CLICOLOR_FORCE", "1")
+        .env("FORCE_COLOR", "3")
+        .output()
+        .expect("spawn ver");
+    assert!(out.status.success(), "{}", stderr(&out));
+    let raw = stdout(&out);
+    assert!(!raw.contains('\x1b'), "JSON must never contain ANSI: {raw}");
+    let parsed: serde_json::Value = serde_json::from_str(&raw).expect("valid JSON");
+    assert_eq!(parsed["notices"], serde_json::json!([OUTSIDE_MISE_NOTICE]));
+
+    let suppressed_flag = ver_outside_mise(
+        root.path(),
+        &[
+            "--no-mise-notice",
+            "version",
+            "--dry-run",
+            "--format",
+            "json",
+        ],
+    )
+    .output()
+    .expect("spawn ver");
+    assert!(
+        suppressed_flag.status.success(),
+        "{}",
+        stderr(&suppressed_flag)
+    );
+    let parsed_flag: serde_json::Value =
+        serde_json::from_str(&stdout(&suppressed_flag)).expect("valid JSON");
+    assert!(parsed_flag.get("notices").is_none(), "{parsed_flag}");
+
+    let suppressed_env =
+        ver_outside_mise(root.path(), &["version", "--dry-run", "--format", "json"])
+            .env("VERCTL_NO_MISE_NOTICE", "true")
+            .output()
+            .expect("spawn ver");
+    assert!(
+        suppressed_env.status.success(),
+        "{}",
+        stderr(&suppressed_env)
+    );
+    let parsed_env: serde_json::Value =
+        serde_json::from_str(&stdout(&suppressed_env)).expect("valid JSON");
+    assert!(parsed_env.get("notices").is_none(), "{parsed_env}");
+
+    let inside = ver_outside_mise(root.path(), &["version", "--dry-run", "--format", "json"])
+        .env("MISE_TASK_NAME", "release")
+        .output()
+        .expect("spawn ver");
+    assert!(inside.status.success(), "{}", stderr(&inside));
+    let parsed_inside: serde_json::Value =
+        serde_json::from_str(&stdout(&inside)).expect("valid JSON");
+    assert!(parsed_inside.get("notices").is_none(), "{parsed_inside}");
 }

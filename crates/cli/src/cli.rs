@@ -21,6 +21,7 @@ pub use release::{
 /// command line wins over its variable, and an empty variable is unset.
 #[derive(Debug, Parser)]
 #[command(
+    name = "ver",
     version,
     about = "Stack-agnostic version PRs from Changesets-format fragments",
     arg_required_else_help = true,
@@ -40,6 +41,10 @@ pub struct Cli {
     /// ignore an unknown variable.
     #[arg(long, global = true, value_name = "VERSION")]
     pub min_version: Option<Version>,
+    /// Suppress the notice emitted when tool-invoking commands run outside a
+    /// `mise` environment.
+    #[arg(long, global = true)]
+    pub no_mise_notice: bool,
     /// The command to run.
     #[command(subcommand)]
     pub command: Command,

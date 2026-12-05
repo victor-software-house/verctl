@@ -87,8 +87,11 @@ attest = true
 # `ci` is deliberately absent. This repo is public, so the default, one
 # `verify` job on ubuntu-26.04, is exactly what it needs.
 #
-# Every tarball also contains the usage spec the built verctl prints, which
+# Every tarball also contains the usage spec the built ver prints, which
 # the cli-spec resource of .config/packslip.toml installs as a file.
+[assets]
+bin = "ver"
+
 [[assets.generated]]
 path = "share/usage/{bin}.kdl"
 run = ["{binary}", "--usage-spec"]
