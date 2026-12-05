@@ -140,16 +140,27 @@ fn apply_env(cmd: &mut Command, env: &[(&str, &str)]) {
     }
 }
 
-/// Builds a [`Command`] for `argv` in optional `dir` with credentials stripped,
-/// `env` applied, and an isolated process group on Unix.
-fn build_command(argv: &[String], dir: Option<&Path>, env: &[(&str, &str)]) -> Command {
+/// Builds a [`Command`] for `argv` in optional `dir` with credentials stripped
+/// and `env` applied.
+///
+/// Only non-interactive capture commands isolate their child in a fresh process
+/// group (`isolated = true`); inherited commands stay in the foreground group
+/// so terminal `SIGINT` (Ctrl-C) reaches them directly.
+fn build_command(
+    argv: &[String],
+    dir: Option<&Path>,
+    env: &[(&str, &str)],
+    isolated: bool,
+) -> Command {
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]);
     if let Some(dir) = dir {
         cmd.current_dir(dir);
     }
     apply_env(&mut cmd, env);
-    isolate_process_group(&mut cmd);
+    if isolated {
+        isolate_process_group(&mut cmd);
+    }
     cmd
 }
 
@@ -163,21 +174,22 @@ fn inherit(
     let (stderr_r, stderr_w) = io::pipe().context("command stderr pipe")?;
     let stdout_w = stderr_w.try_clone().context("clone command stderr pipe")?;
     let (abort, abort_reader) = AbortSignal::new().context("command abort pipe")?;
-    let mut cmd = build_command(argv, dir, env);
-    cmd.stdin(Stdio::null())
+    let mut cmd = build_command(argv, dir, env, false);
+    cmd.stdin(Stdio::inherit())
         .stdout(Stdio::from(stdout_w))
         .stderr(Stdio::from(stderr_w));
     let mut guard = ChildGuard {
         child: cmd.spawn().context("spawn command")?,
+        isolated: false,
         reaped: false,
     };
     drop(cmd);
 
     let tail = thread::spawn(move || stream_tail(stderr_r));
-    let outcome = match wait_child(&mut guard.child, timeout, &abort, abort_reader) {
+    let outcome = match wait_child(&mut guard.child, timeout, &abort, abort_reader, false) {
         Ok(outcome) => outcome,
         Err(error) => {
-            kill_and_reap(&mut guard.child);
+            kill_and_reap(&mut guard.child, false);
             guard.reaped = true;
             let _ = tail.join();
             return Err(error).context("command");
@@ -354,12 +366,13 @@ fn capture_streams(
     let (stdout_r, stdout_w) = io::pipe().context("driver stdout pipe")?;
     let (stderr_r, stderr_w) = io::pipe().context("driver stderr pipe")?;
     let (abort, abort_reader) = AbortSignal::new().context("driver abort pipe")?;
-    let mut cmd = build_command(argv, dir, env);
+    let mut cmd = build_command(argv, dir, env, true);
     cmd.stdin(if stdin.is_empty() { Stdio::null() } else { Stdio::piped() })
         .stdout(Stdio::from(stdout_w))
         .stderr(Stdio::from(stderr_w));
     let mut guard = ChildGuard {
         child: cmd.spawn().context("spawn driver command")?,
+        isolated: true,
         reaped: false,
     };
     drop(cmd);
@@ -374,10 +387,10 @@ fn capture_streams(
     let stdout_h = spawn_capped(stdout_r, output_limit, Arc::clone(&abort));
     let stderr_h = spawn_capped(stderr_r, output_limit, Arc::clone(&abort));
 
-    let outcome = match wait_child(&mut guard.child, timeout, &abort, abort_reader) {
+    let outcome = match wait_child(&mut guard.child, timeout, &abort, abort_reader, true) {
         Ok(outcome) => outcome,
         Err(error) => {
-            kill_and_reap(&mut guard.child);
+            kill_and_reap(&mut guard.child, true);
             guard.reaped = true;
             if let Some(handle) = stdin_h {
                 let _ = handle.join();
@@ -397,7 +410,7 @@ fn capture_streams(
         WaitOutcome::TimedOut => {
             let _ = take_capped(stdout_h);
             let _ = take_capped(stderr_h);
-            return Err(TimedOut { timeout }.into());
+            Err(TimedOut { timeout }.into())
         }
         WaitOutcome::Exceeded => {
             let _ = take_capped(stdout_h);
@@ -427,13 +440,14 @@ fn capture_streams(
 
 struct ChildGuard {
     child: Child,
+    isolated: bool,
     reaped: bool,
 }
 
 impl Drop for ChildGuard {
     fn drop(&mut self) {
         if !self.reaped {
-            kill_and_reap(&mut self.child);
+            kill_and_reap(&mut self.child, self.isolated);
         }
     }
 }

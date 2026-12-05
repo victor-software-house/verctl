@@ -1,5 +1,5 @@
 //! OS-native child process timeout and abort waiting (`kqueue` on macOS,
-//! `pidfd_open` + `poll` on Linux, safe `Condvar` fallback elsewhere).
+//! `pidfd_open` + `poll` on Linux, polling fallback elsewhere).
 
 use std::io::{self, ErrorKind, PipeReader, PipeWriter};
 #[cfg(target_os = "linux")]
@@ -11,7 +11,7 @@ use std::os::unix::process::CommandExt as _;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -28,22 +28,24 @@ pub(super) fn isolate_process_group(cmd: &mut Command) {
     }
 }
 
-/// Kills `child` and its isolated process group (on Unix), then reaps `child`.
-pub(super) fn kill_and_reap(child: &mut Child) {
+/// Kills `child` (and its isolated process group when `isolated` is true), then
+/// reaps `child`.
+pub(super) fn kill_and_reap(child: &mut Child, isolated: bool) {
     #[cfg(unix)]
+    if isolated
+        && let Ok(pid) = libc::pid_t::try_from(child.id())
+        && pid > 0
     {
-        if let Ok(pid) = libc::pid_t::try_from(child.id())
-            && pid > 0
-        {
-            #[expect(
-                unsafe_code,
-                reason = "send SIGKILL to the isolated child process group on timeout or output overflow"
-            )]
-            // SAFETY: `child` was spawned with `process_group(0)` and has not been reaped yet,
-            // so `-pid` targets only this child and its descendants.
-            let _ = unsafe { libc::kill(-pid, libc::SIGKILL) };
-        }
+        #[expect(
+            unsafe_code,
+            reason = "send SIGKILL to the isolated child process group on timeout or output overflow"
+        )]
+        // SAFETY: `child` was spawned with `process_group(0)` and has not been reaped yet,
+        // so `-pid` targets only this child and its descendants.
+        let _ = unsafe { libc::kill(-pid, libc::SIGKILL) };
     }
+    #[cfg(not(unix))]
+    let _ = isolated;
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -88,24 +90,25 @@ pub(super) enum WaitOutcome {
 
 /// Waits for `child` to exit, time out, or be aborted by `abort`.
 ///
-/// On timeout or abort, kills the child's process group and reaps `child`
-/// before returning.
+/// On timeout or abort, kills `child` (and its process group when `isolated`)
+/// and reaps `child` before returning.
 pub(super) fn wait_child(
     child: &mut Child,
     timeout: Duration,
     abort: &AbortSignal,
     abort_reader: PipeReader,
+    isolated: bool,
 ) -> io::Result<WaitOutcome> {
     let outcome = wait_os(child, timeout, abort, &abort_reader)?;
     drop(abort_reader);
     match outcome {
         WaitOutcome::Exited(status) => Ok(WaitOutcome::Exited(status)),
         WaitOutcome::TimedOut => {
-            kill_and_reap(child);
+            kill_and_reap(child, isolated);
             Ok(WaitOutcome::TimedOut)
         }
         WaitOutcome::Exceeded => {
-            kill_and_reap(child);
+            kill_and_reap(child, isolated);
             Ok(WaitOutcome::Exceeded)
         }
     }
@@ -145,9 +148,9 @@ fn wait_os(
     };
 
     let pid_ident = usize::try_from(child.id())
-        .map_err(|_| io::Error::new(ErrorKind::InvalidInput, "child pid out of range"))?;
+        .map_err(|error| io::Error::new(ErrorKind::InvalidInput, error))?;
     let abort_ident = usize::try_from(abort_reader.as_raw_fd())
-        .map_err(|_| io::Error::new(ErrorKind::InvalidInput, "abort fd negative"))?;
+        .map_err(|error| io::Error::new(ErrorKind::InvalidInput, error))?;
 
     let changes = [
         libc::kevent {
@@ -231,19 +234,10 @@ fn wait_os(
             return Ok(WaitOutcome::Exceeded);
         }
         let ready = usize::try_from(count).unwrap_or(0).min(events.len());
-        let mut proc_done = false;
-        let mut abort_ready = false;
-        for event in &events[..ready] {
-            if event.filter == libc::EVFILT_PROC {
-                proc_done = true;
-            } else if event.filter == libc::EVFILT_READ {
-                abort_ready = true;
-            }
-        }
-        if abort_ready && abort.is_exceeded() {
-            return Ok(WaitOutcome::Exceeded);
-        }
-        if proc_done {
+        if events[..ready]
+            .iter()
+            .any(|event| event.filter == libc::EVFILT_PROC)
+        {
             return Ok(WaitOutcome::Exited(child.wait()?));
         }
     }
@@ -257,7 +251,7 @@ fn wait_os(
     abort_reader: &PipeReader,
 ) -> io::Result<WaitOutcome> {
     let pid = libc::pid_t::try_from(child.id())
-        .map_err(|_| io::Error::new(ErrorKind::InvalidInput, "child pid out of range"))?;
+        .map_err(|error| io::Error::new(ErrorKind::InvalidInput, error))?;
     let raw_pidfd = {
         #[expect(
             unsafe_code,
@@ -273,13 +267,9 @@ fn wait_os(
         if err.raw_os_error() == Some(libc::ESRCH) {
             return Ok(WaitOutcome::Exited(child.wait()?));
         }
-        if matches!(err.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) {
-            return wait_polling(child, timeout, abort);
-        }
         return Err(err);
     }
-    let pidfd_raw = RawFd::try_from(raw_pidfd)
-        .map_err(|_| io::Error::other("pidfd_open returned out-of-range fd"))?;
+    let pidfd_raw = RawFd::try_from(raw_pidfd).map_err(io::Error::other)?;
     let pidfd = {
         #[expect(
             unsafe_code,
@@ -352,15 +342,6 @@ fn wait_os(
     timeout: Duration,
     abort: &AbortSignal,
     _abort_reader: &PipeReader,
-) -> io::Result<WaitOutcome> {
-    wait_polling(child, timeout, abort)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn wait_polling(
-    child: &mut Child,
-    timeout: Duration,
-    abort: &AbortSignal,
 ) -> io::Result<WaitOutcome> {
     let deadline = Instant::now() + timeout;
     loop {

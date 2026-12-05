@@ -63,6 +63,20 @@ fn filter_times_out_and_kills() {
 }
 
 #[test]
+fn run_inherit_times_out_and_kills() {
+    let start = Instant::now();
+    let error = run_inherit(&["sleep".into(), "30".into()], Duration::from_millis(200))
+        .expect_err("timeout");
+    let message = format!("{error:#}");
+    assert!(message.contains("timed out"), "{message}");
+    assert!(
+        start.elapsed() < Duration::from_secs(3),
+        "inherit timeout did not kill promptly: {:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
 fn filter_times_out_and_kills_detached_grandchild_process_group() {
     let start = Instant::now();
     let error = filter_limited(
