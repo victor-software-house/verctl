@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 use ctl_core::input::Input;
 
+use crate::config::Prerelease;
+
 /// How far a fragment moves a package's version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Bump {
@@ -48,6 +50,16 @@ impl Bump {
     }
 }
 
+/// Whether a fragment enters or switches a prerelease train or graduates a
+/// prerelease back to stable for a package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PrereleaseIntent {
+    /// Enter or switch to this prerelease tag (for example `minor-rc`).
+    Tag(Prerelease),
+    /// Graduate a prerelease package back to its stable version (`graduate`).
+    Graduate,
+}
+
 /// A package named in a fragment's frontmatter, with its bump.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackageBump {
@@ -60,6 +72,9 @@ pub struct PackageBump {
     /// the changelog lists the entry under Breaking. Only a patch carries it,
     /// because a minor or major already allows a break.
     pub breaking: bool,
+    /// Optional per-package prerelease transition (`<bump>-<tag>` or
+    /// `graduate`).
+    pub prerelease: Option<PrereleaseIntent>,
 }
 
 impl PackageBump {
@@ -69,16 +84,33 @@ impl PackageBump {
     /// [Conventional Commits 1.0.0]: https://www.conventionalcommits.org/en/v1.0.0/
     pub const BREAKING: char = '!';
 
-    /// Read `name: raw`, where `raw` is a [`Bump`] or `patch!`.
+    /// Read `name: raw`, where `raw` is a [`Bump`], `patch!`,
+    /// `<bump>[!]-<tag>`, or `graduate`.
     ///
     /// # Errors
     ///
-    /// Returns an error when `raw` is no bump, or when `!` follows anything
-    /// but `patch`.
+    /// Returns an error when `raw` is no bump, when `!` follows anything but
+    /// `patch`, or when a prerelease suffix is not lowercase ASCII letters.
     pub fn parse(name: String, raw: &str) -> Result<Self> {
-        let (bare, breaking) = raw
+        if raw == "graduate" {
+            return Ok(Self {
+                name,
+                bump: Bump::None,
+                breaking: false,
+                prerelease: Some(PrereleaseIntent::Graduate),
+            });
+        }
+        let (bump_raw, prerelease) = match raw.split_once('-') {
+            Some((left, tag_raw)) => {
+                let tag = Prerelease::new(tag_raw)
+                    .with_context(|| format!("{name}: {raw:?}: prerelease tag {tag_raw:?}"))?;
+                (left, Some(PrereleaseIntent::Tag(tag)))
+            }
+            None => (raw, None),
+        };
+        let (bare, breaking) = bump_raw
             .strip_suffix(Self::BREAKING)
-            .map_or((raw, false), |bare| (bare, true));
+            .map_or((bump_raw, false), |bare| (bare, true));
         let bump = Bump::parse(bare)?;
         ensure!(
             !breaking || bump == Bump::Patch,
@@ -88,6 +120,7 @@ impl PackageBump {
             name,
             bump,
             breaking,
+            prerelease,
         })
     }
 }

@@ -19,6 +19,19 @@ Options
 │    ┆                  ┆         ┆ [env: VERCTL_PR]                           │
 │ -P ┆ --no-pr          ┆         ┆ Write files only. This is the default.     │
 │    ┆                  ┆         ┆ Opposite of --pr                           │
+│    ┆ --prerelease     ┆ TAG     ┆ Start or switch targeted packages to this  │
+│    ┆                  ┆         ┆ prerelease tag (lowercase ASCII letters,   │
+│    ┆                  ┆         ┆ such as `rc`). Cannot be combined with     │
+│    ┆                  ┆         ┆ `--graduate` [env: VERCTL_PRERELEASE]      │
+│    ┆ --graduate       ┆         ┆ Graduate targeted prerelease packages back │
+│    ┆                  ┆         ┆ to their stable versions. Cannot be        │
+│    ┆                  ┆         ┆ combined with `--prerelease` [env:         │
+│    ┆                  ┆         ┆ VERCTL_GRADUATE]                           │
+│    ┆ --package        ┆ NAME    ┆ Scope `--prerelease` or `--graduate` to    │
+│    ┆                  ┆         ┆ named packages (repeatable or              │
+│    ┆                  ┆         ┆ comma-separated). Applies to all declared  │
+│    ┆                  ┆         ┆ packages when omitted [env:                │
+│    ┆                  ┆         ┆ VERCTL_PACKAGE]                            │
 │    ┆ --min-version    ┆ VERSION ┆ Fail before any command runs when this     │
 │    ┆                  ┆         ┆ verctl is older than `<VERSION>`, in       │
 │    ┆                  ┆         ┆ semver order, where a candidate such as    │

@@ -97,9 +97,12 @@ A crate crates.io lacks first publishes through `verctl release --new`, which pu
 
 ### Release candidates
 
-Only the operator sets a package's `prerelease: <tag>` in `.config/ver.toml`, such as `prerelease: rc`.
-While it is set, each Version PR writes a candidate such as `0.8.2-rc.1`, published and released so that only a consumer who names it receives it.
-Removing the key makes the next Version PR write the stable version, whose section lists every candidate's changes.
+Enter a prerelease train without editing `.config/ver.toml` by suffixing a fragment bump with `-<tag>` (such as `minor-rc` or `patch!-rc`).
+You can also run `ver version --prerelease <tag>` (`VERCTL_PRERELEASE`).
+Once a manifest has `<base>-<tag>.<count>`, later fragments stay on `<tag>` automatically, and zero pending fragments are a no-op.
+Graduate back to stable with `ver version --graduate --pr` (`VERCTL_GRADUATE`, or `graduate: true` on `release.yml`), or with a `<package>: graduate` fragment.
+Pass `--package <name>` (`VERCTL_PACKAGE`) to scope multi-package repos.
+Static `prerelease: <tag>` in `.config/ver.toml` stays available for permanent prerelease channels, and must be removed before graduating.
 `verctl instructions` contains the version rules and what each publisher does with a candidate.
 
 ## Changelog

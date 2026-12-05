@@ -2,11 +2,13 @@ use std::collections::BTreeMap;
 use std::env;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use ctl_core::formatdoc;
+use semver::Version;
 use verctl::changelog::Dependency;
 use verctl::cli::{self, VersionArgs};
 use verctl::config::{self, Config};
+use verctl::prepare::{Overrides, VersionAction};
 use verctl::steps::{self, StepPlan, StepPlanPackage, StepTarget, WritePolicy};
 use verctl::{Writes, forge, fragment, git, github, pins, prepare, release, templates};
 
@@ -56,7 +58,7 @@ fn empty_version_report(
         && forge::repo(root).is_ok()
         && let Ok(version_pr) = release::VersionPr::new(&config.proposal, root)
     {
-        release::close_stale_pr(root, &token, &version_pr)?.map(|closed| closed.url)
+        release::close_stale_pr_for(root, &token, &version_pr, config)?.map(|closed| closed.url)
     } else {
         None
     };
@@ -74,13 +76,23 @@ fn empty_version_report(
 }
 
 pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
+    ensure!(
+        args.prerelease.is_none() || !args.graduate,
+        "--prerelease and --graduate cannot be used together"
+    );
     let dry_run = args.dry_run();
     let mode = args.writes();
     let config_path = config::resolve(args.config.as_deref())?;
     let config = forge::load_config(&config_path)?;
+    let action = args
+        .prerelease
+        .clone()
+        .map(VersionAction::Prerelease)
+        .or_else(|| args.graduate.then_some(VersionAction::Graduate));
+    let overrides = Overrides::for_action(&config, action, &args.packages)?;
     let fragments = fragment::load_dir(&args.dir)?;
     let root = &config::root_of(&config_path);
-    let (plan, dep_rewrites) = prepare::plan_with_dependencies(&config, &fragments, root)?;
+    let (plan, dep_rewrites) = prepare::plan_with_overrides(&config, &fragments, root, &overrides)?;
     let dep_entries = prepare::changelog_dependencies(&dep_rewrites);
     if plan.is_empty() && release::contributing_fragments(&plan, &fragments).is_empty() {
         return empty_version_report(args, &config, root, mode);
@@ -139,8 +151,15 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     release::consume_fragments(consumed)?;
     let mut pr = None;
     if let Some((token, version_pr)) = &target {
-        let opened =
-            release::open_or_update_pr(root, token, version_pr, &applied.paths, &changelog)?;
+        let graduated = graduated_names(&plan);
+        let opened = release::open_or_update_pr_with_graduated(
+            root,
+            token,
+            version_pr,
+            &applied.paths,
+            &changelog,
+            &graduated,
+        )?;
         pr = opened.map(|opened| opened.url);
     }
     Ok(VersionReport {
@@ -154,6 +173,16 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         bumps,
         notices: Vec::new(),
     })
+}
+
+fn graduated_names(plan: &[prepare::PlanEntry]) -> Vec<String> {
+    plan.iter()
+        .filter(|entry| {
+            Version::parse(&entry.from).is_ok_and(|ver| !ver.pre.is_empty())
+                && Version::parse(&entry.to).is_ok_and(|ver| ver.pre.is_empty())
+        })
+        .map(|entry| entry.name.clone())
+        .collect()
 }
 
 struct VersionWriteInput<'a> {

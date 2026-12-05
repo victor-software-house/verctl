@@ -207,7 +207,7 @@ The release workflow's fixed jobs run on its `runner` input.
 So do not add a `.config/ver.toml` runner key for them, and do not add a `release` runner section.  
 Publishing a crate twice is wrong the same way two machines per tarball is wrong.
 
-The changelog adapter does not concatenate Markdown in Rust beyond a typed context.
+Generated Markdown surfaces (changelogs, Version PR bodies, GitHub Releases, and job summaries) render declaratively from minijinja templates fed by typed contexts, never by assembling Markdown strings in Rust (operator, 2026-12-05).
 
 ### Release proofs
 

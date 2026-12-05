@@ -4,11 +4,11 @@
 use std::slice;
 
 use indoc::{formatdoc, indoc};
-use verctl::bump::{FirstRelease, apply, apply_with};
+use verctl::bump::{FirstRelease, apply, apply_with, current_prerelease};
 use verctl::config::{Config, Prerelease};
 use verctl::driver::{CommandSpec, Driver, Format};
-use verctl::fragment::{Bump, parse_str};
-use verctl::prepare;
+use verctl::fragment::{Bump, PrereleaseIntent, parse_str};
+use verctl::prepare::{self, Overrides, VersionAction};
 
 use crate::common::{self, Suite};
 
@@ -1069,15 +1069,15 @@ fn a_tag_that_sorts_above_the_current_one_restarts_the_count() {
     );
 }
 
-/// A package no fragment names is planned when its version is a prerelease:
-/// the stable release when `prerelease` is omitted, the first candidate under
-/// the new tag when it names another tag, and nothing when it names the same
-/// tag.
+/// A package no fragment names stays put when its manifest already carries a
+/// counted prerelease and config omits `prerelease`, moves to the first
+/// candidate under a newer static tag, and graduates only when explicitly
+/// graduated.
 #[test]
 fn prepare_plans_a_package_with_no_fragment_out_of_a_prerelease() {
     let suite = Suite::new("bump-prerelease-no-fragment");
     let rows = [
-        ("0.8.0-rc.2", "", Some(("0.8.0-rc.2", "0.8.0"))),
+        ("0.8.0-rc.2", "", None),
         (
             "0.8.0-beta.2",
             "prerelease: rc",
@@ -1118,6 +1118,230 @@ fn prepare_plans_a_package_with_no_fragment_out_of_a_prerelease() {
         );
         assert!(plan.iter().all(|entry| entry.bump == Bump::None));
     }
+}
+
+/// Fragment prerelease suffixes (`<bump>-<tag>`, `patch!-tag`, `graduate`)
+/// parse into `PrereleaseIntent` and reject non-letter tags.
+#[test]
+fn fragment_prerelease_directives_parse_and_reject_bad_tags() {
+    assert_eq!(
+        current_prerelease("0.8.0-rc.2")
+            .as_ref()
+            .map(Prerelease::as_str),
+        Some("rc")
+    );
+    assert_eq!(current_prerelease("0.8.0"), None);
+    assert_eq!(current_prerelease("0.0.0-rc.1"), None);
+    assert_eq!(current_prerelease("0.8.0-rc1"), None);
+
+    let parsed = parse_str(
+        indoc! {"
+            ---
+            core: minor-rc
+            cli: patch!-beta
+            extra: graduate
+            ---
+
+            Start and graduate.
+        "},
+        "mix.md",
+    )
+    .expect("parse");
+    assert_eq!(parsed.packages[0].bump, Bump::Patch);
+    assert!(parsed.packages[0].breaking);
+    assert_eq!(
+        parsed.packages[0].prerelease,
+        Some(PrereleaseIntent::Tag(
+            Prerelease::new("beta").expect("beta")
+        ))
+    );
+    assert_eq!(parsed.packages[1].bump, Bump::Minor);
+    assert_eq!(
+        parsed.packages[1].prerelease,
+        Some(PrereleaseIntent::Tag(Prerelease::new("rc").expect("rc")))
+    );
+    assert_eq!(parsed.packages[2].bump, Bump::None);
+    assert_eq!(
+        parsed.packages[2].prerelease,
+        Some(PrereleaseIntent::Graduate)
+    );
+    let bad_tag = parse_str(
+        indoc! {"
+            ---
+            core: minor-rc1
+            ---
+
+            Bad tag.
+        "},
+        "bad.md",
+    )
+    .expect_err("bad tag");
+    assert_eq!(
+        format!("{bad_tag:#}"),
+        r#"bad.md: core: "minor-rc1": prerelease tag "rc1": a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals"#
+    );
+}
+
+/// Without `prerelease` in config, a counted prerelease manifest continues its
+/// active tag on fragments, `--graduate --package` scopes graduation,
+/// conflicting intents fail, and static `prerelease` pins refuse graduation.
+#[test]
+fn manifest_carried_prerelease_continues_graduates_and_rejects_conflicts() {
+    let suite = Suite::new("bump-manifest-carried-prerelease");
+    let root = suite.scenario("multi");
+    let path = common::write_config(
+        &root,
+        indoc! {"
+            packages:
+              - name: core
+                path: core/Cargo.toml
+              - name: cli
+                path: cli/Cargo.toml
+        "},
+    );
+    root.file(
+        "core/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "core"
+            version = "0.8.0-rc.2"
+        "#},
+    );
+    root.file(
+        "cli/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "cli"
+            version = "0.4.0-rc.1"
+        "#},
+    );
+    let config = Config::load(&path).expect("config");
+
+    let patch_fragment = parse_str(
+        indoc! {"
+            ---
+            core: patch
+            ---
+
+            Continue rc.
+        "},
+        "patch.md",
+    )
+    .expect("patch");
+    let continued = prepare::plan(&config, &[patch_fragment], root.path()).expect("continue");
+    assert_eq!(continued.len(), 1);
+    assert_eq!(continued[0].to, "0.8.0-rc.3");
+
+    let scoped = Overrides::for_action(
+        &config,
+        Some(VersionAction::Graduate),
+        &[" core ".into(), String::new()],
+    )
+    .expect("scoped");
+    let (graduated, _) =
+        prepare::plan_with_overrides(&config, &[], root.path(), &scoped).expect("graduate");
+    assert_eq!(graduated.len(), 1);
+    assert_eq!(graduated[0].name, "core");
+    assert_eq!(graduated[0].to, "0.8.0");
+
+    let conflict_a = parse_str(
+        indoc! {"
+            ---
+            core: patch-rc
+            ---
+
+            A.
+        "},
+        "a.md",
+    )
+    .expect("a");
+    let conflict_b = parse_str(
+        indoc! {"
+            ---
+            core: graduate
+            ---
+
+            B.
+        "},
+        "b.md",
+    )
+    .expect("b");
+    let conflict_err =
+        prepare::plan(&config, &[conflict_a, conflict_b], root.path()).expect_err("conflict");
+    assert_eq!(
+        format!("{conflict_err:#}"),
+        "package core: conflicting prerelease intents in a.md and b.md"
+    );
+}
+
+/// Graduating a package whose config statically pins `prerelease` fails naming
+/// the static pin so future pushes do not silently re-enter the train.
+#[test]
+fn static_prerelease_pin_refuses_graduation() {
+    let suite = Suite::new("bump-static-pin-refuses-graduate");
+    let pinned_root = suite.scenario("pinned");
+    let pinned_path = common::write_config(
+        &pinned_root,
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+                prerelease: rc
+        "},
+    );
+    pinned_root.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.8.0-rc.2"
+        "#},
+    );
+    let pinned_cfg = Config::load(&pinned_path).expect("pinned");
+    let grad_all =
+        Overrides::for_action(&pinned_cfg, Some(VersionAction::Graduate), &[]).expect("grad all");
+    let pinned_err = prepare::plan_with_overrides(&pinned_cfg, &[], pinned_root.path(), &grad_all)
+        .expect_err("pinned");
+    assert_eq!(
+        format!("{pinned_err:#}"),
+        r#"package demo: cannot graduate while config sets `prerelease = "rc"`; remove `prerelease` from config first"#
+    );
+
+    let stable_root = suite.scenario("stable-none-rc");
+    let stable_path = common::write_config(
+        &stable_root,
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "},
+    );
+    stable_root.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.8.0"
+        "#},
+    );
+    let stable_cfg = Config::load(&stable_path).expect("stable");
+    let none_rc = parse_str(
+        indoc! {"
+            ---
+            demo: none-rc
+            ---
+
+            Switch tag.
+        "},
+        "none-rc.md",
+    )
+    .expect("none-rc");
+    let none_rc_err =
+        prepare::plan(&stable_cfg, &[none_rc], stable_root.path()).expect_err("none-rc on stable");
+    assert_eq!(
+        format!("{none_rc_err:#}"),
+        r#"package demo (0.8.0) is not a prerelease; use a bump such as `patch-rc` or `minor-rc` to enter prerelease "rc""#
+    );
 }
 
 /// `0.8.0-rc1` and a lower tag fail the plan, each naming both versions.

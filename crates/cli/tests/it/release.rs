@@ -24,6 +24,7 @@ fn contributing_fragments_skip_unused() {
             name: "demo".into(),
             bump: Bump::Patch,
             breaking: false,
+            prerelease: None,
         }],
         summary: "used".into(),
         group: None,
@@ -34,6 +35,7 @@ fn contributing_fragments_skip_unused() {
             name: "other".into(),
             bump: Bump::Patch,
             breaking: false,
+            prerelease: None,
         }],
         summary: "skip".into(),
         group: None,
@@ -67,6 +69,7 @@ fn consume_fragments_deletes_the_files() {
             name: "demo".into(),
             bump: Bump::Patch,
             breaking: false,
+            prerelease: None,
         }],
         summary: "gone".into(),
         group: None,
@@ -316,13 +319,13 @@ fn missing_changelog_section_fails_closed() {
 
 #[test]
 fn pr_body_is_the_changelog() {
-    assert_eq!(release::pr_body(""), "Prepared by verctl.");
+    assert_eq!(release::pr_body("").unwrap(), "Prepared by verctl.");
     let notes = indoc! {"
         ## demo 1.0.1
 
         - Patch.
     "};
-    assert_eq!(release::pr_body(notes), notes.trim());
+    assert_eq!(release::pr_body(notes).unwrap(), notes.trim());
 }
 
 const CUT_NOTE_END: &str = "in this pull request's diff.";
@@ -356,7 +359,7 @@ fn pr_body_at_the_limit_is_unchanged() {
     let pad = release::PR_BODY_LIMIT - heading.chars().count();
     let notes = format!("{heading}{}", "é".repeat(pad));
     assert_eq!(notes.chars().count(), release::PR_BODY_LIMIT);
-    assert_eq!(release::pr_body(&notes), notes);
+    assert_eq!(release::pr_body(&notes).unwrap(), notes);
 }
 
 #[test]
@@ -373,7 +376,7 @@ fn pr_body_over_the_limit_keeps_the_bullets_that_fit() {
         {bullets}
     "};
     assert!(notes.chars().count() > release::PR_BODY_LIMIT);
-    let body = release::pr_body(&notes);
+    let body = release::pr_body(&notes).unwrap();
     assert!(body.chars().count() <= release::PR_BODY_LIMIT);
     let kept = kept_before_note(&body);
     let expected_prefix = indoc! {"
@@ -404,7 +407,7 @@ fn pr_body_cut_drops_a_heading_left_at_the_end() {
             - "},
         "a".repeat(release::PR_BODY_LIMIT)
     );
-    let body = release::pr_body(&notes);
+    let body = release::pr_body(&notes).unwrap();
     assert_eq!(kept_before_note(&body), "- one");
 }
 
@@ -412,7 +415,7 @@ fn pr_body_cut_drops_a_heading_left_at_the_end() {
 fn pr_body_cut_keeps_whole_multibyte_characters() {
     let notes = sections(2_000, "日本語のメモ 🦀 é ü, written at some length");
     assert!(notes.chars().count() > release::PR_BODY_LIMIT);
-    let body = release::pr_body(&notes);
+    let body = release::pr_body(&notes).unwrap();
     assert!(body.chars().count() <= release::PR_BODY_LIMIT);
     let kept = kept_before_note(&body);
     assert!(notes.starts_with(kept));
@@ -436,7 +439,7 @@ fn pr_body_cut_never_lands_inside_a_fenced_code_block() {
         ```
         {code}```
     "};
-    let body = release::pr_body(&notes);
+    let body = release::pr_body(&notes).unwrap();
     assert!(body.chars().count() <= release::PR_BODY_LIMIT);
     assert_eq!(
         kept_before_note(&body),
@@ -450,7 +453,7 @@ fn pr_body_cut_never_lands_inside_a_fenced_code_block() {
 #[test]
 fn pr_body_with_no_safe_cut_is_only_the_note() {
     let notes = "a".repeat(release::PR_BODY_LIMIT + 1);
-    let body = release::pr_body(&notes);
+    let body = release::pr_body(&notes).unwrap();
     assert!(body.starts_with("The rest of the changelog"), "{body}");
     assert!(body.ends_with(CUT_NOTE_END), "{body}");
 }
@@ -756,6 +759,7 @@ fn demo_fragment(summary: &str, group: Option<Group>) -> Fragment {
             name: "demo".into(),
             bump: Bump::Patch,
             breaking: false,
+            prerelease: None,
         }],
         summary: summary.into(),
         group,
@@ -873,11 +877,13 @@ fn a_patch_bang_entry_is_breaking_only_in_its_package() {
                 name: "demo-core".into(),
                 bump: Bump::Patch,
                 breaking: true,
+                prerelease: None,
             },
             PackageBump {
                 name: "demo-cli".into(),
                 bump: Bump::Patch,
                 breaking: false,
+                prerelease: None,
             },
         ],
         summary: "Split the config type".into(),
@@ -1030,6 +1036,55 @@ async fn version_pr_does_not_close_pr_based_on_newer_commit() {
                 "ffffffffffffffffffffffffffffffffffffffff",
             )),
         )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let value = run_version_pr_json(root.path(), &server).await;
+    assert_eq!(value["pr"], "no-op");
+    assert!(value.get("closed_pr").is_none(), "{value}");
+}
+
+#[tokio::test]
+async fn version_pr_preserves_open_graduation_pr_while_package_is_prerelease() {
+    let suite = Suite::new("release-keep-graduation-pr");
+    let root = suite.scenario("grad");
+    let _ = common::write_config(
+        &root,
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "},
+    );
+    root.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.8.0-rc.2"
+        "#},
+    );
+    common::on_default_branch(&root);
+    let head = common::git(root.path(), &["rev-parse", "HEAD"]);
+    let mut pr = open_version_pr_json("https://github.com/acme/demo/pull/42", &head);
+    pr[0]["body"] = json!(
+        release::pr_body_with_graduated(
+            indoc! {"
+                ## demo 0.8.0
+
+                - Ready.
+            "},
+            &["demo".to_owned()],
+        )
+        .unwrap()
+    );
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/pulls"))
+        .and(query_param("state", "open"))
+        .and(query_param("head", "acme:verctl/release/main"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(pr))
         .expect(1)
         .mount(&server)
         .await;

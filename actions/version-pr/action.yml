@@ -19,6 +19,18 @@ inputs:
     description: Preview only. Set to `true` to write nothing.
     required: false
     default: "false"
+  prerelease:
+    description: Start or switch targeted packages to this prerelease tag (for example `rc`).
+    required: false
+    default: ""
+  graduate:
+    description: Graduate targeted prerelease packages back to stable.
+    required: false
+    default: "false"
+  packages:
+    description: Optional comma-separated package names scoping `prerelease` or `graduate`.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -29,4 +41,7 @@ runs:
         GITHUB_TOKEN: ${{ inputs.token }}
         VERCTL_CONFIG: ${{ inputs.config }}
         VERCTL_DRY_RUN: ${{ inputs.dry-run }}
+        VERCTL_PRERELEASE: ${{ inputs.prerelease }}
+        VERCTL_GRADUATE: ${{ inputs.graduate }}
+        VERCTL_PACKAGE: ${{ inputs.packages }}
       run: exec ver version --pr
