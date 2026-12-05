@@ -1,6 +1,6 @@
 //! Render the files a repo serves, from templates that say what they are for.
 //!
-//! Every template lives flat in `.ctl/templates/` and **declares where it
+//! Every template lives flat in `.config/templates/` and **declares where it
 //! goes** in Jinja's own syntax. It needs no manifest beside it and no mirrored
 //! directory tree:
 //!
@@ -39,7 +39,7 @@ use verctl_core::config::{Pin, Templates};
 use verctl_core::pins;
 use verctl_git as git;
 
-/// The owner name this CLI renders in the shared `.ctl/templates/` tree.
+/// The owner name this CLI renders in the shared `.config/templates/` tree.
 const OWNER: &str = "verctl";
 
 /// What a template declares about the file it serves. The declarations are
@@ -68,7 +68,7 @@ struct Declared {
     /// 0644.
     #[serde(default)]
     executable: bool,
-    /// Which CLI renders this template in the shared `.ctl/templates/`
+    /// Which CLI renders this template in the shared `.config/templates/`
     /// directory. When omitted, `"verctl"`. A template declaring another owner
     /// (such as `"qctl"`) is skipped by `verctl`.
     #[serde(default = "Declared::default_owner")]

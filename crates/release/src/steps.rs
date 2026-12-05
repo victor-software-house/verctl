@@ -62,7 +62,7 @@ impl StepPlan {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct StepPlanPackage {
-    /// Package name from `.ctl/ver.yaml`.
+    /// Package name from `.config/ver.toml`.
     pub name: String,
     /// Target version on HEAD or after version bumps.
     pub version: String,

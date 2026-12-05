@@ -1,7 +1,7 @@
 //! The library behind the `verctl` command: stack-agnostic version pull
 //! requests from Changesets-format fragments.
 //!
-//! A repository declares its packages in `.ctl/ver.yaml` and writes one
+//! A repository declares its packages in `.config/ver.toml` and writes one
 //! Markdown fragment per change under `.changeset/`. verctl turns the pending
 //! fragments into version bumps and changelog sections. It opens one Version
 //! PR for them and publishes the versions once that pull request merges. The
@@ -33,7 +33,7 @@
 //!
 //! ## Release flow
 //!
-//! 1. [`config::Config`] is the parsed and validated `.ctl/ver.yaml`.
+//! 1. [`config::Config`] is the parsed and validated `.config/ver.toml`.
 //! 2. [`fragment::load_dir`] reads the pending fragments, and [`prepare::plan`]
 //!    turns them into one [`prepare::PlanEntry`] per package, with the next
 //!    version from [`bump::apply_with`].

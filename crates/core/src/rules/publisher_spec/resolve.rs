@@ -50,7 +50,7 @@ impl CargoPublish {
     const OPTIONS: [&'static str; 1] = ["verify"];
 
     /// The options `package` wrote, over the defaults. The error names what
-    /// to change, in the words of `.ctl/ver.yaml`.
+    /// to change, in the words of `.config/ver.toml`.
     ///
     /// # Errors
     ///
@@ -89,7 +89,7 @@ impl CargoPublish {
     }
 }
 
-/// How one package is published, resolved once from what `.ctl/ver.yaml`
+/// How one package is published, resolved once from what `.config/ver.toml`
 /// declares and what the package's manifest states.
 ///
 /// Every command that uploads, checks a registry, or asks whether a package
@@ -128,7 +128,7 @@ pub enum Publisher {
 }
 
 impl Publisher {
-    /// The publisher of `spec` from `.ctl/ver.yaml` alone, reading no
+    /// The publisher of `spec` from `.config/ver.toml` alone, reading no
     /// manifest. The error names what to change in the file.
     fn declared(config: &Config, spec: &PackageSpec) -> Result<Self, String> {
         let name = publisher_name(config, spec);
@@ -365,7 +365,7 @@ fn no_options(package: &str, publisher: &str, options: &PublishOptions) -> Strin
 }
 
 /// Whether the `publish` options of `spec` belong to its publisher, checked
-/// from `.ctl/ver.yaml` alone so the load can refuse them.
+/// from `.config/ver.toml` alone so the load can refuse them.
 ///
 /// # Errors
 ///

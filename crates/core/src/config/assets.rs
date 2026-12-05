@@ -68,8 +68,8 @@ pub struct Assets {
     #[garde(custom(binary_is_not_beside_files))]
     pub binary: Option<String>,
     /// The directory `files` are packed from, relative to the directory
-    /// containing `.ctl/`, with the same placeholders as `binary`. Omit, with
-    /// `files`, to pack the one `binary`.
+    /// containing `.config/`, with the same placeholders as `binary`. Omit,
+    /// with `files`, to pack the one `binary`.
     #[garde(custom(dir_comes_with_files), inner(custom(inside_the_repo)))]
     pub dir: Option<PathBuf>,
     /// Paths under `dir` packed into the tarball of every target that lists
@@ -265,11 +265,11 @@ pub struct AssetTarget {
 #[garde(allow_unvalidated)]
 #[non_exhaustive]
 pub struct Packslip {
-    /// A packslip release.toml, relative to the directory containing `.ctl/`,
-    /// that names what does not change per release: the executables and the
-    /// resources that ship beside them. [`Config::load`] checks that git tracks
-    /// the file and that it parses as a TOML table. Omit to list `assets.bin`
-    /// and no resource.
+    /// A packslip release.toml, relative to the directory containing
+    /// `.config/`, that names what does not change per release: the executables
+    /// and the resources that ship beside them. [`Config::load`] checks that
+    /// git tracks the file and that it parses as a TOML table. Omit to list
+    /// `assets.bin` and no resource.
     #[garde(inner(custom(inside_the_repo)))]
     pub manifest: Option<PathBuf>,
     /// How the tarballs are attested. Omit for `true`.
@@ -454,15 +454,15 @@ pub struct Vendored {
     #[serde(default)]
     pub build: Vec<String>,
     /// The directory the files are packed from, relative to the directory
-    /// containing `.ctl/`, with the same placeholders.
+    /// containing `.config/`, with the same placeholders.
     #[garde(custom(inside_the_repo))]
     pub dir: PathBuf,
     /// Paths under `dir` packed into the archive, each kept at its place under
     /// `dir`. A directory is packed whole.
     #[garde(custom(at_least_one("file")), inner(custom(inside_the_repo)))]
     pub files: Vec<PathBuf>,
-    /// The Release body, a file relative to the directory containing `.ctl/`.
-    /// Omit for a Release with no body.
+    /// The Release body, a file relative to the directory containing
+    /// `.config/`. Omit for a Release with no body.
     #[garde(inner(custom(inside_the_repo)))]
     pub notes: Option<PathBuf>,
     /// One entry per platform; the key is `{id}`, such as `linux-x64`.

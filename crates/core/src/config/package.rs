@@ -156,7 +156,7 @@ impl DriverSpec {
 pub struct PackageSpec {
     /// The name fragments, tags, and the changelog use for the package.
     pub name: String,
-    /// The manifest, relative to the directory containing `.ctl/`.
+    /// The manifest, relative to the directory containing `.config/`.
     pub path: PathBuf,
     /// A `drivers` entry or stock driver name. Omit to infer it from the
     /// manifest file name.
@@ -356,7 +356,7 @@ impl PackageSpec {
     }
 
     /// Like [`Self::go_submodule_prefix`], resolving `self.path` relative to
-    /// `repo_root` when `.ctl/` sits below the repository root.
+    /// `repo_root` when `.config/` sits below the repository root.
     #[must_use]
     pub fn go_submodule_prefix_in(&self, config_root: &Path, repo_root: &Path) -> Option<String> {
         if self.path.file_name() != Some(OsStr::new("go.mod")) {

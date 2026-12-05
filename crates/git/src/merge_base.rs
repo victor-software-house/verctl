@@ -17,7 +17,7 @@ const NEED_FULL_FETCH: &str =
 
 /// File contents at the merge-base of HEAD and the default branch.
 ///
-/// Paths are relative to `root` (the directory containing `.ctl/`) and are
+/// Paths are relative to `root` (the directory containing `.config/`) and are
 /// mapped onto the git workdir so `-c crates/foo/.ctl/ver.yaml` still hits the
 /// right blob. One repository open for the whole list.
 ///

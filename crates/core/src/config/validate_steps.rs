@@ -1,5 +1,5 @@
 //! Validation rules for `steps`, `at`, `ecosystems`, and per-package block
-//! overrides in `.ctl/ver.yaml`.
+//! overrides in `.config/ver.toml`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -58,8 +58,8 @@ pub(super) fn steps_are_well_formed(
     Ok(())
 }
 
-/// Every declared step must be referenced somewhere in `.ctl/ver.yaml` so dead
-/// step declarations fail at load time.
+/// Every declared step must be referenced somewhere in `.config/ver.toml` so
+/// dead step declarations fail at load time.
 pub(super) fn every_step_is_referenced(
     steps: &BTreeMap<String, StepSpec>,
     config: &Config,

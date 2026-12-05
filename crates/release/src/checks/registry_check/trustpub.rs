@@ -7,7 +7,7 @@ use verctl_registry::{PublishAccess, TrustedUpload};
 use crate::first_publish::TrustpubPolicy;
 
 /// Whether a crate on crates.io enforces trusted-publishing-only uploads
-/// (`trustpub_only = true`), evaluated against `.ctl/ver.yaml`.
+/// (`trustpub_only = true`), evaluated against `.config/ver.toml`.
 ///
 /// Not `#[non_exhaustive]`: the binary labels every state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -15,17 +15,18 @@ use crate::first_publish::TrustpubPolicy;
 pub enum TrustpubOnly {
     /// crates.io reports `trustpub_only = true`.
     Enforced,
-    /// crates.io reports `trustpub_only = false`, and `.ctl/ver.yaml` requires
-    /// it (`trusted_publishing_only: true`, the default): fails the check.
+    /// crates.io reports `trustpub_only = false`, and `.config/ver.toml`
+    /// requires it (`trusted_publishing_only: true`, the default): fails the
+    /// check.
     Unprotected,
-    /// crates.io reports `trustpub_only = false`, and `.ctl/ver.yaml` opts out
-    /// (`trusted_publishing_only: false`).
+    /// crates.io reports `trustpub_only = false`, and `.config/ver.toml` opts
+    /// out (`trusted_publishing_only: false`).
     Allowed,
 }
 
 impl TrustpubOnly {
     /// Classify crates.io's `trustpub_only` access mode against
-    /// `.ctl/ver.yaml`.
+    /// `.config/ver.toml`.
     #[must_use]
     pub const fn classify(access: PublishAccess, policy: TrustpubPolicy) -> Self {
         match (access, policy) {

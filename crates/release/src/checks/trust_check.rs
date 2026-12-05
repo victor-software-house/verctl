@@ -226,10 +226,10 @@ pub struct Row {
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum State {
     /// An entry names the repository and the workflow file, and `trustpub_only`
-    /// satisfies `.ctl/ver.yaml`.
+    /// satisfies `.config/ver.toml`.
     Trusted,
     /// An entry names the repository and workflow, but crates.io still allows
-    /// API-token publishing (`trustpub_only = false`) while `.ctl/ver.yaml`
+    /// API-token publishing (`trustpub_only = false`) while `.config/ver.toml`
     /// requires trusted-publishing-only mode: the check fails.
     AllowsTokens,
     /// No entry names both: the check fails.

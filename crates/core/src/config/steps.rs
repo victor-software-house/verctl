@@ -7,7 +7,7 @@ use super::Config;
 use super::validate::non_empty_hook_argv;
 use super::validate_steps::inside_the_repo_str;
 
-/// One named extension step declared under `steps` in `.ctl/ver.yaml`.
+/// One named extension step declared under `steps` in `.config/ver.toml`.
 ///
 /// Exactly one of `task` or `run` must be set. `task` executes as
 /// `mise run --raw <task>`; `run` executes an argv directly without a shell.

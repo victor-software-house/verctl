@@ -23,7 +23,7 @@ pub const PACKAGES_ENV: &str = "VERCTL_PUBLISH_PACKAGES";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct HookPackage {
-    /// Package name from `.ctl/ver.yaml`.
+    /// Package name from `.config/ver.toml`.
     pub name: String,
     /// Resolved version on HEAD.
     pub version: String,
