@@ -1,5 +1,24 @@
 # Changelog
 
+## verctl [0.10.0-rc.5](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.4...v0.10.0-rc.5) - 2026-12-05
+
+- Eliminate duplicated logic and test setup across `verctl-github`, `verctl-release`, and `verctl`.
+  Modernize thread-local counter access in the allocation gate, replace `.unwrap()` with `?` in `verctl-registry` async test helpers, and clean up unnecessary rustdoc path qualifiers flagged by IntelliJ inspections ([#589](https://github.com/victor-software-house/verctl/pull/589)).
+- Add a package-manager-agnostic npm registry client in `verctl-registry` supporting `bun`, `pnpm`, `npm`, and `yarn` tarball packing.
+  The client validates packed manifests, checks packument and tarball `HEAD` readiness, uploads directly over HTTP, exchanges GitHub Actions OIDC tokens, signs keyless Sigstore v0.3 provenance bundles, and verifies upstream npm `OpenAPI` 3.1 specs.
+  `verctl release bootstrap` and `verctl release trust` now support npm packages interactively through browser web login and 2FA OTP recovery with no pre-minted static token required ([#577](https://github.com/victor-software-house/verctl/pull/577)).
+- Enforce strict post-quantum TLS 1.3 (`X25519MLKEM768` / `SECP256R1MLKEM768`) by default on verified PQ-capable hosts (`crates.io`, Sigstore, `raw.githubusercontent.com`) through a declarative host capability ledger (`crates/registry/src/http/tls/hosts.toml`).
+  Emit once-per-host `age`-style stderr warnings on classical TLS fallback for legacy hosts (`api.github.com`, `github.com`, `npm.pkg.github.com`, `registry.npmjs.org`), configurable via `VERCTL_PQC_REQUIRED`, `VERCTL_PQC_WARNINGS`, and `VERCTL_PQC_STRICT_HOSTS`, with a daily scheduled workflow that promotes upgraded hosts automatically ([#592](https://github.com/victor-software-house/verctl/pull/592)).
+- Rename `graduate` to `promote` across the CLI (`--promote`, `VERCTL_PROMOTE`), fragment frontmatter (`<pkg>: promote`), and reusable workflows and actions (`promote: true`).
+  Update Version PR banners, tables, and hidden markers (`Promoting prerelease to stable.`, `promoting`, `<!-- verctl:promote:... -->`), with no backwards-compatibility alias ([#593](https://github.com/victor-software-house/verctl/pull/593)).
+- Rename the `ver version` subcommand to `ver bump` with no backwards-compatibility alias across the CLI, `actions/version-pr`, `.github/workflows/release.yml`, and operator documentation.
+  `ver version` now exits 2 as an unrecognized subcommand, matching `prepare`, `pin`, `publish`, and `assets`.
+  Callers updating their reusable `release.yml` reference must raise their `verctl` pin to `0.10.0-rc.4` or later (`release.yml` enforces `--min-version 0.10.0-rc.4` for external callers) ([#587](https://github.com/victor-software-house/verctl/pull/587)).
+- Render all generated Markdown surfaces (`CHANGELOG.md` sections, Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY`) declaratively from compile-time typed Askama templates, with minijinja reserved for runtime user overrides.
+  Add ISO `YYYY-MM-DD` release dates, GitHub compare links, and eight ordered fragment categories (`Added`, `Changed`, `Performance`, `Fixed`, `Deprecated`, `Removed`, `Security`, `Breaking`).
+  Support `_:` fragment metadata (`kind`, `scope`, `highlight`, `prerelease_only`, `supersedes`, `stable_summary`, `migration`), `.changeset/RELEASE_HEADER.md`, and contradiction-free prerelease graduation rollups.
+  Render structured Version PR bump tables with `refs #N` keyword neutralization, and support optional template overrides (`changelog.template`, `proposal.template`, `release_notes.template`, `release_notes.headline`) ([#586](https://github.com/victor-software-house/verctl/pull/586)).
+
 ## verctl 0.10.0-rc.4
 
 - Publish eligible existing crates.io prerequisites via OIDC during `ver release --stage-missing` so adding a new workspace crate that depends on an existing `trustpub_only` member completes bootstrap without deadlocking, and avoid requesting trusted publishing for deferred missing crates ([#578](https://github.com/victor-software-house/verctl/pull/578)).
