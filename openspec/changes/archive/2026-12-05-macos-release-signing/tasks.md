@@ -24,8 +24,8 @@ Compile, format, lint, and test tasks run on CI or the build host, not on the au
 - [ ] 3.2 Update operator docs and add `.changeset/` patch fragment once implementation lands.
   Verify: `operator_docs`, `mise run specs`, `mise run verify`, and `verctl check` pass in CI.
 
-[tasks]: ../../../tasks.yaml
-[config-assets]: ../../../crates/core/src/config/assets.rs
-[release-assets]: ../../../crates/release/src/assets.rs
-[release-pending]: ../../../crates/release/src/pending.rs
-[release-yml]: ../../../.github/workflows/release.yml
+[tasks]: ../../../../tasks.yaml
+[config-assets]: ../../../../crates/core/src/config/assets.rs
+[release-assets]: ../../../../crates/release/src/assets.rs
+[release-pending]: ../../../../crates/release/src/pending.rs
+[release-yml]: ../../../../.github/workflows/release.yml

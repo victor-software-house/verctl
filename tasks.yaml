@@ -129,22 +129,6 @@ queue:
     notes:
       - '2026-11-30, it waits on the ctl-core release whose binaries print a man page.'
 
-  - id: VER-177
-    title: >-
-      Replace raw YAML string-scraping in workflow and action tests with OPA/Rego and
-      jactionlint
-    scope: crates/verctl/tests/it, policy
-    outcome: >-
-      Workflow and composite action invariants are enforced structurally in policy/
-      (OPA/Rego) and jactionlint rather than substring assertions over raw YAML files in
-      Rust integration tests
-    blocked_by: []
-    acceptance:
-      - crates/verctl/tests/it/action_publish.rs and any remaining workflow tests stop reading raw action or workflow YAML files for substring checks
-      - Equivalent structural invariants live under policy/ with conftest unit tests and pass CI
-    notes:
-      - 2026-12-04, follow-up to VER-176 (which moved release.yml assertions out of first_publish.rs into policy/github_workflows.rego).
-
   - id: VER-178
     title: Cut and graduate RC prereleases without editing repository config
     scope: >-
@@ -584,6 +568,22 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-177
+    title: >-
+      Replace raw YAML string-scraping in workflow and action tests with OPA/Rego and
+      jactionlint
+    scope: crates/verctl/tests/it, policy
+    outcome: >-
+      Workflow and composite action invariants are enforced structurally in policy/
+      (OPA/Rego) and jactionlint rather than substring assertions over raw YAML files in
+      Rust integration tests
+    notes:
+      - 2026-12-04, follow-up to VER-176 (which moved release.yml assertions out of first_publish.rs into policy/github_workflows.rego).
+    completed: 2026-12-05T03:54:05
+    evidence:
+      - Promoted shared composite-action jactionlint/conftest and workflow_mise_pins into actions#146 and templates v0.0.203; moved verctl release.yml and actions/* invariants into .github/workflow-policy/verctl_policy.rego with conftest verify tests and removed crates/cli/tests/it/action_publish.rs and local policy/.
+    disposition: completed
+
   - id: VER-181
     title: Declarative macOS Tier 2/3 packaging provider and direct packslip ver binary
     scope: core, release, cli, packslip

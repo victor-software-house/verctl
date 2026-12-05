@@ -20,9 +20,9 @@ Compile, format, lint, and test tasks run on CI or the build host, not on the au
 - [ ] 3.1 Update operator docs (`verctl instructions`, `skills/verctl/SKILL.md`), add a `.changeset/` patch fragment, and validate with `openspec validate --all --strict`.
   Verify: `operator_docs`, `mise run check:repo`, and `mise run verify` pass in CI.
 
-[tasks]: ../../../tasks.yaml
-[config-assets]: ../../../crates/core/src/config/assets.rs
-[asset-rules]: ../../../crates/core/src/rules/asset_rules.rs
-[release-assets]: ../../../crates/release/src/assets.rs
-[release-pending]: ../../../crates/release/src/pending.rs
-[release-yml]: ../../../.github/workflows/release.yml
+[tasks]: ../../../../tasks.yaml
+[config-assets]: ../../../../crates/core/src/config/assets.rs
+[asset-rules]: ../../../../crates/core/src/rules/asset_rules.rs
+[release-assets]: ../../../../crates/release/src/assets.rs
+[release-pending]: ../../../../crates/release/src/pending.rs
+[release-yml]: ../../../../.github/workflows/release.yml

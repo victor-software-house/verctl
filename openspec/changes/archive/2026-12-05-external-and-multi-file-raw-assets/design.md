@@ -51,10 +51,10 @@ Add optional `assets.attest` (`true`, `link`, or `false`) in [`crates/core/src/c
    [`.github/workflows/release.yml`][release-yml] uses `assets-attest` (falling back to `packslip-attest` for older `verctl` pins) to run `actions/attest-build-provenance` in `assets` (`link`) or `publish` (`true`), while gating `release packslip` strictly on `packslip-attest != ''`.
 3. `packslip::declared` expands every output of a multi-file `raw` target so repositories using both `outputs` and `packslip` sign and link every staged file.
 
-[tasks]: ../../../tasks.yaml
-[release-asset-formats]: ../../../openspec/specs/release-asset-formats/spec.md
-[macos-signing]: ../macos-release-signing/design.md
-[config-assets]: ../../../crates/core/src/config/assets.rs
-[asset-rules]: ../../../crates/core/src/rules/asset_rules.rs
-[release-assets]: ../../../crates/release/src/assets.rs
-[release-yml]: ../../../.github/workflows/release.yml
+[tasks]: ../../../../tasks.yaml
+[release-asset-formats]: ../../../../openspec/specs/release-asset-formats/spec.md
+[macos-signing]: ../2026-12-05-macos-release-signing/design.md
+[config-assets]: ../../../../crates/core/src/config/assets.rs
+[asset-rules]: ../../../../crates/core/src/rules/asset_rules.rs
+[release-assets]: ../../../../crates/release/src/assets.rs
+[release-yml]: ../../../../.github/workflows/release.yml

@@ -40,10 +40,10 @@ None.
 2. [`crates/release/src/assets.rs`][release-assets] and [`crates/release/src/pending.rs`][release-pending]: stage multiple raw files in one target run and emit all names in `declared`.
 3. [`.github/workflows/release.yml`][release-yml]: expose `pending`, accept `external-assets-artifact`, and upload every file staged by a multi-output raw target.
 
-[tasks]: ../../../tasks.yaml
-[release-asset-formats]: ../../../openspec/specs/release-asset-formats/spec.md
-[config-assets]: ../../../crates/core/src/config/assets.rs
-[asset-rules]: ../../../crates/core/src/rules/asset_rules.rs
-[release-assets]: ../../../crates/release/src/assets.rs
-[release-pending]: ../../../crates/release/src/pending.rs
-[release-yml]: ../../../.github/workflows/release.yml
+[tasks]: ../../../../tasks.yaml
+[release-asset-formats]: ../../../../openspec/specs/release-asset-formats/spec.md
+[config-assets]: ../../../../crates/core/src/config/assets.rs
+[asset-rules]: ../../../../crates/core/src/rules/asset_rules.rs
+[release-assets]: ../../../../crates/release/src/assets.rs
+[release-pending]: ../../../../crates/release/src/pending.rs
+[release-yml]: ../../../../.github/workflows/release.yml

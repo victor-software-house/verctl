@@ -95,13 +95,13 @@ Design:
 2. Never add Rust tests that string-scrape `.github/workflows/*.yml`; workflow checks stay in Rego (`policy/`) and `jactionlint`.
 3. Add deterministic unit tests for `is_in_mise()` detection, `VERCTL_NO_MISE_NOTICE`, `verify:` entitlement/distribution/lsbom parsers, and `Config::parse` boundary rules.
 
-[tasks]: ../../../tasks.yaml
-[ver-173]: ../macos-release-signing/design.md
-[ver-174]: ../external-and-multi-file-raw-assets/design.md
-[building-blocks]: ../../specs/building-blocks/spec.md
-[release-yml]: ../../../.github/workflows/release.yml
+[tasks]: ../../../../tasks.yaml
+[ver-173]: ../2026-12-05-macos-release-signing/design.md
+[ver-174]: ../2026-12-05-external-and-multi-file-raw-assets/design.md
+[building-blocks]: ../../../specs/building-blocks/spec.md
+[release-yml]: ../../../../.github/workflows/release.yml
 [actions-macos-signing]: https://github.com/victor-software-house/actions/blob/10785d34ca83a78cd4ef7c148383f9b7282dbed8/macos-signing/action.yml
-[config-assets]: ../../../crates/core/src/config/assets.rs
-[cli-cargo]: ../../../crates/cli/Cargo.toml
-[packslip-toml]: ../../../.config/packslip.toml
-[ver-toml]: ../../../.config/ver.toml
+[config-assets]: ../../../../crates/core/src/config/assets.rs
+[cli-cargo]: ../../../../crates/cli/Cargo.toml
+[packslip-toml]: ../../../../.config/packslip.toml
+[ver-toml]: ../../../../.config/ver.toml

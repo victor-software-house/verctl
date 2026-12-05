@@ -44,12 +44,12 @@ Queue row: [VER-181][tasks].
 2. [`crates/release/src/assets.rs`][release-assets]: implement Tier 2/3 packaging, single-ticket notarization, `.mobileconfig` rendering, deep verification, and outside-`mise` notice.
 3. [`crates/cli/Cargo.toml`][cli-cargo], [`.config/packslip.toml`][packslip-toml], [`.github/workflows/release.yml`][release-yml], [`examples/mise.toml`][example-mise], operator docs, and fixture tests.
 
-[tasks]: ../../../tasks.yaml
+[tasks]: ../../../../tasks.yaml
 [signd-repo]: https://github.com/victor-software-house/signd
-[config-assets]: ../../../crates/core/src/config/assets.rs
-[asset-rules]: ../../../crates/core/src/rules/asset_rules.rs
-[release-assets]: ../../../crates/release/src/assets.rs
-[cli-cargo]: ../../../crates/cli/Cargo.toml
-[packslip-toml]: ../../../.config/packslip.toml
-[release-yml]: ../../../.github/workflows/release.yml
-[example-mise]: ../../../examples/mise.toml
+[config-assets]: ../../../../crates/core/src/config/assets.rs
+[asset-rules]: ../../../../crates/core/src/rules/asset_rules.rs
+[release-assets]: ../../../../crates/release/src/assets.rs
+[cli-cargo]: ../../../../crates/cli/Cargo.toml
+[packslip-toml]: ../../../../.config/packslip.toml
+[release-yml]: ../../../../.github/workflows/release.yml
+[example-mise]: ../../../../examples/mise.toml

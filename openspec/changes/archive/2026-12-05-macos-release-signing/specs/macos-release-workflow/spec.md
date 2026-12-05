@@ -38,4 +38,4 @@ For matrix items where `matrix.macos_signing != 'none'`, the `assets` job SHALL 
 - **WHEN** a matrix item has `macos_signing: "none"`
 - **THEN** the `assets` job runs without `environment: release` and skips both `macos-signing` and `macos-signing/delete`
 
-[release-yml]: ../../../../../.github/workflows/release.yml
+[release-yml]: ../../../../../../.github/workflows/release.yml

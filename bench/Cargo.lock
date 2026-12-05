@@ -777,7 +777,7 @@ dependencies = [
 
 [[package]]
 name = "verctl-core"
-version = "0.10.0-rc.2"
+version = "0.10.0-rc.3"
 dependencies = [
  "anyhow",
  "cargo-config2",

@@ -58,13 +58,17 @@ valid_publish_action := {
 	},
 }
 
-deny_release(wf) := verctl_policy.deny_verctl with input as wf
-	with data.workflow_roots as ["/repo"]
-	with data.conftest.file as {"dir": "/repo/.github/workflows", "name": "release.yml"}
+deny_release(wf) := result if {
+	result := verctl_policy.deny_verctl with input as wf
+		with data.workflow_roots as ["/repo"]
+		with data.conftest.file as {"dir": "/repo/.github/workflows", "name": "release.yml"}
+}
 
-deny_action(path_dir, doc) := verctl_policy.deny_verctl with input as doc
-	with data.workflow_roots as ["/repo"]
-	with data.conftest.file as {"dir": path_dir, "name": "action.yml"}
+deny_action(path_dir, doc) := result if {
+	result := verctl_policy.deny_verctl with input as doc
+		with data.workflow_roots as ["/repo"]
+		with data.conftest.file as {"dir": path_dir, "name": "action.yml"}
+}
 
 test_valid_release_workflow_passes if {
 	count(deny_release(valid_release_workflow)) == 0

@@ -25,7 +25,7 @@ Compile, format, lint, and test tasks run on CI or the build host, not on the au
 - [x] 4.1 Update `README.md`, operator docs (`.config/operator/instructions.md.jinja`, `.config/templates/SKILL.md.jinja`), add `.changeset/` fragment, and validate with `mise run specs`.
   Verify: `mise run check:repo`, `operator_docs`, `Semver check`, and `Package check` pass in CI.
 
-[tasks]: ../../../tasks.yaml
-[release-assets]: ../../../crates/release/src/assets.rs
-[macos-signing]: ../../../crates/release/src/assets/macos_signing.rs
-[release-yml]: ../../../.github/workflows/release.yml
+[tasks]: ../../../../tasks.yaml
+[release-assets]: ../../../../crates/release/src/assets.rs
+[macos-signing]: ../../../../crates/release/src/assets/macos_signing.rs
+[release-yml]: ../../../../.github/workflows/release.yml
