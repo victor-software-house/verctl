@@ -1,6 +1,8 @@
-# check:versions and check:registry stay on the template's pinned verctl binary
-# so Static checks, Release freeze, and Publish checks run without compiling the
-# verctl workspace. fragments, semver, and ver dogfood this checkout's verctl.
+# check:registry stays on the template's pinned verctl binary so Release freeze
+# runs without compiling the verctl workspace. check:versions, fragments, semver,
+# and ver dogfood this checkout's verctl so Version PRs validate against HEAD's
+# changelog format and CLI surface.
+"check:versions" = { description = "Manifest versions match the default branch outside a Version PR", run = "cargo run --locked -p verctl -- check versions" }
 "fragments" = { description = "Fail on a pending fragment version would refuse", run = "cargo run -p verctl -- check" }
 "semver" = { description = "Public API changes against the last release (network)", run = "cargo run -p verctl -- semver" }
 "ver" = { description = "Run verctl from this checkout", run = "cargo run -p verctl --" }

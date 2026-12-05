@@ -317,6 +317,22 @@ queue:
     notes:
       - '2026-12-05, operator directed a follow-up audit across all remaining imperative fixtures in verctl to finish adopting the declarative fixtures convention.'
 
+  - id: VER-194
+    title: >-
+      Parse dated and compare-linked CHANGELOG headings in
+      pull_request::section_bodies
+    scope: crates/release/src/checks/pull_request.rs
+    outcome: >-
+      Non-Version PRs that hand-add a dated or compare-linked CHANGELOG heading (##
+      pkg [ver](url) - YYYY-MM-DD) are rejected by check versions just like plain
+      headings
+    blocked_by: []
+    acceptance:
+      - pull_request::section_bodies parses plain, dated, and compare-linked CHANGELOG headings through the same version extractor as release::changelog_section_for
+      - Unit and integration tests cover hand-added dated and compare-linked CHANGELOG headings on non-Version PRs
+    notes:
+      - 'Found while auditing check versions on PR #598: section_bodies currently inspects only heading.split_whitespace().last(), which reads the ISO date instead of the version on VER-179 headings.'
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
