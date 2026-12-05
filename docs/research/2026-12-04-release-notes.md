@@ -20,8 +20,8 @@ Primary-source review of 10 open-source projects and 9 release tools shows one c
 Top projects treat `CHANGELOG.md`, Version pull request descriptions, and GitHub Release descriptions as three distinct projections of one structured dataset.
 Copying raw changelog text into all three surfaces hurts readability and hits GitHub size limits on multi-crate workspaces.
 
-1. `CHANGELOG.md` is the durable archive.
-   It keeps reverse-chronological ISO 8601 dates, semantic headings, message-first bullets, trailing pull request links, and tag compare links.
+1. `CHANGELOG.md` is the permanent archive.
+   It keeps reverse-chronological dates (`YYYY-MM-DD`), semantic headings, message-first bullets, trailing pull request links, and tag compare links.
    It drops ephemeral install tables and full contributor rosters.
 2. A Version pull request description is a reviewer surface.
    It opens with a version-bump table, compatibility status, breaking-change warnings, and a publish checklist.
@@ -32,16 +32,16 @@ Copying raw changelog text into all three surfaces hurts readability and hits Gi
 
 ## 2. Cross-project comparison
 
-| Project | Category grouping | Breaking and migration pattern | Link and credit placement | Distinct surfaces |
+| Project | Grouping | Breaking notes | Credits and links | Surfaces |
 |:--|:--|:--|:--|:--|
-| Astral `uv` and `ruff` | Ordered label-mapped sections (`Breaking changes`, `Enhancements`, `Preview features`, `Performance`, `Bug fixes`, `Documentation`) | Lead upgrade-risk line; each breaking item gives bold headline, prior behavior, new behavior, and opt-out | Message first, trailing pull request link; `uv` disables changelog contributor rosters | `CHANGELOG.md` stores curated notes; `cargo-dist` adds install, download table, and attestation blocks on GitHub Releases |
-| Ghostty | `Security`, `Highlights`, `System Requirements`, `Breaking Changes`, `Deprecations`, subsystem-grouped `Full Changelog` | Dedicated breaking and deprecation sections with exact config migration snippets | Summary counts at top; pull request numbers at end of bullets | Tagged releases live as rich web pages; GitHub Releases tracks nightly `tip` only |
-| Biome | SemVer-only Changesets (`Patch Changes`, `Minor Changes`, `Major Changes`) | No structural separation outside Major; relies on prose inside fragments | Metadata-first bullets (`[#13387] [sha] Thanks @user! - ...`) | Same raw output pasted across `CHANGELOG.md`, Version pull request (55,920 chars on `#13622`), and GitHub Release |
-| Oxc | Conventional groups (`BREAKING CHANGES`, `Features`, `Bug Fixes`, `Performance`, `Documentation`) | Top `BREAKING CHANGES` section plus inline `[**BREAKING**]` tag | Short hash, scope prefix, message, trailing pull request and author | Workspace `crates/CHANGELOG.md` indexes per-crate changelogs that link back to full release notes |
-| Bun | Feature-first narrative blog with benchmark tables and config diffs | Inline before-and-after code blocks | Compact contributor list on GitHub Release | GitHub Release is a compact pointer with install commands and a blog link |
-| Cargo and Rust | Cargo: `Added`, `Changed`, `Fixed`, `Nightly only`, `Documentation`, `Internal`; Rust: domain areas | Explains prior behavior, future hard-error timeline, and RFC links | Trailing multi-pull-request links; compare URL under each Cargo heading | Cargo book changelog with deep anchors |
-| Zed | Opening summary, domain-grouped `Features`, then `Bug Fixes` | Inline action notes when user steps are needed | Multiple related pull requests folded into one bullet; external credits only | Script extracts `Release Notes:` sections from pull requests and filters `- N/A` |
-| Linear | Date-headed product highlights followed by scoped single-line fixes | Inline behavior-change notices | User-facing outcomes only; no commit hashes | Separates headline launches from rolling minor fixes |
+| Astral `uv` and `ruff` | Label-mapped sections | Upgrade-risk lead, old/new behavior, opt-out | Message first, trailing PR link | `CHANGELOG.md` plus `cargo-dist` Release blocks |
+| Ghostty | Security, Highlights, Breaking, subsystems | Dedicated breaking and deprecation snippets | Counts at top, PR links at end | Web pages for tags, GitHub `tip` nightly |
+| Biome | SemVer only (`Patch`/`Minor`/`Major`) | Prose only unless Major | Metadata first (`[#13387] [sha] Thanks`) | Identical raw text across all three |
+| Oxc | Conventional groups | Top `BREAKING CHANGES` plus inline tag | Hash, scope, message, trailing PR | Workspace index plus per-crate changelogs |
+| Bun | Narrative blog with benchmarks | Before/after code diffs | Compact contributor list on Release | Short GitHub Release linking to blog |
+| Cargo and Rust | `Added`, `Changed`, `Fixed`, `Internal` | Prior behavior, error timeline, RFC links | Multi-PR links, heading compare URL | Cargo Book changelog with anchors |
+| Zed | Opening summary, domain features, fixes | Inline action notes | Multi-PR bullets, external credits | Extracted from PR `Release Notes:` blocks |
+| Linear | Date highlights plus scoped fixes | Inline behavior notices | User outcomes only, no hashes | Separates launches from minor fixes |
 
 ## 3. Release tool capabilities and limits
 
@@ -154,7 +154,8 @@ Additional context or code snippets follow after a blank line.
 3. On stable graduation (`0.2.0`), verctl loads `.changeset/pre/*.md` plus pending fragments and resolves the rollup graph:
    - Drop fragments with `prerelease_only: true` from stable notes.
    - Omit any fragment whose ID appears in an active fragment's `supersedes` list, merging its pull request reference into the superseding bullet.
-   - Render `stable_summary` when present so release candidates show the candidate delta ("Rename `Foo` to `Bar`") while the stable release shows the net delta since the last stable tag ("Add `Bar` API").
+   - Render `stable_summary` when present.
+     Release candidates show the candidate delta ("Rename `Foo` to `Bar`"), while the stable release shows the net delta since the last stable tag ("Add `Bar` API").
    - Optionally collapse intermediate `0.2.0-rc.*` headings in `CHANGELOG.md` into the single `0.2.0` section (`changelog_prereleases: collapse_on_stable`), while keeping candidate GitHub Releases immutable.
 4. `verctl check` validates fragment metadata in CI: valid `kind`, acyclic `supersedes` references, and ignored guide files (`README.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`).
 
