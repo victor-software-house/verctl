@@ -408,9 +408,7 @@ fn rewrite_own_refs(body: &str, tool: &str, version: &str) -> Result<String> {
                 if !ref_tail.as_bytes().first().is_some_and(u8::is_ascii_digit) {
                     return None;
                 }
-                let ref_len = ref_tail
-                    .find(|ch: char| matches!(ch, '&' | '#' | ';'))
-                    .unwrap_or(ref_tail.len());
+                let ref_len = ref_tail.find(['&', '#', ';']).unwrap_or(ref_tail.len());
                 Some((idx + ref_rel, idx + ref_rel + ref_len))
             });
         let Some((ref_start, ref_end)) = matched else {
