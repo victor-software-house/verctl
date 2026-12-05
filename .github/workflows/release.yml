@@ -387,7 +387,7 @@ jobs:
         # binary older than MINIMUM before status runs.
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          MINIMUM: ${{ inputs.verctl-artifact != '' && '0.10.0-rc.2' || '0.10.0-rc.3' }}
+          MINIMUM: ${{ inputs.verctl-artifact != '' && '0.10.0-rc.3' || '0.10.0-rc.4' }}
           VERCTL_SKIP_ASSETS: ${{ !inputs.assets }}
         run: mise exec -- ver status --min-version "${MINIMUM}" --github-output "$GITHUB_OUTPUT"
       - name: Require packslip when signing a bundle
