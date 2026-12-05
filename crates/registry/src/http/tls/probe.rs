@@ -281,7 +281,8 @@ impl PqHostLedger {
 /// # Errors
 ///
 /// Returns the same errors as [`run_probe_from_env`].
-pub fn run_embedded_probe_from_env() -> Result<PqProbeReport> {
+#[cfg(test)]
+pub(crate) fn run_embedded_probe_from_env() -> Result<PqProbeReport> {
     let hosts_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/http/tls/hosts.toml");
     run_probe_from_env(&hosts_path)
 }
