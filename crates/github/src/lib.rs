@@ -16,6 +16,7 @@ pub use verctl_core::repo::{Repo, parse_remote, parse_slug};
 
 mod actions;
 mod asset_upload;
+mod commits;
 mod drafts;
 mod pulls;
 mod release_assets;
@@ -24,6 +25,7 @@ mod releases;
 
 pub use actions::{ActiveRun, active_run, branch_rule_types, fetch_oidc_token};
 pub use asset_upload::asset_content_type;
+pub use commits::{BranchCommitRequest, FileAddition, commit_on_branch};
 #[cfg(test)]
 use drafts::{open_draft_with, publish_draft_with};
 pub use pulls::{

@@ -363,13 +363,19 @@ pub struct PrAction {
 /// Push the Version PR branch and open the PR, or update the open one. `None`
 /// when nothing changed.
 ///
+/// Eligible changes (regular files, deletions, and updates to existing
+/// executables) author GitHub-Verified commits via
+/// [`github::commit_on_branch`]. New executables, mode downgrades (`100755` to
+/// `100644`), and symlinks push over pure-Rust Smart HTTP via
+/// [`git::commit_branch_and_push`].
+///
 /// # Errors
 ///
 /// Returns an error when:
 ///
 /// - The GitHub repository cannot be resolved.
-/// - The branch cannot be committed or pushed (see
-///   [`git::commit_branch_and_push`]).
+/// - The branch cannot be committed or pushed (see [`github::commit_on_branch`]
+///   and [`git::commit_branch_and_push`]).
 /// - Looking up, updating, or creating the pull request fails.
 ///
 /// A failure after the push leaves the branch pushed.
@@ -400,9 +406,17 @@ pub fn open_or_update_pr_with_graduated(
 ) -> Result<Option<PrAction>> {
     let repo = forge::repo(root)?;
     let branch = version_branch(&pr.base);
-    match git::commit_branch_and_push(root, &branch, &pr.message, token, &repo, paths)? {
-        git::PushOutcome::Empty => return Ok(None),
-        git::PushOutcome::Pushed => {}
+    let Some(prepared) = git::prepare_branch_changes(root, paths)? else {
+        return Ok(None);
+    };
+    if prepared.is_github_graphql_eligible() {
+        let request = build_graphql_commit_request(branch.clone(), pr.message.clone(), prepared);
+        github::commit_on_branch(token, &repo, &request)?;
+    } else {
+        match git::commit_branch_and_push(root, &branch, &pr.message, token, &repo, paths)? {
+            git::PushOutcome::Empty => return Ok(None),
+            git::PushOutcome::Pushed => {}
+        }
     }
     let body = pr_body_with_graduated(changelog, graduated)?;
     if let Some(existing) = github::existing_pr(token, &repo, &branch)? {
@@ -484,3 +498,33 @@ fn close_stale_pr_impl(
         url,
     }))
 }
+
+fn build_graphql_commit_request(
+    branch: String,
+    message: String,
+    prepared: git::PreparedBranchCommit,
+) -> github::BranchCommitRequest {
+    let mut additions = Vec::new();
+    let mut deletions = Vec::new();
+    for change in prepared.changes {
+        match change {
+            git::BranchChange::AddOrUpdate {
+                path,
+                contents,
+                mode: _,
+                previous_mode: _,
+            } => additions.push(github::FileAddition { path, contents }),
+            git::BranchChange::Delete { path } => deletions.push(path),
+        }
+    }
+    github::BranchCommitRequest {
+        branch,
+        base_sha: prepared.parent_sha,
+        message,
+        additions,
+        deletions,
+    }
+}
+
+#[cfg(test)]
+mod tests;

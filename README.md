@@ -588,7 +588,8 @@ These replace `changesets/action`.
 They are **GitHub Actions**, with no GitHub App.  
 The runner already has `git` and `GITHUB_TOKEN`.  
 PRs are opened with octocrab.  
-Commits are written with `gix`; the push runs `git push` with that token, passed through a credential helper and never on the command line or in a URL.  
+Eligible Version PR commits are authored as GitHub-Verified commits through GraphQL `createCommitOnBranch`.  
+Mode-changing executables and symlinks push natively over Git Smart HTTP `git-receive-pack` using `gix` and `reqwest`, without calling `git`.  
 There is no local token setup.
 
 | Action | Role |

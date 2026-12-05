@@ -9,6 +9,6 @@
 
 ## 2. Path B: GitHub Verified commits and routing (`verctl-github`, `verctl-release`)
 
-- [ ] 2.1 Implement `verctl_github::commit_on_branch` using GraphQL `createCommitOnBranch` with staging-ref force-swap and cleanup on existing branches, covered by `wiremock` tests.
-- [ ] 2.2 Route `verctl_release::release::open_or_update_pr` to `verctl_github::commit_on_branch` for eligible changes and `verctl_git::commit_branch_and_push` for new `0755` executables or symlinks.
-- [ ] 2.3 Update operator docs, archive `VER-185` in `tasks.yaml`, and add a `.changeset/` fragment.
+- [x] 2.1 Implement `verctl_github::commit_on_branch` using GraphQL `createCommitOnBranch` with staging-ref force-swap and cleanup on existing branches, covered by `wiremock` tests.
+- [x] 2.2 Route `verctl_release::release::open_or_update_pr` to `verctl_github::commit_on_branch` for eligible changes and `verctl_git::commit_branch_and_push` for new `0755` executables, mode downgrades, or symlinks.
+- [x] 2.3 Update operator docs, archive `VER-185` in `tasks.yaml`, and add a `.changeset/` fragment.

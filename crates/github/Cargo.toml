@@ -15,6 +15,7 @@ rustdoc-args = ["--cap-lints", "warn"]
 
 [dependencies]
 anyhow.workspace = true
+base64.workspace = true
 bytes.workspace = true
 http.workspace = true
 octocrab.workspace = true
