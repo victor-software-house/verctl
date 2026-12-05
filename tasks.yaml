@@ -197,16 +197,6 @@ queue:
     notes:
       - 'Operator requirements (2026-12-04): active queue right after VER-181 and before stable 0.10.0 (stay on rc candidates until delivered); assume only mise is installed (not pre-installed ver); invoke via a mise one-liner inside an existing repo; avoid Copier CLI UX and standalone shell scripts; modern multi-step interactive option selection similar to bun create next-app.'
 
-  - id: VER-185
-    title: >-
-      Native Version PR push via GitHub Verified commits and pure-Rust Smart HTTP
-      git-receive-pack
-    scope: crates/git, crates/github, crates/release
-    outcome: "ver version --pr never shells out to the git binary: eligible Version PRs author GitHub Verified commits via GraphQL createCommitOnBranch with staging-ref swap, and verctl-git pushes natively via Smart HTTP git-receive-pack with optional caller-key SSH/GPG signing."
-    blocked_by: []
-    acceptance:
-      - OpenSpec change native-version-pr-push; verctl-git implements pure-Rust Smart HTTP git-receive-pack + PACK v2 + caller-key SSH/GPG signing honoring commit.gpgsign; verctl-github implements createCommitOnBranch + staging-ref force swap; verctl-release routes eligible PRs to Path B and non-0644/generic pushes to Path A; zero production git push subprocesses.
-
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
@@ -578,6 +568,19 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-185
+    title: >-
+      Native Version PR push via GitHub Verified commits and pure-Rust Smart HTTP
+      git-receive-pack
+    scope: crates/git, crates/github, crates/release
+    outcome: "ver version --pr never shells out to the git binary: eligible Version PRs author GitHub Verified commits via GraphQL createCommitOnBranch with staging-ref swap, and verctl-git pushes natively via Smart HTTP git-receive-pack with optional caller-key SSH/GPG signing."
+    completed: 2026-12-05T05:12:01
+    evidence:
+      - Implemented pure-Rust Git Smart HTTP git-receive-pack + PACK v2 + caller-key SSH/OpenPGP signing in verctl-git, GitHub GraphQL createCommitOnBranch Verified commits with staging-ref force-swap in verctl-github, and capability routing in verctl-release.
+    disposition: completed
+    keep_change_open: Archive native-version-pr-push after stack merges
+    plan: openspec/changes/native-version-pr-push/proposal.md
+
   - id: VER-184
     title: Minimize workspace dependency features and replace duct, os_pipe, and regex
     scope: Cargo.toml, crates/core, crates/github

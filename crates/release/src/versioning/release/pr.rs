@@ -362,13 +362,19 @@ pub struct PrAction {
 /// Push the Version PR branch and open the PR, or update the open one. `None`
 /// when nothing changed.
 ///
+/// Eligible changes (regular files, deletions, and updates to existing
+/// executables) author GitHub-Verified commits via
+/// [`github::commit_on_branch`]. New executables, mode downgrades (`100755` to
+/// `100644`), and symlinks push over pure-Rust Smart HTTP via
+/// [`git::commit_branch_and_push`].
+///
 /// # Errors
 ///
 /// Returns an error when:
 ///
 /// - The GitHub repository cannot be resolved.
-/// - The branch cannot be committed or pushed (see
-///   [`git::commit_branch_and_push`]).
+/// - The branch cannot be committed or pushed (see [`github::commit_on_branch`]
+///   and [`git::commit_branch_and_push`]).
 /// - Looking up, updating, or creating the pull request fails.
 ///
 /// A failure after the push leaves the branch pushed.
@@ -381,9 +387,39 @@ pub fn open_or_update_pr(
 ) -> Result<Option<PrAction>> {
     let repo = forge::repo(root)?;
     let branch = version_branch(&pr.base);
-    match git::commit_branch_and_push(root, &branch, &pr.message, token, &repo, paths)? {
-        git::PushOutcome::Empty => return Ok(None),
-        git::PushOutcome::Pushed => {}
+    let Some(prepared) = git::prepare_branch_changes(root, paths)? else {
+        return Ok(None);
+    };
+    if prepared.is_github_graphql_eligible() {
+        let mut additions = Vec::new();
+        let mut deletions = Vec::new();
+        for change in prepared.changes {
+            match change {
+                git::BranchChange::AddOrUpdate {
+                    path,
+                    contents,
+                    mode: _,
+                    previous_mode: _,
+                } => additions.push(github::FileAddition { path, contents }),
+                git::BranchChange::Delete { path } => deletions.push(path),
+            }
+        }
+        github::commit_on_branch(
+            token,
+            &repo,
+            &github::BranchCommitRequest {
+                branch: branch.clone(),
+                base_sha: prepared.parent_sha,
+                message: pr.message.clone(),
+                additions,
+                deletions,
+            },
+        )?;
+    } else {
+        match git::commit_branch_and_push(root, &branch, &pr.message, token, &repo, paths)? {
+            git::PushOutcome::Empty => return Ok(None),
+            git::PushOutcome::Pushed => {}
+        }
     }
     let body = pr_body(changelog);
     if let Some(existing) = github::existing_pr(token, &repo, &branch)? {

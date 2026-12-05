@@ -477,10 +477,10 @@ When no pending fragments remain and a token is set, `version --pr` closes any o
 
 Auth is `GITHUB_TOKEN` / `GH_TOKEN` only.  
 Push uses that token over HTTPS instead of the machine's git or ssh account.  
-`--pr` runs `git push`, so it needs `git` on `PATH`.
+`--pr` authors GitHub-Verified commits through GraphQL `createCommitOnBranch` for regular file edits, deletions, and updates to existing executables.  
+Mode-changing executables and symlinks push natively over Git Smart HTTP `git-receive-pack`, honoring `commit.gpgsign` when configured.
 
-The push runs with a credential helper that reads the token from the push's environment, in place of any helper you configured.  
-The push skips repository hooks.  
+The push needs no `git` binary on `PATH` and skips repository hooks.  
 verctl does not call `gh`.  
 Local `--pr` is recovery when that same token is already in the environment.
 
