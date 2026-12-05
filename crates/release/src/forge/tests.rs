@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use verctl_test_support::Suite;
+use verctl_test_support::{SnapshotScope, Suite};
 
 use super::{config_candidates, default_config_path};
 
@@ -41,6 +41,8 @@ fn default_config_path_propagates_duplicate_stem_error() {
     dir.file(".config/ver.yaml", "");
 
     let err = default_config_path(dir.path()).expect_err("duplicate stems must fail");
-    let msg = format!("{err:#}").replace(&dir.path().display().to_string(), "<root>");
-    insta::assert_snapshot!(msg, @"<root>/.config/ver: multiple config files found: <root>/.config/ver.toml, <root>/.config/ver.yaml; keep only one");
+    let _guard = SnapshotScope::new()
+        .path(dir.path(), "<root>")
+        .bind_to_scope();
+    insta::assert_snapshot!(format!("{err:#}"), @"<root>/.config/ver: multiple config files found: <root>/.config/ver.toml, <root>/.config/ver.yaml; keep only one");
 }

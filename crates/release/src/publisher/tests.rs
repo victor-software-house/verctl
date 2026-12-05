@@ -633,6 +633,14 @@ fn manifests(suite: &Suite) -> Root<'_> {
     root
 }
 
+fn resolved_shapes(config: &Config, root: &Path) -> Vec<String> {
+    config
+        .packages
+        .iter()
+        .map(|spec| shape(&super::Publisher::of(config, spec, root).unwrap()))
+        .collect()
+}
+
 #[test]
 fn each_resolution_step_picks_one_publisher() {
     let suite = Suite::new("publisher-resolution");
@@ -642,13 +650,8 @@ fn each_resolution_step_picks_one_publisher() {
         "/tests/fixtures/publisher/resolution.yaml"
     )))
     .unwrap();
-    let found: Vec<String> = config
-        .packages
-        .iter()
-        .map(|spec| shape(&super::Publisher::of(&config, spec, root.path()).unwrap()))
-        .collect();
     assert_eq!(
-        found,
+        resolved_shapes(&config, root.path()),
         [
             "release only",
             "cargo",
@@ -679,12 +682,10 @@ fn a_publishers_entry_with_its_own_argv_is_a_command() {
             path: secret/package.json
     "})
     .unwrap();
-    let found: Vec<String> = config
-        .packages
-        .iter()
-        .map(|spec| shape(&super::Publisher::of(&config, spec, root.path()).unwrap()))
-        .collect();
-    assert_eq!(found, ["command bun", "command bun"]);
+    assert_eq!(
+        resolved_shapes(&config, root.path()),
+        ["command bun", "command bun"]
+    );
 }
 
 /// The plan refuses the conflict. `check`, which may read it from a

@@ -4,14 +4,18 @@
     reason = "each test binary uses its own subset of these fixture helpers, which fail fast"
 )]
 
-use std::env;
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+pub(crate) mod mocks;
 
+use std::ffi::OsStr;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::{env, fs};
+
+use indoc::formatdoc;
 pub(crate) use verctl_test_support::{
-    Root, Suite, TEST_CONFIG_FILE, TestRepo, fragment, git, on_default_branch, write_config,
-    write_demo, write_demo_package, write_fragment,
+    Root, SnapshotScope, Suite, TEST_CONFIG_FILE, TestRepo, cargo_manifest, fragment, git,
+    on_default_branch, write_config, write_demo, write_demo_package, write_fragment,
 };
 
 pub(crate) fn demo_root(suite: &Suite) -> Root<'_> {
@@ -56,6 +60,85 @@ pub(crate) fn verctl() -> Command {
         }
     }
     command
+}
+
+/// [`verctl`] with no host `CI` or `GITHUB_*` variables, so each run sees only
+/// the GitHub environment the test sets explicitly.
+pub(crate) fn off_actions() -> Command {
+    let mut command = verctl();
+    for (key, _) in env::vars_os() {
+        if key
+            .to_str()
+            .is_some_and(|key| key == "CI" || key.starts_with("GITHUB_"))
+        {
+            command.env_remove(key);
+        }
+    }
+    command
+}
+
+/// UTF-8 lossy stdout of `output`.
+pub(crate) fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// UTF-8 lossy stderr of `output`.
+pub(crate) fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// Combined stdout and stderr of `output`, uncollapsed, for snapshot review.
+pub(crate) fn raw_output(output: &Output) -> String {
+    format!("{}{}", stdout(output), stderr(output))
+}
+
+/// Combined stdout and stderr of `output` with every run of whitespace
+/// collapsed to one space.
+pub(crate) fn printed(output: &Output) -> String {
+    raw_output(output)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Write an executable script (`0755`) at `rel` inside `root`.
+pub(crate) fn write_exec(root: &Root<'_>, rel: &str, body: &str) -> PathBuf {
+    let path = root.file(rel, body);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod script");
+    path
+}
+
+/// Write a virtual Cargo workspace at `root` whose `members` inherit `version`.
+pub(crate) fn write_workspace(root: &Root<'_>, members: &[&str], version: &str) {
+    let listed = members
+        .iter()
+        .map(|name| format!(r#""{name}""#))
+        .collect::<Vec<_>>()
+        .join(", ");
+    root.file(
+        "Cargo.toml",
+        formatdoc! {r#"
+            [workspace]
+            resolver = "3"
+            members = [{listed}]
+
+            [workspace.package]
+            version = "{version}"
+            edition = "2024"
+        "#},
+    );
+    for name in members {
+        root.file(format!("{name}/src/lib.rs"), "");
+        root.file(
+            format!("{name}/Cargo.toml"),
+            formatdoc! {r#"
+                [package]
+                name = "{name}"
+                version.workspace = true
+                edition.workspace = true
+            "#},
+        );
+    }
 }
 
 /// The workspace root directory (two levels above `crates/cli`).

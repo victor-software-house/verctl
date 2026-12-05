@@ -189,7 +189,7 @@ mod declared {
 
 /// Which declared tarballs a run uploads, and from where.
 mod lacking {
-    use verctl_test_support::Suite;
+    use verctl_test_support::{SnapshotScope, Suite};
 
     use super::super::lacking;
 
@@ -229,8 +229,10 @@ mod lacking {
         let dir = suite.scenario("assets");
         dir.file("a.tar.gz", "a");
         let error = lacking(&names(), &[], Some(dir.path())).unwrap_err();
-        let message = format!("{error:#}").replace(&dir.path().display().to_string(), "<dir>");
-        insta::assert_snapshot!(message, @"--assets-dir <dir> lacks b.tar.gz, which the release declares; build them with release asset, or pass --skip-assets to release without them");
+        let _guard = SnapshotScope::new()
+            .path(dir.path(), "<dir>")
+            .bind_to_scope();
+        insta::assert_snapshot!(format!("{error:#}"), @"--assets-dir <dir> lacks b.tar.gz, which the release declares; build them with release asset, or pass --skip-assets to release without them");
     }
 }
 

@@ -20,6 +20,7 @@ use verctl::{trust_check, versions};
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use crate::common::mocks::allow_token_publishes;
 use crate::common::{self, Root, Suite};
 
 /// The repository [`common::on_default_branch`] names as `origin`.
@@ -94,35 +95,7 @@ fn repository_at<'suite>(
 /// A virtual workspace at `root` whose members are `members`, each at the
 /// shared version `0.7.0`.
 fn write_workspace(root: &Root<'_>, members: &[&str]) {
-    let listed = members
-        .iter()
-        .map(|name| format!(r#""{name}""#))
-        .collect::<Vec<_>>()
-        .join(", ");
-    root.file(
-        "Cargo.toml",
-        formatdoc! {r#"
-            [workspace]
-            resolver = "3"
-            members = [{listed}]
-
-            [workspace.package]
-            version = "0.7.0"
-            edition = "2024"
-        "#},
-    );
-    for name in members {
-        root.file(format!("{name}/src/lib.rs"), "");
-        root.file(
-            format!("{name}/Cargo.toml"),
-            formatdoc! {r#"
-                [package]
-                name = "{name}"
-                version.workspace = true
-                edition.workspace = true
-            "#},
-        );
-    }
+    common::write_workspace(root, members, "0.7.0");
 }
 
 /// The crates of the repository at `root`, placed against `origin/main`.
@@ -158,19 +131,6 @@ async fn owned_by(server: &MockServer, name: &str, logins: &[&str]) {
             ResponseTemplate::new(200).set_body_json(json!({ "crate": { "trustpub_only": true } })),
         )
         .with_priority(10)
-        .mount(server)
-        .await;
-}
-
-/// Override crates.io's `GET /crates/{name}` to report `trustpub_only: false`.
-async fn allow_token_publishes(server: &MockServer, name: &str) {
-    Mock::given(method("GET"))
-        .and(path(format!("/crates/{name}")))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(json!({ "crate": { "trustpub_only": false } })),
-        )
-        .with_priority(1)
         .mount(server)
         .await;
 }

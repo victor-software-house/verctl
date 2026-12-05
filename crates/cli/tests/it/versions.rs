@@ -307,7 +307,14 @@ fn cli_hand_edit_fails_with_one_stderr_report() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     assert_eq!(output.stdout, Vec::<u8>::new());
-    insta::assert_snapshot!("versions_cli_hand_edit_stderr", stderr);
+    insta::assert_snapshot!(stderr, @"
+    versions	differ
+
+    name	default	local
+    demo	1.0.0	1.0.1
+
+    error	manifest versions differ from the merge-base of the default branch (demo 1.0.0 -> 1.0.1); write a .changeset fragment instead of editing versions
+    ");
 }
 
 /// Asserting against the real environment would prove nothing on a host with
@@ -803,7 +810,14 @@ fn old_version_packages_branch_is_not_exempt() {
     let output = check_cmd(repo.path()).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    insta::assert_snapshot!("versions_old_branch_stderr", stderr);
+    insta::assert_snapshot!(stderr, @"
+    versions	differ
+
+    name	default	local
+    demo	1.0.0	1.0.1
+
+    error	manifest versions differ from the merge-base of the default branch (demo 1.0.0 -> 1.0.1); write a .changeset fragment instead of editing versions
+    ");
 }
 
 /// Run `check versions` and return whether it passed, with its output.

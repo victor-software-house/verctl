@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/status.rs
-expression: "String::from_utf8_lossy(&output.stdout)"
+description: "`version --pr --preview` output outside GitHub Actions"
 ---
 name	from	to	bump
 demo	1.0.0	1.0.1	patch

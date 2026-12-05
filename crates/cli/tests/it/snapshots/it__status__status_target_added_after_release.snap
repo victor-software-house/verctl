@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/status.rs
-expression: "written.replace(env!(\"CARGO_PKG_VERSION\"), \"<version>\")"
+description: "`status --github-output` after adding a target post-release"
 ---
 has_assets=true
 tag=v0.4.6

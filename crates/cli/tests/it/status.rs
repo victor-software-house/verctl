@@ -7,11 +7,13 @@ use std::process::Output;
 
 use common::demo_root;
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 use tokio::runtime::Builder;
 use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common::{self, Suite, TestRepo};
+use crate::common::mocks::github_not_found;
+use crate::common::{self, SnapshotScope, Suite, TestRepo, cargo_manifest as manifest};
 
 #[test]
 fn status_lists_mixed_packages() {
@@ -474,9 +476,8 @@ fn check_fails_closed_on_bad_fragment() {
         .output()
         .expect("spawn");
     assert!(!output.status.success());
-    let stderr =
-        String::from_utf8_lossy(&output.stderr).replace(&dir.display().to_string(), "<dir>");
-    insta::assert_snapshot!(stderr, @"
+    let _guard = SnapshotScope::new().path(&dir, "<dir>").bind_to_scope();
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
     ver: <dir>/bad.md
     changeset must start with ---
     ");
@@ -555,6 +556,10 @@ fn prepare_pr_preview_needs_no_auth_and_writes_nothing() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    let _guard = SnapshotScope::new()
+        .description("`version --pr --preview` output outside GitHub Actions")
+        .omit_expression()
+        .bind_to_scope();
     insta::assert_snapshot!(
         "status_version_pr_preview",
         String::from_utf8_lossy(&output.stdout)
@@ -624,21 +629,23 @@ fn prepare_pr_fails_closed_without_github_auth() {
     assert!(stderr.contains("GITHUB_TOKEN"), "{stderr}");
 }
 
-#[test]
-fn help_has_short_and_long() {
-    for (name, args) in [
-        ("help_short", &["-h"][..]),
-        ("help_long", &["--help"][..]),
-        ("help_version_short", &["version", "-h"][..]),
-    ] {
-        let output = common::verctl().args(args).output().expect("spawn");
-        assert!(
-            output.status.success(),
-            "{name}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        insta::assert_snapshot!(name, String::from_utf8_lossy(&output.stdout));
-    }
+#[rstest]
+#[case::short("short", &["-h"])]
+#[case::long("long", &["--help"])]
+#[case::version_short("version_short", &["version", "-h"])]
+fn help_has_short_and_long(#[case] name: &str, #[case] args: &[&str]) {
+    let output = common::verctl().args(args).output().expect("spawn");
+    assert!(
+        output.status.success(),
+        "{name}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _guard = SnapshotScope::new()
+        .suffix(name)
+        .description(format!("`ver {}` help output", args.join(" ")))
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!("help", String::from_utf8_lossy(&output.stdout));
 }
 
 #[test]
@@ -858,9 +865,10 @@ fn cli_discovers_all_supported_config_formats_without_config_flag() {
         .output()
         .expect("spawn");
     assert!(!output.status.success(), "duplicate stems must fail");
-    let stderr = String::from_utf8_lossy(&output.stderr)
-        .replace(&dup.path().display().to_string(), "<root>");
-    insta::assert_snapshot!(stderr, @"
+    let _guard = SnapshotScope::new()
+        .path(dup.path(), "<root>")
+        .bind_to_scope();
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
     ver: .config/ver: multiple config files found: .config/ver.toml,
     .config/ver.yaml; keep only one
     ");
@@ -998,19 +1006,18 @@ fn an_unknown_check_exits_2_listing_the_checks() {
 
 #[test]
 fn help_leaves_out_the_removed_verbs() {
-    let output = common::verctl()
+    let plain = common::verctl().args(["--help"]).output().expect("spawn");
+    let no_color = common::verctl()
         .args(["--help", "--color", "never"])
         .output()
         .expect("spawn");
     assert!(
-        output.status.success(),
+        no_color.status.success(),
         "{}",
-        String::from_utf8_lossy(&output.stderr)
+        String::from_utf8_lossy(&no_color.stderr)
     );
-    insta::assert_snapshot!(
-        "help_long_no_color",
-        String::from_utf8_lossy(&output.stdout)
-    );
+    assert!(!no_color.stdout.contains(&0x1b), "unexpected ANSI escape");
+    assert_eq!(no_color.stdout, plain.stdout);
 }
 
 /// The version report lists follow-up commands under `after`; 0.7 called
@@ -1095,42 +1102,27 @@ fn a_config_with_no_packages_has_no_package_assets_to_plan() {
     );
 }
 
-/// `package`'s manifest at `version`.
-fn manifest(package: &str, version: &str) -> String {
-    formatdoc! {r#"
-        [package]
-        name = "{package}"
-        version = "{version}"
-    "#}
-}
-
 /// A GitHub that contains no tag and no Release, so every version a plan has is
 /// unpublished. Each tag in `never_asked` fails the test when the plan looks it
 /// up.
 async fn github_without_releases(never_asked: &[&str]) -> MockServer {
-    let not_found = || {
-        ResponseTemplate::new(404).set_body_json(serde_json::json!({
-            "message": "Not Found",
-            "documentation_url": "https://docs.github.com"
-        }))
-    };
     let server = MockServer::start().await;
     for tag in never_asked {
         Mock::given(method("GET"))
             .and(path(format!("/repos/acme/demo/git/ref/tags/{tag}")))
-            .respond_with(not_found())
+            .respond_with(github_not_found())
             .expect(0)
             .mount(&server)
             .await;
     }
     Mock::given(method("GET"))
         .and(path_regex(r"^/repos/acme/demo/git/ref/tags/.+$"))
-        .respond_with(not_found())
+        .respond_with(github_not_found())
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path_regex(r"^/repos/acme/demo/releases/tags/.+$"))
-        .respond_with(not_found())
+        .respond_with(github_not_found())
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -1220,12 +1212,13 @@ async fn packages_bumped_at_different_commits_are_planned_at_head() {
     on_github(repo.path());
     let server = github_without_releases(&[]).await;
     let (written, report) = plan_at_head(repo.path(), &server);
-    insta::assert_snapshot!(
-        "status_different_commits_planned_at_head",
-        written
-            .replace(&head, "<head>")
-            .replace(env!("CARGO_PKG_VERSION"), "<version>")
-    );
+    let _guard = SnapshotScope::new()
+        .literal(&head, "<head>")
+        .literal(env!("CARGO_PKG_VERSION"), "<version>")
+        .description("`status --github-output` when two packages were bumped on different commits")
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!("status_different_commits_planned_at_head", written);
     assert_eq!(
         report["unreleased"],
         serde_json::json!([row("core", "0.3.1", &head), row("app", "0.2.1", &head)])
@@ -1293,12 +1286,13 @@ async fn head_past_the_version_commit_plans_the_version_at_head() {
     on_github(repo.path());
     let server = github_without_releases(&[]).await;
     let (written, report) = plan_at_head(repo.path(), &server);
-    insta::assert_snapshot!(
-        "status_head_past_version_commit",
-        written
-            .replace(&head, "<head>")
-            .replace(env!("CARGO_PKG_VERSION"), "<version>")
-    );
+    let _guard = SnapshotScope::new()
+        .literal(&head, "<head>")
+        .literal(env!("CARGO_PKG_VERSION"), "<version>")
+        .description("`status --github-output` when HEAD is past the version commit")
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!("status_head_past_version_commit", written);
     assert_eq!(
         report["unreleased"],
         serde_json::json!([row("demo", "0.4.6", &head)])
@@ -1358,12 +1352,13 @@ async fn a_tag_at_an_older_commit_still_plans_head() {
         .mount(&server)
         .await;
     let (written, report) = plan_at_head(repo.path(), &server);
-    insta::assert_snapshot!(
-        "status_tag_older_commit_plans_head",
-        written
-            .replace(&head, "<head>")
-            .replace(env!("CARGO_PKG_VERSION"), "<version>")
-    );
+    let _guard = SnapshotScope::new()
+        .literal(&head, "<head>")
+        .literal(env!("CARGO_PKG_VERSION"), "<version>")
+        .description("`status --github-output` when an older commit holds the tag with no Release")
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!("status_tag_older_commit_plans_head", written);
     assert_eq!(
         report["unreleased"],
         serde_json::json!([row("demo", "0.4.6", &head)])
@@ -1426,10 +1421,12 @@ async fn a_target_added_after_the_release_does_not_reopen_it() {
         .mount(&server)
         .await;
     let (written, report) = plan_at_head(repo.path(), &server);
-    insta::assert_snapshot!(
-        "status_target_added_after_release",
-        written.replace(env!("CARGO_PKG_VERSION"), "<version>")
-    );
+    let _guard = SnapshotScope::new()
+        .literal(env!("CARGO_PKG_VERSION"), "<version>")
+        .description("`status --github-output` after adding a target post-release")
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!("status_target_added_after_release", written);
     assert_eq!(report["unreleased"], serde_json::json!([]));
 }
 

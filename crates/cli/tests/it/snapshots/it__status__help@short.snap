@@ -1,14 +1,10 @@
 ---
 source: crates/cli/tests/it/status.rs
-expression: "String::from_utf8_lossy(&output.stdout)"
+description: "`ver -h` help output"
 ---
 Usage: ver [OPTIONS] <COMMAND>
 
-Stack-agnostic version PRs from Changesets-format fragments.
-
-`env_prefix` binds every long option, at every depth, to `VERCTL_<LONG>`, so an
-action or a CI step sets `env:` and runs the bare verb. A flag on the command
-line wins over its variable, and an empty variable is unset.
+Stack-agnostic version PRs from Changesets-format fragments
 
 Commands
 ┌──────────────┬───────────────────────────────────────────────────────────────┐
@@ -85,6 +81,6 @@ Input
 └──┴────────────────┴────────────────────────┴─────────────────────────────────┘
 
 Help
-┌────┬────────┬──┬──────────────────────────────────────┐
-│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
-└────┴────────┴──┴──────────────────────────────────────┘
+┌────┬────────┬──┬─────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see more with '--help') │
+└────┴────────┴──┴─────────────────────────────────────┘

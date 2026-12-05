@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 use indoc::formatdoc;
 use verctl::env::{MISE_ENV_MARKERS, OUTSIDE_MISE_NOTICE};
 
-use crate::common::{self, Suite};
+use crate::common::{self, Suite, stderr, stdout};
 
 fn ver(args: &[&str]) -> Output {
     common::verctl()
@@ -29,14 +29,6 @@ fn ver_outside_mise(root: &Path, args: &[&str]) -> Command {
     }
     cmd.current_dir(root).args(args);
     cmd
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 #[test]

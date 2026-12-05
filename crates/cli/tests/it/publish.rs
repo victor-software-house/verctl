@@ -6,30 +6,14 @@
 //! It sets `release_checks: []`, because the release proof would reach
 //! crates.io.
 
-use std::env;
 use std::path::Path;
-use std::process::Command;
 
 use indoc::{formatdoc, indoc};
 use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common::{self, Root, Suite, TestRepo};
-
-/// verctl with no host `CI` or `GITHUB_*` variable, so each run sees only
-/// the GitHub the test sets.
-fn off_actions() -> Command {
-    let mut command = common::verctl();
-    for (key, _) in env::vars_os() {
-        if key
-            .to_str()
-            .is_some_and(|key| key == "CI" || key.starts_with("GITHUB_"))
-        {
-            command.env_remove(key);
-        }
-    }
-    command
-}
+use crate::common::mocks::github_not_found;
+use crate::common::{self, Root, SnapshotScope, Suite, TestRepo, off_actions};
 
 /// A GitHub with no tag and no Release: each tag and Release lookup is a
 /// 404 that GitHub words, and the list of Releases is empty.
@@ -41,10 +25,7 @@ async fn empty_github() -> MockServer {
     ] {
         Mock::given(method("GET"))
             .and(path_regex(lookup))
-            .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
-                "message": "Not Found",
-                "documentation_url": "https://docs.github.com"
-            })))
+            .respond_with(github_not_found())
             .mount(&server)
             .await;
     }
@@ -695,7 +676,18 @@ fn a_registry_token_variable_that_is_no_name_is_a_usage_error() {
         assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
         outputs.push(format!("{label}: {}", stderr.trim()));
     }
-    insta::assert_snapshot!("publish_invalid_registry_token_env", outputs.join("\n"));
+    insta::assert_snapshot!(outputs.join("\n"), @r#"
+    flag: ver: invalid value '1TOKEN' for '--registry-token-env <REGISTRY_TOKEN_ENV>':
+    "1TOKEN" is not a variable name: use letters, digits, and underscores, and start
+    with a letter or an underscore
+
+    For more information, try '--help'.
+    env: ver: invalid value 'CARGO-TOKEN' for '--registry-token-env
+    <REGISTRY_TOKEN_ENV>': "CARGO-TOKEN" is not a variable name: use letters,
+    digits, and underscores, and start with a letter or an underscore
+
+    For more information, try '--help'.
+    "#);
 }
 
 /// A crate that adopts the release workflow at `0.0.0` has nothing to
@@ -846,11 +838,13 @@ fn a_changed_workflow_refuses_before_any_publish() {
     repo.git(&["update-ref", "refs/remotes/origin/main", &tip]);
     repo.git(&["checkout", "-q", "--detach", &release]);
 
-    let stderr = publish_without_token(repo.path(), &[])
-        .replace(&release, "<release>")
-        .replace(&tip, "<tip>")
-        .replace(&release[..7], "<release-short>")
-        .replace(&tip[..7], "<tip-short>");
+    let _guard = SnapshotScope::new()
+        .literal(&release, "<release>")
+        .literal(&tip, "<tip>")
+        .literal(&release[..7], "<release-short>")
+        .literal(&tip[..7], "<tip-short>")
+        .bind_to_scope();
+    let stderr = publish_without_token(repo.path(), &[]);
     insta::assert_snapshot!(stderr, @"
     ver: release refuses this commit: .github/workflows/ at HEAD
     <release> differs from the default branch at
@@ -875,11 +869,13 @@ fn a_commit_off_the_default_branch_refuses_before_any_publish() {
     repo.file("README", "ahead\n");
     let head_sha = repo.commit("docs: ahead of main");
 
-    let stderr = publish_without_token(repo.path(), &[])
-        .replace(&head_sha, "<head>")
-        .replace(&main_sha, "<main>")
-        .replace(&head_sha[..7], "<head-short>")
-        .replace(&main_sha[..7], "<main-short>");
+    let _guard = SnapshotScope::new()
+        .literal(&head_sha, "<head>")
+        .literal(&main_sha, "<main>")
+        .literal(&head_sha[..7], "<head-short>")
+        .literal(&main_sha[..7], "<main-short>")
+        .bind_to_scope();
+    let stderr = publish_without_token(repo.path(), &[]);
     insta::assert_snapshot!(stderr, @"
     ver: release refuses this commit: HEAD <head>
     is not an ancestor of the default branch at

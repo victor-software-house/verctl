@@ -4,25 +4,22 @@
 //! unreleased version, and any other event only reports it.
 //! The `verctl: bypass-gate` label bypasses the release gate alone.
 
-use std::env;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use indoc::formatdoc;
+use rstest::rstest;
 use serde_json::{Value, json};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common::{self, Root, Suite};
+use crate::common::mocks::github_not_found as not_found;
+use crate::common::{self, Root, Suite, cargo_manifest, off_actions, printed, raw_output};
 
 /// The workflow file the gate waits for: `release_workflow`'s default.
 const RUNS: &str = "/repos/acme/demo/actions/workflows/release.yml/runs";
 
 fn manifest(version: &str) -> String {
-    formatdoc! {r#"
-        [package]
-        name = "demo"
-        version = "{version}"
-    "#}
+    cargo_manifest("demo", version)
 }
 
 /// A repository whose default branch has `demo` at `version`, with `top`
@@ -47,13 +44,6 @@ fn repository<'suite>(
     common::on_default_branch(&dir);
     let tip = common::git(dir.path(), &["rev-parse", "HEAD"]);
     (dir, tip)
-}
-
-fn not_found() -> ResponseTemplate {
-    ResponseTemplate::new(404).set_body_json(json!({
-        "message": "Not Found",
-        "documentation_url": "https://docs.github.com",
-    }))
 }
 
 /// What GitHub has for the release of `demo` `0.4.0`.
@@ -196,21 +186,6 @@ async fn crates_io(listed: &[&str], owners: &[&str]) -> (MockServer, MockServer)
     (index, api)
 }
 
-/// verctl with no host `CI` or `GITHUB_*` variable, so each run sees only
-/// the GitHub the test sets.
-fn off_actions() -> Command {
-    let mut command = common::verctl();
-    for (key, _) in env::vars_os() {
-        if key
-            .to_str()
-            .is_some_and(|key| key == "CI" || key.starts_with("GITHUB_"))
-        {
-            command.env_remove(key);
-        }
-    }
-    command
-}
-
 /// An Actions event: its name, and the payload at `GITHUB_EVENT_PATH`.
 struct Event {
     name: &'static str,
@@ -276,24 +251,6 @@ fn check(
         .unwrap()
 }
 
-/// Combined stdout and stderr of `output`, uncollapsed, for snapshot review.
-fn raw_output(output: &Output) -> String {
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
-}
-
-/// stdout and stderr of `output`, with every run of whitespace one space, so
-/// a message the terminal wraps still reads as one line.
-fn printed(output: &Output) -> String {
-    raw_output(output)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 /// The paths of the requests `server` received, in order.
 async fn paths(server: &MockServer) -> Vec<String> {
     server
@@ -319,7 +276,16 @@ async fn a_pull_request_blocks_on_a_partial_release() {
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
     let output = check(&suite, &repo, &github, &registry, &pull_request(&[]), &[]);
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!("gate_pull_request_blocked", raw_output(&output));
+    insta::assert_snapshot!(raw_output(&output), @"
+    registry	failed, blocked by 1 incomplete release(s)
+
+    crate	state	owners	trusted
+    demo	ok	any-victor	not trusted
+
+    warning	demo: owner proof skipped; set owners in .config/ver.toml to prove them
+
+    error	`demo@0.4.0` is not fully released on the default branch; finish or repair that release first, label a release-plumbing repair PR `verctl: repair-release`, or label this pull request `verctl: bypass-gate` for a release that can never complete
+    ");
 
     let json_output = check(
         &suite,
@@ -351,71 +317,19 @@ async fn a_pull_request_blocks_on_a_partial_release() {
     );
 }
 
-/// A release run at the tip of `main` is in progress on the first read and
-/// has ended on the second, and the release is complete by then: the check
-/// waits for it and exits zero.
+/// Any non-`completed` release workflow status (`in_progress`, `requested`, or
+/// a future GitHub status) counts as running: the check waits until the run
+/// completes and exits zero once the release is published.
+#[rstest]
+#[case::in_progress("in_progress")]
+#[case::requested("requested")]
+#[case::unknown_status("a_status_github_adds_later")]
 #[tokio::test]
-async fn a_running_release_is_waited_for() {
-    let suite = Suite::new("gate-running-release");
+async fn a_running_release_status_is_waited_for(#[case] initial_status: &str) {
+    let suite = Suite::new(&format!("gate-wait-{initial_status}"));
     let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Published { head: tip.clone() }).await;
-    runs(&github, &tip, &["in_progress"], Some(1)).await;
-    runs(&github, &tip, &["completed"], None).await;
-    let registry = crates_io(&["0.4.0"], &["any-victor"]).await;
-    let output = check(
-        &suite,
-        &repo,
-        &github,
-        &registry,
-        &pull_request(&[]),
-        &["--release-wait", "2"],
-    );
-    assert!(output.status.success(), "{output:?}");
-    let seen = paths(&github).await;
-    assert_eq!(
-        seen.iter().filter(|seen| *seen == RUNS).count(),
-        2,
-        "{seen:?}"
-    );
-}
-
-/// A release run GitHub has `requested`, not yet queued, is as much a running
-/// release as one in progress: the check waits for it, and exits zero once it
-/// has ended and the release is complete.
-#[tokio::test]
-async fn a_requested_release_run_is_waited_for() {
-    let suite = Suite::new("gate-requested-release");
-    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
-    let github = github_with(&Release::Published { head: tip.clone() }).await;
-    runs(&github, &tip, &["requested"], Some(1)).await;
-    runs(&github, &tip, &["completed"], None).await;
-    let registry = crates_io(&["0.4.0"], &["any-victor"]).await;
-    let output = check(
-        &suite,
-        &repo,
-        &github,
-        &registry,
-        &pull_request(&[]),
-        &["--release-wait", "2"],
-    );
-    assert!(output.status.success(), "{output:?}");
-    let seen = paths(&github).await;
-    assert_eq!(
-        seen.iter().filter(|seen| *seen == RUNS).count(),
-        2,
-        "{seen:?}"
-    );
-}
-
-/// A run whose status the code has never seen counts as running, as any
-/// status but `completed` does: the check waits for it, and exits zero once
-/// it has ended and the release is complete.
-#[tokio::test]
-async fn an_unknown_status_counts_as_running() {
-    let suite = Suite::new("gate-unknown-status");
-    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
-    let github = github_with(&Release::Published { head: tip.clone() }).await;
-    runs(&github, &tip, &["a_status_github_adds_later"], Some(1)).await;
+    runs(&github, &tip, &[initial_status], Some(1)).await;
     runs(&github, &tip, &["completed"], None).await;
     let registry = crates_io(&["0.4.0"], &["any-victor"]).await;
     let output = check(
@@ -453,7 +367,7 @@ async fn the_wait_runs_out() {
         &["--release-wait", "1"],
     );
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!("gate_wait_runs_out", raw_output(&output));
+    insta::assert_snapshot!(raw_output(&output), @"ver: the release run https://github.com/acme/demo/actions/runs/1 was still running when the 1-second limit of --release-wait (VERCTL_RELEASE_WAIT) ran out; rerun this check once it ends, or raise the limit");
 }
 
 /// The label bypasses the release gate with a notice that names it and the
@@ -500,7 +414,16 @@ async fn the_bypass_label_still_fails_missing_owner() {
         &[],
     );
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!("gate_bypass_missing_owner", raw_output(&output));
+    insta::assert_snapshot!(raw_output(&output), @"
+    registry	failed, 1 of 1 crate(s)
+
+    crate	state	owners	trusted
+    demo	lacks owner	alice	not trusted
+
+    warning	`demo@0.4.0` is not fully released on the default branch; the label `verctl: bypass-gate` bypasses the release gate
+
+    error	demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
+    ");
 }
 
 /// A merge group names its pull request in its head ref, and the labels come
@@ -568,7 +491,16 @@ async fn a_push_only_reports_the_pending_release() {
     };
     let output = check(&suite, &repo, &github, &registry, &push, &[]);
     assert!(output.status.success(), "{output:?}");
-    insta::assert_snapshot!("gate_push_advisory", raw_output(&output));
+    insta::assert_snapshot!(raw_output(&output), @"
+    registry	ok, 1 crate(s)
+
+    crate	state	owners	trusted
+    demo	ok	any-victor	not trusted
+
+    warning	demo: owner proof skipped; set owners in .config/ver.toml to prove them
+
+    warning	`demo@0.4.0` is not fully released on the default branch; a pull request or merge group fails on it, and this run only reports it
+    ");
     let seen = paths(&github).await;
     assert!(!seen.iter().any(|seen| seen == RUNS), "{seen:?}");
 
@@ -690,7 +622,7 @@ async fn a_repair_label_is_refused_when_package_source_or_fragment_changed() {
         &[],
     );
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!("gate_repair_refused", raw_output(&output));
+    insta::assert_snapshot!(raw_output(&output), @"ver: label `verctl: repair-release` only applies to release-plumbing changes, not: src/lib.rs; move those edits to another pull request, or label this pull request `verctl: bypass-gate` for a release that can never complete");
 }
 
 #[tokio::test]
@@ -716,5 +648,14 @@ async fn the_repair_label_passes_the_gate_and_still_fails_missing_owner() {
         &[],
     );
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!("gate_repair_missing_owner", raw_output(&output));
+    insta::assert_snapshot!(raw_output(&output), @"
+    registry	failed, 1 of 1 crate(s)
+
+    crate	state	owners	trusted
+    demo	lacks owner	alice	not trusted
+
+    warning	`demo@0.4.0` is not fully released on the default branch; the label `verctl: repair-release` admits this release-plumbing repair pull request
+
+    error	demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
+    ");
 }

@@ -1,5 +1,5 @@
 ---
 source: crates/cli/tests/it/completion.rs
-expression: script
+description: "`ver completion fish` registration script"
 ---
 complete --keep-order --exclusive --command ver --arguments "(COMPLETE=fish ver -- (commandline --current-process --tokenize --cut-at-cursor) (commandline --current-token))"

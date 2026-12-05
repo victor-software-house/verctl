@@ -4,7 +4,7 @@ use std::path::Path;
 
 use indoc::indoc;
 use verctl_core::config::{Config, IcloudEnvironment, MacosAppSource};
-use verctl_test_support::Suite;
+use verctl_test_support::{SnapshotScope, Suite};
 
 use super::bundle::{actool_argv, check_arm64_archs, codesign_argv, lipo_archs_argv};
 use super::mobileconfig::{cms_sign_argv, plutil_lint_argv};
@@ -71,6 +71,10 @@ fn servicemanagement_mobileconfig_renders_valid_team_and_key_paths() {
         "22222222-2222-2222-2222-222222222222",
     )
     .unwrap();
+    let _guard = SnapshotScope::new()
+        .description("ServiceManagement managed login-item mobileconfig XML")
+        .omit_expression()
+        .bind_to_scope();
     insta::assert_snapshot!("servicemanagement_mobileconfig", rendered);
 
     assert_eq!(

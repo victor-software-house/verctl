@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use tokio::runtime::Builder;
 use verctl_core::config::{ArtifactTable, Attest};
 use verctl_github::Repo;
-use verctl_test_support::{Root, Suite};
+use verctl_test_support::{Root, SnapshotScope, Suite};
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -502,8 +502,10 @@ fn a_manifest_that_sets_an_artifact_is_refused() {
     let mut request = request(Path::new("/assets"), &[]);
     request.manifest = Some(&manifest);
     let error = release_toml_text(&request, &two_artifacts()).expect_err("artifact");
-    let message = format!("{error:#}").replace(&manifest.display().to_string(), "<manifest>");
-    insta::assert_snapshot!(message, @"packslip.manifest: <manifest> sets `artifact`, whose paths change every version: set a target's table under `assets.<id>.packslip` instead");
+    let _guard = SnapshotScope::new()
+        .path(&manifest, "<manifest>")
+        .bind_to_scope();
+    insta::assert_snapshot!(format!("{error:#}"), @"packslip.manifest: <manifest> sets `artifact`, whose paths change every version: set a target's table under `assets.<id>.packslip` instead");
 }
 
 #[test]
@@ -773,8 +775,10 @@ fn a_tarball_the_directory_lacks_needs_a_token_before_any_download() {
         &context(Path::new("/bin/packslip"), root.path(), None),
     )
     .expect_err("no token");
-    let message = format!("{error:#}").replace(&root.path().display().to_string(), "<root>");
-    insta::assert_snapshot!(message, @"app_1.2.0_linux_x64.tar.gz are not in <root>, so the draft v1.2.0 may contain them, and reading it needs GITHUB_TOKEN or GH_TOKEN");
+    let _guard = SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .bind_to_scope();
+    insta::assert_snapshot!(format!("{error:#}"), @"app_1.2.0_linux_x64.tar.gz are not in <root>, so the draft v1.2.0 may contain them, and reading it needs GITHUB_TOKEN or GH_TOKEN");
     assert_eq!(fs::read_dir(root.path()).expect("dir").count(), 0);
 }
 

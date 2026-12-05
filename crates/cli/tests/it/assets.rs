@@ -11,7 +11,7 @@ use std::process::{Command, Output};
 use indoc::{formatdoc, indoc};
 use verctl::assets;
 
-use crate::common::{self, Root, Suite, TestRepo};
+use crate::common::{self, Root, SnapshotScope, Suite, TestRepo};
 
 fn run(root: &Path, args: &[&str]) -> Output {
     common::verctl()
@@ -162,7 +162,7 @@ fn prebuilt_self_packs_this_verctl_only_for_its_own_triple() {
             "demo",
         )
     };
-    assert!(build("own", "true") == own, "own packs this verctl");
+    assert_eq!(build("own", "true"), own, "own packs this verctl");
     assert_eq!(build("other", "true"), b"compiled");
     assert_eq!(build("own", "false"), b"compiled");
 }
@@ -488,9 +488,10 @@ fn a_target_file_missing_after_the_build_names_its_list() {
     root.remove("out/x86_64-unknown-linux-gnu/LICENSE");
     let output = run(root.path(), &["release", "asset", "linux-x64", "--dry-run"]);
     assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr)
-        .replace(&root.path().display().to_string(), "<root>");
-    insta::assert_snapshot!(stderr, @"
+    let _guard = SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .bind_to_scope();
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
     ver: assets.linux-x64.files: ./out/x86_64-unknown-linux-gnu/LICENSE is missing
     after the build
     ");
@@ -859,9 +860,10 @@ fn a_directory_at_a_generated_path_is_refused() {
     root.dir("out/share/usage/demo.kdl");
     let output = run(root.path(), &["release", "asset", "linux-x64"]);
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr)
-        .replace(&root.path().display().to_string(), "<root>");
-    insta::assert_snapshot!(stderr, @"
+    let _guard = SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .bind_to_scope();
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
     ver: assets.generated share/usage/demo.kdl: ./out/share/usage/demo.kdl is a
     link, a directory, or a device, not a regular file an earlier run left
     ");
@@ -939,9 +941,10 @@ fn a_generated_command_names_the_missing_binary_of_a_files_target() {
     );
     let output = run(root.path(), &["release", "asset", "linux-x64"]);
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr)
-        .replace(&root.path().display().to_string(), "<root>");
-    insta::assert_snapshot!(stderr, @"
+    let _guard = SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .bind_to_scope();
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
     ver: assets.generated share/x.kdl: ./out/demo is not a file, and its `run` uses
     it as {binary}
     ");
@@ -1188,10 +1191,11 @@ fn release_asset_stages_raw_file_rejects_symlinks_builds_zip_and_refuses_externa
     symlink(&escape, root.path().join("build/App.pkg")).expect("symlink");
     let sym_out = run(root.path(), &["release", "asset", "macos-pkg"]);
     assert!(!sym_out.status.success(), "{sym_out:?}");
-    let sym_err = String::from_utf8_lossy(&sym_out.stderr)
-        .replace(&root.path().display().to_string(), "<root>")
-        .replace(&outside.path().display().to_string(), "<outside>");
-    insta::assert_snapshot!(sym_err, @"
+    let _guard = SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .path(outside.path(), "<outside>")
+        .bind_to_scope();
+    insta::assert_snapshot!(String::from_utf8_lossy(&sym_out.stderr), @"
     ver: assets.macos-pkg.file: ./build/App.pkg is a symlink; raw targets accept
     only a regular file
     ");

@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/drafts.rs
-expression: written
+description: "`status --github-output` when a draft at HEAD lacks declared assets"
 ---
 has_assets=true
 tag=v1.1.0

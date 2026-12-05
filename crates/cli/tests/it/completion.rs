@@ -3,7 +3,9 @@
 
 use std::process::Output;
 
-use crate::common;
+use rstest::rstest;
+
+use crate::common::{self, SnapshotScope, stderr, stdout};
 
 fn run(args: &[&str], vars: &[(&str, &str)]) -> Output {
     common::verctl()
@@ -13,22 +15,31 @@ fn run(args: &[&str], vars: &[(&str, &str)]) -> Output {
         .unwrap_or_else(|error| panic!("spawn verctl: {error}"))
 }
 
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
+#[rstest]
+#[case::bash("bash")]
+#[case::zsh("zsh")]
+#[case::fish("fish")]
+#[case::powershell("powershell")]
+#[case::elvish("elvish")]
+fn each_shell_registers_ver_through_complete(#[case] shell: &str) {
+    let output = run(&["completion", shell], &[]);
+    assert!(output.status.success(), "{shell}: {}", stderr(&output));
+    let _guard = SnapshotScope::new()
+        .literal(env!("CARGO_BIN_EXE_ver"), "ver")
+        .suffix(shell)
+        .description(format!("`ver completion {shell}` registration script"))
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!("completion", stdout(&output));
 }
 
 #[test]
-fn each_shell_registers_ver_through_complete() {
-    for shell in ["bash", "zsh", "fish", "powershell", "pwsh", "elvish"] {
-        let output = run(&["completion", shell], &[]);
-        assert!(output.status.success(), "{shell}: {}", stderr(&output));
-        let script = stdout(&output).replace(env!("CARGO_BIN_EXE_ver"), "ver");
-        insta::assert_snapshot!(format!("completion_{shell}"), script);
-    }
+fn pwsh_emits_the_same_script_as_powershell() {
+    let powershell = run(&["completion", "powershell"], &[]);
+    let pwsh = run(&["completion", "pwsh"], &[]);
+    assert!(powershell.status.success(), "{}", stderr(&powershell));
+    assert!(pwsh.status.success(), "{}", stderr(&pwsh));
+    assert_eq!(stdout(&pwsh), stdout(&powershell));
 }
 
 #[test]

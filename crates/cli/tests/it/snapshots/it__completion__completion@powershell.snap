@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/completion.rs
-expression: script
+description: "`ver completion powershell` registration script"
 ---
 
 Register-ArgumentCompleter -Native -CommandName ver -ScriptBlock {

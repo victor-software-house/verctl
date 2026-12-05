@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/first_publish.rs
-expression: "outputs.join(\"\\n\")"
+description: "`release bootstrap` JSON errors for each missing-token combination"
 ---
 owner_only: {
   "status": "err",

@@ -745,17 +745,32 @@ async fn a_draft_at_another_commit_is_stale() {
     assert_eq!(draft.uploaded(), Vec::<&str>::new());
 }
 
+async fn mount_release_by_tag(server: &MockServer, target: &str) {
+    Mock::given(method("GET"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/releases/tags/{TAG}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(release_json(target)))
+        .mount(server)
+        .await;
+}
+
+async fn mount_forbidden_release_create(server: &MockServer) {
+    Mock::given(method("POST"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/releases")))
+        .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({
+            "message": "Resource not accessible by integration",
+            "documentation_url": "https://docs.github.com/rest/releases/releases#create-a-release"
+        })))
+        .mount(server)
+        .await;
+}
+
 /// GitHub can answer 404 for a tag a moment after the Release that created
 /// it is published. A Release published at HEAD then counts as at HEAD.
 #[tokio::test]
 async fn a_release_published_at_head_before_its_tag_is_served_counts_as_published() {
     let server = MockServer::start().await;
     missing_tag().mount(&server).await;
-    Mock::given(method("GET"))
-        .and(path(format!("/repos/{OWNER}/{NAME}/releases/tags/{TAG}")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(release_json(PUBLISHED)))
-        .mount(&server)
-        .await;
+    mount_release_by_tag(&server, PUBLISHED).await;
     assert!(
         matches!(
             found(&server).await.unwrap(),
@@ -769,11 +784,7 @@ async fn a_release_published_at_head_before_its_tag_is_served_counts_as_publishe
 async fn a_release_published_elsewhere_with_no_tag_fails() {
     let server = MockServer::start().await;
     missing_tag().mount(&server).await;
-    Mock::given(method("GET"))
-        .and(path(format!("/repos/{OWNER}/{NAME}/releases/tags/{TAG}")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(release_json(OTHER)))
-        .mount(&server)
-        .await;
+    mount_release_by_tag(&server, OTHER).await;
     let message = format!("{:#}", found(&server).await.unwrap_err());
     insta::assert_snapshot!(message, @"release v1.0.0 is published at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, not HEAD aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, and GitHub serves no tag v1.0.0");
 }
@@ -817,14 +828,7 @@ async fn a_stale_draft_is_deleted_and_created_again_at_head() {
 #[tokio::test]
 async fn a_forbidden_draft_names_the_workflows_permission() {
     let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path(format!("/repos/{OWNER}/{NAME}/releases")))
-        .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({
-            "message": "Resource not accessible by integration",
-            "documentation_url": "https://docs.github.com/rest/releases/releases#create-a-release"
-        })))
-        .mount(&server)
-        .await;
+    mount_forbidden_release_create(&server).await;
     let error = super::open_draft_with(
         &crab(&server.uri()),
         &repo(),
@@ -1106,14 +1110,7 @@ async fn a_forbidden_release_names_the_workflows_permission() {
     let server = MockServer::start().await;
     missing_release().mount(&server).await;
     no_releases_listed().mount(&server).await;
-    Mock::given(method("POST"))
-        .and(path(format!("/repos/{OWNER}/{NAME}/releases")))
-        .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({
-            "message": "Resource not accessible by integration",
-            "documentation_url": "https://docs.github.com/rest/releases/releases#create-a-release"
-        })))
-        .mount(&server)
-        .await;
+    mount_forbidden_release_create(&server).await;
     let error = super::ensure_release_with(
         &crab(&server.uri()),
         &repo(),
@@ -1255,6 +1252,45 @@ async fn two_missing_tags_read_the_release_list_once() {
 
 /// An upload goes to the Release id the run has, and never looks the
 /// tag up again, so a second draft with the same tag name is left alone.
+async fn mount_draft_asset_upload(server: &MockServer, name: &str, content_type: &str, size: u64) {
+    let uri = server.uri();
+    let mut draft = release_json(PUBLISHED);
+    draft["id"] = 2.into();
+    draft["draft"] = true.into();
+    draft["upload_url"] =
+        format!("{uri}/upload/repos/{OWNER}/{NAME}/releases/2/assets{{?name,label}}").into();
+    Mock::given(method("GET"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/releases/2")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(draft))
+        .mount(server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!(
+            "/upload/repos/{OWNER}/{NAME}/releases/2/assets"
+        )))
+        .and(query_param("name", name))
+        .and(header("content-type", content_type))
+        .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({
+            "url": format!("{uri}/repos/{OWNER}/{NAME}/releases/assets/9"),
+            "browser_download_url": format!("https://github.com/{OWNER}/{NAME}/releases/download/{TAG}/{name}"),
+            "id": 9,
+            "node_id": "A",
+            "name": name,
+            "label": null,
+            "state": "uploaded",
+            "content_type": content_type,
+            "size": size,
+            "digest": null,
+            "download_count": 0,
+            "created_at": "2026-11-13T00:00:00Z",
+            "updated_at": "2026-11-13T00:00:00Z",
+            "uploader": null
+        })))
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
 #[tokio::test]
 async fn an_upload_goes_to_the_drafts_id_when_two_drafts_share_the_tag() {
     let server = MockServer::start().await;
@@ -1267,39 +1303,7 @@ async fn an_upload_goes_to_the_drafts_id_when_two_drafts_share_the_tag() {
         .expect(0)
         .mount(&server)
         .await;
-    let mut draft = release_json(PUBLISHED);
-    draft["id"] = 2.into();
-    draft["draft"] = true.into();
-    draft["upload_url"] =
-        format!("{uri}/upload/repos/{OWNER}/{NAME}/releases/2/assets{{?name,label}}").into();
-    Mock::given(method("GET"))
-        .and(path(format!("/repos/{OWNER}/{NAME}/releases/2")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(draft))
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path(format!(
-            "/upload/repos/{OWNER}/{NAME}/releases/2/assets"
-        )))
-        .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({
-            "url": format!("{uri}/repos/{OWNER}/{NAME}/releases/assets/9"),
-            "browser_download_url": format!("https://github.com/{OWNER}/{NAME}/releases/download/{TAG}/app.tar.gz"),
-            "id": 9,
-            "node_id": "A",
-            "name": "app.tar.gz",
-            "label": null,
-            "state": "uploaded",
-            "content_type": "application/gzip",
-            "size": 7,
-            "digest": null,
-            "download_count": 0,
-            "created_at": "2026-11-13T00:00:00Z",
-            "updated_at": "2026-11-13T00:00:00Z",
-            "uploader": null
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
+    mount_draft_asset_upload(&server, "app.tar.gz", "application/gzip", 7).await;
     let url = super::upload_release_asset_with(
         &crab(&uri),
         &repo(),
@@ -1332,41 +1336,7 @@ async fn asset_uploads_send_content_type_by_extension() {
     ] {
         let server = MockServer::start().await;
         let uri = server.uri();
-        let mut draft = release_json(PUBLISHED);
-        draft["id"] = 2.into();
-        draft["draft"] = true.into();
-        draft["upload_url"] =
-            format!("{uri}/upload/repos/{OWNER}/{NAME}/releases/2/assets{{?name,label}}").into();
-        Mock::given(method("GET"))
-            .and(path(format!("/repos/{OWNER}/{NAME}/releases/2")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(draft))
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/upload/repos/{OWNER}/{NAME}/releases/2/assets"
-            )))
-            .and(query_param("name", name))
-            .and(header("content-type", expected_type))
-            .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({
-                "url": format!("{uri}/repos/{OWNER}/{NAME}/releases/assets/9"),
-                "browser_download_url": format!("https://github.com/{OWNER}/{NAME}/releases/download/{TAG}/{name}"),
-                "id": 9,
-                "node_id": "A",
-                "name": name,
-                "label": null,
-                "state": "uploaded",
-                "content_type": expected_type,
-                "size": 5,
-                "digest": null,
-                "download_count": 0,
-                "created_at": "2026-11-13T00:00:00Z",
-                "updated_at": "2026-11-13T00:00:00Z",
-                "uploader": null
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
+        mount_draft_asset_upload(&server, name, expected_type, 5).await;
         let url = super::upload_release_asset_with(
             &crab(&uri),
             &repo(),

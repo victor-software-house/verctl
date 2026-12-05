@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/completion.rs
-expression: script
+description: "`ver completion zsh` registration script"
 ---
 #compdef ver
 function _clap_dynamic_completer_ver() {

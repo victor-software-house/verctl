@@ -7,7 +7,7 @@ use std::{env, fs};
 use anyhow::Result;
 use indoc::indoc;
 use verctl_core::config::{Attest, Config, MacosSigning};
-use verctl_test_support::{Root, Suite};
+use verctl_test_support::{Root, SnapshotScope, Suite};
 
 use super::{STOCK_BUILD, STOCK_PREPARE, plan, strings};
 use crate::packslip;
@@ -507,8 +507,10 @@ fn a_missing_prebuilt_path_is_rejected() {
     );
     let missing = root.path().join("absent");
     let err = super::build(&planned, "linux-x64", root.path(), Some(&missing)).unwrap_err();
-    let text = format!("{err:#}").replace(&root.path().display().to_string(), "<root>");
-    insta::assert_snapshot!(text, @"--prebuilt-self: <root>/absent is not a file");
+    let _guard = SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .bind_to_scope();
+    insta::assert_snapshot!(format!("{err:#}"), @"--prebuilt-self: <root>/absent is not a file");
 }
 
 fn extract(tarball: &Path, name: &str) -> String {
@@ -723,11 +725,11 @@ fn a_packslip_adds_its_manifest_to_the_github_output() {
     );
     let out = root.path().join("out");
     super::write_github_output(&planned, &out).unwrap();
-    let text = fs::read_to_string(&out)
-        .unwrap()
-        .replace(&root.path().display().to_string(), "<root>");
+    let _guard = SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .bind_to_scope();
     insta::assert_snapshot!(
-        text,
+        fs::read_to_string(&out).unwrap(),
         @r#"
         has_assets=true
         tag=v1.2.3
@@ -904,6 +906,10 @@ fn a_generated_path_that_leaves_the_tarball_fails_the_load() {
         .expect_err(path);
         lines.push(format!("{path:?}: {error:#}"));
     }
+    let _guard = SnapshotScope::new()
+        .description("rejected `assets.generated[*].path` values")
+        .omit_expression()
+        .bind_to_scope();
     insta::assert_snapshot!("invalid_generated_paths", lines.join("\n"));
 }
 
@@ -1042,8 +1048,10 @@ fn raw_target_rejects_missing_file() {
     let planned = plan(&config, root.path()).unwrap();
 
     let missing = super::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
-    let missing_text = format!("{missing:#}").replace(&root.path().display().to_string(), "<root>");
-    insta::assert_snapshot!(missing_text, @"assets.macos-pkg.file: <root>/build/App.pkg is missing after the build");
+    let _guard = SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .bind_to_scope();
+    insta::assert_snapshot!(format!("{missing:#}"), @"assets.macos-pkg.file: <root>/build/App.pkg is missing after the build");
 }
 
 #[test]
@@ -1067,21 +1075,19 @@ fn raw_target_rejects_source_or_destination_symlinks() {
     root.dir("build");
     symlink(&secret, root.path().join("build/App.pkg")).unwrap();
 
+    let _guard = SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .path(outside.path(), "<outside>")
+        .bind_to_scope();
     let src_link = super::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
-    let src_text = format!("{src_link:#}")
-        .replace(&root.path().display().to_string(), "<root>")
-        .replace(&outside.path().display().to_string(), "<outside>");
-    insta::assert_snapshot!(src_text, @"assets.macos-pkg.file: <root>/build/App.pkg is a symlink; raw targets accept only a regular file");
+    insta::assert_snapshot!(format!("{src_link:#}"), @"assets.macos-pkg.file: <root>/build/App.pkg is a symlink; raw targets accept only a regular file");
 
     root.remove("build/App.pkg");
     root.file("build/App.pkg", b"legit");
     symlink(&secret, root.path().join("App.pkg")).unwrap();
 
     let dest_link = super::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
-    let dest_text = format!("{dest_link:#}")
-        .replace(&root.path().display().to_string(), "<root>")
-        .replace(&outside.path().display().to_string(), "<outside>");
-    insta::assert_snapshot!(dest_text, @"destination <root>/App.pkg is a symlink; refusing to stage raw asset");
+    insta::assert_snapshot!(format!("{dest_link:#}"), @"destination <root>/App.pkg is a symlink; refusing to stage raw asset");
     assert_eq!(fs::read(&secret).unwrap(), b"outside");
 }
 

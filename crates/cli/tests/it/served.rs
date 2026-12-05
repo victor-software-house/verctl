@@ -6,7 +6,7 @@ use std::process::Output;
 
 use indoc::indoc;
 
-use crate::common::{self, Suite, TestRepo};
+use crate::common::{self, Suite, TestRepo, stderr};
 
 const TEMPLATE: &str = ".config/templates/notes.md.jinja";
 const SERVED: &str = "notes.md";
@@ -62,10 +62,6 @@ fn verctl(repo: &TestRepo<'_>, args: &[&str]) -> Output {
         .args(["--color", "never"])
         .output()
         .expect("spawn")
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 #[test]
@@ -171,11 +167,19 @@ fn a_file_with_two_owners_is_refused_before_any_write() {
             Fix.
         "},
     );
-    for verb in [&["version"][..], &["check"], &["render"]] {
-        let output = verctl(&repo, verb);
-        assert!(!output.status.success(), "{verb:?}");
-        insta::assert_snapshot!(format!("two_owners_{}", verb[0]), stderr(&output));
-    }
+    let [version_err, check_err, render_err] =
+        [&["version"][..], &["check"], &["render"]].map(|verb| {
+            let output = verctl(&repo, verb);
+            assert!(!output.status.success(), "{verb:?}");
+            stderr(&output)
+        });
+    assert_eq!(check_err, version_err, "check stderr matches version");
+    assert_eq!(render_err, version_err, "render stderr matches version");
+    insta::assert_snapshot!(version_err, @"
+    ver: tools.toml has two owners: template .config/templates/tools.toml.jinja
+    renders it, and the pins entry for tools.toml (package demo) rewrites it; keep
+    one
+    ");
     assert_eq!(
         repo.root().read("Cargo.toml"),
         indoc! {r#"

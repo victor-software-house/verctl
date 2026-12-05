@@ -1,6 +1,6 @@
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
-use verctl_test_support::Suite;
+use verctl_test_support::{SnapshotScope, Suite};
 
 use super::*;
 use crate::asset_rules;
@@ -1047,7 +1047,11 @@ fn asset_files_reject_what_they_cannot_pack() {
             "must stay inside the repository",
         ),
     ];
-    for (scenario, section, expected) in cases {
+    assert_asset_rejections(&cases);
+}
+
+fn assert_asset_rejections(cases: &[(&str, &str, &str)]) {
+    for &(scenario, section, expected) in cases {
         let error = load(&assets(section)).expect_err(scenario);
         assert!(
             format!("{error:#}").contains(expected),
@@ -1112,13 +1116,7 @@ fn asset_target_files_reject_what_they_cannot_pack() {
             "must come with files",
         ),
     ];
-    for (scenario, section, expected) in cases {
-        let error = load(&assets(section)).expect_err(scenario);
-        assert!(
-            format!("{error:#}").contains(expected),
-            "{scenario}: {error:#}"
-        );
-    }
+    assert_asset_rejections(&cases);
 }
 
 /// The targets map is flattened under `assets`, so the file has no
@@ -2344,18 +2342,18 @@ fn all_supported_config_formats_parse_identically() {
 fn config_discovery_rejects_duplicate_stems_and_reports_missing_toml() {
     let suite = Suite::new("config-discovery");
     let dir = suite.scenario("duplicates");
-    let root = dir.path().display().to_string();
+    let _guard = SnapshotScope::new()
+        .path(dir.path(), "<root>")
+        .bind_to_scope();
     assert_eq!(discover(dir.path()).expect("discover empty"), None);
 
-    let missing = format!("{:#}", resolve_in(dir.path(), None).expect_err("missing"))
-        .replace(&root, "<root>");
+    let missing = format!("{:#}", resolve_in(dir.path(), None).expect_err("missing"));
     insta::assert_snapshot!(missing, @"<root>/.config/ver.toml: config file not found; name the file *.json, *.jsonc, *.toml, *.yaml, or *.yml");
 
     dir.file(format!("{DIR}/ver.toml"), "");
     dir.file(format!("{DIR}/ver.yaml"), "");
 
-    let dup = format!("{:#}", resolve_in(dir.path(), None).expect_err("duplicate"))
-        .replace(&root, "<root>");
+    let dup = format!("{:#}", resolve_in(dir.path(), None).expect_err("duplicate"));
     insta::assert_snapshot!(dup, @"<root>/.config/ver: multiple config files found: <root>/.config/ver.toml, <root>/.config/ver.yaml; keep only one");
 }
 
