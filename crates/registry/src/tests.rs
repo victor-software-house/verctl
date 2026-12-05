@@ -1,3 +1,4 @@
+use std::panic;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -25,6 +26,12 @@ fn index_paths_follow_the_cargo_layout() {
     assert_eq!(index_path("Inflector"), "in/fl/inflector");
 }
 
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    task::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|err| panic::resume_unwind(err.into_panic()))
+}
+
 async fn lists(body: Option<&str>, name: &str, version: &str) -> bool {
     let response = body.map_or_else(
         || ResponseTemplate::new(404),
@@ -50,9 +57,7 @@ async fn index_answers(
     let base = server.uri();
     let name = name.to_owned();
     let version = version.to_owned();
-    task::spawn_blocking(move || crates_io_lists(&base, &name, &version))
-        .await
-        .unwrap()
+    blocking(move || crates_io_lists(&base, &name, &version)).await
 }
 
 /// A rate limit or a 5xx is no answer, so `status` reports the check as
@@ -290,9 +295,7 @@ async fn the_trusted_publishers_of_a_crate_follow_every_page() {
 /// `crates_io_github_configs` for `demo` against `base`, with the token
 /// `t0ken`, off the async runtime as the command runs it.
 async fn publishers_of_demo(base: String) -> anyhow::Result<TrustedPublishers> {
-    task::spawn_blocking(move || crates_io_github_configs(&base, "demo", "t0ken"))
-        .await
-        .unwrap()
+    blocking(move || crates_io_github_configs(&base, "demo", "t0ken")).await
 }
 
 /// A page with no entries ends the paging, whatever its `next_page` shows,
@@ -443,7 +446,7 @@ fn entry_body() -> Value {
 /// runtime as the command runs it.
 async fn add_entry(server: &MockServer) -> anyhow::Result<CreateOutcome> {
     let base = server.uri();
-    task::spawn_blocking(move || {
+    blocking(move || {
         crates_io_add_github_config(
             &base,
             "demo",
@@ -453,7 +456,6 @@ async fn add_entry(server: &MockServer) -> anyhow::Result<CreateOutcome> {
         )
     })
     .await
-    .unwrap()
 }
 
 /// `POST /trusted_publishing/github_configs` with the token and the body

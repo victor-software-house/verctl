@@ -325,12 +325,11 @@ pub fn credits(changelog: &Changelog, author: &github::PullAuthor) -> bool {
 /// base fails and leaves the tree as it was.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VersionPr {
-    /// `proposal.title`; unset or empty means
-    /// [`Proposal::DEFAULT_TITLE`](verctl_core::config::Proposal::DEFAULT_TITLE).
+    /// `proposal.title`; unset or empty means [`Proposal::DEFAULT_TITLE`].
     pub title: String,
     /// `proposal.commit_message`; unset or empty means the title.
     pub message: String,
-    /// The branch resolved by [`crate::forge::base_branch`].
+    /// The branch resolved by [`forge::base_branch`].
     pub base: String,
 }
 
@@ -340,7 +339,7 @@ impl VersionPr {
     /// # Errors
     ///
     /// Returns an error when no base branch can be resolved, as
-    /// [`crate::forge::base_branch`] describes.
+    /// [`forge::base_branch`] describes.
     pub fn new(proposal: &Proposal, root: &Path) -> Result<Self> {
         Ok(Self {
             title: proposal.title().to_owned(),

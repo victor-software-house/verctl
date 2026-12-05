@@ -143,7 +143,7 @@ enum OverrideScope {
 ///   `.config/ver.toml` statically pins `prerelease`,
 /// - a package's driver or manifest cannot be resolved or read,
 /// - its current version cannot be read, or
-/// - [`verctl_core::bump::apply_with`] refuses the bump.
+/// - [`bump::apply_with`] refuses the bump.
 pub fn plan(config: &Config, fragments: &[Fragment], root: &Path) -> Result<Vec<PlanEntry>> {
     plan_with_dependencies(config, fragments, root).map(|(entries, _)| entries)
 }
@@ -582,7 +582,7 @@ impl Step {
 }
 
 /// The commands the version step runs after the bumps, each once: the owner
-/// of each bumped manifest's lockfile ([`verctl_core::detect::owner`]), or the
+/// of each bumped manifest's lockfile ([`detect::owner`]), or the
 /// package's own `after`, then `prepare.after`.
 ///
 /// A lockfile refresh belongs to the version step, so a lockfile on the

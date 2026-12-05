@@ -94,7 +94,6 @@ impl SnapshotScope {
     }
 
     /// Bind these settings until the returned guard is dropped.
-    #[must_use = "assign the guard to a local variable so the snapshot settings remain active"]
     pub fn bind_to_scope(&self) -> SettingsBindDropGuard {
         self.settings.bind_to_scope()
     }

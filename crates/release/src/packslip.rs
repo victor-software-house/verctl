@@ -170,7 +170,7 @@ impl Context {
     /// then `pubkey`, the config's `packslip.pubkey`, to verify the bundle
     /// with. It also takes packslip from `PATH`, the temporary directory under
     /// `RUNNER_TEMP` (else the system one), the repository from
-    /// [`crate::forge::repo`], and `GITHUB_SERVER_URL` and `GITHUB_API_URL`
+    /// [`forge::repo`], and `GITHUB_SERVER_URL` and `GITHUB_API_URL`
     /// (else github.com). The token is `GITHUB_TOKEN` or `GH_TOKEN`.
     ///
     /// # Errors

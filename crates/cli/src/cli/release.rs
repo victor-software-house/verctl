@@ -455,8 +455,12 @@ impl TrustArgs {
     /// The config named after `trust`, or else the one named before it.
     #[must_use]
     pub fn config_under<'a>(&'a self, release: &'a ReleaseArgs) -> Option<&'a Path> {
-        self.config.as_deref().or(release.config.as_deref())
+        resolve_config(self.config.as_deref(), release)
     }
+}
+
+fn resolve_config<'a>(local: Option<&'a Path>, release: &'a ReleaseArgs) -> Option<&'a Path> {
+    local.or(release.config.as_deref())
 }
 
 impl ReleaseOptions {
@@ -490,6 +494,6 @@ impl AssetArgs {
     /// The config named after `asset`, or else the one named before it.
     #[must_use]
     pub fn config_under<'a>(&'a self, release: &'a ReleaseArgs) -> Option<&'a Path> {
-        self.config.as_deref().or(release.config.as_deref())
+        resolve_config(self.config.as_deref(), release)
     }
 }
