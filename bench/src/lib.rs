@@ -115,7 +115,7 @@ pub fn setup_changelog_inputs() -> (Vec<ReleaseInput>, Vec<Dependency>) {
     (releases, deps)
 }
 
-/// Renders all release entries and dependency summaries through MiniJinja.
+/// Renders all release entries and dependency summaries through `MiniJinja`.
 ///
 /// # Panics
 ///

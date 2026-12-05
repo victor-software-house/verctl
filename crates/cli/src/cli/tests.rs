@@ -228,7 +228,7 @@ fn release_packslip_takes_the_plan_values() {
     ])
     .expect("parse");
     let Command::Release(super::ReleaseArgs {
-        step: Some(super::ReleaseStep::Packslip(packslip)),
+        step: Some(ReleaseStep::Packslip(packslip)),
         options: _,
     }) = cli.command
     else {
@@ -266,7 +266,7 @@ fn release_packslip_takes_the_plan_values() {
 fn release_asset_takes_its_target() {
     let cli = parse(&["verctl", "release", "asset", "linux-x64", "--dry-run"]).expect("parse");
     let Command::Release(super::ReleaseArgs {
-        step: Some(super::ReleaseStep::Asset(asset)),
+        step: Some(ReleaseStep::Asset(asset)),
         options: _,
     }) = cli.command
     else {
@@ -297,7 +297,7 @@ fn release_asset_takes_prebuilt_self() {
     let cli =
         parse(&["verctl", "release", "asset", "linux-x64", "--prebuilt-self"]).expect("parse");
     let Command::Release(super::ReleaseArgs {
-        step: Some(super::ReleaseStep::Asset(asset)),
+        step: Some(ReleaseStep::Asset(asset)),
         options: _,
     }) = cli.command
     else {
@@ -442,7 +442,7 @@ fn release_bootstrap_and_trust_take_crates_and_flags() {
     let Command::Release(release) = cli.command else {
         panic!("expected release");
     };
-    let Some(super::ReleaseStep::Bootstrap(bootstrap)) = &release.step else {
+    let Some(ReleaseStep::Bootstrap(bootstrap)) = &release.step else {
         panic!("expected release bootstrap");
     };
     assert_eq!(bootstrap.crates, ["demo-core", "demo-cli"]);
@@ -463,7 +463,7 @@ fn release_bootstrap_and_trust_take_crates_and_flags() {
     let Command::Release(release) = cli.command else {
         panic!("expected release");
     };
-    let Some(super::ReleaseStep::Trust(trust)) = &release.step else {
+    let Some(ReleaseStep::Trust(trust)) = &release.step else {
         panic!("expected release trust");
     };
     assert_eq!(trust.crates, Vec::<String>::new());
@@ -570,7 +570,7 @@ fn options_before_the_verb_reach_bootstrap() {
         let Command::Release(release) = cli.command else {
             panic!("expected release");
         };
-        let Some(super::ReleaseStep::Bootstrap(bootstrap)) = &release.step else {
+        let Some(ReleaseStep::Bootstrap(bootstrap)) = &release.step else {
             panic!("expected release bootstrap");
         };
         let raw: Vec<OsString> = words.iter().map(OsString::from).collect();

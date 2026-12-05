@@ -362,7 +362,7 @@ fn a_target_packs_its_own_files() {
     let plan = planned(&config, "0.0.1").unwrap();
     let files = |dir: &str, files: &[&str], list: &str| super::Pack::Files {
         dir: dir.to_owned(),
-        files: super::strings(files),
+        files: strings(files),
         list: list.to_owned(),
     };
     assert_eq!(

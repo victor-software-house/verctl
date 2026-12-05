@@ -13,6 +13,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::env;
 use std::hint::black_box;
 use std::path::Path;
 use std::process::ExitCode;
@@ -112,15 +113,68 @@ fn check_pure_classifiers_allocate_nothing() -> Result<(), String> {
     Ok(())
 }
 
-fn main() -> ExitCode {
-    match check_pure_classifiers_allocate_nothing() {
-        Ok(()) => {
-            println!("ok pure_classifiers_zero_alloc");
-            ExitCode::SUCCESS
+fn run_harness(checks: &[(&str, fn() -> Result<(), String>)]) -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let list = args.iter().any(|arg| arg == "--list");
+    let ignored = args.iter().any(|arg| arg == "--ignored");
+    let exact = args.iter().any(|arg| arg == "--exact");
+    let mut filters: Vec<&str> = Vec::new();
+    let mut skip_next = false;
+    for arg in &args {
+        if skip_next {
+            skip_next = false;
+            continue;
         }
-        Err(msg) => {
-            eprintln!("FAIL pure_classifiers_zero_alloc: {msg}");
-            ExitCode::FAILURE
+        if matches!(
+            arg.as_str(),
+            "--format" | "--color" | "--test-threads" | "--logfile" | "--skip"
+        ) {
+            skip_next = true;
+            continue;
+        }
+        if !arg.starts_with('-') {
+            filters.push(arg.as_str());
         }
     }
+    let selected = |name: &str| {
+        filters.is_empty()
+            || filters
+                .iter()
+                .any(|f| if exact { name == *f } else { name.contains(f) })
+    };
+    if list {
+        if !ignored {
+            for (name, _) in checks {
+                if selected(name) {
+                    println!("{name}: test");
+                }
+            }
+        }
+        return ExitCode::SUCCESS;
+    }
+    if ignored {
+        return ExitCode::SUCCESS;
+    }
+    let mut failed = false;
+    for &(name, check) in checks {
+        if !selected(name) {
+            continue;
+        }
+        match check() {
+            Ok(()) => println!("ok {name}"),
+            Err(msg) => {
+                eprintln!("FAIL {name}: {msg}");
+                failed = true;
+            }
+        }
+    }
+    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+fn main() -> ExitCode {
+    let checks: [(&str, fn() -> Result<(), String>); 1] = [(
+        "pure_classifiers_zero_alloc",
+        check_pure_classifiers_allocate_nothing,
+    )];
+    run_harness(&checks)
 }
