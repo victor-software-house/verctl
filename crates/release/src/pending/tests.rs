@@ -8,7 +8,7 @@ use verctl_core::config::{Assets, Config, MacosSigning};
 use verctl_core::stop::Record;
 use verctl_git::{self as git, VersionCommit};
 use verctl_github::ReleaseState;
-use verctl_registry::{CRATES_IO_INDEX, Check};
+use verctl_registry::Check;
 use verctl_test_support::{Root, Suite, TestRepo};
 
 use super::{
