@@ -64,7 +64,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verctl-${{ runner.os }}-${{ runner.arch }}
-          path: target/release/verctl
+          path: target/release/ver
           if-no-files-found: error
           # A failed release job can be rerun for a week without rebuilding.
           retention-days: 7

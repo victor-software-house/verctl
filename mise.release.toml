@@ -1,21 +1,14 @@
 # Loaded when MISE_ENV contains `release`: verctl's own release run
 # (.github/workflows/self-release.yml). No rust and no verctl pin: the run
-# builds verctl once per platform from the commit it releases, and each job
-# of release.yml downloads that binary into RUNNER_TEMP/verctl-build, the
-# folder its verctl-artifact input names. This file puts that folder first on
-# PATH for mise exec. In a test, `mise run` resolved a bare `verctl` to
-# another one on PATH, so `ver` runs the binary there by its full path.
+# builds `ver` once per platform from the commit it releases, and each job
+# of release.yml downloads that binary into RUNNER_TEMP/verctl-build.
 # RUNNER_TEMP is empty outside a runner, where `mise lock` still reads this
 # file, so the template reads it with a default instead of failing there.
 
-# packslip signs the packslip keyless in the release run. verctl's own lane
-# has no served ver task to install it.
+# packslip signs the packslip keyless in the release run, lazily installed from
+# mise.release.lock only when `ver release packslip` runs.
 [tools]
-packslip = "1.11.5"
+packslip = { version = "1.11.5", lazy = true, lazy_bins = ["packslip"] }
 
 [env]
 _.path = ['{{ get_env(name="RUNNER_TEMP", default="") }}/verctl-build']
-
-[tasks.ver]
-description = "The verctl this release run built"
-run = '"{{ get_env(name="RUNNER_TEMP", default="") }}/verctl-build/verctl"'

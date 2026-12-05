@@ -28,4 +28,4 @@ runs:
       env:
         VERCTL_CONFIG: ${{ inputs.config }}
         VERCTL_TARGET: ${{ inputs.target }}
-      run: exec verctl release asset
+      run: exec ver release asset

@@ -88,4 +88,4 @@ runs:
         VERCTL_COMMIT: ${{ inputs.commit }}
         VERCTL_ASSETS_DIR: ${{ inputs.assets-dir }}
         VERCTL_PACKSLIP_KEY: ${{ inputs.key }}
-      run: exec verctl release packslip
+      run: exec ver release packslip

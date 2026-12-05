@@ -243,13 +243,19 @@ pub(crate) struct AssetsReport {
     pub(crate) tarball: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) prebuilt: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) notices: Vec<String>,
 }
 
 impl Present for AssetsReport {
     fn present(&self) -> Document {
         if !self.plan.has_assets {
-            return Document::new()
-                .fields(Fields::new().row("assets", "none (library or one host build is enough)"));
+            return with_warnings(
+                Document::new().fields(
+                    Fields::new().row("assets", "none (library or one host build is enough)"),
+                ),
+                &self.notices,
+            );
         }
         let table = self.plan.matrix.include.iter().fold(
             Table::new(["target", "runs-on", "asset"]).token_column(0),
@@ -267,7 +273,7 @@ impl Present for AssetsReport {
         if let Some(path) = &self.prebuilt {
             fields = fields.row("prebuilt", path.clone());
         }
-        Document::new().table(table).fields(fields)
+        with_warnings(Document::new().table(table).fields(fields), &self.notices)
     }
 }
 
@@ -275,6 +281,8 @@ impl Present for AssetsReport {
 pub(crate) struct PackslipReport {
     #[serde(flatten)]
     pub(crate) signed: packslip::Signed,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) notices: Vec<String>,
 }
 
 impl Present for PackslipReport {
@@ -290,9 +298,12 @@ impl Present for PackslipReport {
                 ])
             },
         );
-        Document::new()
-            .table(table)
-            .fields(Fields::new().row("bundle", self.signed.bundle.clone()))
+        with_warnings(
+            Document::new()
+                .table(table)
+                .fields(Fields::new().row("bundle", self.signed.bundle.clone())),
+            &self.notices,
+        )
     }
 }
 
@@ -302,6 +313,8 @@ pub(crate) struct VendoredReport {
     pub(crate) plan: assets::VendoredPlan,
     pub(crate) archive: Option<String>,
     pub(crate) uploaded: Option<assets::VendoredUpload>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) notices: Vec<String>,
 }
 
 impl Present for VendoredReport {
@@ -329,6 +342,6 @@ impl Present for VendoredReport {
                 .row("upload", uploaded.archive.clone())
                 .row("checksum", uploaded.checksum.clone());
         }
-        Document::new().table(table).fields(fields)
+        with_warnings(Document::new().table(table).fields(fields), &self.notices)
     }
 }

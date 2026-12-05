@@ -150,7 +150,7 @@ fn prebuilt_self_packs_this_verctl_only_for_its_own_triple() {
     )
     .expect("cargo");
     let version = env!("CARGO_PKG_VERSION");
-    let own = fs::read(env!("CARGO_BIN_EXE_verctl")).expect("verctl");
+    let own = fs::read(env!("CARGO_BIN_EXE_ver")).expect("ver");
     let build = |target: &str, prebuilt_self: &str| {
         let output = common::verctl()
             .current_dir(root.path())

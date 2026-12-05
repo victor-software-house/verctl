@@ -249,5 +249,5 @@ It lost because the release path should not depend on a change in another projec
 [mise-pubkey]: https://github.com/jdx/mise/blob/8e9f47c9c7166f3f6d92df0b7724ab2dbf16381b/docs/dev-tools/backends/packslip.md#pubkey
 [mise-unlogged]: https://github.com/jdx/mise/blob/8e9f47c9c7166f3f6d92df0b7724ab2dbf16381b/docs/dev-tools/backends/packslip.md#allow-unlogged
 [mise-packslip]: https://github.com/jdx/mise/blob/8e9f47c9c7166f3f6d92df0b7724ab2dbf16381b/docs/dev-tools/backends/packslip.md
-[ver-task]: ../../../../.config/templates/ver.jinja
+[ver-task]: https://github.com/victor-software-house/verctl/blob/4a7b22d5d46221b53f142d2308770de92988829e/.config/templates/ver.jinja
 [head-verctl]: ../2026-12-01-release-jobs-run-head-verctl/design.md

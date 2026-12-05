@@ -58,9 +58,9 @@ fn actions_set_variables_and_run_the_bare_verb() {
     let action = read_action("actions/publish/action.yml");
     let asset = read_action("actions/asset/action.yml");
     for (source, verb) in [
-        (&version_pr, "run: exec verctl version --pr\n"),
-        (&action, "run: exec verctl release\n"),
-        (&asset, "run: exec verctl release asset\n"),
+        (&version_pr, "run: exec ver version --pr\n"),
+        (&action, "run: exec ver release\n"),
+        (&asset, "run: exec ver release asset\n"),
     ] {
         assert!(source.contains(verb), "{source}");
         assert!(!source.contains("extra=("), "{source}");

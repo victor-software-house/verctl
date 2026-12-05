@@ -36,16 +36,16 @@ for platform in $(printf '%s' "$PLATFORMS" | tr , ' '); do
 done
 echo "✔ mise.lock lists $PLATFORMS"
 
-printed_version=$(mise exec -- verctl --version)
+printed_version=$(mise exec -- ver --version)
 case "$printed_version" in
   *"$VERSION"*) echo "✔ $printed_version" ;;
-  *) fail "verctl --version printed '$printed_version', not $VERSION" ;;
+  *) fail "ver --version printed '$printed_version', not $VERSION" ;;
 esac
 
 if [ "$LIBC" = none ]; then
   exit 0
 fi
-binary=$(mise which verctl)
+binary=$(mise which ver)
 interpreter=$(readelf -lW "$binary" | sed -n 's/.*Requesting program interpreter: \(.*\)\]/\1/p')
 case "$LIBC:$interpreter" in
   gnu:*/ld-linux* | musl: | musl:*/ld-musl*) echo "✔ the installed tarball is $LIBC: interpreter '$interpreter'" ;;

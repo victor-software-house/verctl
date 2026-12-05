@@ -69,6 +69,7 @@ fn empty_version_report(
         closed_pr,
         after: Vec::new(),
         dry_run: mode.is_dry_run(),
+        notices: Vec::new(),
     })
 }
 
@@ -151,6 +152,7 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         after: applied.after,
         dry_run: false,
         bumps,
+        notices: Vec::new(),
     })
 }
 
@@ -551,6 +553,7 @@ fn preview_report(
         closed_pr: None,
         after,
         dry_run: true,
+        notices: Vec::new(),
     })
 }
 

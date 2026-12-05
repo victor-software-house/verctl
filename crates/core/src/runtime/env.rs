@@ -185,5 +185,36 @@ pub fn in_ci_from(ci: Option<&str>, github_actions: Option<&str>) -> bool {
     })
 }
 
+/// Environment variables that `mise` sets in activated shells, `mise exec`,
+/// and `mise run`.
+pub const MISE_ENV_MARKERS: [&str; 5] = [
+    "__MISE_DIFF",
+    "__MISE_SESSION",
+    "MISE_SHELL",
+    "MISE_CONFIG_ROOT",
+    "MISE_TASK_NAME",
+];
+
+/// Notice emitted once when a tool-invoking command runs outside `mise`.
+pub const OUTSIDE_MISE_NOTICE: &str = "running outside mise; external tool versions on PATH are not guaranteed (pass --no-mise-notice or set VERCTL_NO_MISE_NOTICE=true to hide)";
+
+/// Whether the process is running inside a `mise` environment (`mise activate`,
+/// `mise exec`, or `mise run`).
+#[must_use]
+pub fn is_in_mise() -> bool {
+    is_in_mise_from(|name| env::var(name).ok())
+}
+
+/// Resolve `mise` presence from an explicit environment lookup function.
+#[must_use]
+pub fn is_in_mise_from<F>(lookup: F) -> bool
+where
+    F: Fn(&str) -> Option<String>,
+{
+    MISE_ENV_MARKERS
+        .iter()
+        .any(|key| lookup(key).is_some_and(|value| !value.trim().is_empty()))
+}
+
 #[cfg(test)]
 mod tests;

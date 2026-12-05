@@ -1,10 +1,12 @@
-//! The `verctl` binary: parses the command line and runs the chosen command.
+//! The `ver` binary (from crate `verctl`): parses the command line and runs
+//! the chosen command.
 
 use anyhow::{Context, Result, bail};
 use ctl_core::prelude::*;
 use ctl_core::shell;
 use semver::Version;
 use verctl::cli::{Cli, Command, ReleaseStep};
+use verctl::env as ver_env;
 
 mod commands;
 mod presentation;
@@ -19,7 +21,7 @@ use presentation::{InstructionsReport, Report};
 mod embedded_assets;
 
 fn main() -> ExitCode {
-    App::<Cli>::new("verctl")
+    App::<Cli>::new("ver")
         .completion()
         .mounted_as("ver")
         .view(|cli| {
@@ -34,7 +36,9 @@ fn main() -> ExitCode {
 
 fn execute(cli: Cli) -> Result<Report> {
     require_version(env!("CARGO_PKG_VERSION"), cli.min_version.as_ref())?;
-    match cli.command {
+    let warn_outside_mise =
+        !cli.no_mise_notice && invokes_external_tools(&cli.command) && !ver_env::is_in_mise();
+    let mut report = match cli.command {
         Command::Instructions => Ok(Report::Instructions(InstructionsReport::new(
             embedded_assets::INSTRUCTIONS,
         ))),
@@ -56,7 +60,24 @@ fn execute(cli: Cli) -> Result<Report> {
         Command::Render(args) => render_report(&args).map(Report::Render),
         Command::Ci(args) => ci_report(&args).map(Report::Ci),
         Command::Semver(args) => semver_report(&args).map(Report::Semver),
-        Command::Completion(command) => Ok(Report::Script(command.script("verctl")?)),
+        Command::Completion(command) => Ok(Report::Script(command.script("ver")?)),
+    }?;
+    if warn_outside_mise {
+        report.push_notice(ver_env::OUTSIDE_MISE_NOTICE.to_owned());
+    }
+    Ok(report)
+}
+
+const fn invokes_external_tools(command: &Command) -> bool {
+    match command {
+        Command::Version(_) | Command::Semver(_) => true,
+        Command::Release(args) => !matches!(args.step, Some(ReleaseStep::Trust(_))),
+        Command::Instructions
+        | Command::Status(_)
+        | Command::Check(_)
+        | Command::Render(_)
+        | Command::Ci(_)
+        | Command::Completion(_) => false,
     }
 }
 

@@ -1745,33 +1745,19 @@ async fn bootstrap_trusts_a_crate_the_index_already_lists() {
     assert_eq!(count(&world.api, "POST").await, 2);
 }
 
-/// `release bootstrap` run the way the mounted `ver` task runs it: the served
-/// script execs `verctl "$@"`, so the argument words reach the binary
-/// unchanged, with the options written before the verb.
+/// `release bootstrap` accepts global options written before the `release`
+/// verb when invoked directly via `ver`.
 #[tokio::test]
-async fn bootstrap_runs_through_the_served_ver_task_with_options_before_the_verb() {
+async fn bootstrap_runs_directly_via_ver_with_options_before_the_verb() {
     let world = World::new().await;
     standalone(world.repo(), &[("demo", "0.0.0")]);
     let head = common::git(world.repo(), &["rev-parse", "HEAD"]);
     pending_on_crates_io(&world, "demo", "0.0.0").await;
     new_release(&world, "v0.0.0", &head).await;
-    let task = minijinja::Environment::new()
-        .render_str(
-            &fs::read_to_string(
-                common::repo_root()
-                    .as_path()
-                    .join(".config/templates/ver.jinja"),
-            )
-            .unwrap(),
-            minijinja::context! { versions => minijinja::context! { verctl => "0.0.0" } },
-        )
-        .unwrap();
     let bin = world.tools.path().join("served-bin");
     fs::create_dir_all(&bin).unwrap();
-    symlink(env!("CARGO_BIN_EXE_verctl"), bin.join("verctl")).unwrap();
-    let script = world.tools.path().join("ver");
-    fs::write(&script, task).unwrap();
-    let mut command = Command::new("bash");
+    symlink(env!("CARGO_BIN_EXE_ver"), bin.join("ver")).unwrap();
+    let mut command = Command::new(bin.join("ver"));
     for (key, _) in env::vars_os() {
         if common::is_cleared(&key)
             || key
@@ -1789,8 +1775,7 @@ async fn bootstrap_runs_through_the_served_ver_task_with_options_before_the_verb
         )
         .env("GITHUB_API_URL", world.github.uri())
         .env("GITHUB_TOKEN", "gh-token")
-        .env("COLUMNS", "400")
-        .arg(&script);
+        .env("COLUMNS", "400");
     let output = command
         .args(["--format", "json", "--color", "never", "release"])
         .args(["--crates-io-api", &world.api.uri()])

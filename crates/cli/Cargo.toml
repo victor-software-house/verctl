@@ -46,5 +46,13 @@ wiremock.workspace = true
 name = "it"
 path = "tests/it/main.rs"
 
+[lib]
+name = "verctl"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ver"
+path = "src/main.rs"
+
 [lints]
 workspace = true
