@@ -23,12 +23,12 @@ inputs:
     description: Start or switch targeted packages to this prerelease tag (for example `rc`).
     required: false
     default: ""
-  graduate:
-    description: Graduate targeted prerelease packages back to stable.
+  promote:
+    description: Promote targeted prerelease packages back to stable.
     required: false
     default: "false"
   packages:
-    description: Optional comma-separated package names scoping `prerelease` or `graduate`.
+    description: Optional comma-separated package names scoping `prerelease` or `promote`.
     required: false
     default: ""
 
@@ -42,6 +42,6 @@ runs:
         VERCTL_CONFIG: ${{ inputs.config }}
         VERCTL_DRY_RUN: ${{ inputs.dry-run }}
         VERCTL_PRERELEASE: ${{ inputs.prerelease }}
-        VERCTL_GRADUATE: ${{ inputs.graduate }}
+        VERCTL_PROMOTE: ${{ inputs.promote }}
         VERCTL_PACKAGE: ${{ inputs.packages }}
       run: exec ver bump --pr

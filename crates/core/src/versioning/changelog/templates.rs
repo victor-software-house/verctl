@@ -90,9 +90,9 @@ pub struct VersionPrBodyInput<'a> {
     /// Whether the changelog was truncated to stay within GitHub's pull
     /// request body limit.
     pub truncated: bool,
-    /// Sorted, deduplicated package names graduating from a prerelease to
+    /// Sorted, deduplicated package names promoted from a prerelease to
     /// stable.
-    pub graduated: &'a [String],
+    pub promoted: &'a [String],
 }
 
 /// One row of the Version PR package bump summary table.
@@ -104,10 +104,10 @@ pub struct VersionPrPackageRow {
     pub from: String,
     /// Planned version.
     pub to: String,
-    /// Bump label (`major`, `minor`, `patch`, `graduate`, `prerelease`).
+    /// Bump label (`major`, `minor`, `patch`, `promote`, `prerelease`).
     pub bump: String,
     /// Release stage or compatibility note (`stable`, `prerelease`,
-    /// `graduating`, `breaking`).
+    /// `promoting`, `breaking`).
     pub status: String,
 }
 
@@ -124,7 +124,7 @@ pub struct VersionPrSection {
     pub body: String,
 }
 
-/// One candidate fragment replaced during prerelease graduation via
+/// One candidate fragment replaced during prerelease promotion via
 /// `_.supersedes`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SupersededEntry {
@@ -134,7 +134,7 @@ pub struct SupersededEntry {
     pub by_stem: String,
 }
 
-/// Prerelease graduation rollup audit shown in a collapsible `<details>` block
+/// Prerelease promotion rollup audit shown in a collapsible `<details>` block
 /// when candidate entries were superseded or omitted as `prerelease_only`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct VersionPrRollup {
@@ -151,7 +151,7 @@ pub struct VersionPrRollup {
 }
 
 impl VersionPrRollup {
-    /// Whether any candidate entry was filtered out during graduation.
+    /// Whether any candidate entry was filtered out during promotion.
     #[must_use]
     pub const fn has_filtered(&self) -> bool {
         self.superseded > 0 || self.prerelease_only > 0
@@ -164,7 +164,7 @@ impl VersionPrRollup {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Template)]
 #[template(path = "version-pr.md.jinja", escape = "none")]
 pub struct StructuredVersionPrInput<'a> {
-    /// Optional banner line for prerelease or graduation mode.
+    /// Optional banner line for prerelease or promotion mode.
     pub mode_banner: Option<&'a str>,
     /// Package bump summary rows.
     pub packages: &'a [VersionPrPackageRow],
@@ -173,7 +173,7 @@ pub struct StructuredVersionPrInput<'a> {
     pub breaking: &'a [String],
     /// Lifted highlight bullets shown above the changelog preview(s).
     pub highlights: &'a [String],
-    /// Optional graduation rollup audit counts and filtered stems.
+    /// Optional promotion rollup audit counts and filtered stems.
     pub rollup: Option<&'a VersionPrRollup>,
     /// Per-package neutralized changelog previews.
     pub sections: &'a [VersionPrSection],
@@ -182,8 +182,8 @@ pub struct StructuredVersionPrInput<'a> {
     pub omit_details: bool,
     /// Whether content was truncated to fit GitHub's PR body limit.
     pub truncated: bool,
-    /// Sorted, deduplicated package names graduating to stable.
-    pub graduated: &'a [String],
+    /// Sorted, deduplicated package names promoted to stable.
+    pub promoted: &'a [String],
 }
 
 impl StructuredVersionPrInput<'_> {
@@ -195,7 +195,7 @@ impl StructuredVersionPrInput<'_> {
         !self.breaking.is_empty() && (self.sections.len() > 1 || self.omit_details)
     }
 
-    /// Return the graduation rollup audit only when at least one candidate
+    /// Return the promotion rollup audit only when at least one candidate
     /// entry was superseded or omitted as `prerelease_only`.
     #[must_use]
     pub fn filtered_rollup(&self) -> Option<&VersionPrRollup> {

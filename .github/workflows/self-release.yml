@@ -21,12 +21,12 @@ on:
         description: Start or switch targeted packages to this prerelease tag (for example rc)
         type: string
         default: ""
-      graduate:
-        description: Graduate targeted prerelease packages back to stable on the Version PR
+      promote:
+        description: Promote targeted prerelease packages back to stable on the Version PR
         type: boolean
         default: false
       packages:
-        description: Optional comma-separated package names scoping prerelease or graduate
+        description: Optional comma-separated package names scoping prerelease or promote
         type: string
         default: ""
 
@@ -103,7 +103,7 @@ jobs:
       # trusted publisher.
       crates-io-trusted-publishing: true
       prerelease: ${{ inputs.prerelease || '' }}
-      graduate: ${{ inputs.graduate == true }}
+      promote: ${{ inputs.promote == true }}
       packages: ${{ inputs.packages || '' }}
     secrets:
       app-client-id: ${{ secrets.CHANGESET_VERSION_APP_CLIENT_ID }}

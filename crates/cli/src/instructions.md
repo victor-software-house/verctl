@@ -124,7 +124,7 @@ What changed.
 
 An optional `verctl:group` key or `_:` metadata block files the entry under one of eight ordered headings: `added` (`feat`), `changed`, `performance` (`perf`), `fixed` (`fix`), `deprecated` (`deprecate`), `removed` (`remove`), `security`, or `breaking`.
 The colon or `_:` namespace keeps metadata from colliding with package names.
-`_:` also supports `scope`, `highlight`, `prerelease_only`, `supersedes` (merging superseded PR links on graduation), `stable_summary`, and `migration`.
+`_:` also supports `scope`, `highlight`, `prerelease_only`, `supersedes` (merging superseded PR links on promotion), `stable_summary`, and `migration`.
 A section where no fragment names a group stays a flat list.
 Once one does, headings appear in canonical order above, and a fragment without a group goes under `### Changed`.
 An optional `.changeset/RELEASE_HEADER.md` adds an editorial summary paragraph to the next release section and is consumed with the Version PR.
@@ -160,9 +160,9 @@ Enter a prerelease train without editing `.config/ver.toml` by suffixing a fragm
 You can also pass `--prerelease <tag>` (`VERCTL_PRERELEASE`) to `ver bump` or `release.yml`.
 The tag is lowercase ASCII letters only, such as `rc`, `beta` or `next`, and never `x` or `latest`, which npm reads as a version range and as the default install.
 When `.config/ver.toml` omits `prerelease`, a manifest at `<base>-<tag>.<count>` stays on `<tag>` across later fragments and stays unchanged with no fragment pending.
-Graduate back to stable without editing `.config/ver.toml` by running `ver bump --graduate` (`VERCTL_GRADUATE`), passing `graduate: true` to `release.yml`, or writing `<package>: graduate` in a fragment.
+Promote back to stable without editing `.config/ver.toml` by running `ver bump --promote` (`VERCTL_PROMOTE`), passing `promote: true` to `release.yml`, or writing `<package>: promote` in a fragment.
 Pass `--package <name>` (`VERCTL_PACKAGE`) to scope multi-package repositories.
-Setting `prerelease: <tag>` in `.config/ver.toml` remains supported as a permanent prerelease channel, and graduation refuses a package while that static pin is set.
+Setting `prerelease: <tag>` in `.config/ver.toml` remains supported as a permanent prerelease channel, and promotion refuses a package while that static pin is set.
 
 The base follows the highest pending bump:
 
@@ -304,7 +304,7 @@ Repos may override the paths.
 
 ### Links and credits
 
-Each section writes an ISO `YYYY-MM-DD` date by default (set `changelog.dates = false` to omit dates) and links the version heading to the GitHub compare URL against the prior tag (comparing against the last stable tag on prerelease graduation).
+Each section writes an ISO `YYYY-MM-DD` date by default (set `changelog.dates = false` to omit dates) and links the version heading to the GitHub compare URL against the prior tag (comparing against the last stable tag on prerelease promotion).
 Each entry links where its fragment came from.
 That is the pull request a trailing `(#N)` names in the subject of the first-parent commit that added the fragment, else that commit.
 Links use the `origin` remote.

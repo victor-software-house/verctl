@@ -1071,8 +1071,8 @@ fn a_tag_that_sorts_above_the_current_one_restarts_the_count() {
 
 /// A package no fragment names stays put when its manifest already carries a
 /// counted prerelease and config omits `prerelease`, moves to the first
-/// candidate under a newer static tag, and graduates only when explicitly
-/// graduated.
+/// candidate under a newer static tag, and promotes only when explicitly
+/// promoted.
 #[test]
 fn prepare_plans_a_package_with_no_fragment_out_of_a_prerelease() {
     let suite = Suite::new("bump-prerelease-no-fragment");
@@ -1120,7 +1120,7 @@ fn prepare_plans_a_package_with_no_fragment_out_of_a_prerelease() {
     }
 }
 
-/// Fragment prerelease suffixes (`<bump>-<tag>`, `patch!-tag`, `graduate`)
+/// Fragment prerelease suffixes (`<bump>-<tag>`, `patch!-tag`, `promote`)
 /// parse into `PrereleaseIntent` and reject non-letter tags.
 #[test]
 fn fragment_prerelease_directives_parse_and_reject_bad_tags() {
@@ -1139,10 +1139,10 @@ fn fragment_prerelease_directives_parse_and_reject_bad_tags() {
             ---
             core: minor-rc
             cli: patch!-beta
-            extra: graduate
+            extra: promote
             ---
 
-            Start and graduate.
+            Start and promote.
         "},
         "mix.md",
     )
@@ -1163,7 +1163,7 @@ fn fragment_prerelease_directives_parse_and_reject_bad_tags() {
     assert_eq!(parsed.packages[2].bump, Bump::None);
     assert_eq!(
         parsed.packages[2].prerelease,
-        Some(PrereleaseIntent::Graduate)
+        Some(PrereleaseIntent::Promote)
     );
     let bad_tag = parse_str(
         indoc! {"
@@ -1183,10 +1183,10 @@ fn fragment_prerelease_directives_parse_and_reject_bad_tags() {
 }
 
 /// Without `prerelease` in config, a counted prerelease manifest continues its
-/// active tag on fragments, `--graduate --package` scopes graduation,
-/// conflicting intents fail, and static `prerelease` pins refuse graduation.
+/// active tag on fragments, `--promote --package` scopes promotion,
+/// conflicting intents fail, and static `prerelease` pins refuse promotion.
 #[test]
-fn manifest_carried_prerelease_continues_graduates_and_rejects_conflicts() {
+fn manifest_carried_prerelease_continues_promotes_and_rejects_conflicts() {
     let suite = Suite::new("bump-manifest-carried-prerelease");
     let root = suite.scenario("multi");
     let path = common::write_config(
@@ -1234,15 +1234,15 @@ fn manifest_carried_prerelease_continues_graduates_and_rejects_conflicts() {
 
     let scoped = Overrides::for_action(
         &config,
-        Some(VersionAction::Graduate),
+        Some(VersionAction::Promote),
         &[" core ".into(), String::new()],
     )
     .expect("scoped");
-    let (graduated, _) =
-        prepare::plan_with_overrides(&config, &[], root.path(), &scoped).expect("graduate");
-    assert_eq!(graduated.len(), 1);
-    assert_eq!(graduated[0].name, "core");
-    assert_eq!(graduated[0].to, "0.8.0");
+    let (promoted, _) =
+        prepare::plan_with_overrides(&config, &[], root.path(), &scoped).expect("promote");
+    assert_eq!(promoted.len(), 1);
+    assert_eq!(promoted[0].name, "core");
+    assert_eq!(promoted[0].to, "0.8.0");
 
     let conflict_a = parse_str(
         indoc! {"
@@ -1258,7 +1258,7 @@ fn manifest_carried_prerelease_continues_graduates_and_rejects_conflicts() {
     let conflict_b = parse_str(
         indoc! {"
             ---
-            core: graduate
+            core: promote
             ---
 
             B.
@@ -1277,8 +1277,8 @@ fn manifest_carried_prerelease_continues_graduates_and_rejects_conflicts() {
 /// Graduating a package whose config statically pins `prerelease` fails naming
 /// the static pin so future pushes do not silently re-enter the train.
 #[test]
-fn static_prerelease_pin_refuses_graduation() {
-    let suite = Suite::new("bump-static-pin-refuses-graduate");
+fn static_prerelease_pin_refuses_promotion() {
+    let suite = Suite::new("bump-static-pin-refuses-promote");
     let pinned_root = suite.scenario("pinned");
     let pinned_path = common::write_config(
         &pinned_root,
@@ -1298,13 +1298,14 @@ fn static_prerelease_pin_refuses_graduation() {
         "#},
     );
     let pinned_cfg = Config::load(&pinned_path).expect("pinned");
-    let grad_all =
-        Overrides::for_action(&pinned_cfg, Some(VersionAction::Graduate), &[]).expect("grad all");
-    let pinned_err = prepare::plan_with_overrides(&pinned_cfg, &[], pinned_root.path(), &grad_all)
-        .expect_err("pinned");
+    let promote_all =
+        Overrides::for_action(&pinned_cfg, Some(VersionAction::Promote), &[]).expect("promote all");
+    let pinned_err =
+        prepare::plan_with_overrides(&pinned_cfg, &[], pinned_root.path(), &promote_all)
+            .expect_err("pinned");
     assert_eq!(
         format!("{pinned_err:#}"),
-        r#"package demo: cannot graduate while config sets `prerelease = "rc"`; remove `prerelease` from config first"#
+        r#"package demo: cannot promote while config sets `prerelease = "rc"`; remove `prerelease` from config first"#
     );
 
     let stable_root = suite.scenario("stable-none-rc");

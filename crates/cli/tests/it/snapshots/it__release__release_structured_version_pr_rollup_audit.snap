@@ -1,12 +1,12 @@
 ---
 source: crates/cli/tests/it/release.rs
-description: graduation Version PR shows collapsible rollup audit when fragments were superseded or omitted
+description: promotion Version PR shows collapsible rollup audit when fragments were superseded or omitted
 ---
-> Graduating prerelease to stable.
+> Promoting prerelease to stable.
 
 | Package | From | To | Bump | Status |
 |:--|:--|:--|:--|:--|
-| `demo` | `0.10.0-rc.2` | `0.10.0` | graduate | graduating |
+| `demo` | `0.10.0-rc.2` | `0.10.0` | promote | promoting |
 
 ## demo 0.10.0 - 2026-12-05
 
@@ -22,4 +22,4 @@ description: graduation Version PR shows collapsible rollup audit when fragments
 
 </details>
 
-<!-- verctl:graduate:demo -->
+<!-- verctl:promote:demo -->
