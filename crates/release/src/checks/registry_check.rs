@@ -148,7 +148,12 @@ pub fn crates_at(
             .into_iter()
             .filter_map(|upload| match &upload.check {
                 Check::CratesIo { name } => Some((name.clone(), upload)),
-                Check::Query { argv: _, dir: _ } | Check::Unchecked => None,
+                Check::Npm {
+                    registry: _,
+                    name: _,
+                }
+                | Check::Query { argv: _, dir: _ }
+                | Check::Unchecked => None,
             })
             .collect();
         if on_crates_io.is_empty() {

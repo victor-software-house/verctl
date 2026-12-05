@@ -18,8 +18,16 @@ use verctl_core::{lookup, process};
 mod cargo_target;
 mod http;
 mod index;
+/// Direct npm-compatible registry client, `bun pm pack` tarball inspector, and
+/// npm OIDC trusted-publishing token exchange.
+pub mod npm;
+/// Automated contract check against npm's official `OpenAPI` 3.1 YAML specs.
+pub mod npm_contract;
+mod openapi;
 /// Automated contract check against crates.io's OpenAPI 3.1 schema.
 pub mod openapi_contract;
+/// Shared registry protocol errors and sans-IO state machines.
+pub mod protocol;
 /// Direct crates.io package upload (`PUT <api>/crates/new`) via `crates-io`
 /// and `reqwest`.
 pub mod publish;
@@ -28,7 +36,8 @@ mod trustpub_only;
 
 pub use cargo_target::{CargoEnv, CargoTarget, cargo_member_target, cargo_target};
 pub(crate) use http::{
-    QueryReply, answer, block, client, reason, refusal, sensitive, unanswered, user_agent,
+    QueryReply, answer, block, client, fetch_text, parse_retry_after, reason, refusal, sensitive,
+    unanswered, user_agent,
 };
 #[cfg(test)]
 use index::index_path;
@@ -129,6 +138,14 @@ pub enum Check {
         /// The crate name as the manifest spells it.
         name: String,
     },
+    /// Read the package's packument from an npm-compatible HTTP registry.
+    Npm {
+        /// Registry root URL (such as `https://registry.npmjs.org` or
+        /// `https://npm.pkg.github.com`).
+        registry: String,
+        /// The package name as `package.json` spells it.
+        name: String,
+    },
     /// Run this argv in `dir`; it exits zero and prints the version when the
     /// registry has it.
     Query {
@@ -173,10 +190,30 @@ impl Check {
     pub fn lists(&self, index: &str, version: &str, env: &[(&str, &str)]) -> Result<bool> {
         match self {
             Self::CratesIo { name } => crates_io_lists(index, name, version),
+            Self::Npm { registry, name } => {
+                let token = npm_token_from_env(env);
+                npm::npm_version_ready(registry, name, version, token)
+            }
             Self::Query { argv, dir } => query_lists(argv, dir, version, env),
             Self::Unchecked => Ok(false),
         }
     }
+}
+
+fn npm_token_from_env<'a>(env: &[(&str, &'a str)]) -> Option<&'a str> {
+    for key in [
+        "BUN_CONFIG_TOKEN",
+        "NPM_TOKEN",
+        "NODE_AUTH_TOKEN",
+        "GITHUB_TOKEN",
+    ] {
+        if let Some((_, val)) = env.iter().find(|(k, v)| *k == key && !v.is_empty()) {
+            return Some(val);
+        }
+    }
+    env.iter()
+        .find(|(k, v)| !k.starts_with("VERCTL_") && !v.is_empty())
+        .map(|(_, v)| *v)
 }
 
 /// Run a `query` in `dir`: listed when it exits zero and one of its stdout

@@ -5,4 +5,5 @@
 "semver" = { description = "Public API changes against the last release (network)", run = "cargo run -p verctl -- semver" }
 "ver" = { description = "Run verctl from this checkout", run = "cargo run -p verctl --" }
 "crates-io:contract" = { description = "Verify verctl-registry REST expectations against live crates.io OpenAPI 3.1 schema (network)", run = "cargo test --locked -p verctl-registry openapi_contract::tests::live_crates_io_openapi_matches_contract -- --ignored --nocapture" }
+"npm:contract" = { description = "Verify verctl-registry npm REST expectations against live npm OpenAPI 3.1 specs (network)", run = "cargo test --locked -p verctl-registry npm_contract::tests::live_npm_openapi_matches_contract -- --ignored --nocapture" }
 "staging:smoke" = { description = "Run live publish, sparse-index, and trusted-publishing smoke check against staging.crates.io (network)", run = "cargo test --locked -p verctl --test it staging_smoke::live_staging_crates_io_publish_index_and_trust_smoke -- --ignored --nocapture" }

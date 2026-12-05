@@ -7,19 +7,24 @@
 //! file `release_workflow` names, the entry `check trust` proves. It never
 //! edits or deletes another entry.
 
+use std::env;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use verctl_core::config::Config;
-use verctl_core::registry_token::OWNER;
+use verctl_core::registry_token::{OWNER, SECRET};
 use verctl_github::Repo;
+use verctl_registry::protocol::{
+    EnforcementRequest, EntryMatch, ReconcileMode, TokenPublishState, TrustPlan, plan_trust_step,
+};
 use verctl_registry::{
     self as registry, CratesIo, CreateOutcome, PublishAccess, TrustedPublishers,
     TrustpubOnlyOutcome,
 };
 
-use crate::first_publish::{Row, State, TrustpubPolicy, select};
+use crate::first_publish::{Row, State, TrustpubPolicy};
 use crate::registry_check::{crates_from_env, names, slug};
+use crate::setup::npm::{discover_npm_packages, select_npm, trust_npm, validate_selected_names};
 use crate::{Writes, forge};
 
 /// How many trusted publisher entries crates.io allows one crate.
@@ -90,36 +95,62 @@ pub fn run_at(
     root: &Path,
     request: &Request<'_>,
 ) -> Result<Vec<Row>> {
-    let token = request.crates_io.owner_token.with_context(|| {
-        format!(
-            "release trust needs an owner's crates.io token with the trusted-publishing scope: set {OWNER}"
-        )
-    })?;
     let (crates, repository) = crates_from_env(config, config_path, root)?;
-    let selected = select(&crates, request.names)?;
-    let Some(repository) = repository else {
+    let npm_packages = discover_npm_packages(config, root)?;
+    validate_selected_names(&crates, &npm_packages, request.names)?;
+    if crates.is_empty() && npm_packages.is_empty() {
         return Ok(Vec::new());
-    };
-    let items: Vec<(&str, TrustpubPolicy)> = selected
+    }
+    let selected_crates: Vec<_> = crates
         .iter()
-        .map(|listed| {
-            let policy =
-                if request.policy == TrustpubPolicy::Enforce && listed.trusted_publishing_only {
+        .filter(|listed| request.names.is_empty() || request.names.contains(&listed.name))
+        .collect();
+    let selected_npm = select_npm(&npm_packages, request.names);
+    let repository = match repository {
+        Some(repo) => repo,
+        None if !selected_npm.is_empty() => forge::repo(root)?,
+        None => return Ok(Vec::new()),
+    };
+    let mut rows = Vec::new();
+    if !selected_crates.is_empty() {
+        let token = request.crates_io.owner_token.with_context(|| {
+            format!(
+                "release trust needs an owner's crates.io token with the trusted-publishing scope: set {OWNER}"
+            )
+        })?;
+        let items: Vec<(&str, TrustpubPolicy)> = selected_crates
+            .iter()
+            .map(|listed| {
+                let policy = if request.policy == TrustpubPolicy::Enforce
+                    && listed.trusted_publishing_only
+                {
                     TrustpubPolicy::Enforce
                 } else {
                     TrustpubPolicy::Skip
                 };
-            (listed.name.as_str(), policy)
-        })
-        .collect();
-    Ok(add(
-        &items,
-        request.crates_io.api,
-        token,
-        &repository,
-        &config.release_workflow,
-        request.mode,
-    ))
+                (listed.name.as_str(), policy)
+            })
+            .collect();
+        rows.extend(add(
+            &items,
+            request.crates_io.api,
+            token,
+            &repository,
+            &config.release_workflow,
+            request.mode,
+        ));
+    }
+    if !selected_npm.is_empty() {
+        let npm_token = env::var(SECRET).ok().filter(|v| !v.is_empty());
+        rows.extend(trust_npm(
+            &selected_npm,
+            &repository,
+            &config.release_workflow,
+            request.mode,
+            npm_token.as_deref(),
+        )?);
+    }
+    Ok(rows)
 }
 
 /// One row for each `(name, policy)` pair, adding the GitHub trusted publisher
@@ -173,45 +204,58 @@ fn entry(
             });
         }
     };
-    let needs_enforce =
-        policy == TrustpubPolicy::Enforce && current_access == PublishAccess::AllowTokens;
-    if entries
+    let matched = if entries
         .iter()
         .any(|entry| names(entry, repository, workflow))
     {
-        if !needs_enforce {
-            return Ok(State::AlreadySet);
-        }
-        if mode.is_dry_run() {
-            return Ok(State::WouldEnforce);
-        }
-        return enforce_trustpub_only(name, api, token, State::Enforced);
-    }
-    if entries.len() >= LIMIT {
-        return Ok(State::Failed {
+        EntryMatch::Present
+    } else {
+        EntryMatch::Missing
+    };
+    let token_state = match current_access {
+        PublishAccess::AllowTokens => TokenPublishState::TokensAllowed,
+        PublishAccess::TrustedOnly => TokenPublishState::TrustedOnlyOrUnsupported,
+    };
+    let enforcement = match policy {
+        TrustpubPolicy::Enforce => EnforcementRequest::Enforce,
+        TrustpubPolicy::Skip => EnforcementRequest::Skip,
+    };
+    let reconcile_mode =
+        if mode.is_dry_run() { ReconcileMode::DryRun } else { ReconcileMode::Apply };
+    match plan_trust_step(
+        matched,
+        entries.len(),
+        Some(LIMIT),
+        token_state,
+        enforcement,
+        reconcile_mode,
+    ) {
+        TrustPlan::AlreadySet => Ok(State::AlreadySet),
+        TrustPlan::WouldAdd => Ok(State::WouldAdd),
+        TrustPlan::WouldEnforce => Ok(State::WouldEnforce),
+        TrustPlan::AtLimit { count, limit } => Ok(State::Failed {
             message: format!(
-                "{name}: has {count} trusted publisher entries, the crates.io limit of {LIMIT}, and none names {repository} and {workflow}; remove one on crates.io",
-                count = entries.len(),
+                "{name}: has {count} trusted publisher entries, the crates.io limit of {limit}, and none names {repository} and {workflow}; remove one on crates.io",
                 repository = slug(repository),
             ),
-        });
-    }
-    if mode.is_dry_run() {
-        return Ok(State::WouldAdd);
-    }
-    match registry::crates_io_add_github_config(api, name, token, repository, workflow)? {
-        CreateOutcome::Created if needs_enforce => {
-            enforce_trustpub_only(name, api, token, State::Added)
+        }),
+        TrustPlan::EnforceOnly => enforce_trustpub_only(name, api, token, State::Enforced),
+        TrustPlan::Create { then_enforce } => {
+            match registry::crates_io_add_github_config(api, name, token, repository, workflow)? {
+                CreateOutcome::Created if then_enforce == EnforcementRequest::Enforce => {
+                    enforce_trustpub_only(name, api, token, State::Added)
+                }
+                CreateOutcome::Created => Ok(State::Added),
+                CreateOutcome::AtLimit { detail } => Ok(State::Failed {
+                    message: format!(
+                        "{name}: at the crates.io limit of {LIMIT} trusted publisher entries ({detail})"
+                    ),
+                }),
+                CreateOutcome::Refused { detail } => Ok(State::Failed {
+                    message: format!("{name}: crates.io refused the entry ({detail})"),
+                }),
+            }
         }
-        CreateOutcome::Created => Ok(State::Added),
-        CreateOutcome::AtLimit { detail } => Ok(State::Failed {
-            message: format!(
-                "{name}: at the crates.io limit of {LIMIT} trusted publisher entries ({detail})"
-            ),
-        }),
-        CreateOutcome::Refused { detail } => Ok(State::Failed {
-            message: format!("{name}: crates.io refused the entry ({detail})"),
-        }),
     }
 }
 

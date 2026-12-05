@@ -1,10 +1,10 @@
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail};
 use reqwest::StatusCode;
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use tokio::runtime::Builder;
-use verctl_core::lookup;
+use verctl_core::{http_date, lookup};
 
 /// How long one sparse index request may take.
 const INDEX_TIMEOUT: Duration = Duration::from_secs(30);
@@ -151,10 +151,41 @@ pub(crate) fn user_agent() -> String {
     )
 }
 
+pub(crate) fn parse_retry_after(raw: &str) -> Option<SystemTime> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(seconds) = trimmed.parse::<u64>() {
+        return SystemTime::now().checked_add(Duration::from_secs(seconds));
+    }
+    http_date::parse(trimmed)
+}
+
 pub(crate) fn block<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
     Builder::new_current_thread()
         .enable_all()
         .build()
         .context("build tokio runtime")?
         .block_on(future)
+}
+
+/// Fetch `url` with the shared `verctl` HTTP client and return its UTF-8 body,
+/// failing on any non-2xx status.
+pub(crate) fn fetch_text(url: &str) -> Result<String> {
+    block(async move {
+        let response = client()?
+            .get(url)
+            .send()
+            .await
+            .with_context(|| format!("GET {url}"))?;
+        let status = response.status();
+        if !status.is_success() {
+            bail!("GET {url}: {status}");
+        }
+        response
+            .text()
+            .await
+            .with_context(|| format!("read body from {url}"))
+    })
 }

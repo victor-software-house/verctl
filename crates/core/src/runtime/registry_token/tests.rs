@@ -129,3 +129,26 @@ fn debug_hides_the_token() {
         .expect("set");
     insta::assert_snapshot!(format!("{token:?}"), @r#"RegistryToken { variable: "CARGO_REGISTRY_TOKEN", .. }"#);
 }
+
+#[test]
+fn refuse_ci_static_npm_token_allows_none_and_trusted_token() {
+    use super::{in_ci, refuse_ci_static_npm_token};
+
+    let trusted = RegistryToken::resolve(None, Some("oidc".into()), "NPM_TOKEN")
+        .expect("trusted")
+        .expect("set");
+    refuse_ci_static_npm_token(None).expect("no token allowed");
+    refuse_ci_static_npm_token(Some(&trusted)).expect("oidc token allowed");
+    let static_tok = RegistryToken::resolve(Some("sec".into()), None, "NPM_TOKEN")
+        .expect("static")
+        .expect("set");
+    if in_ci() {
+        let err = refuse_ci_static_npm_token(Some(&static_tok)).expect_err("refused in ci");
+        insta::assert_snapshot!(
+            format!("{err:#}"),
+            @"VERCTL_REGISTRY_TOKEN is not allowed for public npm uploads in CI: publish npm packages from CI with OIDC trusted publishing (grant id-token: write) and run `verctl release bootstrap` locally for new packages"
+        );
+    } else {
+        refuse_ci_static_npm_token(Some(&static_tok)).expect("allowed locally");
+    }
+}

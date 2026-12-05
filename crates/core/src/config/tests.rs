@@ -1355,7 +1355,37 @@ fn options_are_checked_against_the_publisher_at_load() {
                     publish:
                       verify: false
             "},
-            r#"package "web" publishes with bun, which has no publish options; remove publish.verify"#,
+            r#"package "web": bun has no publish option "verify"; its options are: access, auth, provenance"#,
+        ),
+        (
+            indoc! {"
+                packages:
+                  - name: web
+                    path: package.json
+                    publish:
+                      provenance: maybe
+            "},
+            r#"package "web": publish.provenance is true, false, or "auto""#,
+        ),
+        (
+            indoc! {"
+                packages:
+                  - name: web
+                    path: package.json
+                    publish:
+                      auth: magic
+            "},
+            r#"package "web": publish.auth is "auto", "token", or "oidc""#,
+        ),
+        (
+            indoc! {"
+                packages:
+                  - name: web
+                    path: package.json
+                    publish:
+                      access: internal
+            "},
+            r#"package "web": publish.access is "public" or "restricted""#,
         ),
         (
             indoc! {"
@@ -2364,4 +2394,44 @@ fn config_load_rejects_unsupported_extension() {
     let bad = dir.file("ver.txt", "packages = []");
     let error = format!("{:#}", Config::load(&bad).expect_err("unsupported ext"));
     assert!(error.contains("ver.txt"), "{error}");
+}
+
+#[test]
+fn npm_publish_options_cover_restricted_token_and_provenance_modes() {
+    use crate::publisher_spec::{NpmAccess, NpmAuth, NpmPacker, NpmProvenance, NpmPublish};
+
+    assert_eq!(NpmPacker::from_name("cargo"), None);
+    assert_eq!(NpmAccess::Restricted.as_str(), "restricted");
+
+    let cfg = Config::parse(indoc! {"
+        packages:
+          - name: web
+            path: package.json
+            publish:
+              access: restricted
+              auth: token
+              provenance: false
+    "})
+    .expect("valid restricted token config");
+    let opts = NpmPublish::read("web", "bun", cfg.packages[0].publish_options()).expect("read");
+    assert_eq!(opts.access, Some(NpmAccess::Restricted));
+    assert_eq!(opts.auth, NpmAuth::Token);
+    assert_eq!(opts.provenance, NpmProvenance::Never);
+    assert_eq!(
+        opts.note().as_deref(),
+        Some("access restricted, auth token, no provenance")
+    );
+
+    let auto_cfg = Config::parse(indoc! {"
+        packages:
+          - name: web
+            path: package.json
+            publish:
+              auth: auto
+              provenance: auto
+    "})
+    .expect("valid auto config");
+    let auto_opts =
+        NpmPublish::read("web", "bun", auto_cfg.packages[0].publish_options()).expect("auto");
+    assert_eq!(auto_opts.note(), None);
 }

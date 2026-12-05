@@ -20,15 +20,20 @@ use std::path::Path;
 use anyhow::{Result, ensure};
 use verctl_core::config::Config;
 use verctl_core::registry_token::{self, NewCrates, RegistryToken};
+use verctl_github::Repo;
 use verctl_registry::CratesIo;
 
-use crate::Writes;
 use crate::first_publish::{Row, State, TrustpubPolicy, select};
 use crate::publish::{
-    self, Allow, BootstrapWait, BurstHandling, Outcome, PendingRun, Scope, run_pending_with_burst,
+    self, Allow, BootstrapWait, BurstHandling, Outcome, PendingRun, Scope, Summary,
+    run_pending_with_burst,
 };
 use crate::rate_limit::Bucket;
 use crate::registry_check::{Crate, crates_from_env};
+use crate::setup::npm::{
+    NpmPackage, bootstrap_npm, discover_npm_packages, select_npm, validate_selected_names,
+};
+use crate::{Writes, forge};
 
 /// What `release bootstrap` runs with.
 #[derive(Debug)]
@@ -72,21 +77,30 @@ pub fn run(
     request: &Request<'_>,
 ) -> Result<(publish::Run, Vec<Row>)> {
     registry_token::refuse_ci_new_crates()?;
+    let (crates, repository) = crates_from_env(config, config_path, root)?;
+    let npm_packages = discover_npm_packages(config, root)?;
+    validate_selected_names(&crates, &npm_packages, request.names)?;
+    let selected_npm = select_npm(&npm_packages, request.names);
+    let selected_crate_names = filter_crate_names(&crates, request.names);
+    let has_crates =
+        !crates.is_empty() && (request.names.is_empty() || !selected_crate_names.is_empty());
+    let mode = if request.dry_run { Writes::DryRun } else { Writes::Apply };
+    if !has_crates && !selected_npm.is_empty() {
+        return run_npm_only(config, root, repository, &selected_npm, mode, request);
+    }
     if !request.dry_run {
         require_tokens(request)?;
     }
-    let (crates, repository) = crates_from_env(config, config_path, root)?;
-    select(&crates, request.names)?;
+    select(&crates, &selected_crate_names)?;
     let scope = Scope {
-        new_crates: if request.names.is_empty() {
+        new_crates: if selected_crate_names.is_empty() {
             NewCrates::Every
         } else {
-            NewCrates::Only(request.names.to_vec())
+            NewCrates::Only(selected_crate_names)
         },
         stage_missing: false,
         ..request.scope.clone()
     };
-    let mode = if request.dry_run { Writes::DryRun } else { Writes::Apply };
     let mut trusted_rows = Vec::new();
     let policies = crate_policies(&crates, request.trustpub_policy);
     let mut run = {
@@ -121,18 +135,54 @@ pub fn run(
         };
         run_pending_with_burst(&inputs, &mut burst)?
     };
+    let mut rows = initial_trust_rows(&run, mode, trusted_rows);
+    if !selected_npm.is_empty() {
+        append_npm_bootstrap(
+            config,
+            root,
+            repository,
+            &selected_npm,
+            mode,
+            request,
+            &mut run,
+            &mut rows,
+        )?;
+    }
+    finalize_bootstrap_proof(&mut run, &rows, &crates, request.trustpub_policy);
+    Ok((run, rows))
+}
+
+fn filter_crate_names(crates: &[Crate], requested: &[String]) -> Vec<String> {
+    if requested.is_empty() {
+        return Vec::new();
+    }
+    requested
+        .iter()
+        .filter(|name| crates.iter().any(|c| c.name == **name))
+        .cloned()
+        .collect()
+}
+
+fn initial_trust_rows(run: &publish::Run, mode: Writes, trusted_rows: Vec<Row>) -> Vec<Row> {
     if run.created.is_empty() || !matches!(run.outcome, Outcome::Released | Outcome::DeferredToOidc)
     {
-        return Ok((run, Vec::new()));
-    }
-    let rows = if request.dry_run {
+        Vec::new()
+    } else if mode.is_dry_run() {
         run.created
             .iter()
             .map(|name| Row::of(name, State::WouldAdd))
             .collect()
     } else {
         trusted_rows
-    };
+    }
+}
+
+fn finalize_bootstrap_proof(
+    run: &mut publish::Run,
+    rows: &[Row],
+    crates: &[Crate],
+    policy: TrustpubPolicy,
+) {
     let trusted: Vec<String> = rows
         .iter()
         .filter(|row| {
@@ -146,13 +196,77 @@ pub fn run(
     if let Some(checked) = &run.checked {
         run.proof = checked.rows_after(&run.created, &trusted);
     }
-    warn_skipped_trustpub_only(
-        request.trustpub_policy,
-        &crates,
-        &run.created,
-        &mut run.warnings,
-    );
-    Ok((run, rows))
+    warn_skipped_trustpub_only(policy, crates, &run.created, &mut run.warnings);
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shares bootstrap context with run_npm_only without introducing a single-use wrapper"
+)]
+fn append_npm_bootstrap(
+    config: &Config,
+    root: &Path,
+    repository: Option<Repo>,
+    selected_npm: &[&NpmPackage],
+    mode: Writes,
+    request: &Request<'_>,
+    run: &mut publish::Run,
+    rows: &mut Vec<Row>,
+) -> Result<()> {
+    let repo = match repository {
+        Some(repo) => repo,
+        None => forge::repo(root)?,
+    };
+    let explicit_token = request.registry_token.map(|tok| tok.env().1);
+    let (npm_pub_rows, npm_trust_rows) = bootstrap_npm(
+        selected_npm,
+        &repo,
+        &config.release_workflow,
+        mode,
+        explicit_token,
+    )?;
+    run.published.packages.extend(npm_pub_rows);
+    rows.extend(npm_trust_rows);
+    Ok(())
+}
+
+fn run_npm_only(
+    config: &Config,
+    root: &Path,
+    repository: Option<Repo>,
+    selected_npm: &[&NpmPackage],
+    mode: Writes,
+    request: &Request<'_>,
+) -> Result<(publish::Run, Vec<Row>)> {
+    let repo = match repository {
+        Some(repo) => repo,
+        None => forge::repo(root)?,
+    };
+    let explicit_token = request.registry_token.map(|tok| tok.env().1);
+    let (pub_rows, trust_rows) = bootstrap_npm(
+        selected_npm,
+        &repo,
+        &config.release_workflow,
+        mode,
+        explicit_token,
+    )?;
+    let created = selected_npm.iter().map(|p| p.name.clone()).collect();
+    let run = publish::Run {
+        outcome: Outcome::Released,
+        published: Summary {
+            packages: pub_rows,
+            releases: Vec::new(),
+        },
+        allowed: Vec::new(),
+        shortfalls: Vec::new(),
+        warnings: Vec::new(),
+        proof: Vec::new(),
+        checked: None,
+        created,
+        awaiting_bootstrap: Vec::new(),
+        steps: Vec::new(),
+    };
+    Ok((run, trust_rows))
 }
 
 fn crate_policies(crates: &[Crate], requested: TrustpubPolicy) -> BTreeMap<String, TrustpubPolicy> {

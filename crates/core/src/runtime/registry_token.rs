@@ -81,6 +81,22 @@ pub fn refuse_ci_static_crates_io_token(token: Option<&RegistryToken>) -> Result
     Ok(())
 }
 
+/// Refuse a static [`SECRET`] token for public npm uploads inside a CI
+/// environment unless explicitly opted in.
+///
+/// # Errors
+///
+/// Returns an error when [`in_ci`] is `true` and `token` carries a static
+/// [`SECRET`] credential.
+pub fn refuse_ci_static_npm_token(token: Option<&RegistryToken>) -> Result<()> {
+    if in_ci() && token.is_some_and(RegistryToken::uses_static_secret) {
+        bail!(
+            "{SECRET} is not allowed for public npm uploads in CI: publish npm packages from CI with OIDC trusted publishing (grant id-token: write) and run `verctl release bootstrap` locally for new packages"
+        );
+    }
+    Ok(())
+}
+
 /// Refuse a static [`SECRET`] token in CI when the caller did not explicitly
 /// opt in via `--allow-static-registry-token` or
 /// `VERCTL_ALLOW_STATIC_REGISTRY_TOKEN=true`.

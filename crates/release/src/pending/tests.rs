@@ -129,6 +129,7 @@ fn upload(dir: &Root<'_>, name: &str, answer: Answer) -> Upload {
             dir: dir.path().to_path_buf(),
         },
         workspace_deps: Vec::new(),
+        npm: None,
     }
 }
 

@@ -15,7 +15,7 @@ allow = [
     "Unicode-3.0",
     # subtle, curve25519-dalek, ed25519-dalek (octocrab's JWT signing), encoding_rs, and simple_asn1
     "BSD-3-Clause",
-    # ring, untrusted, and rustls-webpki (octocrab's TLS)
+    # aws-lc-rs and rustls-webpki (TLS and keyless Sigstore signing)
     "ISC",
     # foldhash, through gix's object cache
     "Zlib",

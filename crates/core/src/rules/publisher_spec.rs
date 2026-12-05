@@ -16,8 +16,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
+mod npm;
 mod resolve;
 
+pub use npm::{NpmAccess, NpmAuth, NpmPacker, NpmProvenance, NpmPublish};
 use resolve::BUN_QUERY;
 pub use resolve::{
     CargoPublish, Publisher, RELEASE_ONLY, check_options, prerelease_tag, publisher_name, resolve,
@@ -71,26 +73,52 @@ impl PublisherSpec {
                 registries: BTreeMap::from([("crates-io".into(), String::new())]),
                 ..Self::default()
             }),
-            "bun" => Some(Self {
-                noun: Some("package".into()),
-                argv: Some(vec![
+            "bun" => Some(Self::npm_family(
+                "bun",
+                vec![
                     "bun".into(),
                     "publish".into(),
                     "--tolerate-republish".into(),
                     "--cwd".into(),
                     "{dir}".into(),
-                ]),
-                config_name: Some("bunfig.toml".into()),
-                config_argv: Some(vec!["--config".into(), "{config}".into()]),
-                registry_argv: Some(vec!["--registry".into(), "{registry}".into()]),
-                default_argv: Some(vec!["--access".into(), "public".into()]),
-                registries: BTreeMap::from([
-                    ("npm".into(), String::new()),
-                    ("github".into(), "https://npm.pkg.github.com".into()),
-                ]),
-                query: Some(BUN_QUERY.iter().map(|part| (*part).to_owned()).collect()),
-            }),
+                ],
+            )),
+            "npm" => Some(Self::npm_family(
+                "npm",
+                vec!["npm".into(), "publish".into(), "{dir}".into()],
+            )),
+            "pnpm" => Some(Self::npm_family(
+                "pnpm",
+                vec![
+                    "pnpm".into(),
+                    "publish".into(),
+                    "--dir".into(),
+                    "{dir}".into(),
+                    "--no-git-checks".into(),
+                ],
+            )),
+            "yarn" => Some(Self::npm_family(
+                "yarn",
+                vec!["yarn".into(), "npm".into(), "publish".into()],
+            )),
             _ => None,
+        }
+    }
+
+    fn npm_family(tool: &str, argv: Vec<String>) -> Self {
+        let is_bun = tool == "bun";
+        Self {
+            noun: Some("package".into()),
+            argv: Some(argv),
+            config_name: is_bun.then(|| "bunfig.toml".into()),
+            config_argv: is_bun.then(|| vec!["--config".into(), "{config}".into()]),
+            registry_argv: Some(vec!["--registry".into(), "{registry}".into()]),
+            default_argv: Some(vec!["--access".into(), "public".into()]),
+            registries: BTreeMap::from([
+                ("npm".into(), String::new()),
+                ("github".into(), "https://npm.pkg.github.com".into()),
+            ]),
+            query: Some(BUN_QUERY.iter().map(|part| (*part).to_owned()).collect()),
         }
     }
 

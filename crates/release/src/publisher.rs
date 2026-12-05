@@ -4,10 +4,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use serde_json::Value;
 use verctl_core::config::{Config, PackageSpec};
 use verctl_core::members;
 pub use verctl_core::publisher_spec::*;
-use verctl_registry::{self as registry, CargoEnv, CargoTarget, Check};
+use verctl_registry::{self as registry, CargoEnv, CargoTarget, Check, npm};
 
 use crate::publish;
 
@@ -16,8 +17,8 @@ use crate::publish;
 ///
 /// A package's own `query` wins, then its `publishers` entry's, and an empty
 /// one turns the check off. Otherwise [`Publisher::Cargo`] bound for crates.io
-/// is read from the sparse index, [`Publisher::Bun`] runs its stock query,
-/// and [`Publisher::Command`] has no check.
+/// is read from the sparse index, [`Publisher::Npm`] queries the npm packument
+/// directly, and [`Publisher::Command`] has no check.
 ///
 /// The registry is asked for the name the manifest declares (`package.name`
 /// in `Cargo.toml`, `name` in `package.json`). The label `.config/ver.toml`
@@ -41,7 +42,11 @@ pub fn registry_check(
     let (name, recipe) = match &publisher {
         Publisher::ReleaseOnly => return Ok(Check::Unchecked),
         Publisher::Cargo { recipe, options: _ } => ("cargo", recipe),
-        Publisher::Bun { recipe } => ("bun", recipe),
+        Publisher::Npm {
+            packer,
+            recipe,
+            options: _,
+        } => (packer.as_str(), recipe),
         Publisher::Command { name, recipe } => (name.as_str(), recipe),
     };
     let manifest = root.join(&spec.path);
@@ -73,20 +78,38 @@ pub fn registry_check(
                 CargoTarget::Other | CargoTarget::Unknown => Check::Unchecked,
             })
         }
-        Publisher::Bun { recipe } => recipe.query.as_ref().map_or_else(
-            || Ok(Check::Unchecked),
-            |argv| {
-                query_check(
-                    recipe,
-                    argv,
-                    spec,
-                    &manifest,
-                    version,
-                    ExtraArgs::StockQuery,
-                )
-            },
-        ),
+        Publisher::Npm {
+            packer: _,
+            recipe,
+            options: _,
+        } => {
+            let registry_url = resolve_npm_registry(recipe, spec, &manifest)?;
+            Ok(Check::Npm {
+                registry: registry_url,
+                name: manifest_name(&manifest)?,
+            })
+        }
     }
+}
+
+/// Direct npm upload settings resolved for a stock [`Publisher::Npm`] upload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NpmUpload {
+    /// Package manager used solely to pack the `.tgz` archive (`bun`, `pnpm`,
+    /// `npm`, or `yarn`).
+    pub packer: NpmPacker,
+    /// Target npm-compatible registry root URL.
+    pub registry: String,
+    /// Package visibility (`public` or `restricted`).
+    pub access: NpmAccess,
+    /// Authentication mode (`auto`, `token`, or `oidc`).
+    pub auth: NpmAuth,
+    /// Sigstore v0.3 provenance attestation policy (`auto`, `always`, `never`).
+    pub provenance: NpmProvenance,
+    /// npm dist-tag (`latest` for stable releases, prerelease identifier for
+    /// candidates).
+    pub dist_tag: String,
 }
 
 /// One upload `release` runs: a package, or one member of a workspace package.
@@ -106,6 +129,8 @@ pub struct Upload {
     /// Other published members of the same workspace that this upload depends
     /// on; empty for standalone packages and workspace leaf members.
     pub workspace_deps: Vec<String>,
+    /// Direct npm upload target when publishing via stock [`Publisher::Npm`].
+    pub npm: Option<NpmUpload>,
 }
 
 /// The uploads that publish `entry`, in the order they run.
@@ -126,16 +151,48 @@ pub fn uploads(
     entry: &publish::Entry,
 ) -> Result<Vec<Upload>> {
     let manifest = root.join(&spec.path);
-    let Some((recipe, options, members)) =
-        Publisher::of(config, spec, root)?.workspace(config, spec, root)?
-    else {
+    let publisher = Publisher::of(config, spec, root)?;
+    let Some((recipe, options, members)) = publisher.workspace(config, spec, root)? else {
+        let npm = match &publisher {
+            Publisher::Npm {
+                packer,
+                recipe,
+                options,
+            } if spec.effective_publish_step(config).is_none() => {
+                let registry_url = resolve_npm_registry(recipe, spec, &manifest)?;
+                let access = resolve_npm_access(&manifest, &registry_url, options.access)?;
+                let dist_tag =
+                    prerelease_tag(&entry.version).unwrap_or_else(|| "latest".to_owned());
+                Some(NpmUpload {
+                    packer: *packer,
+                    registry: registry_url,
+                    access,
+                    auth: options.auth,
+                    provenance: options.provenance,
+                    dist_tag,
+                })
+            }
+            Publisher::ReleaseOnly
+            | Publisher::Cargo {
+                recipe: _,
+                options: _,
+            }
+            | Publisher::Npm {
+                packer: _,
+                recipe: _,
+                options: _,
+            }
+            | Publisher::Command { name: _, recipe: _ } => None,
+        };
+        let name = if npm.is_some() { manifest_name(&manifest)? } else { entry.name.clone() };
         return Ok(vec![Upload {
-            name: entry.name.clone(),
+            name,
             version: entry.version.clone(),
             manifest,
             check: registry_check(config, spec, root, &entry.version)?,
             argv: entry.argv.clone(),
             workspace_deps: Vec::new(),
+            npm,
         }]);
     };
     let (_, mut base) = recipe.render("cargo", &manifest, spec.registry.as_deref())?;
@@ -165,9 +222,70 @@ pub fn uploads(
                 argv,
                 check,
                 workspace_deps: member.workspace_deps,
+                npm: None,
             }
         })
         .collect())
+}
+
+fn read_publish_config(manifest: &Path) -> Result<(Option<String>, Option<NpmAccess>)> {
+    if manifest
+        .file_name()
+        .is_none_or(|name| name != "package.json")
+    {
+        return Ok((None, None));
+    }
+    let raw = fs::read_to_string(manifest).with_context(|| manifest.display().to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&raw).with_context(|| manifest.display().to_string())?;
+    let publish_config = parsed.get("publishConfig");
+    let registry = publish_config
+        .and_then(|cfg| cfg.get("registry"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let access = publish_config
+        .and_then(|cfg| cfg.get("access"))
+        .and_then(Value::as_str)
+        .and_then(|val| match val {
+            "public" => Some(NpmAccess::Public),
+            "restricted" => Some(NpmAccess::Restricted),
+            _ => None,
+        });
+    Ok((registry, access))
+}
+
+fn resolve_npm_registry(
+    recipe: &PublisherSpec,
+    spec: &PackageSpec,
+    manifest: &Path,
+) -> Result<String> {
+    if let Some(url) = resolve_registry(&recipe.registries, spec.registry.as_deref()) {
+        return Ok(url);
+    }
+    let (manifest_registry, _) = read_publish_config(manifest)?;
+    Ok(manifest_registry.unwrap_or_else(|| npm::NPM_REGISTRY.to_owned()))
+}
+
+fn resolve_npm_access(
+    manifest: &Path,
+    registry_url: &str,
+    explicit: Option<NpmAccess>,
+) -> Result<NpmAccess> {
+    if let Some(access) = explicit {
+        return Ok(access);
+    }
+    let (_, manifest_access) = read_publish_config(manifest)?;
+    if let Some(access) = manifest_access {
+        return Ok(access);
+    }
+    let default = if registry_url.trim_end_matches('/') == npm::NPM_REGISTRY {
+        NpmAccess::Public
+    } else {
+        NpmAccess::Restricted
+    };
+    Ok(default)
 }
 
 /// The members a workspace package publishes, in publish order, or `None`
@@ -234,10 +352,10 @@ fn manifest_name(manifest: &Path) -> Result<String> {
         .file_name()
         .is_some_and(|name| name == "package.json")
     {
-        serde_json::from_str::<serde_json::Value>(&raw)
+        serde_json::from_str::<Value>(&raw)
             .with_context(|| manifest.display().to_string())?
             .get("name")
-            .and_then(serde_json::Value::as_str)
+            .and_then(Value::as_str)
             .map(str::to_owned)
     } else {
         raw.parse::<toml_edit::DocumentMut>()
