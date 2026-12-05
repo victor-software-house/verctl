@@ -5,9 +5,7 @@ all-features = true
 yanked = "deny"
 unmaintained = "all"
 # RUSTSEC ids and yanked crates that cannot be upgraded yet. Not a lint-level downgrade.
-ignore = [
-    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained and reaches verctl only through octocrab, which has no release without it; remove when octocrab drops chrono or verctl drops octocrab" },
-]
+ignore = []
 
 [licenses]
 allow = [
@@ -47,17 +45,18 @@ deny = [
     { crate = "reqwest", wrappers = ["verctl-github", "verctl-registry", "gix-transport"], reason = "HTTP requests stay isolated in verctl-github and verctl-registry" },
 ]
 skip = [
-    { crate = "base64@0.22", reason = "octocrab 0.54.9, the latest release, requires base64 0.22, and reqwest 0.13.5 requires 0.23" },
-    { crate = "faster-hex@0.10", reason = "gix-hash 0.28.1 requires faster-hex 0.10 while gix-packetline 0.24.2 requires faster-hex 2.1" },
-    { crate = "getrandom@0.2", reason = "ring 0.17.14 and octocrab 0.54.9, their latest releases, require getrandom 0.2" },
+    { crate = "base64@0.22", reason = "octocrab 0.55.0, the latest release, requires base64 0.22, and reqwest 0.13.5 requires 0.23" },
+    { crate = "getrandom@0.2", reason = "ring 0.17.14 and octocrab 0.55.0, their latest releases, require getrandom 0.2" },
     { crate = "hashbrown@0.14", reason = "dashmap 6.2.1, the latest release, which gix-tempfile takes, requires hashbrown 0.14" },
-    { crate = "hashbrown@0.16", reason = "clru 0.6.3 and gix-status 0.37.0, the latest releases, require hashbrown 0.16" },
-    { crate = "lock_api@0.4", reason = "dashmap 6.2.1 and parking_lot 0.12 require lock_api 0.4 while parking_lot 0.13 (from gix-prompt 0.19.2) requires 0.5" },
-    { crate = "parking_lot@0.12", reason = "gix-hashtable 0.18.0 and prodash 31.0.1 require parking_lot 0.12 while gix-prompt 0.19.2 requires 0.13" },
+    { crate = "hashbrown@0.16", reason = "clru 0.6.3 and gix-status 0.38.0, the latest releases, require hashbrown 0.16" },
+    { crate = "lock_api@0.4", reason = "dashmap 6.2.1 and parking_lot 0.12 require lock_api 0.4 while parking_lot 0.13 requires 0.5" },
+    { crate = "parking_lot@0.12", reason = "prodash 31.0.1 requires parking_lot 0.12 while gix 0.91.0 requires 0.13" },
     { crate = "parking_lot_core@0.9", reason = "dashmap 6.2.1 and parking_lot 0.12 require parking_lot_core 0.9 while parking_lot 0.13 requires 0.10" },
     { crate = "redox_syscall@0.5", reason = "parking_lot_core 0.9 requires redox_syscall 0.5 while parking_lot_core 0.10 requires 0.9" },
     { crate = "syn@2", reason = "garde_derive 0.23.0, the latest release, and other derive crates require syn 2" },
+    { crate = "windows-link@0.2", reason = "jiff 1.1.0 and rustix 1.1.6 require windows-link 0.2 while os_pipe 1.2.4 requires 0.101" },
     { crate = "windows-sys@0.52", reason = "ring 0.17.14, the latest release, requires windows-sys 0.52" },
+    { crate = "windows-sys@0.61", reason = "rustix 1.1.6 and tokio 1.54.1 require windows-sys 0.61 while os_pipe 1.2.4 requires 0.101" },
 ]
 
 # Declarations repeated outside [workspace.dependencies], and unused entries.

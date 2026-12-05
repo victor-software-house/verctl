@@ -14,7 +14,7 @@ use gix::refs::transaction::{PreviousValue, RefEdit};
 use gix::refs::{FullName, Target};
 use gix::remote::fetch::{Shallow, Tags};
 use gix::remote::{Direction, ref_map};
-use gix::sec::identity::Account;
+use gix::sec::identity::Credentials;
 use verctl_core::env::{github_server_url, github_server_url_from};
 
 use crate::branches::{
@@ -525,7 +525,7 @@ fn fetch_one_ref(
 fn github_credentials(token: &str) -> impl FnMut(Action) -> gix::Result<Option<Outcome>> + '_ {
     move |action| match action {
         Action::Get(context) => Ok(Some(Outcome {
-            identity: Account {
+            credentials: Credentials::UsernamePassword {
                 username: github_git_user().to_owned(),
                 password: token.to_owned(),
                 oauth_refresh_token: None,
@@ -554,13 +554,16 @@ pub(crate) fn prove_default_history(root: &Path, candidates: &[String]) -> Resul
     if head == upstream {
         return Ok(None);
     }
-    match repo.merge_base(head, upstream) {
-        Ok(Some(base)) if base == head => Ok(None),
-        Ok(Some(_) | None) => Ok(Some(format!(
-            "HEAD {head} is not an ancestor of the default branch at {upstream}"
-        ))),
-        Err(error) => Err(error).context(
-            "release cannot prove HEAD is on the default branch (need a full fetch, not a shallow clone)",
-        ),
+    if repo.is_ancestor(head, upstream).context(
+        "release cannot prove HEAD is on the default branch (need a full fetch, not a shallow clone)",
+    )? {
+        return Ok(None);
     }
+    ensure!(
+        !repo.is_shallow().context("read the shallow boundary")?,
+        "release cannot prove HEAD is on the default branch (need a full fetch, not a shallow clone)"
+    );
+    Ok(Some(format!(
+        "HEAD {head} is not an ancestor of the default branch at {upstream}"
+    )))
 }

@@ -27,12 +27,12 @@ verctl-registry = { path = "crates/registry", version = "=0.10.0-rc.2" }
 verctl-release = { path = "crates/release", version = "=0.10.0-rc.2" }
 verctl-test-support = { path = "crates/test-support" }
 
-anyhow = "1.0.100"
+anyhow = "1.0.105"
 # The payload of the OIDC token `release packslip` reads the signing workflow
 # from. reqwest already builds this version, so declaring it adds no crate.
 base64 = "0.23.1"
-bytes = "1.11.1"
-clap = { version = "4.6.5", default-features = false, features = [
+bytes = "1.12.2"
+clap = { version = "4.6.10", default-features = false, features = [
   # clap does not build without it.
   "std",
   # The `#[derive(Parser)]` grammar in `crates/verctl/src/cli.rs`.
@@ -59,19 +59,24 @@ flate2 = { version = "1.1.11", default-features = false, features = [
 garde = { version = "0.23.0", features = ["derive"] }
 glob = "0.3.3"
 # Shared HTTP types for `crates_io::HttpClient` (already in Cargo.lock via reqwest).
-http = "1.5.0"
-gix = { version = "0.90.0", default-features = false, features = [
+http = "1.6.0"
+# Minimal feature set: no encoding-* tables (saves ~1.4 MB) and no unstable re-exports.
+# `pack-cache-lru-dynamic` reuses `clru` already enabled by gix's object cache.
+gix = { version = "0.91.0", default-features = false, features = [
+  "attributes",
+  "auto-chain-error",
   "blocking-http-transport-reqwest-rust-tls",
   "excludes",
+  "pack-cache-lru-dynamic",
   "revision",
   "sha1",
   "status",
 ] }
 indoc = "2.0.7"
-jsonc-parser = { version = "0.33.1", features = ["cst"] }
+jsonc-parser = { version = "0.34.2", features = ["cst"] }
 minijinja = { version = "2.24.0", features = ["deserialization", "serde"] }
 # verctl authenticates with a personal token only, so octocrab's JWT backends stay off.
-octocrab = { version = "0.54.5", default-features = false, features = [
+octocrab = { version = "0.55.0", default-features = false, features = [
   "default-client",
   "follow-redirect",
   "retry",
@@ -81,25 +86,25 @@ octocrab = { version = "0.54.5", default-features = false, features = [
   "tracing",
 ] }
 os_pipe = "1.2.3"
-regex = "1.13.1"
+regex = "1.13.2"
 # The crates.io sparse index reads. gix's HTTP transport
 # already builds this version with rustls, so declaring it adds no crate.
 reqwest = { version = "0.13.5", default-features = false, features = [
   "rustls",
 ] }
-semver = "1.0.27"
-serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.145"
+semver = "1.0.28"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 # The digests `release packslip` links each tarball's provenance by. octocrab
 # already builds this version, so declaring it adds no crate.
 sha2 = "0.10.9"
 # The private directory that contains the packslip key for `release packslip`. gix
 # already builds this version, so declaring it adds no crate.
-tempfile = "3.23.0"
+tempfile = "3.27.0"
 # Streaming `.crate` archive reader for building `crates_io::NewCrate`.
 tar = { version = "0.4.46", default-features = false }
-tokio = { version = "1.50.0", features = ["rt", "macros", "time", "net"] }
-toml_edit = "0.25.19"
+tokio = { version = "1.54.1", features = ["rt", "macros", "time", "net"] }
+toml_edit = "0.25.21"
 wiremock = "0.6"
 
 [workspace.lints.rust]

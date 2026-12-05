@@ -4,9 +4,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use gix::open;
-use gix::sec::trust::{DefaultForLevel, Mapping};
-use gix::sec::{Permission, Trust};
+use gix::sec::Permission;
 #[cfg(test)]
 use verctl_test_support as test_git;
 
@@ -91,11 +89,14 @@ pub fn head_contains_commit(root: &Path, sha: &str) -> Result<bool> {
     if repo.find_commit(target).is_err() {
         return Ok(false);
     }
-    let base = repo.merge_base(head, target).with_context(|| {
+    repo.is_ancestor(target, head).with_context(|| {
         format!("cannot tell whether HEAD contains commit {sha}; fetch the full history")
-    })?;
-    Ok(base.is_some_and(|base| base == target))
+    })
 }
+
+/// Memory budget for `gix`'s lazy decoded-object cache, which accelerates
+/// repeated commit and tree lookups during history and merge-base walks.
+const OBJECT_CACHE_BYTES: usize = 4 * 1024 * 1024;
 
 /// The repository that covers `dir`, searching upward, as it is on disk.
 ///
@@ -114,28 +115,21 @@ pub fn head_contains_commit(root: &Path, sha: &str) -> Result<bool> {
 /// a committer. A CI runner often has no git identity configured, so
 /// `fallback_identity` fills that gap. A configured identity still wins.
 pub(crate) fn discover(dir: &Path) -> Result<gix::Repository> {
-    let mapping = Mapping {
-        full: open_options(Trust::Full),
-        reduced: open_options(Trust::Reduced),
-    };
     let repo = gix::ThreadSafeRepository::discover_opts(
         dir,
         gix::discover::upwards::Options::default(),
-        mapping,
+        |mut options, _trust| {
+            options.permissions.env.git_prefix = Permission::Deny;
+            options
+        },
     )
     .with_context(|| format!("no git repository covers {}", dir.display()))?;
     let mut repo = repo.to_thread_local();
+    repo.object_cache_size_if_unset(OBJECT_CACHE_BYTES);
     let (name, email) = fallback_identity();
     repo.committer_or_set_fallback(name.as_str(), email.as_str())
         .context("set the reflog identity")?;
     Ok(repo)
-}
-
-/// gix's defaults for `trust`, without the repository-local `GIT_*` overrides.
-fn open_options(trust: Trust) -> open::Options {
-    let mut options = open::Options::default_for_level(trust);
-    options.permissions.env.git_prefix = Permission::Deny;
-    options
 }
 
 pub(crate) fn repo_covering(root: &Path) -> Option<gix::Repository> {
