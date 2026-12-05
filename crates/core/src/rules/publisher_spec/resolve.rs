@@ -352,17 +352,31 @@ impl Publisher {
         tree: &Path,
     ) -> Result<(Self, Option<&'static str>)> {
         let manifest_path = root.join(&spec.path);
-        let inferred_name = if spec.publisher.is_none()
-            && spec.ecosystem.is_none()
-            && publisher_name(config, spec) == "bun"
-        {
-            let manifest_dir = super::package_dir(&manifest_path);
-            NpmPacker::detect(manifest_dir, root).as_str()
-        } else {
-            publisher_name(config, spec)
-        };
+        let default_name = publisher_name(config, spec);
         let declared =
-            Self::declared_as(config, spec, inferred_name).map_err(anyhow::Error::msg)?;
+            if spec.publisher.is_none() && spec.ecosystem.is_none() && default_name == "bun" {
+                let detected = NpmPacker::detect(super::package_dir(&manifest_path), root);
+                let detected_name = detected.as_str();
+                if !config.publishers.contains_key(detected_name)
+                    && config.publishers.contains_key("bun")
+                {
+                    let mut bun_declared =
+                        Self::declared_as(config, spec, "bun").map_err(anyhow::Error::msg)?;
+                    if let Self::Npm {
+                        packer,
+                        recipe: _,
+                        options: _,
+                    } = &mut bun_declared
+                    {
+                        *packer = detected;
+                    }
+                    bun_declared
+                } else {
+                    Self::declared_as(config, spec, detected_name).map_err(anyhow::Error::msg)?
+                }
+            } else {
+                Self::declared_as(config, spec, default_name).map_err(anyhow::Error::msg)?
+            };
         let built_in = matches!(
             declared,
             Self::Cargo {

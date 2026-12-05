@@ -1,0 +1,17 @@
+# Loaded when `MISE_ENV` has `e2e`.
+# Pins real JavaScript package managers and exposes profile-scoped npm E2E and
+# live smoke tasks without bloating regular CI or local task listings.
+
+[tools]
+bun = "1.4.5"
+node = "26.14.0"
+pnpm = "12.26.0"
+yarn = "4.19.0"
+
+[tasks."npm:e2e"]
+description = "Run real bun, pnpm, npm, and yarn packers end-to-end against a local mock registry"
+run = "cargo test --locked -p verctl-registry --test it npm_packer_e2e -- --ignored --nocapture"
+
+[tasks."npm:smoke"]
+description = "Run ToS-clean live npm packument probe and Sigstore Staging keyless OIDC smoke check (network)"
+run = "cargo test --locked -p verctl-registry --test it npm_live_smoke -- --ignored --nocapture"

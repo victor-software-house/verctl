@@ -14,7 +14,9 @@ use anyhow::{Context, Result, bail};
 use ctl_core::input::Input;
 use serde_json::Value;
 
-use crate::openapi::{op_request_schema, op_response_schema, operation};
+use crate::openapi::{
+    op_request_schema, op_response_schema, operation, property, resolve_parameter,
+};
 use crate::{fetch_text, fetch_text_resilient};
 
 /// Base raw GitHub URL for npm's official `OpenAPI` 3.1 registry specs.
@@ -206,9 +208,7 @@ fn check_version_status(spec: &Value, problems: &mut Vec<String>) {
             problems.push(format!("GET {path} 200 schema missing `{field}`"));
         }
     }
-    let enum_vals = schema
-        .get("properties")
-        .and_then(|p| p.get("status"))
+    let enum_vals = property(spec, schema, "status")
         .and_then(|s| s.get("enum"))
         .and_then(Value::as_array);
     let Some(values) = enum_vals else {
@@ -241,6 +241,7 @@ fn has_header_param(spec: &Value, path: &str, op: &Value, header_name: &str) -> 
         .into_iter()
         .flatten()
         .chain(op_params.into_iter().flatten())
+        .filter_map(|param| resolve_parameter(spec, param))
         .any(|param| {
             param.get("in").and_then(Value::as_str) == Some("header")
                 && param

@@ -1,0 +1,143 @@
+name: npm packer E2E and Sigstore Staging smoke
+
+# Daily ToS-clean verification of real JavaScript package managers and keyless
+# Sigstore v0.3 provenance:
+#
+# 1. Runs real pinned `bun`, `pnpm`, `npm`, and `yarn` packers end-to-end
+#    against a local wiremock CouchDB registry.
+# 2. Runs read-only `GET` packument and `HEAD` tarball probes against
+#    `registry.npmjs.org` (never publishes dummy packages).
+# 3. Signs a SLSA provenance bundle with live GitHub Actions OIDC against
+#    official Sigstore Staging (`fulcio.sigstage.dev` / `rekor.sigstage.dev`).
+
+on:
+  schedule:
+    # Daily npm packer E2E + Sigstore Staging smoke check (07:37 UTC).
+    - cron: "37 7 * * *"
+  workflow_dispatch:
+    inputs:
+      fail_on_outage:
+        description: Fail the run when upstream suffers a transient outage
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  MISE_ENV: ci,e2e,watch
+
+jobs:
+  smoke:
+    name: Real JS packers E2E and Sigstore Staging smoke
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Mint automation token
+        id: app_token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ secrets.CHANGESET_VERSION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CHANGESET_VERSION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: victor-software-house/actions/mise@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
+        with:
+          mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
+          mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
+          version: 2026.12.2
+          cache: true
+
+      - name: Install toolchain and JS package managers
+        run: mise install --locked
+
+      - name: Run real bun, pnpm, npm, and yarn packer E2E
+        id: e2e
+        continue-on-error: true
+        run: mise run npm:e2e
+
+      - name: Run read-only npm and Sigstore Staging OIDC smoke check
+        id: smoke
+        continue-on-error: true
+        env:
+          VERCTL_CONTRACT_REPORT_PATH: ${{ github.workspace }}/target/contract-npm-smoke.json
+        run: mise run npm:smoke
+
+      - name: Classify smoke report
+        id: classify
+        env:
+          WATCH_ECOSYSTEM: npm-smoke
+          WATCH_REPORT_PATH: ${{ github.workspace }}/target/contract-npm-smoke.json
+          WATCH_VERIFY_OUTCOME: ${{ steps.smoke.outcome }}
+          WATCH_FAIL_ON_OUTAGE: ${{ inputs.fail_on_outage }}
+        run: mise run watch:handle-contract
+
+      - name: Queue smoke regression task in tasks.yaml
+        if: steps.classify.outputs.queue_drift == 'true'
+        env:
+          QCTL_TITLE: "Investigate npm-smoke OpenAPI contract drift"
+          QCTL_SCOPE: registry
+          QCTL_OUTCOME: "Live read-only npm probe and Sigstore Staging OIDC signing pass."
+          QCTL_ACCEPTANCE: "MISE_ENV=ci,e2e mise run npm:smoke reports status clean."
+          QCTL_NOTE: "Detected by npm-live-smoke workflow; see linked run for failure details."
+          QCTL_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: mise run q add
+
+      - name: Open or update smoke regression queue PR
+        if: steps.classify.outputs.queue_drift == 'true'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          add-paths: tasks.yaml
+          branch: chore/npm-live-smoke-regression
+          base: main
+          delete-branch: true
+          author: vsh-changeset-version[bot] <vsh-changeset-version[bot]@users.noreply.github.com>
+          committer: vsh-changeset-version[bot] <vsh-changeset-version[bot]@users.noreply.github.com>
+          commit-message: "chore(queue): record npm and Sigstore Staging smoke failure"
+          title: "chore(queue): investigate npm and Sigstore Staging smoke failure"
+          body: |
+            ## Summary
+
+            Daily read-only npm probe or Sigstore Staging keyless OIDC smoke check failed.
+            Queues a `qctl` row in `tasks.yaml` for investigation.
+
+      - name: Open or update operator-assigned smoke alert issue
+        if: ${{ !cancelled() && steps.classify.outputs.status == 'drift' }}
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          WATCH_REPO: ${{ github.repository }}
+          WATCH_MARKER: "<!-- verctl-npm-live-smoke -->"
+          WATCH_TITLE: "npm / Sigstore Staging live smoke failed"
+          WATCH_INTRO: "Daily read-only npm packument probe or Sigstore Staging OIDC signing check failed."
+          WATCH_REPORT_PATH: ${{ github.workspace }}/target/contract-npm-smoke.json
+          WATCH_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WATCH_FAIL_MESSAGE: "npm / Sigstore Staging live smoke failed."
+        run: mise run watch:upsert-issue
+
+      - name: Open or update packer E2E alert issue
+        if: ${{ !cancelled() && steps.e2e.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          WATCH_REPO: ${{ github.repository }}
+          WATCH_MARKER: "<!-- verctl-npm-packer-e2e -->"
+          WATCH_TITLE: "npm real packer E2E failed"
+          WATCH_INTRO: "Daily real bun, pnpm, npm, and yarn packer E2E check failed."
+          WATCH_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WATCH_FAIL_MESSAGE: "npm real packer E2E failed."
+        run: mise run watch:upsert-issue

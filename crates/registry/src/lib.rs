@@ -214,9 +214,7 @@ fn npm_token_from_env<'a>(env: &[(&str, &'a str)]) -> Option<&'a str> {
             return Some(val);
         }
     }
-    env.iter()
-        .find(|(k, v)| !k.starts_with("VERCTL_") && !v.is_empty())
-        .map(|(_, v)| *v)
+    None
 }
 
 /// Run a `query` in `dir`: listed when it exits zero and one of its stdout

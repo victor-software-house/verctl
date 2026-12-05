@@ -23,6 +23,7 @@ pub mod probe;
 
 use std::collections::BTreeSet;
 use std::io::{self, Write as _};
+use std::net::IpAddr;
 use std::result::Result as StdResult;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -227,7 +228,7 @@ pub fn classify_url(url: &str, policy: PqPolicy, ledger: &PqHostLedger) -> TlsDe
     let Some(host) = parsed.host_str().map(str::to_ascii_lowercase) else {
         return TlsDecision::PlainHttp;
     };
-    if matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]") || host.starts_with("127.") {
+    if is_loopback_host(&host) {
         return TlsDecision::PlainHttp;
     }
     let origin = if ledger.legacy_fallback.contains(&host) {
@@ -244,6 +245,18 @@ pub fn classify_url(url: &str, policy: PqPolicy, ledger: &PqHostLedger) -> TlsDe
             TlsDecision::HybridWithFallback { host, origin }
         }
     }
+}
+
+/// Whether `host` is `localhost` or an IPv4/IPv6 loopback address.
+fn is_loopback_host(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .unwrap_or(host);
+    bare.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Format an `age`-style stderr warning when `host` permits classical non-PQ
