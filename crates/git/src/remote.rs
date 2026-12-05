@@ -554,13 +554,16 @@ pub(crate) fn prove_default_history(root: &Path, candidates: &[String]) -> Resul
     if head == upstream {
         return Ok(None);
     }
-    match repo.merge_base(head, upstream) {
-        Ok(Some(base)) if base == head => Ok(None),
-        Ok(Some(_) | None) => Ok(Some(format!(
-            "HEAD {head} is not an ancestor of the default branch at {upstream}"
-        ))),
-        Err(error) => Err(error).context(
-            "release cannot prove HEAD is on the default branch (need a full fetch, not a shallow clone)",
-        ),
+    if repo.is_ancestor(head, upstream).context(
+        "release cannot prove HEAD is on the default branch (need a full fetch, not a shallow clone)",
+    )? {
+        return Ok(None);
     }
+    ensure!(
+        !repo.is_shallow().context("read the shallow boundary")?,
+        "release cannot prove HEAD is on the default branch (need a full fetch, not a shallow clone)"
+    );
+    Ok(Some(format!(
+        "HEAD {head} is not an ancestor of the default branch at {upstream}"
+    )))
 }
