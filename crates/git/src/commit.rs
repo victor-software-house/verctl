@@ -2,7 +2,6 @@ use std::env;
 use std::fs::{self, File, Metadata};
 use std::io::Read;
 use std::path::{self, Component, Path, PathBuf};
-use std::time::Duration;
 
 use anyhow::{Context, Result};
 use gix::actor::Signature;
@@ -12,10 +11,9 @@ use gix::index::State;
 use gix::objs::Commit;
 use gix::objs::tree::EntryKind;
 use gix::refs::transaction::PreviousValue;
-use verctl_core::process;
 use verctl_core::repo::Repo;
 
-use crate::discover;
+use crate::{discover, push as smart_http, signing};
 
 /// What [`commit_branch_and_push`] did: `Empty` when the tree was unchanged.
 ///
@@ -29,8 +27,164 @@ pub enum PushOutcome {
     Pushed,
 }
 
+/// Git tree entry mode for a staged Version PR file, keeping `gix` types
+/// private to `verctl-git`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EntryMode {
+    /// Regular file (`100644`).
+    Regular,
+    /// Executable file (`100755`).
+    Executable,
+    /// Symbolic link (`120000`).
+    Symlink,
+}
+
+impl EntryMode {
+    const fn from_gix(kind: EntryKind) -> Option<Self> {
+        match kind {
+            EntryKind::Blob => Some(Self::Regular),
+            EntryKind::BlobExecutable => Some(Self::Executable),
+            EntryKind::Link => Some(Self::Symlink),
+            EntryKind::Tree | EntryKind::Commit => None,
+        }
+    }
+}
+
+/// One working-tree mutation prepared for a Version PR branch commit after
+/// applying `.gitattributes` clean filters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BranchChange {
+    /// Added or modified file/symlink relative to the repository workdir.
+    AddOrUpdate {
+        /// Repository-relative POSIX path.
+        path: String,
+        /// Git entry mode (`100644`, `100755`, or `120000`).
+        mode: EntryMode,
+        /// Clean-filtered file contents (or symlink target bytes).
+        data: Vec<u8>,
+        /// Whether `HEAD`'s tree already carried `100755` at `path` (GitHub
+        /// GraphQL `FileAddition` preserves an existing `100755` mode on
+        /// updates, but cannot set `100755` on a new file).
+        existed_executable: bool,
+    },
+    /// Path deleted from the working tree relative to the repository workdir.
+    Delete {
+        /// Repository-relative POSIX path.
+        path: String,
+    },
+}
+
+/// Filtered Version PR branch changes computed in memory against `HEAD`, ready
+/// for either GitHub GraphQL `createCommitOnBranch` or pure-Rust Smart HTTP
+/// `git-receive-pack`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PreparedBranchCommit {
+    /// Full hex SHA of `HEAD` (the commit the Version PR branches from).
+    pub parent_sha: String,
+    /// Clean-filtered additions, updates, and deletions.
+    pub changes: Vec<BranchChange>,
+}
+
+impl PreparedBranchCommit {
+    /// Whether every change can be represented losslessly by GitHub's GraphQL
+    /// `createCommitOnBranch` `FileAddition` / `FileDeletion` inputs.
+    ///
+    /// Returns `false` when adding a new `100755` executable file or any
+    /// `120000` symlink, which must use Git Smart HTTP push to preserve mode.
+    #[must_use]
+    pub fn is_github_graphql_eligible(&self) -> bool {
+        self.changes.iter().all(|change| match change {
+            BranchChange::Delete { path: _ } => true,
+            BranchChange::AddOrUpdate {
+                path: _,
+                mode,
+                data: _,
+                existed_executable,
+            } => match mode {
+                EntryMode::Regular => true,
+                EntryMode::Executable => *existed_executable,
+                EntryMode::Symlink => false,
+            },
+        })
+    }
+}
+
+/// Computes the `.gitattributes`-filtered changes for `paths` on top of `HEAD`
+/// without mutating refs, the index, or the working tree.
+///
+/// Returns `Ok(None)` when applying `paths` leaves `HEAD`'s tree unchanged.
+///
+/// # Errors
+///
+/// Returns an error when `root` is outside a git repository, HEAD has no
+/// commit, or any path escapes the workdir or cannot be filtered.
+pub fn prepare_branch_changes(
+    root: &Path,
+    paths: &[PathBuf],
+) -> Result<Option<PreparedBranchCommit>> {
+    let repo = discover(root).context("open git repository")?;
+    let workdir = absolute_workdir(&repo)?;
+    let parent = repo.head_commit().context("HEAD commit")?;
+    let parent_tree_id = parent.tree_id().context("HEAD tree")?.detach();
+    let parent_tree = parent.tree().context("HEAD tree")?;
+    let mut editor = repo.edit_tree(parent_tree_id).context("edit HEAD tree")?;
+    let (mut filters, index) = repo
+        .filter_pipeline(None)
+        .context("load the .gitattributes filters")?;
+
+    let mut changes = Vec::new();
+    for path in paths {
+        let rel = workdir_rel(&workdir, path)?;
+        let name = rel
+            .to_str()
+            .with_context(|| format!("path is not UTF-8: {}", rel.display()))?
+            .to_owned();
+        let abs = workdir.join(&rel);
+        if abs.exists() {
+            let (kind, data) = worktree_entry(&mut filters, &index, &abs, &rel)?;
+            let existed_executable = parent_tree
+                .lookup_entry_by_path(&rel)
+                .ok()
+                .flatten()
+                .is_some_and(|entry| entry.mode().kind() == EntryKind::BlobExecutable);
+            let blob = repo
+                .write_blob(&data)
+                .with_context(|| format!("git add {name}"))?;
+            editor
+                .upsert(&name, kind, blob)
+                .with_context(|| format!("git add {name}"))?;
+            let mode = EntryMode::from_gix(kind)
+                .with_context(|| format!("unsupported tree entry kind for {name}"))?;
+            changes.push(BranchChange::AddOrUpdate {
+                path: name,
+                mode,
+                data,
+                existed_executable,
+            });
+        } else {
+            editor
+                .remove(&name)
+                .with_context(|| format!("git rm {name}"))?;
+            changes.push(BranchChange::Delete { path: name });
+        }
+    }
+
+    let tree = editor.write().context("write tree")?.detach();
+    if tree == parent_tree_id {
+        return Ok(None);
+    }
+    Ok(Some(PreparedBranchCommit {
+        parent_sha: parent.id().to_string(),
+        changes,
+    }))
+}
+
 /// Commits `paths` onto `branch` without moving HEAD, then force-pushes
-/// `branch` to `github` over HTTPS with `token`.
+/// `branch` to `github` over HTTPS with `token` via pure-Rust Git Smart HTTP
+/// (`git-receive-pack`).
 ///
 /// When `paths` leave the tree unchanged, nothing is pushed and the result is
 /// [`PushOutcome::Empty`].
@@ -43,8 +197,9 @@ pub enum PushOutcome {
 /// - the repository has no workdir, or HEAD names no commit;
 /// - a path lies outside the workdir, is not UTF-8, or cannot be read or
 ///   filtered;
-/// - the commit or branch ref cannot be written;
-/// - `git push` fails or runs past five minutes.
+/// - signing (when `commit.gpgsign = true`), writing the commit, or updating
+///   the branch ref fails;
+/// - the Smart HTTP `git-receive-pack` push fails or times out.
 pub fn commit_branch_and_push(
     root: &Path,
     branch: &str,
@@ -56,11 +211,12 @@ pub fn commit_branch_and_push(
     let repo = discover(root).context("open git repository")?;
     let workdir = absolute_workdir(&repo)?;
     let parent = repo.head_commit().context("HEAD commit")?;
-    let Some(_) = write_commit_on_branch(&repo, &workdir, &parent, branch, message, paths)? else {
+    let Some(oid) = write_commit_on_branch(&repo, &workdir, &parent, branch, message, paths)?
+    else {
         return Ok(PushOutcome::Empty);
     };
     let url = crate::github_https_url(&format!("{}/{}", github.owner, github.name));
-    push(repo.git_dir(), &url, branch, token)?;
+    smart_http::push_branch(&repo, &url, branch, oid, token)?;
     Ok(PushOutcome::Pushed)
 }
 
@@ -72,68 +228,24 @@ pub(crate) fn absolute_workdir(repo: &gix::Repository) -> Result<PathBuf> {
     path::absolute(workdir).with_context(|| format!("resolve the workdir {}", workdir.display()))
 }
 
-/// The token reaches `git push` through this variable, which only the push's
-/// own process sees.
-const PUSH_TOKEN: &str = "VERCTL_GIT_TOKEN";
-
-/// The credential helper `git push` runs. For `get` it supplies
-/// `x-access-token` and the token from [`PUSH_TOKEN`]. It ignores `store` and
-/// `erase`, so the token is never in argv, a URL, or a credential store.
-const PUSH_CREDENTIAL_HELPER: &str = r#"!f() { test "$1" = get || return 0; echo username=x-access-token; echo "password=$VERCTL_GIT_TOKEN"; }; f"#;
-
-/// How long a push may run before it is killed.
-const PUSH_TIMEOUT: Duration = Duration::from_mins(5);
-
-/// Force-pushes `branch` to `url` with the `git` binary, because gix cannot
-/// push yet.
-///
-/// `credential.helper=` first clears every helper the user configured, so no
-/// keychain supplies a credential or stores one in its place.
-/// `GIT_TERMINAL_PROMPT=0` makes a rejected token fail instead of waiting for
-/// input.
-///
-/// The repository's own hooks do not run (`--no-verify`): the branch is
-/// generated, and libgit2, which pushed it before, never ran hooks either.
-///
-/// `--git-dir` names the repository outright, so a `GIT_DIR` a hook exported
-/// cannot redirect the push. The error, which carries git's stderr, can contain
-/// the URL but not the token, since git only ever saw the variable's name.
-pub(crate) fn push(git_dir: &Path, url: &str, branch: &str, token: &str) -> Result<()> {
-    let git_dir = git_dir
-        .canonicalize()
-        .with_context(|| format!("git directory {}", git_dir.display()))?;
-    let git_dir = format!(
-        "--git-dir={}",
-        git_dir.to_str().context("git directory is not UTF-8")?
-    );
-    let helper = format!("credential.helper={PUSH_CREDENTIAL_HELPER}");
-    let refspec = format!("+refs/heads/{branch}:refs/heads/{branch}");
-    let argv = process::argv(&[
-        "git",
-        &git_dir,
-        "-c",
-        "credential.helper=",
-        "-c",
-        &helper,
-        "push",
-        "--no-verify",
-        "--quiet",
-        url,
-        &refspec,
-    ]);
-    process::run_limited(
-        &argv,
-        &[(PUSH_TOKEN, token), ("GIT_TERMINAL_PROMPT", "0")],
-        PUSH_TIMEOUT,
-    )
-    .context("git push")?;
-    Ok(())
+/// Force-pushes local `refs/heads/{branch}` in `repo_dir` to `url` over
+/// pure-Rust Git Smart HTTP (`git-receive-pack`).
+#[cfg(test)]
+pub(crate) fn push(repo_dir: &Path, url: &str, branch: &str, token: &str) -> Result<()> {
+    let repo = discover(repo_dir).context("open git repository for push")?;
+    let mut reference = repo
+        .find_reference(&format!("refs/heads/{branch}"))
+        .with_context(|| format!("find local branch refs/heads/{branch}"))?;
+    let commit = reference
+        .peel_to_commit()
+        .with_context(|| format!("peel refs/heads/{branch} to commit"))?;
+    smart_http::push_branch(&repo, url, branch, commit.id().detach(), token)
 }
 
 /// Writes a commit that starts from `parent`'s tree and takes `paths` from the
-/// working tree, then points `branch` at it. HEAD, the index, and the working
-/// tree are left alone, because the tree is edited in memory. `None` when the
-/// tree is unchanged.
+/// working tree, signs it when `commit.gpgsign = true`, then points `branch` at
+/// it. HEAD, the index, and the working tree are left alone, because the tree
+/// is edited in memory. `None` when the tree is unchanged.
 ///
 /// A path missing from the working tree is removed from the tree. Each file
 /// passes through the `.gitattributes` clean filters first, as `git add` runs
@@ -178,7 +290,7 @@ pub(crate) fn write_commit_on_branch(
         return Ok(None);
     }
     let signature = signature(repo);
-    let commit = Commit {
+    let mut commit = Commit {
         tree,
         parents: [parent.id().detach()].into_iter().collect(),
         author: signature.clone(),
@@ -187,6 +299,9 @@ pub(crate) fn write_commit_on_branch(
         message: message.into(),
         extra_headers: Vec::new(),
     };
+    if let Some(gpgsig) = signing::sign_commit_if_configured(repo, &commit)? {
+        commit.extra_headers.push(("gpgsig".into(), gpgsig.into()));
+    }
     let id = repo.write_object(&commit).context("git commit")?.detach();
     repo.reference(
         format!("refs/heads/{branch}"),

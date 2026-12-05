@@ -42,7 +42,7 @@ deny = [
     { crate = "octocrab", wrappers = ["verctl-github"], reason = "GitHub API access stays isolated in verctl-github" },
     { crate = "clap", wrappers = ["verctl", "ctl-core", "clap_complete"], reason = "CLI parsing stays isolated in verctl" },
     { crate = "crates-io", wrappers = ["verctl-registry"], reason = "crates.io upload protocol stays isolated in verctl-registry" },
-    { crate = "reqwest", wrappers = ["verctl-github", "verctl-registry", "gix-transport"], reason = "HTTP requests stay isolated in verctl-github and verctl-registry" },
+    { crate = "reqwest", wrappers = ["verctl-git", "verctl-github", "verctl-registry", "gix-transport"], reason = "HTTP requests stay isolated in verctl-git, verctl-github, and verctl-registry" },
 ]
 skip = [
     { crate = "base64@0.22", reason = "octocrab 0.55.0, the latest release, requires base64 0.22, and reqwest 0.13.5 requires 0.23" },
