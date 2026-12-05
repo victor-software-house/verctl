@@ -4,6 +4,7 @@ use std::io::Write as _;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::slice;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -304,7 +305,7 @@ fn collect_push_objects_stops_at_remote_ancestors_and_shallow_boundaries() {
 }
 
 #[tokio::test]
-async fn smart_http_push_discovers_refs_sends_pack_and_handles_rejections() {
+async fn smart_http_push_discovers_refs_and_posts_pack_v2() {
     let suite = Suite::new("git-smart-http");
     let built = GitScenario::new(suite.scenario("repo"))
         .step("base", "init", |repo| {
@@ -390,7 +391,11 @@ async fn smart_http_push_discovers_refs_sends_pack_and_handles_rejections() {
         post.body.windows(4).any(|window| window == b"PACK"),
         "missing PACK v2 payload"
     );
+}
 
+#[test]
+fn receive_status_reports_rejections_and_redacts_token() {
+    let token = "ghs_secret_smart_http_token_99";
     let rejected = sideband_response(
         Some("protected branch"),
         &[
@@ -537,7 +542,7 @@ fn ssh_commit_signing_produces_git_verified_signature_and_validates_config() {
 }
 
 #[test]
-fn prepare_branch_changes_classifies_github_graphql_eligibility() {
+fn prepare_branch_changes_classifies_regular_and_executable_modes() {
     let suite = Suite::new("git-prepare-changes");
     let built = GitScenario::new(suite.scenario("repo"))
         .step("base", "init", |repo| {
@@ -609,14 +614,13 @@ fn prepare_branch_changes_classifies_github_graphql_eligibility() {
     )));
 
     fs::set_permissions(&existing_exec, Permissions::from_mode(0o644)).unwrap();
-    let downgraded = prepare_branch_changes(built.path(), &[existing_exec.clone()])
+    let downgraded = prepare_branch_changes(built.path(), slice::from_ref(&existing_exec))
         .unwrap()
         .expect("mode downgrade");
     assert!(
         !downgraded.is_github_graphql_eligible(),
         "downgrading 100755 to 100644 must route through Smart HTTP"
     );
-    fs::set_permissions(&existing_exec, Permissions::from_mode(0o755)).unwrap();
 
     let new_exec = built.root().file(
         "scripts/new.sh",
@@ -630,10 +634,20 @@ fn prepare_branch_changes_classifies_github_graphql_eligibility() {
         .unwrap()
         .expect("new exec");
     assert!(!with_new_exec.is_github_graphql_eligible());
+}
+
+#[test]
+fn prepare_branch_changes_routes_dangling_and_replaced_symlinks_to_smart_http() {
+    let suite = Suite::new("git-prepare-symlinks");
+    let built = GitScenario::new(suite.scenario("repo"))
+        .step("base", "init", |repo| {
+            repo.file("Cargo.toml", "version = \"0.1.0\"\n");
+        })
+        .build();
 
     let dangling = built.path().join("dangling.link");
     symlink("missing-target", &dangling).unwrap();
-    let with_dangling = prepare_branch_changes(built.path(), &[dangling.clone()])
+    let with_dangling = prepare_branch_changes(built.path(), slice::from_ref(&dangling))
         .unwrap()
         .expect("dangling link");
     assert!(!with_dangling.is_github_graphql_eligible());
