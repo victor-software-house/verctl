@@ -505,15 +505,24 @@ fn merged_release(
     if !version_at(&commit)?.is_release_of(wanted) {
         return Ok(None);
     }
+    let shallow = repo.is_shallow().context("read the shallow boundary")?;
     let cache = repo.commit_graph_if_enabled()?;
     let mut graph = repo.revision_graph(cache.as_ref());
     let mut contains = |at: gix::ObjectId| -> Result<bool> {
-        repo.is_ancestor_with_graph(tagged, at, &mut graph)
+        let found = repo
+            .is_ancestor_with_graph(tagged, at, &mut graph)
             .with_context(|| {
                 format!(
                     "cannot tell whether HEAD contains tagged commit {sha}; fetch the full history"
                 )
-            })
+            })?;
+        if !found && shallow {
+            return Err(lookup::unavailable(anyhow!(
+                "cannot tell whether HEAD contains tagged commit {sha}: the clone is shallow; fetch the full history{}",
+                shallow_hint()
+            )));
+        }
+        Ok(found)
     };
     let Some(&head) = line.first() else {
         return Ok(None);

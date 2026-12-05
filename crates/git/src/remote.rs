@@ -14,7 +14,7 @@ use gix::refs::transaction::{PreviousValue, RefEdit};
 use gix::refs::{FullName, Target};
 use gix::remote::fetch::{Shallow, Tags};
 use gix::remote::{Direction, ref_map};
-use gix::sec::identity::Account;
+use gix::sec::identity::Credentials;
 use verctl_core::env::{github_server_url, github_server_url_from};
 
 use crate::branches::{
@@ -525,7 +525,7 @@ fn fetch_one_ref(
 fn github_credentials(token: &str) -> impl FnMut(Action) -> gix::Result<Option<Outcome>> + '_ {
     move |action| match action {
         Action::Get(context) => Ok(Some(Outcome {
-            identity: Account {
+            credentials: Credentials::UsernamePassword {
                 username: github_git_user().to_owned(),
                 password: token.to_owned(),
                 oauth_refresh_token: None,
