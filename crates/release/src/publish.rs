@@ -33,7 +33,7 @@ mod upload;
 use assets::{DeclaredAssets, asset_files, declared_assets, still_lacking, upload_declared_assets};
 #[cfg(test)]
 use assets::{assets_of, lacking};
-use bootstrap_defer::{complete_or_defer, stage_drafts_for_bootstrap};
+use bootstrap_defer::{complete_or_defer, eligible_stage_uploads, stage_drafts_for_bootstrap};
 pub(crate) use burst::{BootstrapWait, BurstHandling};
 #[cfg(test)]
 use burst::{already_published, rate_limited};
@@ -218,8 +218,9 @@ pub struct Scope {
     pub new_crates: NewCrates,
     /// When the only release-proof failures are crates missing from crates.io,
     /// stage declared assets onto the mutable draft Release at HEAD without
-    /// publishing crates or creating a tag, and report
-    /// [`Outcome::AwaitingBootstrap`].
+    /// creating a tag, and report [`Outcome::AwaitingBootstrap`].
+    /// When OIDC trusted publishing is available, also publish eligible
+    /// existing crates.io prerequisites first.
     pub stage_missing: bool,
 }
 
@@ -278,8 +279,10 @@ pub enum Outcome {
     /// The run released the incomplete packages HEAD has.
     Released,
     /// The run staged the mutable draft Release and its declared assets at
-    /// HEAD, published no crates and created no tag, and waits for
-    /// first-publish bootstrap of the missing crates.
+    /// HEAD, created no tag, and waits for first-publish bootstrap of the
+    /// missing crates.
+    /// Any eligible existing crates.io prerequisites were published when an
+    /// OIDC trusted-publishing token was set.
     AwaitingBootstrap,
     /// The run created and registered any missing crates it could with the
     /// registry token, deferred existing `trustpub_only` crates (and their
@@ -525,7 +528,9 @@ pub(crate) fn run_pending_with_burst(
     };
     if mode.is_dry_run() {
         return Ok(match write_mode {
-            WriteMode::StageForBootstrap => stage_dry_run(reads, &declared),
+            WriteMode::StageForBootstrap => {
+                stage_dry_run(reads, registry_token, scope.releases_only)
+            }
             WriteMode::Release => dry_run_of(reads, &declared),
         });
     }
@@ -563,12 +568,30 @@ fn apply_release(
         .iter()
         .map(|tag| still_lacking(tag, declared, &files))
         .collect();
+    let stage_uploads = match write_mode {
+        WriteMode::Release => Vec::new(),
+        WriteMode::StageForBootstrap => eligible_stage_uploads(
+            &uploads,
+            &proof.missing_crates(),
+            inputs.registry_token,
+            inputs.scope.releases_only,
+        ),
+    };
     let mut executed_steps = Vec::new();
-    if matches!(write_mode, WriteMode::Release) {
-        if let Some(plan) = step_plan.as_ref() {
-            executed_steps.extend(plan.run_verify(inputs.config, inputs.root)?);
+    match write_mode {
+        WriteMode::Release => {
+            if let Some(plan) = step_plan.as_ref() {
+                executed_steps.extend(plan.run_verify(inputs.config, inputs.root)?);
+            }
+            maybe_run_before(inputs, &uploads, &hook_packages)?;
         }
-        maybe_run_before(inputs, &uploads, &hook_packages)?;
+        WriteMode::StageForBootstrap if !stage_uploads.is_empty() => {
+            if let Some(plan) = step_plan.as_ref() {
+                executed_steps.extend(plan.run_verify(inputs.config, inputs.root)?);
+            }
+            maybe_run_before(inputs, &stage_uploads, &hook_packages)?;
+        }
+        WriteMode::StageForBootstrap => {}
     }
     let drafts = tags
         .iter()
@@ -583,14 +606,30 @@ fn apply_release(
         declared,
     };
     if matches!(write_mode, WriteMode::StageForBootstrap) {
+        let (packages, upload_warnings) = if stage_uploads.is_empty() {
+            (already, Vec::new())
+        } else {
+            let Uploaded {
+                packages: lines,
+                created: _,
+                deferred: _,
+                warnings: upload_warnings,
+            } = match run_uploads(inputs, stage_uploads, step_plan.as_ref(), burst) {
+                Ok(uploaded) => uploaded,
+                Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
+            };
+            (already.into_iter().chain(lines).collect(), upload_warnings)
+        };
         return stage_drafts_for_bootstrap(
             &session,
             drafts,
             &owed,
             bootstrap_defer::StagedReport {
-                already,
+                packages,
                 allowed,
                 shortfalls,
+                warnings: upload_warnings,
+                steps: executed_steps,
                 proof: &proof,
             },
         );

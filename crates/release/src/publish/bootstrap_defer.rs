@@ -2,6 +2,8 @@
 //! `release --new` / `release bootstrap` runs without a trusted-publishing
 //! token, and manage staged draft Releases.
 
+use std::collections::BTreeSet;
+
 use anyhow::{Context, Result};
 use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_github as github;
@@ -9,10 +11,11 @@ use verctl_registry::{self as registry, PublishAccess};
 
 use super::assets::{Completion, DeclaredAssets, ReleaseHandle, TagRelease, finish_releases};
 use super::burst::CrateSlot;
-use super::{Exemption, Outcome, Row, Run, Summary};
+use super::{Entry, Exemption, Outcome, Row, Run, Summary};
 use crate::pending;
 use crate::publisher::Upload;
 use crate::registry_check::Proof;
+use crate::steps::StepRow;
 
 /// Row note for an existing crate enforcing `trustpub_only` that a local
 /// token-only bootstrap run leaves for OIDC CI.
@@ -98,6 +101,62 @@ pub(super) fn upload_action(
     Ok(UploadAction::Publish)
 }
 
+/// Select the crates.io uploads that `--stage-missing` can publish via OIDC
+/// before stopping with [`Outcome::AwaitingBootstrap`].
+///
+/// Only runs when `VERCTL_TRUSTED_PUBLISHING_TOKEN` is set and
+/// `--releases-only` is unset. Walks `uploads` in publish order and keeps
+/// every crates.io upload whose crate is neither missing from crates.io nor
+/// transitively dependent on a missing or skipped crate. Any non-crates.io
+/// upload or blocked crate is excluded so partial staging never publishes
+/// non-crates.io packages or fails on an unpublished sibling dependency.
+pub(super) fn eligible_stage_uploads<'a>(
+    uploads: &[(&'a Entry, Vec<Upload>)],
+    missing: &[String],
+    registry_token: Option<&RegistryToken>,
+    releases_only: bool,
+) -> Vec<(&'a Entry, Vec<Upload>)> {
+    if releases_only || !registry_token.is_some_and(RegistryToken::has_trusted_publishing) {
+        return Vec::new();
+    }
+    let mut blocked: BTreeSet<String> = missing.iter().cloned().collect();
+    let mut eligible = Vec::new();
+    for (entry, runs) in uploads {
+        if entry.argv.is_empty() {
+            blocked.insert(entry.name.clone());
+            continue;
+        }
+        let mut kept = Vec::new();
+        for upload in runs {
+            let is_eligible = match &upload.check {
+                registry::Check::CratesIo { name } => {
+                    !blocked.contains(name)
+                        && !upload
+                            .workspace_deps
+                            .iter()
+                            .any(|dep| blocked.contains(dep))
+                }
+                registry::Check::Query { argv: _, dir: _ } | registry::Check::Unchecked => false,
+            };
+            if is_eligible {
+                kept.push(upload.clone());
+            } else {
+                let name = match &upload.check {
+                    registry::Check::CratesIo { name } => name.clone(),
+                    registry::Check::Query { argv: _, dir: _ } | registry::Check::Unchecked => {
+                        upload.name.clone()
+                    }
+                };
+                blocked.insert(name);
+            }
+        }
+        if !kept.is_empty() {
+            eligible.push((*entry, kept));
+        }
+    }
+    eligible
+}
+
 /// Shared GitHub Release context for draft staging and tag finalization.
 pub(super) struct DraftSession<'a> {
     pub(super) token: &'a str,
@@ -109,9 +168,11 @@ pub(super) struct DraftSession<'a> {
 
 /// Report fields collected before staging drafts for bootstrap.
 pub(super) struct StagedReport<'a> {
-    pub(super) already: Vec<Row>,
+    pub(super) packages: Vec<Row>,
     pub(super) allowed: Vec<Exemption>,
     pub(super) shortfalls: Vec<pending::Shortfall>,
+    pub(super) warnings: Vec<String>,
+    pub(super) steps: Vec<StepRow>,
     pub(super) proof: &'a Proof,
 }
 
@@ -138,16 +199,18 @@ fn collect_drafts(
     Ok((releases, warnings))
 }
 
-/// Report the staged draft Releases without publishing any crate or creating
-/// any tag, so the operator can run `verctl release bootstrap` locally and
-/// finalize the exact same mutable draft into the one immutable Release.
+/// Report the staged draft Releases without creating any tag, preserving any
+/// eligible existing crates.io prerequisites published via OIDC so the
+/// operator can run `verctl release bootstrap` locally and finalize the exact
+/// same mutable draft into the one immutable Release.
 pub(super) fn stage_drafts_for_bootstrap(
     session: &DraftSession<'_>,
     drafts: Vec<ReleaseHandle>,
     owed: &[Vec<String>],
     report: StagedReport<'_>,
 ) -> Result<Run> {
-    let (releases, warnings) = collect_drafts(session.token, session.repo, drafts, owed)?;
+    let (releases, mut warnings) = collect_drafts(session.token, session.repo, drafts, owed)?;
+    warnings.extend(report.warnings);
     let awaiting_bootstrap = report.proof.missing_crates();
     let proof_rows = report
         .proof
@@ -155,7 +218,7 @@ pub(super) fn stage_drafts_for_bootstrap(
     Ok(Run {
         outcome: Outcome::AwaitingBootstrap,
         published: Summary {
-            packages: report.already,
+            packages: report.packages,
             releases,
         },
         allowed: report.allowed,
@@ -165,7 +228,7 @@ pub(super) fn stage_drafts_for_bootstrap(
         checked: None,
         created: Vec::new(),
         awaiting_bootstrap,
-        steps: Vec::new(),
+        steps: report.steps,
     })
 }
 

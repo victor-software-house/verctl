@@ -117,8 +117,12 @@ impl Present for ReleaseReport {
                 if self.dry_run {
                     fields = fields.row("dry-run", "nothing staged");
                 }
-                let fields = self.skipped_rows(self.allowed_rows(fields));
-                return self.with_proof(Document::new().fields(fields));
+                let fields = self.step_rows(self.skipped_rows(self.allowed_rows(fields)));
+                let mut document = Document::new();
+                if !self.packages.is_empty() {
+                    document = document.table(packages_table(&self.packages));
+                }
+                return self.with_proof(document.fields(fields));
             }
             publish::Outcome::Released | publish::Outcome::DeferredToOidc => {}
         }
@@ -128,22 +132,7 @@ impl Present for ReleaseReport {
                 &self.notices,
             );
         }
-        let with_notes = self.packages.iter().any(|entry| entry.note.is_some());
-        let headers = if with_notes {
-            vec!["name", "version", "via", "note"]
-        } else {
-            vec!["name", "version", "via"]
-        };
-        let table = self
-            .packages
-            .iter()
-            .fold(Table::new(headers).id_column(0), |table, entry| {
-                let mut row = vec![entry.name.clone(), entry.version.clone(), entry.via.clone()];
-                if with_notes {
-                    row.push(entry.note.clone().unwrap_or_default());
-                }
-                table.row(row)
-            });
+        let table = packages_table(&self.packages);
         let mut fields = Fields::new();
         let release_label = if self.outcome == publish::Outcome::DeferredToOidc {
             fields = fields.row("outcome", "deferred to OIDC");
@@ -190,6 +179,26 @@ impl Present for ReleaseReport {
             Outcome::Success
         }
     }
+}
+
+/// The packages table for `ReleaseReport`, adding the `note` column only when
+/// at least one row has a note.
+fn packages_table(packages: &[publish::Row]) -> Table {
+    let with_notes = packages.iter().any(|entry| entry.note.is_some());
+    let headers = if with_notes {
+        vec!["name", "version", "via", "note"]
+    } else {
+        vec!["name", "version", "via"]
+    };
+    packages
+        .iter()
+        .fold(Table::new(headers).id_column(0), |table, entry| {
+            let mut row = vec![entry.name.clone(), entry.version.clone(), entry.via.clone()];
+            if with_notes {
+                row.push(entry.note.clone().unwrap_or_default());
+            }
+            table.row(row)
+        })
 }
 
 /// What `release trust` did: one row per crate.

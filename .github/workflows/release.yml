@@ -680,8 +680,9 @@ jobs:
           VERCTL_REGISTRY_TOKEN: ${{ secrets.registry-token }}
           VERCTL_TRUSTED_PUBLISHING_TOKEN: ${{ steps.crates-io.outputs.token }}
           VERCTL_REGISTRY_TOKEN_ENV: ${{ inputs.registry-token-env }}
-          # Stage built assets into the mutable draft Release when missing
-          # crates await local `verctl release bootstrap` instead of failing.
+          # Stage built assets (and publish eligible existing OIDC prerequisite
+          # crates) into the mutable draft Release when missing crates await
+          # local `ver release bootstrap` instead of failing.
           VERCTL_STAGE_MISSING: "true"
         # Runs the planned verctl version (or this run's build from PATH when
         # VERCTL_TOOL is empty).

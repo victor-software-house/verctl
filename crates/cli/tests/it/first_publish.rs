@@ -12,6 +12,7 @@ use std::io::Write as _;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs};
 
@@ -1585,6 +1586,488 @@ async fn stage_missing_opens_draft_and_writes_summary_without_publishing_or_tagg
             ```
         "}
     );
+}
+
+/// Stateful GitHub Release mock for multi-pass bootstrap flows: tracks draft
+/// creation (`POST /releases`) and publication (`PATCH /releases/1`), serving
+/// the draft in `GET /releases` until published and serving the tag at `head`
+/// once published.
+async fn staged_release(world: &World<'_>, tag: &str, head: &str) {
+    let uri = world.github.uri();
+    let server = &world.github;
+    let draft_created = Arc::new(AtomicBool::new(false));
+    let published = Arc::new(AtomicBool::new(false));
+
+    let tag_published = Arc::clone(&published);
+    let tag_name = tag.to_owned();
+    let tag_head = head.to_owned();
+    Mock::given(method("GET"))
+        .and(path(format!("/repos/acme/demo/git/ref/tags/{tag}")))
+        .respond_with(move |_: &Request| {
+            if tag_published.load(Ordering::SeqCst) {
+                ResponseTemplate::new(200).set_body_json(json!({
+                    "ref": format!("refs/tags/{tag_name}"),
+                    "node_id": "R",
+                    "url": format!("https://api.github.com/repos/acme/demo/git/refs/tags/{tag_name}"),
+                    "object": {
+                        "type": "commit",
+                        "sha": tag_head,
+                        "url": format!("https://api.github.com/repos/acme/demo/git/commits/{tag_head}"),
+                    },
+                }))
+            } else {
+                gh_not_found()
+            }
+        })
+        .mount(server)
+        .await;
+
+    let by_tag_published = Arc::clone(&published);
+    let by_tag_uri = uri.clone();
+    let by_tag_name = tag.to_owned();
+    let by_tag_head = head.to_owned();
+    Mock::given(method("GET"))
+        .and(path(format!("/repos/acme/demo/releases/tags/{tag}")))
+        .respond_with(move |_: &Request| {
+            if by_tag_published.load(Ordering::SeqCst) {
+                ResponseTemplate::new(200).set_body_json(published_release_json(
+                    &by_tag_uri,
+                    &by_tag_name,
+                    &by_tag_head,
+                ))
+            } else {
+                gh_not_found()
+            }
+        })
+        .mount(server)
+        .await;
+
+    let list_created = Arc::clone(&draft_created);
+    let list_published = Arc::clone(&published);
+    let list_uri = uri.clone();
+    let list_tag = tag.to_owned();
+    let list_head = head.to_owned();
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/releases"))
+        .respond_with(move |_: &Request| {
+            let body = if list_published.load(Ordering::SeqCst) {
+                json!([published_release_json(&list_uri, &list_tag, &list_head)])
+            } else if list_created.load(Ordering::SeqCst) {
+                json!([draft_release_json(&list_uri, &list_tag, &list_head)])
+            } else {
+                json!([])
+            };
+            ResponseTemplate::new(200).set_body_json(body)
+        })
+        .mount(server)
+        .await;
+
+    let post_created = Arc::clone(&draft_created);
+    let post_uri = uri.clone();
+    let post_tag = tag.to_owned();
+    let post_head = head.to_owned();
+    Mock::given(method("POST"))
+        .and(path("/repos/acme/demo/releases"))
+        .respond_with(move |_: &Request| {
+            post_created.store(true, Ordering::SeqCst);
+            ResponseTemplate::new(201)
+                .set_body_json(draft_release_json(&post_uri, &post_tag, &post_head))
+        })
+        .mount(server)
+        .await;
+
+    let get_published = Arc::clone(&published);
+    let get_uri = uri.clone();
+    let get_tag = tag.to_owned();
+    let get_head = head.to_owned();
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/releases/1"))
+        .respond_with(move |_: &Request| {
+            let body = if get_published.load(Ordering::SeqCst) {
+                published_release_json(&get_uri, &get_tag, &get_head)
+            } else {
+                draft_release_json(&get_uri, &get_tag, &get_head)
+            };
+            ResponseTemplate::new(200).set_body_json(body)
+        })
+        .mount(server)
+        .await;
+
+    let patch_published = Arc::clone(&published);
+    let patch_tag = tag.to_owned();
+    let patch_head = head.to_owned();
+    Mock::given(method("PATCH"))
+        .and(path("/repos/acme/demo/releases/1"))
+        .respond_with(move |_: &Request| {
+            patch_published.store(true, Ordering::SeqCst);
+            ResponseTemplate::new(200).set_body_json(published_release_json(
+                &uri,
+                &patch_tag,
+                &patch_head,
+            ))
+        })
+        .mount(server)
+        .await;
+}
+
+/// With `--stage-missing` and `VERCTL_TRUSTED_PUBLISHING_TOKEN`, CI publishes
+/// an existing `trustpub_only` workspace prerequisite (`demo-core`) via OIDC
+/// before returning `awaiting-bootstrap`, so a single local
+/// `ver release bootstrap` can create and trust `demo-cli` and finalize the
+/// staged draft Release without deadlocking.
+#[tokio::test]
+async fn stage_missing_publishes_existing_trustpub_prerequisite_then_bootstrap_finishes() {
+    let suite = Suite::new("first-publish-stage-missing-oidc-prereq");
+    let world = World::new(&suite).await;
+    world.fake_cargo();
+    workspace(world.root(), &["demo-core", "demo-cli"]);
+    world.root().file(
+        "demo-cli/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo-cli"
+            version.workspace = true
+            edition.workspace = true
+
+            [dependencies]
+            demo-core = { path = "../demo-core", version = "=0.7.0" }
+        "#},
+    );
+    let head = world.commit("feat: add demo-cli depending on demo-core");
+    common::git(
+        world.repo(),
+        &["update-ref", "refs/remotes/origin/main", &head],
+    );
+    known_on_crates_io(&world, "demo-core", "0.7.0").await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
+    entries(
+        &world.api,
+        "demo-core",
+        vec![entry("acme", "demo", "release.yml", 1)],
+    )
+    .await;
+    entries(&world.api, "demo-cli", Vec::new()).await;
+    accepts(&world.api, "demo-cli").await;
+    staged_release(&world, "v0.7.0", &head).await;
+
+    let gh_output = world.tools.path().join("github-output");
+    let gh_summary = world.tools.path().join("github-summary.md");
+    let ci_output = base(
+        &world,
+        &[
+            ("CI", "true"),
+            ("GITHUB_ACTIONS", "true"),
+            ("GITHUB_TOKEN", "gh-token"),
+            ("VERCTL_TRUSTED_PUBLISHING_TOKEN", "trust3d"),
+            ("VERCTL_STAGE_MISSING", "true"),
+            ("GITHUB_STEP_SUMMARY", gh_summary.to_str().unwrap()),
+        ],
+    )
+    .args(["--format", "json", "--color", "never", "release"])
+    .args(["--crates-io-api", &world.api.uri()])
+    .args(["--crates-io-index", &world.index.uri()])
+    .args(["--github-output", gh_output.to_str().unwrap()])
+    .output()
+    .unwrap();
+    assert!(ci_output.status.success(), "{}", printed(&ci_output));
+    let ci_report = report(&ci_output);
+    assert_eq!(ci_report["outcome"], "awaiting-bootstrap", "{ci_report}");
+    assert_eq!(ci_report["awaiting_bootstrap"], json!(["demo-cli"]));
+    assert_eq!(
+        ci_report["packages"],
+        json!([{ "name": "demo-core", "version": "0.7.0", "via": "cargo", "note": null }])
+    );
+    assert_eq!(world.token_calls(), ["demo-core trust3d"]);
+    assert_eq!(count(&world.github, "POST").await, 1);
+    assert_eq!(count(&world.github, "PATCH").await, 0);
+    assert_eq!(world.tools.read("github-output"), "staged=true\n");
+    assert_eq!(
+        world.tools.read("github-summary.md"),
+        indoc! {"
+            ### Release staged — awaiting first-publish bootstrap
+
+            Mutable draft Release staged at HEAD with all built assets and eligible existing crates published via OIDC; no tag created.
+
+            - Draft Release: https://github.com/acme/demo/releases/tag/v0.7.0
+
+            | Crate | Status |
+            |:--|:--|
+            | `demo-core` | published `0.7.0` via OIDC |
+            | `demo-cli` | missing from crates.io |
+
+            Run locally on the default branch to create the missing crates, register OIDC trusted publishing, and publish the staged draft:
+
+            ```sh
+            verctl release bootstrap
+            ```
+        "}
+    );
+
+    let local_output = bootstrap(
+        &world,
+        &[BOTH[0], BOTH[1], ("GITHUB_TOKEN", "gh-token")],
+        &[],
+    );
+    let local_report = report(&local_output);
+    assert_eq!(local_report["outcome"], "released", "{local_report}");
+    assert_eq!(
+        local_report["trust"],
+        json!([{ "name": "demo-cli", "state": "added" }])
+    );
+    assert_eq!(
+        world.token_calls(),
+        ["demo-cli r3gistry", "demo-core trust3d"]
+    );
+    assert_eq!(count(&world.api, "POST").await, 1);
+    assert_eq!(count(&world.api, "PATCH").await, 1);
+    assert_eq!(count(&world.github, "POST").await, 1);
+    assert_eq!(count(&world.github, "PATCH").await, 1);
+}
+
+/// In a 3-tier workspace (`demo-core` existing -> `demo-mid` missing ->
+/// `demo-top` existing `trustpub_only`), CI `--stage-missing` publishes only
+/// `demo-core`, local `bootstrap` creates and trusts `demo-mid` while
+/// deferring `demo-top`, and a CI rerun publishes `demo-top` and finalizes the
+/// tag.
+#[tokio::test]
+async fn stage_missing_skips_existing_dependents_of_missing_crate_in_three_tier_dag() {
+    let suite = Suite::new("first-publish-stage-missing-three-tier-dag");
+    let world = World::new(&suite).await;
+    world.fake_cargo();
+    workspace(world.root(), &["demo-core", "demo-mid", "demo-top"]);
+    world.root().file(
+        "demo-mid/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo-mid"
+            version.workspace = true
+            edition.workspace = true
+
+            [dependencies]
+            demo-core = { path = "../demo-core", version = "=0.7.0" }
+        "#},
+    );
+    world.root().file(
+        "demo-top/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo-top"
+            version.workspace = true
+            edition.workspace = true
+
+            [dependencies]
+            demo-mid = { path = "../demo-mid", version = "=0.7.0" }
+        "#},
+    );
+    let head = world.commit("feat: insert missing demo-mid between existing crates");
+    common::git(
+        world.repo(),
+        &["update-ref", "refs/remotes/origin/main", &head],
+    );
+    known_on_crates_io(&world, "demo-core", "0.7.0").await;
+    pending_on_crates_io(&world, "demo-mid", "0.7.0").await;
+    known_on_crates_io(&world, "demo-top", "0.7.0").await;
+    for name in ["demo-core", "demo-top"] {
+        entries(
+            &world.api,
+            name,
+            vec![entry("acme", "demo", "release.yml", 1)],
+        )
+        .await;
+    }
+    entries(&world.api, "demo-mid", Vec::new()).await;
+    accepts(&world.api, "demo-mid").await;
+    staged_release(&world, "v0.7.0", &head).await;
+
+    let pass_one = release(
+        &world,
+        &[
+            ("CI", "true"),
+            ("GITHUB_ACTIONS", "true"),
+            ("GITHUB_TOKEN", "gh-token"),
+            ("VERCTL_TRUSTED_PUBLISHING_TOKEN", "trust3d"),
+            ("VERCTL_STAGE_MISSING", "true"),
+        ],
+        &[],
+    );
+    let report_one = report(&pass_one);
+    assert_eq!(report_one["outcome"], "awaiting-bootstrap", "{report_one}");
+    assert_eq!(report_one["awaiting_bootstrap"], json!(["demo-mid"]));
+    assert_eq!(world.token_calls(), ["demo-core trust3d"]);
+    assert_eq!(count(&world.github, "PATCH").await, 0);
+
+    let pass_two = bootstrap(
+        &world,
+        &[BOTH[0], BOTH[1], ("GITHUB_TOKEN", "gh-token")],
+        &[],
+    );
+    let report_two = report(&pass_two);
+    assert_eq!(report_two["outcome"], "deferred-to-oidc", "{report_two}");
+    assert_eq!(
+        report_two["trust"],
+        json!([{ "name": "demo-mid", "state": "added" }])
+    );
+    assert_eq!(
+        world.token_calls(),
+        ["demo-core trust3d", "demo-mid r3gistry"]
+    );
+    assert_eq!(count(&world.api, "PATCH").await, 1);
+    assert_eq!(count(&world.github, "PATCH").await, 0);
+
+    Mock::given(method("GET"))
+        .and(path("/crates/demo-mid"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "crate": { "trustpub_only": true } })),
+        )
+        .with_priority(5)
+        .mount(&world.api)
+        .await;
+
+    let pass_three = release(
+        &world,
+        &[
+            ("CI", "true"),
+            ("GITHUB_ACTIONS", "true"),
+            ("GITHUB_TOKEN", "gh-token"),
+            ("VERCTL_TRUSTED_PUBLISHING_TOKEN", "trust3d"),
+            ("VERCTL_STAGE_MISSING", "true"),
+        ],
+        &[],
+    );
+    let report_three = report(&pass_three);
+    assert_eq!(report_three["outcome"], "released", "{report_three}");
+    assert_eq!(
+        world.token_calls(),
+        ["demo-core trust3d", "demo-mid r3gistry", "demo-top trust3d"]
+    );
+    assert_eq!(count(&world.github, "PATCH").await, 1);
+}
+
+/// Running local `release bootstrap` before CI publishes an existing
+/// `trustpub_only` prerequisite defers both the existing crate and its new
+/// dependent without attempting `release trust` on the unpublished new crate.
+#[tokio::test]
+async fn bootstrap_before_ci_defers_new_dependent_without_trusting_it() {
+    let suite = Suite::new("first-publish-bootstrap-before-ci-defers-new");
+    let world = World::new(&suite).await;
+    world.fake_cargo();
+    workspace(world.root(), &["demo-core", "demo-cli"]);
+    world.root().file(
+        "demo-cli/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo-cli"
+            version.workspace = true
+            edition.workspace = true
+
+            [dependencies]
+            demo-core = { path = "../demo-core", version = "=0.7.0" }
+        "#},
+    );
+    let head = world.commit("feat: add demo-cli depending on demo-core");
+    common::git(
+        world.repo(),
+        &["update-ref", "refs/remotes/origin/main", &head],
+    );
+    known_on_crates_io(&world, "demo-core", "0.7.0").await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
+    entries(
+        &world.api,
+        "demo-core",
+        vec![entry("acme", "demo", "release.yml", 1)],
+    )
+    .await;
+    entries(&world.api, "demo-cli", Vec::new()).await;
+    staged_release(&world, "v0.7.0", &head).await;
+
+    let output = bootstrap(
+        &world,
+        &[BOTH[0], BOTH[1], ("GITHUB_TOKEN", "gh-token")],
+        &[],
+    );
+    let parsed = report(&output);
+    assert_eq!(parsed["outcome"], "deferred-to-oidc", "{parsed}");
+    assert_eq!(world.token_calls(), Vec::<String>::new());
+    assert!(parsed.get("trust").is_none(), "{parsed}");
+    for name in ["demo-core", "demo-cli"] {
+        let row = parsed["packages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|pkg| pkg["name"] == name)
+            .unwrap();
+        assert_eq!(row["note"], "deferred to OIDC (trustpub_only)", "{row}");
+    }
+    assert_eq!(count(&world.api, "POST").await, 0);
+    assert_eq!(count(&world.api, "PATCH").await, 0);
+    assert_eq!(count(&world.github, "PATCH").await, 0);
+}
+
+/// `--stage-missing --dry-run` plans eligible OIDC prerequisite crates only
+/// when `VERCTL_TRUSTED_PUBLISHING_TOKEN` is set, omits missing crates, and
+/// performs no writes.
+#[tokio::test]
+async fn stage_missing_dry_run_plans_eligible_oidc_prerequisites_only() {
+    let suite = Suite::new("first-publish-stage-missing-dry-run");
+    let world = World::new(&suite).await;
+    world.fake_cargo();
+    workspace(world.root(), &["demo-core", "demo-cli"]);
+    world.root().file(
+        "demo-cli/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo-cli"
+            version.workspace = true
+            edition.workspace = true
+
+            [dependencies]
+            demo-core = { path = "../demo-core", version = "=0.7.0" }
+        "#},
+    );
+    let head = world.commit("feat: add demo-cli depending on demo-core");
+    common::git(
+        world.repo(),
+        &["update-ref", "refs/remotes/origin/main", &head],
+    );
+    known_on_crates_io(&world, "demo-core", "0.7.0").await;
+    pending_on_crates_io(&world, "demo-cli", "0.7.0").await;
+    staged_release(&world, "v0.7.0", &head).await;
+
+    let without_oidc = release(
+        &world,
+        &[("GITHUB_TOKEN", "gh-token")],
+        &["--stage-missing", "--dry-run"],
+    );
+    let parsed_without = report(&without_oidc);
+    assert_eq!(parsed_without["outcome"], "awaiting-bootstrap");
+    assert_eq!(parsed_without["packages"], json!([]));
+    assert_eq!(parsed_without["awaiting_bootstrap"], json!(["demo-cli"]));
+    assert_eq!(
+        parsed_without["releases"],
+        json!(["would create draft v0.7.0"])
+    );
+
+    let with_oidc = release(
+        &world,
+        &[
+            ("GITHUB_TOKEN", "gh-token"),
+            ("VERCTL_TRUSTED_PUBLISHING_TOKEN", "trust3d"),
+        ],
+        &["--stage-missing", "--dry-run"],
+    );
+    let parsed_with = report(&with_oidc);
+    assert_eq!(parsed_with["outcome"], "awaiting-bootstrap");
+    assert_eq!(
+        parsed_with["packages"],
+        json!([{ "name": "demo-core", "version": "0.7.0", "via": "cargo", "note": null }])
+    );
+    assert_eq!(parsed_with["awaiting_bootstrap"], json!(["demo-cli"]));
+    assert_eq!(
+        parsed_with["releases"],
+        json!(["would create draft v0.7.0"])
+    );
+    assert_only_reads(&world.github).await;
+    assert_eq!(world.token_calls(), Vec::<String>::new());
 }
 
 /// `--new` and `--stage-missing` cannot both be enabled in one run.

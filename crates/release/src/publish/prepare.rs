@@ -52,7 +52,8 @@ pub(super) enum Preparation<'a> {
     Ready(Box<ReleaseContext<'a>>),
     /// A run with `--stage-missing` whose only proof failures are crates
     /// missing from crates.io: stage the mutable draft Release and its assets,
-    /// publish no crates or tag, and report [`Outcome::AwaitingBootstrap`].
+    /// publish any eligible existing crates.io prerequisites via OIDC, create
+    /// no tag, and report [`Outcome::AwaitingBootstrap`].
     StageForBootstrap(Box<ReleaseContext<'a>>),
 }
 

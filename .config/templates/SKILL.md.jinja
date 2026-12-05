@@ -155,7 +155,8 @@ Anywhere else the pending release is a notice, and `release` runs `registry` wit
 crates.io's trusted publishing cannot create a crate, so two operations do it locally, and `release bootstrap` is their shorthand.
 `release --new` lets a local release create each crate crates.io lacks, with `VERCTL_REGISTRY_TOKEN`, which it requires, and every other upload uses the trusted-publishing token when both are set; CI refuses `--new` and `bootstrap`.
 `release --stage-missing` (`VERCTL_STAGE_MISSING`, always set to `"true"` by `release.yml`) stages declared assets onto the mutable draft Release at HEAD when missing crates are the only proof failures.
-It publishes no crates and creates no tag, writes a job summary to `$GITHUB_STEP_SUMMARY` and `staged=true` to `--github-output`, and exits zero with `awaiting-bootstrap`.  
+When `VERCTL_TRUSTED_PUBLISHING_TOKEN` is set and `--releases-only` is unset, it publishes eligible existing crates.io crates that do not depend on a missing crate via OIDC first, skipping missing crates and their dependents.
+It creates no tag, writes a job summary to `$GITHUB_STEP_SUMMARY` and `staged=true` to `--github-output`, and exits zero with `awaiting-bootstrap`.  
 It is the release: its proofs, its draft Release, and the tag the draft's publish creates, so a workspace member gets no tag of its own.  
 `release trust [CRATE]...` lists each crate's entries, adds this repository's only when none matches, and enables crates.io `trustpub_only` unless `trusted_publishing_only = false` or `--allow-token-publish` (`VERCTL_ALLOW_TOKEN_PUBLISH`) opts out, with `VERCTL_OWNER_TOKEN`, and never edits another entry.
 `release bootstrap [CRATE]...` runs `release --new`, then `release trust` for each crate that run created, enabling `trustpub_only` on those new crates alone unless opted out; without `VERCTL_TRUSTED_PUBLISHING_TOKEN`, existing `trustpub_only` workspace crates and draft finalization are deferred to OIDC CI.
