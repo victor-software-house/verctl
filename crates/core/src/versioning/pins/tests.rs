@@ -817,8 +817,8 @@ fn a_whole_line_pattern_owns_its_line_and_nothing_else() {
         ),
     ];
     let suite = Suite::new("pins");
-    for (scenario, before, expected) in cases {
-        let root = suite.scenario("whole-line");
+    for (index, (scenario, before, expected)) in cases.into_iter().enumerate() {
+        let root = suite.scenario(&format!("whole-line-{index}"));
         root.file("SKILL.md", before);
         let pins = [Pin {
             file: PathBuf::from("SKILL.md"),

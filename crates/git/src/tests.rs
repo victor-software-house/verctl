@@ -1534,10 +1534,27 @@ fn shallow_clone_refuses_default_history_proof_instead_of_reporting_off_branch()
     let work = parent.path().join("work");
     git(
         &work,
-        &["fetch", "-q", "--depth", "1", "origin", upstream.sha("older")],
+        &[
+            "fetch",
+            "-q",
+            "--depth",
+            "1",
+            "origin",
+            upstream.sha("older"),
+        ],
     );
-    git(&work, &["checkout", "-q", "--detach", upstream.sha("older")]);
-    track(&work, "main", upstream.sha("tip"));
+    git(
+        &work,
+        &["checkout", "-q", "--detach", upstream.sha("older")],
+    );
+    git(
+        &work,
+        &[
+            "update-ref",
+            "refs/remotes/origin/main",
+            upstream.sha("tip"),
+        ],
+    );
 
     let error = super::prove_default_history(&work, &stock()).unwrap_err();
     insta::assert_snapshot!(
