@@ -22,10 +22,7 @@ use crate::publisher::Upload;
 
 /// The public index, and no variable for a `query`. Every check in these
 /// tests is a `query`, so none reads the index.
-const PUBLIC: QueryContext<'static> = QueryContext {
-    index: CRATES_IO_INDEX,
-    env: &[],
-};
+const PUBLIC: QueryContext<'static> = QueryContext::public();
 
 fn entry(name: &str, version: &str) -> publish::Entry {
     publish::Entry {

@@ -191,11 +191,33 @@ impl Check {
     /// private registry needs the same credential. A check that publishes
     /// nothing passes none.
     pub fn lists(&self, index: &str, version: &str, env: &[(&str, &str)]) -> Result<bool> {
+        self.lists_with_token(index, version, env, None)
+    }
+
+    /// Like [`Self::lists`], using `token` directly for [`Self::Npm`] checks
+    /// before falling back to known npm token variables in `env`.
+    ///
+    /// Pass the caller's configured registry token here so custom
+    /// `--registry-token-env` variable names authenticate private npm probes
+    /// without scanning arbitrary environment variables.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::lists`].
+    pub fn lists_with_token(
+        &self,
+        index: &str,
+        version: &str,
+        env: &[(&str, &str)],
+        token: Option<&str>,
+    ) -> Result<bool> {
         match self {
             Self::CratesIo { name } => crates_io_lists(index, name, version),
             Self::Npm { registry, name } => {
-                let token = npm_token_from_env(env);
-                npm::npm_version_ready(registry, name, version, token)
+                let effective = token
+                    .filter(|val| !val.is_empty())
+                    .or_else(|| npm_token_from_env(env));
+                npm::npm_version_ready(registry, name, version, effective)
             }
             Self::Query { argv, dir } => query_lists(argv, dir, version, env),
             Self::Unchecked => Ok(false),
@@ -258,10 +280,28 @@ pub fn wait_listed(
     env: &[(&str, &str)],
     delays: &[Duration],
 ) -> Result<()> {
+    wait_listed_with_token(check, index, coord, version, env, None, delays)
+}
+
+/// Like [`wait_listed`], passing an explicit `token` through to
+/// [`Check::lists_with_token`].
+///
+/// # Errors
+///
+/// Returns the same errors as [`wait_listed`].
+pub fn wait_listed_with_token(
+    check: &Check,
+    index: &str,
+    coord: &str,
+    version: &str,
+    env: &[(&str, &str)],
+    token: Option<&str>,
+    delays: &[Duration],
+) -> Result<()> {
     let mut last_error = None;
     for delay in delays {
         thread::sleep(*delay);
-        match check.lists(index, version, env) {
+        match check.lists_with_token(index, version, env, token) {
             Ok(true) => return Ok(()),
             Ok(false) => last_error = None,
             Err(error) => last_error = Some(error),

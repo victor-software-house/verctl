@@ -78,10 +78,11 @@ pub(super) fn upload_action(
     policy: &UploadPolicy<'_>,
     deferred: &[String],
 ) -> Result<UploadAction> {
+    let token = policy.registry_token.map(|tok| tok.env().1);
     let already_listed = !matches!(&upload.check, registry::Check::Unchecked)
         && upload
             .check
-            .lists(policy.crates_io.index, &upload.version, query_env)
+            .lists_with_token(policy.crates_io.index, &upload.version, query_env, token)
             .with_context(|| coord.to_owned())?;
     if already_listed {
         return Ok(UploadAction::AlreadyListed);
