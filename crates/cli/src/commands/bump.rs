@@ -78,8 +78,8 @@ fn empty_bump_report(
 
 pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
     ensure!(
-        args.prerelease.is_none() || !args.graduate,
-        "--prerelease and --graduate cannot be used together"
+        args.prerelease.is_none() || !args.promote,
+        "--prerelease and --promote cannot be used together"
     );
     let dry_run = args.dry_run();
     let mode = args.writes();
@@ -89,7 +89,7 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
         .prerelease
         .clone()
         .map(VersionAction::Prerelease)
-        .or_else(|| args.graduate.then_some(VersionAction::Graduate));
+        .or_else(|| args.promote.then_some(VersionAction::Promote));
     let overrides = Overrides::for_action(&config, action, &args.packages)?;
     let fragments = fragment::load_dir(&args.dir)?;
     let root = &config::root_of(&config_path);
@@ -191,8 +191,8 @@ fn open_version_pr(
     let Some((token, version_pr)) = target else {
         return Ok(None);
     };
-    let graduated = graduated_names(plan);
-    let body = release::structured_pr_body(rendered, plan, &graduated, proposal_template)?;
+    let promoted = promoted_names(plan);
+    let body = release::structured_pr_body(rendered, plan, &promoted, proposal_template)?;
     Ok(
         release::open_or_update_pr_with_body(root, token, version_pr, paths, &body)?
             .map(|opened| opened.url),
@@ -250,7 +250,7 @@ fn read_optional_template(root: &Path, path: Option<&Path>) -> Result<Option<Str
     .transpose()
 }
 
-fn graduated_names(plan: &[prepare::PlanEntry]) -> Vec<String> {
+fn promoted_names(plan: &[prepare::PlanEntry]) -> Vec<String> {
     plan.iter()
         .filter(|entry| {
             Version::parse(&entry.from).is_ok_and(|ver| !ver.pre.is_empty())

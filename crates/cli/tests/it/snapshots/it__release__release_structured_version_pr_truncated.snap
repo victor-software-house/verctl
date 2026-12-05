@@ -1,8 +1,8 @@
 ---
 source: crates/cli/tests/it/release.rs
-description: Stage-2 truncated structured Version PR body keeping bump table, callouts, and graduation marker
+description: Stage-2 truncated structured Version PR body keeping bump table, callouts, and promotion marker
 ---
-> Graduating prerelease to stable.
+> Promoting prerelease to stable.
 
 | Package | From | To | Bump | Status |
 |:--|:--|:--|:--|:--|
@@ -18,4 +18,4 @@ The rest of the changelog is in the changelog files in this pull request's diff.
 
 - Breaking note.
 
-<!-- verctl:graduate:demo -->
+<!-- verctl:promote:demo -->

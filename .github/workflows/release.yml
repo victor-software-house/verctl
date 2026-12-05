@@ -220,16 +220,16 @@ on:
           current train.
         type: string
         default: ""
-      graduate:
+      promote:
         description: >-
-          Graduate targeted prerelease packages back to stable on the Version
+          Promote targeted prerelease packages back to stable on the Version
           PR when propose runs. Cannot be combined with prerelease.
         type: boolean
         default: false
       packages:
         description: >-
           Optional comma-separated package names scoping prerelease or
-          graduate. Empty applies to all declared packages.
+          promote. Empty applies to all declared packages.
         type: string
         default: ""
     secrets:
@@ -783,6 +783,6 @@ jobs:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           VERCTL_PR: "true"
           VERCTL_PRERELEASE: ${{ inputs.prerelease }}
-          VERCTL_GRADUATE: ${{ inputs.graduate }}
+          VERCTL_PROMOTE: ${{ inputs.promote }}
           VERCTL_PACKAGE: ${{ inputs.packages }}
         run: mise exec -- ver bump

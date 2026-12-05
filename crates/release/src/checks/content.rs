@@ -315,7 +315,7 @@ impl Replay {
     }
 }
 
-/// Infer only the target prerelease mode (`Tag` or `Graduate`) for packages
+/// Infer only the target prerelease mode (`Tag` or `Promote`) for packages
 /// whose merge-base config omits `prerelease`, based on the prerelease tag
 /// change between the merge-base manifest and HEAD.
 ///
@@ -344,7 +344,7 @@ fn infer_prerelease_overrides(config: &Config, replay_root: &Path, head_root: &P
         };
         let base_is_pre = !bump::unreleased(&base_cur.version) && !base_ver.pre.is_empty();
         if base_is_pre && head_ver.pre.is_empty() {
-            per_package.insert(spec.name.clone(), PrereleaseIntent::Graduate);
+            per_package.insert(spec.name.clone(), PrereleaseIntent::Promote);
         } else if !head_ver.pre.is_empty()
             && let Some(head_tag) = bump::current_prerelease(&head_cur.version)
             && Some(&head_tag) != bump::current_prerelease(&base_cur.version).as_ref()

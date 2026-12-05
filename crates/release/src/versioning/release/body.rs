@@ -4,7 +4,7 @@
 //! All Markdown structure lives declaratively in
 //! `crates/core/templates/version-pr.md.jinja` and
 //! `version-pr-plain.md.jinja` rendered through [`verctl_core::changelog`].
-//! This module handles truncation budgets and parsing of the hidden graduation
+//! This module handles truncation budgets and parsing of the hidden promotion
 //! marker.
 
 use std::collections::BTreeSet;
@@ -36,39 +36,37 @@ const STRUCTURED_BODY_BUDGET: usize = 60_000;
 /// truncation note.
 const CUT_SEPARATOR_LEN: usize = 2;
 
-/// Hidden HTML marker prefix emitted by `version-pr.jinja` for graduation
+/// Hidden HTML marker prefix emitted by `version-pr.md.jinja` for promotion
 /// Version PRs.
-const GRADUATE_MARKER_PREFIX: &str = "<!-- verctl:graduate:";
+const PROMOTE_MARKER_PREFIX: &str = "<!-- verctl:promote:";
 
-/// Hidden HTML marker suffix closing [`GRADUATE_MARKER_PREFIX`].
-const GRADUATE_MARKER_SUFFIX: &str = " -->";
+/// Hidden HTML marker suffix closing [`PROMOTE_MARKER_PREFIX`].
+const PROMOTE_MARKER_SUFFIX: &str = " -->";
 
-/// The plain PR body rendered through `version-pr.jinja` and safely truncated
-/// under [`PR_BODY_LIMIT`].
+/// The plain PR body rendered through `version-pr-plain.md.jinja` and safely
+/// truncated under [`PR_BODY_LIMIT`].
 ///
 /// # Errors
 ///
-/// Returns an error when rendering the stock `version-pr.jinja` template
-/// fails.
+/// Returns an error when rendering the stock template fails.
 pub fn pr_body(changelog: &str) -> Result<String> {
-    pr_body_with_graduated(changelog, &[])
+    pr_body_with_promoted(changelog, &[])
 }
 
-/// Like [`pr_body`], passing `graduated` package names to `version-pr.jinja`
-/// so `close_stale_pr_for` keeps an open graduation Version PR alive across
-/// unrelated default-branch pushes.
+/// Like [`pr_body`], passing `promoted` package names to
+/// `version-pr-plain.md.jinja` so `close_stale_pr_for` keeps an open promotion
+/// Version PR alive across unrelated default-branch pushes.
 ///
 /// # Errors
 ///
-/// Returns an error when rendering the stock `version-pr.jinja` template
-/// fails.
-pub fn pr_body_with_graduated(changelog: &str, graduated: &[String]) -> Result<String> {
-    let names = normalized_graduated(graduated);
+/// Returns an error when rendering the stock template fails.
+pub fn pr_body_with_promoted(changelog: &str, promoted: &[String]) -> Result<String> {
+    let names = normalized_promoted(promoted);
     let body = changelog.trim();
     let full = render_version_pr_body(&VersionPrBodyInput {
         changelog: body,
         truncated: false,
-        graduated: &names,
+        promoted: &names,
     })?;
     if body.is_empty() || full.chars().count() <= PR_BODY_LIMIT {
         return Ok(full);
@@ -76,7 +74,7 @@ pub fn pr_body_with_graduated(changelog: &str, graduated: &[String]) -> Result<S
     let shell_len = render_version_pr_body(&VersionPrBodyInput {
         changelog: "",
         truncated: true,
-        graduated: &names,
+        promoted: &names,
     })?
     .chars()
     .count();
@@ -89,11 +87,11 @@ pub fn pr_body_with_graduated(changelog: &str, graduated: &[String]) -> Result<S
     render_version_pr_body(&VersionPrBodyInput {
         changelog: kept,
         truncated: true,
-        graduated: &names,
+        promoted: &names,
     })
 }
 
-/// Render a structured Version PR body via `version-pr.jinja` (or a custom
+/// Render a structured Version PR body via `version-pr.md.jinja` (or a custom
 /// `template`), applying multi-stage truncation to stay within GitHub's
 /// 65,536-character pull request body limit.
 ///
@@ -110,10 +108,10 @@ pub fn pr_body_with_graduated(changelog: &str, graduated: &[String]) -> Result<S
 pub fn structured_pr_body(
     rendered: &RenderedRelease,
     plan: &[PlanEntry],
-    graduated: &[String],
+    promoted: &[String],
     template: Option<&str>,
 ) -> Result<String> {
-    let names = normalized_graduated(graduated);
+    let names = normalized_promoted(promoted);
     let rows = build_package_rows(plan, &rendered.breaking_packages);
     let prerelease_tag = plan.iter().find_map(|entry| {
         let ver = Version::parse(&entry.to).ok()?;
@@ -123,7 +121,7 @@ pub fn structured_pr_body(
     let mode_banner_owned = if names.is_empty() {
         prerelease_tag.map(|tag| format!("Prerelease train active (`{tag}`)."))
     } else {
-        Some("Graduating prerelease to stable.".to_owned())
+        Some("Promoting prerelease to stable.".to_owned())
     };
     let mode_banner = mode_banner_owned.as_deref();
     let stage_one = render_structured(
@@ -137,7 +135,7 @@ pub fn structured_pr_body(
             sections: &rendered.sections,
             omit_details: false,
             truncated: false,
-            graduated: &names,
+            promoted: &names,
         },
     )?;
     if stage_one.chars().count() <= STRUCTURED_BODY_BUDGET {
@@ -154,13 +152,13 @@ pub fn structured_pr_body(
             sections: &rendered.sections,
             omit_details: true,
             truncated: true,
-            graduated: &names,
+            promoted: &names,
         },
     )?;
     if stage_two.chars().count() <= PR_BODY_LIMIT {
         return Ok(stage_two);
     }
-    pr_body_with_graduated(&stage_two, &names)
+    pr_body_with_promoted(&stage_two, &names)
 }
 
 fn render_structured(
@@ -182,14 +180,14 @@ fn build_package_rows(
             let from_pre = Version::parse(&entry.from).is_ok_and(|ver| !ver.pre.is_empty());
             let to_pre = Version::parse(&entry.to).is_ok_and(|ver| !ver.pre.is_empty());
             let bump = if from_pre && !to_pre && entry.bump == Bump::None {
-                "graduate".to_owned()
+                "promote".to_owned()
             } else if to_pre && entry.bump == Bump::None {
                 "prerelease".to_owned()
             } else {
                 entry.bump.as_str().to_owned()
             };
             let status = if from_pre && !to_pre {
-                "graduating"
+                "promoting"
             } else if to_pre {
                 "prerelease"
             } else if breaking_packages.contains(&entry.name) {
@@ -208,8 +206,8 @@ fn build_package_rows(
         .collect()
 }
 
-fn normalized_graduated(graduated: &[String]) -> Vec<String> {
-    let mut names: Vec<String> = graduated
+fn normalized_promoted(promoted: &[String]) -> Vec<String> {
+    let mut names: Vec<String> = promoted
         .iter()
         .map(|name| name.trim().to_owned())
         .filter(|name| !name.is_empty())
@@ -219,15 +217,15 @@ fn normalized_graduated(graduated: &[String]) -> Vec<String> {
     names
 }
 
-/// Extract package names listed in a `<!-- verctl:graduate:... -->` marker
+/// Extract package names listed in a `<!-- verctl:promote:... -->` marker
 /// from a pull request body.
 #[must_use]
-pub fn graduated_packages_in_body(body: &str) -> Vec<String> {
-    let Some(start) = body.rfind(GRADUATE_MARKER_PREFIX) else {
+pub fn promoted_packages_in_body(body: &str) -> Vec<String> {
+    let Some(start) = body.rfind(PROMOTE_MARKER_PREFIX) else {
         return Vec::new();
     };
-    let rest = &body[start + GRADUATE_MARKER_PREFIX.len()..];
-    let Some(end) = rest.find(GRADUATE_MARKER_SUFFIX) else {
+    let rest = &body[start + PROMOTE_MARKER_PREFIX.len()..];
+    let Some(end) = rest.find(PROMOTE_MARKER_SUFFIX) else {
         return Vec::new();
     };
     rest[..end]

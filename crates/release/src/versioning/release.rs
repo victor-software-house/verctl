@@ -24,7 +24,7 @@ mod pr;
 mod rollup;
 
 pub use body::{
-    PR_BODY_LIMIT, graduated_packages_in_body, pr_body, pr_body_with_graduated, structured_pr_body,
+    PR_BODY_LIMIT, pr_body, pr_body_with_promoted, promoted_packages_in_body, structured_pr_body,
 };
 pub use notes::{
     HeadingMeta, ReleaseArtifacts, compare_urls_for, compare_urls_from, heading_date_for,
@@ -33,7 +33,7 @@ pub use notes::{
 use pr::Origin;
 pub use pr::{
     FragmentOrigin, PrAction, RecoveredFragment, VersionPr, close_stale_pr, close_stale_pr_for,
-    credits, open_or_update_pr, open_or_update_pr_with_body, open_or_update_pr_with_graduated,
+    credits, open_or_update_pr, open_or_update_pr_with_body, open_or_update_pr_with_promoted,
     origins, origins_from, origins_with, recovered_fragments, recovered_fragments_from,
 };
 pub use rollup::validate_supersedes_graph;
@@ -134,7 +134,7 @@ pub struct RenderedRelease {
     pub breaking_packages: BTreeSet<String>,
     /// Lifted highlight bullets across all planned packages.
     pub highlights: Vec<String>,
-    /// Aggregated graduation rollup counts when any package graduated.
+    /// Aggregated promotion rollup counts when any package promoted to stable.
     pub rollup: Option<VersionPrRollup>,
 }
 
@@ -187,7 +187,7 @@ pub fn changelog_sections_with_dependencies(
 
 /// Render every planned package's `CHANGELOG.md` section declaratively through
 /// `changelog-section.jinja` while collecting structured Version PR data
-/// (breaking changes, highlights, graduation rollup counts, and neutralized
+/// (breaking changes, highlights, promotion rollup counts, and neutralized
 /// per-package previews).
 ///
 /// # Errors
@@ -208,10 +208,10 @@ pub fn render_release_notes(
     let mut breaking_packages = BTreeSet::new();
     let mut highlights = Vec::new();
     let mut rollup_totals = VersionPrRollup::default();
-    let mut any_graduated = false;
+    let mut any_promoted = false;
 
     for entry in plan {
-        let graduating = is_prerelease(&entry.from) && !is_prerelease(&entry.to);
+        let promoting = is_prerelease(&entry.from) && !is_prerelease(&entry.to);
         let matching: Vec<&Fragment> = fragments
             .iter()
             .filter(|fragment| {
@@ -222,9 +222,9 @@ pub fn render_release_notes(
                         .any(|package| package.name == entry.name)
             })
             .collect();
-        let resolved = if graduating {
-            any_graduated = true;
-            let rolled = rollup::resolve_graduation(&matching)?;
+        let resolved = if promoting {
+            any_promoted = true;
+            let rolled = rollup::resolve_promotion(&matching)?;
             rollup_totals.kept += rolled.stats.kept;
             rollup_totals.superseded += rolled.stats.superseded;
             rollup_totals.prerelease_only += rolled.stats.prerelease_only;
@@ -300,7 +300,7 @@ pub fn render_release_notes(
         breaking,
         breaking_packages,
         highlights,
-        rollup: any_graduated.then_some(rollup_totals),
+        rollup: any_promoted.then_some(rollup_totals),
     })
 }
 

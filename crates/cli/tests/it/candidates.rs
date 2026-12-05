@@ -84,7 +84,7 @@ fn released_repo<'suite>(suite: &'suite Suite, name: &str, setting: &str) -> Tes
 }
 
 /// Entering with `patch-rc`, continuing automatically on `patch`, and
-/// graduating via `--graduate` requires zero `.config/ver.toml` edits and
+/// promoting via `--promote` requires zero `.config/ver.toml` edits and
 /// lists both candidate fragments in the stable section.
 #[test]
 fn two_candidates_then_stable_lists_both_in_the_stable_section() {
@@ -98,7 +98,7 @@ fn two_candidates_then_stable_lists_both_in_the_stable_section() {
     repo.commit("fix: the tag (#3)");
     release(&repo, "chore: release demo 0.8.2-rc.2 (#4)");
     assert_eq!(read(&repo, "Cargo.toml"), manifest("0.8.2-rc.2"));
-    release_args(&repo, &["--graduate"], "chore: release demo 0.8.2 (#6)");
+    release_args(&repo, &["--promote"], "chore: release demo 0.8.2 (#6)");
     assert_eq!(read(&repo, "Cargo.toml"), manifest("0.8.2"));
     assert_eq!(
         read(&repo, "CHANGELOG.md"),
@@ -170,7 +170,7 @@ fn a_reused_fragment_name_links_each_entry_to_its_own_pull_request() {
     fragment_with(&repo, "fix.md", "patch-rc", "Fix the old bug.");
     repo.commit("fix: the old bug (#1)");
     release(&repo, "chore: release demo 0.8.2-rc.1 (#2)");
-    fragment_with(&repo, "fix.md", "graduate", "Fix the new bug.");
+    fragment_with(&repo, "fix.md", "promote", "Fix the new bug.");
     repo.commit("fix: the new bug (#3)");
     release(&repo, "chore: release demo 0.8.2 (#4)");
     assert!(
@@ -188,7 +188,7 @@ fn a_reused_fragment_name_links_each_entry_to_its_own_pull_request() {
 }
 
 /// A shallow clone that ends before a candidate's Version PR would build a
-/// short stable section, so `version --graduate` fails, naming the commit, and
+/// short stable section, so `bump --promote` fails, naming the commit, and
 /// writes nothing.
 #[test]
 fn a_shallow_clone_fails_before_any_file_changes() {
@@ -202,7 +202,7 @@ fn a_shallow_clone_fails_before_any_file_changes() {
     repo.file(".git/shallow", format!("{tip}\n"));
     let cargo = read(&repo, "Cargo.toml");
     let changelog = read(&repo, "CHANGELOG.md");
-    let output = version_args(repo.path(), &["--graduate"]);
+    let output = version_args(repo.path(), &["--promote"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     assert!(stderr.contains(&tip), "{stderr}");
@@ -210,17 +210,17 @@ fn a_shallow_clone_fails_before_any_file_changes() {
     assert_eq!(read(&repo, "CHANGELOG.md"), changelog);
 }
 
-/// An empty-body `graduate` fragment graduates cleanly using the recovered
+/// An empty-body `promote` fragment promotes cleanly using the recovered
 /// candidate fragments without emitting a blank bullet.
 #[test]
-fn empty_body_graduate_fragment_rolls_up_candidates_cleanly() {
-    let suite = Suite::new("candidates-empty-graduate");
-    let repo = released_repo(&suite, "empty-grad", "");
+fn empty_body_promote_fragment_rolls_up_candidates_cleanly() {
+    let suite = Suite::new("candidates-empty-promote");
+    let repo = released_repo(&suite, "empty-promote", "");
     fragment_with(&repo, "one.md", "patch-rc", "Add feature one.");
     repo.commit("feat: one (#1)");
     release(&repo, "chore: release demo 0.8.2-rc.1 (#2)");
-    fragment_with(&repo, "grad.md", "graduate", "");
-    repo.commit("chore: graduate (#3)");
+    fragment_with(&repo, "prom.md", "promote", "");
+    repo.commit("chore: promote (#3)");
     release(&repo, "chore: release demo 0.8.2 (#4)");
     assert!(read(&repo, "Cargo.toml").contains(r#"version = "0.8.2""#));
     assert!(
@@ -238,11 +238,11 @@ fn empty_body_graduate_fragment_rolls_up_candidates_cleanly() {
     );
 }
 
-/// Graduation rollup omits `prerelease_only` fragments, omits superseded
+/// Promotion rollup omits `prerelease_only` fragments, omits superseded
 /// entries while merging their PR links onto the superseding bullet, and
 /// substitutes `stable_summary` with scope and migration instructions.
 #[test]
-fn graduation_rollup_resolves_supersedes_prerelease_only_and_stable_summary() {
+fn promotion_rollup_resolves_supersedes_prerelease_only_and_stable_summary() {
     let suite = Suite::new("candidates-structured-rollup");
     let repo = released_repo(&suite, "rollup", "");
     repo.file(
@@ -312,7 +312,7 @@ fn graduation_rollup_resolves_supersedes_prerelease_only_and_stable_summary() {
     );
     repo.commit("feat: rename Foo to Bar (#3)");
     release(&repo, "chore: release demo 0.9.0-rc.2 (#4)");
-    release_args(&repo, &["--graduate"], "chore: release demo 0.9.0 (#5)");
+    release_args(&repo, &["--promote"], "chore: release demo 0.9.0 (#5)");
 
     assert!(
         read(&repo, "CHANGELOG.md").starts_with(indoc! {"
@@ -384,11 +384,11 @@ fn version_check_preserves_date_across_midnight_and_consumes_release_header() {
     );
 }
 
-/// `check versions` replays a config-free `--graduate` Version PR
+/// `check versions` replays a config-free `--promote` Version PR
 /// deterministically and rejects a forged numeric version jump.
 #[test]
-fn version_check_replays_config_free_graduation_and_rejects_forged_jump() {
-    let suite = Suite::new("candidates-replay-graduate");
+fn version_check_replays_config_free_promotion_and_rejects_forged_jump() {
+    let suite = Suite::new("candidates-replay-promote");
     let repo = released_repo(&suite, "replay", "");
     fragment_with(&repo, "one.md", "patch-rc", "Add feature one.");
     repo.commit("feat: one (#1)");
@@ -396,7 +396,7 @@ fn version_check_replays_config_free_graduation_and_rejects_forged_jump() {
     let tip = common::git(repo.path(), &["rev-parse", "HEAD"]);
     repo.git(&["update-ref", "refs/remotes/origin/main", &tip]);
     repo.git(&["checkout", "-q", "-b", "verctl/release/main"]);
-    release_args(&repo, &["--graduate"], "chore: release demo 0.8.2");
+    release_args(&repo, &["--promote"], "chore: release demo 0.8.2");
 
     let valid = common::verctl()
         .current_dir(repo.path())
@@ -421,11 +421,11 @@ fn version_check_replays_config_free_graduation_and_rejects_forged_jump() {
     assert!(stderr.contains("package.version"), "{stderr}");
 }
 
-/// `release.yml` sets `VERCTL_PRERELEASE` beside `VERCTL_GRADUATE=false`:
-/// `ver version` accepts that combination, enters `rc`, and rejects setting
+/// `release.yml` sets `VERCTL_PRERELEASE` beside `VERCTL_PROMOTE=false`:
+/// `ver bump` accepts that combination, enters `rc`, and rejects setting
 /// both to active values at once.
 #[test]
-fn version_accepts_prerelease_env_beside_false_graduate_and_rejects_both_active() {
+fn version_accepts_prerelease_env_beside_false_promote_and_rejects_both_active() {
     let suite = Suite::new("candidates-env-prerelease");
     let repo = released_repo(&suite, "env-pre", "");
     fragment(&repo, "feat.md", "Add env support.");
@@ -434,21 +434,21 @@ fn version_accepts_prerelease_env_beside_false_graduate_and_rejects_both_active(
     let conflict = common::verctl()
         .current_dir(repo.path())
         .env("VERCTL_PRERELEASE", "rc")
-        .env("VERCTL_GRADUATE", "true")
+        .env("VERCTL_PROMOTE", "true")
         .args(["bump", "--no-pr"])
         .output()
         .expect("conflict");
     assert!(!conflict.status.success());
     let stderr = String::from_utf8_lossy(&conflict.stderr);
     assert!(
-        stderr.contains("--prerelease and --graduate cannot be used together"),
+        stderr.contains("--prerelease and --promote cannot be used together"),
         "{stderr}"
     );
 
     let output = common::verctl()
         .current_dir(repo.path())
         .env("VERCTL_PRERELEASE", "rc")
-        .env("VERCTL_GRADUATE", "false")
+        .env("VERCTL_PROMOTE", "false")
         .env("VERCTL_PACKAGE", "demo")
         .args(["bump", "--no-pr"])
         .output()

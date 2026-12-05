@@ -805,22 +805,26 @@ fn ci_only_flags_stay_long_only() {
 }
 
 #[test]
-fn bump_prerelease_graduate_and_package_flags_and_env() {
+fn bump_prerelease_promote_and_package_flags_and_env() {
     let args = bump_from(&["--prerelease", "rc", "--package", "core,cli"]);
     assert_eq!(args.prerelease.as_ref().map(Prerelease::as_str), Some("rc"));
-    assert!(!args.graduate);
+    assert!(!args.promote);
     assert_eq!(args.packages, ["core", "cli"]);
 
-    let args = bump_from(&["--graduate", "--package", "core"]);
-    assert!(args.graduate);
+    let args = bump_from(&["--promote", "--package", "core"]);
+    assert!(args.promote);
     assert!(args.prerelease.is_none());
     assert_eq!(args.packages, ["core"]);
+
+    let old_flag = parse(&["verctl", "bump", "--graduate"]).expect_err("--graduate is gone");
+    assert_eq!(old_flag.kind(), ErrorKind::UnknownArgument);
+    assert_eq!(old_flag.exit_code(), 2);
 
     let root = Cli::command();
     let bump = root.find_subcommand("bump").expect("bump");
     for (long_name, env_name) in [
         ("prerelease", "VERCTL_PRERELEASE"),
-        ("graduate", "VERCTL_GRADUATE"),
+        ("promote", "VERCTL_PROMOTE"),
         ("package", "VERCTL_PACKAGE"),
     ] {
         let arg = bump

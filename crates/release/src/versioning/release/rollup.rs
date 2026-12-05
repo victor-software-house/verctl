@@ -1,4 +1,4 @@
-//! Prerelease graduation rollup resolution (`prerelease_only`, `supersedes`,
+//! Prerelease promotion rollup resolution (`prerelease_only`, `supersedes`,
 //! and `stable_summary`) plus cycle detection for `_.supersedes`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,14 +8,14 @@ use anyhow::{Result, bail};
 use verctl_core::changelog::{SupersededEntry, VersionPrRollup};
 use verctl_core::fragment::Fragment;
 
-/// One surviving fragment after graduation rollup resolution.
+/// One surviving fragment after promotion rollup resolution.
 pub(super) struct ResolvedEntry<'a> {
     pub(super) fragment: &'a Fragment,
     pub(super) summary: &'a str,
     pub(super) superseded_paths: Vec<&'a Path>,
 }
 
-/// Output of [`resolve_graduation`]: surviving entries in chronological order
+/// Output of [`resolve_promotion`]: surviving entries in chronological order
 /// plus audit counts for the Version PR body.
 pub(super) struct RollupOutput<'a> {
     pub(super) entries: Vec<ResolvedEntry<'a>>,
@@ -98,7 +98,7 @@ fn dfs_supersedes<'a>(
 /// # Errors
 ///
 /// Returns an error when `_.supersedes` contains a cycle.
-pub(super) fn resolve_graduation<'a>(fragments: &[&'a Fragment]) -> Result<RollupOutput<'a>> {
+pub(super) fn resolve_promotion<'a>(fragments: &[&'a Fragment]) -> Result<RollupOutput<'a>> {
     let owned_check: Vec<Fragment> = fragments
         .iter()
         .map(|fragment| (*fragment).clone())

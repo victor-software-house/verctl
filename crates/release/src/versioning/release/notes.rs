@@ -141,9 +141,9 @@ fn previous_compare_version(
     from: &str,
     to: &str,
 ) -> Option<String> {
-    let graduating = Version::parse(from).is_ok_and(|ver| !ver.pre.is_empty())
+    let promoting = Version::parse(from).is_ok_and(|ver| !ver.pre.is_empty())
         && Version::parse(to).is_ok_and(|ver| ver.pre.is_empty());
-    if graduating && let Ok(existing) = fs::read_to_string(changelog_path) {
+    if promoting && let Ok(existing) = fs::read_to_string(changelog_path) {
         for listed in changelog_versions(&existing, name) {
             if Version::parse(listed).is_ok_and(|ver| ver.pre.is_empty()) {
                 return Some(listed.to_owned());

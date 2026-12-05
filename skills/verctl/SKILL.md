@@ -119,9 +119,9 @@ A crate crates.io lacks first publishes through `verctl release --new`, which pu
 Enter a prerelease train without editing `.config/ver.toml` by suffixing a fragment bump with `-<tag>` (such as `minor-rc` or `patch!-rc`).
 You can also run `ver bump --prerelease <tag>` (`VERCTL_PRERELEASE`).
 Once a manifest has `<base>-<tag>.<count>`, later fragments stay on `<tag>` automatically, and zero pending fragments are a no-op.
-Graduate back to stable with `ver bump --graduate --pr` (`VERCTL_GRADUATE`, or `graduate: true` on `release.yml`), or with a `<package>: graduate` fragment.
+Promote back to stable with `ver bump --promote --pr` (`VERCTL_PROMOTE`, or `promote: true` on `release.yml`), or with a `<package>: promote` fragment.
 Pass `--package <name>` (`VERCTL_PACKAGE`) to scope multi-package repos.
-Static `prerelease: <tag>` in `.config/ver.toml` stays available for permanent prerelease channels, and must be removed before graduating.
+Static `prerelease: <tag>` in `.config/ver.toml` stays available for permanent prerelease channels, and must be removed before promoting.
 `verctl instructions` contains the version rules and what each publisher does with a candidate.
 
 ## Changelog

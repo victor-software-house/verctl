@@ -35,11 +35,11 @@ pub struct PlanEntry {
 pub enum VersionAction {
     /// Start or switch targeted packages to this prerelease tag.
     Prerelease(Prerelease),
-    /// Graduate targeted prerelease packages back to stable.
-    Graduate,
+    /// Promote targeted prerelease packages back to stable.
+    Promote,
 }
 
-/// Explicit prerelease transitions requested for one `version` run, scoped
+/// Explicit prerelease transitions requested for one `bump` run, scoped
 /// either to named packages or to every package in the config.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Overrides {
@@ -50,7 +50,7 @@ pub struct Overrides {
 }
 
 impl Overrides {
-    /// Build validated overrides for a CLI or workflow-dispatch `version`
+    /// Build validated overrides for a CLI or workflow-dispatch `bump`
     /// action and optional `--package` filter.
     ///
     /// # Errors
@@ -65,13 +65,13 @@ impl Overrides {
         let Some(action) = action else {
             ensure!(
                 packages.is_empty(),
-                "--package requires --prerelease or --graduate"
+                "--package requires --prerelease or --promote"
             );
             return Ok(Self::default());
         };
         let intent = match action {
             VersionAction::Prerelease(tag) => PrereleaseIntent::Tag(tag),
-            VersionAction::Graduate => PrereleaseIntent::Graduate,
+            VersionAction::Promote => PrereleaseIntent::Promote,
         };
         let trimmed: Vec<String> = packages
             .iter()
@@ -130,8 +130,8 @@ enum OverrideScope {
 /// prerelease (`<base>-<tag>.<count>`) stays on `<tag>` automatically across
 /// subsequent bumps and stays unchanged when no fragment is pending.
 /// A package moves without a pending bump when its static `prerelease` tag
-/// advances, a fragment requests `<bump>-<tag>` or `graduate`, or `version`
-/// receives `--prerelease` or `--graduate`.
+/// advances, a fragment requests `<bump>-<tag>` or `promote`, or `bump`
+/// receives `--prerelease` or `--promote`.
 ///
 /// # Errors
 ///
@@ -139,7 +139,7 @@ enum OverrideScope {
 ///
 /// - a fragment names a package the config does not declare,
 /// - fragments carry conflicting prerelease intents for one package,
-/// - graduation is requested on a non-prerelease package or a package whose
+/// - promotion is requested on a non-prerelease package or a package whose
 ///   `.config/ver.toml` statically pins `prerelease`,
 /// - a package's driver or manifest cannot be resolved or read,
 /// - its current version cannot be read, or
@@ -179,7 +179,7 @@ pub fn plan_with_dependencies(
 /// # Errors
 ///
 /// Returns an error under the conditions of [`plan_with_dependencies`], or
-/// when `overrides` requests `--graduate` while no targeted package is on a
+/// when `overrides` requests `--promote` while no targeted package is on a
 /// prerelease version.
 pub fn plan_with_overrides(
     config: &Config,
@@ -189,7 +189,7 @@ pub fn plan_with_overrides(
 ) -> Result<(Vec<PlanEntry>, DependentRewrites)> {
     let folded = fold_fragments(config, fragments)?;
     let mut entries: BTreeMap<String, PlanEntry> = BTreeMap::new();
-    let mut graduated_any = false;
+    let mut promoted_any = false;
     for (name, demand) in folded {
         let spec = config.find(&name)?;
         let current = spec.current(config, root)?;
@@ -223,7 +223,7 @@ pub fn plan_with_overrides(
             continue;
         }
         if is_prerelease && target.is_none() {
-            graduated_any = true;
+            promoted_any = true;
         }
         current
             .driver
@@ -241,8 +241,8 @@ pub fn plan_with_overrides(
             },
         );
     }
-    if overrides.default == Some(PrereleaseIntent::Graduate) && !graduated_any {
-        bail!("no package is currently on a prerelease version to graduate");
+    if overrides.default == Some(PrereleaseIntent::Promote) && !promoted_any {
+        bail!("no package is currently on a prerelease version to promote");
     }
     let rewrites = cascade_dependents(config, root, overrides, &mut entries)?;
     Ok((entries.into_values().collect(), rewrites))
@@ -297,7 +297,7 @@ fn merge_intent(
             demand.intent = Some(next.clone());
             demand.intent_source = Some(source.to_path_buf());
         }
-        (Some(PrereleaseIntent::Graduate), PrereleaseIntent::Graduate) => {}
+        (Some(PrereleaseIntent::Promote), PrereleaseIntent::Promote) => {}
         (Some(PrereleaseIntent::Tag(existing)), PrereleaseIntent::Tag(incoming)) => {
             if incoming.as_str() > existing.as_str() {
                 demand.intent = Some(PrereleaseIntent::Tag(incoming.clone()));
@@ -334,12 +334,12 @@ fn resolve_prerelease_target(
     if let Some((intent, scope)) = requested {
         return match intent {
             PrereleaseIntent::Tag(tag) => Ok(Some(tag.clone())),
-            PrereleaseIntent::Graduate => {
+            PrereleaseIntent::Promote => {
                 if let Some(pinned) = &spec.prerelease
                     && (scope == OverrideScope::Named || is_prerelease)
                 {
                     bail!(
-                        "package {}: cannot graduate while config sets `prerelease = {:?}`; remove `prerelease` from config first",
+                        "package {}: cannot promote while config sets `prerelease = {:?}`; remove `prerelease` from config first",
                         spec.name,
                         pinned.as_str()
                     );
@@ -347,7 +347,7 @@ fn resolve_prerelease_target(
                 if !is_prerelease {
                     if scope == OverrideScope::Named {
                         bail!(
-                            "package {} ({current_version}) is not a prerelease, so it cannot graduate",
+                            "package {} ({current_version}) is not a prerelease, so it cannot promote",
                             spec.name
                         );
                     }

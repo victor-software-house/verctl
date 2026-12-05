@@ -22,12 +22,12 @@ Options
 │    ┆ --prerelease     ┆ TAG     ┆ Start or switch targeted packages to this  │
 │    ┆                  ┆         ┆ prerelease tag (lowercase ASCII letters,   │
 │    ┆                  ┆         ┆ such as `rc`). Cannot be combined with     │
-│    ┆                  ┆         ┆ `--graduate` [env: VERCTL_PRERELEASE]      │
-│    ┆ --graduate       ┆         ┆ Graduate targeted prerelease packages back │
+│    ┆                  ┆         ┆ `--promote` [env: VERCTL_PRERELEASE]       │
+│    ┆ --promote        ┆         ┆ Promote targeted prerelease packages back  │
 │    ┆                  ┆         ┆ to their stable versions. Cannot be        │
 │    ┆                  ┆         ┆ combined with `--prerelease` [env:         │
-│    ┆                  ┆         ┆ VERCTL_GRADUATE]                           │
-│    ┆ --package        ┆ NAME    ┆ Scope `--prerelease` or `--graduate` to    │
+│    ┆                  ┆         ┆ VERCTL_PROMOTE]                            │
+│    ┆ --package        ┆ NAME    ┆ Scope `--prerelease` or `--promote` to     │
 │    ┆                  ┆         ┆ named packages (repeatable or              │
 │    ┆                  ┆         ┆ comma-separated). Applies to all declared  │
 │    ┆                  ┆         ┆ packages when omitted [env:                │

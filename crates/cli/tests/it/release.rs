@@ -1054,8 +1054,8 @@ async fn version_pr_does_not_close_pr_based_on_newer_commit() {
 }
 
 #[tokio::test]
-async fn version_pr_preserves_open_graduation_pr_while_package_is_prerelease() {
-    let suite = Suite::new("release-keep-graduation-pr");
+async fn version_pr_preserves_open_promotion_pr_while_package_is_prerelease() {
+    let suite = Suite::new("release-keep-promotion-pr");
     let root = suite.scenario("grad");
     let _ = common::write_config(
         &root,
@@ -1077,7 +1077,7 @@ async fn version_pr_preserves_open_graduation_pr_while_package_is_prerelease() {
     let head = common::git(root.path(), &["rev-parse", "HEAD"]);
     let mut pr = open_version_pr_json("https://github.com/acme/demo/pull/42", &head);
     pr[0]["body"] = json!(
-        release::pr_body_with_graduated(
+        release::pr_body_with_promoted(
             indoc! {"
                 ## demo 0.8.0
 
@@ -1175,7 +1175,7 @@ fn structured_pr_body_renders_table_callouts_details_and_neutralizes_closes() {
     let body =
         release::structured_pr_body(&rendered, &plan, &["core".to_owned()], None).expect("body");
     let _guard = SnapshotScope::new()
-        .description("structured multi-package Version PR body with graduation banner, callouts, collapsible details, and closing-keyword neutralization")
+        .description("structured multi-package Version PR body with promotion banner, callouts, collapsible details, and closing-keyword neutralization")
         .omit_expression()
         .bind_to_scope();
     insta::assert_snapshot!("release_structured_version_pr_body", body);
@@ -1295,7 +1295,7 @@ fn structured_pr_body_drops_details_when_over_budget_while_keeping_summary_and_m
     assert!(body.chars().count() <= release::PR_BODY_LIMIT);
     let _guard = SnapshotScope::new()
         .description(
-            "Stage-2 truncated structured Version PR body keeping bump table, callouts, and graduation marker",
+            "Stage-2 truncated structured Version PR body keeping bump table, callouts, and promotion marker",
         )
         .omit_expression()
         .bind_to_scope();
@@ -1433,7 +1433,7 @@ fn structured_pr_body_renders_collapsible_rollup_audit_when_filtered() {
     let body =
         release::structured_pr_body(&rendered, &plan, &["demo".to_owned()], None).expect("body");
     let _guard = SnapshotScope::new()
-        .description("graduation Version PR shows collapsible rollup audit when fragments were superseded or omitted")
+        .description("promotion Version PR shows collapsible rollup audit when fragments were superseded or omitted")
         .omit_expression()
         .bind_to_scope();
     insta::assert_snapshot!("release_structured_version_pr_rollup_audit", body);
@@ -1461,4 +1461,56 @@ fn version_pr_noops_with_token_when_no_github_remote() {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
     assert_eq!(value["pr"], "no-op");
     assert!(value.get("closed_pr").is_none(), "{value}");
+}
+
+#[test]
+fn structured_pr_body_stage_three_truncates_oversized_callouts_under_limit() {
+    let plan = demo_plan();
+    let huge_breaking = iter::repeat_n("- Breaking API change across module.", 2_500)
+        .map(str::to_owned)
+        .collect();
+    let rendered = release::RenderedRelease {
+        changelog: String::new(),
+        sections: Vec::new(),
+        breaking: huge_breaking,
+        breaking_packages: BTreeSet::from(["demo".to_owned()]),
+        highlights: Vec::new(),
+        rollup: None,
+    };
+    let body =
+        release::structured_pr_body(&rendered, &plan, &["demo".to_owned()], None).expect("body");
+    assert!(body.chars().count() <= release::PR_BODY_LIMIT);
+    assert!(body.ends_with("<!-- verctl:promote:demo -->"));
+}
+
+#[test]
+fn open_or_update_pr_returns_none_when_paths_unchanged() {
+    let suite = Suite::new("release-open-pr-noop");
+    let repo = TestRepo::init(suite.scenario("noop"));
+    repo.file("README.md", "hello\n");
+    repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/acme/demo.git",
+    ]);
+    repo.commit("init");
+    let version_pr = release::VersionPr {
+        title: "chore(release): version packages".into(),
+        message: "chore(release): version packages".into(),
+        base: "main".into(),
+    };
+    let action = release::open_or_update_pr(
+        repo.path(),
+        "unused-token",
+        &version_pr,
+        &[repo.path().join("README.md")],
+        indoc! {"
+            ## demo 1.0.1
+
+            - Patch.
+        "},
+    )
+    .expect("noop");
+    assert!(action.is_none());
 }

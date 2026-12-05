@@ -197,6 +197,21 @@ queue:
     notes:
       - 2026-12-05, operator directed inspecting all source files in IntelliJ IDEA and stacking a dedicated PR addressing all real issues and all duplications without exception.
 
+  - id: VER-188
+    title: Rename prerelease graduate verb to promote across CLI, fragments, workflows, and PR bodies
+    plan: openspec/changes/rename-graduate-to-promote/proposal.md
+    scope: crates/core, crates/release, crates/cli, .github/workflows, actions, skills
+    outcome: >-
+      Prerelease-to-stable transitions use standard release-engineering terminology (promote /
+      --promote / VERCTL_PROMOTE / Promoting prerelease to stable) with no backwards-compatibility
+      alias before 0.10.0-rc.4 ships
+    blocked_by: []
+    acceptance:
+      - CLI accepts --promote (VERCTL_PROMOTE) and rejects --graduate as an unknown argument
+      - Fragment frontmatter accepts <pkg>: promote, workflows/actions expose promote, and Version PR bodies emit Promoting prerelease to stable and <!-- verctl:promote:... -->
+    notes:
+      - 2026-12-05, operator chose promote over graduate before cutting 0.10.0-rc.4 and directed releasing another RC before promoting verctl itself to stable 0.10.0.
+
   - id: VER-180
     title: Bootstrap new workspace crates that depend on trustpub_only members
     scope: crates/release, .github/workflows/release.yml

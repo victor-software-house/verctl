@@ -9,7 +9,7 @@ use verctl_core::fragment::{self, Fragment};
 use verctl_git::{self as git, pull_request_number};
 use verctl_github as github;
 
-use super::{graduated_packages_in_body, pr_body_with_graduated};
+use super::{pr_body_with_promoted, promoted_packages_in_body};
 use crate::forge;
 use crate::prepare::PlanEntry;
 
@@ -385,25 +385,25 @@ pub fn open_or_update_pr(
     paths: &[PathBuf],
     changelog: &str,
 ) -> Result<Option<PrAction>> {
-    open_or_update_pr_with_graduated(root, token, pr, paths, changelog, &[])
+    open_or_update_pr_with_promoted(root, token, pr, paths, changelog, &[])
 }
 
-/// Like [`open_or_update_pr`], recording `graduated` package names in the PR
-/// body when the Version PR graduates prerelease packages with no pending
+/// Like [`open_or_update_pr`], recording `promoted` package names in the PR
+/// body when the Version PR promotes prerelease packages with no pending
 /// fragments.
 ///
 /// # Errors
 ///
 /// Returns an error under the conditions of [`open_or_update_pr`].
-pub fn open_or_update_pr_with_graduated(
+pub fn open_or_update_pr_with_promoted(
     root: &Path,
     token: &str,
     pr: &VersionPr,
     paths: &[PathBuf],
     changelog: &str,
-    graduated: &[String],
+    promoted: &[String],
 ) -> Result<Option<PrAction>> {
-    let body = pr_body_with_graduated(changelog, graduated)?;
+    let body = pr_body_with_promoted(changelog, promoted)?;
     open_or_update_pr_with_body(root, token, pr, paths, &body)
 }
 
@@ -461,8 +461,8 @@ pub fn close_stale_pr(root: &Path, token: &str, pr: &VersionPr) -> Result<Option
     close_stale_pr_impl(root, token, pr, None)
 }
 
-/// Like [`close_stale_pr`], leaving an open graduation Version PR open while
-/// any package it graduates is still on a prerelease version at `HEAD`.
+/// Like [`close_stale_pr`], leaving an open promotion Version PR open while
+/// any package it promotes is still on a prerelease version at `HEAD`.
 ///
 /// # Errors
 ///
@@ -491,8 +491,8 @@ fn close_stale_pr_impl(
         return Ok(None);
     }
     if let (Some(config), Some(body)) = (config, existing.body.as_deref()) {
-        let graduated = graduated_packages_in_body(body);
-        if graduated.iter().any(|name| {
+        let promoted = promoted_packages_in_body(body);
+        if promoted.iter().any(|name| {
             config
                 .find(name)
                 .ok()

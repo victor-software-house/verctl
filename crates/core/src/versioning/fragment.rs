@@ -53,14 +53,14 @@ impl Bump {
     }
 }
 
-/// Whether a fragment enters or switches a prerelease train or graduates a
+/// Whether a fragment enters or switches a prerelease train or promotes a
 /// prerelease back to stable for a package.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrereleaseIntent {
     /// Enter or switch to this prerelease tag (for example `minor-rc`).
     Tag(Prerelease),
-    /// Graduate a prerelease package back to its stable version (`graduate`).
-    Graduate,
+    /// Promote a prerelease package back to its stable version (`promote`).
+    Promote,
 }
 
 /// A package named in a fragment's frontmatter, with its bump.
@@ -76,7 +76,7 @@ pub struct PackageBump {
     /// because a minor or major already allows a break.
     pub breaking: bool,
     /// Optional per-package prerelease transition (`<bump>-<tag>` or
-    /// `graduate`).
+    /// `promote`).
     pub prerelease: Option<PrereleaseIntent>,
 }
 
@@ -88,19 +88,19 @@ impl PackageBump {
     pub const BREAKING: char = '!';
 
     /// Read `name: raw`, where `raw` is a [`Bump`], `patch!`,
-    /// `<bump>[!]-<tag>`, or `graduate`.
+    /// `<bump>[!]-<tag>`, or `promote`.
     ///
     /// # Errors
     ///
     /// Returns an error when `raw` is no bump, when `!` follows anything but
     /// `patch`, or when a prerelease suffix is not lowercase ASCII letters.
     pub fn parse(name: String, raw: &str) -> Result<Self> {
-        if raw == "graduate" {
+        if raw == "promote" {
             return Ok(Self {
                 name,
                 bump: Bump::None,
                 breaking: false,
-                prerelease: Some(PrereleaseIntent::Graduate),
+                prerelease: Some(PrereleaseIntent::Promote),
             });
         }
         let (bump_raw, prerelease) = match raw.split_once('-') {
@@ -237,14 +237,14 @@ pub struct FragmentMeta {
     /// Promote this entry into Version PR and GitHub Release highlights.
     #[serde(default)]
     pub highlight: bool,
-    /// Omit this entry when graduating a prerelease train to stable.
+    /// Omit this entry when promoting a prerelease train to stable.
     #[serde(default)]
     pub prerelease_only: bool,
     /// Earlier fragment file stems (without `.md`) replaced by this entry on
-    /// stable graduation; their pull request links merge onto this bullet.
+    /// stable promotion; their pull request links merge onto this bullet.
     #[serde(default)]
     pub supersedes: Vec<String>,
-    /// Replacement summary rendered on stable graduation while candidate
+    /// Replacement summary rendered on stable promotion while candidate
     /// sections render the fragment body.
     #[serde(default)]
     pub stable_summary: Option<String>,
@@ -461,7 +461,7 @@ impl<'de> Deserialize<'de> for FrontmatterEntry {
 /// - `_.supersedes` references itself or any metadata field is empty;
 /// - it names no package;
 /// - a bump is not `major`, `minor`, `patch`, `patch!`, `<bump>-<tag>`,
-///   `graduate`, or `none`.
+///   `promote`, or `none`.
 pub fn parse_str(raw: &str, path: impl Into<PathBuf>) -> Result<Fragment> {
     let path = path.into();
     let input = Input::new(path.display().to_string(), raw);
