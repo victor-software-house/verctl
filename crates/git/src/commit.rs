@@ -68,11 +68,11 @@ pub enum BranchChange {
         mode: EntryMode,
         /// Clean-filtered file contents (or symlink target bytes).
         contents: Vec<u8>,
-        /// Whether `HEAD`'s tree already carried `100755` at `path` (GitHub
-        /// GraphQL `FileAddition` preserves an existing `100755` mode on
-        /// updates, but cannot set `100755` on a new file or clear it back to
-        /// `100644`).
-        existed_executable: bool,
+        /// Entry mode `HEAD`'s tree carried at `path`, if any.
+        ///
+        /// GitHub GraphQL `FileAddition` preserves an existing entry's mode on
+        /// update and writes new files as `100644`.
+        previous_mode: Option<EntryMode>,
     },
     /// Path deleted from the working tree relative to the repository workdir.
     Delete {
@@ -97,10 +97,9 @@ impl PreparedBranchCommit {
     /// Whether every change can be represented losslessly by GitHub's GraphQL
     /// `createCommitOnBranch` `FileAddition` / `FileDeletion` inputs.
     ///
-    /// Returns `false` when adding a new `100755` executable file, downgrading
-    /// an existing `100755` executable back to `100644`, or staging any
-    /// `120000` symlink, all of which require Git Smart HTTP push to preserve
-    /// mode.
+    /// Returns `false` for any `120000` symlink, any new `100755` executable,
+    /// or any update whose mode differs from `HEAD` (such as `100755` or
+    /// `120000` replaced by `100644`).
     #[must_use]
     pub fn is_github_graphql_eligible(&self) -> bool {
         self.changes.iter().all(|change| match change {
@@ -109,10 +108,10 @@ impl PreparedBranchCommit {
                 path: _,
                 mode,
                 contents: _,
-                existed_executable,
+                previous_mode,
             } => match mode {
-                EntryMode::Regular => !*existed_executable,
-                EntryMode::Executable => *existed_executable,
+                EntryMode::Regular => matches!(previous_mode, None | Some(EntryMode::Regular)),
+                EntryMode::Executable => matches!(previous_mode, Some(EntryMode::Executable)),
                 EntryMode::Symlink => false,
             },
         })
@@ -150,13 +149,13 @@ pub fn prepare_branch_changes(
             .with_context(|| format!("path is not UTF-8: {}", rel.display()))?
             .to_owned();
         let abs = workdir.join(&rel);
-        if abs.exists() {
+        if abs.symlink_metadata().is_ok() {
             let (kind, contents) = worktree_entry(&mut filters, &index, &abs, &rel)?;
-            let existed_executable = parent_tree
+            let previous_mode = parent_tree
                 .lookup_entry_by_path(&rel)
                 .ok()
                 .flatten()
-                .is_some_and(|entry| entry.mode().kind() == EntryKind::BlobExecutable);
+                .and_then(|entry| EntryMode::from_gix(entry.mode().kind()));
             let blob = repo
                 .write_blob(&contents)
                 .with_context(|| format!("git add {name}"))?;
@@ -169,7 +168,7 @@ pub fn prepare_branch_changes(
                 path: name,
                 mode,
                 contents,
-                existed_executable,
+                previous_mode,
             });
         } else {
             editor
@@ -278,7 +277,7 @@ pub(crate) fn write_commit_on_branch(
             .with_context(|| format!("path is not UTF-8: {}", rel.display()))?
             .to_owned();
         let abs = workdir.join(&rel);
-        if abs.exists() {
+        if abs.symlink_metadata().is_ok() {
             let (kind, data) = worktree_entry(&mut filters, &index, &abs, &rel)?;
             let blob = repo
                 .write_blob(data)

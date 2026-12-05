@@ -599,7 +599,7 @@ fn prepare_branch_changes_classifies_github_graphql_eligibility() {
         BranchChange::AddOrUpdate {
             path,
             mode: EntryMode::Executable,
-            existed_executable: true,
+            previous_mode: Some(EntryMode::Executable),
             contents: _,
         } if path == "scripts/existing.sh"
     )));
@@ -631,12 +631,42 @@ fn prepare_branch_changes_classifies_github_graphql_eligibility() {
         .expect("new exec");
     assert!(!with_new_exec.is_github_graphql_eligible());
 
-    let link = built.path().join("Cargo.link");
-    symlink("Cargo.toml", &link).unwrap();
-    let with_link = prepare_branch_changes(built.path(), &[link])
+    let dangling = built.path().join("dangling.link");
+    symlink("missing-target", &dangling).unwrap();
+    let with_dangling = prepare_branch_changes(built.path(), &[dangling.clone()])
         .unwrap()
-        .expect("link");
-    assert!(!with_link.is_github_graphql_eligible());
+        .expect("dangling link");
+    assert!(!with_dangling.is_github_graphql_eligible());
+    assert!(matches!(
+        with_dangling.changes.as_slice(),
+        [BranchChange::AddOrUpdate {
+            path,
+            mode: EntryMode::Symlink,
+            previous_mode: None,
+            contents,
+        }] if path == "dangling.link" && contents == b"missing-target"
+    ));
+
+    git(built.path(), &["add", "dangling.link"]);
+    git(built.path(), &["commit", "-q", "-m", "add symlink"]);
+    built.root().remove("dangling.link");
+    built.root().file("dangling.link", "now a regular file\n");
+    let replaced_symlink = prepare_branch_changes(built.path(), &[dangling])
+        .unwrap()
+        .expect("symlink replaced by file");
+    assert!(
+        !replaced_symlink.is_github_graphql_eligible(),
+        "replacing 120000 symlink with 100644 regular file must route through Smart HTTP"
+    );
+    assert!(matches!(
+        replaced_symlink.changes.as_slice(),
+        [BranchChange::AddOrUpdate {
+            path,
+            mode: EntryMode::Regular,
+            previous_mode: Some(EntryMode::Symlink),
+            contents: _,
+        }] if path == "dangling.link"
+    ));
 }
 
 #[test]
@@ -647,13 +677,14 @@ fn ssh_key_literal_writes_0600_temp_file_for_program() {
             repo.file("Cargo.toml", "version = \"0.1.0\"\n");
         })
         .build();
-    let stub = suite.scenario("stub").file(
+    let stub_dir = suite.scenario("stub");
+    let stub = stub_dir.file(
         "fake-ssh-keygen.sh",
-        indoc! {r#"
+        indoc! {r"
             #!/bin/sh
             cat >/dev/null
             printf '-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----\n'
-        "#},
+        "},
     );
     fs::set_permissions(&stub, Permissions::from_mode(0o755)).unwrap();
 
