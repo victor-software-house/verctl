@@ -80,7 +80,7 @@ async fn mock_delete_staging_ref(
     server: &MockServer,
     prefix: &str,
     response: ResponseTemplate,
-    once: bool,
+    times: Option<u64>,
 ) {
     let pattern =
         format!(r"^/repos/acme/demo/git/refs/heads/verctl-staging/{RELEASE_BRANCH}/{prefix}-");
@@ -88,8 +88,8 @@ async fn mock_delete_staging_ref(
         .and(matchers::path_regex(pattern))
         .respond_with(response)
         .expect(1);
-    if once {
-        mock = mock.up_to_n_times(1);
+    if let Some(limit) = times {
+        mock = mock.up_to_n_times(limit);
     }
     mock.mount(server).await;
 }
@@ -131,7 +131,7 @@ async fn new_branch_authors_on_staging_creates_target_and_deletes_staging() {
         ResponseTemplate::new(201).set_body_json(json!({"ref": RELEASE_REF})),
     )
     .await;
-    mock_delete_staging_ref(&server, "11111111", ResponseTemplate::new(204), false).await;
+    mock_delete_staging_ref(&server, "11111111", ResponseTemplate::new(204), None).await;
 
     let req = BranchCommitRequest {
         branch: RELEASE_BRANCH.into(),
@@ -214,7 +214,7 @@ async fn existing_branch_falls_back_from_422_to_force_swap_and_deletes_staging()
         .mount(&server)
         .await;
 
-    mock_delete_staging_ref(&server, "aaaaaaaa", ResponseTemplate::new(204), false).await;
+    mock_delete_staging_ref(&server, "aaaaaaaa", ResponseTemplate::new(204), None).await;
 
     let req = BranchCommitRequest {
         branch: RELEASE_BRANCH.into(),
@@ -247,7 +247,7 @@ async fn graphql_error_cleans_up_staging_ref_without_touching_target_branch() {
         .expect(1)
         .mount(&server)
         .await;
-    mock_delete_staging_ref(&server, "11111111", ResponseTemplate::new(204), false).await;
+    mock_delete_staging_ref(&server, "11111111", ResponseTemplate::new(204), None).await;
 
     let req = sample_request(base_sha);
     let err = commit_on_branch_with(&crab(&server.uri()), &repo(), &req)
@@ -313,10 +313,10 @@ async fn non_duplicate_422_surfaces_error_and_retries_staging_cleanup() {
         &server,
         "11111111",
         ResponseTemplate::new(409).set_body_json(json!({"message": "conflict"})),
-        true,
+        Some(1),
     )
     .await;
-    mock_delete_staging_ref(&server, "11111111", ResponseTemplate::new(204), false).await;
+    mock_delete_staging_ref(&server, "11111111", ResponseTemplate::new(204), None).await;
 
     let req = sample_request(base_sha);
     let err = commit_on_branch_with(&octo, &repo(), &req)
