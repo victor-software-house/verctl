@@ -6,7 +6,7 @@ use anyhow::{Context, Result, ensure};
 use ctl_core::formatdoc;
 use semver::Version;
 use verctl::changelog::{self, Dependency};
-use verctl::cli::{self, BumpArgs};
+use verctl::cli::BumpArgs;
 use verctl::config::{self, Config};
 use verctl::prepare::{Overrides, VersionAction};
 use verctl::release::SectionOptions;
@@ -113,7 +113,6 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
         &config.templates,
         &config.pins,
         &served,
-        Some(&cli::operator_surface()),
     )?);
     let cwd = env::current_dir()
         .and_then(|dir| dir.canonicalize())
@@ -328,7 +327,6 @@ fn apply_version_writes(input: VersionWriteInput<'_>) -> Result<AppliedVersion> 
         &config.templates,
         &config.pins,
         served,
-        Some(&cli::operator_surface()),
     )?);
     let changelogs = release::write_changelogs_with_options(
         config,

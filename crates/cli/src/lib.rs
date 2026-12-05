@@ -57,6 +57,8 @@
 
 /// The command line.
 pub mod cli;
+/// Compile-time Askama templates for `ver instructions` and `ver skill`.
+pub mod docs;
 
 pub use verctl_core::{
     bump, changelog, ci, config, detect, driver, env, fragment, graph, lockfile, lookup, members,
@@ -75,6 +77,3 @@ pub mod github {
     pub use verctl_github::*;
     pub use verctl_release::forge::{base_branch, repo};
 }
-
-#[cfg(test)]
-mod operator_docs;

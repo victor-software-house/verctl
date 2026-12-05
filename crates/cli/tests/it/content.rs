@@ -83,8 +83,7 @@ impl<'suite> Repo<'suite> {
         pins::write(root, &config.pins, &planned).expect("pins");
         if templates::any(root, &config.templates).expect("templates") {
             let versions = release::served_versions(root, &config, &planned);
-            templates::write(root, &config.templates, &config.pins, &versions, None)
-                .expect("render");
+            templates::write(root, &config.templates, &config.pins, &versions).expect("render");
         }
         let date = config.changelog.dates.then(changelog::utc_date_today);
         let compare_urls = release::compare_urls_for(&config, root, &plan);

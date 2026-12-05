@@ -9,7 +9,9 @@ mod release;
 mod status;
 mod summary;
 
-pub(crate) use bump::{BumpReport, CiReport, InstructionsReport, RenderReport, VersionBump};
+pub(crate) use bump::{
+    BumpReport, CiReport, InstructionsReport, RenderReport, SkillReport, VersionBump,
+};
 pub(crate) use check::{CheckReport, CheckResult, SemverReport, VersionCheckReport};
 pub(crate) use release::{
     AssetsReport, CratesReport, PackslipReport, ReleaseReport, VendoredReport,
@@ -23,6 +25,7 @@ pub(crate) use summary::write_release_summary;
 #[serde(untagged)]
 pub(crate) enum Report {
     Instructions(InstructionsReport),
+    Skill(SkillReport),
     Check(CheckReport),
     Status(StatusReport),
     Bump(BumpReport),
@@ -47,6 +50,7 @@ impl Report {
             Self::Packslip(report) => report.notices.push(notice),
             Self::Semver(report) => report.notices.push(notice),
             Self::Instructions(_)
+            | Self::Skill(_)
             | Self::Check(_)
             | Self::Status(_)
             | Self::Crates(_)
@@ -61,6 +65,7 @@ impl Present for Report {
     fn present(&self) -> Document {
         match self {
             Self::Instructions(report) => report.present(),
+            Self::Skill(report) => report.present(),
             Self::Check(report) => report.present(),
             Self::Status(report) => report.present(),
             Self::Bump(report) => report.present(),
@@ -82,6 +87,7 @@ impl Present for Report {
             Self::Release(report) => report.outcome(),
             Self::Crates(report) => report.outcome(),
             Self::Instructions(_)
+            | Self::Skill(_)
             | Self::Status(_)
             | Self::Bump(_)
             | Self::Render(_)

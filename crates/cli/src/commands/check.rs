@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use ctl_core::formatdoc;
-use verctl::cli::{self, Check, CheckArgs, CiArgs, RenderArgs, SemverArgs};
+use verctl::cli::{Check, CheckArgs, CiArgs, RenderArgs, SemverArgs};
 use verctl::config::{self, Config};
 use verctl::content::Inputs;
 use verctl::{
@@ -104,21 +104,15 @@ fn check_served(root: &Path, config: &Config) -> Result<()> {
     if templates::any(root, &config.templates)? {
         let versions = release::served_versions(root, config, &[]);
         problems.extend(
-            templates::drift(
-                root,
-                &config.templates,
-                &config.pins,
-                &versions,
-                Some(&cli::operator_surface()),
-            )?
-            .into_iter()
-            .map(|drift| {
-                format!(
-                    "{}: differs from what {} renders",
-                    drift.target.display(),
-                    drift.template.display()
-                )
-            }),
+            templates::drift(root, &config.templates, &config.pins, &versions)?
+                .into_iter()
+                .map(|drift| {
+                    format!(
+                        "{}: differs from what {} renders",
+                        drift.target.display(),
+                        drift.template.display()
+                    )
+                }),
         );
     }
     if problems.is_empty() {
@@ -142,7 +136,7 @@ fn check_versions(
     config_path: &Path,
     root: &Path,
 ) -> Result<VersionCheckReport> {
-    let inputs = Inputs::new(config_path, &args.dir).with_surface(cli::operator_surface());
+    let inputs = Inputs::new(config_path, &args.dir);
     let report = versions::report(root, config, &inputs)?;
     Ok(VersionCheckReport {
         skip: report.skip,
@@ -167,17 +161,10 @@ pub(crate) fn render_report(args: &RenderArgs) -> Result<RenderReport> {
         &config.templates,
         &config.pins,
         &served,
-        Some(&cli::operator_surface()),
     )?);
     if !args.dry_run() {
         pins::write(root, &config.pins, &versions)?;
-        templates::write(
-            root,
-            &config.templates,
-            &config.pins,
-            &served,
-            Some(&cli::operator_surface()),
-        )?;
+        templates::write(root, &config.templates, &config.pins, &served)?;
     }
     Ok(RenderReport {
         files: display_paths(files),

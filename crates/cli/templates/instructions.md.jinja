@@ -1,0 +1,197 @@
+# verctl agent instructions
+
+`ver` (crate `verctl`, env prefix `VERCTL_*`) manages version bumps, changelogs, Version PRs, release assets, packslips, and registry publishing from Changesets-format `.changeset/*.md` fragments across any stack.
+It is not `@changesets/cli` and not a `forkctl` verb.
+
+## Invocation
+
+```sh
+ver status
+ver instructions
+```
+
+{% include "partials/commands.md.jinja" %}
+
+### Flags, environment, and installation
+
+Every long option also reads `VERCTL_<LONG>` (`-` becomes `_`: `VERCTL_CONFIG`, `VERCTL_DRY_RUN`, `VERCTL_FORMAT`, `VERCTL_PR`, `VERCTL_PROMOTE`); CLI flags win over environment variables and empty variables count as unset.
+Hand-typed flags provide short forms (`-c`, `-d`, `-n`, `-f`, `-q`, `-a`, `-p`/`-P`, `-v`, `-s`, `-N`, `-r`, `-W`, `-B`, `-T`), while CI-only options stay long-only (`--help` lists every flag and variable).
+Actions and workflows set `VERCTL_*` in `env:` and invoke bare `ver <verb>` directly without building argv in bash or wrapping with `mise exec --`.
+
+Install released tarballs via mise's `packslip:` backend (`"packslip:victor-software-house/verctl" = { version = "...", lazy = true, lazy_bins = ["ver"] }`) or `cargo install verctl`.
+Packslip releases bundle native shell completions, usage specs, and `share/skills/verctl/SKILL.md` (`ver skill` prints the skill directly).
+To load completions manually, run `source <(ver completion zsh)`, `source <(ver completion bash)`, `ver completion fish | source`, `ver completion powershell` (alias `pwsh`), or `ver completion elvish`.
+Tool-invoking commands (`release`, `release asset`, `release packslip`, `bump`, `semver`) emit one notice when run outside `mise`; pass `--no-mise-notice` (`VERCTL_NO_MISE_NOTICE=true`) to silence it.
+`--min-version <VERSION>` fails before running any command when the binary is older than `<VERSION>` in semver order.
+
+## Output and input documents
+
+Every command returns one typed report rendered to pretty terminal tables, colourless text, `tsv` (default when piped), `csv`, `markdown`, or `--format json` (`--json`, never containing ANSI escapes regardless of `CLICOLOR_FORCE` or `FORCE_COLOR`).
+Pass `--stream` to emit records as they are produced.
+Failures write to stderr and leave stdout empty (one JSON object with `message` and `causes` under `--format json`), and `--quiet` hides only successful human output.
+
+Every command accepts `--input FILE` (`-` for stdin) and `--input-format NAME` (`VERCTL_INPUT`, `VERCTL_INPUT_FORMAT`) to supply option keys and positional IDs from YAML or JSON.
+Precedence is CLI flag, then environment variable, then input document, then default; unknown keys exit 2 naming file, line, and key.
+
+```yaml
+# doc.yaml
+dir: other/.changeset
+```
+
+`ver status --input doc.yaml` runs identically to `ver status --dir other/.changeset`.
+
+## Release workflow overview
+
+1. Each pull request shipping user-visible behaviour adds a `.changeset/<slug>.md` fragment.
+2. Each push to the default branch runs `.github/workflows/release.yml`, releasing every incomplete version at `HEAD` and then opening or updating `verctl/release/<base>` via `ver bump --pr`.
+3. A human merges the Version PR (`verctl` never merges or enables auto-merge on it).
+4. Merging the Version PR triggers the default-branch push that builds assets, publishes registries, signs packslips, and publishes the GitHub Release and tag.
+
+## Configuration
+
+Declare repository release config in `.config/ver.toml` (or `.config/ver.{yaml,yml,jsonc,json}`, discovered automatically when `-c` is omitted; having two formats fails the load).
+`.config/` is shared across ctl CLIs, every configured `path` resolves relative to the directory containing `.config/`, and `verctl.toml` is not read.
+
+| Key | Purpose |
+|:--|:--|
+| `packages`, `drivers` | Declared packages, manifest drivers, `first_minor`, `prerelease`, `publish` options |
+| `changelog`, `release_notes` | Changelog dates, internal author exclusions, and optional MiniJinja overrides |
+| `prepare`, `proposal` | Legacy `prepare.after`/`stage` hooks and Version PR title/commit message |
+| `steps`, `at`, `ecosystems` | Declarative lifecycle steps (`version`, `verify`, `released`) and custom ecosystems |
+| `publishers`, `publish` | Custom publisher recipes and top-level `publish.before`/`publish.after` hooks |
+| `tags` | Release tag template (`v{version}` by default) |
+| `assets`, `packslip`, `vendored` | Release tarballs, macOS signing, generated files, Sigstore packslips, and vendored builds |
+| `patterns`, `pins`, `templates` | Version rewrite patterns, pinned files, and served `.config/templates/` |
+| `runners`, `ci` | Reusable runner label definitions and CI matrix jobs |
+| `owners`, `release_workflow`, `trusted_publishing_only`, `release_checks` | Registry ownership, OIDC trust enforcement, and pre-release checks |
+
+## Fragments
+
+Fragments live at `.changeset/<slug>.md` with YAML frontmatter mapping package names (quoted or unquoted) to bump levels (`major`, `minor`, `patch`, `patch!`, `none`, `promote`) followed by the Markdown summary body:
+
+```md
+---
+demo: minor
+"@scope/pkg": patch
+_:
+  kind: added
+  scope: cli
+  highlight: true
+---
+
+Add structured release notes across changelogs and Version PRs.
+```
+
+### Categories and metadata
+
+Use `verctl:group` or an `_:` metadata block to classify entries under eight canonical headings: `Added` (`added`/`feat`), `Changed` (`changed`), `Performance` (`performance`/`perf`), `Fixed` (`fixed`/`fix`), `Deprecated` (`deprecated`/`deprecate`), `Removed` (`removed`/`remove`), `Security` (`security`), and `Breaking` (`breaking`).
+Sections with no categorized fragments stay flat; once any fragment declares a category, uncategorized entries fall under `### Changed`.
+`_:` also accepts `scope`, `highlight`, `prerelease_only`, `supersedes` (merging superseded PR references on promotion), `stable_summary`, and `migration`.
+An optional `.changeset/RELEASE_HEADER.md` prepends an editorial summary paragraph to the next release section and is consumed on the Version PR.
+
+`patch!` marks an intentional API break on a patch release: `ver semver` skips the package while the fragment is pending, and the changelog lists the entry under `### Breaking`.
+
+### First releases
+
+New packages start at `0.0.0`, so the first `patch` fragment releases `0.0.1`.
+`ver bump` and `ver check` refuse `minor` or `major` bumps on `0.0.0` unless `first_minor = true` is set on the package (opening at `0.1.0`).
+`ver release` and `ver status` ignore `0.0.0` packages until crates.io already lists `0.0.0` without a tag or `ver release --new` creates it.
+
+### Prerelease trains
+
+Start a prerelease train without editing `.config/ver.toml` by suffixing a fragment bump with `-<tag>` (such as `minor-rc` or `patch!-rc`) or passing `--prerelease <tag>` (`VERCTL_PRERELEASE`) to `ver bump`.
+While a manifest is at `<base>-<tag>.<count>`, subsequent fragments stay on `<tag>` automatically and empty fragment sets are a no-op.
+Promote to stable with `ver bump --promote --pr` (`VERCTL_PROMOTE=true`, or `promote: true` on `release.yml`) or a `<package>: promote` fragment; use `--package <name>` (`VERCTL_PACKAGE`) to scope multi-package repos.
+Static `prerelease = "<tag>"` in `.config/ver.toml` remains supported for permanent prerelease channels and must be removed before promoting.
+
+## Changelogs and release notes
+
+Built-in Markdown templates (`CHANGELOG.md` sections, Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY`) compile into the binary with Askama from `crates/core/templates/`.
+Optional repository overrides (`changelog.template`, `proposal.template`, `release_notes.template`) render through MiniJinja, and `release_notes.headline` sets a GitHub Release headline.
+
+Each changelog section writes an ISO `YYYY-MM-DD` date (`changelog.dates = false` disables) and a GitHub compare link when `origin` resolves.
+Each entry ends with one period and links the pull request (`#N` from squash subjects) or commit SHA that added the fragment.
+List maintainers and bots in `changelog.internal_authors`; with a GitHub token, only unlisted human contributors from forks receive `by [@login]` bylines.
+Version PR bodies render a package bump table, highlights, breaking changes, collapsible multi-package previews, rollup audit details when fragments were superseded, and neutralized issue links (`refs #N`).
+
+## Version PRs and checks
+
+`ver bump` writes version updates locally; `--dry-run` (`--preview`) prints the plan without writing.
+`ver bump --pr` targets `GITHUB_REF_NAME`, else `VERCTL_DEFAULT_BRANCH`, else `origin/HEAD` (refusing to guess `main`), uses `proposal.title` and `proposal.commit_message` (default `chore(release): version packages`, no label), rewrites out-of-range workspace dependent requirements in declared `Cargo.toml`/`package.json` files (patch-bumping dependents and recording `- Updated dependencies:`), refreshes lockfiles, applies `[[pins]]` and `.config/templates/`, prepends changelogs, and deletes consumed fragments.
+Eligible commits are created as GitHub-Verified commits via GraphQL `createCommitOnBranch`, falling back to native Git Smart HTTP `git-receive-pack` when executable bits or symlinks change.
+When no pending fragments remain and a token is set, `ver bump --pr` closes any open `verctl/release/<base>` PR whose base commit is in `HEAD`'s history.
+
+`ver check [CHECK]...` runs selected checks from `fragments`, `served`, `versions`, `registry`, and `trust` (bare `ver check` runs `fragments` and `served`; `-a` runs all):
+
+- `fragments`: validates pending fragments and bump plans.
+- `served`: fails when any `[[pins]]` file or `.config/templates/` output drifts from `HEAD` versions (fix with `ver render`).
+- `versions`: outside `verctl/release/<base>`, fails hand-edited manifest versions, hand-added changelog sections, or unbumped publish-setting changes; on `verctl/release/<base>` (verified via GitHub API on Actions, fetching shallow history automatically), replays `ver bump` from the merge-base and fails any unexplained diff or lockfile drift.
+- `registry`: without a token, proves existing crates.io crates exist, list all configured `owners`, and enforce `trustpub_only` (unless `trusted_publishing_only = false`). On `pull_request`, `pull_request_target`, and `merge_group` events it also enforces the release gate (requiring `GITHUB_TOKEN`), waiting up to `--release-wait` seconds (default 1800) for an active `release_workflow` run on the default branch. Label `verctl: repair-release` passes the gate when every changed file is release/CI plumbing; `verctl: bypass-gate` bypasses only the gate.
+- `trust`: requires `VERCTL_OWNER_TOKEN` and verifies GitHub trusted publisher entries (`release_workflow`, default `release.yml`) and `trustpub_only`.
+
+`ver status` reports default-branch gate enforcement (`merge queue`, `rulesets without a queue`, `neither`, or unknown without a token) without failing.
+
+## Releasing and first publish
+
+`ver release` treats `HEAD` as the release reference and publishes every incomplete version in `HEAD`'s manifests (`ver status` lists them under `unreleased`).
+Before creating a draft or uploading, `ver release` proves that `HEAD` is on the default branch and that `.github/workflows/` at `GITHUB_SHA` (or `HEAD`) matches the default tip (overridable via `--allow-off-default-branch` / `--allow-workflow-change`, recorded under `allowed`) and runs `release_checks` (default `[registry, trust]`).
+It creates a draft GitHub Release with no tag, uploads declared assets, runs `publish.before`, publishes packages in workspace dependency order (checking the registry before and after each upload; already-listed versions report `already`), runs `publish.after`, and publishes the draft last to create the tag (`tags.template`, default `v{version}`).
+Every step is safe to rerun.
+`ver release --dry-run` performs all reads and proofs without writing; `--crates-io-api` and `--crates-io-index` target alternate registries such as staging.
+
+### Registry tokens and OIDC
+
+`ver release` reads `VERCTL_REGISTRY_TOKEN` or `VERCTL_TRUSTED_PUBLISHING_TOKEN` (failing if both are set outside local `--new`).
+In CI, crates.io uploads require OIDC (`VERCTL_REGISTRY_TOKEN` is refused), and static non-crates.io tokens require `--allow-static-registry-token` (`VERCTL_ALLOW_STATIC_REGISTRY_TOKEN=true`).
+Only the active publisher and its `query` receive the token under `--registry-token-env` (`CARGO_REGISTRY_TOKEN` by default), and no child process receives `GITHUB_TOKEN` or `GH_TOKEN`.
+`publish: { verify: false }` passes `--no-verify` to cargo while keeping registry checks; `publish: [...]` replaces the upload command; `publisher: none` (inferred from `publish = false`/`[]` in `Cargo.toml` or `"private": true` in `package.json`) releases on GitHub only.
+Top-level `publish.before` and `publish.after` hooks receive `VERCTL_PUBLISH_PACKAGES` JSON with credentials stripped.
+
+### Bootstrapping new crates and npm packages
+
+Because crates.io OIDC cannot create brand-new crates, `.github/workflows/release.yml` sets `VERCTL_STAGE_MISSING=true`: when missing crates are the only failure, CI publishes eligible existing OIDC crates that do not depend on missing crates, stages built assets into the mutable draft Release at `HEAD`, writes `staged=true` to `--github-output`, and exits zero (`awaiting-bootstrap`).
+Run `ver release bootstrap [CRATE]...` locally (`VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN`) to create missing crates, register trusted publishers, and enable `trustpub_only` (deferring existing `trustpub_only` workspace crates and draft finalization to OIDC CI when `VERCTL_TRUSTED_PUBLISHING_TOKEN` is unset).
+Stock crates.io token uploads package once, upload over HTTP (`PUT <api>/crates/new`), respect `Retry-After`, and proactively pace crates.io burst limits (`PublishNew` 5/10m, `PublishUpdate` 30/1m).
+
+For public npm packages (`bun`, `pnpm`, `npm`, `yarn`), `ver release bootstrap` and `ver release trust` run interactive npm browser login (no pre-minted token), validate tarballs, handle 2FA challenges, wait for packument and tarball visibility, and register GitHub Actions OIDC trusted publishers (`publish.provenance`, `publish.auth`, `publish.access`).
+
+## Reusable release workflow
+
+{% raw -%}
+Call `victor-software-house/verctl/.github/workflows/release.yml@<sha>` from a thin workflow triggered on push to the default branch and `workflow_dispatch`, granting `contents: write`, `pull-requests: write`, `id-token: write`, and `attestations: write`, and passing `app-client-id`/`app-private-key` plus `release-mirror-url`/`release-mirror-ci-key` secrets.
+Every job invokes bare `ver` from `PATH` (installed from the caller's locked `mise.toml` `[tools]` or `verctl-artifact` for self-releases): `plan` runs `ver status --github-output`, `assets` runs `ver release asset`, `publish` runs `ver release packslip` and `ver release --github-output`, and `propose` runs `ver bump` with `VERCTL_PR=true`.
+For hand-written workflows, `actions/version-pr`, `actions/asset`, `actions/packslip`, and `actions/publish` wrap the same bare commands.
+{%- endraw %}
+
+## Assets, packslip, and vendored builds
+
+Built-in targets (`darwin-arm64`, `linux-x64`, `linux-arm64`, `linux-x64-musl`, `linux-arm64-musl`) provide `runner`, `os`, `arch`, and `triple` defaults (`release.yml` sets up `actions/musl-tools` on Linux `-musl` legs); custom targets must specify all four.
+Pack a single `binary` or `dir` + `files` as `tar.gz` (default `{bin}_{version}_{os}_{arch}.tar.gz` or `_musl.tar.gz`), `zip`, or `raw` (`file` or `outputs`), with optional `name`/`tarball`, `external: true`, `assets.attest` (`true`/`link`/`false`), `assets.generated` (files written from `{binary}` such as usage specs, skills, or man pages), `--prebuilt-self` (`VERCTL_PREBUILT_SELF`), and `macos_signing: app|installer` (Developer ID signing, notarization, Gatekeeper verification, optional `info_plist` and `sign`).
+
+Configure `[packslip]` (`manifest`, `attest`, `pubkey`) to sign tarballs into `packslip.sigstore.json` via `ver release packslip` (keyless Sigstore by default, or private-key `--key --no-log` via `VERCTL_PACKSLIP_KEY` + `packslip.pubkey`, requiring `packslip` in `mise.toml` `[tools]`).
+Per-target `assets.<target>.packslip` tables pass through into `[[artifact]]` entries (such as `requires = { os_min = "11.0" }`).
+
+`vendored.<name>` declares standalone upstream asset builds (`version`, `dir`, `files`, `targets`, optional `tag`, `archive`, `build`, `notes`) planned with `ver status --vendored <name>` and built with `ver release asset <id> --vendored <name>`, creating a non-latest Release and attaching the archive plus `.sha256`.
+
+## Manifests, pins, templates, steps, runners, and semver
+
+Built-in drivers cover `Cargo.toml`, `package.json`, `pyproject.toml` (requires explicit `publisher` or `none`; rejects dynamic versions), `go.mod` (`// vX.Y.Z` on the `module` line), `VERSION` files, and `marker: true` (`# version: X.Y.Z`).
+For files `ver` does not parse directly (such as Swift constants or `project.yml`), keep the canonical version in `VERSION` and either generate the file from `.config/templates/` or rewrite it with a bounded `[[pins]]` pattern rather than custom `sed` drivers.
+
+{% raw -%}
+Served templates under `.config/templates/` declare targets with top-level `{%- set … -%}` exports, must be tracked in git, and cannot overlap a `[[pins]]` file.
+{%- endraw %}
+`patterns.match` requires a non-version boundary character on each side of `{version}` (or line boundaries under `whole_line = true`).
+`ver render` applies all pins and templates at `HEAD` versions.
+
+Declare machines under `runners` (`labels`) and reference them from `ci` (`runners`) or `assets` (`runner`); fixed `release.yml` jobs take the workflow's `runner` input.
+`ver semver` builds locked rustdoc JSON for eligible `0.x` patch crates against their baseline release git tag and runs `cargo semver-checks --release-type minor` offline (`verctl` never waits for docs.rs).
+Declare custom lifecycle steps under `steps` (`task` or `run`, optional `writes` and `check`), attach them at `version`, `verify`, or `released` under `at` or `packages[].at`, or assemble custom `ecosystems`; every step receives `VERCTL_PLAN` JSON with credentials stripped.
+
+## Stop conditions
+
+Stop immediately when:
+
+- a `0.x` package receives a `major` fragment;
+- `ver` refuses a `0.0.0` package bump;
+- a fragment names a package absent from `packages`.

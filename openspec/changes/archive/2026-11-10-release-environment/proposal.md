@@ -42,7 +42,7 @@ None.
 
 [reuse]: https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
 [release]: ../../../../.github/workflows/release.yml
-[instructions]: ../../../../crates/cli/src/instructions.md
+[instructions]: ../../../../crates/cli/templates/instructions.md.jinja
 [readme]: ../../../../README.md
 [example]: ../../../../examples/workflows/release.yml
 [ver-082]: ../../../../tasks.yaml

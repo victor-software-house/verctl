@@ -46,7 +46,7 @@ Queue row: [VER-170][ver-170].
 [assets]: ../../../../crates/release/src/assets.rs
 [config]: ../../../../crates/core/src/config.rs
 [github]: ../../../../crates/github/src/lib.rs
-[instructions]: ../../../../crates/cli/src/instructions.md
+[instructions]: ../../../../crates/cli/templates/instructions.md.jinja
 [packslip]: ../../../../crates/release/src/packslip.rs
 [packslip-tests]: ../../../../crates/release/src/packslip/tests.rs
 [pr-505]: https://github.com/victor-software-house/verctl/pull/505
@@ -55,5 +55,5 @@ Queue row: [VER-170][ver-170].
 [readme]: ../../../../README.md
 [release-yml]: ../../../../.github/workflows/release.yml
 [run-505]: https://github.com/victor-software-house/verctl/actions/runs/47041152013
-[skill]: ../../../../skills/verctl/SKILL.md
+[skill]: ../../../../crates/cli/templates/SKILL.md.jinja
 [ver-170]: ../../../../tasks.yaml

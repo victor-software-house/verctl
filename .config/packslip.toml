@@ -9,12 +9,13 @@ kind = "completion"
 exec = ["ver", "completion", "{shell}"]
 shells = ["bash", "zsh", "fish", "powershell", "elvish"]
 
-# The skill at the release commit. Linking it into an agent's skill directory
-# is each consumer's choice.
+# The skill every tarball contains, which [[assets.generated]] in
+# .config/ver.toml writes from `ver skill`. Linking it into an agent's skill
+# directory is each consumer's choice.
 [[resource]]
 kind = "skill"
 name = "verctl"
-repo = "skills/verctl"
+archive = "share/skills/verctl"
 
 # The usage spec every tarball contains, which the generated entry of
 # .config/ver.toml writes. mise installs it from the file.

@@ -19,10 +19,10 @@ project=$(mktemp -d)
 trap 'rm -rf "$project"' EXIT
 cd "$project"
 mise use "$tool@$VERSION"
-verctl=$(mise which verctl)
+ver=$(mise which ver)
 
 cd "$RELEASE_DIR"
-plan=$("$verctl" status --format json)
+plan=$("$ver" status --format json)
 
 printf '%s' "$plan" |
   jq -r '.assets.matrix.include[] | select(.os != "linux" and .os != "darwin") | "::notice::\(.id) runs on \(.os), and no runner runs it natively"'

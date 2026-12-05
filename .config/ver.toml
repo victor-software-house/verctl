@@ -1,10 +1,12 @@
 # This repo's own package. A .changeset fragment plus
-# `mise run ver bump --pr` opens the Version PR.
+# `ver bump --pr` opens the Version PR.
 
-# examples/mise.toml and skills/verctl/SKILL.md are served from
-# .config/templates/, so they need no pin. mise.release.toml pins no verctl
-# either: verctl's own release runs the build its run compiled, from
-# RUNNER_TEMP/verctl-build, so it has no version to move.
+# examples/mise.toml is served from .config/templates/, so it needs no pin.
+# `ver instructions` and `ver skill` compile directly from
+# crates/cli/templates/ via Askama, and [[assets.generated]] packs
+# share/skills/verctl/SKILL.md into each release tarball for packslip.
+# mise.release.toml pins no verctl either: verctl's own release runs the build
+# its run compiled, from RUNNER_TEMP/verctl-build, so it has no version to move.
 #
 # examples/ver.yaml shows the shape a repo that pins by hand would write.
 
@@ -18,6 +20,8 @@ release_workflow = "self-release.yml"
 after = ["cargo", "update", "--workspace"]
 stage = ["Cargo.lock"]
 
+# TODO(VER-195): remove once ver bump refreshes excluded path-dependent
+# Cargo.lock files automatically (needed while bench/Cargo.lock is external).
 [steps.bench-lock]
 run = ["cargo", "update", "--manifest-path", "bench/Cargo.toml", "--workspace"]
 writes = ["bench/Cargo.lock"]
@@ -102,6 +106,10 @@ bin = "ver"
 [[assets.generated]]
 path = "share/usage/{bin}.kdl"
 run = ["{binary}", "--usage-spec"]
+
+[[assets.generated]]
+path = "share/skills/verctl/SKILL.md"
+run = ["{binary}", "skill"]
 
 # Host minimums, read from the binaries CI built for v0.8.6-rc.16: macOS
 # minos from otool -l, and the highest GLIBC_ symbol version from objdump -T.

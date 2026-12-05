@@ -10,16 +10,31 @@ pub(crate) struct InstructionsReport {
 }
 
 impl InstructionsReport {
-    pub(crate) fn new(instructions: &str) -> Self {
-        Self {
-            instructions: instructions.to_owned(),
-        }
+    pub(crate) fn new(instructions: String) -> Self {
+        Self { instructions }
     }
 }
 
 impl Present for InstructionsReport {
     fn present(&self) -> Document {
         Document::new().verbatim(self.instructions.clone())
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct SkillReport {
+    skill: String,
+}
+
+impl SkillReport {
+    pub(crate) fn new(skill: String) -> Self {
+        Self { skill }
+    }
+}
+
+impl Present for SkillReport {
+    fn present(&self) -> Document {
+        Document::new().verbatim(self.skill.clone())
     }
 }
 
