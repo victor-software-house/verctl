@@ -532,7 +532,10 @@ pub(crate) fn run_pending_with_burst(
             WriteMode::Release => dry_run_of(reads, &declared),
         });
     }
-    apply_release(inputs, reads, &declared, write_mode, burst)
+    match write_mode {
+        WriteMode::StageForBootstrap => apply_staged(inputs, reads, &declared, burst),
+        WriteMode::Release => apply_release(inputs, reads, &declared, burst),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -541,11 +544,24 @@ enum WriteMode {
     StageForBootstrap,
 }
 
-fn apply_release(
+fn run_pre_upload_gates(
+    inputs: &PendingRun<'_>,
+    uploads: &[(&Entry, Vec<publisher::Upload>)],
+    hook_packages: &[HookPackage],
+    step_plan: Option<&steps::ReleaseStepPlan>,
+) -> Result<Vec<StepRow>> {
+    let mut executed = Vec::new();
+    if let Some(plan) = step_plan {
+        executed.extend(plan.run_verify(inputs.config, inputs.root)?);
+    }
+    maybe_run_before(inputs, uploads, hook_packages)?;
+    Ok(executed)
+}
+
+fn apply_staged(
     inputs: &PendingRun<'_>,
     reads: ReleaseContext<'_>,
     declared: &DeclaredAssets,
-    write_mode: WriteMode,
     burst: &mut BurstHandling<'_>,
 ) -> Result<Run> {
     let ReleaseContext {
@@ -566,31 +582,17 @@ fn apply_release(
         .iter()
         .map(|tag| still_lacking(tag, declared, &files))
         .collect();
-    let stage_uploads = match write_mode {
-        WriteMode::Release => Vec::new(),
-        WriteMode::StageForBootstrap => eligible_stage_uploads(
-            &uploads,
-            &proof.missing_crates(),
-            inputs.registry_token,
-            inputs.scope,
-        ),
+    let stage_uploads = eligible_stage_uploads(
+        &uploads,
+        &proof.missing_crates(),
+        inputs.registry_token,
+        inputs.scope,
+    );
+    let executed_steps = if stage_uploads.is_empty() {
+        Vec::new()
+    } else {
+        run_pre_upload_gates(inputs, &stage_uploads, &hook_packages, step_plan.as_ref())?
     };
-    let mut executed_steps = Vec::new();
-    match write_mode {
-        WriteMode::Release => {
-            if let Some(plan) = step_plan.as_ref() {
-                executed_steps.extend(plan.run_verify(inputs.config, inputs.root)?);
-            }
-            maybe_run_before(inputs, &uploads, &hook_packages)?;
-        }
-        WriteMode::StageForBootstrap if !stage_uploads.is_empty() => {
-            if let Some(plan) = step_plan.as_ref() {
-                executed_steps.extend(plan.run_verify(inputs.config, inputs.root)?);
-            }
-            maybe_run_before(inputs, &stage_uploads, &hook_packages)?;
-        }
-        WriteMode::StageForBootstrap => {}
-    }
     let drafts = tags
         .iter()
         .map(|tag| tag.open(&token, &repo, &head, declared))
@@ -603,44 +605,76 @@ fn apply_release(
         tags: &tags,
         declared,
     };
-    if matches!(write_mode, WriteMode::StageForBootstrap) {
-        let (packages, upload_warnings) = if stage_uploads.is_empty() {
-            (already, Vec::new())
-        } else {
-            let Uploaded {
-                packages: lines,
-                created: _,
-                deferred: _,
-                warnings: upload_warnings,
-            } = match run_uploads(inputs, stage_uploads, step_plan.as_ref(), burst) {
-                Ok(uploaded) => uploaded,
-                Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
-            };
-            (already.into_iter().chain(lines).collect(), upload_warnings)
-        };
-        return stage_drafts_for_bootstrap(
-            &session,
-            drafts,
-            &owed,
-            bootstrap_defer::StagedReport {
-                packages,
-                allowed,
-                shortfalls,
-                warnings: upload_warnings,
-                steps: executed_steps,
-                proof: &proof,
-            },
-        );
-    }
+    let (packages, upload_warnings) = if stage_uploads.is_empty() {
+        (already, Vec::new())
+    } else {
+        let uploaded = run_uploads(inputs, stage_uploads, step_plan.as_ref(), burst)
+            .map_err(|stopped| record_stop(&token, &repo, &tags, &drafts, stopped))?;
+        (
+            already.into_iter().chain(uploaded.packages).collect(),
+            uploaded.warnings,
+        )
+    };
+    stage_drafts_for_bootstrap(
+        &session,
+        drafts,
+        &owed,
+        bootstrap_defer::StagedReport {
+            packages,
+            allowed,
+            shortfalls,
+            warnings: upload_warnings,
+            steps: executed_steps,
+            proof: &proof,
+        },
+    )
+}
+
+fn apply_release(
+    inputs: &PendingRun<'_>,
+    reads: ReleaseContext<'_>,
+    declared: &DeclaredAssets,
+    burst: &mut BurstHandling<'_>,
+) -> Result<Run> {
+    let ReleaseContext {
+        token,
+        repo,
+        head,
+        uploads,
+        already,
+        hook_packages,
+        step_plan,
+        tags,
+        allowed,
+        shortfalls,
+        proof,
+    } = reads;
+    let files = asset_files(&tags, declared, inputs.scope.assets_dir.as_deref())?;
+    let owed: Vec<Vec<String>> = tags
+        .iter()
+        .map(|tag| still_lacking(tag, declared, &files))
+        .collect();
+    let mut executed_steps =
+        run_pre_upload_gates(inputs, &uploads, &hook_packages, step_plan.as_ref())?;
+    let drafts = tags
+        .iter()
+        .map(|tag| tag.open(&token, &repo, &head, declared))
+        .collect::<Result<Vec<_>>>()?;
+    upload_declared_assets(&token, &repo, &tags, &drafts, declared, &files)?;
+    let session = bootstrap_defer::DraftSession {
+        token: &token,
+        repo: &repo,
+        head: &head,
+        tags: &tags,
+        declared,
+    };
     let Uploaded {
         packages: lines,
         created,
         deferred,
         warnings: mut upload_warnings,
-    } = match run_uploads(inputs, uploads, step_plan.as_ref(), burst) {
-        Ok(uploaded) => uploaded,
-        Err(stopped) => return Err(record_stop(&token, &repo, &tags, &drafts, stopped)),
-    };
+    } = run_uploads(inputs, uploads, step_plan.as_ref(), burst)
+        .map_err(|stopped| record_stop(&token, &repo, &tags, &drafts, stopped))?;
     maybe_run_after(inputs, &session, &drafts, &deferred, &hook_packages)?;
     let packages = already.into_iter().chain(lines).collect();
     let (outcome, completion) = complete_or_defer(&session, drafts, &owed, &deferred)?;
