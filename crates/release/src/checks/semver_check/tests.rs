@@ -190,7 +190,7 @@ fn the_mark_of_an_earlier_release_in_the_train_counts() {
         Some(&version("0.8.5"))
     ));
     assert!(!released_mark(
-        changelog,
+        &changelog,
         "verctl",
         &rc5,
         Some(&version("0.7.9"))
