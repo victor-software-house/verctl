@@ -326,6 +326,7 @@ pub fn pending(
         let asked = QueryContext {
             index: crates_io_index,
             env,
+            token: registry_token.map(|tok| tok.env().1),
         };
         let tagged_at =
             (!release_commit.eq_ignore_ascii_case(&head)).then_some(release_commit.as_str());
@@ -411,7 +412,7 @@ impl Count {
         if !self.nouns.iter().any(|known| known == noun) {
             self.nouns.push(noun.to_owned());
         }
-        let live = match check.lists(asked.index, version, asked.env) {
+        let live = match check.lists_with_token(asked.index, version, asked.env, asked.token) {
             Ok(live) => live,
             Err(_) if self.unlisted => {
                 self.uncounted = true;
@@ -623,7 +624,15 @@ fn registry_lists(
 struct QueryContext<'a> {
     index: &'a str,
     env: &'a [(&'a str, &'a str)],
+    token: Option<&'a str>,
 }
+
+#[cfg(test)]
+const PUBLIC: QueryContext<'static> = QueryContext {
+    index: registry::CRATES_IO_INDEX,
+    env: &[],
+    token: None,
+};
 
 /// Whether every one of `uploads` is listed, as [`registry_lists`] answers
 /// it.
@@ -664,7 +673,7 @@ fn uploads_listed_with(
                 }
                 | Check::Query { argv: _, dir: _ }),
                 None,
-            ) => check.lists(asked.index, &upload.version, asked.env)?,
+            ) => check.lists_with_token(asked.index, &upload.version, asked.env, asked.token)?,
             (
                 check @ (Check::CratesIo { name: _ }
                 | Check::Npm {

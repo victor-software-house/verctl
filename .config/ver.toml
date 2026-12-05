@@ -18,6 +18,13 @@ release_workflow = "self-release.yml"
 after = ["cargo", "update", "--workspace"]
 stage = ["Cargo.lock"]
 
+[steps.bench-lock]
+run = ["cargo", "update", "--manifest-path", "bench/Cargo.toml", "--workspace"]
+writes = ["bench/Cargo.lock"]
+
+[at]
+version = ["bench-lock"]
+
 [[packages]]
 name = "verctl"
 path = "Cargo.toml"

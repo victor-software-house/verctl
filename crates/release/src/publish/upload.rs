@@ -640,12 +640,13 @@ fn publish_checked_with_listing(
     let already = || Some("already".to_owned());
     let check = &upload.check;
     let coord = format!("{}@{}", upload.name, upload.version);
+    let token = upload_env.token.map(|(_, val)| val);
     let mut query_env: Vec<(&str, &str)> = upload_env.token.into_iter().collect();
     query_env.extend_from_slice(upload_env.extra);
     if listing == ListingCheck::CheckFirst
         && !matches!(check, registry::Check::Unchecked)
         && check
-            .lists(index, &upload.version, &query_env)
+            .lists_with_token(index, &upload.version, &query_env, token)
             .with_context(|| coord.clone())?
     {
         return Ok(already());
@@ -656,18 +657,27 @@ fn publish_checked_with_listing(
     }
     let published =
         process::run_inherit_in_env(&upload.argv, upload_env.dir, &publish_env, PUBLISH_TIMEOUT);
-    let Err(error) = published else {
-        if !matches!(check, registry::Check::Unchecked) {
-            registry::wait_listed(check, index, &coord, &upload.version, &query_env, delays)?;
+    let wait = || {
+        if matches!(check, registry::Check::Unchecked) {
+            return Ok(());
         }
+        registry::wait_listed_with_token(
+            check,
+            index,
+            &coord,
+            &upload.version,
+            &query_env,
+            token,
+            delays,
+        )
+    };
+    let Err(error) = published else {
+        wait()?;
         return Ok(None);
     };
     let message = format!("{error:#}");
     if already_published(&message) {
-        if !matches!(check, registry::Check::Unchecked) {
-            registry::wait_listed(check, index, &coord, &upload.version, &query_env, delays)
-                .with_context(|| message.clone())?;
-        }
+        wait().with_context(|| message.clone())?;
         return Ok(already());
     }
     if let Some(limit) = rate_limited(&message) {

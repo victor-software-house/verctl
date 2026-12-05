@@ -8,24 +8,17 @@ use verctl_core::config::{Assets, Config, MacosSigning};
 use verctl_core::stop::Record;
 use verctl_git::{self as git, VersionCommit};
 use verctl_github::ReleaseState;
-use verctl_registry::{CRATES_IO_INDEX, Check};
+use verctl_registry::Check;
 use verctl_test_support::{Root, Suite, TestRepo};
 
 use super::{
-    AssetJob, Count, DeclaredTargets, Package, PackageState, Plan, QueryContext, Registry,
-    Shortfall, cargo_packages_at, checked_bundle, checked_targets, group, group_with, state_of,
-    state_of_with, uploads_listed, uploads_listed_with, write_github_output,
+    AssetJob, Count, DeclaredTargets, PUBLIC, Package, PackageState, Plan, Registry, Shortfall,
+    cargo_packages_at, checked_bundle, checked_targets, group, group_with, state_of, state_of_with,
+    uploads_listed, uploads_listed_with, write_github_output,
 };
 use crate::assets::{BUNDLE, MatrixTarget};
 use crate::publish;
 use crate::publisher::Upload;
-
-/// The public index, and no variable for a `query`. Every check in these
-/// tests is a `query`, so none reads the index.
-const PUBLIC: QueryContext<'static> = QueryContext {
-    index: CRATES_IO_INDEX,
-    env: &[],
-};
 
 fn entry(name: &str, version: &str) -> publish::Entry {
     publish::Entry {

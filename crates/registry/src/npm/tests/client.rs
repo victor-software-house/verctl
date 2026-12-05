@@ -421,6 +421,11 @@ async fn npm_check_sends_only_known_token_env_vars() {
                 .lists("", "1.0.0", &[("NODE_AUTH_TOKEN", "val")])
                 .expect("known npm token env var authenticates")
         );
+        assert!(
+            check
+                .lists_with_token("", "1.0.0", &[("CUSTOM_TOKEN", "other")], Some("val"))
+                .expect("explicit token overrides unrelated env vars")
+        );
     })
     .await
     .expect("join");
