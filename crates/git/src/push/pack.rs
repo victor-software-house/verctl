@@ -1,7 +1,7 @@
 //! Minimal Git PACK v2 object collector and binary encoder
 //! (`gitformat-pack(5)`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 
 use anyhow::{Context, Result, bail};
@@ -54,29 +54,12 @@ pub(super) fn collect_push_objects(
 
     let mut commits_to_send = Vec::new();
     let mut sending_commits = BTreeSet::new();
-    let mut walk_parents: Vec<gix::ObjectId> = Vec::new();
     for info in walk {
         let info =
             info.with_context(|| format!("read commit while walking {new_commit} for push"))?;
         if sending_commits.insert(info.id) {
-            walk_parents.extend(info.parent_ids.iter().copied());
             commits_to_send.push(info.id);
         }
-    }
-
-    let mut boundary_trees = BTreeSet::new();
-    for parent_oid in walk_parents {
-        if !sending_commits.contains(&parent_oid)
-            && let Ok(parent_commit) = repo.find_commit(parent_oid)
-            && let Ok(tree_id) = parent_commit.tree_id()
-        {
-            boundary_trees.insert(tree_id.detach());
-        }
-    }
-
-    let mut have_objects = BTreeSet::new();
-    for tree_oid in &boundary_trees {
-        collect_have_trees(repo, *tree_oid, &mut have_objects)?;
     }
 
     let mut packed_oids = BTreeSet::new();
@@ -90,62 +73,79 @@ pub(super) fn collect_push_objects(
             .tree_id()
             .with_context(|| format!("read commit {commit_oid} tree id"))?
             .detach();
-        collect_tree_diff(repo, tree_oid, &have_objects, &mut packed_oids, &mut out)?;
+        let mut parent_trees = Vec::new();
+        for parent_id in commit.parent_ids() {
+            if let Ok(parent_commit) = repo.find_commit(parent_id.detach())
+                && let Ok(parent_tree_id) = parent_commit.tree_id()
+            {
+                let parent_tree_oid = parent_tree_id.detach();
+                if !parent_trees.contains(&parent_tree_oid) {
+                    parent_trees.push(parent_tree_oid);
+                }
+            }
+        }
+        collect_tree_diff_against(repo, tree_oid, &parent_trees, &mut packed_oids, &mut out)?;
     }
     Ok(out)
 }
 
-/// Records all subtree and blob OIDs reachable from an existing remote boundary
-/// tree so unchanged subtrees are skipped in O(1) during `collect_tree_diff`.
-fn collect_have_trees(
+/// Walks `new_tree_oid` against `parent_tree_oids` in O(changed paths),
+/// skipping unchanged subtrees without reading them from disk.
+fn collect_tree_diff_against(
     repo: &gix::Repository,
-    tree_oid: gix::ObjectId,
-    have: &mut BTreeSet<gix::ObjectId>,
-) -> Result<()> {
-    if !have.insert(tree_oid) {
-        return Ok(());
-    }
-    let tree = repo
-        .find_tree(tree_oid)
-        .with_context(|| format!("read remote boundary tree {tree_oid}"))?;
-    for entry in tree.iter() {
-        let entry = entry.with_context(|| format!("decode tree entry in {tree_oid}"))?;
-        let oid = entry.object_id();
-        match entry.mode().kind() {
-            EntryKind::Tree => collect_have_trees(repo, oid, have)?,
-            EntryKind::Blob | EntryKind::BlobExecutable | EntryKind::Link => {
-                have.insert(oid);
-            }
-            EntryKind::Commit => {}
-        }
-    }
-    Ok(())
-}
-
-/// Walks `tree_oid` and emits every tree, blob, and symlink object not present
-/// in `have_objects`.
-fn collect_tree_diff(
-    repo: &gix::Repository,
-    tree_oid: gix::ObjectId,
-    have_objects: &BTreeSet<gix::ObjectId>,
+    new_tree_oid: gix::ObjectId,
+    parent_tree_oids: &[gix::ObjectId],
     packed_oids: &mut BTreeSet<gix::ObjectId>,
     out: &mut Vec<PackObject>,
 ) -> Result<()> {
-    if have_objects.contains(&tree_oid) || packed_oids.contains(&tree_oid) {
+    if parent_tree_oids.contains(&new_tree_oid) || packed_oids.contains(&new_tree_oid) {
         return Ok(());
     }
-    push_raw_object(repo, tree_oid, packed_oids, out)?;
-    let tree = repo
-        .find_tree(tree_oid)
-        .with_context(|| format!("read tree {tree_oid} for push"))?;
-    for entry in tree.iter() {
-        let entry = entry.with_context(|| format!("decode tree entry in {tree_oid}"))?;
+    push_raw_object(repo, new_tree_oid, packed_oids, out)?;
+    let new_tree = repo
+        .find_tree(new_tree_oid)
+        .with_context(|| format!("read tree {new_tree_oid} for push"))?;
+
+    let mut parent_entries: BTreeMap<Vec<u8>, Vec<(EntryKind, gix::ObjectId)>> = BTreeMap::new();
+    for &parent_tree_oid in parent_tree_oids {
+        let parent_tree = repo
+            .find_tree(parent_tree_oid)
+            .with_context(|| format!("read parent tree {parent_tree_oid} for push"))?;
+        for entry in parent_tree.iter() {
+            let entry =
+                entry.with_context(|| format!("decode parent tree entry in {parent_tree_oid}"))?;
+            parent_entries
+                .entry(entry.filename().to_vec())
+                .or_default()
+                .push((entry.mode().kind(), entry.object_id()));
+        }
+    }
+
+    for entry in new_tree.iter() {
+        let entry = entry.with_context(|| format!("decode tree entry in {new_tree_oid}"))?;
         let oid = entry.object_id();
-        if have_objects.contains(&oid) || packed_oids.contains(&oid) {
+        if packed_oids.contains(&oid) {
+            continue;
+        }
+        let filename: &[u8] = entry.filename();
+        let matching_parents = parent_entries.get(filename);
+        if matching_parents
+            .is_some_and(|entries| entries.iter().any(|(_, parent_oid)| *parent_oid == oid))
+        {
             continue;
         }
         match entry.mode().kind() {
-            EntryKind::Tree => collect_tree_diff(repo, oid, have_objects, packed_oids, out)?,
+            EntryKind::Tree => {
+                let mut child_parents = Vec::new();
+                if let Some(entries) = matching_parents {
+                    for &(parent_kind, parent_oid) in entries {
+                        if parent_kind == EntryKind::Tree && !child_parents.contains(&parent_oid) {
+                            child_parents.push(parent_oid);
+                        }
+                    }
+                }
+                collect_tree_diff_against(repo, oid, &child_parents, packed_oids, out)?;
+            }
             EntryKind::Blob | EntryKind::BlobExecutable | EntryKind::Link => {
                 push_raw_object(repo, oid, packed_oids, out)?;
             }
@@ -166,7 +166,8 @@ fn push_raw_object(
     }
     let object = repo
         .find_object(oid)
-        .with_context(|| format!("read object {oid} for push"))?;
+        .with_context(|| format!("read object {oid} for push"))?
+        .detach();
     let kind = match object.kind {
         ObjKind::Commit => OBJ_COMMIT,
         ObjKind::Tree => OBJ_TREE,
@@ -175,14 +176,14 @@ fn push_raw_object(
     };
     out.push(PackObject {
         kind,
-        bytes: object.data.clone(),
+        bytes: object.data,
     });
     Ok(())
 }
 
-/// Encodes `objects` into a canonical Git PACK v2 byte stream with trailing
-/// SHA-1 checksum (`gitformat-pack(5)`).
-pub(super) fn encode_pack_v2(objects: &[PackObject]) -> Result<Vec<u8>> {
+/// Encodes `objects` into a canonical Git PACK v2 byte stream with a trailing
+/// `hash_kind` checksum (`gitformat-pack(5)`).
+pub(super) fn encode_pack_v2(objects: &[PackObject], hash_kind: HashKind) -> Result<Vec<u8>> {
     let count = u32::try_from(objects.len()).context("pack object count exceeds u32::MAX")?;
     let mut pack = Vec::new();
     pack.extend_from_slice(b"PACK");
@@ -191,19 +192,16 @@ pub(super) fn encode_pack_v2(objects: &[PackObject]) -> Result<Vec<u8>> {
 
     for object in objects {
         write_entry_header(object.kind, object.bytes.len(), &mut pack)?;
-        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        let mut encoder = ZlibEncoder::new(&mut pack, Compression::default());
         encoder
             .write_all(&object.bytes)
             .context("compress pack object")?;
-        let compressed = encoder.finish().context("finish pack object compression")?;
-        pack.extend_from_slice(&compressed);
+        let _ = encoder.finish().context("finish pack object compression")?;
     }
 
-    let mut hasher = hash::hasher(HashKind::Sha1);
+    let mut hasher = hash::hasher(hash_kind);
     hasher.update(&pack);
-    let digest = hasher
-        .try_finalize()
-        .context("compute PACK v2 SHA-1 checksum")?;
+    let digest = hasher.try_finalize().context("compute PACK v2 checksum")?;
     pack.extend_from_slice(digest.as_bytes());
     Ok(pack)
 }
