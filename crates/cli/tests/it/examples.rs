@@ -388,15 +388,15 @@ fn example_mise_toml_declares_direct_packslip_lazy_tool() {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .collect();
     assert!(
-        active_lines.iter().any(|line| *line == "[tools]"),
+        active_lines.contains(&"[tools]"),
         "examples/mise.toml must declare [tools]: {raw}"
     );
+    let collapsed = active_lines.join(" ");
     assert!(
-        active_lines.iter().any(|line| {
-            line.contains(r#""packslip:victor-software-house/verctl""#)
-                && line.contains("lazy = true")
-                && line.contains(r#"lazy_bins = ["ver"]"#)
-        }),
+        collapsed.contains(r#""packslip:victor-software-house/verctl""#)
+            && collapsed.contains("lazy = true")
+            && collapsed.contains("lazy_bins = [")
+            && collapsed.contains(r#""ver""#),
         "examples/mise.toml must declare lazy packslip:victor-software-house/verctl for ver: {raw}"
     );
     assert!(

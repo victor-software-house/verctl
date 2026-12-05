@@ -43,7 +43,7 @@ pub struct Cli {
     pub min_version: Option<Version>,
     /// Suppress the notice emitted when tool-invoking commands run outside a
     /// `mise` environment.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, env = "VERCTL_NO_MISE_NOTICE")]
     pub no_mise_notice: bool,
     /// The command to run.
     #[command(subcommand)]

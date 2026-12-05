@@ -368,9 +368,12 @@ jobs:
         # binary older than MINIMUM before status runs.
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          MINIMUM: 0.10.0-rc.2
+          MINIMUM: ${{ inputs.verctl-artifact != '' && '0.10.0-rc.2' || '0.10.0-rc.3' }}
           VERCTL_SKIP_ASSETS: ${{ !inputs.assets }}
         run: mise exec -- ver status --min-version "${MINIMUM}" --github-output "$GITHUB_OUTPUT"
+      - name: Require packslip when signing a bundle
+        if: steps.plan.outputs.packslip-attest != '' && steps.plan.outputs.declared != ''
+        run: mise exec -- sh -c 'command -v packslip >/dev/null 2>&1 || { echo "::error::packslip executable not found on PATH; declare packslip in mise.toml [tools] when packslip is configured in .config/ver.toml"; exit 1; }'
       # Older verctl binaries omit `crates-io` in status --github-output.
       # Failing here stops the run before asset jobs build anything and
       # guarantees a verctl carrying `release packslip` and OIDC hardening.

@@ -17,7 +17,7 @@ locked = true
 "packslip:victor-software-house/verctl" = { version = "{{ version }}", lazy = true, lazy_bins = [
   "ver"
 ] }
-# Optional: include only in repositories that sign a packslip bundle.
+# Required in repositories that configure a packslip bundle in .config/ver.toml.
 # packslip = { version = "1.11.5", lazy = true, lazy_bins = ["packslip"] }
 # Optional: include only in macOS Tier 3 XcodeGen repositories.
 # "aqua:yonaskolb/XcodeGen" = { version = "2.44.1", os = ["macos"], lazy = true, lazy_bins = ["xcodegen"] }
