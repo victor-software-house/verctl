@@ -4,6 +4,8 @@
 //! for a two-package workspace. Each has an old and a new copy, where `a` moves
 //! from 1.0.0 to 1.1.0.
 
+use std::path::Path;
+
 use indoc::{formatdoc, indoc};
 use verctl::lockfile::{Change, Format, Kind, Lockfile, kind};
 use verctl_test_support::fixtures;

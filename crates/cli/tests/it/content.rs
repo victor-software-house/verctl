@@ -6,7 +6,6 @@
 //! on `verctl/release/main` with the version step's own library calls. The
 //! expected bytes therefore come from the code under test.
 
-use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
 
