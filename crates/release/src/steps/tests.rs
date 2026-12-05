@@ -1,30 +1,24 @@
-use std::fs;
-
 use indoc::indoc;
-use tempfile::{NamedTempFile, TempDir};
+use tempfile::NamedTempFile;
 use verctl_core::config::StepSpec;
+use verctl_test_support::{Suite, TestRepo};
 
 use super::{
     PACKAGE_ENV, PLAN_ENV, PREVIOUS_VERSION_ENV, RELEASE_COMMIT_ENV, StepOutcome, StepPlan,
     StepPlanPackage, StepTarget, TAG_ENV, VERSION_ENV, WritePolicy, run_released_step, run_step,
     write_plan_file,
 };
-use crate::test_git;
 
-fn init_repo() -> TempDir {
-    let dir = TempDir::new().expect("tempdir");
-    fs::write(dir.path().join("README.md"), "# demo\n").expect("write README");
-    fs::create_dir_all(dir.path().join("src")).expect("create src");
-    fs::write(
-        dir.path().join("src/version.rs"),
+fn init_repo<'suite>(suite: &'suite Suite, name: &str) -> TestRepo<'suite> {
+    let repo = TestRepo::init(suite.scenario(name));
+    repo.file("README.md", "# demo\n").file(
+        "src/version.rs",
         indoc! {r#"
             pub const V: &str = "0.1.0";
         "#},
-    )
-    .expect("write version.rs");
-    test_git::init(dir.path());
-    test_git::commit_all(dir.path(), "init");
-    dir
+    );
+    repo.commit("init");
+    repo
 }
 
 fn sh_step(script: &str, writes: &[&str], check: Option<&[&str]>) -> StepSpec {
@@ -45,7 +39,8 @@ fn sample_plan() -> NamedTempFile {
 
 #[test]
 fn step_receives_plan_and_package_env_and_allows_declared_writes() {
-    let repo = init_repo();
+    let suite = Suite::new("release-steps");
+    let repo = init_repo(&suite, "declared-writes");
     let plan = sample_plan();
     let script = indoc! {r#"
         set -eu
@@ -71,14 +66,15 @@ fn step_receives_plan_and_package_env_and_allows_declared_writes() {
     .expect("step succeeds");
     assert_eq!(changed, vec!["src/version.rs".to_owned()]);
     assert_eq!(
-        fs::read_to_string(repo.path().join("src/version.rs")).expect("read version.rs"),
+        repo.root().read("src/version.rs"),
         "demo|0.2.0|0.1.0|v0.2.0|deadbeef\n"
     );
 }
 
 #[test]
 fn run_level_step_receives_only_plan_env() {
-    let repo = init_repo();
+    let suite = Suite::new("release-steps");
+    let repo = init_repo(&suite, "run-level");
     let plan = sample_plan();
     let script = format!(
         r#"test -f "${PLAN_ENV}" && test -z "${{{PACKAGE_ENV}:-}}" && test -z "${{{VERSION_ENV}:-}}" && test -z "${{{PREVIOUS_VERSION_ENV}:-}}" && test -z "${{{TAG_ENV}:-}}" && test -z "${{{RELEASE_COMMIT_ENV}:-}}""#
@@ -98,7 +94,8 @@ fn run_level_step_receives_only_plan_env() {
 
 #[test]
 fn step_writing_undeclared_file_fails_naming_file_and_step() {
-    let repo = init_repo();
+    let suite = Suite::new("release-steps");
+    let repo = init_repo(&suite, "undeclared");
     let plan = sample_plan();
     let script = indoc! {r#"
         echo 'pub const V: &str = "0.2.0";' > src/version.rs
@@ -114,17 +111,13 @@ fn step_writing_undeclared_file_fails_naming_file_and_step() {
         WritePolicy::Enforced,
     )
     .expect_err("undeclared write must fail");
-    let text = format!("{error:#}");
-    assert!(text.contains("README.md"), "expected file name in: {text}");
-    assert!(
-        text.contains("version-file"),
-        "expected step name in: {text}"
-    );
+    insta::assert_snapshot!(format!("{error:#}"), @r#"step "version-file" changed undeclared paths (allowed writes: src/version.rs): README.md"#);
 }
 
 #[test]
 fn released_step_skips_when_check_exits_zero() {
-    let repo = init_repo();
+    let suite = Suite::new("release-steps");
+    let repo = init_repo(&suite, "skip-released");
     let plan = sample_plan();
     let marker = repo.path().join("announced");
     let script = format!("echo ran > {}", marker.display());
@@ -138,7 +131,8 @@ fn released_step_skips_when_check_exits_zero() {
 
 #[test]
 fn released_step_runs_when_check_exits_nonzero() {
-    let repo = init_repo();
+    let suite = Suite::new("release-steps");
+    let repo = init_repo(&suite, "run-released");
     let plan = sample_plan();
     let marker = repo.path().join("announced");
     let script = format!("echo ran > {}", marker.display());
@@ -152,7 +146,8 @@ fn released_step_runs_when_check_exits_nonzero() {
 
 #[test]
 fn enforced_step_refuses_non_git_root() {
-    let plain_dir = TempDir::new().expect("tempdir");
+    let suite = Suite::new("release-steps");
+    let plain_dir = suite.scenario("non-git");
     let plan = sample_plan();
     let step = sh_step("true", &[], None);
     let error = run_step(
@@ -164,7 +159,6 @@ fn enforced_step_refuses_non_git_root() {
         WritePolicy::Enforced,
     )
     .expect_err("non-git root must fail closed");
-    let text = format!("{error:#}");
-    assert!(text.contains("git repository"), "{text}");
-    assert!(text.contains("smoke"), "{text}");
+    let text = format!("{error:#}").replace(&plain_dir.path().display().to_string(), "<root>");
+    insta::assert_snapshot!(text, @r#"step "smoke" requires a git repository to enforce writes"#);
 }

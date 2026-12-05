@@ -1,0 +1,18 @@
+---
+source: crates/cli/tests/it/status.rs
+expression: "written.replace(&head,\n\"<head>\").replace(env!(\"CARGO_PKG_VERSION\"), \"<version>\")"
+---
+has_assets=false
+tag=core@0.3.1
+matrix={"include":[]}
+version=0.3.1
+packslip=
+packslip-attest=
+assets-attest=
+commits=["<head>"]
+pending=true
+assets={"include":[]}
+declared=
+commit=<head>
+verctl-version=<version>
+crates-io=false

@@ -1,13 +1,11 @@
-use std::fs;
-use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use indoc::{formatdoc, indoc};
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use tokio::task;
 use verctl_core::{lookup, repo};
+use verctl_test_support::{Root, Suite};
 use wiremock::matchers::{body_json, header, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
@@ -591,9 +589,7 @@ async fn eleven_429s_fail_naming_the_last_retry_after() {
     let server = MockServer::start().await;
     accepting(&server, limited("0"), None).await;
     let error = add_entry(&server).await.unwrap_err();
-    let message = format!("{error:#}");
-    assert!(message.contains("429 Too Many Requests"), "{message}");
-    assert!(message.contains("the last Retry-After was 0"), "{message}");
+    insta::assert_snapshot!(format!("{error:#}").replace(&server.uri(), "<server>"), @"POST <server>/trusted_publishing/github_configs: 429 Too Many Requests: crates.io limited the request 11 times; the last Retry-After was 0");
     assert_eq!(
         server.received_requests().await.unwrap().len(),
         MAX_RETRIES + 1
@@ -605,15 +601,14 @@ async fn eleven_429s_fail_naming_the_last_retry_after() {
 async fn a_429_without_a_retry_after_fails() {
     let server = MockServer::start().await;
     accepting(&server, ResponseTemplate::new(429), None).await;
-    let message = format!("{:#}", add_entry(&server).await.unwrap_err());
-    assert!(message.contains("no Retry-After header"), "{message}");
+    let missing =
+        format!("{:#}", add_entry(&server).await.unwrap_err()).replace(&server.uri(), "<server>");
+    insta::assert_snapshot!(missing, @"POST <server>/trusted_publishing/github_configs: 429 Too Many Requests with no Retry-After header");
     let server = MockServer::start().await;
     accepting(&server, limited("soon"), None).await;
-    let message = format!("{:#}", add_entry(&server).await.unwrap_err());
-    assert!(
-        message.contains("neither seconds nor an HTTP date"),
-        "{message}"
-    );
+    let bad =
+        format!("{:#}", add_entry(&server).await.unwrap_err()).replace(&server.uri(), "<server>");
+    insta::assert_snapshot!(bad, @r#"POST <server>/trusted_publishing/github_configs: 429 Too Many Requests: Retry-After "soon" is neither seconds nor an HTTP date"#);
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
 
@@ -680,9 +675,9 @@ async fn an_owners_api_that_cannot_answer_now_is_a_lookup_that_cannot_run() {
     assert!(lookup::is_unavailable(&error), "{error:#}");
 }
 
-fn crate_dir(manifest: &str) -> TempDir {
-    let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join("Cargo.toml"), manifest).unwrap();
+fn crate_dir<'suite>(suite: &'suite Suite, name: &str, manifest: &str) -> Root<'suite> {
+    let dir = suite.scenario(name);
+    dir.file("Cargo.toml", manifest);
     dir
 }
 
@@ -692,7 +687,7 @@ const PLAIN: &str = indoc! {r#"
     version = "0.4.6"
 "#};
 
-fn target(dir: &TempDir, registry: Option<&str>, env: &CargoEnv) -> CargoTarget {
+fn target(dir: &Root<'_>, registry: Option<&str>, env: &CargoEnv) -> CargoTarget {
     cargo_target(registry, &dir.path().join("Cargo.toml"), dir.path(), env).unwrap()
 }
 
@@ -702,7 +697,8 @@ fn no_home() -> CargoEnv {
 
 #[test]
 fn a_plain_crate_publishes_to_crates_io() {
-    let dir = crate_dir(PLAIN);
+    let suite = Suite::new("registry-target");
+    let dir = crate_dir(&suite, "plain", PLAIN);
     assert_eq!(target(&dir, None, &no_home()), CargoTarget::CratesIo);
     assert_eq!(
         target(&dir, Some("crates-io"), &no_home()),
@@ -713,7 +709,8 @@ fn a_plain_crate_publishes_to_crates_io() {
 
 #[test]
 fn a_package_registry_names_another_target() {
-    let dir = crate_dir(PLAIN);
+    let suite = Suite::new("registry-target");
+    let dir = crate_dir(&suite, "other", PLAIN);
     assert_eq!(
         target(&dir, Some("my-registry"), &no_home()),
         CargoTarget::Other
@@ -722,32 +719,40 @@ fn a_package_registry_names_another_target() {
 
 #[test]
 fn a_manifest_that_publishes_elsewhere() {
-    let dir = crate_dir(indoc! {r#"
-        [package]
-        name = "demo"
-        version = "0.4.6"
-        publish = ["my-registry"]
-    "#});
+    let suite = Suite::new("registry-target");
+    let dir = crate_dir(
+        &suite,
+        "list",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.4.6"
+            publish = ["my-registry"]
+        "#},
+    );
     assert_eq!(target(&dir, None, &no_home()), CargoTarget::Other);
-    let closed = crate_dir(indoc! {r#"
-        [package]
-        name = "demo"
-        version = "0.4.6"
-        publish = false
-    "#});
+    let closed = crate_dir(
+        &suite,
+        "false",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.4.6"
+            publish = false
+        "#},
+    );
     assert_eq!(target(&closed, None, &no_home()), CargoTarget::Other);
-    let inherited = crate_dir(indoc! {r#"
-        [package]
-        name = "demo"
-        version = "0.4.6"
-        publish.workspace = true
-    "#});
+    let inherited = crate_dir(
+        &suite,
+        "workspace",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.4.6"
+            publish.workspace = true
+        "#},
+    );
     assert_eq!(target(&inherited, None, &no_home()), CargoTarget::Unknown);
-}
-
-fn write_config(dir: &Path, name: &str, body: &str) {
-    fs::create_dir_all(dir).unwrap();
-    fs::write(dir.join(name), body).unwrap();
 }
 
 const OTHER_DEFAULT: &str = indoc! {r#"
@@ -757,20 +762,21 @@ const OTHER_DEFAULT: &str = indoc! {r#"
 
 #[test]
 fn a_parent_directory_config_names_another_default() {
-    let parent = TempDir::new().unwrap();
-    write_config(&parent.path().join(".cargo"), "config.toml", OTHER_DEFAULT);
+    let suite = Suite::new("registry-target");
+    let parent = suite.scenario("parent");
+    parent.file(".cargo/config.toml", OTHER_DEFAULT);
+    parent.file("repo/Cargo.toml", PLAIN);
     let repo = parent.path().join("repo");
-    fs::create_dir_all(&repo).unwrap();
-    fs::write(repo.join("Cargo.toml"), PLAIN).unwrap();
     let found = cargo_target(None, &repo.join("Cargo.toml"), &repo, &no_home()).unwrap();
     assert_eq!(found, CargoTarget::Other);
 }
 
 #[test]
 fn a_runner_whose_cargo_home_names_another_default() {
-    let dir = crate_dir(PLAIN);
-    let home = TempDir::new().unwrap();
-    write_config(home.path(), "config.toml", OTHER_DEFAULT);
+    let suite = Suite::new("registry-target");
+    let dir = crate_dir(&suite, "plain", PLAIN);
+    let home = suite.scenario("cargo-home");
+    home.file("config.toml", OTHER_DEFAULT);
     let env = CargoEnv {
         registry_default: None,
         cargo_home: Some(home.path().to_path_buf()),
@@ -780,17 +786,17 @@ fn a_runner_whose_cargo_home_names_another_default() {
 
 #[test]
 fn the_nearest_config_wins_over_cargo_home() {
-    let dir = crate_dir(PLAIN);
-    write_config(
-        &dir.path().join(".cargo"),
-        "config.toml",
+    let suite = Suite::new("registry-target");
+    let dir = crate_dir(&suite, "nearest", PLAIN);
+    dir.file(
+        ".cargo/config.toml",
         indoc! {r#"
             [registry]
             default = "crates-io"
         "#},
     );
-    let home = TempDir::new().unwrap();
-    write_config(home.path(), "config.toml", OTHER_DEFAULT);
+    let home = suite.scenario("cargo-home");
+    home.file("config.toml", OTHER_DEFAULT);
     let env = CargoEnv {
         registry_default: None,
         cargo_home: Some(home.path().to_path_buf()),
@@ -800,7 +806,8 @@ fn the_nearest_config_wins_over_cargo_home() {
 
 #[test]
 fn the_environment_wins_over_every_file() {
-    let dir = crate_dir(PLAIN);
+    let suite = Suite::new("registry-target");
+    let dir = crate_dir(&suite, "env", PLAIN);
     let env = CargoEnv {
         registry_default: Some("my-registry".into()),
         cargo_home: None,
@@ -810,12 +817,11 @@ fn the_environment_wins_over_every_file() {
 
 #[test]
 fn the_extensionless_config_wins_when_both_exist() {
-    let dir = crate_dir(PLAIN);
-    let cargo = dir.path().join(".cargo");
-    write_config(&cargo, "config", OTHER_DEFAULT);
-    write_config(
-        &cargo,
-        "config.toml",
+    let suite = Suite::new("registry-target");
+    let dir = crate_dir(&suite, "extensionless", PLAIN);
+    dir.file(".cargo/config", OTHER_DEFAULT);
+    dir.file(
+        ".cargo/config.toml",
         indoc! {r#"
             [registry]
             default = "crates-io"
@@ -826,23 +832,24 @@ fn the_extensionless_config_wins_when_both_exist() {
 
 #[test]
 fn an_include_or_a_broken_config_is_unknown() {
-    let dir = crate_dir(PLAIN);
-    write_config(
-        &dir.path().join(".cargo"),
-        "config.toml",
+    let suite = Suite::new("registry-target");
+    let dir = crate_dir(&suite, "include", PLAIN);
+    dir.file(
+        ".cargo/config.toml",
         indoc! {r#"
             include = ["shared.toml"]
         "#},
     );
     assert_eq!(target(&dir, None, &no_home()), CargoTarget::Unknown);
-    let broken = crate_dir(PLAIN);
-    write_config(&broken.path().join(".cargo"), "config.toml", "[registry\n");
+    let broken = crate_dir(&suite, "broken", PLAIN);
+    broken.file(".cargo/config.toml", "[registry\n");
     assert_eq!(target(&broken, None, &no_home()), CargoTarget::Unknown);
 }
 
 #[test]
 fn a_check_that_keeps_failing_is_reported_after_the_last_round() {
-    let dir = TempDir::new().unwrap();
+    let suite = Suite::new("registry-wait");
+    let dir = suite.scenario("failing");
     let check = Check::Query {
         argv: vec!["verctl-test-no-such-query".to_owned()],
         dir: dir.path().to_path_buf(),
@@ -864,7 +871,8 @@ fn a_check_that_keeps_failing_is_reported_after_the_last_round() {
 
 #[test]
 fn a_version_still_unlisted_after_the_last_round_fails() {
-    let dir = TempDir::new().unwrap();
+    let suite = Suite::new("registry-wait");
+    let dir = suite.scenario("unlisted");
     let check = Check::Query {
         argv: vec!["false".to_owned()],
         dir: dir.path().to_path_buf(),

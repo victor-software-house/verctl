@@ -155,30 +155,6 @@ queue:
       - 'format: raw targets accept multiple output files from one build without running duplicate signing or archive matrix jobs.'
     plan: openspec/changes/external-and-multi-file-raw-assets/proposal.md
 
-  - id: VER-175
-    title: >-
-      Overhaul verctl tests with declarative fixtures, git scenario builders, and
-      insta snapshots
-    scope: >-
-      Cargo.toml, .config/insta.yaml, .copier-answers.yml,
-      crates/verctl-test-support, crates/*/src/**/tests.rs, crates/*/tests/
-    outcome: >-
-      Every crate in verctl sets up multi-file and multi-commit test scenarios
-      declaratively with real-extension fixture directories, reusable verctl-test-support
-      builders over ctl_core::fixture::Suite, insta snapshots, and parameterized cases,
-      retiring imperative TempDir and fs::write boilerplate across the workspace in one
-      coordinated overhaul.
-    blocked_by: []
-    acceptance:
-      - Cargo.toml pins insta = "=1.49.0" with default-features = false and rstest as workspace dev-dependencies, and .config/insta.yaml defines workspace snapshot settings including unreferenced snapshot rejection.
-      - .copier-answers.yml sets generated_paths for crates/*/tests/fixtures/** so real-extension fixture trees (.toml, .yaml, .json, .md, .sh) keep native syntax highlighting with no fake suffixes.
-      - crates/verctl-test-support exposes reusable TestRepo and GitScenario builders over ctl_core::fixture::Suite that materialize numbered commit trees and fluent commit steps into temporary git repositories with named commit SHAs.
-      - All imperative TempDir::new, fs::create_dir_all, fs::write, and commit_all test setup across crates/verctl-git/src/tests.rs and the workspace test suites is replaced in one coordinated pass with fixture trees, TestRepo and GitScenario builders, insta snapshots including insta::glob!, and rstest cases.
-      - CI verify passes with INSTA_UPDATE=no and zero unreferenced snapshots.
-    notes:
-      - 2026-12-04, VER-166 moved crates under crates/ and extracted 11 long literals but left roughly 1,100 imperative fs::write, fs::create_dir_all, TempDir::new, and commit_all calls across 45 test files (256 in crates/verctl-git/src/tests.rs alone) with zero insta snapshots or ctl_core::fixture::Suite adoption.
-      - 2026-12-04, Replace all legacy imperative test setup across the workspace in one coordinated effort rather than piecemeal edits, covering verctl-git, verctl-core, verctl-github, verctl-registry, verctl-release, and verctl integration tests.
-
   - id: VER-176
     title: Harden CI publishing to OIDC-only for crates.io and opt-in static tokens
     scope: verctl release, status, and reusable release.yml
@@ -673,6 +649,29 @@ archive:
     completed: 2026-12-04T23:56:05
     evidence:
       - Upgraded gix to 0.91.0 with minimal explicit features, adopted is_ancestor/is_ancestor_with_graph, trust callback, and 4 MiB object cache in verctl-git, upgraded workspace deps (octocrab 0.55.0 dropping chrono, ctl-core 0.8.0, tokio 1.54.1, clap 4.6.10, jsonc-parser 0.34.2), and cleared RUSTSEC-2026-0543.
+    disposition: completed
+
+  - id: VER-175
+    title: >-
+      Overhaul verctl tests with declarative fixtures, git scenario builders, and
+      insta snapshots
+    scope: >-
+      Cargo.toml, .config/insta.yaml, .copier-answers.yml,
+      crates/verctl-test-support, crates/*/src/**/tests.rs, crates/*/tests/
+    outcome: >-
+      Every crate in verctl sets up multi-file and multi-commit test scenarios
+      declaratively with real-extension fixture directories, reusable verctl-test-support
+      builders over ctl_core::fixture::Suite, insta snapshots, and parameterized cases,
+      retiring imperative TempDir and fs::write boilerplate across the workspace in one
+      coordinated overhaul.
+    notes:
+      - 2026-12-04, VER-166 moved crates under crates/ and extracted 11 long literals but left roughly 1,100 imperative fs::write, fs::create_dir_all, TempDir::new, and commit_all calls across 45 test files (256 in crates/verctl-git/src/tests.rs alone) with zero insta snapshots or ctl_core::fixture::Suite adoption.
+      - 2026-12-04, Replace all legacy imperative test setup across the workspace in one coordinated effort rather than piecemeal edits, covering verctl-git, verctl-core, verctl-github, verctl-registry, verctl-release, and verctl integration tests.
+    completed: 2026-12-04T23:51:10
+    evidence:
+      - copier update to declarative Rust testing rules and coverage setup
+      - verctl-test-support declarative RepoBuilder and fixture directories across crates/
+      - insta snapshots and typed assertions across cli, core, git, github, registry, and release
     disposition: completed
 
   - id: VER-157

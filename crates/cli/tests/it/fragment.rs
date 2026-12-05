@@ -1,10 +1,11 @@
 //! Fragments in the Changesets format, with their front matter and groups.
 
-use std::{fmt, fs};
+use std::fmt;
 
 use indoc::{formatdoc, indoc};
-use tempfile::TempDir;
 use verctl::fragment::{Bump, Fragment, Group, load_dir, parse_str};
+
+use crate::common::Suite;
 
 fn err_text(result: anyhow::Result<impl fmt::Debug>) -> String {
     match result {
@@ -180,17 +181,16 @@ fn body_may_contain_horizontal_rule() {
 
 #[test]
 fn load_dir_skips_readme_and_missing_dir() {
-    let root = TempDir::new().expect("tempdir");
+    let suite = Suite::new("fragment-load-dir");
+    let root = suite.scenario("skip");
     assert_eq!(
         load_dir(&root.path().join("missing")).expect("missing"),
         Vec::<Fragment>::new()
     );
-    let dir = root.path().join(".changeset");
-    fs::create_dir_all(&dir).expect("dir");
-    fs::write(dir.join("README.md"), "not a fragment\n").expect("readme");
-    fs::write(dir.join("config.json"), "{}\n").expect("config");
-    fs::write(
-        dir.join("ok.md"),
+    root.file(".changeset/README.md", "not a fragment\n");
+    root.file(".changeset/config.json", "{}\n");
+    root.file(
+        ".changeset/ok.md",
         indoc! {"
             ---
             forkctl: patch
@@ -198,20 +198,18 @@ fn load_dir_skips_readme_and_missing_dir() {
 
             Ok.
         "},
-    )
-    .expect("ok");
-    let loaded = load_dir(&dir).expect("load");
+    );
+    let loaded = load_dir(&root.path().join(".changeset")).expect("load");
     assert_eq!(loaded.len(), 1);
     assert_eq!(loaded[0].packages[0].name, "forkctl");
 }
 
 #[test]
 fn load_dir_fails_closed_on_one_bad_file() {
-    let root = TempDir::new().expect("tempdir");
-    let dir = root.path().join(".changeset");
-    fs::create_dir_all(&dir).expect("dir");
-    fs::write(
-        dir.join("ok.md"),
+    let suite = Suite::new("fragment-load-dir-bad");
+    let root = suite.scenario("bad");
+    root.file(
+        ".changeset/ok.md",
         indoc! {"
             ---
             forkctl: patch
@@ -219,10 +217,9 @@ fn load_dir_fails_closed_on_one_bad_file() {
 
             Ok.
         "},
-    )
-    .expect("ok");
-    fs::write(dir.join("bad.md"), "no fence\n").expect("bad");
-    let error = err_text(load_dir(&dir).map(|_| ()));
+    );
+    root.file(".changeset/bad.md", "no fence\n");
+    let error = err_text(load_dir(&root.path().join(".changeset")).map(|_| ()));
     assert!(error.contains("must start with ---"), "{error}");
 }
 
@@ -311,18 +308,25 @@ fn patch_bang_is_a_breaking_patch_for_its_package_only() {
 
 #[test]
 fn the_breaking_mark_goes_only_on_patch() {
-    for raw in ["minor!", "major!", "none!"] {
-        let text = err_text(parse_str(
-            &formatdoc! {"
-                ---
-                demo: {raw}
-                ---
+    let lines: Vec<String> = ["minor!", "major!", "none!"]
+        .into_iter()
+        .map(|raw| {
+            let text = err_text(parse_str(
+                &formatdoc! {"
+                    ---
+                    demo: {raw}
+                    ---
 
-                Break the API.
-            "},
-            "break.md",
-        ));
-        assert!(text.contains("break.md"), "{raw}: {text}");
-        assert!(text.contains("`!` goes only on patch"), "{raw}: {text}");
-    }
+                    Break the API.
+                "},
+                "break.md",
+            ));
+            format!("{raw}: {text}")
+        })
+        .collect();
+    insta::assert_snapshot!(lines.join("\n"), @r#"
+    minor!: break.md: demo: "minor!": `!` goes only on patch: a minor or major already allows an API break, and none releases nothing
+    major!: break.md: demo: "major!": `!` goes only on patch: a minor or major already allows an API break, and none releases nothing
+    none!: break.md: demo: "none!": `!` goes only on patch: a minor or major already allows an API break, and none releases nothing
+    "#);
 }

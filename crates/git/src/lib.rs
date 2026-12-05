@@ -5,8 +5,6 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use gix::sec::Permission;
-#[cfg(test)]
-use verctl_test_support as test_git;
 
 mod branches;
 mod commit;

@@ -5,25 +5,18 @@
     reason = "fixture setup unwraps; a broken fixture fails the test"
 )]
 
-use std::fs;
 use std::path::Path;
 use std::process::Output;
 
 use indoc::{formatdoc, indoc};
-use tempfile::TempDir;
 use verctl::config::Config;
 use verctl::publish;
 
-use crate::common;
+use crate::common::{self, Suite, TestRepo};
 
-fn init_repo(root: &Path) {
-    common::init(root);
-    common::commit_all(root, "init");
-}
-
-fn write_min(root: &Path, extra: &str) {
-    common::write_config(
-        root,
+fn write_min(repo: &TestRepo<'_>, extra: &str) {
+    let _ = common::write_config(
+        repo.root(),
         &formatdoc! {"
             packages:
               - name: demo
@@ -31,18 +24,16 @@ fn write_min(root: &Path, extra: &str) {
             {extra}
         "},
     );
-    fs::write(
-        root.join("Cargo.toml"),
+    repo.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.0.0"
         "#},
     )
-    .unwrap();
-    fs::create_dir_all(root.join(".changeset")).unwrap();
-    fs::write(
-        root.join(".changeset/one.md"),
+    .file(
+        ".changeset/one.md",
         indoc! {"
             ---
             demo: patch
@@ -50,8 +41,7 @@ fn write_min(root: &Path, extra: &str) {
 
             Bump.
         "},
-    )
-    .unwrap();
+    );
 }
 
 fn prepare(root: &Path) -> Output {
@@ -64,72 +54,77 @@ fn prepare(root: &Path) -> Output {
 
 #[test]
 fn after_may_write_declared_globs() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("prepare-stage-globs");
+    let repo = TestRepo::init(suite.scenario("globs"));
     write_min(
-        root.path(),
+        &repo,
         indoc! {"
             prepare:
               after: [touch, src/version.rs]
               stage: [src/version.rs]
         "},
     );
-    fs::create_dir_all(root.path().join("src")).unwrap();
-    init_repo(root.path());
-    let output = prepare(root.path());
+    repo.root().dir("src");
+    repo.commit("init");
+    let output = prepare(repo.path());
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(root.path().join("src/version.rs").exists());
+    assert!(repo.root().exists("src/version.rs"));
 }
 
 #[test]
 fn after_deleted_staged_file_is_collected() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("prepare-stage-deleted");
+    let repo = TestRepo::init(suite.scenario("deleted"));
     write_min(
-        root.path(),
+        &repo,
         indoc! {"
             prepare:
               after: [rm, src/gone.rs]
               stage: [src/gone.rs]
         "},
     );
-    fs::create_dir_all(root.path().join("src")).unwrap();
-    fs::write(root.path().join("src/gone.rs"), "old\n").unwrap();
-    init_repo(root.path());
-    let output = prepare(root.path());
+    repo.file("src/gone.rs", "old\n");
+    repo.commit("init");
+    let output = prepare(repo.path());
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(!root.path().join("src/gone.rs").exists());
+    assert!(!repo.root().exists("src/gone.rs"));
 }
 
 #[test]
 fn after_unexpected_path_fails() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("prepare-stage-unexpected");
+    let repo = TestRepo::init(suite.scenario("unexpected"));
     write_min(
-        root.path(),
+        &repo,
         indoc! {"
             prepare:
               after: [touch, secret.env]
         "},
     );
-    init_repo(root.path());
-    let output = prepare(root.path());
+    repo.commit("init");
+    let output = prepare(repo.path());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    assert!(stderr.contains("secret.env"), "{stderr}");
-    assert!(stderr.contains("prepare.stage"), "{stderr}");
+    insta::assert_snapshot!(stderr, @"
+    ver: version produced unexpected paths (declare them in prepare.stage):
+    secret.env
+    ");
 }
 
 #[test]
 fn bunfig_is_passed_as_config() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("prepare-stage-bunfig");
+    let root = suite.scenario("bunfig");
+    let _ = common::write_config(
+        &root,
         indoc! {r#"
             packages:
               - name: "@org/pkg"
@@ -137,42 +132,40 @@ fn bunfig_is_passed_as_config() {
                 registry: github
         "#},
     );
-    fs::write(
-        root.path().join("package.json"),
+    root.file(
+        "package.json",
         indoc! {r#"
             { "name": "@org/pkg", "version": "0.0.1" }
         "#},
-    )
-    .unwrap();
-    fs::write(
-        root.path().join("bunfig.toml"),
+    );
+    root.file(
+        "bunfig.toml",
         indoc! {r#"
             [install.scopes]
             "@org" = { url = "https://npm.pkg.github.com", token = "$GITHUB_TOKEN" }
         "#},
-    )
-    .unwrap();
+    );
     let planned = publish::plan(
         &Config::load(&root.path().join(common::TEST_CONFIG_FILE)).unwrap(),
         root.path(),
     )
     .unwrap();
-    let argv = &planned.packages[0].argv;
-    assert!(argv.contains(&"--config".into()), "{argv:?}");
-    assert!(
-        argv.iter().any(|part| part.ends_with("bunfig.toml")),
-        "{argv:?}"
-    );
-    assert!(!argv.contains(&"--registry".into()), "{argv:?}");
+    let argv: Vec<String> = planned.packages[0]
+        .argv
+        .iter()
+        .map(|part| part.replace(&root.path().display().to_string(), "<root>"))
+        .collect();
+    insta::assert_snapshot!(argv.join(" "), @"bun publish --tolerate-republish --cwd <root> --config <root>/bunfig.toml");
 }
 
 /// The tag names the Version PR commit, so a pin rewritten after publish
 /// never reaches the tree a consumer fetches by ref. `version` writes it.
 #[test]
 fn pins_move_with_the_bump() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("prepare-stage-pins-move");
+    let repo = TestRepo::init(suite.scenario("pins"));
     write_min(
-        root.path(),
+        &repo,
         indoc! {r#"
             pins:
               - file: consumer/mise.toml
@@ -180,9 +173,8 @@ fn pins_move_with_the_bump() {
                 package: demo
         "#},
     );
-    fs::create_dir_all(root.path().join("consumer")).unwrap();
-    fs::write(
-        root.path().join("consumer/mise.toml"),
+    repo.file(
+        "consumer/mise.toml",
         indoc! {r#"
             [tools]
             "github:acme/demo" = "1.0.0"
@@ -192,14 +184,13 @@ fn pins_move_with_the_bump() {
               "git::https://github.com/acme/demo.git//tasks/demo?ref=v1.0.0",
             ]
         "#},
-    )
-    .unwrap();
-    init_repo(root.path());
-    let output = prepare(root.path());
+    );
+    repo.commit("init");
+    let output = prepare(repo.path());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     assert_eq!(
-        fs::read_to_string(root.path().join("consumer/mise.toml")).unwrap(),
+        repo.root().read("consumer/mise.toml"),
         indoc! {r#"
             [tools]
             "github:acme/demo" = "1.0.1"
@@ -219,9 +210,10 @@ fn pins_move_with_the_bump() {
 /// Without that, the dirty check would reject the file `version` wrote.
 #[test]
 fn a_rewritten_pin_is_not_unexpected_dirt() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("prepare-stage-pin-not-dirt");
+    let repo = TestRepo::init(suite.scenario("pin"));
     write_min(
-        root.path(),
+        &repo,
         indoc! {r#"
             pins:
               - file: pinned.toml
@@ -229,16 +221,15 @@ fn a_rewritten_pin_is_not_unexpected_dirt() {
                 package: demo
         "#},
     );
-    fs::write(
-        root.path().join("pinned.toml"),
+    repo.file(
+        "pinned.toml",
         indoc! {r#"
             [tools]
             "github:acme/demo" = "1.0.0"
         "#},
-    )
-    .unwrap();
-    init_repo(root.path());
-    let output = prepare(root.path());
+    );
+    repo.commit("init");
+    let output = prepare(repo.path());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     assert!(!stderr.contains("prepare.stage"), "{stderr}");
@@ -246,9 +237,10 @@ fn a_rewritten_pin_is_not_unexpected_dirt() {
 
 #[test]
 fn a_pin_naming_no_configured_package_is_refused() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("prepare-stage-pin-undeclared");
+    let repo = TestRepo::init(suite.scenario("pin"));
     write_min(
-        root.path(),
+        &repo,
         indoc! {r#"
             pins:
               - file: pinned.toml
@@ -260,19 +252,19 @@ fn a_pin_naming_no_configured_package_is_refused() {
         [tools]
         "github:acme/ghost" = "1.0.0"
     "#};
-    fs::write(root.path().join("pinned.toml"), body).unwrap();
-    init_repo(root.path());
-    let output = prepare(root.path());
+    repo.file("pinned.toml", body);
+    repo.commit("init");
+    let output = prepare(repo.path());
     assert!(
         !output.status.success(),
         "an undeclared pin package must fail config validation"
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let normalized = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(normalized.contains("ghost"), "{stderr}");
-    assert!(normalized.contains("not a declared package"), "{stderr}");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"
+    ver: .config/ver.yaml:7:14: pins[0].package: "ghost" is not a declared package;
+    name one listed under packages
+    "#);
     assert_eq!(
-        fs::read_to_string(root.path().join("pinned.toml")).unwrap(),
+        repo.root().read("pinned.toml"),
         body,
         "a rejected config must leave the pinned file untouched"
     );
@@ -280,9 +272,10 @@ fn a_pin_naming_no_configured_package_is_refused() {
 
 #[test]
 fn a_dry_run_reports_the_pin_without_writing_it() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("prepare-stage-pin-dry-run");
+    let repo = TestRepo::init(suite.scenario("pin"));
     write_min(
-        root.path(),
+        &repo,
         indoc! {r#"
             pins:
               - file: pinned.toml
@@ -294,10 +287,10 @@ fn a_dry_run_reports_the_pin_without_writing_it() {
         [tools]
         "github:acme/demo" = "1.0.0"
     "#};
-    fs::write(root.path().join("pinned.toml"), body).unwrap();
-    init_repo(root.path());
+    repo.file("pinned.toml", body);
+    repo.commit("init");
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .args(["version", "--no-pr", "--dry-run"])
         .output()
         .unwrap();
@@ -309,7 +302,7 @@ fn a_dry_run_reports_the_pin_without_writing_it() {
     );
     assert!(stdout.contains("pinned.toml"), "{stdout}");
     assert_eq!(
-        fs::read_to_string(root.path().join("pinned.toml")).unwrap(),
+        repo.root().read("pinned.toml"),
         body,
         "a dry run names the file it would rewrite and rewrites nothing"
     );
@@ -319,9 +312,10 @@ fn a_dry_run_reports_the_pin_without_writing_it() {
 /// A pin left one release behind on purpose is not this release's business.
 #[test]
 fn a_pin_on_a_package_no_fragment_bumped_stays_where_it_is() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("prepare-stage-pin-unbumped");
+    let repo = TestRepo::init(suite.scenario("pin"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {r#"
             packages:
               - name: demo
@@ -335,33 +329,28 @@ fn a_pin_on_a_package_no_fragment_bumped_stays_where_it_is() {
                 package: other
         "#},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    repo.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.0.0"
         "#},
     )
-    .unwrap();
-    fs::create_dir_all(root.path().join("other")).unwrap();
-    fs::write(
-        root.path().join("other/Cargo.toml"),
+    .file(
+        "other/Cargo.toml",
         indoc! {r#"
             [package]
             name = "other"
             version = "3.0.0"
         "#},
-    )
-    .unwrap();
+    );
     let lagging = indoc! {r#"
         [tools]
         "github:acme/other" = "2.0.0"
     "#};
-    fs::write(root.path().join("pinned.toml"), lagging).unwrap();
-    fs::create_dir_all(root.path().join(".changeset")).unwrap();
-    fs::write(
-        root.path().join(".changeset/one.md"),
+    repo.file("pinned.toml", lagging).file(
+        ".changeset/one.md",
         indoc! {"
             ---
             demo: patch
@@ -369,17 +358,16 @@ fn a_pin_on_a_package_no_fragment_bumped_stays_where_it_is() {
 
             Bump.
         "},
-    )
-    .unwrap();
-    init_repo(root.path());
-    let output = prepare(root.path());
+    );
+    repo.commit("init");
+    let output = prepare(repo.path());
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(
-        fs::read_to_string(root.path().join("pinned.toml")).unwrap(),
+        repo.root().read("pinned.toml"),
         lagging,
         "no fragment named `other`, so its pin is not this release's business"
     );
@@ -390,9 +378,10 @@ fn a_pin_on_a_package_no_fragment_bumped_stays_where_it_is() {
 /// fragments still on disk.
 #[test]
 fn a_broken_pin_fails_before_any_manifest_moves() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("prepare-stage-broken-pin");
+    let repo = TestRepo::init(suite.scenario("pin"));
     write_min(
-        root.path(),
+        &repo,
         indoc! {r#"
             pins:
               - file: pinned.toml
@@ -400,20 +389,23 @@ fn a_broken_pin_fails_before_any_manifest_moves() {
                 package: demo
         "#},
     );
-    fs::write(root.path().join("pinned.toml"), "# no [tools] table\n").unwrap();
-    init_repo(root.path());
-    let output = prepare(root.path());
+    repo.file("pinned.toml", "# no [tools] table\n");
+    repo.commit("init");
+    let output = prepare(repo.path());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    assert!(stderr.contains("pinned.toml"), "{stderr}");
-    assert!(
-        fs::read_to_string(root.path().join("Cargo.toml"))
-            .unwrap()
-            .contains(r#"version = "1.0.0""#),
+    insta::assert_snapshot!(stderr, @"ver: ./pinned.toml has no [tools]");
+    assert_eq!(
+        repo.root().read("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "1.0.0"
+        "#},
         "the manifest must not move when a pin cannot be rewritten"
     );
     assert!(
-        root.path().join(".changeset/one.md").exists(),
+        repo.root().exists(".changeset/one.md"),
         "the fragment must survive a failed prepare"
     );
 }
@@ -443,30 +435,26 @@ fn verctl(root: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
 /// the dry run leaves `git status` clean.
 #[test]
 fn prepare_ignores_hook_variables() {
-    let root = TempDir::new().unwrap();
-    write_min(root.path(), "");
-    fs::create_dir_all(root.path().join(".config/templates")).unwrap();
-    fs::write(
-        root.path().join(".config/templates/served.txt.jinja"),
+    let suite = Suite::new("prepare-stage-hook-vars");
+    let repo = TestRepo::init(suite.scenario("hooks"));
+    write_min(&repo, "");
+    repo.file(
+        ".config/templates/served.txt.jinja",
         indoc! {r#"
             demo {{ versions["demo"] }}
         "#},
-    )
-    .unwrap();
-    init_repo(root.path());
-    common::git(
-        root.path(),
-        &["read-tree", "--empty", "--index-output=.git/hook-index"],
     );
-    let index = fs::read(root.path().join(".git/index")).unwrap();
+    repo.commit("init");
+    repo.git(&["read-tree", "--empty", "--index-output=.git/hook-index"]);
+    let index = repo.root().read_bytes(".git/index");
     let dry_run = ["version", "--no-pr", "--dry-run", "--color", "never"];
-    let plain = verctl(root.path(), &dry_run, &[]);
+    let plain = verctl(repo.path(), &dry_run, &[]);
     assert!(
         plain.status.success(),
         "{}",
         String::from_utf8_lossy(&plain.stderr)
     );
-    let hooked = verctl(root.path(), &dry_run, &HOOK_ENV);
+    let hooked = verctl(repo.path(), &dry_run, &HOOK_ENV);
     assert!(
         hooked.status.success(),
         "{}",
@@ -476,24 +464,25 @@ fn prepare_ignores_hook_variables() {
         String::from_utf8_lossy(&hooked.stdout),
         String::from_utf8_lossy(&plain.stdout)
     );
-    assert_eq!(fs::read(root.path().join(".git/index")).unwrap(), index);
-    assert_eq!(common::git(root.path(), &["status", "--porcelain"]), "");
-    let index = fs::read(root.path().join(".git/index")).unwrap();
-    let applied = verctl(root.path(), &["version", "--no-pr"], &HOOK_ENV);
+    assert_eq!(repo.root().read_bytes(".git/index"), index);
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+    let index = repo.root().read_bytes(".git/index");
+    let applied = verctl(repo.path(), &["version", "--no-pr"], &HOOK_ENV);
     assert!(
         applied.status.success(),
         "{}",
         String::from_utf8_lossy(&applied.stderr)
     );
-    assert_eq!(fs::read(root.path().join(".git/index")).unwrap(), index);
-    assert!(root.path().join("served.txt").exists());
+    assert_eq!(repo.root().read_bytes(".git/index"), index);
+    assert!(repo.root().exists("served.txt"));
 }
 
 /// A crate at 0.3.0 with a tracked `Cargo.lock`, a pending `demo: patch`, and
 /// `extra` appended to the config.
-fn locked_crate(root: &Path, extra: &str) {
-    common::write_config(
-        root,
+fn locked_crate<'suite>(suite: &'suite Suite, name: &str, extra: &str) -> TestRepo<'suite> {
+    let repo = TestRepo::init(suite.scenario(name));
+    let _ = common::write_config(
+        repo.root(),
         &formatdoc! {"
             packages:
               - name: demo
@@ -501,8 +490,8 @@ fn locked_crate(root: &Path, extra: &str) {
             {extra}
         "},
     );
-    fs::write(
-        root.join("Cargo.toml"),
+    repo.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
@@ -510,11 +499,9 @@ fn locked_crate(root: &Path, extra: &str) {
             edition = "2024"
         "#},
     )
-    .unwrap();
-    fs::create_dir_all(root.join("src")).unwrap();
-    fs::write(root.join("src/lib.rs"), "").unwrap();
-    fs::write(
-        root.join("Cargo.lock"),
+    .file("src/lib.rs", "")
+    .file(
+        "Cargo.lock",
         indoc! {r#"
             # This file is automatically @generated by Cargo.
             # It is not intended for manual editing.
@@ -525,10 +512,8 @@ fn locked_crate(root: &Path, extra: &str) {
             version = "0.3.0"
         "#},
     )
-    .unwrap();
-    fs::create_dir_all(root.join(".changeset")).unwrap();
-    fs::write(
-        root.join(".changeset/fix.md"),
+    .file(
+        ".changeset/fix.md",
         indoc! {"
             ---
             demo: patch
@@ -536,9 +521,9 @@ fn locked_crate(root: &Path, extra: &str) {
 
             Fix.
         "},
-    )
-    .unwrap();
-    init_repo(root);
+    );
+    repo.commit("init");
+    repo
 }
 
 /// Runs `version --no-pr --format json` offline and returns its report.
@@ -559,46 +544,55 @@ fn version_json(root: &Path) -> serde_json::Value {
 
 #[test]
 fn the_version_step_refreshes_a_tracked_cargo_lock() {
-    let root = TempDir::new().unwrap();
-    locked_crate(root.path(), "");
-    let report = version_json(root.path());
+    let suite = Suite::new("prepare-stage-cargo-lock");
+    let repo = locked_crate(&suite, "lock", "");
+    let report = version_json(repo.path());
     assert_eq!(
         report["after"],
         serde_json::json!(["cargo update --workspace"])
     );
-    let manifest = fs::read_to_string(root.path().join("Cargo.toml")).unwrap();
-    assert!(manifest.contains(r#"version = "0.3.1""#), "{manifest}");
-    let lock = fs::read_to_string(root.path().join("Cargo.lock")).unwrap();
+    assert_eq!(
+        repo.root().read("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.3.1"
+            edition = "2024"
+        "#}
+    );
+    let lock = repo.root().read("Cargo.lock");
     assert!(lock.contains(r#"version = "0.3.1""#), "{lock}");
 }
 
 #[test]
 fn prepare_after_that_repeats_the_lockfile_owner_runs_once() {
-    let root = TempDir::new().unwrap();
-    locked_crate(
-        root.path(),
+    let suite = Suite::new("prepare-stage-owner-once");
+    let repo = locked_crate(
+        &suite,
+        "owner",
         indoc! {"
             prepare:
               after: [cargo, update, --workspace]
               stage: [Cargo.lock]
         "},
     );
-    let report = version_json(root.path());
+    let report = version_json(repo.path());
     assert_eq!(
         report["after"],
         serde_json::json!(["cargo update --workspace"])
     );
-    let lock = fs::read_to_string(root.path().join("Cargo.lock")).unwrap();
+    let lock = repo.root().read("Cargo.lock");
     assert!(lock.contains(r#"version = "0.3.1""#), "{lock}");
 }
 
 #[test]
 fn a_fragment_that_bumps_nothing_is_consumed() {
-    let root = TempDir::new().unwrap();
-    write_min(root.path(), "");
-    fs::remove_file(root.path().join(".changeset/one.md")).unwrap();
-    fs::write(
-        root.path().join(".changeset/docs.md"),
+    let suite = Suite::new("prepare-stage-none-bump");
+    let repo = TestRepo::init(suite.scenario("none"));
+    write_min(&repo, "");
+    repo.root().remove(".changeset/one.md");
+    repo.file(
+        ".changeset/docs.md",
         indoc! {"
             ---
             demo: none
@@ -606,21 +600,17 @@ fn a_fragment_that_bumps_nothing_is_consumed() {
 
             Docs only.
         "},
-    )
-    .unwrap();
-    init_repo(root.path());
-    let manifest = fs::read_to_string(root.path().join("Cargo.toml")).unwrap();
-    let output = prepare(root.path());
+    );
+    repo.commit("init");
+    let manifest = repo.root().read("Cargo.toml");
+    let output = prepare(repo.path());
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(!root.path().join(".changeset/docs.md").exists());
-    assert_eq!(
-        fs::read_to_string(root.path().join("Cargo.toml")).unwrap(),
-        manifest
-    );
+    assert!(!repo.root().exists(".changeset/docs.md"));
+    assert_eq!(repo.root().read("Cargo.toml"), manifest);
 }
 
 const BUN_PACKAGE: &str = indoc! {r#"
@@ -710,9 +700,15 @@ const WORKSPACE_LOCK: &str = indoc! {r#"
 /// A committed repository that contains `files`, a config naming package `name`
 /// at the first of them with no publisher, and a pending patch for it. uv has
 /// no stock publisher, so a package without `publisher: none` fails the load.
-fn repo_with(root: &Path, name: &str, files: &[(&str, &str)]) {
-    common::write_config(
-        root,
+fn repo_with<'suite>(
+    suite: &'suite Suite,
+    scenario: &str,
+    name: &str,
+    files: &[(&str, &str)],
+) -> TestRepo<'suite> {
+    let repo = TestRepo::init(suite.scenario(scenario));
+    let _ = common::write_config(
+        repo.root(),
         &formatdoc! {"
             packages:
               - name: {name}
@@ -721,13 +717,10 @@ fn repo_with(root: &Path, name: &str, files: &[(&str, &str)]) {
         ", path = files[0].0},
     );
     for (path, body) in files {
-        let target = root.join(path);
-        fs::create_dir_all(target.parent().unwrap()).unwrap();
-        fs::write(target, body).unwrap();
+        repo.file(path, body);
     }
-    fs::create_dir_all(root.join(".changeset")).unwrap();
-    fs::write(
-        root.join(".changeset/fix.md"),
+    repo.file(
+        ".changeset/fix.md",
         formatdoc! {"
             ---
             {name}: patch
@@ -735,9 +728,9 @@ fn repo_with(root: &Path, name: &str, files: &[(&str, &str)]) {
 
             Fix.
         "},
-    )
-    .unwrap();
-    init_repo(root);
+    );
+    repo.commit("init");
+    repo
 }
 
 /// The commands `version --dry-run` lists, which are the ones a real run would
@@ -759,55 +752,56 @@ fn planned_after(root: &Path) -> Vec<String> {
 
 #[test]
 fn a_bun_lock_whose_root_records_no_version_runs_no_owner() {
-    let root = TempDir::new().unwrap();
-    repo_with(
-        root.path(),
+    let suite = Suite::new("prepare-stage-bun-no-version");
+    let repo = repo_with(
+        &suite,
+        "bun",
         "kairos",
         &[
             ("package.json", BUN_PACKAGE),
             ("bun.lock", BUN_LOCK_ROOT_WITHOUT_VERSION),
         ],
     );
-    let report = version_json(root.path());
+    let report = version_json(repo.path());
     assert_eq!(report["after"], serde_json::json!([]));
-    assert_eq!(
-        fs::read_to_string(root.path().join("bun.lock")).unwrap(),
-        BUN_LOCK_ROOT_WITHOUT_VERSION
-    );
-    let status = common::git(root.path(), &["status", "--porcelain"]);
+    assert_eq!(repo.root().read("bun.lock"), BUN_LOCK_ROOT_WITHOUT_VERSION);
+    let status = repo.git(&["status", "--porcelain"]);
     assert!(!status.contains("bun.lock"), "{status}");
 }
 
 #[test]
 fn a_bun_lock_whose_root_records_a_version_still_runs_bun_install() {
-    let root = TempDir::new().unwrap();
-    repo_with(
-        root.path(),
+    let suite = Suite::new("prepare-stage-bun-version");
+    let repo = repo_with(
+        &suite,
+        "bun",
         "kairos",
         &[
             ("package.json", BUN_PACKAGE),
             ("bun.lock", BUN_LOCK_ROOT_WITH_VERSION),
         ],
     );
-    assert_eq!(planned_after(root.path()), ["bun install"]);
+    assert_eq!(planned_after(repo.path()), ["bun install"]);
 }
 
 #[test]
 fn a_uv_lock_that_normalises_the_project_name_still_runs_uv_lock() {
-    let root = TempDir::new().unwrap();
-    repo_with(
-        root.path(),
+    let suite = Suite::new("prepare-stage-uv-lock");
+    let repo = repo_with(
+        &suite,
+        "uv",
         "My_Pkg",
         &[("pyproject.toml", UV_PYPROJECT), ("uv.lock", UV_LOCK)],
     );
-    assert_eq!(planned_after(root.path()), ["uv lock"]);
+    assert_eq!(planned_after(repo.path()), ["uv lock"]);
 }
 
 #[test]
 fn a_cargo_workspace_version_still_runs_cargo_update() {
-    let root = TempDir::new().unwrap();
-    repo_with(
-        root.path(),
+    let suite = Suite::new("prepare-stage-workspace-update");
+    let repo = repo_with(
+        &suite,
+        "workspace",
         "demo",
         &[
             ("Cargo.toml", WORKSPACE_ROOT),
@@ -815,7 +809,7 @@ fn a_cargo_workspace_version_still_runs_cargo_update() {
             ("Cargo.lock", WORKSPACE_LOCK),
         ],
     );
-    assert_eq!(planned_after(root.path()), ["cargo update --workspace"]);
+    assert_eq!(planned_after(repo.path()), ["cargo update --workspace"]);
 }
 
 const VIRTUAL_WORKSPACE_FILES: &[(&str, &str)] = &[
@@ -878,9 +872,10 @@ const VIRTUAL_WORKSPACE_FILES: &[(&str, &str)] = &[
     ),
 ];
 
-fn write_virtual_cargo_workspace(root: &Path) {
-    common::write_config(
-        root,
+fn write_virtual_cargo_workspace<'suite>(suite: &'suite Suite, name: &str) -> TestRepo<'suite> {
+    let repo = TestRepo::init(suite.scenario(name));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {r#"
             packages:
               - name: app
@@ -900,13 +895,10 @@ fn write_virtual_cargo_workspace(root: &Path) {
         "#},
     );
     for (path, body) in VIRTUAL_WORKSPACE_FILES {
-        let target = root.join(path);
-        fs::create_dir_all(target.parent().unwrap()).unwrap();
-        fs::write(target, body).unwrap();
+        repo.file(path, body);
     }
-    fs::create_dir_all(root.join(".changeset")).unwrap();
-    fs::write(
-        root.join(".changeset/init.md"),
+    repo.file(
+        ".changeset/init.md",
         indoc! {"
             ---
             app: patch
@@ -914,28 +906,28 @@ fn write_virtual_cargo_workspace(root: &Path) {
 
             Initial release candidate.
         "},
-    )
-    .unwrap();
-    init_repo(root);
+    );
+    repo.commit("init");
+    repo
 }
 
 #[test]
 fn cargo_workspace_pins_rewrite_before_cargo_update_workspace() {
-    let root = TempDir::new().unwrap();
-    write_virtual_cargo_workspace(root.path());
+    let suite = Suite::new("prepare-stage-workspace-pins");
+    let repo = write_virtual_cargo_workspace(&suite, "workspace");
 
-    let output = prepare(root.path());
+    let output = prepare(repo.path());
     assert!(
         output.status.success(),
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let manifest = fs::read_to_string(root.path().join("Cargo.toml")).unwrap();
+    let manifest = repo.root().read("Cargo.toml");
     assert!(
         manifest.contains(r#"dep = { path = "crates/dep", version = "=0.0.1-rc.1" }"#),
         "{manifest}"
     );
-    let lock = fs::read_to_string(root.path().join("Cargo.lock")).unwrap();
+    let lock = repo.root().read("Cargo.lock");
     assert_eq!(
         lock.matches(r#"version = "0.0.1-rc.1""#).count(),
         2,

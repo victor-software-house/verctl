@@ -96,9 +96,7 @@ fn two_machines_are_two_checks() {
 #[test]
 fn an_undeclared_machine_names_the_declared_ones() {
     let err = one(&load(REGISTRY), "ci job", "verify", "macos").unwrap_err();
-    let text = format!("{err:#}");
-    assert!(text.contains("not declared in runners"), "{text}");
-    assert!(text.contains("declared: big, linux"), "{text}");
+    insta::assert_snapshot!(format!("{err:#}"), @r#"ci job "verify": machine "macos" is not declared in runners (declared: big, linux)"#);
 }
 
 #[test]

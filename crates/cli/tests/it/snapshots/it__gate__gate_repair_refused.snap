@@ -1,0 +1,5 @@
+---
+source: crates/cli/tests/it/gate.rs
+expression: raw_output(&output)
+---
+ver: label `verctl: repair-release` only applies to release-plumbing changes, not: src/lib.rs; move those edits to another pull request, or label this pull request `verctl: bypass-gate` for a release that can never complete

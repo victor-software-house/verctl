@@ -7,20 +7,19 @@ use std::process::Output;
 
 use common::demo_root;
 use indoc::{formatdoc, indoc};
-use tempfile::TempDir;
+use tokio::runtime::Builder;
 use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common;
+use crate::common::{self, Suite, TestRepo};
 
 #[test]
 fn status_lists_mixed_packages() {
-    let root = TempDir::new().expect("tempdir");
-    common::write_demo_package(root.path());
-    let dir = root.path().join(".changeset");
-    fs::create_dir_all(&dir).expect("dir");
-    fs::write(
-        dir.join("restore.md"),
+    let suite = Suite::new("status-mixed-packages");
+    let root = suite.scenario("mixed");
+    common::write_demo_package(&root);
+    root.file(
+        ".changeset/restore.md",
         indoc! {r#"
             ---
             forkctl: patch
@@ -29,10 +28,11 @@ fn status_lists_mixed_packages() {
 
             Restore.
         "#},
-    )
-    .expect("write");
+    );
+    let dir = root.path().join(".changeset");
     let output = common::verctl()
         .current_dir(root.path())
+        .env("COLUMNS", "120")
         .args(["status", "--format", "pretty", "--color", "never", "-d"])
         .arg(&dir)
         .output()
@@ -42,31 +42,32 @@ fn status_lists_mixed_packages() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("forkctl"), "{stdout}");
-    assert!(stdout.contains("@scope/pkg"), "{stdout}");
-    assert!(stdout.contains("pending"), "{stdout}");
-    assert!(stdout.contains("minor"), "{stdout}");
-    assert!(stdout.contains('│') || stdout.contains('|'), "{stdout}");
+    assert_eq!(
+        String::from_utf8(output.stdout).expect("utf-8"),
+        indoc! {"
+            ┌────────────┬────────────┬───────┐
+            │ file       ┆ package    ┆ bump  │
+            ╞════════════╪════════════╪═══════╡
+            │ restore.md ┆ @scope/pkg ┆ minor │
+            │ restore.md ┆ forkctl    ┆ patch │
+            └────────────┴────────────┴───────┘
+
+                pending  1
+                    max  minor
+                 assets  none
+             unreleased  not checked (no GITHUB_TOKEN or GH_TOKEN)
+            enforcement  unknown (no GITHUB_TOKEN or GH_TOKEN)
+        "}
+    );
 }
 
 #[test]
 fn status_json_uses_the_same_report_without_ansi() {
-    let root = TempDir::new().expect("tempdir");
-    common::write_demo_package(root.path());
+    let suite = Suite::new("status-json-no-ansi");
+    let root = suite.scenario("json");
+    common::write_demo_package(&root);
+    let _ = common::write_fragment(&root, "change.md", "demo", "patch", "Patch.");
     let dir = root.path().join(".changeset");
-    fs::create_dir_all(&dir).expect("dir");
-    fs::write(
-        dir.join("change.md"),
-        indoc! {"
-            ---
-            demo: patch
-            ---
-
-            Patch.
-        "},
-    )
-    .expect("write");
     let output = common::verctl()
         .current_dir(root.path())
         .args(["status", "--format", "json", "--color", "always", "-d"])
@@ -89,26 +90,14 @@ fn status_json_uses_the_same_report_without_ansi() {
 /// to every command, so verctl declares none of its own.
 #[test]
 fn an_input_document_fills_status_as_its_flags_do() {
-    let root = TempDir::new().expect("tempdir");
-    common::write_demo_package(root.path());
-    let dir = root.path().join("other/.changeset");
-    fs::create_dir_all(&dir).expect("dir");
-    fs::write(
-        dir.join("change.md"),
-        indoc! {"
-            ---
-            demo: patch
-            ---
-
-            Patch.
-        "},
-    )
-    .expect("write");
-    fs::write(
-        root.path().join("doc.json"),
-        r#"{"dir": "other/.changeset"}"#,
-    )
-    .expect("document");
+    let suite = Suite::new("status-input-document");
+    let root = suite.scenario("input");
+    common::write_demo_package(&root);
+    root.file(
+        "other/.changeset/change.md",
+        common::fragment("demo", "patch", "Patch."),
+    );
+    root.file("doc.json", r#"{"dir": "other/.changeset"}"#);
     let status = |args: &[&str]| {
         let output = common::verctl()
             .current_dir(root.path())
@@ -139,9 +128,10 @@ fn an_input_document_fills_status_as_its_flags_do() {
 /// line, and key, and exits 2 before `status` reads anything.
 #[test]
 fn an_unknown_key_in_an_input_document_names_its_file_and_line() {
-    let root = TempDir::new().expect("tempdir");
-    common::write_demo_package(root.path());
-    fs::write(root.path().join("doc.yaml"), "dirr: other\n").expect("document");
+    let suite = Suite::new("status-unknown-input-key");
+    let root = suite.scenario("unknown");
+    common::write_demo_package(&root);
+    root.file("doc.yaml", "dirr: other\n");
     let output = common::verctl()
         .current_dir(root.path())
         .args(["status", "--input", "doc.yaml"])
@@ -149,9 +139,10 @@ fn an_unknown_key_in_an_input_document_names_its_file_and_line() {
         .expect("spawn");
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(output.stdout, Vec::<u8>::new());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("doc.yaml:1:"), "{stderr}");
-    assert!(stderr.contains("dirr"), "{stderr}");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
+    ver: doc.yaml:1:1: dirr: unknown key `dirr`; `status` takes no argument of that
+    name
+    ");
 }
 
 /// A token is set but the check cannot run, here because the clone has no
@@ -159,13 +150,13 @@ fn an_unknown_key_in_an_input_document_names_its_file_and_line() {
 /// only the plan for `--github-output` fails on it.
 #[test]
 fn a_check_that_fails_leaves_unreleased_unchecked() {
-    let root = TempDir::new().expect("tempdir");
-    common::write_demo_package(root.path());
-    common::init(root.path());
-    common::commit_all(root.path(), "demo 1.0.0");
+    let suite = Suite::new("status-unreleased-unchecked");
+    let repo = TestRepo::init(suite.scenario("unchecked"));
+    common::write_demo_package(repo.root());
+    let _ = repo.commit("demo 1.0.0");
     let status = |extra: &[&str]| {
         common::verctl()
-            .current_dir(root.path())
+            .current_dir(repo.path())
             .env_remove("GITHUB_REPOSITORY")
             .env("GITHUB_TOKEN", "test")
             .env("GITHUB_API_URL", "http://127.0.0.1:9")
@@ -188,7 +179,7 @@ fn a_check_that_fails_leaves_unreleased_unchecked() {
             .is_some_and(|reason| !reason.is_empty()),
         "{value}"
     );
-    let out = root.path().join("out");
+    let out = repo.path().join("out");
     let planned = status(&["--github-output", out.to_str().expect("utf-8")]);
     assert!(!planned.status.success(), "{planned:?}");
 }
@@ -200,15 +191,14 @@ fn a_check_that_fails_leaves_unreleased_unchecked() {
 /// unchecked.
 #[test]
 fn a_depth_1_clone_plans_without_a_history_walk() {
-    let work = TempDir::new().expect("tempdir");
-    let source = work.path().join("source");
-    fs::create_dir_all(&source).expect("dir");
-    common::write_demo_package(&source);
-    common::init(&source);
-    common::commit_all(&source, "demo 1.0.0");
-    fs::write(source.join("README.md"), "Demo.\n").expect("readme");
-    common::commit_all(&source, "docs: add a readme");
-    let url = format!("file://{}", source.display());
+    let suite = Suite::new("status-depth-1-clone");
+    let source = TestRepo::init(suite.scenario("source"));
+    common::write_demo_package(source.root());
+    let _ = source.commit("demo 1.0.0");
+    source.file("README.md", "Demo.\n");
+    let _ = source.commit("docs: add a readme");
+    let work = suite.scenario("work");
+    let url = format!("file://{}", source.path().display());
     common::git(
         work.path(),
         &["clone", "-q", "--depth", "1", url.as_str(), "clone"],
@@ -241,22 +231,20 @@ fn a_depth_1_clone_plans_without_a_history_walk() {
     );
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
     assert!(value["unreleased"].is_null(), "{value}");
-    assert!(
-        value["unreleased_unchecked"]
-            .as_str()
-            .is_some_and(|reason| reason.contains("read tag v1.0.0")
-                && !reason.contains("the clone is shallow")),
-        "{value}"
-    );
+    let reason = value["unreleased_unchecked"]
+        .as_str()
+        .expect("unreleased_unchecked reason");
+    assert!(reason.starts_with("read tag v1.0.0:"), "{value}");
 }
 
 /// `verctl status --format json` with a token and a repository at
 /// `demo@1.0.0` whose `origin` is GitHub. GitHub answers the lookup of tag
 /// `v1.0.0` with `answer`.
 async fn status_with_tag_lookup(answer: ResponseTemplate) -> Output {
-    let root = TempDir::new().expect("tempdir");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("status-tag-lookup");
+    let repo = TestRepo::init(suite.scenario("repo"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: demo
@@ -264,26 +252,21 @@ async fn status_with_tag_lookup(answer: ResponseTemplate) -> Output {
                 publisher: none
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    repo.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "1.0.0"
         "#},
-    )
-    .expect("cargo");
-    common::init(root.path());
-    common::commit_all(root.path(), "demo 1.0.0");
-    common::git(
-        root.path(),
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://github.com/acme/demo.git",
-        ],
     );
+    let _ = repo.commit("demo 1.0.0");
+    repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/acme/demo.git",
+    ]);
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/git/ref/tags/v1.0.0"))
@@ -296,7 +279,7 @@ async fn status_with_tag_lookup(answer: ResponseTemplate) -> Output {
         .mount(&server)
         .await;
     common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .env("GITHUB_REPOSITORY", "acme/demo")
         .env("GITHUB_TOKEN", "test")
         .env("GITHUB_API_URL", server.uri())
@@ -385,8 +368,9 @@ async fn a_github_that_cannot_answer_now_leaves_unreleased_unchecked() {
 
 #[test]
 fn quiet_suppresses_only_successful_pretty_status() {
-    let root = TempDir::new().expect("tempdir");
-    common::write_demo_package(root.path());
+    let suite = Suite::new("status-quiet-suppresses");
+    let root = suite.scenario("quiet");
+    common::write_demo_package(&root);
     let output = common::verctl()
         .current_dir(root.path())
         .args(["status", "--quiet", "-d"])
@@ -400,10 +384,10 @@ fn quiet_suppresses_only_successful_pretty_status() {
 
 #[test]
 fn json_errors_use_stderr_and_one_envelope() {
-    let root = TempDir::new().expect("tempdir");
+    let suite = Suite::new("status-json-errors");
+    let root = suite.scenario("bad");
+    root.file(".changeset/bad.md", "nope");
     let dir = root.path().join(".changeset");
-    fs::create_dir_all(&dir).expect("dir");
-    fs::write(dir.join("bad.md"), "nope").expect("write");
     let output = common::verctl()
         .args(["check", "--format", "json", "-d"])
         .arg(&dir)
@@ -422,13 +406,12 @@ fn json_errors_use_stderr_and_one_envelope() {
 /// sees an escape byte.
 #[test]
 fn json_output_holds_no_escape_byte_under_forced_colour() {
-    let root = TempDir::new().expect("tempdir");
-    common::write_demo_package(root.path());
-    let good = root.path().join("good");
-    let bad = root.path().join("bad");
-    fs::create_dir_all(&good).expect("dir");
-    fs::create_dir_all(&bad).expect("dir");
-    fs::write(bad.join("bad.md"), "nope").expect("write");
+    let suite = Suite::new("status-json-forced-colour");
+    let root = suite.scenario("colour");
+    common::write_demo_package(&root);
+    let good = root.dir("good");
+    let bad = root.dir("bad");
+    root.file("bad/bad.md", "nope");
     let good = good.to_str().expect("UTF-8 path");
     let bad = bad.to_str().expect("UTF-8 path");
     let cases: [&[&str]; 5] = [
@@ -475,16 +458,15 @@ fn instructions_preserve_the_installed_markdown() {
 
 #[test]
 fn check_fails_closed_on_bad_fragment() {
-    let root = TempDir::new().expect("tempdir");
-    let dir = root.path().join(".changeset");
-    fs::create_dir_all(&dir).expect("dir");
-    fs::write(
-        dir.join("bad.md"),
+    let suite = Suite::new("status-check-bad-fragment");
+    let root = suite.scenario("bad");
+    root.file(
+        ".changeset/bad.md",
         indoc! {"
             nope
         "},
-    )
-    .expect("write");
+    );
+    let dir = root.path().join(".changeset");
     let output = common::verctl()
         .current_dir(common::repo_root())
         .args(["check", "-d"])
@@ -492,15 +474,18 @@ fn check_fails_closed_on_bad_fragment() {
         .output()
         .expect("spawn");
     assert!(!output.status.success());
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("must start with ---")
-            || String::from_utf8_lossy(&output.stderr).contains("changeset")
-    );
+    let stderr =
+        String::from_utf8_lossy(&output.stderr).replace(&dir.display().to_string(), "<dir>");
+    insta::assert_snapshot!(stderr, @"
+    ver: <dir>/bad.md
+    changeset must start with ---
+    ");
 }
 
 #[test]
 fn prepare_cli_writes_cargo() {
-    let root = demo_root();
+    let suite = Suite::new("status-version-writes-cargo");
+    let root = demo_root(&suite);
     let output = common::verctl()
         .current_dir(root.path())
         .args(["version"])
@@ -511,15 +496,17 @@ fn prepare_cli_writes_cargo() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let cargo = fs::read_to_string(root.path().join("Cargo.toml")).expect("read");
+    let cargo = root.read("Cargo.toml");
     assert!(cargo.contains(r#"version = "1.0.1""#), "{cargo}");
 }
 
 #[test]
 fn prepare_dry_run_writes_nothing() {
-    let root = demo_root();
+    let suite = Suite::new("status-version-dry-run");
+    let root = demo_root(&suite);
     let output = common::verctl()
         .current_dir(root.path())
+        .env("COLUMNS", "120")
         .args(["version", "-n", "--format", "pretty", "--color", "never"])
         .output()
         .expect("spawn");
@@ -528,18 +515,23 @@ fn prepare_dry_run_writes_nothing() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("demo"), "{stdout}");
-    assert!(stdout.contains("1.0.0"), "{stdout}");
-    assert!(stdout.contains("1.0.1"), "{stdout}");
-    assert!(stdout.contains("patch"), "{stdout}");
-    assert!(stdout.contains("## demo 1.0.1"), "{stdout}");
-    assert!(stdout.contains("Patch"), "{stdout}");
-    assert!(stdout.contains("dry-run"), "{stdout}");
-    assert!(stdout.contains("nothing written"), "{stdout}");
-    assert!(!stdout.contains("consume"), "{stdout}");
-    assert!(stdout.contains('│') || stdout.contains('|'), "{stdout}");
-    let cargo = fs::read_to_string(root.path().join("Cargo.toml")).expect("read");
+    assert_eq!(
+        String::from_utf8(output.stdout).expect("utf-8"),
+        indoc! {"
+            ┌──────┬───────┬───────┬───────┐
+            │ name ┆ from  ┆ to    ┆ bump  │
+            ╞══════╪═══════╪═══════╪═══════╡
+            │ demo ┆ 1.0.0 ┆ 1.0.1 ┆ patch │
+            └──────┴───────┴───────┴───────┘
+
+            ## demo 1.0.1
+
+            - Patch.
+
+            dry-run  nothing written
+        "}
+    );
+    let cargo = root.read("Cargo.toml");
     assert!(cargo.contains(r#"version = "1.0.0""#), "{cargo}");
     assert!(root.path().join(".changeset/bump.md").exists());
     assert!(!root.path().join("CHANGELOG.md").exists());
@@ -547,11 +539,14 @@ fn prepare_dry_run_writes_nothing() {
 
 #[test]
 fn prepare_pr_preview_needs_no_auth_and_writes_nothing() {
-    let root = demo_root();
+    let suite = Suite::new("status-version-pr-preview");
+    let root = demo_root(&suite);
     let output = common::verctl()
         .current_dir(root.path())
         .env_remove("GITHUB_TOKEN")
         .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_REF_NAME")
+        .env_remove("GITHUB_BASE_REF")
         .args(["version", "--pr", "--preview", "--color", "never"])
         .output()
         .expect("spawn");
@@ -560,18 +555,25 @@ fn prepare_pr_preview_needs_no_auth_and_writes_nothing() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("bump.md"), "{stdout}");
-    assert!(stdout.contains("consume"), "{stdout}");
-    assert!(stdout.contains("verctl/release/"), "{stdout}");
-    let cargo = fs::read_to_string(root.path().join("Cargo.toml")).expect("read");
-    assert!(cargo.contains(r#"version = "1.0.0""#), "{cargo}");
+    insta::assert_snapshot!(
+        "status_version_pr_preview",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert_eq!(
+        root.read("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "1.0.0"
+        "#}
+    );
     assert!(root.path().join(".changeset/bump.md").exists());
 }
 
 #[test]
 fn prepare_no_pr_still_writes() {
-    let root = demo_root();
+    let suite = Suite::new("status-version-no-pr");
+    let root = demo_root(&suite);
     let output = common::verctl()
         .current_dir(root.path())
         .args(["version", "--no-pr"])
@@ -582,30 +584,15 @@ fn prepare_no_pr_still_writes() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let cargo = fs::read_to_string(root.path().join("Cargo.toml")).expect("read");
+    let cargo = root.read("Cargo.toml");
     assert!(cargo.contains(r#"version = "1.0.1""#), "{cargo}");
 }
 
 #[test]
 fn prepare_pr_noops_without_fragments() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
-        indoc! {"
-            packages:
-              - name: demo
-                path: Cargo.toml
-        "},
-    );
-    fs::write(
-        root.path().join("Cargo.toml"),
-        indoc! {r#"
-            [package]
-            name = "demo"
-            version = "1.0.0"
-        "#},
-    )
-    .expect("cargo");
+    let suite = Suite::new("status-version-pr-noops");
+    let root = suite.scenario("noops");
+    common::write_demo_package(&root);
     let output = common::verctl()
         .current_dir(root.path())
         .env_remove("GITHUB_TOKEN")
@@ -618,14 +605,13 @@ fn prepare_pr_noops_without_fragments() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("no-op"), "{stdout}");
-    assert!(stdout.contains("no version-changing fragments"), "{stdout}");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stdout), @"no-op	no version-changing fragments");
 }
 
 #[test]
 fn prepare_pr_fails_closed_without_github_auth() {
-    let root = demo_root();
+    let suite = Suite::new("status-version-pr-no-auth");
+    let root = demo_root(&suite);
     let output = common::verctl()
         .env_remove("GITHUB_TOKEN")
         .env_remove("GH_TOKEN")
@@ -640,34 +626,25 @@ fn prepare_pr_fails_closed_without_github_auth() {
 
 #[test]
 fn help_has_short_and_long() {
-    for args in [["-h"].as_slice(), ["--help"].as_slice()] {
+    for (name, args) in [
+        ("help_short", &["-h"][..]),
+        ("help_long", &["--help"][..]),
+        ("help_version_short", &["version", "-h"][..]),
+    ] {
         let output = common::verctl().args(args).output().expect("spawn");
         assert!(
             output.status.success(),
-            "{}",
+            "{name}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains("Usage"), "{stdout}");
-        assert!(stdout.contains("-h"), "{stdout}");
-        assert!(stdout.contains("--help"), "{stdout}");
-        assert!(stdout.contains("-V"), "{stdout}");
-        assert!(stdout.contains("--version"), "{stdout}");
+        insta::assert_snapshot!(name, String::from_utf8_lossy(&output.stdout));
     }
-    let output = common::verctl()
-        .args(["version", "-h"])
-        .output()
-        .expect("spawn");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("-n"), "{stdout}");
-    assert!(stdout.contains("--dry-run"), "{stdout}");
-    assert!(stdout.contains("--pr"), "{stdout}");
-    assert!(stdout.contains("--no-pr"), "{stdout}");
 }
 
 #[test]
 fn check_ok_when_dir_missing() {
-    let root = TempDir::new().expect("tempdir");
+    let suite = Suite::new("status-check-missing-dir");
+    let root = suite.scenario("missing");
     let output = common::verctl()
         .current_dir(common::repo_root())
         .args(["check", "--format", "pretty", "--color", "never", "-d"])
@@ -687,7 +664,8 @@ fn check_ok_when_dir_missing() {
 /// removed `--auto-merge` is an unknown argument, refused before any write.
 #[test]
 fn prepare_refuses_auto_merge() {
-    let root = demo_root();
+    let suite = Suite::new("status-version-refuses-auto-merge");
+    let root = demo_root(&suite);
     let output = common::verctl()
         .current_dir(root.path())
         .args(["version", "--pr", "--auto-merge", "--color", "never"])
@@ -695,34 +673,44 @@ fn prepare_refuses_auto_merge() {
         .expect("spawn");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    assert!(stderr.contains("--auto-merge"), "{stderr}");
-    let cargo = fs::read_to_string(root.path().join("Cargo.toml")).expect("read");
-    assert!(cargo.contains(r#"version = "1.0.0""#), "{cargo}");
+    insta::assert_snapshot!(stderr, @"
+    ver: unexpected argument '--auto-merge' found
+
+    Usage: ver version --pr
+
+    For more information, try '--help'.
+    ");
+    assert_eq!(
+        root.read("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "1.0.0"
+        "#}
+    );
     assert!(root.path().join(".changeset/bump.md").exists());
 }
 
 #[test]
 fn check_refuses_what_prepare_refuses() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("status-check-refuses-first-minor");
+    let root = suite.scenario("refuses");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.0"
         "#},
-    )
-    .expect("cargo");
-    let changes = root.path().join(".changeset");
-    fs::create_dir_all(&changes).expect("dir");
+    );
     let check = || {
         common::verctl()
             .current_dir(root.path())
@@ -730,32 +718,12 @@ fn check_refuses_what_prepare_refuses() {
             .output()
             .expect("spawn")
     };
-    fs::write(
-        changes.join("first.md"),
-        indoc! {"
-            ---
-            demo: minor
-            ---
-
-            First.
-        "},
-    )
-    .expect("frag");
+    let _ = common::write_fragment(&root, "first.md", "demo", "minor", "First.");
     let refused = check();
     assert!(!refused.status.success());
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(stderr.contains("first_minor"), "{stderr}");
-    fs::write(
-        changes.join("first.md"),
-        indoc! {"
-            ---
-            demo: patch
-            ---
-
-            First.
-        "},
-    )
-    .expect("frag");
+    let _ = common::write_fragment(&root, "first.md", "demo", "patch", "First.");
     let passed = check();
     assert!(
         passed.status.success(),
@@ -768,7 +736,8 @@ fn check_refuses_what_prepare_refuses() {
 /// JSON, and a flag on the command line wins over its variable.
 #[test]
 fn verctl_format_selects_json_and_the_flag_wins() {
-    let root = demo_root();
+    let suite = Suite::new("status-verctl-format-env");
+    let root = demo_root(&suite);
     let output = common::verctl()
         .current_dir(root.path())
         .args(["status"])
@@ -796,7 +765,8 @@ fn verctl_format_selects_json_and_the_flag_wins() {
 /// given; verctl reads that as unset and discovers `.config/ver.<ext>`.
 #[test]
 fn an_empty_verctl_config_means_the_default() {
-    let root = demo_root();
+    let suite = Suite::new("status-empty-verctl-config");
+    let root = demo_root(&suite);
     let output = common::verctl()
         .current_dir(root.path())
         .args(["version", "--dry-run", "--format", "json"])
@@ -812,6 +782,7 @@ fn an_empty_verctl_config_means_the_default() {
 
 #[test]
 fn cli_discovers_all_supported_config_formats_without_config_flag() {
+    let suite = Suite::new("status-config-formats");
     let fixtures = [
         (
             "toml",
@@ -856,19 +827,16 @@ fn cli_discovers_all_supported_config_formats_without_config_flag() {
         ),
     ];
     for (ext, body) in fixtures {
-        let root = TempDir::new().expect("tmp");
-        let cfg_dir = root.path().join(".config");
-        fs::create_dir_all(&cfg_dir).expect("mkdir .config");
-        fs::write(cfg_dir.join(format!("ver.{ext}")), body).expect("write config");
-        fs::write(
-            root.path().join("Cargo.toml"),
+        let root = suite.scenario(ext);
+        root.file(format!(".config/ver.{ext}"), body);
+        root.file(
+            "Cargo.toml",
             indoc! {r#"
                 [package]
                 name = "demo"
                 version = "1.0.0"
             "#},
-        )
-        .expect("cargo");
+        );
         let output = common::verctl()
             .current_dir(root.path())
             .args(["status", "--format", "json"])
@@ -881,51 +849,39 @@ fn cli_discovers_all_supported_config_formats_without_config_flag() {
         );
     }
 
-    let dup = TempDir::new().expect("tmp");
-    let cfg_dir = dup.path().join(".config");
-    fs::create_dir_all(&cfg_dir).expect("mkdir .config");
-    fs::write(cfg_dir.join("ver.toml"), "").expect("toml");
-    fs::write(cfg_dir.join("ver.yaml"), "").expect("yaml");
+    let dup = suite.scenario("dup");
+    dup.file(".config/ver.toml", "");
+    dup.file(".config/ver.yaml", "");
     let output = common::verctl()
         .current_dir(dup.path())
         .args(["status"])
         .output()
         .expect("spawn");
     assert!(!output.status.success(), "duplicate stems must fail");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("ver.toml") && stderr.contains("ver.yaml"),
-        "{stderr}"
-    );
+    let stderr = String::from_utf8_lossy(&output.stderr)
+        .replace(&dup.path().display().to_string(), "<root>");
+    insta::assert_snapshot!(stderr, @"
+    ver: .config/ver: multiple config files found: .config/ver.toml,
+    .config/ver.yaml; keep only one
+    ");
 }
 
 /// `check` plans without writing, so a package whose `VERSION` file does not
 /// exist yet passes and the file stays missing until `version` writes it.
 #[test]
 fn check_leaves_a_missing_version_file_missing() {
-    let root = TempDir::new().expect("tmp");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("status-check-missing-version");
+    let root = suite.scenario("missing");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: setup
                 path: actions/setup/VERSION
         "},
     );
-    fs::create_dir_all(root.path().join("actions/setup")).expect("dir");
-    let changes = root.path().join(".changeset");
-    fs::create_dir_all(&changes).expect("dir");
-    fs::write(
-        changes.join("first.md"),
-        indoc! {"
-            ---
-            setup: patch
-            ---
-
-            First.
-        "},
-    )
-    .expect("frag");
+    let _ = root.dir("actions/setup");
+    let _ = common::write_fragment(&root, "first.md", "setup", "patch", "First.");
     let output = common::verctl()
         .current_dir(root.path())
         .args(["check", "--color", "never"])
@@ -943,7 +899,8 @@ fn check_leaves_a_missing_version_file_missing() {
 /// reads any config, with clap's unrecognized subcommand error.
 #[test]
 fn a_renamed_verb_is_an_unknown_command() {
-    let root = TempDir::new().expect("tempdir");
+    let suite = Suite::new("status-renamed-verb");
+    let root = suite.scenario("renamed");
     for verb in ["prepare", "pin", "publish", "assets"] {
         let output = common::verctl()
             .current_dir(root.path())
@@ -964,7 +921,8 @@ fn a_renamed_verb_is_an_unknown_command() {
 /// verb is gone with no hidden one left behind.
 #[test]
 fn docs_is_an_unknown_command() {
-    let root = TempDir::new().expect("tempdir");
+    let suite = Suite::new("status-docs-unknown");
+    let root = suite.scenario("docs");
     let output = common::verctl()
         .current_dir(root.path())
         .args(["docs", "--color", "never"])
@@ -983,7 +941,8 @@ fn docs_is_an_unknown_command() {
 /// failure is the JSON error on stderr.
 #[test]
 fn release_plan_is_an_unknown_flag_in_json() {
-    let root = TempDir::new().expect("tempdir");
+    let suite = Suite::new("status-release-plan-unknown");
+    let root = suite.scenario("plan");
     let output = common::verctl()
         .current_dir(root.path())
         .args(["--format", "json", "release", "--plan"])
@@ -1003,7 +962,8 @@ fn release_plan_is_an_unknown_flag_in_json() {
 /// `check --versions` is an unknown flag: `check versions` replaced it.
 #[test]
 fn check_versions_flag_is_an_unknown_argument() {
-    let root = TempDir::new().expect("tempdir");
+    let suite = Suite::new("status-check-versions-unknown");
+    let root = suite.scenario("versions");
     let output = common::verctl()
         .current_dir(root.path())
         .args(["check", "--versions", "--color", "never"])
@@ -1021,7 +981,8 @@ fn check_versions_flag_is_an_unknown_argument() {
 /// An unknown check exits 2 and lists the known ones.
 #[test]
 fn an_unknown_check_exits_2_listing_the_checks() {
-    let root = TempDir::new().expect("tempdir");
+    let suite = Suite::new("status-unknown-check");
+    let root = suite.scenario("check");
     let output = common::verctl()
         .current_dir(root.path())
         .args(["check", "release", "--color", "never"])
@@ -1041,24 +1002,23 @@ fn help_leaves_out_the_removed_verbs() {
         .args(["--help", "--color", "never"])
         .output()
         .expect("spawn");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("version"), "{stdout}");
-    assert!(stdout.contains("render"), "{stdout}");
-    for removed in ["prepare", "pin "] {
-        assert!(
-            !stdout
-                .lines()
-                .any(|line| line.trim_start().starts_with(removed)),
-            "{stdout}"
-        );
-    }
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    insta::assert_snapshot!(
+        "help_long_no_color",
+        String::from_utf8_lossy(&output.stdout)
+    );
 }
 
 /// The version report lists follow-up commands under `after`; 0.7 called
 /// the field `next`.
 #[test]
 fn version_json_lists_follow_up_commands_under_after() {
-    let root = demo_root();
+    let suite = Suite::new("status-version-after");
+    let root = demo_root(&suite);
     let output = common::verctl()
         .current_dir(root.path())
         .args(["version", "--dry-run", "--format", "json"])
@@ -1079,9 +1039,10 @@ fn version_json_lists_follow_up_commands_under_after() {
 /// writes only the release outputs, which list nothing.
 #[test]
 fn a_config_with_no_packages_has_no_package_assets_to_plan() {
-    let root = TempDir::new().expect("tempdir");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("status-vendored-no-packages");
+    let repo = TestRepo::init(suite.scenario("vendor"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             runners:
               linux:
@@ -1096,10 +1057,9 @@ fn a_config_with_no_packages_has_no_package_assets_to_plan() {
                     runner: linux
         "},
     );
-    common::init(root.path());
-    common::commit_all(root.path(), "chore: vendor");
+    let _ = repo.commit("chore: vendor");
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .args(["status", "--format", "json"])
         .output()
         .expect("spawn");
@@ -1111,9 +1071,9 @@ fn a_config_with_no_packages_has_no_package_assets_to_plan() {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
     assert!(value["assets"].is_null(), "{value}");
 
-    let out = root.path().join("github-output");
+    let out = repo.path().join("github-output");
     let planned = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .env("GITHUB_TOKEN", "test")
         .env("GITHUB_REPOSITORY", "acme/demo")
         .env("GITHUB_API_URL", "http://127.0.0.1:9")
@@ -1122,7 +1082,7 @@ fn a_config_with_no_packages_has_no_package_assets_to_plan() {
         .expect("spawn");
     assert!(planned.status.success(), "{planned:?}");
     assert_eq!(
-        fs::read_to_string(&out).expect("output"),
+        repo.root().read("github-output"),
         formatdoc! {r#"
             commits=[]
             pending=false
@@ -1233,9 +1193,10 @@ fn row(name: &str, version: &str, commit: &str) -> serde_json::Value {
 /// both release from `C`.
 #[tokio::test]
 async fn packages_bumped_at_different_commits_are_planned_at_head() {
-    let root = TempDir::new().expect("tempdir");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("status-packages-different-commits");
+    let repo = TestRepo::init(suite.scenario("multi"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {r#"
             packages:
               - name: core
@@ -1249,31 +1210,22 @@ async fn packages_bumped_at_different_commits_are_planned_at_head() {
         "#},
     );
     for (package, version) in [("core", "0.3.0"), ("app", "0.2.0")] {
-        fs::create_dir_all(root.path().join(package)).expect("dir");
-        fs::write(
-            root.path().join(package).join("Cargo.toml"),
-            manifest(package, version),
-        )
-        .expect("manifest");
+        repo.file(format!("{package}/Cargo.toml"), manifest(package, version));
     }
-    common::init(root.path());
-    common::commit_all(root.path(), "chore: start");
-    fs::write(
-        root.path().join("core/Cargo.toml"),
-        manifest("core", "0.3.1"),
-    )
-    .expect("manifest");
-    common::commit_all(root.path(), "chore(release): core 0.3.1");
-    fs::write(root.path().join("app/Cargo.toml"), manifest("app", "0.2.1")).expect("manifest");
-    let head = common::commit_all(root.path(), "chore(release): app 0.2.1");
-    on_github(root.path());
+    let _ = repo.commit("chore: start");
+    repo.file("core/Cargo.toml", manifest("core", "0.3.1"));
+    let _ = repo.commit("chore(release): core 0.3.1");
+    repo.file("app/Cargo.toml", manifest("app", "0.2.1"));
+    let head = repo.commit("chore(release): app 0.2.1");
+    on_github(repo.path());
     let server = github_without_releases(&[]).await;
-    let (written, report) = plan_at_head(root.path(), &server);
-    assert!(
-        written.contains(&format!(r#"commits=["{head}"]"#)),
-        "{written}"
+    let (written, report) = plan_at_head(repo.path(), &server);
+    insta::assert_snapshot!(
+        "status_different_commits_planned_at_head",
+        written
+            .replace(&head, "<head>")
+            .replace(env!("CARGO_PKG_VERSION"), "<version>")
     );
-    assert!(written.contains("pending=true"), "{written}");
     assert_eq!(
         report["unreleased"],
         serde_json::json!([row("core", "0.3.1", &head), row("app", "0.2.1", &head)])
@@ -1285,9 +1237,10 @@ async fn packages_bumped_at_different_commits_are_planned_at_head() {
 /// The plan has 0.4.0 only, and GitHub is never asked about 0.3.1.
 #[tokio::test]
 async fn a_version_head_no_longer_holds_is_not_planned() {
-    let root = TempDir::new().expect("tempdir");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("status-older-version-not-planned");
+    let repo = TestRepo::init(suite.scenario("older"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {r#"
             packages:
               - name: core
@@ -1297,16 +1250,15 @@ async fn a_version_head_no_longer_holds_is_not_planned() {
               template: "{name}@{version}"
         "#},
     );
-    fs::write(root.path().join("Cargo.toml"), manifest("core", "0.3.0")).expect("manifest");
-    common::init(root.path());
-    common::commit_all(root.path(), "chore: start");
-    fs::write(root.path().join("Cargo.toml"), manifest("core", "0.3.1")).expect("manifest");
-    common::commit_all(root.path(), "chore(release): core 0.3.1");
-    fs::write(root.path().join("Cargo.toml"), manifest("core", "0.4.0")).expect("manifest");
-    let head = common::commit_all(root.path(), "chore(release): core 0.4.0");
-    on_github(root.path());
+    repo.file("Cargo.toml", manifest("core", "0.3.0"));
+    let _ = repo.commit("chore: start");
+    repo.file("Cargo.toml", manifest("core", "0.3.1"));
+    let _ = repo.commit("chore(release): core 0.3.1");
+    repo.file("Cargo.toml", manifest("core", "0.4.0"));
+    let head = repo.commit("chore(release): core 0.4.0");
+    on_github(repo.path());
     let server = github_without_releases(&["core@0.3.1"]).await;
-    let (written, report) = plan_at_head(root.path(), &server);
+    let (written, report) = plan_at_head(repo.path(), &server);
     assert!(
         written.contains(&format!(r#"commits=["{head}"]"#)),
         "{written}"
@@ -1321,9 +1273,10 @@ async fn a_version_head_no_longer_holds_is_not_planned() {
 /// unpublished: the plan has the version at HEAD.
 #[tokio::test]
 async fn head_past_the_version_commit_plans_the_version_at_head() {
-    let root = TempDir::new().expect("tempdir");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("status-head-past-version");
+    let repo = TestRepo::init(suite.scenario("past"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: demo
@@ -1331,21 +1284,21 @@ async fn head_past_the_version_commit_plans_the_version_at_head() {
                 publisher: none
         "},
     );
-    fs::write(root.path().join("Cargo.toml"), manifest("demo", "0.4.5")).expect("manifest");
-    common::init(root.path());
-    common::commit_all(root.path(), "chore: start");
-    fs::write(root.path().join("Cargo.toml"), manifest("demo", "0.4.6")).expect("manifest");
-    common::commit_all(root.path(), "chore(release): demo 0.4.6");
-    fs::write(root.path().join("README"), "later\n").expect("readme");
-    let head = common::commit_all(root.path(), "docs: later");
-    on_github(root.path());
+    repo.file("Cargo.toml", manifest("demo", "0.4.5"));
+    let _ = repo.commit("chore: start");
+    repo.file("Cargo.toml", manifest("demo", "0.4.6"));
+    let _ = repo.commit("chore(release): demo 0.4.6");
+    repo.file("README", "later\n");
+    let head = repo.commit("docs: later");
+    on_github(repo.path());
     let server = github_without_releases(&[]).await;
-    let (written, report) = plan_at_head(root.path(), &server);
-    assert!(
-        written.contains(&format!(r#"commits=["{head}"]"#)),
-        "{written}"
+    let (written, report) = plan_at_head(repo.path(), &server);
+    insta::assert_snapshot!(
+        "status_head_past_version_commit",
+        written
+            .replace(&head, "<head>")
+            .replace(env!("CARGO_PKG_VERSION"), "<version>")
     );
-    assert!(written.contains("pending=true"), "{written}");
     assert_eq!(
         report["unreleased"],
         serde_json::json!([row("demo", "0.4.6", &head)])
@@ -1358,9 +1311,10 @@ async fn head_past_the_version_commit_plans_the_version_at_head() {
 /// HEAD is the commit `B` on top, so the plan has the version at `B`.
 #[tokio::test]
 async fn a_tag_at_an_older_commit_still_plans_head() {
-    let root = TempDir::new().expect("tempdir");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("status-tag-older-commit");
+    let repo = TestRepo::init(suite.scenario("tag-older"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: demo
@@ -1368,14 +1322,13 @@ async fn a_tag_at_an_older_commit_still_plans_head() {
                 publisher: none
         "},
     );
-    fs::write(root.path().join("Cargo.toml"), manifest("demo", "0.4.5")).expect("manifest");
-    common::init(root.path());
-    common::commit_all(root.path(), "chore: start");
-    fs::write(root.path().join("Cargo.toml"), manifest("demo", "0.4.6")).expect("manifest");
-    let set = common::commit_all(root.path(), "chore(release): demo 0.4.6");
-    fs::write(root.path().join("README"), "later\n").expect("readme");
-    let head = common::commit_all(root.path(), "docs: later");
-    on_github(root.path());
+    repo.file("Cargo.toml", manifest("demo", "0.4.5"));
+    let _ = repo.commit("chore: start");
+    repo.file("Cargo.toml", manifest("demo", "0.4.6"));
+    let set = repo.commit("chore(release): demo 0.4.6");
+    repo.file("README", "later\n");
+    let head = repo.commit("docs: later");
+    on_github(repo.path());
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/git/ref/tags/v0.4.6"))
@@ -1404,12 +1357,13 @@ async fn a_tag_at_an_older_commit_still_plans_head() {
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
         .mount(&server)
         .await;
-    let (written, report) = plan_at_head(root.path(), &server);
-    assert!(
-        written.contains(&format!(r#"commits=["{head}"]"#)),
-        "{written}"
+    let (written, report) = plan_at_head(repo.path(), &server);
+    insta::assert_snapshot!(
+        "status_tag_older_commit_plans_head",
+        written
+            .replace(&head, "<head>")
+            .replace(env!("CARGO_PKG_VERSION"), "<version>")
     );
-    assert!(written.contains("pending=true"), "{written}");
     assert_eq!(
         report["unreleased"],
         serde_json::json!([row("demo", "0.4.6", &head)])
@@ -1422,19 +1376,19 @@ async fn a_tag_at_an_older_commit_still_plans_head() {
 /// against the config at `A`, which declares none, and nothing is pending.
 #[tokio::test]
 async fn a_target_added_after_the_release_does_not_reopen_it() {
-    let root = TempDir::new().expect("tempdir");
+    let suite = Suite::new("status-target-added-after-release");
+    let repo = TestRepo::init(suite.scenario("target-added"));
     let config = indoc! {"
         packages:
           - name: demo
             path: Cargo.toml
             publisher: none
     "};
-    common::write_config(root.path(), config);
-    fs::write(root.path().join("Cargo.toml"), manifest("demo", "0.4.6")).expect("manifest");
-    common::init(root.path());
-    let set = common::commit_all(root.path(), "chore(release): demo 0.4.6");
-    common::write_config(
-        root.path(),
+    let _ = common::write_config(repo.root(), config);
+    repo.file("Cargo.toml", manifest("demo", "0.4.6"));
+    let set = repo.commit("chore(release): demo 0.4.6");
+    let _ = common::write_config(
+        repo.root(),
         &formatdoc! {r#"
             {config}assets:
               build: ["true"]
@@ -1442,8 +1396,8 @@ async fn a_target_added_after_the_release_does_not_reopen_it() {
               linux-x64: {{}}
         "#},
     );
-    common::commit_all(root.path(), "ci: build a linux-x64 tarball");
-    on_github(root.path());
+    let _ = repo.commit("ci: build a linux-x64 tarball");
+    on_github(repo.path());
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/git/ref/tags/v0.4.6"))
@@ -1471,9 +1425,11 @@ async fn a_target_added_after_the_release_does_not_reopen_it() {
         })))
         .mount(&server)
         .await;
-    let (written, report) = plan_at_head(root.path(), &server);
-    assert!(written.contains("commits=[]"), "{written}");
-    assert!(written.contains("pending=false"), "{written}");
+    let (written, report) = plan_at_head(repo.path(), &server);
+    insta::assert_snapshot!(
+        "status_target_added_after_release",
+        written.replace(env!("CARGO_PKG_VERSION"), "<version>")
+    );
     assert_eq!(report["unreleased"], serde_json::json!([]));
 }
 
@@ -1483,9 +1439,10 @@ async fn a_target_added_after_the_release_does_not_reopen_it() {
 /// only the rules and the token decide the output. With `token` set to `None`,
 /// no request reaches GitHub.
 async fn status_for_rules(token: Option<&str>, rules: ResponseTemplate) -> String {
-    let root = TempDir::new().expect("tempdir");
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("status-rules");
+    let root = suite.scenario("rules");
+    let _ = common::write_config(
+        &root,
         indoc! {"
             packages:
               - name: demo
@@ -1493,16 +1450,15 @@ async fn status_for_rules(token: Option<&str>, rules: ResponseTemplate) -> Strin
                 publisher: none
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.0.0"
         "#},
-    )
-    .expect("cargo");
-    common::on_default_branch(root.path());
+    );
+    common::on_default_branch(&root);
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/rules/branches/main"))
@@ -1534,122 +1490,20 @@ fn rules(recorded: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_raw(recorded.to_owned(), "application/json")
 }
 
-/// A merge queue among the rules of the default branch is the enforcement
-/// level `merge queue`.
-#[tokio::test]
-async fn status_names_the_merge_queue_enforcement() {
-    let printed = status_for_rules(
-        Some("test"),
-        rules(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/testdata/rules/merge-queue.json"
-        ))),
-    )
-    .await;
-    assert_eq!(
-        printed,
-        indoc! {"
-                pending  0
-                 assets  none
-             unreleased  0
-            enforcement  merge queue
-        "}
-    );
-}
-
-/// Rules with no merge queue are `rulesets without a queue`.
-#[tokio::test]
-async fn status_names_the_rulesets_without_a_queue_enforcement() {
-    let printed = status_for_rules(
-        Some("test"),
-        rules(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/testdata/rules/rulesets.json"
-        ))),
-    )
-    .await;
-    assert_eq!(
-        printed,
-        indoc! {"
-                pending  0
-                 assets  none
-             unreleased  0
-            enforcement  rulesets without a queue
-        "}
-    );
-}
-
-/// No rule at all is `neither`, and `status` shows the gate is reported and
-/// not enforced.
-#[tokio::test]
-async fn status_names_the_neither_enforcement() {
-    let printed = status_for_rules(
-        Some("test"),
-        rules(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/testdata/rules/none.json"
-        ))),
-    )
-    .await;
-    assert_eq!(
-        printed,
-        indoc! {"
-                pending  0
-                 assets  none
-             unreleased  0
-            enforcement  neither
-                   gate  reported, not enforced
-        "}
-    );
-}
-
-/// Rules that lack `required_status_checks`, with only `deletion` and
-/// `pull_request`, make nothing require `check registry`: enforcement is
-/// `neither`, and `status` shows the gate is reported and not enforced.
-#[tokio::test]
-async fn status_names_the_neither_enforcement_without_required_checks() {
-    let printed = status_for_rules(
-        Some("test"),
-        rules(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/testdata/rules/no-checks.json"
-        ))),
-    )
-    .await;
-    assert_eq!(
-        printed,
-        indoc! {"
-                pending  0
-                 assets  none
-             unreleased  0
-            enforcement  neither
-                   gate  reported, not enforced
-        "}
-    );
-}
-
-/// A merge queue with no `required_status_checks` rule makes nothing require
-/// `check registry`: enforcement is `neither`, whatever the queue has.
-#[tokio::test]
-async fn status_names_the_neither_enforcement_for_a_queue_without_checks() {
-    let printed = status_for_rules(
-        Some("test"),
-        rules(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/testdata/rules/queue-only.json"
-        ))),
-    )
-    .await;
-    assert_eq!(
-        printed,
-        indoc! {"
-                pending  0
-                 assets  none
-             unreleased  0
-            enforcement  neither
-                   gate  reported, not enforced
-        "}
-    );
+/// Recorded branch-rules payloads under `tests/testdata/rules/` decide the
+/// reported enforcement level and gate status.
+#[test]
+fn status_names_enforcement_from_rules_fixtures() {
+    let runtime = Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let rules_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/testdata/rules");
+    insta::glob!(rules_dir, "*.json", |path| {
+        let recorded = fs::read_to_string(path).expect("read rules fixture");
+        let printed = runtime.block_on(status_for_rules(Some("test"), rules(&recorded)));
+        insta::assert_snapshot!(printed);
+    });
 }
 
 /// Without a token no request reads the rules: enforcement is unknown, with
@@ -1680,6 +1534,7 @@ async fn status_shows_an_unknown_enforcement_without_a_token() {
 /// packages.
 #[tokio::test]
 async fn status_github_output_reports_crates_io_presence() {
+    let suite = Suite::new("status-crates-io-presence");
     let index = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path_regex(r"^/.+"))
@@ -1688,8 +1543,9 @@ async fn status_github_output_reports_crates_io_presence() {
         .await;
     let github = github_without_releases(&[]).await;
 
-    for (config_yaml, expected) in [
+    for (name, config_yaml, expected) in [
         (
+            "crates-io",
             indoc! {"
                 packages:
                   - name: demo
@@ -1698,6 +1554,7 @@ async fn status_github_output_reports_crates_io_presence() {
             "crates-io=true",
         ),
         (
+            "none",
             indoc! {"
                 packages:
                   - name: demo
@@ -1707,6 +1564,7 @@ async fn status_github_output_reports_crates_io_presence() {
             "crates-io=false",
         ),
         (
+            "custom",
             indoc! {r#"
                 packages:
                   - name: demo
@@ -1716,15 +1574,14 @@ async fn status_github_output_reports_crates_io_presence() {
             "crates-io=false",
         ),
     ] {
-        let root = TempDir::new().expect("tempdir");
-        common::write_config(root.path(), config_yaml);
-        fs::write(root.path().join("Cargo.toml"), manifest("demo", "0.0.0")).expect("cargo");
-        common::init(root.path());
-        common::commit_all(root.path(), "chore: init");
-        on_github(root.path());
-        let out = root.path().join("github-output");
+        let repo = TestRepo::init(suite.scenario(name));
+        let _ = common::write_config(repo.root(), config_yaml);
+        repo.file("Cargo.toml", manifest("demo", "0.0.0"));
+        let _ = repo.commit("chore: init");
+        on_github(repo.path());
+        let out = repo.path().join("github-output");
         let output = common::verctl()
-            .current_dir(root.path())
+            .current_dir(repo.path())
             .env("GITHUB_TOKEN", "test")
             .env("GITHUB_REPOSITORY", "acme/demo")
             .env("GITHUB_API_URL", github.uri())
@@ -1742,7 +1599,7 @@ async fn status_github_output_reports_crates_io_presence() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let written = fs::read_to_string(&out).expect("output");
+        let written = repo.root().read("github-output");
         assert!(
             written.lines().any(|line| line == expected),
             "expected `{expected}` in: {written}"

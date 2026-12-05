@@ -10,12 +10,11 @@ use std::{env, fs};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use indoc::{formatdoc, indoc};
-use tempfile::TempDir;
 use verctl::pending::Assets;
 use wiremock::matchers::{header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common;
+use crate::common::{self, Root, Suite, TestRepo};
 
 const CONFIG: &str = indoc! {"
     packages:
@@ -35,12 +34,12 @@ fn manifest(version: &str) -> String {
 }
 
 /// A repository whose first commit sets `demo` to 1.0.0 and whose second sets
-/// 1.1.0, with `origin/main` at the second. Returns both commits.
-fn two_versions(root: &Path) -> (String, String) {
-    common::write_config(root, CONFIG);
-    fs::write(root.join("Cargo.toml"), manifest("1.0.0")).unwrap();
-    fs::write(
-        root.join("CHANGELOG.md"),
+/// 1.1.0, with `origin/main` at the second. Returns the repo and both commits.
+fn two_versions<'suite>(suite: &'suite Suite, name: &str) -> (TestRepo<'suite>, String, String) {
+    let repo = TestRepo::init(suite.scenario(name));
+    let _ = common::write_config(repo.root(), CONFIG);
+    repo.file("Cargo.toml", manifest("1.0.0")).file(
+        "CHANGELOG.md",
         indoc! {"
             # Changelog
 
@@ -48,13 +47,10 @@ fn two_versions(root: &Path) -> (String, String) {
 
             - First.
         "},
-    )
-    .unwrap();
-    common::init(root);
-    let first = common::commit_all(root, "demo 1.0.0");
-    fs::write(root.join("Cargo.toml"), manifest("1.1.0")).unwrap();
-    fs::write(
-        root.join("CHANGELOG.md"),
+    );
+    let first = repo.commit("demo 1.0.0");
+    repo.file("Cargo.toml", manifest("1.1.0")).file(
+        "CHANGELOG.md",
         indoc! {"
             # Changelog
 
@@ -66,20 +62,16 @@ fn two_versions(root: &Path) -> (String, String) {
 
             - First.
         "},
-    )
-    .unwrap();
-    let second = common::commit_all(root, "demo 1.1.0");
-    common::git(
-        root,
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://github.com/acme/demo.git",
-        ],
     );
-    common::git(root, &["update-ref", "refs/remotes/origin/main", &second]);
-    (first, second)
+    let second = repo.commit("demo 1.1.0");
+    repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/acme/demo.git",
+    ]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", &second]);
+    (repo, first, second)
 }
 
 fn draft_release_json(tag: &str, assets: &[&str]) -> serde_json::Value {
@@ -208,10 +200,10 @@ async fn github_with_a_draft_at_head(second: &str) -> MockServer {
     server
 }
 
-fn plan(root: &Path, server: &MockServer) -> String {
-    let out = root.join("github-output");
+fn plan(root: &Root<'_>, server: &MockServer) -> String {
+    let out = root.path().join("github-output");
     let output = run(
-        root,
+        root.path(),
         server,
         &["status", "--github-output", out.to_str().unwrap()],
     );
@@ -220,7 +212,7 @@ fn plan(root: &Path, server: &MockServer) -> String {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    fs::read_to_string(&out).unwrap()
+    root.read("github-output")
 }
 
 /// A draft at a version HEAD does not contain stays unreleased.
@@ -228,14 +220,11 @@ fn plan(root: &Path, server: &MockServer) -> String {
 /// the older commit.
 #[tokio::test]
 async fn a_draft_at_a_version_head_no_longer_holds_is_not_planned() {
-    let root = TempDir::new().unwrap();
-    let (first, second) = two_versions(root.path());
+    let suite = Suite::new("drafts-old-not-planned");
+    let (repo, first, second) = two_versions(&suite, "old");
     let server = github_with_an_old_draft(&first, &second).await;
-    let written = plan(root.path(), &server);
-    assert!(written.contains("commits=[]"), "{written}");
-    assert!(written.contains("pending=false"), "{written}");
-    assert!(written.contains(r#"assets={"include":[]}"#), "{written}");
-    assert!(written.lines().any(|line| line == "declared="), "{written}");
+    let written = plan(repo.root(), &server).replace(env!("CARGO_PKG_VERSION"), "<version>");
+    insta::assert_snapshot!("drafts_older_version_not_planned", written);
 }
 
 /// A draft at HEAD's version is planned at HEAD: the plan lists HEAD, the
@@ -243,27 +232,13 @@ async fn a_draft_at_a_version_head_no_longer_holds_is_not_planned() {
 /// file names.
 #[tokio::test]
 async fn a_draft_at_head_is_planned_at_head_with_its_assets() {
-    let root = TempDir::new().unwrap();
-    let (_, second) = two_versions(root.path());
+    let suite = Suite::new("drafts-head-planned");
+    let (repo, _, second) = two_versions(&suite, "head");
     let server = github_with_a_draft_at_head(&second).await;
-    let written = plan(root.path(), &server);
-    assert!(
-        written.contains(&format!(r#"commits=["{second}"]"#)),
-        "{written}"
-    );
-    assert!(written.contains("pending=true"), "{written}");
-    assert!(
-        written.contains(&format!(
-            r#"assets={{"include":[{{"commit":"{second}","id":"linux-x64","labels":["ubuntu-26.04"],"tag":"v1.1.0","asset":"demo_1.1.0_linux_x64.tar.gz","assets":["demo_1.1.0_linux_x64.tar.gz"],"asset_paths":"demo_1.1.0_linux_x64.tar.gz","macos_signing":"none","triple":"x86_64-unknown-linux-gnu"}}]}}"#
-        )),
-        "{written}"
-    );
-    assert!(
-        written
-            .lines()
-            .any(|line| line == "declared=demo_1.1.0_linux_x64.tar.gz"),
-        "{written}"
-    );
+    let written = plan(repo.root(), &server)
+        .replace(&second, "<head>")
+        .replace(env!("CARGO_PKG_VERSION"), "<version>");
+    insta::assert_snapshot!("drafts_draft_at_head_planned", written);
 }
 
 /// `release` at a commit whose Release is finished does nothing, even though
@@ -271,10 +246,10 @@ async fn a_draft_at_head_is_planned_at_head_with_its_assets() {
 /// another leg finished its Release.
 #[tokio::test]
 async fn release_at_a_finished_commit_reports_nothing_to_release() {
-    let root = TempDir::new().unwrap();
-    let (first, second) = two_versions(root.path());
+    let suite = Suite::new("drafts-finished-commit");
+    let (repo, first, second) = two_versions(&suite, "finished");
     let server = github_with_an_old_draft(&first, &second).await;
-    let output = run(root.path(), &server, &["release", "--color", "never"]);
+    let output = run(repo.path(), &server, &["release", "--color", "never"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -285,9 +260,10 @@ async fn release_at_a_finished_commit_reports_nothing_to_release() {
 /// list stops the run before any upload.
 #[tokio::test]
 async fn releases_only_refuses_a_package_the_registry_lacks() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("drafts-releases-only-refuses");
+    let root = suite.scenario("refuses");
+    let _ = common::write_config(
+        &root,
         indoc! {r#"
             packages:
               - name: demo
@@ -295,9 +271,9 @@ async fn releases_only_refuses_a_package_the_registry_lacks() {
                 query: ["true"]
         "#},
     );
-    fs::write(root.path().join("Cargo.toml"), manifest("0.0.1")).unwrap();
-    fs::write(
-        root.path().join("CHANGELOG.md"),
+    root.file("Cargo.toml", manifest("0.0.1"));
+    root.file(
+        "CHANGELOG.md",
         indoc! {"
             # Changelog
 
@@ -305,9 +281,8 @@ async fn releases_only_refuses_a_package_the_registry_lacks() {
 
             - First.
         "},
-    )
-    .unwrap();
-    common::on_default_branch(root.path());
+    );
+    common::on_default_branch(&root);
     let server = MockServer::start().await;
     for missing in [
         "/repos/acme/demo/git/ref/tags/v0.0.1",
@@ -368,17 +343,16 @@ const TARBALL: &str = "core_0.4.0_linux_x64.tar.gz";
 /// Write `body` as the shell script `name` in `root`, and return the argv
 /// that runs it through `sh`, so a test never executes a file it wrote a moment
 /// before.
-fn script(root: &Path, name: &str, body: &str) -> String {
-    let path = root.join(name);
-    fs::write(&path, body).unwrap();
+fn script(root: &Root<'_>, name: &str, body: &str) -> String {
+    let path = root.file(name, body);
     format!(r#"["sh", "{}"]"#, path.display())
 }
 
 /// One package of [`crates`]: its manifest and changelog at `0.4.0`, and its
 /// entry under `packages`, whose upload `curl -fsS <uri>/__upload/{name}` the
 /// mock records and whose `query` lists the version once that upload ran.
-fn crate_entry(root: &Path, uri: &str, name: &str, upload: Upload) -> String {
-    let marker = root.join(format!("{name}.up"));
+fn crate_entry(root: &Root<'_>, uri: &str, name: &str, upload: Upload) -> String {
+    let marker = root.path().join(format!("{name}.up"));
     let marker = marker.display();
     let upload_body = match upload {
         Upload::Listed | Upload::Succeeds => formatdoc! {r#"
@@ -397,18 +371,16 @@ fn crate_entry(root: &Path, uri: &str, name: &str, upload: Upload) -> String {
             test -f "{marker}" && echo 0.4.0
         "#},
     };
-    fs::create_dir_all(root.join(name)).unwrap();
-    fs::write(
-        root.join(name).join("Cargo.toml"),
+    root.file(
+        format!("{name}/Cargo.toml"),
         formatdoc! {r#"
             [package]
             name = "{name}"
             version = "0.4.0"
         "#},
-    )
-    .unwrap();
-    fs::write(
-        root.join(name).join("CHANGELOG.md"),
+    );
+    root.file(
+        format!("{name}/CHANGELOG.md"),
         formatdoc! {"
             # Changelog
 
@@ -416,8 +388,7 @@ fn crate_entry(root: &Path, uri: &str, name: &str, upload: Upload) -> String {
 
             - First.
         "},
-    )
-    .unwrap();
+    );
     formatdoc! {"
         - name: {name}
           path: {name}/Cargo.toml
@@ -433,7 +404,7 @@ fn crate_entry(root: &Path, uri: &str, name: &str, upload: Upload) -> String {
 /// sharing tag [`TAG`]. With [`Assets::Include`], that tag
 /// carries the `linux-x64` tarball [`TARBALL`]. Returns HEAD, the tip of
 /// `origin/main`.
-fn crates(root: &Path, uri: &str, packages: &[(&str, Upload)], assets: Assets) -> String {
+fn crates(root: &Root<'_>, uri: &str, packages: &[(&str, Upload)], assets: Assets) -> String {
     let entries: String = packages
         .iter()
         .map(|(name, upload)| crate_entry(root, uri, name, *upload))
@@ -445,14 +416,14 @@ fn crates(root: &Path, uri: &str, packages: &[(&str, Upload)], assets: Assets) -
         "},
         Assets::Skip => "",
     };
-    common::write_config(
+    let _ = common::write_config(
         root,
         &formatdoc! {"
             packages:
             {entries}{targets}"},
     );
     common::on_default_branch(root);
-    common::git(root, &["rev-parse", "HEAD"])
+    common::git(root.path(), &["rev-parse", "HEAD"])
 }
 
 fn not_found() -> ResponseTemplate {
@@ -665,10 +636,10 @@ async fn new_release(server: &MockServer, head: &str, assets: &[&str]) {
 }
 
 /// The directory `--assets-dir` names, containing each of `names`.
-fn tarballs(names: &[&str]) -> TempDir {
-    let dir = TempDir::new().unwrap();
-    for name in names {
-        fs::write(dir.path().join(name), "tarball").unwrap();
+fn tarballs<'suite>(suite: &'suite Suite, name: &str, names: &[&str]) -> Root<'suite> {
+    let dir = suite.scenario(name);
+    for asset in names {
+        dir.file(asset, "tarball");
     }
     dir
 }
@@ -710,16 +681,17 @@ fn release(root: &Path, server: &MockServer, args: &[&str]) -> Output {
 /// tag is created through the git refs API.
 #[tokio::test]
 async fn a_release_drafts_uploads_publishes_then_tags() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-release-order");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
     let head = crates(
-        root.path(),
+        &root,
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::Succeeds)],
         Assets::Include,
     );
     new_release(&server, &head, &[TARBALL]).await;
-    let dir = tarballs(&[TARBALL]);
+    let dir = tarballs(&suite, "assets", &[TARBALL]);
     let output = release(
         root.path(),
         &server,
@@ -759,31 +731,30 @@ async fn a_release_drafts_uploads_publishes_then_tags() {
 /// update writes the stop record into the draft's notes.
 #[tokio::test]
 async fn a_rate_limit_on_the_second_crate_leaves_the_draft_and_no_tag() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-rate-limit");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
     let head = crates(
-        root.path(),
+        &root,
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::RateLimited)],
         Assets::Include,
     );
     new_release(&server, &head, &[TARBALL]).await;
-    let dir = tarballs(&[TARBALL]);
+    let dir = tarballs(&suite, "assets", &[TARBALL]);
     let output = release(
         root.path(),
         &server,
         &["--assets-dir", dir.path().to_str().unwrap()],
     );
     assert!(!output.status.success(), "{output:?}");
-    let said = String::from_utf8_lossy(&output.stderr)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(
-        said.contains("try again after Fri, 13 Nov 2026 19:00:00 GMT"),
-        "{said}"
-    );
-    assert!(said.contains("No tag exists"), "{said}");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
+    the remote server responded with an error (status 429 Too Many Requests): Please try again after Fri, 13 Nov 2026 19:00:00 GMT or email help@crates.io
+    ver: app@0.4.0: the registry's rate limit stopped the upload (try again after
+    Fri, 13 Nov 2026 19:00:00 GMT). No tag exists until the draft Release is
+    published, after the last upload. Rerun release then: it skips every crate the
+    registry already lists.
+    ");
     let seen = requests(&server).await;
     assert!(
         sent(&seen, "POST", "/upload/repos/acme/demo/releases/1/assets"),
@@ -829,10 +800,11 @@ async fn a_rate_limit_on_the_second_crate_leaves_the_draft_and_no_tag() {
 /// two in config order, then publishes the draft.
 #[tokio::test]
 async fn a_rerun_skips_every_crate_the_registry_lists() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-rerun-skips");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
     let head = crates(
-        root.path(),
+        &root,
         &server.uri(),
         &[
             ("core", Upload::Succeeds),
@@ -856,10 +828,11 @@ async fn a_rerun_skips_every_crate_the_registry_lists() {
 /// nothing to release: the run writes nothing.
 #[tokio::test]
 async fn a_finished_release_writes_nothing() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-finished-writes-nothing");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
     let head = crates(
-        root.path(),
+        &root,
         &server.uri(),
         &[("core", Upload::Listed), ("app", Upload::Listed)],
         Assets::Skip,
@@ -900,20 +873,18 @@ async fn a_finished_release_writes_nothing() {
 /// both commits.
 #[tokio::test]
 async fn a_tag_on_another_commit_fails_before_any_upload() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-tag-other-commit");
+    let repo = TestRepo::init(suite.scenario("repo"));
     let server = MockServer::start().await;
     let older = crates(
-        root.path(),
+        repo.root(),
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::Succeeds)],
         Assets::Skip,
     );
-    fs::write(root.path().join("README"), "later\n").unwrap();
-    let head = common::commit_all(root.path(), "docs: later");
-    common::git(
-        root.path(),
-        &["update-ref", "refs/remotes/origin/main", &head],
-    );
+    repo.file("README", "later\n");
+    let head = repo.commit("docs: later");
+    repo.git(&["update-ref", "refs/remotes/origin/main", &head]);
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/git/ref/tags/{TAG}")))
         .respond_with(tag_ref(TAG, &older))
@@ -932,12 +903,13 @@ async fn a_tag_on_another_commit_fails_before_any_upload() {
         )
         .mount(&server)
         .await;
-    let output = release(root.path(), &server, &[]);
+    let output = release(repo.path(), &server, &[]);
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains(&format!("tag {TAG}")), "{stderr}");
-    assert!(stderr.contains(&older), "{stderr}");
-    assert!(stderr.contains(&head), "{stderr}");
+    let said = printed(&output);
+    assert!(
+        said.contains(&format!("tag {TAG} names {older}, not HEAD {head}")),
+        "{said}"
+    );
     let seen = requests(&server).await;
     assert!(!sent(&seen, "GET", "/__upload/"), "{seen:?}");
     assert!(
@@ -952,10 +924,11 @@ async fn a_tag_on_another_commit_fails_before_any_upload() {
 /// deleted and a draft is created at HEAD, which the run publishes.
 #[tokio::test]
 async fn a_stale_draft_is_deleted_and_created_again_at_head() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-stale-deleted");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
     let head = crates(
-        root.path(),
+        &root,
         &server.uri(),
         &[("core", Upload::Listed)],
         Assets::Skip,
@@ -1009,25 +982,30 @@ async fn a_stale_draft_is_deleted_and_created_again_at_head() {
 /// fails the run before it writes anything.
 #[tokio::test]
 async fn a_missing_tarball_fails_before_any_write() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-missing-tarball");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
     let head = crates(
-        root.path(),
+        &root,
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::Succeeds)],
         Assets::Include,
     );
     new_release(&server, &head, &[TARBALL]).await;
-    let dir = tarballs(&[]);
+    let dir = tarballs(&suite, "assets", &[]);
     let output = release(
         root.path(),
         &server,
         &["--assets-dir", dir.path().to_str().unwrap()],
     );
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("--assets-dir"), "{stderr}");
-    assert!(stderr.contains(TARBALL), "{stderr}");
+    let stderr = String::from_utf8_lossy(&output.stderr)
+        .replace(&dir.path().display().to_string(), "<assets-dir>");
+    insta::assert_snapshot!(stderr, @"
+    ver: --assets-dir <assets-dir> lacks
+    core_0.4.0_linux_x64.tar.gz, which the release declares; build them with release
+    asset, or pass --skip-assets to release without them
+    ");
     let seen = requests(&server).await;
     assert!(
         !seen
@@ -1043,10 +1021,11 @@ async fn a_missing_tarball_fails_before_any_write() {
 /// published.
 #[tokio::test]
 async fn a_draft_at_head_that_holds_every_tarball_needs_none_in_the_directory() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-head-has-tarballs");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
     let head = crates(
-        root.path(),
+        &root,
         &server.uri(),
         &[("core", Upload::Listed)],
         Assets::Include,
@@ -1064,7 +1043,7 @@ async fn a_draft_at_head_that_holds_every_tarball_needs_none_in_the_directory() 
     )
     .await;
     draft_to_publish(&server, 1, &head, &[TARBALL]).await;
-    let dir = tarballs(&[]);
+    let dir = tarballs(&suite, "assets", &[]);
     let output = release(
         root.path(),
         &server,
@@ -1081,10 +1060,11 @@ async fn a_draft_at_head_that_holds_every_tarball_needs_none_in_the_directory() 
 /// nothing.
 #[tokio::test]
 async fn a_mutable_published_release_takes_the_tarball_it_lacks() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-mutable-takes-tarball");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
     let head = crates(
-        root.path(),
+        &root,
         &server.uri(),
         &[("core", Upload::Listed)],
         Assets::Include,
@@ -1128,7 +1108,7 @@ async fn a_mutable_published_release_takes_the_tarball_it_lacks() {
         .expect(1)
         .mount(&server)
         .await;
-    let dir = tarballs(&[TARBALL]);
+    let dir = tarballs(&suite, "assets", &[TARBALL]);
     let output = release(
         root.path(),
         &server,
@@ -1148,8 +1128,8 @@ async fn a_mutable_published_release_takes_the_tarball_it_lacks() {
 /// A stock cargo crate `demo` at `0.4.0`, whose upload check reads the
 /// crates.io index, with its changelog section, and `.ctl/ver.yaml` containing
 /// `top` before its packages. Committed as the tip of `main`; returns HEAD.
-fn proof_crate(root: &Path, top: &str) -> String {
-    common::write_config(
+fn proof_crate(root: &Root<'_>, top: &str) -> String {
+    let _ = common::write_config(
         root,
         &formatdoc! {"
             {top}packages:
@@ -1157,9 +1137,9 @@ fn proof_crate(root: &Path, top: &str) -> String {
                 path: Cargo.toml
         "},
     );
-    fs::write(root.join("Cargo.toml"), manifest("0.4.0")).unwrap();
-    fs::write(
-        root.join("CHANGELOG.md"),
+    root.file("Cargo.toml", manifest("0.4.0"));
+    root.file(
+        "CHANGELOG.md",
         indoc! {"
             # Changelog
 
@@ -1167,10 +1147,9 @@ fn proof_crate(root: &Path, top: &str) -> String {
 
             - First.
         "},
-    )
-    .unwrap();
+    );
     common::on_default_branch(root);
-    common::git(root, &["rev-parse", "HEAD"])
+    common::git(root.path(), &["rev-parse", "HEAD"])
 }
 
 /// A crates.io whose index lists `demo` 0.4.0, so no upload runs, and whose
@@ -1253,17 +1232,22 @@ fn release_against(
         .unwrap()
 }
 
-/// stdout and stderr of `output`, with every run of whitespace one space, so
-/// a message the terminal wraps still reads as one line.
-fn printed(output: &Output) -> String {
+/// Combined stdout and stderr of `output`, uncollapsed, for snapshot review.
+fn raw_output(output: &Output) -> String {
     format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     )
-    .split_whitespace()
-    .collect::<Vec<_>>()
-    .join(" ")
+}
+
+/// stdout and stderr of `output`, with every run of whitespace one space, so
+/// a message the terminal wraps still reads as one line.
+fn printed(output: &Output) -> String {
+    raw_output(output)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `demo` lost owner `any-victor` after the merge: the `registry` check of
@@ -1271,22 +1255,15 @@ fn printed(output: &Output) -> String {
 /// before the draft. GitHub takes no write and no upload runs.
 #[tokio::test]
 async fn a_missing_owner_stops_the_release_before_the_draft() {
-    let root = TempDir::new().unwrap();
-    let head = proof_crate(root.path(), "owners: [any-victor]\n");
+    let suite = Suite::new("drafts-missing-owner");
+    let root = suite.scenario("repo");
+    let head = proof_crate(&root, "owners: [any-victor]\n");
     let github = MockServer::start().await;
     new_release(&github, &head, &[]).await;
     let registry = crates_io(&["alice"]).await;
     let output = release_against(root.path(), &github, &registry, &[]);
     assert!(!output.status.success(), "{output:?}");
-    let said = printed(&output);
-    assert!(
-        said.contains("the release proof failed, and nothing was published"),
-        "{said}"
-    );
-    assert!(
-        said.contains("demo: lacks owner any-victor on crates.io, which lists alice"),
-        "{said}"
-    );
+    insta::assert_snapshot!("drafts_missing_owner_stops_release", raw_output(&output));
     let seen = requests(&github).await;
     for write in ["POST", "PATCH", "DELETE"] {
         assert!(!sent(&seen, write, "/"), "{write}: {seen:?}");
@@ -1299,8 +1276,9 @@ async fn a_missing_owner_stops_the_release_before_the_draft() {
 /// goes on to release. No request reads the trusted publishers.
 #[tokio::test]
 async fn trust_is_skipped_without_the_owner_token() {
-    let root = TempDir::new().unwrap();
-    let head = proof_crate(root.path(), "owners: [any-victor]\n");
+    let suite = Suite::new("drafts-trust-skipped");
+    let root = suite.scenario("repo");
+    let head = proof_crate(&root, "owners: [any-victor]\n");
     let github = MockServer::start().await;
     new_release(&github, &head, &[]).await;
     let registry = crates_io(&["any-victor"]).await;
@@ -1328,9 +1306,10 @@ async fn trust_is_skipped_without_the_owner_token() {
 /// crates.io API receives no request.
 #[tokio::test]
 async fn an_empty_release_checks_runs_no_proof() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-empty-release-checks");
+    let root = suite.scenario("repo");
     let head = proof_crate(
-        root.path(),
+        &root,
         indoc! {"
             owners: [any-victor]
             release_checks: []
@@ -1359,8 +1338,9 @@ fn assert_only_reads(seen: &[(String, String)]) {
 /// nothing.
 #[tokio::test]
 async fn a_dry_run_runs_the_proof() {
-    let root = TempDir::new().unwrap();
-    let head = proof_crate(root.path(), "owners: [any-victor]\n");
+    let suite = Suite::new("drafts-dry-run-proof");
+    let root = suite.scenario("repo");
+    let head = proof_crate(&root, "owners: [any-victor]\n");
     let github = MockServer::start().await;
     new_release(&github, &head, &[]).await;
     let registry = crates_io(&["alice"]).await;
@@ -1371,12 +1351,7 @@ async fn a_dry_run_runs_the_proof() {
         &["--dry-run", "--format", "pretty"],
     );
     assert!(!output.status.success(), "{output:?}");
-    let said = printed(&output);
-    assert!(said.contains("│ demo ┆ 0.4.0 ┆ cargo │"), "{said}");
-    assert!(
-        said.contains("demo: lacks owner any-victor on crates.io, which lists alice"),
-        "{said}"
-    );
+    insta::assert_snapshot!("drafts_dry_run_missing_owner", raw_output(&output));
     assert_only_reads(&requests(&github).await);
     assert_only_reads(&requests(&registry.0).await);
     assert_only_reads(&requests(&registry.1).await);
@@ -1387,14 +1362,12 @@ async fn a_dry_run_runs_the_proof() {
 /// another commit is not reached.
 #[tokio::test]
 async fn a_failed_proof_stops_a_dry_run_before_the_tag_read() {
-    let root = TempDir::new().unwrap();
-    let older = proof_crate(root.path(), "owners: [any-victor]\n");
-    fs::write(root.path().join("README"), "later\n").unwrap();
-    let head = common::commit_all(root.path(), "docs: later");
-    common::git(
-        root.path(),
-        &["update-ref", "refs/remotes/origin/main", &head],
-    );
+    let suite = Suite::new("drafts-failed-proof-stops-dry-run");
+    let repo = TestRepo::init(suite.scenario("repo"));
+    let older = proof_crate(repo.root(), "owners: [any-victor]\n");
+    repo.file("README", "later\n");
+    let head = repo.commit("docs: later");
+    repo.git(&["update-ref", "refs/remotes/origin/main", &head]);
     let github = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/git/ref/tags/v0.4.0"))
@@ -1408,14 +1381,9 @@ async fn a_failed_proof_stops_a_dry_run_before_the_tag_read() {
         .await;
     listed(&github, serde_json::json!([])).await;
     let registry = crates_io(&["alice"]).await;
-    let output = release_against(root.path(), &github, &registry, &["--dry-run"]);
+    let output = release_against(repo.path(), &github, &registry, &["--dry-run"]);
     assert!(!output.status.success(), "{output:?}");
-    let said = printed(&output);
-    assert!(
-        said.contains("demo: lacks owner any-victor on crates.io, which lists alice"),
-        "{said}"
-    );
-    assert!(!said.contains("not HEAD"), "{said}");
+    insta::assert_snapshot!("drafts_failed_proof_stops_dry_run", raw_output(&output));
     assert_only_reads(&requests(&github).await);
 }
 
@@ -1423,20 +1391,18 @@ async fn a_failed_proof_stops_a_dry_run_before_the_tag_read() {
 /// same message, before any upload or write.
 #[tokio::test]
 async fn a_dry_run_fails_on_a_tag_at_another_commit() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-dry-run-tag-other-commit");
+    let repo = TestRepo::init(suite.scenario("repo"));
     let server = MockServer::start().await;
     let older = crates(
-        root.path(),
+        repo.root(),
         &server.uri(),
         &[("core", Upload::Succeeds), ("app", Upload::Succeeds)],
         Assets::Skip,
     );
-    fs::write(root.path().join("README"), "later\n").unwrap();
-    let head = common::commit_all(root.path(), "docs: later");
-    common::git(
-        root.path(),
-        &["update-ref", "refs/remotes/origin/main", &head],
-    );
+    repo.file("README", "later\n");
+    let head = repo.commit("docs: later");
+    repo.git(&["update-ref", "refs/remotes/origin/main", &head]);
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/git/ref/tags/{TAG}")))
         .respond_with(tag_ref(TAG, &older))
@@ -1455,7 +1421,7 @@ async fn a_dry_run_fails_on_a_tag_at_another_commit() {
         )
         .mount(&server)
         .await;
-    let output = release(root.path(), &server, &["--dry-run"]);
+    let output = release(repo.path(), &server, &["--dry-run"]);
     assert!(!output.status.success(), "{output:?}");
     let said = printed(&output);
     assert!(
@@ -1470,41 +1436,50 @@ async fn a_dry_run_fails_on_a_tag_at_another_commit() {
 /// lets it plan the release and list the proof it went past.
 #[tokio::test]
 async fn a_dry_run_fails_on_a_workflow_change_unless_allowed() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-dry-run-workflow-change");
+    let repo = TestRepo::init(suite.scenario("repo"));
     let server = MockServer::start().await;
     crates(
-        root.path(),
+        repo.root(),
         &server.uri(),
         &[("core", Upload::Succeeds)],
         Assets::Skip,
     );
-    let workflow = root.path().join(".github/workflows/ci.yml");
-    fs::create_dir_all(workflow.parent().unwrap()).unwrap();
-    fs::write(&workflow, "on: push\n").unwrap();
-    let at_release = common::commit_all(root.path(), "ci: push");
-    fs::write(&workflow, "on: [push, pull_request]\n").unwrap();
-    let tip = common::commit_all(root.path(), "ci: run on pull requests");
-    common::git(
-        root.path(),
-        &["update-ref", "refs/remotes/origin/main", &tip],
-    );
-    common::git(root.path(), &["checkout", "-q", "--detach", &at_release]);
+    repo.file(".github/workflows/ci.yml", "on: push\n");
+    let at_release = repo.commit("ci: push");
+    repo.file(".github/workflows/ci.yml", "on: [push, pull_request]\n");
+    let tip = repo.commit("ci: run on pull requests");
+    repo.git(&["update-ref", "refs/remotes/origin/main", &tip]);
+    repo.git(&["checkout", "-q", "--detach", &at_release]);
     new_release(&server, &at_release, &[]).await;
-    let refused = release(root.path(), &server, &["--dry-run"]);
+    let refused = release(repo.path(), &server, &["--dry-run"]);
     assert!(!refused.status.success(), "{refused:?}");
-    let stderr = String::from_utf8_lossy(&refused.stderr);
-    assert!(stderr.contains(".github/workflows/"), "{stderr}");
-    assert!(stderr.contains("--allow-workflow-change"), "{stderr}");
+    let redact = |text: String| {
+        text.replace(&at_release, "<at-release>")
+            .replace(&tip, "<tip>")
+            .replace(&at_release[..7], "<at-release-short>")
+            .replace(&tip[..7], "<tip-short>")
+    };
+    insta::assert_snapshot!(
+        redact(String::from_utf8_lossy(&refused.stderr).into_owned()),
+        @"
+    ver: release refuses this commit: .github/workflows/ at HEAD
+    <at-release> differs from the default branch at
+    <tip>; pass --allow-workflow-change to
+    release anyway
+    "
+    );
     assert_eq!(requests(&server).await, Vec::<(String, String)>::new());
     let allowed = release(
-        root.path(),
+        repo.path(),
         &server,
         &["--dry-run", "--allow-workflow-change"],
     );
     assert!(allowed.status.success(), "{allowed:?}");
-    let said = printed(&allowed);
-    assert!(said.contains("allowed workflow-change"), "{said}");
-    assert!(said.contains("release would create v0.4.0"), "{said}");
+    insta::assert_snapshot!(
+        "drafts_dry_run_allowed_workflow_change",
+        redact(raw_output(&allowed))
+    );
     assert_only_reads(&requests(&server).await);
 }
 
@@ -1530,10 +1505,11 @@ fn dry_run_json(root: &Path, server: &MockServer) -> serde_json::Value {
 /// and the crate it still lacks is planned.
 #[tokio::test]
 async fn a_dry_run_reports_a_listed_version_as_present() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-dry-run-listed-present");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
     let head = crates(
-        root.path(),
+        &root,
         &server.uri(),
         &[("core", Upload::Listed), ("app", Upload::Succeeds)],
         Assets::Skip,
@@ -1564,10 +1540,11 @@ async fn a_dry_run_reports_a_listed_version_as_present() {
 /// completed, not created, and the run needs no `--assets-dir` to say so.
 #[tokio::test]
 async fn a_dry_run_reports_a_published_release_as_completed() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-dry-run-published-completed");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
     let head = crates(
-        root.path(),
+        &root,
         &server.uri(),
         &[("core", Upload::Listed)],
         Assets::Include,
@@ -1602,10 +1579,11 @@ async fn a_dry_run_reports_a_published_release_as_completed() {
 /// names the variable, before any request.
 #[tokio::test]
 async fn a_dry_run_without_a_token_fails_naming_it() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-dry-run-no-token");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
     crates(
-        root.path(),
+        &root,
         &server.uri(),
         &[("core", Upload::Succeeds)],
         Assets::Skip,
@@ -1624,13 +1602,13 @@ async fn a_dry_run_without_a_token_fails_naming_it() {
 
 /// [`crates`] with the `linux-x64` tarball and a packslip manifest that git
 /// tracks, so the Release also declares the bundle.
-fn crates_with_a_packslip(root: &Path, uri: &str, packages: &[(&str, Upload)]) -> String {
+fn crates_with_a_packslip(root: &Root<'_>, uri: &str, packages: &[(&str, Upload)]) -> String {
     let entries: String = packages
         .iter()
         .map(|(name, upload)| crate_entry(root, uri, name, *upload))
         .collect();
-    fs::write(root.join("packslip.toml"), "bin = [\"core\"]\n").unwrap();
-    common::write_config(
+    root.file("packslip.toml", "bin = [\"core\"]\n");
+    let _ = common::write_config(
         root,
         &formatdoc! {"
             packages:
@@ -1640,7 +1618,7 @@ fn crates_with_a_packslip(root: &Path, uri: &str, packages: &[(&str, Upload)]) -
         "},
     );
     common::on_default_branch(root);
-    common::git(root, &["rev-parse", "HEAD"])
+    common::git(root.path(), &["rev-parse", "HEAD"])
 }
 
 /// The bundle is the one declared asset no asset job builds.
@@ -1650,11 +1628,12 @@ const BUNDLE: &str = "packslip.sigstore.json";
 /// publishes the draft, as for any declared asset.
 #[tokio::test]
 async fn the_bundle_is_uploaded_with_the_tarball_and_the_draft_published() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-bundle-uploaded");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
-    let head = crates_with_a_packslip(root.path(), &server.uri(), &[("core", Upload::Succeeds)]);
+    let head = crates_with_a_packslip(&root, &server.uri(), &[("core", Upload::Succeeds)]);
     new_release(&server, &head, &[TARBALL, BUNDLE]).await;
-    let dir = tarballs(&[TARBALL, BUNDLE]);
+    let dir = tarballs(&suite, "assets", &[TARBALL, BUNDLE]);
     let output = release(
         root.path(),
         &server,
@@ -1676,11 +1655,12 @@ async fn the_bundle_is_uploaded_with_the_tarball_and_the_draft_published() {
 /// package, then leaves the draft with no publish and no tag, and warns.
 #[tokio::test]
 async fn a_missing_bundle_leaves_the_draft_and_warns() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-missing-bundle");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
-    let head = crates_with_a_packslip(root.path(), &server.uri(), &[("core", Upload::Succeeds)]);
+    let head = crates_with_a_packslip(&root, &server.uri(), &[("core", Upload::Succeeds)]);
     new_release(&server, &head, &[TARBALL]).await;
-    let dir = tarballs(&[TARBALL]);
+    let dir = tarballs(&suite, "assets", &[TARBALL]);
     let output = release(
         root.path(),
         &server,
@@ -1714,9 +1694,10 @@ async fn a_missing_bundle_leaves_the_draft_and_warns() {
 /// reads.
 #[tokio::test]
 async fn a_draft_without_its_bundle_is_planned_with_signing_fields() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-without-bundle-planned");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
-    let head = crates_with_a_packslip(root.path(), &server.uri(), &[("core", Upload::Listed)]);
+    let head = crates_with_a_packslip(&root, &server.uri(), &[("core", Upload::Listed)]);
     let uri = server.uri();
     tag_after(&server, TAG, &head, 3).await;
     Mock::given(method("GET"))
@@ -1729,19 +1710,10 @@ async fn a_draft_without_its_bundle_is_planned_with_signing_fields() {
         serde_json::json!([draft_full_release(&uri, 1, TAG, &head, &[TARBALL])]),
     )
     .await;
-    let written = plan(root.path(), &server);
-    for expected in [
-        "pending=true".to_owned(),
-        format!("declared={TARBALL},{BUNDLE}"),
-        "packslip=packslip.toml".to_owned(),
-        "packslip-attest=true".to_owned(),
-        "version=0.4.0".to_owned(),
-        format!("tag={TAG}"),
-        format!("commit={head}"),
-        r#"assets={"include":[]}"#.to_owned(),
-    ] {
-        assert!(written.contains(&expected), "{expected}: {written}");
-    }
+    let written = plan(&root, &server)
+        .replace(&head, "<head>")
+        .replace(env!("CARGO_PKG_VERSION"), "<version>");
+    insta::assert_snapshot!("drafts_without_bundle_signing_fields", written);
 }
 
 /// The two tarballs of a packslip over two targets, the macOS one with a host
@@ -1777,9 +1749,10 @@ const PACKSLIP_STUB: &str = indoc! {r#"
 /// A repository whose packslip lists a tarball for each of two targets, with
 /// the stub on a `bin` directory beside it. The built macOS tarball is in
 /// `assets`, so a run has to download the Linux one from the draft.
-fn two_target_packslip(root: &Path) {
-    common::write_config(
-        root,
+fn two_target_packslip<'suite>(suite: &'suite Suite, name: &str) -> TestRepo<'suite> {
+    let repo = TestRepo::init(suite.scenario(name));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {r#"
             packages:
               - name: demo
@@ -1792,27 +1765,23 @@ fn two_target_packslip(root: &Path) {
               linux-x64: {}
         "#},
     );
-    fs::write(root.join("Cargo.toml"), manifest("1.2.0")).unwrap();
-    fs::write(root.join("packslip.toml"), "bin = [\"demo\"]\n").unwrap();
-    fs::create_dir_all(root.join("bin")).unwrap();
-    let stub = root.join("bin/packslip");
-    fs::write(&stub, PACKSLIP_STUB).unwrap();
+    let stub = repo.root().file("bin/packslip", PACKSLIP_STUB);
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::write(
-        root.join("bin/report.json"),
-        serde_json::json!({
-            "artifacts": [
-                { "name": MACOS, "requires": { "os_min": "11.0" } },
-                { "name": LINUX },
-            ]
-        })
-        .to_string(),
-    )
-    .unwrap();
-    fs::create_dir_all(root.join("assets")).unwrap();
-    fs::write(root.join("assets").join(MACOS), "a").unwrap();
-    common::init(root);
-    common::commit_all(root, "chore: packslip");
+    repo.file("Cargo.toml", manifest("1.2.0"))
+        .file("packslip.toml", "bin = [\"demo\"]\n")
+        .file(
+            "bin/report.json",
+            serde_json::json!({
+                "artifacts": [
+                    { "name": MACOS, "requires": { "os_min": "11.0" } },
+                    { "name": LINUX },
+                ]
+            })
+            .to_string(),
+        )
+        .file(format!("assets/{MACOS}"), "a");
+    let _ = repo.commit("chore: packslip");
+    repo
 }
 
 /// The bearer token the runner gives the job for its OIDC token request.
@@ -1904,12 +1873,12 @@ fn names(dir: &Path) -> Vec<String> {
 /// entry for each, the macOS one with its target's table.
 #[tokio::test]
 async fn a_rerun_downloads_the_tarball_the_draft_has_and_lists_both() {
-    let root = TempDir::new().unwrap();
-    two_target_packslip(root.path());
+    let suite = Suite::new("drafts-rerun-downloads-tarball");
+    let repo = two_target_packslip(&suite, "repo");
     let server = github_with_the_linux_tarball(SHA_B).await;
-    let output = release_packslip(root.path(), &server);
+    let output = release_packslip(repo.path(), &server);
     assert!(output.status.success(), "{output:?}");
-    let assets = root.path().join("assets");
+    let assets = repo.path().join("assets");
     assert_eq!(fs::read_to_string(assets.join(LINUX)).unwrap(), "b");
     assert_eq!(fs::read_to_string(assets.join(MACOS)).unwrap(), "a");
     assert!(assets.join("packslip.sigstore.json").is_file());
@@ -1918,7 +1887,7 @@ async fn a_rerun_downloads_the_tarball_the_draft_has_and_lists_both() {
         [LINUX, MACOS, "packslip.sigstore.json"],
         "no download folder is left"
     );
-    let recorded = fs::read_to_string(root.path().join("bin/record/release.toml")).unwrap();
+    let recorded = repo.root().read("bin/record/release.toml");
     assert_eq!(
         recorded.replace(assets.to_str().unwrap(), "ASSETS"),
         indoc! {r#"
@@ -1939,13 +1908,13 @@ async fn a_rerun_downloads_the_tarball_the_draft_has_and_lists_both() {
 /// no `--source-repository`, which packslip refuses beside `--identity`.
 #[tokio::test]
 async fn a_keyless_run_verifies_the_workflow_the_oidc_token_names() {
-    let root = TempDir::new().unwrap();
-    two_target_packslip(root.path());
+    let suite = Suite::new("drafts-keyless-verifies");
+    let repo = two_target_packslip(&suite, "repo");
     let server = github_with_the_linux_tarball(SHA_B).await;
-    let output = release_packslip(root.path(), &server);
+    let output = release_packslip(repo.path(), &server);
     assert!(output.status.success(), "{output:?}");
-    let verify = fs::read_to_string(root.path().join("bin/record/verify-args")).unwrap();
-    let assets = root.path().join("assets");
+    let verify = repo.root().read("bin/record/verify-args");
+    let assets = repo.path().join("assets");
     assert_eq!(
         verify.replace(assets.to_str().unwrap(), "ASSETS"),
         indoc! {"
@@ -1968,18 +1937,20 @@ async fn a_keyless_run_verifies_the_workflow_the_oidc_token_names() {
 /// keeps neither the tarball nor a download folder.
 #[tokio::test]
 async fn a_digest_mismatch_fails_before_packslip_runs() {
-    let root = TempDir::new().unwrap();
-    two_target_packslip(root.path());
+    let suite = Suite::new("drafts-digest-mismatch");
+    let repo = two_target_packslip(&suite, "repo");
     let server = github_with_the_linux_tarball(&"0".repeat(64)).await;
-    let output = release_packslip(root.path(), &server);
+    let output = release_packslip(repo.path(), &server);
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains(LINUX), "{stderr}");
-    assert!(stderr.contains("GitHub reports"), "{stderr}");
-    assert!(!root.path().join("bin/record").exists());
-    assert!(!root.path().join("assets").join(LINUX).exists());
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
+    ver: demo_1.2.0_linux_x64.tar.gz from the draft v1.2.0 hashes to
+    3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d, not the
+    0000000000000000000000000000000000000000000000000000000000000000 GitHub reports
+    ");
+    assert!(!repo.path().join("bin/record").exists());
+    assert!(!repo.path().join("assets").join(LINUX).exists());
     assert_eq!(
-        names(&root.path().join("assets")),
+        names(&repo.path().join("assets")),
         [MACOS],
         "no download folder is left"
     );
@@ -1989,25 +1960,30 @@ async fn a_digest_mismatch_fails_before_packslip_runs() {
 /// by its name.
 #[tokio::test]
 async fn a_tarball_on_neither_side_fails_by_name() {
-    let root = TempDir::new().unwrap();
-    two_target_packslip(root.path());
-    fs::remove_file(root.path().join("assets").join(MACOS)).unwrap();
+    let suite = Suite::new("drafts-tarball-neither-side");
+    let repo = two_target_packslip(&suite, "repo");
+    fs::remove_file(repo.path().join("assets").join(MACOS)).unwrap();
     let server = github_with_the_linux_tarball(SHA_B).await;
-    let output = release_packslip(root.path(), &server);
+    let output = release_packslip(repo.path(), &server);
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains(MACOS), "{stderr}");
-    assert!(stderr.contains("neither in"), "{stderr}");
-    assert!(!root.path().join("bin/record").exists());
+    let stderr = String::from_utf8_lossy(&output.stderr)
+        .replace(&repo.path().display().to_string(), "<repo>");
+    insta::assert_snapshot!(stderr, @"
+    ver: demo_1.2.0_macos_arm64.tar.gz are neither in
+    <repo>/assets nor on the draft
+    v1.2.0
+    ");
+    assert!(!repo.path().join("bin/record").exists());
 }
 
 /// A manifest git does not track fails the load, naming the field and the
 /// path.
 #[tokio::test]
 async fn an_untracked_packslip_manifest_fails_the_load() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-untracked-packslip");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
-    crates_with_a_packslip(root.path(), &server.uri(), &[("core", Upload::Listed)]);
+    crates_with_a_packslip(&root, &server.uri(), &[("core", Upload::Listed)]);
     common::git(root.path(), &["rm", "--cached", "-q", "packslip.toml"]);
     let output = run(root.path(), &server, &["status"]);
     assert!(!output.status.success(), "{output:?}");
@@ -2022,11 +1998,12 @@ async fn an_untracked_packslip_manifest_fails_the_load() {
 /// with their inferred `Content-Type` headers into the draft and publishes it.
 #[tokio::test]
 async fn release_uploads_external_raw_pkg_and_tarball_into_draft_and_publishes() {
-    let root = TempDir::new().unwrap();
+    let suite = Suite::new("drafts-external-raw-pkg");
+    let root = suite.scenario("repo");
     let server = MockServer::start().await;
-    let entry = crate_entry(root.path(), &server.uri(), "core", Upload::Succeeds);
-    common::write_config(
-        root.path(),
+    let entry = crate_entry(&root, &server.uri(), "core", Upload::Succeeds);
+    let _ = common::write_config(
+        &root,
         &formatdoc! {"
             packages:
             {entry}assets:
@@ -2037,10 +2014,10 @@ async fn release_uploads_external_raw_pkg_and_tarball_into_draft_and_publishes()
                 name: App.pkg
         "},
     );
-    common::on_default_branch(root.path());
+    common::on_default_branch(&root);
     let head = common::git(root.path(), &["rev-parse", "HEAD"]);
     new_release(&server, &head, &[TARBALL, "App.pkg"]).await;
-    let dir = tarballs(&[TARBALL, "App.pkg"]);
+    let dir = tarballs(&suite, "assets", &[TARBALL, "App.pkg"]);
 
     let output = release(
         root.path(),
@@ -2050,7 +2027,7 @@ async fn release_uploads_external_raw_pkg_and_tarball_into_draft_and_publishes()
     assert!(output.status.success(), "{output:?}");
 
     let received = server.received_requests().await.unwrap();
-    let uploads: Vec<(String, String)> = received
+    let mut uploads: Vec<(String, String)> = received
         .iter()
         .filter(|req| {
             req.method == "POST" && req.url.path() == "/upload/repos/acme/demo/releases/1/assets"
@@ -2069,13 +2046,13 @@ async fn release_uploads_external_raw_pkg_and_tarball_into_draft_and_publishes()
             (name, content_type)
         })
         .collect();
-    assert!(
-        uploads.contains(&(TARBALL.to_owned(), "application/gzip".to_owned())),
-        "{uploads:?}"
-    );
-    assert!(
-        uploads.contains(&("App.pkg".to_owned(), "application/octet-stream".to_owned())),
-        "{uploads:?}"
+    uploads.sort();
+    assert_eq!(
+        uploads,
+        [
+            ("App.pkg".to_owned(), "application/octet-stream".to_owned()),
+            (TARBALL.to_owned(), "application/gzip".to_owned()),
+        ]
     );
     let seen = requests(&server).await;
     assert!(

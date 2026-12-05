@@ -54,19 +54,17 @@ fn version_pr_action_leaves_the_title_to_verctl() {
 /// bash or restates verctl's default config path.
 #[test]
 fn actions_set_variables_and_run_the_bare_verb() {
-    let version_pr = read_action("actions/version-pr/action.yml");
-    let action = read_action("actions/publish/action.yml");
-    let asset = read_action("actions/asset/action.yml");
-    for (source, verb) in [
-        (&version_pr, "run: exec ver version --pr\n"),
-        (&action, "run: exec ver release\n"),
-        (&asset, "run: exec ver release asset\n"),
+    for (name, verb) in [
+        ("actions/version-pr/action.yml", "exec ver version --pr"),
+        ("actions/publish/action.yml", "exec ver release"),
+        ("actions/asset/action.yml", "exec ver release asset"),
     ] {
-        assert!(source.contains(verb), "{source}");
-        assert!(!source.contains("extra=("), "{source}");
-        assert!(!source.contains(r#"-c ""#), "{source}");
-        assert!(!source.contains("default: .ctl/ver.yaml"), "{source}");
-        assert!(!source.contains("default: .config/ver.toml"), "{source}");
+        let source = read_action(name);
+        let parsed: serde_json::Value = Input::new(name, &source)
+            .parse()
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(parsed["inputs"]["config"]["default"], "", "{name}");
+        assert_eq!(parsed["runs"]["steps"][0]["run"], verb, "{name}");
     }
 }
 

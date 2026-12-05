@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 
 use indoc::{formatdoc, indoc};
 use verctl_core::config::{Config, PublishOptions};
 use verctl_registry::Check;
+use verctl_test_support::{Root, Suite};
 
 use super::{PublisherSpec, expand, registry_check, resolve, resolve_for_version};
 use crate::publish;
@@ -19,8 +19,7 @@ fn a_misspelt_placeholder_fails_instead_of_dropping_its_argument() {
     let error = expand(&words(&["publish", "--registry", "{registr}"]), &ctx)
         .unwrap_err()
         .to_string();
-    assert!(error.contains("{registr}"), "{error}");
-    assert!(error.contains("{dir}"), "{error}");
+    insta::assert_snapshot!(error, @r#"argument "{registr}" uses {registr}, which has no value for this package; the placeholders with a value are {dir}"#);
 }
 
 #[test]
@@ -76,7 +75,8 @@ fn stock_cargo_and_bun_are_recipes() {
 /// Resolves the upload of the first package of `yaml` at `version`, in
 /// the tree `manifests` builds, with the root a placeholder renders into.
 fn upload_at(yaml: &str, version: &str) -> (Vec<String>, String) {
-    let root = manifests();
+    let suite = Suite::new("publisher-upload");
+    let root = manifests(&suite);
     let config = Config::parse(yaml).unwrap();
     let (_, _, argv) =
         resolve_for_version(&config, &config.packages[0], root.path(), version).unwrap();
@@ -263,17 +263,17 @@ fn version_sources_with_no_registry_release_on_github_only() {
 }
 
 fn checks(yaml: &str) -> Vec<Check> {
-    let root = tempfile::TempDir::new().unwrap();
-    fs::write(
-        root.path().join("Cargo.toml"),
+    let suite = Suite::new("publisher-checks");
+    let root = suite.scenario("manifests");
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.4.6"
         "#},
-    )
-    .unwrap();
-    fs::write(root.path().join("package.json"), r#"{"name": "@acme/web"}"#).unwrap();
+    );
+    root.file("package.json", r#"{"name": "@acme/web"}"#);
     let config = Config::parse(yaml).unwrap();
     config
         .packages
@@ -439,14 +439,9 @@ fn the_index_is_asked_for_the_manifest_name_not_the_label() {
 }
 
 /// A virtual workspace with one library member and one tool crate.
-fn workspace() -> tempfile::TempDir {
-    let root = tempfile::TempDir::new().unwrap();
-    let write = |path: &str, body: &str| {
-        let path = root.path().join(path);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, body).unwrap();
-    };
-    write(
+fn workspace(suite: &Suite) -> Root<'_> {
+    let root = suite.scenario("workspace");
+    root.file(
         "Cargo.toml",
         indoc! {r#"
             [workspace]
@@ -458,7 +453,7 @@ fn workspace() -> tempfile::TempDir {
             edition = "2024"
         "#},
     );
-    write(
+    root.file(
         "core/Cargo.toml",
         indoc! {r#"
             [package]
@@ -467,8 +462,8 @@ fn workspace() -> tempfile::TempDir {
             edition.workspace = true
         "#},
     );
-    write("core/src/lib.rs", "");
-    write(
+    root.file("core/src/lib.rs", "");
+    root.file(
         "xtask/Cargo.toml",
         indoc! {r#"
             [package]
@@ -478,7 +473,7 @@ fn workspace() -> tempfile::TempDir {
             publish = false
         "#},
     );
-    write("xtask/src/main.rs", "fn main() {}");
+    root.file("xtask/src/main.rs", "fn main() {}");
     root
 }
 
@@ -498,7 +493,8 @@ fn uploads_for(yaml: &str, root: &Path) -> Vec<super::Upload> {
 
 #[test]
 fn a_virtual_workspace_uploads_each_member_against_the_index() {
-    let root = workspace();
+    let suite = Suite::new("publisher-workspace");
+    let root = workspace(&suite);
     let found = uploads_for(
         indoc! {"
             packages:
@@ -524,7 +520,8 @@ fn a_virtual_workspace_uploads_each_member_against_the_index() {
 
 #[test]
 fn an_overridden_workspace_upload_stays_one_command() {
-    let root = workspace();
+    let suite = Suite::new("publisher-workspace-override");
+    let root = workspace(&suite);
     let found = uploads_for(
         indoc! {"
             packages:
@@ -590,13 +587,8 @@ fn shape(publisher: &super::Publisher) -> String {
 }
 
 /// A tree whose manifests cover each way a package can publish.
-fn manifests() -> tempfile::TempDir {
-    let root = tempfile::tempdir().unwrap();
-    let write = |path: &str, text: &str| {
-        let path = root.path().join(path);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
-    };
+fn manifests(suite: &Suite) -> Root<'_> {
+    let root = suite.scenario("manifests");
     let crate_toml = |name: &str, publish: &str| {
         formatdoc! {r#"
             [package]
@@ -606,20 +598,20 @@ fn manifests() -> tempfile::TempDir {
         "#}
     };
     for name in ["quiet", "demo", "listed"] {
-        write(&format!("{name}/Cargo.toml"), &crate_toml(name, ""));
+        root.file(format!("{name}/Cargo.toml"), crate_toml(name, ""));
     }
-    write("named/Cargo.toml", &crate_toml("named", "publish = false"));
-    write(
+    root.file("named/Cargo.toml", crate_toml("named", "publish = false"));
+    root.file(
         "private/Cargo.toml",
-        &crate_toml("private", "publish = false"),
+        crate_toml("private", "publish = false"),
     );
-    write("closed/Cargo.toml", &crate_toml("closed", "publish = []"));
-    write("web/package.json", r#"{"name": "web"}"#);
-    write(
+    root.file("closed/Cargo.toml", crate_toml("closed", "publish = []"));
+    root.file("web/package.json", r#"{"name": "web"}"#);
+    root.file(
         "secret/package.json",
         r#"{"name": "secret", "private": true}"#,
     );
-    write(
+    root.file(
         "kin/Cargo.toml",
         indoc! {r#"
             [workspace]
@@ -629,7 +621,7 @@ fn manifests() -> tempfile::TempDir {
             publish = false
         "#},
     );
-    write(
+    root.file(
         "kin/member/Cargo.toml",
         indoc! {r#"
             [package]
@@ -643,7 +635,8 @@ fn manifests() -> tempfile::TempDir {
 
 #[test]
 fn each_resolution_step_picks_one_publisher() {
-    let root = manifests();
+    let suite = Suite::new("publisher-resolution");
+    let root = manifests(&suite);
     let config = Config::parse(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/publisher/resolution.yaml"
@@ -673,7 +666,8 @@ fn each_resolution_step_picks_one_publisher() {
 
 #[test]
 fn a_publishers_entry_with_its_own_argv_is_a_command() {
-    let root = manifests();
+    let suite = Suite::new("publisher-command");
+    let root = manifests(&suite);
     let config = Config::parse(indoc! {"
         publishers:
           bun:
@@ -697,7 +691,8 @@ fn a_publishers_entry_with_its_own_argv_is_a_command() {
 /// merge-base config, still finds that the package does not publish.
 #[test]
 fn options_beside_a_manifest_that_opts_out_fail_the_plan_only() {
-    let root = manifests();
+    let suite = Suite::new("publisher-opt-out");
+    let root = manifests(&suite);
     let config = Config::parse(indoc! {"
         packages:
           - name: private
@@ -718,7 +713,8 @@ fn options_beside_a_manifest_that_opts_out_fail_the_plan_only() {
 
 #[test]
 fn a_crate_ci_already_packed_skips_the_verify_build() {
-    let root = manifests();
+    let suite = Suite::new("publisher-no-verify");
+    let root = manifests(&suite);
     let config = Config::parse(indoc! {"
         packages:
           - name: demo
@@ -763,7 +759,8 @@ fn options_keep_the_registry_check() {
 
 #[test]
 fn options_reach_every_member() {
-    let root = workspace();
+    let suite = Suite::new("publisher-options-members");
+    let root = workspace(&suite);
     let found = uploads_for(
         indoc! {"
             packages:

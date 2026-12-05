@@ -1,0 +1,9 @@
+---
+source: crates/cli/tests/it/status.rs
+expression: printed
+input_file: crates/cli/tests/testdata/rules/merge-queue.json
+---
+    pending  0
+     assets  none
+ unreleased  0
+enforcement  merge queue

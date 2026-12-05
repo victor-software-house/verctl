@@ -1,12 +1,13 @@
-use std::fs;
+use std::fs::{Permissions, set_permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use indoc::indoc;
 use verctl_core::process;
+use verctl_test_support::Suite;
 
 use super::{
-    NOTARY_ISSUER_ID, NOTARY_KEY_ID, NOTARY_KEY_PATH, NotaryCredentials, app_verify_argvs,
+    NOTARY_ISSUER_ID, NOTARY_KEY_ID, NotaryCredentials, app_verify_argvs,
     cargo_rustc_info_plist_argv, collect_executables, default_codesign_argv, extract_cert_team_id,
     is_mach_o, notary_submit_argv, parse_notary_result, pkg_verify_argvs, verify_codesign_streams,
 };
@@ -19,9 +20,7 @@ fn notary_credentials_fail_fast_naming_missing_var() {
         _ => None,
     })
     .unwrap_err();
-    let msg = format!("{err:#}");
-    assert!(msg.contains(NOTARY_KEY_PATH), "{msg}");
-    assert!(msg.contains("ad-hoc"), "{msg}");
+    insta::assert_snapshot!(format!("{err:#}"), @"NOTARY_KEY_PATH is unset or empty: macos_signing requires Developer ID notarization credentials with no ad-hoc fallback");
 }
 
 #[test]
@@ -55,24 +54,21 @@ fn cargo_rustc_info_plist_argv_embeds_plist_without_overriding_rustflags() {
 
 #[test]
 fn collect_executables_selects_only_mach_o_binaries() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let macho = dir.path().join("demo");
-    fs::write(&macho, [0xcf, 0xfa, 0xed, 0xfe, 0x00, 0x00]).unwrap();
-    fs::set_permissions(&macho, fs::Permissions::from_mode(0o755)).unwrap();
+    let suite = Suite::new("macos-signing");
+    let dir = suite.scenario("collect-executables");
+    let macho = dir.file("demo", [0xcf, 0xfa, 0xed, 0xfe, 0x00, 0x00]);
+    set_permissions(&macho, Permissions::from_mode(0o755)).unwrap();
 
-    let script = dir.path().join("install.sh");
-    fs::write(
-        &script,
+    let script = dir.file(
+        "install.sh",
         indoc! {"
             #!/bin/sh
             echo hi
         "},
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    );
+    set_permissions(&script, Permissions::from_mode(0o755)).unwrap();
 
-    let data = dir.path().join("README.md");
-    fs::write(&data, "readme").unwrap();
+    dir.file("README.md", "readme");
 
     assert!(is_mach_o(&macho).unwrap());
     assert!(!is_mach_o(&script).unwrap());
@@ -181,7 +177,7 @@ fn codesign_output_check_rejects_adhoc_and_missing_runtime() {
         Signature=adhoc
     "};
     let err = verify_codesign_streams("", adhoc, Path::new("/tmp/demo")).unwrap_err();
-    assert!(format!("{err:#}").contains("ad-hoc"), "{err:#}");
+    insta::assert_snapshot!(format!("{err:#}"), @"/tmp/demo carries an ad-hoc signature; Developer ID Application signing is required");
 
     let no_runtime = indoc! {"
         Executable=/tmp/demo
@@ -189,7 +185,7 @@ fn codesign_output_check_rejects_adhoc_and_missing_runtime() {
         Authority=Developer ID Application: Example Corp (TEAM123456)
     "};
     let err = verify_codesign_streams("", no_runtime, Path::new("/tmp/demo")).unwrap_err();
-    assert!(format!("{err:#}").contains("hardened runtime"), "{err:#}");
+    insta::assert_snapshot!(format!("{err:#}"), @"/tmp/demo is missing hardened runtime flags in codesign inspection output");
 }
 
 #[test]

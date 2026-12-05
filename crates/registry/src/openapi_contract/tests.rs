@@ -23,10 +23,10 @@ fn missing_trustpub_data_fails_naming_path_and_field() {
         .unwrap()
         .remove("trustpub_data");
     let message = format!("{:#}", verify(&spec).unwrap_err());
-    assert!(
-        message.contains("/api/v1/crates/{name}/versions") && message.contains("trustpub_data"),
-        "{message}"
-    );
+    insta::assert_snapshot!(message, @"
+    crates.io OpenAPI contract drift detected:
+    - GET /api/v1/crates/{name}/versions 200 `versions[]` missing `trustpub_data`
+    ");
 }
 
 #[test]
@@ -39,8 +39,11 @@ fn missing_query_param_and_request_field_are_reported() {
         .unwrap()
         .remove("workflow_filename");
     let message = format!("{:#}", verify(&spec).unwrap_err());
-    assert!(message.contains("query parameter `crate`"), "{message}");
-    assert!(message.contains("workflow_filename"), "{message}");
+    insta::assert_snapshot!(message, @"
+    crates.io OpenAPI contract drift detected:
+    - GET /api/v1/trusted_publishing/github_configs missing query parameter `crate`
+    - POST /api/v1/trusted_publishing/github_configs request body `github_config` missing `workflow_filename`
+    ");
 }
 
 #[test]

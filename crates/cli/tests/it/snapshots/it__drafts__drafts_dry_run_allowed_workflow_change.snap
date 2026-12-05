@@ -1,0 +1,11 @@
+---
+source: crates/cli/tests/it/drafts.rs
+expression: redact(raw_output(&allowed))
+---
+name	version	via
+core	0.4.0	cargo
+
+release	would create v0.4.0
+dry-run	nothing published
+allowed	workflow-change: .github/workflows/ at HEAD <at-release> differs from the default branch at <tip>
+skipped	trust, VERCTL_OWNER_TOKEN is unset

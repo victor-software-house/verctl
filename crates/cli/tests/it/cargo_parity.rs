@@ -15,13 +15,12 @@ use std::sync::{Arc, Mutex};
 
 use indoc::{formatdoc, indoc};
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use verctl::members::{self, WorkspaceMetadata};
 use verctl::registry::publish::read_new_crate;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
-use crate::common;
+use crate::common::{self, Root, Suite};
 
 /// Captures the raw binary-framed `PUT /api/v1/crates/new` payload sent by real
 /// `cargo publish`.
@@ -178,9 +177,9 @@ async fn mount_mock_registry(server: &MockServer, captured: Arc<Mutex<Option<Vec
 /// Build a workspace fixture covering workspace inheritance, badges, features,
 /// README, `links`, `rust-version`, renamed deps, optional deps, dev/build
 /// deps, and target-specific deps.
-fn write_parity_workspace(root: &Path) {
-    fs::write(
-        root.join("Cargo.toml"),
+fn write_parity_workspace(root: &Root<'_>) {
+    root.file(
+        "Cargo.toml",
         indoc! {r#"
             [workspace]
             resolver = "3"
@@ -194,30 +193,27 @@ fn write_parity_workspace(root: &Path) {
             repository = "https://github.com/acme/parity"
             rust-version = "1.100.0"
         "#},
-    )
-    .unwrap();
-
-    let member = root.join("crates/parity-demo");
-    fs::create_dir_all(member.join("src")).unwrap();
-    fs::write(member.join("src/lib.rs"), "pub fn ping() -> u8 { 1 }\n").unwrap();
-    fs::write(member.join("build.rs"), "fn main() {}\n").unwrap();
-    fs::write(
-        member.join("README.md"),
+    );
+    root.file(
+        "crates/parity-demo/src/lib.rs",
+        "pub fn ping() -> u8 { 1 }\n",
+    );
+    root.file("crates/parity-demo/build.rs", "fn main() {}\n");
+    root.file(
+        "crates/parity-demo/README.md",
         indoc! {"
             # parity-demo
 
             Fixture README.
         "},
-    )
-    .unwrap();
-    fs::write(
-        member.join("Cargo.toml"),
+    );
+    root.file(
+        "crates/parity-demo/Cargo.toml",
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/cargo_parity/member-cargo.toml"
         )),
-    )
-    .unwrap();
+    );
 }
 
 /// Real pinned `cargo publish --no-verify` and
@@ -225,15 +221,16 @@ fn write_parity_workspace(root: &Path) {
 /// `NewCrate` JSON field-for-field on the same packaged `.crate` archive.
 #[tokio::test]
 async fn verctl_new_crate_matches_pinned_cargo_publish_field_for_field() {
-    let dir = TempDir::new().unwrap();
-    write_parity_workspace(dir.path());
+    let suite = Suite::new("cargo-parity-publish");
+    let dir = suite.scenario("workspace");
+    write_parity_workspace(&dir);
 
     let server = MockServer::start().await;
     let uri = server.uri();
     let captured = Arc::new(Mutex::new(None));
     mount_mock_registry(&server, Arc::clone(&captured)).await;
 
-    let cargo_home = TempDir::new().unwrap();
+    let cargo_home = suite.scenario("cargo-home");
     let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let output = Command::new(&cargo)
         .current_dir(dir.path())
@@ -273,8 +270,7 @@ async fn verctl_new_crate_matches_pinned_cargo_publish_field_for_field() {
         .expect("wiremock captured PUT /api/v1/crates/new");
     let (mut cargo_json, uploaded_tarball) = decode_publish_frame(&raw_frame);
 
-    let tarball = dir.path().join("uploaded-parity-demo-0.3.0.crate");
-    fs::write(&tarball, uploaded_tarball).unwrap();
+    let tarball = dir.file("uploaded-parity-demo-0.3.0.crate", uploaded_tarball);
     let metadata = read_new_crate(&tarball, "parity-demo", "0.3.0").unwrap();
     let mut verctl_json = metadata.to_json().unwrap();
 
@@ -284,13 +280,9 @@ async fn verctl_new_crate_matches_pinned_cargo_publish_field_for_field() {
     assert_eq!(verctl_json, cargo_json);
 }
 
-fn write_files(root: &Path, files: &[(&str, &str)]) {
+fn write_files(root: &Root<'_>, files: &[(&str, &str)]) {
     for (rel, content) in files {
-        let full = root.join(rel);
-        if let Some(parent) = full.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        fs::write(full, content).unwrap();
+        root.file(rel, content);
     }
 }
 
@@ -385,9 +377,10 @@ fn verctl_members_matches_pinned_cargo_metadata_on_fixture_and_self() {
         normalize_workspace_metadata(cargo_metadata_via_cli(&self_root, &self_manifest))
     );
 
-    let dir = TempDir::new().unwrap();
+    let suite = Suite::new("cargo-parity-metadata");
+    let dir = suite.scenario("workspace");
     write_files(
-        dir.path(),
+        &dir,
         &[
             (
                 "Cargo.toml",
@@ -517,12 +510,13 @@ fn verctl_members_matches_pinned_cargo_metadata_on_fixture_and_self() {
         core_pos < app_pos,
         "core must publish before app: {names:?}"
     );
-    assert!(
-        names.contains(&"demo-newborn"),
-        "explicit 0.0.0 member stays publishable: {names:?}"
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    assert_eq!(
+        sorted,
+        ["demo-app", "demo-core", "demo-macro", "demo-newborn"],
+        "expected publishable workspace members only without demo-tool or demo-excluded"
     );
-    assert!(!names.contains(&"demo-tool"));
-    assert!(!names.contains(&"demo-excluded"));
     let app = ordered
         .iter()
         .find(|member| member.name == "demo-app")
@@ -536,9 +530,10 @@ fn verctl_members_matches_pinned_cargo_metadata_on_fixture_and_self() {
 
 #[test]
 fn verctl_status_on_virtual_workspace_needs_no_cargo_on_path() {
-    let dir = TempDir::new().unwrap();
+    let suite = Suite::new("cargo-parity-no-cargo");
+    let dir = suite.scenario("workspace");
     write_files(
-        dir.path(),
+        &dir,
         &[
             (
                 ".config/ver.yaml",
@@ -588,17 +583,15 @@ fn verctl_status_on_virtual_workspace_needs_no_cargo_on_path() {
         ],
     );
 
-    let poisoned_bin = TempDir::new().unwrap();
-    let fake_cargo = poisoned_bin.path().join("cargo");
-    fs::write(
-        &fake_cargo,
+    let poisoned_bin = suite.scenario("poisoned-bin");
+    let fake_cargo = poisoned_bin.file(
+        "cargo",
         indoc! {"
             #!/bin/sh
             echo 'verctl status must not spawn cargo' >&2
             exit 99
         "},
-    )
-    .unwrap();
+    );
     fs::set_permissions(&fake_cargo, Permissions::from_mode(0o755)).unwrap();
 
     let output = common::verctl()

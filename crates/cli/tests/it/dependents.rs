@@ -2,27 +2,19 @@
 //! requirements during `verctl version` and verifying them in `verctl check
 //! versions` (`VER-105`).
 
+use std::env;
 use std::path::Path;
 use std::process::Output;
-use std::{env, fs};
 
 use indoc::indoc;
-use tempfile::TempDir;
+use serde_json::{Value, json};
 
-use crate::common;
+use crate::common::{self, Suite, TestRepo};
 
-fn write_file(root: &Path, rel: &str, body: &str) {
-    let path = root.join(rel);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).unwrap();
-    }
-    fs::write(path, body).unwrap();
-}
-
-fn setup_cargo_workspace() -> TempDir {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+fn setup_cargo_workspace<'suite>(suite: &'suite Suite, name: &str) -> TestRepo<'suite> {
+    let repo = TestRepo::init(suite.scenario(name));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: core
@@ -31,17 +23,15 @@ fn setup_cargo_workspace() -> TempDir {
                 path: crates/app/Cargo.toml
         "},
     );
-    write_file(
-        root.path(),
+    repo.file(
         "Cargo.toml",
         indoc! {r#"
             [workspace]
             resolver = "2"
             members = ["crates/core", "crates/app"]
         "#},
-    );
-    write_file(
-        root.path(),
+    )
+    .file(
         "crates/core/Cargo.toml",
         indoc! {r#"
             [package]
@@ -49,10 +39,9 @@ fn setup_cargo_workspace() -> TempDir {
             version = "0.3.2"
             edition = "2024"
         "#},
-    );
-    write_file(root.path(), "crates/core/src/lib.rs", "");
-    write_file(
-        root.path(),
+    )
+    .file("crates/core/src/lib.rs", "")
+    .file(
         "crates/app/Cargo.toml",
         indoc! {r#"
             [package]
@@ -63,10 +52,9 @@ fn setup_cargo_workspace() -> TempDir {
             [dependencies]
             core = { path = "../core", version = "0.3" }
         "#},
-    );
-    write_file(root.path(), "crates/app/src/lib.rs", "");
-    write_file(
-        root.path(),
+    )
+    .file("crates/app/src/lib.rs", "")
+    .file(
         ".changeset/core-minor.md",
         indoc! {"
             ---
@@ -76,16 +64,16 @@ fn setup_cargo_workspace() -> TempDir {
             Add a new parser API.
         "},
     );
-    common::init(root.path());
-    common::commit_all(root.path(), "initial workspace");
-    root
+    repo.commit("initial workspace");
+    repo
 }
 
 #[test]
 fn version_rewrites_out_of_range_cargo_dependent_bumps_patch_and_writes_changelog() {
-    let root = setup_cargo_workspace();
+    let suite = Suite::new("dependents-cargo-rewrite");
+    let repo = setup_cargo_workspace(&suite, "workspace");
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .arg("version")
         .output()
         .unwrap();
@@ -95,19 +83,29 @@ fn version_rewrites_out_of_range_cargo_dependent_bumps_patch_and_writes_changelo
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let core_toml = fs::read_to_string(root.path().join("crates/core/Cargo.toml")).unwrap();
-    assert!(core_toml.contains(r#"version = "0.4.0""#), "{core_toml}");
-
-    let app_toml = fs::read_to_string(root.path().join("crates/app/Cargo.toml")).unwrap();
-    assert!(app_toml.contains(r#"version = "0.1.1""#), "{app_toml}");
-    assert!(
-        app_toml.contains(r#"core = { path = "../core", version = "0.4" }"#),
-        "{app_toml}"
-    );
-
-    let app_changelog = fs::read_to_string(root.path().join("crates/app/CHANGELOG.md")).unwrap();
     assert_eq!(
-        app_changelog,
+        repo.root().read("crates/core/Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "core"
+            version = "0.4.0"
+            edition = "2024"
+        "#}
+    );
+    assert_eq!(
+        repo.root().read("crates/app/Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "app"
+            version = "0.1.1"
+            edition = "2024"
+
+            [dependencies]
+            core = { path = "../core", version = "0.4" }
+        "#}
+    );
+    assert_eq!(
+        repo.root().read("crates/app/CHANGELOG.md"),
         indoc! {"
             # Changelog
 
@@ -121,25 +119,20 @@ fn version_rewrites_out_of_range_cargo_dependent_bumps_patch_and_writes_changelo
 
 #[test]
 fn version_content_check_accepts_rewritten_dependent_and_refuses_unexplained_edit() {
-    let root = setup_cargo_workspace();
-    common::git(
-        root.path(),
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://github.com/acme/demo.git",
-        ],
-    );
-    let base = common::git(root.path(), &["rev-parse", "HEAD"]);
-    common::git(
-        root.path(),
-        &["update-ref", "refs/remotes/origin/main", &base],
-    );
-    common::git(root.path(), &["checkout", "-b", "verctl/release/main"]);
+    let suite = Suite::new("dependents-content-check");
+    let repo = setup_cargo_workspace(&suite, "workspace");
+    repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/acme/demo.git",
+    ]);
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", &base]);
+    repo.git(&["checkout", "-b", "verctl/release/main"]);
 
     let version_out = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .arg("version")
         .output()
         .unwrap();
@@ -148,22 +141,22 @@ fn version_content_check_accepts_rewritten_dependent_and_refuses_unexplained_edi
         "stderr: {}",
         String::from_utf8_lossy(&version_out.stderr)
     );
-    common::commit_all(root.path(), "chore(release): version packages");
+    repo.commit("chore(release): version packages");
 
-    let check_ok = run_check_versions(root.path());
+    let check_ok = run_check_versions(repo.path());
     assert!(
         check_ok.status.success(),
         "expected check versions to accept rewritten dependent; stderr: {}",
         String::from_utf8_lossy(&check_ok.stderr)
     );
 
-    let app_path = root.path().join("crates/app/Cargo.toml");
-    let tampered = fs::read_to_string(&app_path)
-        .unwrap()
+    let tampered = repo
+        .root()
+        .read("crates/app/Cargo.toml")
         .replace(r#"version = "0.4""#, r#"version = "0.9""#);
-    fs::write(&app_path, tampered).unwrap();
+    repo.file("crates/app/Cargo.toml", tampered);
 
-    let check_bad = run_check_versions(root.path());
+    let check_bad = run_check_versions(repo.path());
     assert!(
         !check_bad.status.success(),
         "expected check versions to reject tampered dependent requirement"
@@ -174,9 +167,10 @@ fn version_content_check_accepts_rewritten_dependent_and_refuses_unexplained_edi
 
 #[test]
 fn version_rewrites_explicit_npm_range_and_leaves_workspace_star_alone() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("dependents-npm-rewrite");
+    let repo = TestRepo::init(suite.scenario("workspace"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: core
@@ -187,8 +181,7 @@ fn version_rewrites_explicit_npm_range_and_leaves_workspace_star_alone() {
                 path: packages/app/package.json
         "},
     );
-    write_file(
-        root.path(),
+    repo.file(
         "packages/core/package.json",
         indoc! {r#"
             {
@@ -196,9 +189,8 @@ fn version_rewrites_explicit_npm_range_and_leaves_workspace_star_alone() {
               "version": "1.2.0"
             }
         "#},
-    );
-    write_file(
-        root.path(),
+    )
+    .file(
         "packages/util/package.json",
         indoc! {r#"
             {
@@ -206,9 +198,8 @@ fn version_rewrites_explicit_npm_range_and_leaves_workspace_star_alone() {
               "version": "1.0.0"
             }
         "#},
-    );
-    write_file(
-        root.path(),
+    )
+    .file(
         "packages/app/package.json",
         indoc! {r#"
             {
@@ -220,9 +211,8 @@ fn version_rewrites_explicit_npm_range_and_leaves_workspace_star_alone() {
               }
             }
         "#},
-    );
-    write_file(
-        root.path(),
+    )
+    .file(
         ".changeset/major.md",
         indoc! {"
             ---
@@ -233,11 +223,10 @@ fn version_rewrites_explicit_npm_range_and_leaves_workspace_star_alone() {
             Breaking update.
         "},
     );
-    common::init(root.path());
-    common::commit_all(root.path(), "init js workspace");
+    repo.commit("init js workspace");
 
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .arg("version")
         .output()
         .unwrap();
@@ -247,17 +236,21 @@ fn version_rewrites_explicit_npm_range_and_leaves_workspace_star_alone() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let app_json = fs::read_to_string(root.path().join("packages/app/package.json")).unwrap();
-    assert!(app_json.contains(r#""version": "1.0.1""#), "{app_json}");
-    assert!(
-        app_json.contains(r#""core": "workspace:^2.0.0""#),
-        "{app_json}"
-    );
-    assert!(app_json.contains(r#""util": "workspace:*""#), "{app_json}");
-
-    let app_changelog = fs::read_to_string(root.path().join("packages/app/CHANGELOG.md")).unwrap();
+    let app_json: Value = serde_json::from_str(&repo.root().read("packages/app/package.json"))
+        .expect("parse packages/app/package.json");
     assert_eq!(
-        app_changelog,
+        app_json,
+        json!({
+            "name": "app",
+            "version": "1.0.1",
+            "dependencies": {
+                "core": "workspace:^2.0.0",
+                "util": "workspace:*"
+            }
+        })
+    );
+    assert_eq!(
+        repo.root().read("packages/app/CHANGELOG.md"),
         indoc! {"
             # Changelog
 
@@ -271,9 +264,10 @@ fn version_rewrites_explicit_npm_range_and_leaves_workspace_star_alone() {
 
 #[test]
 fn version_dry_run_previews_dependent_patch_bump_and_changelog_without_writing() {
-    let root = setup_cargo_workspace();
+    let suite = Suite::new("dependents-dry-run");
+    let repo = setup_cargo_workspace(&suite, "workspace");
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .args(["version", "--dry-run", "--format", "json"])
         .output()
         .unwrap();
@@ -282,27 +276,37 @@ fn version_dry_run_previews_dependent_patch_bump_and_changelog_without_writing()
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     let changelog = report["changelog"].as_str().unwrap_or_default();
-    assert!(changelog.contains("## app 0.1.1"), "{changelog}");
-    assert!(changelog.contains("- core@0.4.0"), "{changelog}");
+    assert!(
+        changelog.contains(indoc! {"
+            ## app 0.1.1
 
-    let app_toml = fs::read_to_string(root.path().join("crates/app/Cargo.toml")).unwrap();
-    assert!(
-        app_toml.contains(r#"version = "0.1.0""#),
-        "dry run must not mutate app/Cargo.toml: {app_toml}"
+            - Updated dependencies:
+              - core@0.4.0
+        "}),
+        "{changelog}"
     );
-    assert!(
-        app_toml.contains(r#"core = { path = "../core", version = "0.3" }"#),
-        "dry run must not rewrite requirement: {app_toml}"
+    assert_eq!(
+        repo.root().read("crates/app/Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "app"
+            version = "0.1.0"
+            edition = "2024"
+
+            [dependencies]
+            core = { path = "../core", version = "0.3" }
+        "#},
+        "dry run must not mutate app/Cargo.toml"
     );
 }
 
 #[test]
 fn unreleased_zero_dependent_rewrites_requirement_without_bumping_version() {
-    let root = setup_cargo_workspace();
-    write_file(
-        root.path(),
+    let suite = Suite::new("dependents-zero-version");
+    let repo = setup_cargo_workspace(&suite, "workspace");
+    repo.file(
         "crates/app/Cargo.toml",
         indoc! {r#"
             [package]
@@ -314,25 +318,19 @@ fn unreleased_zero_dependent_rewrites_requirement_without_bumping_version() {
             core = { path = "../core", version = "0.3" }
         "#},
     );
-    common::commit_all(root.path(), "set app to 0.0.0");
-    common::git(
-        root.path(),
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://github.com/acme/demo.git",
-        ],
-    );
-    let base = common::git(root.path(), &["rev-parse", "HEAD"]);
-    common::git(
-        root.path(),
-        &["update-ref", "refs/remotes/origin/main", &base],
-    );
-    common::git(root.path(), &["checkout", "-b", "verctl/release/main"]);
+    repo.commit("set app to 0.0.0");
+    repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/acme/demo.git",
+    ]);
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", &base]);
+    repo.git(&["checkout", "-b", "verctl/release/main"]);
 
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .arg("version")
         .output()
         .unwrap();
@@ -342,19 +340,25 @@ fn unreleased_zero_dependent_rewrites_requirement_without_bumping_version() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let app_toml = fs::read_to_string(root.path().join("crates/app/Cargo.toml")).unwrap();
-    assert!(app_toml.contains(r#"version = "0.0.0""#), "{app_toml}");
-    assert!(
-        app_toml.contains(r#"core = { path = "../core", version = "0.4" }"#),
-        "{app_toml}"
+    assert_eq!(
+        repo.root().read("crates/app/Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "app"
+            version = "0.0.0"
+            edition = "2024"
+
+            [dependencies]
+            core = { path = "../core", version = "0.4" }
+        "#}
     );
     assert!(
-        !root.path().join("crates/app/CHANGELOG.md").exists(),
+        !repo.root().exists("crates/app/CHANGELOG.md"),
         "unreleased 0.0.0 dependent must not get a CHANGELOG"
     );
 
-    common::commit_all(root.path(), "chore(release): version packages");
-    let check_out = run_check_versions(root.path());
+    repo.commit("chore(release): version packages");
+    let check_out = run_check_versions(repo.path());
     assert!(
         check_out.status.success(),
         "expected check versions to accept 0.0.0 dependent rewrite; stderr: {}",

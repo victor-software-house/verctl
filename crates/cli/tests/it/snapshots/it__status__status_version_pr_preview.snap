@@ -1,0 +1,14 @@
+---
+source: crates/cli/tests/it/status.rs
+expression: "String::from_utf8_lossy(&output.stdout)"
+---
+name	from	to	bump
+demo	1.0.0	1.0.1	patch
+
+## demo 1.0.1
+
+- Patch.
+
+consume	bump.md
+pr	open or update verctl/release/<base> (base not resolved)
+dry-run	nothing written

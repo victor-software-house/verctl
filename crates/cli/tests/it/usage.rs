@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 use indoc::formatdoc;
 use verctl::env::{MISE_ENV_MARKERS, OUTSIDE_MISE_NOTICE};
 
-use crate::common;
+use crate::common::{self, Suite};
 
 fn ver(args: &[&str]) -> Output {
     common::verctl()
@@ -78,7 +78,8 @@ fn usage_spec_lists_no_renamed_verb() {
 
 #[test]
 fn version_outside_mise_emits_one_ansi_free_json_notice_and_honors_suppression() {
-    let root = common::demo_root();
+    let suite = Suite::new("usage-outside-mise");
+    let root = common::demo_root(&suite);
     let out = ver_outside_mise(root.path(), &["version", "--dry-run", "--format", "json"])
         .env("CLICOLOR_FORCE", "1")
         .env("FORCE_COLOR", "3")

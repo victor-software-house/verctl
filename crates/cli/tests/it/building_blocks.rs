@@ -1,28 +1,26 @@
 //! End-to-end integration tests for workspace publish dependency rules,
 //! ecosystem lockfile guards, and Cargo/Bun cycle handling (`VER-096`).
 
-use std::fs;
-
 use indoc::indoc;
-use tempfile::TempDir;
 use verctl::config::Config;
 use verctl::publish;
 
-use crate::common;
+use crate::common::{self, Suite, TestRepo};
 
 #[test]
 fn package_json_with_pnpm_lock_and_no_ecosystem_fails_status() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("building-blocks-pnpm");
+    let repo = TestRepo::init(suite.scenario("pnpm"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: web
                 path: package.json
         "},
     );
-    fs::write(
-        root.path().join("package.json"),
+    repo.file(
+        "package.json",
         indoc! {r#"
             {
               "name": "web",
@@ -30,17 +28,11 @@ fn package_json_with_pnpm_lock_and_no_ecosystem_fails_status() {
             }
         "#},
     )
-    .unwrap();
-    fs::write(
-        root.path().join("pnpm-lock.yaml"),
-        "lockfileVersion: '9.0'\n",
-    )
-    .unwrap();
-    common::init(root.path());
-    common::commit_all(root.path(), "init");
+    .file("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+    repo.commit("init");
 
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .arg("status")
         .output()
         .unwrap();
@@ -48,44 +40,50 @@ fn package_json_with_pnpm_lock_and_no_ecosystem_fails_status() {
         !output.status.success(),
         "expected non-bun lockfile refusal"
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("web"), "{stderr}");
-    assert!(stderr.contains("ecosystems"), "{stderr}");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"
+    ver: package "web" at package.json has tracked pnpm-lock.yaml with no bun.lock
+    and no ecosystem; declare an entry under ecosystems and set ecosystem on this
+    package
+    "#);
 }
 
-fn plant_cargo_workspace(demo_toml: &str, xtask_toml: &str) -> TempDir {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+fn plant_cargo_workspace<'suite>(
+    suite: &'suite Suite,
+    name: &str,
+    demo_toml: &str,
+    xtask_toml: &str,
+) -> TestRepo<'suite> {
+    let repo = TestRepo::init(suite.scenario(name));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: demo
                 path: crates/demo/Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    repo.file(
+        "Cargo.toml",
         indoc! {r#"
             [workspace]
             members = ["crates/demo", "crates/xtask"]
             resolver = "3"
         "#},
     )
-    .unwrap();
-    fs::create_dir_all(root.path().join("crates/demo/src")).unwrap();
-    fs::create_dir_all(root.path().join("crates/xtask/src")).unwrap();
-    fs::write(root.path().join("crates/demo/Cargo.toml"), demo_toml).unwrap();
-    fs::write(root.path().join("crates/demo/src/lib.rs"), "").unwrap();
-    fs::write(root.path().join("crates/xtask/Cargo.toml"), xtask_toml).unwrap();
-    fs::write(root.path().join("crates/xtask/src/lib.rs"), "").unwrap();
-    common::init(root.path());
-    common::commit_all(root.path(), "init");
-    root
+    .file("crates/demo/Cargo.toml", demo_toml)
+    .file("crates/demo/src/lib.rs", "")
+    .file("crates/xtask/Cargo.toml", xtask_toml)
+    .file("crates/xtask/src/lib.rs", "");
+    repo.commit("init");
+    repo
 }
 
 #[test]
 fn published_crate_depending_on_non_publishing_tool_crate_fails_status() {
-    let root = plant_cargo_workspace(
+    let suite = Suite::new("building-blocks-tool-dep");
+    let repo = plant_cargo_workspace(
+        &suite,
+        "workspace",
         indoc! {r#"
             [package]
             name = "demo"
@@ -104,19 +102,23 @@ fn published_crate_depending_on_non_publishing_tool_crate_fails_status() {
         "#},
     );
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .arg("status")
         .output()
         .unwrap();
     assert!(!output.status.success(), "expected refusal");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("demo"), "{stderr}");
-    assert!(stderr.contains("xtask"), "{stderr}");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"
+    ver: package "demo" publishes, so it cannot depend on workspace package "xtask",
+    which does not publish
+    "#);
 }
 
 #[test]
 fn versioned_dev_dep_on_non_publishing_tool_crate_fails_status() {
-    let root = plant_cargo_workspace(
+    let suite = Suite::new("building-blocks-dev-dep");
+    let repo = plant_cargo_workspace(
+        &suite,
+        "workspace",
         indoc! {r#"
             [package]
             name = "demo"
@@ -135,19 +137,23 @@ fn versioned_dev_dep_on_non_publishing_tool_crate_fails_status() {
         "#},
     );
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .arg("status")
         .output()
         .unwrap();
     assert!(!output.status.success(), "expected refusal");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("demo"), "{stderr}");
-    assert!(stderr.contains("xtask"), "{stderr}");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"
+    ver: package "demo" publishes, so it cannot depend on workspace package "xtask",
+    which does not publish
+    "#);
 }
 
 #[test]
 fn path_only_dev_dep_on_non_publishing_tool_crate_loads_cleanly() {
-    let root = plant_cargo_workspace(
+    let suite = Suite::new("building-blocks-path-only-dev");
+    let repo = plant_cargo_workspace(
+        &suite,
+        "workspace",
         indoc! {r#"
             [package]
             name = "demo"
@@ -166,7 +172,7 @@ fn path_only_dev_dep_on_non_publishing_tool_crate_loads_cleanly() {
         "#},
     );
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .arg("status")
         .output()
         .unwrap();
@@ -179,9 +185,10 @@ fn path_only_dev_dep_on_non_publishing_tool_crate_loads_cleanly() {
 
 #[test]
 fn cargo_versioned_dev_dep_cycle_fails_naming_cycle_and_remedy() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("building-blocks-cargo-cycle");
+    let repo = TestRepo::init(suite.scenario("cycle"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: a
@@ -190,19 +197,16 @@ fn cargo_versioned_dev_dep_cycle_fails_naming_cycle_and_remedy() {
                 path: crates/b/Cargo.toml
         "},
     );
-    fs::write(
-        root.path().join("Cargo.toml"),
+    repo.file(
+        "Cargo.toml",
         indoc! {r#"
             [workspace]
             members = ["crates/a", "crates/b"]
             resolver = "3"
         "#},
     )
-    .unwrap();
-    fs::create_dir_all(root.path().join("crates/a/src")).unwrap();
-    fs::create_dir_all(root.path().join("crates/b/src")).unwrap();
-    fs::write(
-        root.path().join("crates/a/Cargo.toml"),
+    .file(
+        "crates/a/Cargo.toml",
         indoc! {r#"
             [package]
             name = "a"
@@ -213,9 +217,8 @@ fn cargo_versioned_dev_dep_cycle_fails_naming_cycle_and_remedy() {
             b = { path = "../b", version = "0.1" }
         "#},
     )
-    .unwrap();
-    fs::write(
-        root.path().join("crates/b/Cargo.toml"),
+    .file(
+        "crates/b/Cargo.toml",
         indoc! {r#"
             [package]
             name = "b"
@@ -226,31 +229,28 @@ fn cargo_versioned_dev_dep_cycle_fails_naming_cycle_and_remedy() {
             a = { path = "../a", version = "0.1" }
         "#},
     )
-    .unwrap();
-    fs::write(root.path().join("crates/a/src/lib.rs"), "").unwrap();
-    fs::write(root.path().join("crates/b/src/lib.rs"), "").unwrap();
-    common::init(root.path());
-    common::commit_all(root.path(), "init");
+    .file("crates/a/src/lib.rs", "")
+    .file("crates/b/src/lib.rs", "");
+    repo.commit("init");
 
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .arg("status")
         .output()
         .unwrap();
     assert!(!output.status.success(), "cargo cycle must be refused");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("a -> b -> a"), "{stderr}");
-    assert!(
-        stderr.contains("path-only development dependency"),
-        "{stderr}"
-    );
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
+    ver: cargo packages depend on each other in a cycle, which cargo cannot publish:
+    a -> b -> a; a path-only development dependency breaks it
+    ");
 }
 
 #[test]
 fn bun_peer_cycle_keeps_listed_order_and_non_cyclic_orders_dependency_first() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("building-blocks-bun-cycle");
+    let repo = TestRepo::init(suite.scenario("bun"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: '@demo/app'
@@ -263,7 +263,7 @@ fn bun_peer_cycle_keeps_listed_order_and_non_cyclic_orders_dependency_first() {
                 path: packages/core/package.json
         "},
     );
-    fs::write(root.path().join("bun.lock"), "{}\n").unwrap();
+    repo.file("bun.lock", "{}\n");
     for (dir, body) in [
         (
             "packages/app",
@@ -306,14 +306,12 @@ fn bun_peer_cycle_keeps_listed_order_and_non_cyclic_orders_dependency_first() {
             "#},
         ),
     ] {
-        fs::create_dir_all(root.path().join(dir)).unwrap();
-        fs::write(root.path().join(dir).join("package.json"), body).unwrap();
+        repo.file(format!("{dir}/package.json"), body);
     }
-    common::init(root.path());
-    common::commit_all(root.path(), "init");
+    repo.commit("init");
 
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .arg("status")
         .output()
         .unwrap();
@@ -322,8 +320,8 @@ fn bun_peer_cycle_keeps_listed_order_and_non_cyclic_orders_dependency_first() {
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let config = Config::load(&root.path().join(".config/ver.yaml")).unwrap();
-    let planned = publish::plan(&config, root.path()).unwrap();
+    let config = Config::load(&repo.path().join(".config/ver.yaml")).unwrap();
+    let planned = publish::plan(&config, repo.path()).unwrap();
     let names: Vec<&str> = planned
         .packages
         .iter()
@@ -337,18 +335,18 @@ fn bun_peer_cycle_keeps_listed_order_and_non_cyclic_orders_dependency_first() {
 
 #[test]
 fn reordered_mise_dev_lock_entries_pass_check() {
-    let root = TempDir::new().unwrap();
-    common::write_config(
-        root.path(),
+    let suite = Suite::new("building-blocks-mise-dev-lock");
+    let repo = TestRepo::init(suite.scenario("lock"));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {"
             packages:
               - name: demo
                 path: VERSION
         "},
     );
-    fs::write(root.path().join("VERSION"), "1.0.0\n").unwrap();
-    fs::write(
-        root.path().join("mise.dev.lock"),
+    repo.file("VERSION", "1.0.0\n").file(
+        "mise.dev.lock",
         indoc! {r#"
             lockfile_version = 2
 
@@ -358,13 +356,11 @@ fn reordered_mise_dev_lock_entries_pass_check() {
             [[tools.rust]]
             version = "1.100.0"
         "#},
-    )
-    .unwrap();
-    common::init(root.path());
-    common::commit_all(root.path(), "init");
+    );
+    repo.commit("init");
 
     let output = common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .args(["check", "fragments", "served", "versions"])
         .output()
         .unwrap();

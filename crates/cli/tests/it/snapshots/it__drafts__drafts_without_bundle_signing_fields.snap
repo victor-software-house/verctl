@@ -1,0 +1,18 @@
+---
+source: crates/cli/tests/it/drafts.rs
+expression: written
+---
+has_assets=true
+tag=v0.4.0
+matrix={"include":[{"id":"linux-x64","labels":["ubuntu-26.04"],"macos_signing":"none"}]}
+version=0.4.0
+packslip=packslip.toml
+packslip-attest=true
+assets-attest=true
+commits=["<head>"]
+pending=true
+assets={"include":[]}
+declared=core_0.4.0_linux_x64.tar.gz,packslip.sigstore.json
+commit=<head>
+verctl-version=<version>
+crates-io=false

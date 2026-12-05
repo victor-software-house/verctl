@@ -15,7 +15,8 @@
 //!
 //! `release --new` may carry both tokens. A crate crates.io lacks is
 //! created with [`SECRET`], and every other upload takes [`TRUSTED`] when it
-//! is set. [`RegistryToken::creation_env`] makes that choice.
+//! is set. [`RegistryToken::creation_env`] and [`RegistryToken::env`] make
+//! that choice.
 
 use std::{env, fmt};
 

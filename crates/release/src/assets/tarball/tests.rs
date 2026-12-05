@@ -1,4 +1,4 @@
-use std::fs::{self, File};
+use std::fs::{File, Permissions, set_permissions};
 use std::io::Read;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
@@ -6,23 +6,22 @@ use std::path::Path;
 use flate2::read::GzDecoder;
 use indoc::indoc;
 use tar::{Archive, EntryType};
+use verctl_test_support::Suite;
 
 use super::{SymlinkPolicy, write_tar_gz};
 
 #[test]
 fn writes_gzipped_tarball_preserving_order_modes_and_directories() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let bin = dir.path().join("demo");
-    let header = dir.path().join("include/example/vt.h");
+    let suite = Suite::new("release-tarball");
+    let dir = suite.scenario("order-modes");
     let script = indoc! {"
         #!/bin/sh
         echo hi
     "};
-    fs::create_dir_all(header.parent().unwrap()).unwrap();
-    fs::write(&bin, script).unwrap();
-    fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::write(&header, b"int vt(void);\n").unwrap();
-    fs::set_permissions(&header, fs::Permissions::from_mode(0o644)).unwrap();
+    let bin = dir.file("demo", script);
+    set_permissions(&bin, Permissions::from_mode(0o755)).unwrap();
+    let header = dir.file("include/example/vt.h", b"int vt(void);\n");
+    set_permissions(&header, Permissions::from_mode(0o644)).unwrap();
 
     let archive = dir.path().join("demo.tar.gz");
     write_tar_gz(
@@ -69,10 +68,10 @@ fn writes_gzipped_tarball_preserving_order_modes_and_directories() {
 
 #[test]
 fn rejects_symlinks_under_reject_policy() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let target = dir.path().join("secret.txt");
+    let suite = Suite::new("release-tarball");
+    let dir = suite.scenario("reject-symlinks");
+    let target = dir.file("secret.txt", b"secret");
     let link = dir.path().join("link.txt");
-    fs::write(&target, b"secret").unwrap();
     symlink(&target, &link).unwrap();
 
     let archive = dir.path().join("demo.tar.gz");
@@ -89,10 +88,10 @@ fn rejects_symlinks_under_reject_policy() {
 
 #[test]
 fn vendored_policy_preserves_in_root_relative_symlinks_and_rejects_escapes() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let suite = Suite::new("release-tarball");
+    let dir = suite.scenario("vendored-relative");
+    dir.file("lib/libfoo.so.1", b"elf");
     let lib_dir = dir.path().join("lib");
-    fs::create_dir_all(&lib_dir).unwrap();
-    fs::write(lib_dir.join("libfoo.so.1"), b"elf").unwrap();
     symlink("libfoo.so.1", lib_dir.join("libfoo.so")).unwrap();
 
     let archive = dir.path().join("vendored.tar.gz");
@@ -145,12 +144,12 @@ fn vendored_policy_preserves_in_root_relative_symlinks_and_rejects_escapes() {
 }
 
 #[test]
-fn vendored_policy_rejects_chained_and_absolute_symlink_escapes() {
-    let outer = tempfile::TempDir::new().unwrap();
-    fs::write(outer.path().join("outside.txt"), b"secret").unwrap();
+fn vendored_policy_rejects_chained_symlink_escape() {
+    let suite = Suite::new("release-tarball");
+    let outer = suite.scenario("chained-escape");
+    outer.file("outside.txt", b"secret");
+    let lib_dir = outer.dir("archive-root/lib");
     let root = outer.path().join("archive-root");
-    let lib_dir = root.join("lib");
-    fs::create_dir_all(&lib_dir).unwrap();
     symlink(".", lib_dir.join("d")).unwrap();
     symlink("d/../../outside.txt", lib_dir.join("e")).unwrap();
 
@@ -167,10 +166,16 @@ fn vendored_policy_rejects_chained_and_absolute_symlink_escapes() {
         "{chained_err:#}"
     );
     assert!(!chained.exists());
+}
 
-    fs::remove_file(lib_dir.join("e")).unwrap();
-    fs::remove_file(lib_dir.join("d")).unwrap();
-    symlink(outer.path().join("outside.txt"), lib_dir.join("abs.so")).unwrap();
+#[test]
+fn vendored_policy_rejects_absolute_symlink_escape() {
+    let suite = Suite::new("release-tarball");
+    let outer = suite.scenario("absolute-escape");
+    let outside = outer.file("outside.txt", b"secret");
+    let lib_dir = outer.dir("archive-root/lib");
+    let root = outer.path().join("archive-root");
+    symlink(&outside, lib_dir.join("abs.so")).unwrap();
 
     let abs = outer.path().join("abs.tar.gz");
     let abs_err = write_tar_gz(
@@ -185,8 +190,14 @@ fn vendored_policy_rejects_chained_and_absolute_symlink_escapes() {
         "{abs_err:#}"
     );
     assert!(!abs.exists());
+}
 
-    fs::remove_file(lib_dir.join("abs.so")).unwrap();
+#[test]
+fn vendored_policy_rejects_dangling_symlink() {
+    let suite = Suite::new("release-tarball");
+    let outer = suite.scenario("dangling");
+    let lib_dir = outer.dir("archive-root/lib");
+    let root = outer.path().join("archive-root");
     symlink("libmissing.so.1", lib_dir.join("dangling.so")).unwrap();
 
     let dangling = outer.path().join("dangling.tar.gz");

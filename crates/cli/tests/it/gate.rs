@@ -4,17 +4,15 @@
 //! unreleased version, and any other event only reports it.
 //! The `verctl: bypass-gate` label bypasses the release gate alone.
 
-use std::path::Path;
+use std::env;
 use std::process::{Command, Output};
-use std::{env, fs};
 
 use indoc::formatdoc;
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common;
+use crate::common::{self, Root, Suite};
 
 /// The workflow file the gate waits for: `release_workflow`'s default.
 const RUNS: &str = "/repos/acme/demo/actions/workflows/release.yml/runs";
@@ -30,18 +28,23 @@ fn manifest(version: &str) -> String {
 /// A repository whose default branch has `demo` at `version`, with `top`
 /// before the packages in `.ctl/ver.yaml`. Returns the directory and the tip
 /// of `main`.
-fn repository(top: &str, version: &str) -> (TempDir, String) {
-    let dir = TempDir::new().unwrap();
-    common::write_config(
-        dir.path(),
+fn repository<'suite>(
+    suite: &'suite Suite,
+    name: &str,
+    top: &str,
+    version: &str,
+) -> (Root<'suite>, String) {
+    let dir = suite.scenario(name);
+    let _ = common::write_config(
+        &dir,
         &formatdoc! {"
             {top}packages:
               - name: demo
                 path: Cargo.toml
         "},
     );
-    fs::write(dir.path().join("Cargo.toml"), manifest(version)).unwrap();
-    common::on_default_branch(dir.path());
+    dir.file("Cargo.toml", manifest(version));
+    common::on_default_branch(&dir);
     let tip = common::git(dir.path(), &["rev-parse", "HEAD"]);
     (dir, tip)
 }
@@ -246,17 +249,17 @@ fn merge_group() -> Event {
 /// `github` and `crates_io`. The report is laid out wide, so no message wraps
 /// inside a word.
 fn check(
-    root: &Path,
+    suite: &Suite,
+    root: &Root<'_>,
     github: &MockServer,
     (index, api): &(MockServer, MockServer),
     event: &Event,
     args: &[&str],
 ) -> Output {
-    let events = TempDir::new().unwrap();
-    let payload = events.path().join("event.json");
-    fs::write(&payload, event.payload.to_string()).unwrap();
+    let events = suite.scenario("events");
+    let payload = events.file("event.json", event.payload.to_string());
     off_actions()
-        .current_dir(root)
+        .current_dir(root.path())
         .env("GITHUB_REPOSITORY", "acme/demo")
         .env("GITHUB_TOKEN", "test")
         .env("GITHUB_API_URL", github.uri())
@@ -273,17 +276,22 @@ fn check(
         .unwrap()
 }
 
-/// stdout and stderr of `output`, with every run of whitespace one space, so
-/// a message the terminal wraps still reads as one line.
-fn printed(output: &Output) -> String {
+/// Combined stdout and stderr of `output`, uncollapsed, for snapshot review.
+fn raw_output(output: &Output) -> String {
     format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     )
-    .split_whitespace()
-    .collect::<Vec<_>>()
-    .join(" ")
+}
+
+/// stdout and stderr of `output`, with every run of whitespace one space, so
+/// a message the terminal wraps still reads as one line.
+fn printed(output: &Output) -> String {
+    raw_output(output)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The paths of the requests `server` received, in order.
@@ -304,24 +312,18 @@ const REPAIR_LABEL: &str = "verctl: repair-release";
 /// run is active: another pull request fails naming `demo@0.4.0`.
 #[tokio::test]
 async fn a_pull_request_blocks_on_a_partial_release() {
-    let (repo, tip) = repository("", "0.4.0");
+    let suite = Suite::new("gate-partial-release");
+    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
-    let output = check(repo.path(), &github, &registry, &pull_request(&[]), &[]);
+    let output = check(&suite, &repo, &github, &registry, &pull_request(&[]), &[]);
     assert!(!output.status.success(), "{output:?}");
-    let said = printed(&output);
-    assert!(
-        said.contains("`demo@0.4.0` is not fully released on the default branch"),
-        "{said}"
-    );
-    assert!(
-        said.contains(&format!("label this pull request `{LABEL}`")),
-        "{said}"
-    );
+    insta::assert_snapshot!("gate_pull_request_blocked", raw_output(&output));
 
     let json_output = check(
-        repo.path(),
+        &suite,
+        &repo,
         &github,
         &registry,
         &pull_request(&[]),
@@ -354,13 +356,15 @@ async fn a_pull_request_blocks_on_a_partial_release() {
 /// waits for it and exits zero.
 #[tokio::test]
 async fn a_running_release_is_waited_for() {
-    let (repo, tip) = repository("", "0.4.0");
+    let suite = Suite::new("gate-running-release");
+    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Published { head: tip.clone() }).await;
     runs(&github, &tip, &["in_progress"], Some(1)).await;
     runs(&github, &tip, &["completed"], None).await;
     let registry = crates_io(&["0.4.0"], &["any-victor"]).await;
     let output = check(
-        repo.path(),
+        &suite,
+        &repo,
         &github,
         &registry,
         &pull_request(&[]),
@@ -380,13 +384,15 @@ async fn a_running_release_is_waited_for() {
 /// has ended and the release is complete.
 #[tokio::test]
 async fn a_requested_release_run_is_waited_for() {
-    let (repo, tip) = repository("", "0.4.0");
+    let suite = Suite::new("gate-requested-release");
+    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Published { head: tip.clone() }).await;
     runs(&github, &tip, &["requested"], Some(1)).await;
     runs(&github, &tip, &["completed"], None).await;
     let registry = crates_io(&["0.4.0"], &["any-victor"]).await;
     let output = check(
-        repo.path(),
+        &suite,
+        &repo,
         &github,
         &registry,
         &pull_request(&[]),
@@ -406,13 +412,15 @@ async fn a_requested_release_run_is_waited_for() {
 /// it has ended and the release is complete.
 #[tokio::test]
 async fn an_unknown_status_counts_as_running() {
-    let (repo, tip) = repository("", "0.4.0");
+    let suite = Suite::new("gate-unknown-status");
+    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Published { head: tip.clone() }).await;
     runs(&github, &tip, &["a_status_github_adds_later"], Some(1)).await;
     runs(&github, &tip, &["completed"], None).await;
     let registry = crates_io(&["0.4.0"], &["any-victor"]).await;
     let output = check(
-        repo.path(),
+        &suite,
+        &repo,
         &github,
         &registry,
         &pull_request(&[]),
@@ -431,39 +439,35 @@ async fn an_unknown_status_counts_as_running() {
 /// naming the run and the limit.
 #[tokio::test]
 async fn the_wait_runs_out() {
-    let (repo, tip) = repository("", "0.4.0");
+    let suite = Suite::new("gate-wait-timeout");
+    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &["in_progress"], None).await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
     let output = check(
-        repo.path(),
+        &suite,
+        &repo,
         &github,
         &registry,
         &pull_request(&[]),
         &["--release-wait", "1"],
     );
     assert!(!output.status.success(), "{output:?}");
-    let said = printed(&output);
-    assert!(
-        said.contains("https://github.com/acme/demo/actions/runs/1"),
-        "{said}"
-    );
-    assert!(
-        said.contains("the 1-second limit of --release-wait"),
-        "{said}"
-    );
+    insta::assert_snapshot!("gate_wait_runs_out", raw_output(&output));
 }
 
 /// The label bypasses the release gate with a notice that names it and the
-/// pending release, and a missing owner still fails the check.
+/// pending release.
 #[tokio::test]
-async fn the_bypass_label_passes_only_the_gate() {
-    let (repo, tip) = repository("", "0.4.0");
+async fn the_bypass_label_bypasses_the_release_gate() {
+    let suite = Suite::new("gate-bypass-passes");
+    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
     let output = check(
-        repo.path(),
+        &suite,
+        &repo,
         &github,
         &registry,
         &pull_request(&[LABEL]),
@@ -477,35 +481,34 @@ async fn the_bypass_label_passes_only_the_gate() {
         )),
         "{said}"
     );
+}
 
-    let (repo, tip) = repository("owners: [any-victor]\n", "0.4.0");
+/// A missing owner still fails the check even when the bypass label is present.
+#[tokio::test]
+async fn the_bypass_label_still_fails_missing_owner() {
+    let suite = Suite::new("gate-bypass-missing-owner");
+    let (repo, tip) = repository(&suite, "repo", "owners: [any-victor]\n", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     let registry = crates_io(&["0.3.0"], &["alice"]).await;
     let output = check(
-        repo.path(),
+        &suite,
+        &repo,
         &github,
         &registry,
         &pull_request(&[LABEL]),
         &[],
     );
     assert!(!output.status.success(), "{output:?}");
-    let said = printed(&output);
-    assert!(
-        said.contains("demo: lacks owner any-victor on crates.io, which lists alice"),
-        "{said}"
-    );
-    assert!(
-        !said.contains("finish or repair that release first"),
-        "{said}"
-    );
+    insta::assert_snapshot!("gate_bypass_missing_owner", raw_output(&output));
 }
 
 /// A merge group names its pull request in its head ref, and the labels come
 /// from the API.
 #[tokio::test]
 async fn a_merge_group_reads_the_label_of_its_pull_request() {
-    let (repo, tip) = repository("", "0.4.0");
+    let suite = Suite::new("gate-merge-group");
+    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     Mock::given(method("GET"))
@@ -517,7 +520,7 @@ async fn a_merge_group_reads_the_label_of_its_pull_request() {
         .mount(&github)
         .await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
-    let output = check(repo.path(), &github, &registry, &merge_group(), &[]);
+    let output = check(&suite, &repo, &github, &registry, &merge_group(), &[]);
     assert!(output.status.success(), "{output:?}");
     let said = printed(&output);
     assert!(
@@ -536,13 +539,15 @@ async fn a_merge_group_reads_the_label_of_its_pull_request() {
 /// has, so the pull request does not block on it.
 #[tokio::test]
 async fn the_version_pr_does_not_block_on_its_own_versions() {
-    let (repo, tip) = repository("", "0.3.0");
-    fs::write(repo.path().join("Cargo.toml"), manifest("0.4.0")).unwrap();
-    common::commit_all(repo.path(), "chore: version");
+    let suite = Suite::new("gate-version-pr");
+    let (repo, tip) = repository(&suite, "repo", "", "0.3.0");
+    repo.file("Cargo.toml", manifest("0.4.0"));
+    common::git(repo.path(), &["add", "-A"]);
+    common::git(repo.path(), &["commit", "-q", "-m", "chore: version"]);
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
-    let output = check(repo.path(), &github, &registry, &pull_request(&[]), &[]);
+    let output = check(&suite, &repo, &github, &registry, &pull_request(&[]), &[]);
     assert!(output.status.success(), "{output:?}");
     let said = printed(&output);
     assert!(!said.contains("not fully released"), "{said}");
@@ -552,7 +557,8 @@ async fn the_version_pr_does_not_block_on_its_own_versions() {
 /// zero, reports `"state": "advisory"` in JSON, and waits for no run.
 #[tokio::test]
 async fn a_push_only_reports_the_pending_release() {
-    let (repo, tip) = repository("", "0.4.0");
+    let suite = Suite::new("gate-push-advisory");
+    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
@@ -560,19 +566,15 @@ async fn a_push_only_reports_the_pending_release() {
         name: "push",
         payload: json!({ "repository": { "default_branch": "main" } }),
     };
-    let output = check(repo.path(), &github, &registry, &push, &[]);
+    let output = check(&suite, &repo, &github, &registry, &push, &[]);
     assert!(output.status.success(), "{output:?}");
-    let said = printed(&output);
-    assert!(
-        said.contains("`demo@0.4.0` is not fully released on the default branch"),
-        "{said}"
-    );
-    assert!(said.contains("this run only reports it"), "{said}");
+    insta::assert_snapshot!("gate_push_advisory", raw_output(&output));
     let seen = paths(&github).await;
     assert!(!seen.iter().any(|seen| seen == RUNS), "{seen:?}");
 
     let json_output = check(
-        repo.path(),
+        &suite,
+        &repo,
         &github,
         &registry,
         &push,
@@ -592,19 +594,21 @@ async fn a_push_only_reports_the_pending_release() {
 
 #[tokio::test]
 async fn a_release_plumbing_repair_pr_passes_the_gate_with_repair_label() {
-    let (repo, tip) = repository("", "0.4.0");
-    fs::write(
-        repo.path().join("mise.toml"),
-        "min_version = \"2026.11.16\"\n",
-    )
-    .unwrap();
-    common::commit_all(repo.path(), "chore: bump verctl pin");
+    let suite = Suite::new("gate-repair-pr");
+    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
+    repo.file("mise.toml", "min_version = \"2026.11.16\"\n");
+    common::git(repo.path(), &["add", "-A"]);
+    common::git(
+        repo.path(),
+        &["commit", "-q", "-m", "chore: bump verctl pin"],
+    );
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
 
     let output = check(
-        repo.path(),
+        &suite,
+        &repo,
         &github,
         &registry,
         &pull_request(&[REPAIR_LABEL]),
@@ -622,7 +626,8 @@ async fn a_release_plumbing_repair_pr_passes_the_gate_with_repair_label() {
     );
 
     let pretty = check(
-        repo.path(),
+        &suite,
+        &repo,
         &github,
         &registry,
         &pull_request(&[REPAIR_LABEL]),
@@ -640,10 +645,14 @@ async fn a_release_plumbing_repair_pr_passes_the_gate_with_repair_label() {
 
 #[tokio::test]
 async fn a_repair_labelled_merge_group_passes_when_only_plumbing_changed() {
-    let (repo, tip) = repository("", "0.4.0");
-    fs::create_dir_all(repo.path().join("tasks/ver")).unwrap();
-    fs::write(repo.path().join("tasks/ver/ver"), "#!/usr/bin/env bash\n").unwrap();
-    common::commit_all(repo.path(), "chore: update ver task");
+    let suite = Suite::new("gate-repair-merge-group");
+    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
+    repo.file("tasks/ver/ver", "#!/usr/bin/env bash\n");
+    common::git(repo.path(), &["add", "-A"]);
+    common::git(
+        repo.path(),
+        &["commit", "-q", "-m", "chore: update ver task"],
+    );
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     Mock::given(method("GET"))
@@ -655,7 +664,7 @@ async fn a_repair_labelled_merge_group_passes_when_only_plumbing_changed() {
         .mount(&github)
         .await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
-    let output = check(repo.path(), &github, &registry, &merge_group(), &[]);
+    let output = check(&suite, &repo, &github, &registry, &merge_group(), &[]);
     assert!(output.status.success(), "{output:?}");
     let said = printed(&output);
     assert!(said.contains(REPAIR_LABEL), "{said}");
@@ -663,55 +672,49 @@ async fn a_repair_labelled_merge_group_passes_when_only_plumbing_changed() {
 
 #[tokio::test]
 async fn a_repair_label_is_refused_when_package_source_or_fragment_changed() {
-    let (repo, tip) = repository("", "0.4.0");
-    fs::create_dir_all(repo.path().join("src")).unwrap();
-    fs::write(repo.path().join("src/lib.rs"), "pub fn x() {}\n").unwrap();
-    common::commit_all(repo.path(), "feat: touch source");
+    let suite = Suite::new("gate-repair-refused");
+    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
+    repo.file("src/lib.rs", "pub fn x() {}\n");
+    common::git(repo.path(), &["add", "-A"]);
+    common::git(repo.path(), &["commit", "-q", "-m", "feat: touch source"]);
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
 
     let output = check(
-        repo.path(),
+        &suite,
+        &repo,
         &github,
         &registry,
         &pull_request(&[REPAIR_LABEL]),
         &[],
     );
     assert!(!output.status.success(), "{output:?}");
-    let said = printed(&output);
-    assert!(said.contains(REPAIR_LABEL), "{said}");
-    assert!(said.contains("src/lib.rs"), "{said}");
+    insta::assert_snapshot!("gate_repair_refused", raw_output(&output));
 }
 
 #[tokio::test]
 async fn the_repair_label_passes_the_gate_and_still_fails_missing_owner() {
-    let (repo, tip) = repository("owners: [any-victor]\n", "0.4.0");
-    fs::write(
-        repo.path().join("mise.toml"),
-        "min_version = \"2026.11.16\"\n",
-    )
-    .unwrap();
-    common::commit_all(repo.path(), "chore: bump verctl pin");
+    let suite = Suite::new("gate-repair-missing-owner");
+    let (repo, tip) = repository(&suite, "repo", "owners: [any-victor]\n", "0.4.0");
+    repo.file("mise.toml", "min_version = \"2026.11.16\"\n");
+    common::git(repo.path(), &["add", "-A"]);
+    common::git(
+        repo.path(),
+        &["commit", "-q", "-m", "chore: bump verctl pin"],
+    );
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     let registry = crates_io(&["0.3.0"], &["alice"]).await;
 
     let output = check(
-        repo.path(),
+        &suite,
+        &repo,
         &github,
         &registry,
         &pull_request(&[REPAIR_LABEL]),
         &[],
     );
     assert!(!output.status.success(), "{output:?}");
-    let said = printed(&output);
-    assert!(
-        said.contains("demo: lacks owner any-victor on crates.io, which lists alice"),
-        "{said}"
-    );
-    assert!(
-        !said.contains("finish or repair that release first"),
-        "{said}"
-    );
+    insta::assert_snapshot!("gate_repair_missing_owner", raw_output(&output));
 }

@@ -2,25 +2,21 @@
 //! fixes what `check` refuses. Both run through the binary in a real
 //! repository.
 
-use std::fs;
-use std::path::Path;
 use std::process::Output;
 
 use indoc::indoc;
-use tempfile::TempDir;
 
-use crate::common;
+use crate::common::{self, Suite, TestRepo};
 
 const TEMPLATE: &str = ".config/templates/notes.md.jinja";
 const SERVED: &str = "notes.md";
 
 /// A repository at `demo` 0.1.0 that serves `notes.md` from a template and
 /// pins `tools.toml`, with every file committed and matching.
-fn repo() -> TempDir {
-    let root = TempDir::new().expect("tempdir");
-    common::init(root.path());
-    common::write_config(
-        root.path(),
+fn repo<'suite>(suite: &'suite Suite, name: &str) -> TestRepo<'suite> {
+    let repo = TestRepo::init(suite.scenario(name));
+    let _ = common::write_config(
+        repo.root(),
         indoc! {r#"
             packages:
               - name: demo
@@ -38,43 +34,30 @@ fn repo() -> TempDir {
                 patterns: [tool]
         "#},
     );
-    write(
-        root.path(),
+    repo.file(
         "Cargo.toml",
         indoc! {r#"
             [package]
             name = "demo"
             version = "0.1.0"
         "#},
-    );
-    write(
-        root.path(),
+    )
+    .file(
         TEMPLATE,
         indoc! {r#"
             Install demo {{ versions["demo"] }}.
         "#},
-    );
-    write(root.path(), SERVED, "Install demo 0.1.0.\n");
-    write(root.path(), "tools.toml", "demo@0.1.0\n");
-    fs::create_dir_all(root.path().join(".changeset")).expect("changeset dir");
-    common::git(root.path(), &["add", "-A"]);
-    common::git(root.path(), &["commit", "-q", "-m", "init"]);
-    root
+    )
+    .file(SERVED, "Install demo 0.1.0.\n")
+    .file("tools.toml", "demo@0.1.0\n");
+    repo.root().dir(".changeset");
+    repo.commit("init");
+    repo
 }
 
-fn write(root: &Path, relative: &str, body: &str) {
-    let path = root.join(relative);
-    fs::create_dir_all(path.parent().expect("parent")).expect("dir");
-    fs::write(path, body).expect("write");
-}
-
-fn read(root: &TempDir, relative: &str) -> String {
-    fs::read_to_string(root.path().join(relative)).expect("read")
-}
-
-fn verctl(root: &TempDir, args: &[&str]) -> Output {
+fn verctl(repo: &TestRepo<'_>, args: &[&str]) -> Output {
     common::verctl()
-        .current_dir(root.path())
+        .current_dir(repo.path())
         .args(args)
         .args(["--color", "never"])
         .output()
@@ -87,8 +70,9 @@ fn stderr(output: &Output) -> String {
 
 #[test]
 fn check_passes_when_every_served_file_matches() {
-    let root = repo();
-    let output = verctl(&root, &["check"]);
+    let suite = Suite::new("served-check-pass");
+    let repo = repo(&suite, "pass");
+    let output = verctl(&repo, &["check"]);
     assert!(output.status.success(), "{}", stderr(&output));
 }
 
@@ -96,19 +80,21 @@ fn check_passes_when_every_served_file_matches() {
 /// rendered bytes back.
 #[test]
 fn render_reverts_a_hand_edited_served_file() {
-    let root = repo();
-    write(root.path(), SERVED, "Install demo 9.9.9.\n");
-    let output = verctl(&root, &["check"]);
+    let suite = Suite::new("served-render-reverts");
+    let repo = repo(&suite, "reverts");
+    repo.file(SERVED, "Install demo 9.9.9.\n");
+    let output = verctl(&repo, &["check"]);
     assert!(!output.status.success());
-    let message = stderr(&output);
-    assert!(message.contains(SERVED), "{message}");
-    assert!(message.contains(TEMPLATE), "{message}");
-    assert!(message.contains("verctl render"), "{message}");
+    insta::assert_snapshot!(stderr(&output), @"
+    ver: 1 served file(s) differ from the versions on HEAD; run `verctl render` to
+    write them:
+    notes.md: differs from what .config/templates/notes.md.jinja renders
+    ");
 
-    let output = verctl(&root, &["render"]);
+    let output = verctl(&repo, &["render"]);
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(read(&root, SERVED), "Install demo 0.1.0.\n");
-    let output = verctl(&root, &["check"]);
+    assert_eq!(repo.root().read(SERVED), "Install demo 0.1.0.\n");
+    let output = verctl(&repo, &["check"]);
     assert!(output.status.success(), "{}", stderr(&output));
 }
 
@@ -116,26 +102,26 @@ fn render_reverts_a_hand_edited_served_file() {
 /// writes its output.
 #[test]
 fn a_template_edit_fails_check_until_render() {
-    let root = repo();
-    write(
-        root.path(),
+    let suite = Suite::new("served-template-edit");
+    let repo = repo(&suite, "edit");
+    repo.file(
         TEMPLATE,
         indoc! {r#"
             Install demo {{ versions["demo"] }} with mise.
         "#},
     );
-    let output = verctl(&root, &["check"]);
+    let output = verctl(&repo, &["check"]);
     assert!(!output.status.success());
     assert!(stderr(&output).contains(SERVED), "{}", stderr(&output));
 
-    let output = verctl(&root, &["render", "--dry-run"]);
+    let output = verctl(&repo, &["render", "--dry-run"]);
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(read(&root, SERVED), "Install demo 0.1.0.\n");
+    assert_eq!(repo.root().read(SERVED), "Install demo 0.1.0.\n");
 
-    let output = verctl(&root, &["render"]);
+    let output = verctl(&repo, &["render"]);
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(read(&root, SERVED), "Install demo 0.1.0 with mise.\n");
-    let output = verctl(&root, &["check"]);
+    assert_eq!(repo.root().read(SERVED), "Install demo 0.1.0 with mise.\n");
+    let output = verctl(&repo, &["check"]);
     assert!(output.status.success(), "{}", stderr(&output));
 }
 
@@ -143,17 +129,24 @@ fn a_template_edit_fails_check_until_render() {
 /// fail `check` and are named.
 #[test]
 fn check_names_a_stale_pin() {
-    let root = repo();
-    write(root.path(), "tools.toml", "demo@0.0.9\n");
-    let output = verctl(&root, &["check"]);
+    let suite = Suite::new("served-stale-pin");
+    let repo = repo(&suite, "stale");
+    repo.file("tools.toml", "demo@0.0.9\n");
+    let output = verctl(&repo, &["check"]);
     assert!(!output.status.success());
-    let message = stderr(&output);
-    assert!(message.contains("tools.toml"), "{message}");
-    assert!(message.contains("other than demo 0.1.0"), "{message}");
+    insta::assert_snapshot!(stderr(&output), @"
+    ver: 1 served file(s) differ from the versions on HEAD; run `verctl render` to
+    write them:
+    tools.toml: names a version other than demo 0.1.0
+    ");
 
-    write(root.path(), "tools.toml", "nothing pinned here\n");
-    let message = stderr(&verctl(&root, &["check"]));
-    assert!(message.contains("matches 0 times"), "{message}");
+    repo.file("tools.toml", "nothing pinned here\n");
+    insta::assert_snapshot!(stderr(&verctl(&repo, &["check"])), @r#"
+    ver: 1 served file(s) differ from the versions on HEAD; run `verctl render` to
+    write them:
+    tools.toml: pin ./tools.toml: pattern "demo@{version}" matches 0 times, expected
+    exactly once
+    "#);
 }
 
 /// A file a template renders and a `pins` entry rewrites has two owners:
@@ -161,15 +154,14 @@ fn check_names_a_stale_pin() {
 /// refuse too.
 #[test]
 fn a_file_with_two_owners_is_refused_before_any_write() {
-    let root = repo();
-    write(
-        root.path(),
+    let suite = Suite::new("served-two-owners");
+    let repo = repo(&suite, "owners");
+    repo.file(
         ".config/templates/tools.toml.jinja",
         "demo@{{ versions[\"demo\"] }}\n",
     );
-    common::git(root.path(), &["add", "-A"]);
-    write(
-        root.path(),
+    repo.git(&["add", "-A"]);
+    repo.file(
         ".changeset/fix.md",
         indoc! {"
             ---
@@ -180,21 +172,19 @@ fn a_file_with_two_owners_is_refused_before_any_write() {
         "},
     );
     for verb in [&["version"][..], &["check"], &["render"]] {
-        let output = verctl(&root, verb);
+        let output = verctl(&repo, verb);
         assert!(!output.status.success(), "{verb:?}");
-        let message = stderr(&output);
-        assert!(
-            message.contains("tools.toml has two owners"),
-            "{verb:?}: {message}"
-        );
-        assert!(
-            message.contains(".config/templates/tools.toml.jinja"),
-            "{verb:?}: {message}"
-        );
-        assert!(message.contains("package demo"), "{verb:?}: {message}");
+        insta::assert_snapshot!(format!("two_owners_{}", verb[0]), stderr(&output));
     }
-    assert!(read(&root, "Cargo.toml").contains(r#"version = "0.1.0""#));
-    assert_eq!(read(&root, "tools.toml"), "demo@0.1.0\n");
+    assert_eq!(
+        repo.root().read("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.1.0"
+        "#}
+    );
+    assert_eq!(repo.root().read("tools.toml"), "demo@0.1.0\n");
 }
 
 /// A candidate where a pin's version goes is a version verctl wrote, so
@@ -202,11 +192,11 @@ fn a_file_with_two_owners_is_refused_before_any_write() {
 /// version.
 #[test]
 fn a_prerelease_pin_moves_with_the_version() {
-    let root = repo();
-    write(root.path(), "tools.toml", "demo@0.1.0-rc.1\n");
-    common::git(root.path(), &["commit", "-qam", "prerelease"]);
-    write(
-        root.path(),
+    let suite = Suite::new("served-prerelease-pin");
+    let repo = repo(&suite, "prerelease");
+    repo.file("tools.toml", "demo@0.1.0-rc.1\n");
+    repo.git(&["commit", "-qam", "prerelease"]);
+    repo.file(
         ".changeset/fix.md",
         indoc! {"
             ---
@@ -216,8 +206,12 @@ fn a_prerelease_pin_moves_with_the_version() {
             Fix.
         "},
     );
-    let output = verctl(&root, &["version"]);
+    let output = verctl(&repo, &["version"]);
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(read(&root, "tools.toml"), "demo@0.1.1\n");
-    assert!(read(&root, "Cargo.toml").contains(r#"version = "0.1.1""#));
+    assert_eq!(repo.root().read("tools.toml"), "demo@0.1.1\n");
+    assert!(
+        repo.root()
+            .read("Cargo.toml")
+            .contains(r#"version = "0.1.1""#)
+    );
 }
