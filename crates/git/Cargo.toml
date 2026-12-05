@@ -15,9 +15,13 @@ rustdoc-args = ["--cap-lints", "warn"]
 
 [dependencies]
 anyhow.workspace = true
+base64.workspace = true
+flate2.workspace = true
 gix.workspace = true
 glob.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
 semver.workspace = true
+tempfile.workspace = true
 verctl-core.workspace = true
 
 [dev-dependencies]

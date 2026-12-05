@@ -10,7 +10,9 @@ mod branches;
 mod commit;
 mod history;
 mod merge_base;
+mod push;
 mod remote;
+mod signing;
 mod status;
 
 #[cfg(test)]
@@ -20,7 +22,10 @@ pub use branches::{
     release_branch_candidates,
 };
 use commit::fallback_identity;
-pub use commit::{PushOutcome, commit_branch_and_push};
+pub use commit::{
+    BranchChange, EntryMode, PreparedBranchCommit, PushOutcome, commit_branch_and_push,
+    prepare_branch_changes,
+};
 #[cfg(test)]
 use commit::{absolute_workdir, push, workdir_rel, write_commit_on_branch};
 pub use history::{

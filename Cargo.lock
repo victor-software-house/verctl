@@ -3661,12 +3661,16 @@ name = "verctl-git"
 version = "0.10.0-rc.3"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
+ "flate2",
  "gix",
  "glob",
  "indoc",
  "insta",
+ "reqwest",
  "rstest",
  "semver",
+ "tempfile",
  "tokio",
  "verctl-core",
  "verctl-test-support",
