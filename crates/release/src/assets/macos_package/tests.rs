@@ -43,13 +43,11 @@ fn export_options_plist_matches_fixture_and_rejects_bad_team_id() {
     .unwrap();
     assert_eq!(rendered, fixture("export-options-expected.plist"));
 
-    assert!(validate_team_id("TEAM123456").is_ok());
-    assert!(validate_team_id("team123456").is_err());
-    assert!(validate_team_id("SHORT").is_err());
-    assert!(
-        render_export_options_plist("bad", "com.example.demo", "uuid", &BTreeMap::new(), None)
-            .is_err()
-    );
+    assert_eq!(validate_team_id("TEAM123456").unwrap(), "TEAM123456");
+    validate_team_id("team123456").unwrap_err();
+    validate_team_id("SHORT").unwrap_err();
+    render_export_options_plist("bad", "com.example.demo", "uuid", &BTreeMap::new(), None)
+        .unwrap_err();
 }
 
 #[test]
@@ -81,8 +79,8 @@ fn servicemanagement_mobileconfig_renders_valid_team_and_key_paths() {
         plist_buddy_key_path("PayloadContent.0.Rules.0.TeamIdentifier").unwrap(),
         ":PayloadContent:0:Rules:0:TeamIdentifier"
     );
-    assert!(plist_buddy_key_path("").is_err());
-    assert!(plist_buddy_key_path("PayloadContent..0").is_err());
+    plist_buddy_key_path("").unwrap_err();
+    plist_buddy_key_path("PayloadContent..0").unwrap_err();
 }
 
 #[test]
@@ -97,15 +95,15 @@ fn extracts_verified_team_identifier_from_codesign_output() {
         extract_team_identifier_from_codesign("", stderr).unwrap(),
         "TEAM123456"
     );
-    assert!(extract_team_identifier_from_codesign("", "TeamIdentifier=not set\n").is_err());
-    assert!(extract_team_identifier_from_codesign("", "Identifier=com.example.demo\n").is_err());
+    extract_team_identifier_from_codesign("", "TeamIdentifier=not set\n").unwrap_err();
+    extract_team_identifier_from_codesign("", "Identifier=com.example.demo\n").unwrap_err();
 }
 
 #[test]
 fn tier2_bundle_checks_arm64_and_builds_expected_argvs() {
     let bin = Path::new("/tmp/demo");
-    assert!(check_arm64_archs("arm64\n", bin).is_ok());
-    assert!(check_arm64_archs("x86_64 arm64\n", bin).is_ok());
+    check_arm64_archs("arm64\n", bin).unwrap();
+    check_arm64_archs("x86_64 arm64\n", bin).unwrap();
     let err = check_arm64_archs("x86_64\n", bin).unwrap_err();
     assert!(format!("{err:#}").contains("x86_64"), "{err:#}");
 
@@ -190,7 +188,7 @@ fn tier2_bundle_checks_arm64_and_builds_expected_argvs() {
 }
 
 #[test]
-fn tier3_xcode_and_pkg_and_mobileconfig_argvs_match_contract() {
+fn tier3_xcode_argvs_match_contract() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("project.yml"), "name: Demo\n").unwrap();
 
@@ -219,7 +217,6 @@ fn tier3_xcode_and_pkg_and_mobileconfig_argvs_match_contract() {
     let Some(MacosAppSource::Xcode(xcode)) = macos.source() else {
         panic!("expected xcode");
     };
-    let pkg = macos.pkg.as_ref().unwrap();
     let ctx = BTreeMap::from([("version", "1.2.3".to_owned())]);
 
     assert_eq!(
@@ -272,6 +269,17 @@ fn tier3_xcode_and_pkg_and_mobileconfig_argvs_match_contract() {
             "/tmp/export",
         ]
     );
+}
+
+#[test]
+fn pkg_and_mobileconfig_argvs_match_contract() {
+    let config = Config::parse(&fixture("verify-config.yaml")).unwrap();
+    let macos = config.assets.unwrap().targets["darwin-arm64"]
+        .macos
+        .clone()
+        .unwrap();
+    let pkg = macos.pkg.as_ref().unwrap();
+
     assert_eq!(
         pkgbuild_analyze_argv(Path::new("/tmp/payload"), Path::new("/tmp/c.plist")).unwrap(),
         [
@@ -362,12 +370,12 @@ fn tier3_xcode_and_pkg_and_mobileconfig_argvs_match_contract() {
 #[test]
 fn verify_icon_entitlements_distribution_and_payload_owners_pass_and_fail() {
     verify_info_plist_icon_json(r#"{"CFBundleIconName": "AppIcon"}"#, "AppIcon").unwrap();
-    assert!(verify_info_plist_icon_json(r#"{"CFBundleIconName": "Wrong"}"#, "AppIcon").is_err());
+    verify_info_plist_icon_json(r#"{"CFBundleIconName": "Wrong"}"#, "AppIcon").unwrap_err();
 
     verify_assetutil_icon_json(r#"[{"Name": "AppIcon"}]"#, "AppIcon").unwrap();
-    assert!(verify_assetutil_icon_json(r#"[{"Name": "Other"}]"#, "AppIcon").is_err());
+    verify_assetutil_icon_json(r#"[{"Name": "Other"}]"#, "AppIcon").unwrap_err();
 
-    let ents = parse_entitlements_xml(&fixture("entitlements-sample.xml")).unwrap();
+    let mut ents = parse_entitlements_xml(&fixture("entitlements-sample.xml")).unwrap();
     assert_eq!(
         ents.get("com.apple.security.app-sandbox"),
         Some(&EntitlementEntry::Bool(true))
@@ -384,19 +392,16 @@ fn verify_icon_entitlements_distribution_and_payload_owners_pass_and_fail() {
         .clone();
 
     verify_entitlements(&ents, &verify.entitlements).unwrap();
-    let mut missing_ents = ents.clone();
-    missing_ents.remove("com.apple.security.app-sandbox");
-    assert!(verify_entitlements(&missing_ents, &verify.entitlements).is_err());
+    ents.remove("com.apple.security.app-sandbox");
+    verify_entitlements(&ents, &verify.entitlements).unwrap_err();
 
     let dist_xml = fixture("distribution-expected.xml");
     verify_distribution_xml(&dist_xml, verify.distribution.as_ref().unwrap()).unwrap();
-    assert!(
-        verify_distribution_xml(
-            &dist_xml.replace("arm64", "x86_64"),
-            verify.distribution.as_ref().unwrap()
-        )
-        .is_err()
-    );
+    verify_distribution_xml(
+        &dist_xml.replace("arm64", "x86_64"),
+        verify.distribution.as_ref().unwrap(),
+    )
+    .unwrap_err();
 
     let payload_files = indoc! {"
         ./Applications/Demo.app
