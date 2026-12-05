@@ -303,20 +303,6 @@ queue:
       - mise run check:structure passes with an empty [test_files] table in structure-baseline.toml.
       - No test file grows above 800 lines.
 
-  - id: VER-193
-    title: Audit and migrate remaining imperative test fixtures to declarative fixture files
-    scope: crates/*/tests, crates/*/src/**/tests*
-    outcome: >-
-      Every remaining inline multi-line fixture, hand-built JSON/TOML/YAML test payload,
-      and ad-hoc redaction across the workspace is audited and migrated to declarative
-      real-extension files under tests/fixtures/, SnapshotScope, and insta snapshots.
-    blocked_by: []
-    acceptance:
-      - All remaining imperative test builders and inline text fixtures across crates/ are cataloged and migrated to real-extension fixture files or typed builders.
-      - Remaining string-based redactions use SnapshotScope and insta snapshots with zero ast-grep workarounds.
-    notes:
-      - '2026-12-05, operator directed a follow-up audit across all remaining imperative fixtures in verctl to finish adopting the declarative fixtures convention.'
-
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
@@ -688,6 +674,20 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-193
+    title: Audit and migrate remaining imperative test fixtures to declarative fixture files
+    scope: crates/*/tests, crates/*/src/**/tests*
+    outcome: >-
+      Every remaining inline multi-line fixture, hand-built JSON/TOML/YAML test payload,
+      and ad-hoc redaction across the workspace is audited and migrated to declarative
+      real-extension files under tests/fixtures/, SnapshotScope, and insta snapshots.
+    notes:
+      - '2026-12-05, operator directed a follow-up audit across all remaining imperative fixtures in verctl to finish adopting the declarative fixtures convention.'
+    completed: 2026-12-05T10:47:37
+    evidence:
+      - Adopted templates@v0.0.211 declarative fixture rules and ctl-fixture 0.9.0-rc.1, migrated all 22 CARGO_MANIFEST_DIR and include_str!(concat!(...)) test sites across verctl to fixtures!/fixture!/suite!/git_repo, and moved stray testdata directories into tests/fixtures/.
+    disposition: completed
+
   - id: VER-185
     title: >-
       Native Version PR push via GitHub Verified commits and pure-Rust Smart HTTP

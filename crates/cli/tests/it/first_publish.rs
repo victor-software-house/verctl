@@ -156,12 +156,10 @@ impl<'suite> World<'suite> {
     fn fake_cargo(&self) {
         let real = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
         let tools = self.tools.path().display().to_string();
-        let script = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/first_publish/fake-cargo.sh"
-        ))
-        .replace("__REAL__", &real)
-        .replace("__TOOLS__", &tools);
+        let script = verctl_test_support::fixture!("first_publish/fake-cargo.sh")
+            .text()
+            .replace("__REAL__", &real)
+            .replace("__TOOLS__", &tools);
         let cargo = self.tools.file("bin/cargo", script);
         fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
     }

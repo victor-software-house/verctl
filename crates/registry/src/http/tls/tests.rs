@@ -366,12 +366,9 @@ async fn probe_url_with_classifies_supported_and_outage_against_local_mock() {
 #[test]
 #[ignore = "probes live HTTPS endpoints for TLS 1.3 X25519MLKEM768 support"]
 fn live_pq_tls_host_ledger_check() {
-    use std::path::Path;
+    use super::probe::run_embedded_probe_from_env;
 
-    use super::probe::run_probe_from_env;
-
-    let hosts_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/http/tls/hosts.toml");
-    let report = run_probe_from_env(&hosts_path).expect("probe PQ host ledger");
+    let report = run_embedded_probe_from_env().expect("probe PQ host ledger");
     let json = serde_json::to_string_pretty(&report).expect("serialize report");
     assert!(
         report.regressed.is_empty(),

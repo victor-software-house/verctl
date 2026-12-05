@@ -209,10 +209,7 @@ fn write_parity_workspace(root: &Root<'_>) {
     );
     root.file(
         "crates/parity-demo/Cargo.toml",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/cargo_parity/member-cargo.toml"
-        )),
+        verctl_test_support::fixture!("cargo_parity/member-cargo.toml").text(),
     );
 }
 

@@ -5,7 +5,10 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub use ctl_fixture::{BuiltRepo, GitScenario, Root, Suite, TestRepo};
+pub use ctl_fixture::{
+    BuiltRepo, FixtureDir, FixtureFile, GitScenario, Root, Suite, TestRepo, fixture, fixtures,
+    suite,
+};
 use indoc::{formatdoc, indoc};
 use insta::internals::SettingsBindDropGuard;
 

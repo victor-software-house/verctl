@@ -1,10 +1,8 @@
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::Path;
 
 use indoc::indoc;
 use verctl_core::config::{Config, IcloudEnvironment, MacosAppSource};
-use verctl_test_support::{SnapshotScope, Suite};
+use verctl_test_support::{SnapshotScope, Suite, fixtures};
 
 use super::bundle::{actool_argv, check_arm64_archs, codesign_argv, lipo_archs_argv};
 use super::mobileconfig::{cms_sign_argv, plutil_lint_argv};
@@ -21,10 +19,7 @@ use super::xml::{
 };
 
 fn fixture(name: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/macos_package")
-        .join(name);
-    fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
+    fixtures!("macos_package").read(name)
 }
 
 #[test]

@@ -154,3 +154,19 @@ pub(crate) fn repo_root() -> PathBuf {
         .expect("workspace root")
         .to_path_buf()
 }
+
+/// Raw bytes of `crates/cli/src/instructions.md` for binary parity checks.
+pub(crate) fn instructions_bytes() -> Vec<u8> {
+    fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/instructions.md"))
+        .expect("instructions")
+}
+
+/// Read a recorded branch-rules JSON fixture under `tests/testdata/rules/`.
+pub(crate) fn rules_fixture(name: &str) -> String {
+    fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/testdata/rules")
+            .join(name),
+    )
+    .expect("read rules fixture")
+}

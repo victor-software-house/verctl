@@ -7,7 +7,8 @@ use rstest::rstest;
 use tokio::task;
 use verctl_core::repo::Repo;
 use verctl_test_support::{
-    BuiltRepo, GitScenario, SnapshotScope, Suite, TestRepo, fragment as demo_fragment, git,
+    BuiltRepo, GitScenario, SnapshotScope, Suite, TestRepo, fixtures, fragment as demo_fragment,
+    git,
 };
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
@@ -15,10 +16,6 @@ use super::{
     AddedBy, VersionCommit, added_by, added_by_from, candidate_deletions, file_at, origin_url,
     tagged_commit,
 };
-
-fn fixtures_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
-}
 
 /// The version a `VERSION` fixture contains, or `None` for an empty file.
 fn version_file(raw: &str) -> Option<String> {
@@ -35,7 +32,7 @@ fn fragment(bump: &str, summary: &str) -> String {
 /// with a stray fragment added and deleted between them by commits that
 /// set no version. Materialized from `tests/fixtures/two-candidates/`.
 fn two_candidates<'suite>(suite: &'suite Suite, name: &str) -> BuiltRepo<'suite> {
-    GitScenario::from_numbered_dir(suite.scenario(name), fixtures_dir().join("two-candidates"))
+    fixtures!("two-candidates").git_repo(suite.scenario(name))
 }
 
 #[test]

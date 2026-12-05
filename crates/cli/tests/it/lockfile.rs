@@ -4,17 +4,12 @@
 //! for a two-package workspace. Each has an old and a new copy, where `a` moves
 //! from 1.0.0 to 1.1.0.
 
-use std::fs;
-use std::path::Path;
-
 use indoc::{formatdoc, indoc};
 use verctl::lockfile::{Change, Format, Kind, Lockfile, kind};
+use verctl_test_support::fixtures;
 
 fn read(name: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/testdata/lockfiles")
-        .join(name);
-    fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    fixtures!("lockfiles").read(name)
 }
 
 fn parse(format: Format, text: &str) -> Lockfile {

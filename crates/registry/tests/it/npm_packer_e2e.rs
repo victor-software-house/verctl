@@ -1,50 +1,40 @@
 //! End-to-end integration tests exercising real `bun`, `pnpm`, `npm`, and
 //! `yarn` packers against a local wiremock `CouchDB` registry.
 
-use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 use tokio::task::spawn_blocking;
 use verctl_core::publisher_spec::NpmPacker;
 use verctl_registry::npm::{NpmPublishOutcome, npm_publish, pack_publish_document_with};
-use verctl_test_support::{Root, Suite};
+use verctl_test_support::{Root, Suite, fixtures, suite};
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
-fn fixtures_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/npm_packer_e2e")
-}
-
-fn seed_package(dir: &Root<'_>, packer: NpmPacker) {
-    let fixtures = fixtures_dir();
-    dir.copy_fixture_dir(fixtures.join("base"));
-    if matches!(packer, NpmPacker::Yarn) {
-        dir.copy_fixture_dir(fixtures.join("yarn"));
-    }
+fn seed_package<'suite>(suite: &'suite Suite, label: &str, packer: NpmPacker) -> Root<'suite> {
+    let fx = fixtures!("npm_packer_e2e");
+    suite
+        .seed(label, fx.dir("base"))
+        .maybe_overlay(matches!(packer, NpmPacker::Yarn).then(|| fx.dir("yarn")))
 }
 
 #[test]
 fn e2e_fixture_seeds_manifest_readme_and_yarn_config() {
-    let suite = Suite::new("npm-e2e-fixture-seed");
-    let yarn_dir = suite.scenario("yarn");
-    seed_package(&yarn_dir, NpmPacker::Yarn);
+    let suite = suite!();
+    let yarn_dir = seed_package(&suite, "yarn", NpmPacker::Yarn);
     let parsed: Value = serde_json::from_str(&yarn_dir.read("package.json")).expect("json");
-    let expected_readme =
-        fs::read_to_string(fixtures_dir().join("base/README.md")).expect("read fixture README");
+    let expected_readme = fixtures!("npm_packer_e2e").read("base/README.md");
     assert_eq!(parsed["name"], "@verctl-e2e/demo");
     assert_eq!(parsed["version"], "1.2.3");
     assert_eq!(yarn_dir.read("README.md"), expected_readme);
-    assert!(yarn_dir.path().join(".yarnrc.yml").is_file());
+    assert!(yarn_dir.exists(".yarnrc.yml"));
 }
 
 #[tokio::test]
 #[ignore = "requires MISE_ENV=e2e with pinned bun, pnpm, npm, and yarn on PATH"]
 async fn real_packers_pack_and_publish_to_mock_registry() {
-    let suite = Suite::new("npm-real-packers-e2e");
-    let expected_readme =
-        fs::read_to_string(fixtures_dir().join("base/README.md")).expect("read fixture README");
+    let suite = suite!();
+    let expected_readme = fixtures!("npm_packer_e2e").read("base/README.md");
     let server = MockServer::start().await;
     let uri = server.uri();
     let captured: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
@@ -68,9 +58,8 @@ async fn real_packers_pack_and_publish_to_mock_registry() {
         ("npm", NpmPacker::Npm),
         ("yarn", NpmPacker::Yarn),
     ] {
-        let dir = suite.scenario(label);
-        seed_package(&dir, packer);
-        let manifest_path = dir.path().join("package.json");
+        let dir = seed_package(&suite, label, packer);
+        let manifest_path = dir.join("package.json");
         let req_uri = uri.clone();
         let outcome = spawn_blocking(move || {
             let packed = pack_publish_document_with(

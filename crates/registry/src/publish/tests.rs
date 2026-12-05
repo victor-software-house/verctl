@@ -35,17 +35,14 @@ fn make_crate_tarball(dir: &Path, name: &str, version: &str, files: &[(&str, &st
 
 #[test]
 fn read_new_crate_parses_metadata_readme_and_dependencies() {
-    let suite = Suite::new("registry-publish");
+    let suite = verctl_test_support::suite!();
     let dir = suite.scenario("read-new-crate");
-    let manifest = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/publish/full-crate.toml"
-    ));
+    let manifest = verctl_test_support::fixture!("publish/full-crate.toml").text();
     let tarball = make_crate_tarball(
         dir.path(),
         "demo",
         "0.2.0",
-        &[("Cargo.toml", manifest), ("README.md", "# Demo\n")],
+        &[("Cargo.toml", manifest.as_str()), ("README.md", "# Demo\n")],
     );
 
     let metadata = read_new_crate(&tarball, "demo", "0.2.0").unwrap();

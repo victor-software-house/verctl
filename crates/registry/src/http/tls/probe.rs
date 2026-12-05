@@ -275,6 +275,17 @@ impl PqHostLedger {
     }
 }
 
+/// Run [`run_probe_from_env`] against this crate's checked-in
+/// `src/http/tls/hosts.toml` ledger.
+///
+/// # Errors
+///
+/// Returns the same errors as [`run_probe_from_env`].
+pub fn run_embedded_probe_from_env() -> Result<PqProbeReport> {
+    let hosts_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/http/tls/hosts.toml");
+    run_probe_from_env(&hosts_path)
+}
+
 /// Persist a JSON probe report when `VERCTL_PQ_REPORT_PATH` is set and rewrite
 /// `hosts_path` in place via `toml_edit` when `VERCTL_PQ_APPLY=1` and
 /// promotions were discovered.

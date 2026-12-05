@@ -781,21 +781,12 @@ fn demo_fragment(summary: &str, group: Option<Group>) -> Fragment {
 /// The fixtures are a recorded fragment and the section it renders.
 #[test]
 fn a_multi_paragraph_fragment_stays_inside_its_entry() {
-    let fragment = fragment::parse_str(
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/testdata/changelog/multi-paragraph.fragment.md"
-        )),
-        "multi-paragraph.md",
-    )
-    .unwrap();
+    let raw = verctl_test_support::fixture!("changelog/multi-paragraph.fragment.md").text();
+    let fragment = fragment::parse_str(&raw, "multi-paragraph.md").unwrap();
     let fragments = [fragment, demo_fragment("Second", None)];
     assert_eq!(
         release::changelog_sections(&demo_plan(), &fragments).unwrap(),
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/testdata/changelog/multi-paragraph.section.md"
-        ))
+        verctl_test_support::fixture!("changelog/multi-paragraph.section.md").text()
     );
 }
 

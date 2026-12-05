@@ -484,10 +484,7 @@ fn ctl_core_repo<'suite>(suite: &'suite Suite, name: &str) -> Repo<'suite> {
     let repo = Repo::new(
         suite,
         name,
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/content/ctl-core.yaml"
-        )),
+        &verctl_test_support::fixture!("content/ctl-core.yaml").text(),
     );
     repo.write(
         "Cargo.toml",
@@ -888,12 +885,9 @@ fn js_repo<'suite>(suite: &'suite Suite, scenario: &str, name: &str, lock: &str)
     repo
 }
 
-/// A lockfile from `tests/testdata/lockfiles`.
+/// A lockfile from `tests/fixtures/lockfiles`.
 fn testdata(name: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/testdata/lockfiles")
-        .join(name);
-    fs::read_to_string(path).expect("testdata")
+    verctl_test_support::fixtures!("lockfiles").read(name)
 }
 
 #[test]

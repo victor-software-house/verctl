@@ -1,13 +1,10 @@
 use serde_json::{Value, json};
+use verctl_test_support::fixture;
 
 use super::{CRATES_IO_OPENAPI_URL, verify};
 
 fn sample_spec() -> Value {
-    serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/crates_io_openapi_sample.json"
-    )))
-    .unwrap()
+    serde_json::from_str(&fixture!("crates_io_openapi_sample.json").text()).unwrap()
 }
 
 #[test]
