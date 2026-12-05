@@ -9,7 +9,6 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail, ensure};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use gix::hash::Kind as HashKind;
 use reqwest::StatusCode;
 use reqwest::blocking::Client;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue, USER_AGENT};
@@ -40,7 +39,7 @@ pub(crate) fn push_branch(
 
     let advertisement = discover_refs(&client, base, &auth, token)?;
     let ref_name = format!("refs/heads/{branch}");
-    let null_oid = gix::ObjectId::null(HashKind::Sha1);
+    let null_oid = gix::ObjectId::null(repo.object_hash());
     let old_oid = advertisement
         .refs
         .get(&ref_name)
@@ -51,7 +50,7 @@ pub(crate) fn push_branch(
     }
 
     let objects = pack::collect_push_objects(repo, new_oid, &advertisement.have_oids)?;
-    let pack_bytes = pack::encode_pack_v2(&objects)?;
+    let pack_bytes = pack::encode_pack_v2(&objects, repo.object_hash())?;
 
     let caps = ReceiveCaps {
         report_status: advertisement.capabilities.contains("report-status"),

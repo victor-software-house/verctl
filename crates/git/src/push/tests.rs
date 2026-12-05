@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::slice;
 
+use anyhow::{Context, Result};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use indoc::indoc;
@@ -71,6 +72,69 @@ fn tree_entries(bare_dir: &Path, rev: &str) -> Vec<(String, String)> {
             let mode = meta.split_whitespace().next().expect("ls-tree mode");
             (mode.to_owned(), path.to_owned())
         })
+        .collect()
+}
+
+fn unpack_strict(bare_dir: &Path, pack_bytes: &[u8]) {
+    let mut unpack = Command::new("git")
+        .current_dir(bare_dir)
+        .args(["unpack-objects", "--strict"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn git unpack-objects");
+    unpack
+        .stdin
+        .take()
+        .expect("pack stdin")
+        .write_all(pack_bytes)
+        .expect("write pack");
+    let output = unpack.wait_with_output().expect("wait unpack-objects");
+    assert!(
+        output.status.success(),
+        "git unpack-objects --strict failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn commit_cargo_change(repo_dir: &Path, message: &str) -> Result<gix::ObjectId> {
+    let repo = discover(repo_dir)?;
+    let workdir = absolute_workdir(&repo)?;
+    let parent = repo.head_commit()?;
+    write_commit_on_branch(
+        &repo,
+        &workdir,
+        &parent,
+        "verctl/release/main",
+        message,
+        &[repo_dir.join("Cargo.toml")],
+    )?
+    .context("expected Cargo.toml commit")
+}
+
+async fn push_via_blocking(
+    repo_path: &Path,
+    server: &MockServer,
+    new_oid: gix::ObjectId,
+    token: &str,
+) -> Result<()> {
+    let repo_path = repo_path.to_path_buf();
+    let url = format!("{}/owner/repo.git", server.uri());
+    let token = token.to_owned();
+    task::spawn_blocking(move || {
+        let repo = discover(&repo_path)?;
+        push_branch(&repo, &url, "verctl/release/main", new_oid, &token)
+    })
+    .await
+    .context("join push task")?
+}
+
+fn gpgsig_header_lines(raw_commit: &str) -> Vec<&str> {
+    raw_commit
+        .lines()
+        .take_while(|line| !line.is_empty())
+        .filter(|line| line.starts_with("gpgsig ") || line.starts_with(' '))
         .collect()
 }
 
@@ -191,28 +255,8 @@ fn pack_v2_validates_with_git_unpack_and_preserves_modes() {
     let remote_oids = BTreeSet::from([gix::ObjectId::from_hex(base_sha.as_bytes()).unwrap()]);
     let objects = pack::collect_push_objects(&repo, new_oid, &remote_oids).unwrap();
     assert!(!objects.is_empty());
-    let pack_bytes = pack::encode_pack_v2(&objects).unwrap();
-
-    let mut unpack = Command::new("git")
-        .current_dir(bare.path())
-        .args(["unpack-objects", "--strict"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn git unpack-objects");
-    unpack
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(&pack_bytes)
-        .expect("write pack");
-    let output = unpack.wait_with_output().expect("wait unpack-objects");
-    assert!(
-        output.status.success(),
-        "git unpack-objects --strict failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let pack_bytes = pack::encode_pack_v2(&objects, repo.object_hash()).unwrap();
+    unpack_strict(bare.path(), &pack_bytes);
 
     let entries = tree_entries(bare.path(), &new_oid.to_string());
     assert_eq!(
@@ -789,5 +833,390 @@ fn prepare_branch_changes_deduplicates_paths_and_skips_noops() {
                 previous_mode: Some(EntryMode::Regular),
             },
         ]
+    );
+}
+
+#[test]
+fn collect_push_objects_skips_unchanged_subtrees_in_o_changed() {
+    let suite = Suite::new("git-pack-o-changed");
+    let built = GitScenario::new(suite.scenario("src"))
+        .step("base", "init", |repo| {
+            repo.file("unchanged/deep/a.txt", "alpha\n");
+            repo.file("unchanged/deep/b.txt", "beta\n");
+            repo.file("Cargo.toml", "version = \"0.1.0\"\n");
+        })
+        .build();
+    let base_oid = gix::ObjectId::from_hex(built.sha("base").as_bytes()).unwrap();
+
+    let bare = suite.scenario("bare");
+    git(
+        bare.path(),
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            built.path().to_str().expect("utf8"),
+            ".",
+        ],
+    );
+
+    built.root().file("Cargo.toml", "version = \"0.1.1\"\n");
+    let new_oid = commit_cargo_change(built.path(), "chore(release): bump version").unwrap();
+    let repo = discover(built.path()).unwrap();
+
+    let objects = pack::collect_push_objects(&repo, new_oid, &BTreeSet::from([base_oid])).unwrap();
+    let kinds: Vec<u8> = objects.iter().map(|object| object.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![1, 2, 3],
+        "only the new commit, root tree, and changed blob should be packed"
+    );
+    assert_eq!(
+        objects[2].bytes, b"version = \"0.1.1\"\n",
+        "packed blob must be the updated Cargo.toml"
+    );
+
+    let pack_bytes = pack::encode_pack_v2(&objects, repo.object_hash()).unwrap();
+    unpack_strict(bare.path(), &pack_bytes);
+    assert_eq!(
+        tree_entries(bare.path(), &new_oid.to_string()),
+        vec![
+            ("100644".to_owned(), "Cargo.toml".to_owned()),
+            ("100644".to_owned(), "unchanged/deep/a.txt".to_owned()),
+            ("100644".to_owned(), "unchanged/deep/b.txt".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn collect_push_objects_diffs_nested_directory_without_repacking_siblings() {
+    let suite = Suite::new("git-pack-nested-diff");
+    let built = GitScenario::new(suite.scenario("src"))
+        .step("base", "init", |repo| {
+            repo.file("crates/app/Cargo.toml", "version = \"0.1.0\"\n");
+            repo.file("crates/app/src/lib.rs", "pub fn ok() {}\n");
+            repo.file("unchanged/deep/a.txt", "alpha\n");
+        })
+        .build();
+    let base_oid = gix::ObjectId::from_hex(built.sha("base").as_bytes()).unwrap();
+
+    let bare = suite.scenario("bare");
+    git(
+        bare.path(),
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            built.path().to_str().expect("utf8"),
+            ".",
+        ],
+    );
+
+    let nested_manifest = built
+        .root()
+        .file("crates/app/Cargo.toml", "version = \"0.1.1\"\n");
+    let repo = discover(built.path()).unwrap();
+    let workdir = absolute_workdir(&repo).unwrap();
+    let parent = repo.head_commit().unwrap();
+    let new_oid = write_commit_on_branch(
+        &repo,
+        &workdir,
+        &parent,
+        "verctl/release/main",
+        "chore(release): bump nested manifest",
+        &[nested_manifest],
+    )
+    .unwrap()
+    .expect("commit oid");
+
+    let objects = pack::collect_push_objects(&repo, new_oid, &BTreeSet::from([base_oid])).unwrap();
+    let kinds: Vec<u8> = objects.iter().map(|object| object.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![1, 2, 2, 2, 3],
+        "must pack only commit, root/crates/app trees, and updated manifest blob"
+    );
+
+    let pack_bytes = pack::encode_pack_v2(&objects, repo.object_hash()).unwrap();
+    unpack_strict(bare.path(), &pack_bytes);
+    assert_eq!(
+        tree_entries(bare.path(), &new_oid.to_string()),
+        vec![
+            ("100644".to_owned(), "crates/app/Cargo.toml".to_owned()),
+            ("100644".to_owned(), "crates/app/src/lib.rs".to_owned()),
+            ("100644".to_owned(), "unchanged/deep/a.txt".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn collect_push_objects_peels_annotated_remote_tag() {
+    let suite = Suite::new("git-pack-annotated-tag");
+    let built = GitScenario::new(suite.scenario("src"))
+        .step("root", "root commit", |repo| {
+            repo.file("README.md", "root\n");
+            repo.file("Cargo.toml", "version = \"0.1.0\"\n");
+        })
+        .step("base", "second commit", |repo| {
+            repo.file("Cargo.toml", "version = \"0.1.1\"\n");
+        })
+        .build();
+
+    git(built.path(), &["tag", "-a", "v0.1.0", "-m", "release"]);
+    let tag_sha = git(built.path(), &["rev-parse", "v0.1.0"]);
+    assert_ne!(
+        tag_sha,
+        built.sha("base"),
+        "annotated tag OID must differ from target commit OID"
+    );
+    let tag_oid = gix::ObjectId::from_hex(tag_sha.as_bytes()).unwrap();
+
+    built.root().file("Cargo.toml", "version = \"0.1.2\"\n");
+    let new_oid = commit_cargo_change(built.path(), "chore(release): version packages").unwrap();
+    let repo = discover(built.path()).unwrap();
+
+    let objects = pack::collect_push_objects(&repo, new_oid, &BTreeSet::from([tag_oid])).unwrap();
+    let commit_count = objects.iter().filter(|object| object.kind == 1).count();
+    assert_eq!(
+        commit_count, 1,
+        "annotated remote tag must peel to base commit"
+    );
+    assert_eq!(objects.len(), 3);
+}
+
+#[tokio::test]
+async fn smart_http_push_updates_existing_branch_and_skips_noop() {
+    let suite = Suite::new("git-smart-http-update");
+    let built = GitScenario::new(suite.scenario("repo"))
+        .step("base", "init", |repo| {
+            repo.file("Cargo.toml", "version = \"0.1.0\"\n");
+        })
+        .build();
+    let base_sha = built.sha("base").to_owned();
+    built.root().file("Cargo.toml", "version = \"0.1.1\"\n");
+    let new_oid = commit_cargo_change(built.path(), "chore(release): version packages").unwrap();
+    let new_hex = new_oid.to_string();
+    let token = "ghs_secret_update_token_42";
+
+    let update_server = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/owner/repo.git/info/refs"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(info_refs_body(
+            &[(&base_sha, "refs/heads/verctl/release/main")],
+            "report-status side-band-64k",
+        )))
+        .mount(&update_server)
+        .await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/owner/repo.git/git-receive-pack"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(sideband_response(
+            None,
+            &["unpack ok", "ok refs/heads/verctl/release/main"],
+        )))
+        .mount(&update_server)
+        .await;
+
+    push_via_blocking(built.path(), &update_server, new_oid, token)
+        .await
+        .expect("update push succeeded");
+
+    let requests = update_server.received_requests().await.unwrap();
+    let post = requests
+        .iter()
+        .find(|req| req.method == "POST")
+        .expect("POST request recorded");
+    let expected_cmd = format!("{base_sha} {new_hex} refs/heads/verctl/release/main\0");
+    assert!(
+        post.body
+            .windows(expected_cmd.len())
+            .any(|window| window == expected_cmd.as_bytes()),
+        "existing branch update must send old_oid -> new_oid command"
+    );
+
+    let noop_server = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/owner/repo.git/info/refs"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(info_refs_body(
+            &[(&new_hex, "refs/heads/verctl/release/main")],
+            "report-status side-band-64k",
+        )))
+        .mount(&noop_server)
+        .await;
+
+    push_via_blocking(built.path(), &noop_server, new_oid, token)
+        .await
+        .expect("noop push succeeded");
+
+    let noop_requests = noop_server.received_requests().await.unwrap();
+    let post_count = noop_requests
+        .iter()
+        .filter(|req| req.method == "POST")
+        .count();
+    assert_eq!(post_count, 0, "noop push must not POST git-receive-pack");
+    assert_eq!(
+        noop_requests.len(),
+        1,
+        "noop push should only GET info/refs"
+    );
+}
+
+#[tokio::test]
+async fn smart_http_push_handles_non_sideband_and_http_errors_with_redaction() {
+    let suite = Suite::new("git-smart-http-errors");
+    let built = GitScenario::new(suite.scenario("repo"))
+        .step("base", "init", |repo| {
+            repo.file("Cargo.toml", "version = \"0.1.0\"\n");
+        })
+        .build();
+    let base_sha = built.sha("base").to_owned();
+    built.root().file("Cargo.toml", "version = \"0.1.1\"\n");
+    let new_oid = commit_cargo_change(built.path(), "chore(release): version packages").unwrap();
+    let token = "ghs_secret_error_token_77";
+
+    let mut plain_status = Vec::new();
+    plain_status.extend_from_slice(&pkt(b"unpack ok\n"));
+    plain_status.extend_from_slice(&pkt(b"ok refs/heads/verctl/release/main\n"));
+    plain_status.extend_from_slice(b"0000");
+
+    let plain_server = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/owner/repo.git/info/refs"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(info_refs_body(
+            &[(&base_sha, "refs/heads/main")],
+            "report-status",
+        )))
+        .mount(&plain_server)
+        .await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/owner/repo.git/git-receive-pack"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(plain_status))
+        .mount(&plain_server)
+        .await;
+
+    push_via_blocking(built.path(), &plain_server, new_oid, token)
+        .await
+        .expect("non-sideband push succeeded");
+
+    let unauthorized_server = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/owner/repo.git/info/refs"))
+        .respond_with(
+            ResponseTemplate::new(401).set_body_string(format!("unauthorized for {token}\n")),
+        )
+        .mount(&unauthorized_server)
+        .await;
+
+    let err = push_via_blocking(built.path(), &unauthorized_server, new_oid, token)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        format!("{err:#}"),
+        "git push ref discovery failed (HTTP 401): unauthorized for <redacted>"
+    );
+
+    let failed_receive_server = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/owner/repo.git/info/refs"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(info_refs_body(
+            &[(&base_sha, "refs/heads/main")],
+            "report-status",
+        )))
+        .mount(&failed_receive_server)
+        .await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/owner/repo.git/git-receive-pack"))
+        .respond_with(
+            ResponseTemplate::new(500).set_body_string(format!("server rejected {token}")),
+        )
+        .mount(&failed_receive_server)
+        .await;
+
+    let err = push_via_blocking(built.path(), &failed_receive_server, new_oid, token)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        format!("{err:#}"),
+        "git push rejected by server (HTTP 500): server rejected <redacted>"
+    );
+}
+
+#[test]
+fn openpgp_signing_and_edge_cases() {
+    let suite = Suite::new("git-openpgp-signing");
+    let built = GitScenario::new(suite.scenario("repo"))
+        .step("base", "init", |repo| {
+            repo.file("Cargo.toml", "version = \"0.1.0\"\n");
+        })
+        .build();
+    let stub_dir = suite.scenario("stub");
+    let pgp_stub = stub_dir.file(
+        "fake-gpg.sh",
+        indoc! {r"
+            #!/bin/sh
+            cat >/dev/null
+            printf '%s\n' '-----BEGIN PGP SIGNATURE-----' 'UEdQU0lH' '-----END PGP SIGNATURE-----'
+        "},
+    );
+    fs::set_permissions(&pgp_stub, Permissions::from_mode(0o755)).unwrap();
+    let bad_stub = stub_dir.file(
+        "bad-gpg.sh",
+        indoc! {r"
+            #!/bin/sh
+            cat >/dev/null
+            printf '%s\n' 'not a signature'
+        "},
+    );
+    fs::set_permissions(&bad_stub, Permissions::from_mode(0o755)).unwrap();
+
+    built.root().file("Cargo.toml", "version = \"0.1.1\"\n");
+    git(built.path(), &["config", "commit.gpgsign", "true"]);
+    git(built.path(), &["config", "gpg.format", "openpgp"]);
+    git(
+        built.path(),
+        &["config", "gpg.program", pgp_stub.to_str().unwrap()],
+    );
+    git(built.path(), &["config", "user.signingkey", "ABCD1234"]);
+
+    let signed_oid = commit_cargo_change(built.path(), "chore: openpgp signed").unwrap();
+    let signed_raw = git(built.path(), &["cat-file", "-p", &signed_oid.to_string()]);
+    assert_eq!(
+        gpgsig_header_lines(&signed_raw),
+        vec![
+            "gpgsig -----BEGIN PGP SIGNATURE-----",
+            " UEdQU0lH",
+            " -----END PGP SIGNATURE-----",
+        ]
+    );
+
+    git(built.path(), &["config", "commit.gpgsign", "false"]);
+    let unsigned_oid = commit_cargo_change(built.path(), "chore: unsigned").unwrap();
+    let unsigned_raw = git(built.path(), &["cat-file", "-p", &unsigned_oid.to_string()]);
+    assert!(
+        gpgsig_header_lines(&unsigned_raw).is_empty(),
+        "{unsigned_raw}"
+    );
+
+    git(built.path(), &["config", "commit.gpgsign", "true"]);
+    git(built.path(), &["config", "gpg.format", "ssh"]);
+    git(built.path(), &["config", "user.signingkey", "key::"]);
+    let err = commit_cargo_change(built.path(), "chore: empty key literal").unwrap_err();
+    assert_eq!(
+        format!("{err:#}"),
+        "user.signingkey `key::` literal is empty"
+    );
+
+    git(built.path(), &["config", "gpg.format", "openpgp"]);
+    git(
+        built.path(),
+        &["config", "gpg.program", bad_stub.to_str().unwrap()],
+    );
+    git(built.path(), &["config", "user.signingkey", "ABCD1234"]);
+    let err = commit_cargo_change(built.path(), "chore: bad signature").unwrap_err();
+    assert_eq!(
+        format!("{err:#}"),
+        format!(
+            "{} did not emit an armored PGP signature",
+            bad_stub.display()
+        )
     );
 }
