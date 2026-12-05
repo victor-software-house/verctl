@@ -118,7 +118,7 @@ fn pkt_line_roundtrip_and_ref_advertisement_parsing() {
         lines,
         [PktLine::Flush, PktLine::Delim, PktLine::ResponseEnd]
     );
-    assert!(parse_pkt_lines(b"0003").is_err());
+    let _ = parse_pkt_lines(b"0003").unwrap_err();
 }
 
 /// Emitted PACK v2 bytes pass `git unpack-objects --strict` into a real bare
@@ -683,7 +683,7 @@ fn ssh_key_literal_writes_0600_temp_file_for_program() {
         indoc! {r"
             #!/bin/sh
             cat >/dev/null
-            printf '-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----\n'
+            printf '%s\n' '-----BEGIN SSH SIGNATURE-----' 'U1NIU0lH' '-----END SSH SIGNATURE-----'
         "},
     );
     fs::set_permissions(&stub, Permissions::from_mode(0o755)).unwrap();

@@ -7,7 +7,7 @@ use std::io::Write as _;
 use anyhow::{Context, Result, bail};
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
-use gix::hash::Kind as HashKind;
+use gix::hash::{self, Kind as HashKind};
 use gix::objs::Kind as ObjKind;
 use gix::objs::tree::EntryKind;
 
@@ -199,7 +199,7 @@ pub(super) fn encode_pack_v2(objects: &[PackObject]) -> Result<Vec<u8>> {
         pack.extend_from_slice(&compressed);
     }
 
-    let mut hasher = gix::hash::hasher(HashKind::Sha1);
+    let mut hasher = hash::hasher(HashKind::Sha1);
     hasher.update(&pack);
     let digest = hasher
         .try_finalize()

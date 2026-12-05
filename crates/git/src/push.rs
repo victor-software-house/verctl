@@ -168,10 +168,9 @@ pub(crate) fn parse_ref_advertisement(body: &[u8]) -> Result<RefAdvertisement> {
         let line = raw.strip_suffix(b"\n").unwrap_or(&raw);
         let (head, caps_bytes) = if first_ref_line {
             first_ref_line = false;
-            match line.iter().position(|&byte| byte == 0) {
-                Some(nul) => (&line[..nul], Some(&line[nul + 1..])),
-                None => (line, None),
-            }
+            line.iter()
+                .position(|&byte| byte == 0)
+                .map_or((line, None), |nul| (&line[..nul], Some(&line[nul + 1..])))
         } else {
             (line, None)
         };

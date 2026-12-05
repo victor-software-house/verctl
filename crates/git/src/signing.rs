@@ -1,4 +1,4 @@
-//! Caller-key SSH and OpenPGP commit signing honoring resolved git config
+//! Caller-key SSH and `OpenPGP` commit signing honoring resolved git config
 //! (`commit.gpgsign`, `gpg.format`, `user.signingkey`, `gpg.ssh.program`, and
 //! `gpg.program`).
 
