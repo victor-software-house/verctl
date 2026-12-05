@@ -114,7 +114,8 @@ async fn a_deleted_fork_is_a_fork() {
 
 #[test]
 fn rejects_non_github() {
-    parse_remote("https://gitlab.com/acme/app.git").unwrap_err();
+    let err = parse_remote("https://gitlab.com/acme/app.git").unwrap_err();
+    insta::assert_snapshot!(format!("{err:#}"), @"origin is not GitHub (gitlab.com)");
 }
 
 const OWNER: &str = "acme";

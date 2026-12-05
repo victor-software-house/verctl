@@ -287,6 +287,7 @@ fn one_document_pins_every_release_exactly() {
     ];
     let suite = Suite::new("pins");
     let mut failures = Vec::new();
+    let mut scope = SnapshotScope::new().omit_expression();
     for (index, (label, patterns, version, outcome)) in cases.into_iter().enumerate() {
         let root = suite.scenario(&format!("case-{index}"));
         let path = root.file(DOC, BEFORE);
@@ -301,13 +302,13 @@ fn one_document_pins_every_release_exactly() {
                 assert_eq!(root.read(DOC), after, "{label}");
             }
             Outcome::Fails => {
-                let report = format!("{:#}", result.unwrap_err())
-                    .replace(&root.path().display().to_string(), "<root>");
-                failures.push(format!("{label}: {report}"));
+                scope = scope.path(root.path(), "<root>");
+                failures.push(format!("{label}: {:#}", result.unwrap_err()));
                 assert_eq!(root.read(DOC), BEFORE, "{label}");
             }
         }
     }
+    let _guard = scope.bind_to_scope();
     insta::assert_snapshot!(failures.join("\n"), @r#"
     the same spelling left at the default arity fails: pin <root>/README.md: pattern "verctl@{version}" matches 2 times, expected exactly once
     a spelling declared more often than the file says it fails: pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected exactly 2 times

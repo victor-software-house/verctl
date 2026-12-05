@@ -64,7 +64,12 @@ fn new_gives_each_upload_its_token() {
 /// Without `--new`, both tokens still fail.
 #[test]
 fn both_tokens_still_fail_without_new() {
-    RegistryToken::resolve(Some("secr3t".into()), Some("trust3d".into()), "X").unwrap_err();
+    let error =
+        RegistryToken::resolve(Some("secr3t".into()), Some("trust3d".into()), "X").unwrap_err();
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @"VERCTL_REGISTRY_TOKEN and VERCTL_TRUSTED_PUBLISHING_TOKEN are both set: use OIDC trusted publishing for crates.io in CI, or set only VERCTL_REGISTRY_TOKEN locally or for a non-crates.io registry"
+    );
 }
 
 /// `--new` without the registry token fails naming the variable and local

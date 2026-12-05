@@ -183,7 +183,8 @@ fn pkt_line_roundtrip_and_ref_advertisement_parsing() {
         lines,
         [PktLine::Flush, PktLine::Delim, PktLine::ResponseEnd]
     );
-    let _ = parse_pkt_lines(b"0003").unwrap_err();
+    let err = parse_pkt_lines(b"0003").unwrap_err();
+    insta::assert_snapshot!(format!("{err:#}"), @"invalid pkt-line length 0003");
 }
 
 /// Emitted PACK v2 bytes pass `git unpack-objects --strict` into a real bare

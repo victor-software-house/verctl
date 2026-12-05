@@ -1,12 +1,6 @@
 //! The merge-base version guard: a manifest version must match the default
 //! branch unless exempt.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "fixture setup unwraps; a broken fixture fails the test"
-)]
-
 use std::env;
 use std::ffi::OsString;
 use std::path::Path;

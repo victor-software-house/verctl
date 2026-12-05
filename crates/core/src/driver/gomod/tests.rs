@@ -50,9 +50,13 @@ fn a_quoted_path_and_crlf_are_kept() {
 #[test]
 fn another_comment_is_not_a_version() {
     let raw = "module example.com/demo // Deprecated: use example.com/next\n";
-    let error = read(raw).unwrap_err();
-    assert!(format!("{error:#}").contains("Deprecated"), "{error:#}");
-    write(raw, "1.0.0").unwrap_err();
+    let read_err = read(raw).unwrap_err();
+    let write_err = write(raw, "1.0.0").unwrap_err();
+    insta::assert_snapshot!(
+        format!("{read_err:#}"),
+        @r#"the go.mod module line carries the comment "Deprecated: use example.com/next", which is not a version; write `// vX.Y.Z` there, or declare a driver"#
+    );
+    assert_eq!(format!("{write_err:#}"), format!("{read_err:#}"));
 }
 
 #[test]
@@ -63,7 +67,10 @@ fn a_deprecation_notice_directly_above_refuses_a_version() {
     "};
     assert_eq!(read(raw).unwrap(), "0.0.0");
     let error = write(raw, "0.0.1").unwrap_err();
-    assert!(format!("{error:#}").contains("Deprecated:"), "{error:#}");
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @"go.mod has a `Deprecated:` comment directly above its module line, and Go would read the `// vX.Y.Z` comment as part of that notice; keep this module's version in a VERSION file, or declare a driver"
+    );
     assert!(accepts(raw, "0.0.1").is_err());
     let apart = indoc! {"
         // Deprecated: use example.com/next.
@@ -80,7 +87,8 @@ fn a_deprecation_notice_directly_above_refuses_a_version() {
         // Deprecated: use example.com/next.
         module example.com/demo
     "};
-    write(later_paragraph, "0.0.1").unwrap_err();
+    let later_err = write(later_paragraph, "0.0.1").unwrap_err();
+    assert_eq!(format!("{later_err:#}"), format!("{error:#}"));
     let notice_then_docs = indoc! {"
         // Deprecated: use example.com/next.
         //
@@ -132,11 +140,16 @@ fn the_major_matches_the_path() {
 
 #[test]
 fn a_file_without_a_module_line_fails() {
-    read("go 1.25\n").unwrap_err();
+    let missing = read("go 1.25\n").unwrap_err();
+    insta::assert_snapshot!(format!("{missing:#}"), @"go.mod has no module line");
     let block = indoc! {"
         module (
             example.com/demo
         )
     "};
-    read(block).unwrap_err();
+    let block_err = read(block).unwrap_err();
+    insta::assert_snapshot!(
+        format!("{block_err:#}"),
+        @"go.mod declares its module in a block; declare a driver"
+    );
 }

@@ -44,10 +44,21 @@ fn export_options_plist_matches_fixture_and_rejects_bad_team_id() {
     assert_eq!(rendered, fixture("export-options-expected.plist"));
 
     assert_eq!(validate_team_id("TEAM123456").unwrap(), "TEAM123456");
-    validate_team_id("team123456").unwrap_err();
-    validate_team_id("SHORT").unwrap_err();
-    render_export_options_plist("bad", "com.example.demo", "uuid", &BTreeMap::new(), None)
-        .unwrap_err();
+    let invalid_team_errors = [
+        validate_team_id("team123456").unwrap_err(),
+        validate_team_id("SHORT").unwrap_err(),
+        render_export_options_plist("bad", "com.example.demo", "uuid", &BTreeMap::new(), None)
+            .unwrap_err(),
+    ]
+    .iter()
+    .map(|err| format!("{err:#}"))
+    .collect::<Vec<_>>()
+    .join("\n");
+    insta::assert_snapshot!(invalid_team_errors, @r#"
+    invalid Apple Team ID "team123456": expected exactly 10 uppercase ASCII letters or digits
+    invalid Apple Team ID "SHORT": expected exactly 10 uppercase ASCII letters or digits
+    invalid Apple Team ID "bad": expected exactly 10 uppercase ASCII letters or digits
+    "#);
 }
 
 #[test]
@@ -81,8 +92,13 @@ fn servicemanagement_mobileconfig_renders_valid_team_and_key_paths() {
         plist_buddy_key_path("PayloadContent.0.Rules.0.TeamIdentifier").unwrap(),
         ":PayloadContent:0:Rules:0:TeamIdentifier"
     );
-    plist_buddy_key_path("").unwrap_err();
-    plist_buddy_key_path("PayloadContent..0").unwrap_err();
+    let empty_err = plist_buddy_key_path("").unwrap_err();
+    insta::assert_snapshot!(format!("{empty_err:#}"), @"team_key_path cannot be empty");
+    let double_dot_err = plist_buddy_key_path("PayloadContent..0").unwrap_err();
+    insta::assert_snapshot!(
+        format!("{double_dot_err:#}"),
+        @r#"team_key_path "PayloadContent..0" contains an empty segment"#
+    );
 }
 
 #[test]
@@ -97,8 +113,18 @@ fn extracts_verified_team_identifier_from_codesign_output() {
         extract_team_identifier_from_codesign("", stderr).unwrap(),
         "TEAM123456"
     );
-    extract_team_identifier_from_codesign("", "TeamIdentifier=not set\n").unwrap_err();
-    extract_team_identifier_from_codesign("", "Identifier=com.example.demo\n").unwrap_err();
+    let not_set =
+        extract_team_identifier_from_codesign("", "TeamIdentifier=not set\n").unwrap_err();
+    insta::assert_snapshot!(
+        format!("{not_set:#}"),
+        @"signed app has TeamIdentifier=not set; Developer ID signing is required"
+    );
+    let missing =
+        extract_team_identifier_from_codesign("", "Identifier=com.example.demo\n").unwrap_err();
+    insta::assert_snapshot!(
+        format!("{missing:#}"),
+        @"codesign output does not contain TeamIdentifier"
+    );
 }
 
 #[test]
@@ -373,10 +399,11 @@ fn pkg_and_mobileconfig_argvs_match_contract() {
 #[test]
 fn verify_icon_entitlements_distribution_and_payload_owners_pass_and_fail() {
     verify_info_plist_icon_json(r#"{"CFBundleIconName": "AppIcon"}"#, "AppIcon").unwrap();
-    verify_info_plist_icon_json(r#"{"CFBundleIconName": "Wrong"}"#, "AppIcon").unwrap_err();
+    let plist_err =
+        verify_info_plist_icon_json(r#"{"CFBundleIconName": "Wrong"}"#, "AppIcon").unwrap_err();
 
     verify_assetutil_icon_json(r#"[{"Name": "AppIcon"}]"#, "AppIcon").unwrap();
-    verify_assetutil_icon_json(r#"[{"Name": "Other"}]"#, "AppIcon").unwrap_err();
+    let car_err = verify_assetutil_icon_json(r#"[{"Name": "Other"}]"#, "AppIcon").unwrap_err();
 
     let mut ents = parse_entitlements_xml(&fixture("entitlements-sample.xml")).unwrap();
     assert_eq!(
@@ -396,15 +423,27 @@ fn verify_icon_entitlements_distribution_and_payload_owners_pass_and_fail() {
 
     verify_entitlements(&ents, &verify.entitlements).unwrap();
     ents.remove("com.apple.security.app-sandbox");
-    verify_entitlements(&ents, &verify.entitlements).unwrap_err();
+    let ent_err = verify_entitlements(&ents, &verify.entitlements).unwrap_err();
 
     let dist_xml = fixture("distribution-expected.xml");
     verify_distribution_xml(&dist_xml, verify.distribution.as_ref().unwrap()).unwrap();
-    verify_distribution_xml(
+    let dist_err = verify_distribution_xml(
         &dist_xml.replace("arm64", "x86_64"),
         verify.distribution.as_ref().unwrap(),
     )
     .unwrap_err();
+
+    let rendered = [plist_err, car_err, ent_err, dist_err]
+        .iter()
+        .map(|err| format!("{err:#}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    insta::assert_snapshot!(rendered, @r#"
+    Info.plist CFBundleIconName is "Wrong", expected "AppIcon"
+    Assets.car does not contain icon asset "AppIcon"
+    missing required entitlement "com.apple.security.app-sandbox"
+    Distribution XML is missing hostArchitectures="arm64"
+    "#);
 
     let payload_files = indoc! {"
         ./Applications/Demo.app

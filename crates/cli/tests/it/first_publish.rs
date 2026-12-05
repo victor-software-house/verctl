@@ -1,12 +1,6 @@
 //! `release bootstrap` and `release trust` through the binary, against a
 //! recorded crates.io, a stand-in `cargo`, and a recorded GitHub.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "fixture setup unwraps; a broken fixture fails the test"
-)]
-
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::os::unix::fs::{PermissionsExt, symlink};

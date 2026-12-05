@@ -395,19 +395,22 @@ fn an_oidc_token_without_the_claim_fails_and_is_never_shown() {
         ("http_403", 403, json!({ "message": "SECRET-BODY" })),
     ];
     let mut lines = Vec::new();
+    let mut scope = SnapshotScope::new().omit_expression();
     for (label, status, body) in cases {
         let (server, request) = answering(status, body);
+        scope = scope.literal(&server.uri(), "<server>");
         let error = signer_identity(&request, "https://github.com").expect_err("no claim");
-        let message = format!("{error:#}").replace(&server.uri(), "<server>");
-        lines.push(format!("{label}: {message}"));
+        lines.push(format!("{label}: {error:#}"));
     }
-    insta::assert_snapshot!(lines.join("\n"), @"
-    not_a_jwt: the OIDC token of ACTIONS_ID_TOKEN_REQUEST_URL is not a JWT
-    bad_base64: the OIDC token of ACTIONS_ID_TOKEN_REQUEST_URL is not base64url
-    no_claim: the OIDC token of ACTIONS_ID_TOKEN_REQUEST_URL has no job_workflow_ref claim
-    no_value: the answer of ACTIONS_ID_TOKEN_REQUEST_URL has no OIDC token
-    http_403: request the OIDC token from ACTIONS_ID_TOKEN_REQUEST_URL: HTTP status client error (403 Forbidden)
-    ");
+    scope.bind(|| {
+        insta::assert_snapshot!(lines.join("\n"), @"
+        not_a_jwt: the OIDC token of ACTIONS_ID_TOKEN_REQUEST_URL is not a JWT
+        bad_base64: the OIDC token of ACTIONS_ID_TOKEN_REQUEST_URL is not base64url
+        no_claim: the OIDC token of ACTIONS_ID_TOKEN_REQUEST_URL has no job_workflow_ref claim
+        no_value: the answer of ACTIONS_ID_TOKEN_REQUEST_URL has no OIDC token
+        http_403: request the OIDC token from ACTIONS_ID_TOKEN_REQUEST_URL: HTTP status client error (403 Forbidden)
+        ");
+    });
 }
 
 fn macos_requiring_os_min() -> Declared {

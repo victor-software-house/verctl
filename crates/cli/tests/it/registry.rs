@@ -1,12 +1,6 @@
 //! The `registry` and `trust` checks against a recorded crates.io API and a
 //! repository whose default branch has some of the crates.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "fixture setup unwraps; a broken fixture fails the test"
-)]
-
 use std::path::Path;
 
 use indoc::{formatdoc, indoc};

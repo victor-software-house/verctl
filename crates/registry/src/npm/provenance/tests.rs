@@ -229,9 +229,6 @@ async fn mock_sigstore_provenance_signs_verifiable_bundle_v03() {
 #[tokio::test]
 async fn provenance_error_paths_cover_fulcio_rekor_and_context_validation() {
     let empty_jwt = format!("h.{}.s", URL_SAFE_NO_PAD.encode("{}"));
-    let _ = extract_jwt_identity(&empty_jwt).unwrap_err();
-    let _ = encode_p256_spki_pem(&[0x04_u8; 10]).unwrap_err();
-    let _ = GithubProvenanceContext::from_lookup(|_| None).unwrap_err();
     let bad_wf = BTreeMap::from([
         ("GITHUB_REPOSITORY", "acme/web"),
         ("GITHUB_REPOSITORY_ID", "1"),
@@ -242,8 +239,23 @@ async fn provenance_error_paths_cover_fulcio_rekor_and_context_validation() {
         ("GITHUB_RUN_ID", "3"),
         ("GITHUB_EVENT_NAME", "push"),
     ]);
-    let _ = GithubProvenanceContext::from_lookup(|k| bad_wf.get(k).map(|v| (*v).to_owned()))
-        .unwrap_err();
+    let validation_errors = [
+        extract_jwt_identity(&empty_jwt).unwrap_err(),
+        encode_p256_spki_pem(&[0x04_u8; 10]).unwrap_err(),
+        GithubProvenanceContext::from_lookup(|_| None).unwrap_err(),
+        GithubProvenanceContext::from_lookup(|k| bad_wf.get(k).map(|v| (*v).to_owned()))
+            .unwrap_err(),
+    ]
+    .iter()
+    .map(|err| format!("{err:#}"))
+    .collect::<Vec<_>>()
+    .join("\n");
+    insta::assert_snapshot!(validation_errors, @r#"
+    OIDC JWT claims contain neither `email` nor `sub`
+    unexpected P-256 public key length (10 bytes)
+    missing GITHUB_REPOSITORY required for npm provenance attestation
+    cannot extract workflow path from GITHUB_WORKFLOW_REF="no-slash"
+    "#);
 
     let server = MockServer::start().await;
     let uri = server.uri();

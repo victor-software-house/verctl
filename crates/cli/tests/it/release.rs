@@ -629,12 +629,12 @@ fn prepare_links_the_pull_request_or_commit_that_added_each_fragment() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let log = repo
-        .root()
-        .read("CHANGELOG.md")
-        .replace(&direct, "<direct>")
-        .replace(&direct[..7], "<short>");
-    insta::assert_snapshot!(log, @"
+    let _guard = SnapshotScope::new()
+        .literal(&direct, "<direct>")
+        .literal(&direct[..7], "<short>")
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!(repo.root().read("CHANGELOG.md"), @"
     # Changelog
 
     ## demo [1.0.1](https://github.com/acme/demo/compare/v1.0.0...v1.0.1) - 2026-12-05

@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use verctl_test_support::SnapshotScope;
 
 use super::{NPM_OPENAPI_BASE_URL, NpmOpenApiBundle, fetch_and_verify, verify};
 
@@ -214,8 +215,15 @@ async fn fetch_and_verify_reads_all_four_yaml_specs_over_http() {
         .await
         .expect("join")
         .expect_err("503 fails fetch_and_verify");
-    let norm = format!("{err:#}").replace(&fail_server.uri(), "<server>");
-    insta::assert_snapshot!(norm, @"GET <server>/oidc.yaml: 503 Service Unavailable");
+    SnapshotScope::new()
+        .literal(&fail_server.uri(), "<server>")
+        .omit_expression()
+        .bind(|| {
+            insta::assert_snapshot!(
+                format!("{err:#}"),
+                @"GET <server>/oidc.yaml: 503 Service Unavailable"
+            );
+        });
 
     let mut drifted = sample_bundle();
     drifted.trust["components"]["schemas"]["OidcConfigs"]["type"] = json!("object");

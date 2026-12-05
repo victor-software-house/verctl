@@ -1,6 +1,6 @@
 //! Consolidated integration test suite for `verctl`.
 
-#![allow(
+#![expect(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,

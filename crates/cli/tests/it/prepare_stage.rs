@@ -1,9 +1,5 @@
 //! What `version` is allowed to write: `prepare.after`, lockfile owners,
 //! `pins`, consumed fragments, and unexpected dirty paths.
-#![allow(
-    clippy::unwrap_used,
-    reason = "fixture setup unwraps; a broken fixture fails the test"
-)]
 
 use std::path::Path;
 use std::process::Output;
@@ -12,7 +8,7 @@ use indoc::{formatdoc, indoc};
 use verctl::config::Config;
 use verctl::publish;
 
-use crate::common::{self, Suite, TestRepo};
+use crate::common::{self, SnapshotScope, Suite, TestRepo};
 
 fn write_min(repo: &TestRepo<'_>, extra: &str) {
     let _ = common::write_config(
@@ -150,12 +146,14 @@ fn bunfig_is_passed_as_config() {
         root.path(),
     )
     .unwrap();
-    let argv: Vec<String> = planned.packages[0]
-        .argv
-        .iter()
-        .map(|part| part.replace(&root.path().display().to_string(), "<root>"))
-        .collect();
-    insta::assert_snapshot!(argv.join(" "), @"bun publish --tolerate-republish --cwd <root> --config <root>/bunfig.toml");
+    let _guard = SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!(
+        planned.packages[0].argv.join(" "),
+        @"bun publish --tolerate-republish --cwd <root> --config <root>/bunfig.toml"
+    );
 }
 
 /// The tag names the Version PR commit, so a pin rewritten after publish

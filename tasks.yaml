@@ -292,6 +292,31 @@ queue:
     notes:
       - '2026-12-05, operator decision based on live OpenSSL 3.5.9 probe: crates.io, index.crates.io, staging.crates.io, fulcio.sigstore.dev, rekor.sigstore.dev, and raw.githubusercontent.com support X25519MLKEM768 today while api.github.com, github.com, npm.pkg.github.com, and registry.npmjs.org (TLS 1.2) still require classical fallback.'
 
+  - id: VER-192
+    title: Split pre-existing oversized Rust test files below 800 lines
+    scope: tests
+    outcome: >-
+      Every test module recorded under [test_files] in structure-baseline.toml splits
+      into domain-focused modules under 800 lines and [test_files] is emptied.
+    blocked_by: []
+    acceptance:
+      - mise run check:structure passes with an empty [test_files] table in structure-baseline.toml.
+      - No test file grows above 800 lines.
+
+  - id: VER-193
+    title: Audit and migrate remaining imperative test fixtures to declarative fixture files
+    scope: crates/*/tests, crates/*/src/**/tests*
+    outcome: >-
+      Every remaining inline multi-line fixture, hand-built JSON/TOML/YAML test payload,
+      and ad-hoc redaction across the workspace is audited and migrated to declarative
+      real-extension files under tests/fixtures/, SnapshotScope, and insta snapshots.
+    blocked_by: []
+    acceptance:
+      - All remaining imperative test builders and inline text fixtures across crates/ are cataloged and migrated to real-extension fixture files or typed builders.
+      - Remaining string-based redactions use SnapshotScope and insta snapshots with zero ast-grep workarounds.
+    notes:
+      - '2026-12-05, operator directed a follow-up audit across all remaining imperative fixtures in verctl to finish adopting the declarative fixtures convention.'
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
