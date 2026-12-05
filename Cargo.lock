@@ -3610,7 +3610,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "verctl"
-version = "0.10.0-rc.3"
+version = "0.10.0-rc.4"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3635,7 +3635,7 @@ dependencies = [
 
 [[package]]
 name = "verctl-core"
-version = "0.10.0-rc.3"
+version = "0.10.0-rc.4"
 dependencies = [
  "anyhow",
  "cargo-config2",
@@ -3658,7 +3658,7 @@ dependencies = [
 
 [[package]]
 name = "verctl-git"
-version = "0.10.0-rc.3"
+version = "0.10.0-rc.4"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3679,7 +3679,7 @@ dependencies = [
 
 [[package]]
 name = "verctl-github"
-version = "0.10.0-rc.3"
+version = "0.10.0-rc.4"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3699,7 +3699,7 @@ dependencies = [
 
 [[package]]
 name = "verctl-registry"
-version = "0.10.0-rc.3"
+version = "0.10.0-rc.4"
 dependencies = [
  "anyhow",
  "crates-io",
@@ -3721,7 +3721,7 @@ dependencies = [
 
 [[package]]
 name = "verctl-release"
-version = "0.10.0-rc.3"
+version = "0.10.0-rc.4"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3752,7 +3752,7 @@ dependencies = [
 
 [[package]]
 name = "verctl-test-support"
-version = "0.10.0-rc.3"
+version = "0.10.0-rc.4"
 dependencies = [
  "ctl-fixture",
  "indoc",

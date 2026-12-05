@@ -12,7 +12,7 @@ locked = true
 # `mise install --locked` skips it until `ver` runs. Packslip provides native
 # shell completions, usage specs, and skills without any remote git task clone.
 [tools]
-"packslip:victor-software-house/verctl" = { version = "0.10.0-rc.3", lazy = true, lazy_bins = [
+"packslip:victor-software-house/verctl" = { version = "0.10.0-rc.4", lazy = true, lazy_bins = [
   "ver"
 ] }
 # Required in repositories that configure a packslip bundle in .config/ver.toml.
