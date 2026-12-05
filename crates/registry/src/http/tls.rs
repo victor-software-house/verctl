@@ -256,7 +256,7 @@ fn is_loopback_host(host: &str) -> bool {
         .strip_prefix('[')
         .and_then(|rest| rest.strip_suffix(']'))
         .unwrap_or(host);
-    bare.parse::<IpAddr>().is_ok_and(IpAddr::is_loopback)
+    bare.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Format an `age`-style stderr warning when `host` permits classical non-PQ
