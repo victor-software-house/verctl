@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
+use clap::builder::BoolishValueParser;
+use clap::{ArgAction, Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use ctl_core::completion::CompletionCommand;
 use ctl_core::format::Formats;
 use ctl_core::{ColorLong, DryRunArgs, EnvPrefix, FormatArgs, Surface};
@@ -43,7 +44,13 @@ pub struct Cli {
     pub min_version: Option<Version>,
     /// Suppress the notice emitted when tool-invoking commands run outside a
     /// `mise` environment.
-    #[arg(long, global = true, env = "VERCTL_NO_MISE_NOTICE")]
+    #[arg(
+        long,
+        global = true,
+        env = "VERCTL_NO_MISE_NOTICE",
+        action = ArgAction::SetTrue,
+        value_parser = BoolishValueParser::new(),
+    )]
     pub no_mise_notice: bool,
     /// The command to run.
     #[command(subcommand)]

@@ -111,19 +111,24 @@ fn version_outside_mise_emits_one_ansi_free_json_notice_and_honors_suppression()
         serde_json::from_str(&stdout(&suppressed_flag)).expect("valid JSON");
     assert!(parsed_flag.get("notices").is_none(), "{parsed_flag}");
 
-    let suppressed_env =
-        ver_outside_mise(root.path(), &["version", "--dry-run", "--format", "json"])
-            .env("VERCTL_NO_MISE_NOTICE", "true")
-            .output()
-            .expect("spawn ver");
-    assert!(
-        suppressed_env.status.success(),
-        "{}",
-        stderr(&suppressed_env)
-    );
-    let parsed_env: serde_json::Value =
-        serde_json::from_str(&stdout(&suppressed_env)).expect("valid JSON");
-    assert!(parsed_env.get("notices").is_none(), "{parsed_env}");
+    for truthy in ["true", "1"] {
+        let suppressed_env =
+            ver_outside_mise(root.path(), &["version", "--dry-run", "--format", "json"])
+                .env("VERCTL_NO_MISE_NOTICE", truthy)
+                .output()
+                .expect("spawn ver");
+        assert!(
+            suppressed_env.status.success(),
+            "VERCTL_NO_MISE_NOTICE={truthy}: {}",
+            stderr(&suppressed_env)
+        );
+        let parsed_env: serde_json::Value =
+            serde_json::from_str(&stdout(&suppressed_env)).expect("valid JSON");
+        assert!(
+            parsed_env.get("notices").is_none(),
+            "VERCTL_NO_MISE_NOTICE={truthy}: {parsed_env}"
+        );
+    }
 
     let inside = ver_outside_mise(root.path(), &["version", "--dry-run", "--format", "json"])
         .env("MISE_TASK_NAME", "release")
