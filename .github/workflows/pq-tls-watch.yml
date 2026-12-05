@@ -3,7 +3,7 @@ name: Post-quantum TLS capability watch
 # Daily probe of every HTTPS host declared in
 # `crates/registry/src/http/tls/hosts.toml` for TLS 1.3 X25519MLKEM768 support.
 #
-# - Newly PQ-capable `legacy_fallback` hosts open or update a promotion PR.
+# - `legacy_fallback` hosts that gain PQ support open or update a promotion PR.
 # - `strict_pq` regressions open or update an operator-assigned GitHub Issue
 #   (for native GitHub email) and a PR queuing a `qctl` row in `tasks.yaml`.
 # - Transient network outages after 3 retries log to the summary without paging.
@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MISE_ENV: ci
+  MISE_ENV: ci,watch
 
 jobs:
   watch:
@@ -74,42 +74,14 @@ jobs:
 
       - name: Classify probe report
         id: classify
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          PROBE_OUTCOME: ${{ steps.probe.outcome }}
-          REPORT_PATH: ${{ github.workspace }}/target/pq-tls-report.json
-        with:
-          script: |
-            const fs = require("node:fs");
-            const path = process.env.REPORT_PATH;
-            if (!fs.existsSync(path)) {
-              core.setFailed(`PQ TLS probe did not write ${path} (step outcome: ${process.env.PROBE_OUTCOME})`);
-              return;
-            }
-            const report = JSON.parse(fs.readFileSync(path, "utf8"));
-            const promoted = report.promoted ?? [];
-            const regressed = report.regressed ?? [];
-            const outages = report.outages ?? [];
-            const regressedCsv = regressed.join(", ");
-            const ledgerText = fs.existsSync("tasks.yaml") ? fs.readFileSync("tasks.yaml", "utf8") : "";
-            const alreadyQueued = regressed.length > 0 && ledgerText.includes(`PQ TLS regression: ${regressedCsv}`);
-            core.setOutput("has_promoted", String(promoted.length > 0));
-            core.setOutput("has_regressed", String(regressed.length > 0));
-            core.setOutput("queue_regression", String(regressed.length > 0 && !alreadyQueued));
-            core.setOutput("has_outages", String(outages.length > 0));
-            core.setOutput("promoted_csv", promoted.join(", "));
-            core.setOutput("regressed_csv", regressedCsv);
-            const lines = [
-              "### Post-quantum TLS capability probe",
-              "",
-              `- **Promoted to strict_pq:** ${promoted.length > 0 ? promoted.join(", ") : "none"}`,
-              `- **Strict PQ regressions:** ${regressed.length > 0 ? regressed.join(", ") : "none"}`,
-              `- **Transient outages (ignored):** ${outages.length > 0 ? outages.map((o) => o.host).join(", ") : "none"}`,
-            ];
-            await core.summary.addRaw(lines.join("\n")).write();
+          WATCH_REPORT_PATH: ${{ github.workspace }}/target/pq-tls-report.json
+          WATCH_PROBE_OUTCOME: ${{ steps.probe.outcome }}
+          WATCH_FAIL_ON_OUTAGE: ${{ inputs.fail_on_outage }}
+        run: mise run watch:handle-pq-tls
 
       - name: Open or update host promotion PR
-        if: steps.classify.outputs.has_promoted == 'true'
+        if: ${{ !cancelled() && steps.classify.outputs.has_promoted == 'true' }}
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: ${{ steps.app_token.outputs.token }}
@@ -165,64 +137,13 @@ jobs:
 
       - name: Open or update operator-assigned regression issue
         if: ${{ !cancelled() && steps.classify.outputs.has_regressed == 'true' }}
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          REGRESSED: ${{ steps.classify.outputs.regressed_csv }}
-          REPORT_PATH: ${{ github.workspace }}/target/pq-tls-report.json
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        with:
-          github-token: ${{ steps.app_token.outputs.token }}
-          script: |
-            const fs = require("node:fs");
-            const marker = "<!-- verctl-pq-tls-regression -->";
-            const report = fs.readFileSync(process.env.REPORT_PATH, "utf8");
-            const title = `PQ TLS regression: ${process.env.REGRESSED}`;
-            const body = [
-              marker,
-              "Strict `TLS 1.3 X25519MLKEM768` handshake failed while classical fallback succeeded.",
-              "",
-              `- **Hosts:** \`${process.env.REGRESSED}\``,
-              `- **Workflow run:** ${process.env.RUN_URL}`,
-              "",
-              "```json",
-              report,
-              "```",
-            ].join("\n");
-            const { owner, repo } = context.repo;
-            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
-              owner,
-              repo,
-              state: "open",
-              per_page: 100,
-            });
-            const existing = openIssues.find(
-              (item) => !item.pull_request && typeof item.body === "string" && item.body.includes(marker),
-            );
-            if (existing) {
-              await github.rest.issues.update({
-                owner,
-                repo,
-                issue_number: existing.number,
-                title,
-                body,
-                assignees: ["any-victor"],
-              });
-            } else {
-              await github.rest.issues.create({
-                owner,
-                repo,
-                title,
-                body,
-                assignees: ["any-victor"],
-              });
-            }
-            core.setFailed(`Strict PQ TLS regression detected on: ${process.env.REGRESSED}`);
-
-      - name: Fail on transient outage when requested
-        if: >-
-          steps.classify.outputs.has_regressed == 'false'
-          && steps.classify.outputs.has_outages == 'true'
-          && inputs.fail_on_outage
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: core.setFailed("Transient PQ TLS probe outage recorded and fail_on_outage was requested.");
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          WATCH_REPO: ${{ github.repository }}
+          WATCH_MARKER: "<!-- verctl-pq-tls-regression -->"
+          WATCH_TITLE: "PQ TLS regression: ${{ steps.classify.outputs.regressed_csv }}"
+          WATCH_INTRO: "Strict TLS 1.3 X25519MLKEM768 handshake failed while classical fallback succeeded on ${{ steps.classify.outputs.regressed_csv }}."
+          WATCH_REPORT_PATH: ${{ github.workspace }}/target/pq-tls-report.json
+          WATCH_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WATCH_FAIL_MESSAGE: "Strict PQ TLS regression detected on: ${{ steps.classify.outputs.regressed_csv }}"
+        run: mise run watch:upsert-issue
