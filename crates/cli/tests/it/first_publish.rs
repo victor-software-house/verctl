@@ -1588,53 +1588,94 @@ async fn stage_missing_opens_draft_and_writes_summary_without_publishing_or_tagg
     );
 }
 
+/// Point workspace member `member` at sibling `dep` (`=0.7.0`).
+fn link_member_dep(root: &Root<'_>, member: &str, dep: &str) {
+    root.file(
+        format!("{member}/Cargo.toml"),
+        formatdoc! {r#"
+            [package]
+            name = "{member}"
+            version.workspace = true
+            edition.workspace = true
+
+            [dependencies]
+            {dep} = {{ path = "../{dep}", version = "=0.7.0" }}
+        "#},
+    );
+}
+
+/// Shared mutable state behind [`staged_release`]'s GitHub mock routes.
+struct StagedState {
+    uri: String,
+    tag: String,
+    head: String,
+    draft_created: Arc<AtomicBool>,
+    published: Arc<AtomicBool>,
+}
+
+impl StagedState {
+    fn tag_response(&self) -> ResponseTemplate {
+        if !self.published.load(Ordering::SeqCst) {
+            return gh_not_found();
+        }
+        ResponseTemplate::new(200).set_body_json(json!({
+            "ref": format!("refs/tags/{}", self.tag),
+            "node_id": "R",
+            "url": format!("https://api.github.com/repos/acme/demo/git/refs/tags/{}", self.tag),
+            "object": {
+                "type": "commit",
+                "sha": self.head,
+                "url": format!("https://api.github.com/repos/acme/demo/git/commits/{}", self.head),
+            },
+        }))
+    }
+
+    fn releases_list(&self) -> Value {
+        if self.published.load(Ordering::SeqCst) {
+            json!([published_release_json(&self.uri, &self.tag, &self.head)])
+        } else if self.draft_created.load(Ordering::SeqCst) {
+            json!([draft_release_json(&self.uri, &self.tag, &self.head)])
+        } else {
+            json!([])
+        }
+    }
+
+    fn release_item(&self) -> Value {
+        if self.published.load(Ordering::SeqCst) {
+            published_release_json(&self.uri, &self.tag, &self.head)
+        } else {
+            draft_release_json(&self.uri, &self.tag, &self.head)
+        }
+    }
+}
+
 /// Stateful GitHub Release mock for multi-pass bootstrap flows: tracks draft
 /// creation (`POST /releases`) and publication (`PATCH /releases/1`), serving
 /// the draft in `GET /releases` until published and serving the tag at `head`
 /// once published.
 async fn staged_release(world: &World<'_>, tag: &str, head: &str) {
-    let uri = world.github.uri();
+    let state = Arc::new(StagedState {
+        uri: world.github.uri(),
+        tag: tag.to_owned(),
+        head: head.to_owned(),
+        draft_created: Arc::new(AtomicBool::new(false)),
+        published: Arc::new(AtomicBool::new(false)),
+    });
     let server = &world.github;
-    let draft_created = Arc::new(AtomicBool::new(false));
-    let published = Arc::new(AtomicBool::new(false));
 
-    let tag_published = Arc::clone(&published);
-    let tag_name = tag.to_owned();
-    let tag_head = head.to_owned();
+    let s = Arc::clone(&state);
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/git/ref/tags/{tag}")))
-        .respond_with(move |_: &Request| {
-            if tag_published.load(Ordering::SeqCst) {
-                ResponseTemplate::new(200).set_body_json(json!({
-                    "ref": format!("refs/tags/{tag_name}"),
-                    "node_id": "R",
-                    "url": format!("https://api.github.com/repos/acme/demo/git/refs/tags/{tag_name}"),
-                    "object": {
-                        "type": "commit",
-                        "sha": tag_head,
-                        "url": format!("https://api.github.com/repos/acme/demo/git/commits/{tag_head}"),
-                    },
-                }))
-            } else {
-                gh_not_found()
-            }
-        })
+        .respond_with(move |_: &Request| s.tag_response())
         .mount(server)
         .await;
 
-    let by_tag_published = Arc::clone(&published);
-    let by_tag_uri = uri.clone();
-    let by_tag_name = tag.to_owned();
-    let by_tag_head = head.to_owned();
+    let s = Arc::clone(&state);
     Mock::given(method("GET"))
         .and(path(format!("/repos/acme/demo/releases/tags/{tag}")))
         .respond_with(move |_: &Request| {
-            if by_tag_published.load(Ordering::SeqCst) {
-                ResponseTemplate::new(200).set_body_json(published_release_json(
-                    &by_tag_uri,
-                    &by_tag_name,
-                    &by_tag_head,
-                ))
+            if s.published.load(Ordering::SeqCst) {
+                ResponseTemplate::new(200).set_body_json(s.release_item())
             } else {
                 gh_not_found()
             }
@@ -1642,69 +1683,39 @@ async fn staged_release(world: &World<'_>, tag: &str, head: &str) {
         .mount(server)
         .await;
 
-    let list_created = Arc::clone(&draft_created);
-    let list_published = Arc::clone(&published);
-    let list_uri = uri.clone();
-    let list_tag = tag.to_owned();
-    let list_head = head.to_owned();
+    let s = Arc::clone(&state);
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/releases"))
         .respond_with(move |_: &Request| {
-            let body = if list_published.load(Ordering::SeqCst) {
-                json!([published_release_json(&list_uri, &list_tag, &list_head)])
-            } else if list_created.load(Ordering::SeqCst) {
-                json!([draft_release_json(&list_uri, &list_tag, &list_head)])
-            } else {
-                json!([])
-            };
-            ResponseTemplate::new(200).set_body_json(body)
+            ResponseTemplate::new(200).set_body_json(s.releases_list())
         })
         .mount(server)
         .await;
 
-    let post_created = Arc::clone(&draft_created);
-    let post_uri = uri.clone();
-    let post_tag = tag.to_owned();
-    let post_head = head.to_owned();
+    let s = Arc::clone(&state);
     Mock::given(method("POST"))
         .and(path("/repos/acme/demo/releases"))
         .respond_with(move |_: &Request| {
-            post_created.store(true, Ordering::SeqCst);
-            ResponseTemplate::new(201)
-                .set_body_json(draft_release_json(&post_uri, &post_tag, &post_head))
+            s.draft_created.store(true, Ordering::SeqCst);
+            ResponseTemplate::new(201).set_body_json(draft_release_json(&s.uri, &s.tag, &s.head))
         })
         .mount(server)
         .await;
 
-    let get_published = Arc::clone(&published);
-    let get_uri = uri.clone();
-    let get_tag = tag.to_owned();
-    let get_head = head.to_owned();
+    let s = Arc::clone(&state);
     Mock::given(method("GET"))
         .and(path("/repos/acme/demo/releases/1"))
-        .respond_with(move |_: &Request| {
-            let body = if get_published.load(Ordering::SeqCst) {
-                published_release_json(&get_uri, &get_tag, &get_head)
-            } else {
-                draft_release_json(&get_uri, &get_tag, &get_head)
-            };
-            ResponseTemplate::new(200).set_body_json(body)
-        })
+        .respond_with(move |_: &Request| ResponseTemplate::new(200).set_body_json(s.release_item()))
         .mount(server)
         .await;
 
-    let patch_published = Arc::clone(&published);
-    let patch_tag = tag.to_owned();
-    let patch_head = head.to_owned();
+    let s = Arc::clone(&state);
     Mock::given(method("PATCH"))
         .and(path("/repos/acme/demo/releases/1"))
         .respond_with(move |_: &Request| {
-            patch_published.store(true, Ordering::SeqCst);
-            ResponseTemplate::new(200).set_body_json(published_release_json(
-                &uri,
-                &patch_tag,
-                &patch_head,
-            ))
+            s.published.store(true, Ordering::SeqCst);
+            ResponseTemplate::new(200)
+                .set_body_json(published_release_json(&s.uri, &s.tag, &s.head))
         })
         .mount(server)
         .await;
@@ -1721,18 +1732,7 @@ async fn stage_missing_publishes_existing_trustpub_prerequisite_then_bootstrap_f
     let world = World::new(&suite).await;
     world.fake_cargo();
     workspace(world.root(), &["demo-core", "demo-cli"]);
-    world.root().file(
-        "demo-cli/Cargo.toml",
-        indoc! {r#"
-            [package]
-            name = "demo-cli"
-            version.workspace = true
-            edition.workspace = true
-
-            [dependencies]
-            demo-core = { path = "../demo-core", version = "=0.7.0" }
-        "#},
-    );
+    link_member_dep(world.root(), "demo-cli", "demo-core");
     let head = world.commit("feat: add demo-cli depending on demo-core");
     common::git(
         world.repo(),
@@ -1835,30 +1835,8 @@ async fn stage_missing_skips_existing_dependents_of_missing_crate_in_three_tier_
     let world = World::new(&suite).await;
     world.fake_cargo();
     workspace(world.root(), &["demo-core", "demo-mid", "demo-top"]);
-    world.root().file(
-        "demo-mid/Cargo.toml",
-        indoc! {r#"
-            [package]
-            name = "demo-mid"
-            version.workspace = true
-            edition.workspace = true
-
-            [dependencies]
-            demo-core = { path = "../demo-core", version = "=0.7.0" }
-        "#},
-    );
-    world.root().file(
-        "demo-top/Cargo.toml",
-        indoc! {r#"
-            [package]
-            name = "demo-top"
-            version.workspace = true
-            edition.workspace = true
-
-            [dependencies]
-            demo-mid = { path = "../demo-mid", version = "=0.7.0" }
-        "#},
-    );
+    link_member_dep(world.root(), "demo-mid", "demo-core");
+    link_member_dep(world.root(), "demo-top", "demo-mid");
     let head = world.commit("feat: insert missing demo-mid between existing crates");
     common::git(
         world.repo(),
@@ -1879,29 +1857,24 @@ async fn stage_missing_skips_existing_dependents_of_missing_crate_in_three_tier_
     accepts(&world.api, "demo-mid").await;
     staged_release(&world, "v0.7.0", &head).await;
 
-    let pass_one = release(
-        &world,
-        &[
-            ("CI", "true"),
-            ("GITHUB_ACTIONS", "true"),
-            ("GITHUB_TOKEN", "gh-token"),
-            ("VERCTL_TRUSTED_PUBLISHING_TOKEN", "trust3d"),
-            ("VERCTL_STAGE_MISSING", "true"),
-        ],
-        &[],
-    );
-    let report_one = report(&pass_one);
+    let ci_env = [
+        ("CI", "true"),
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_TOKEN", "gh-token"),
+        ("VERCTL_TRUSTED_PUBLISHING_TOKEN", "trust3d"),
+        ("VERCTL_STAGE_MISSING", "true"),
+    ];
+    let report_one = report(&release(&world, &ci_env, &[]));
     assert_eq!(report_one["outcome"], "awaiting-bootstrap", "{report_one}");
     assert_eq!(report_one["awaiting_bootstrap"], json!(["demo-mid"]));
     assert_eq!(world.token_calls(), ["demo-core trust3d"]);
     assert_eq!(count(&world.github, "PATCH").await, 0);
 
-    let pass_two = bootstrap(
+    let report_two = report(&bootstrap(
         &world,
         &[BOTH[0], BOTH[1], ("GITHUB_TOKEN", "gh-token")],
         &[],
-    );
-    let report_two = report(&pass_two);
+    ));
     assert_eq!(report_two["outcome"], "deferred-to-oidc", "{report_two}");
     assert_eq!(
         report_two["trust"],
@@ -1923,18 +1896,7 @@ async fn stage_missing_skips_existing_dependents_of_missing_crate_in_three_tier_
         .mount(&world.api)
         .await;
 
-    let pass_three = release(
-        &world,
-        &[
-            ("CI", "true"),
-            ("GITHUB_ACTIONS", "true"),
-            ("GITHUB_TOKEN", "gh-token"),
-            ("VERCTL_TRUSTED_PUBLISHING_TOKEN", "trust3d"),
-            ("VERCTL_STAGE_MISSING", "true"),
-        ],
-        &[],
-    );
-    let report_three = report(&pass_three);
+    let report_three = report(&release(&world, &ci_env, &[]));
     assert_eq!(report_three["outcome"], "released", "{report_three}");
     assert_eq!(
         world.token_calls(),
@@ -1952,18 +1914,7 @@ async fn bootstrap_before_ci_defers_new_dependent_without_trusting_it() {
     let world = World::new(&suite).await;
     world.fake_cargo();
     workspace(world.root(), &["demo-core", "demo-cli"]);
-    world.root().file(
-        "demo-cli/Cargo.toml",
-        indoc! {r#"
-            [package]
-            name = "demo-cli"
-            version.workspace = true
-            edition.workspace = true
-
-            [dependencies]
-            demo-core = { path = "../demo-core", version = "=0.7.0" }
-        "#},
-    );
+    link_member_dep(world.root(), "demo-cli", "demo-core");
     let head = world.commit("feat: add demo-cli depending on demo-core");
     common::git(
         world.repo(),
@@ -2012,18 +1963,7 @@ async fn stage_missing_dry_run_plans_eligible_oidc_prerequisites_only() {
     let world = World::new(&suite).await;
     world.fake_cargo();
     workspace(world.root(), &["demo-core", "demo-cli"]);
-    world.root().file(
-        "demo-cli/Cargo.toml",
-        indoc! {r#"
-            [package]
-            name = "demo-cli"
-            version.workspace = true
-            edition.workspace = true
-
-            [dependencies]
-            demo-core = { path = "../demo-core", version = "=0.7.0" }
-        "#},
-    );
+    link_member_dep(world.root(), "demo-cli", "demo-core");
     let head = world.commit("feat: add demo-cli depending on demo-core");
     common::git(
         world.repo(),
