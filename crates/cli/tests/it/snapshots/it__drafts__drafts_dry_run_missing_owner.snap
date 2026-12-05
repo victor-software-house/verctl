@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/drafts.rs
-expression: raw_output(&output)
+description: "`release --dry-run --format pretty` when a crate lacks a declared owner"
 ---
 ┌──────┬─────────┬───────┐
 │ name ┆ version ┆ via   │

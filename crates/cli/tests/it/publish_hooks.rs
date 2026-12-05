@@ -1,126 +1,21 @@
 //! End-to-end tests for `publish.before` and `publish.after` hooks (`VER-034`).
 
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Output;
-use std::{env, fs};
 
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 use serde_json::{Value, json};
 use verctl::config::Config;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::MockServer;
 
-use crate::common::{self, Root, Suite, TestRepo};
+use crate::common::mocks::mount_empty_release as mount_empty_tag_release;
+use crate::common::{self, Suite, TestRepo, write_exec};
 
 const TAG: &str = "v1.2.0";
 
-fn not_found() -> ResponseTemplate {
-    ResponseTemplate::new(404).set_body_json(json!({
-        "message": "Not Found",
-        "documentation_url": "https://docs.github.com"
-    }))
-}
-
-#[derive(Clone, Copy)]
-enum DraftState {
-    Draft,
-    Published,
-}
-
-fn release_payload(uri: &str, state: DraftState, head: &str) -> Value {
-    let draft = matches!(state, DraftState::Draft);
-    json!({
-        "url": format!("{uri}/repos/acme/demo/releases/1"),
-        "html_url": format!("https://github.com/acme/demo/releases/tag/{TAG}"),
-        "assets_url": format!("{uri}/repos/acme/demo/releases/1/assets"),
-        "upload_url": format!("{uri}/upload/repos/acme/demo/releases/1/assets{{?name,label}}"),
-        "tarball_url": null,
-        "zipball_url": null,
-        "id": 1,
-        "node_id": "R",
-        "tag_name": TAG,
-        "target_commitish": head,
-        "name": TAG,
-        "body": "notes",
-        "draft": draft,
-        "prerelease": false,
-        "created_at": "2026-12-03T00:00:00Z",
-        "published_at": null,
-        "assets": []
-    })
-}
-
-fn tag_ref(head: &str) -> ResponseTemplate {
-    ResponseTemplate::new(200).set_body_json(json!({
-        "ref": format!("refs/tags/{TAG}"),
-        "node_id": "R",
-        "url": format!("https://api.github.com/repos/acme/demo/git/refs/tags/{TAG}"),
-        "object": {
-            "type": "commit",
-            "sha": head,
-            "url": format!("https://api.github.com/repos/acme/demo/git/commits/{head}")
-        }
-    }))
-}
-
 async fn mount_empty_release(server: &MockServer, head: &str) {
-    let uri = server.uri();
-    Mock::given(method("GET"))
-        .and(path(format!("/repos/acme/demo/git/ref/tags/{TAG}")))
-        .respond_with(not_found())
-        .up_to_n_times(2)
-        .mount(server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path(format!("/repos/acme/demo/git/ref/tags/{TAG}")))
-        .respond_with(tag_ref(head))
-        .mount(server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path(format!("/repos/acme/demo/releases/tags/{TAG}")))
-        .respond_with(not_found())
-        .mount(server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/repos/acme/demo/releases"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-        .mount(server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/repos/acme/demo/releases"))
-        .respond_with(ResponseTemplate::new(201).set_body_json(release_payload(
-            &uri,
-            DraftState::Draft,
-            head,
-        )))
-        .mount(server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/repos/acme/demo/releases/1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(release_payload(
-            &uri,
-            DraftState::Draft,
-            head,
-        )))
-        .mount(server)
-        .await;
-    Mock::given(method("PATCH"))
-        .and(path("/repos/acme/demo/releases/1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(release_payload(
-            &uri,
-            DraftState::Published,
-            head,
-        )))
-        .mount(server)
-        .await;
-}
-
-fn write_exec(root: &Root<'_>, rel: &str, body: &str) -> PathBuf {
-    let path = root.file(rel, body);
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    path
+    mount_empty_tag_release(server, TAG, head).await;
 }
 
 fn plant_repo<'suite>(
@@ -164,16 +59,7 @@ fn plant_repo<'suite>(
 }
 
 fn run_release(root: &Path, server: &MockServer, extra_args: &[&str]) -> Output {
-    let mut command = common::verctl();
-    for (key, _) in env::vars_os() {
-        if key
-            .to_str()
-            .is_some_and(|key| key == "CI" || key.starts_with("GITHUB_"))
-        {
-            command.env_remove(key);
-        }
-    }
-    command
+    common::off_actions()
         .current_dir(root)
         .env("GITHUB_REPOSITORY", "acme/demo")
         .env("GITHUB_TOKEN", "gh-secret")

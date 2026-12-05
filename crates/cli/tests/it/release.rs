@@ -1,7 +1,7 @@
 //! Fragment consumption, changelog writing, and Version PR notes, including
 //! pull request and commit links.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use indoc::{formatdoc, indoc};
 use serde_json::json;
@@ -900,6 +900,55 @@ fn a_patch_bang_entry_is_breaking_only_in_its_package() {
     );
 }
 
+fn open_version_pr_json(pr_url: &str, base_sha: &str) -> serde_json::Value {
+    json!([{
+        "id": 1,
+        "number": 42,
+        "url": "https://api.github.com/repos/acme/demo/pulls/42",
+        "html_url": pr_url,
+        "locked": false,
+        "head": {
+            "ref": "verctl/release/main",
+            "sha": "0000000000000000000000000000000000000001",
+            "repo": {
+                "id": 2,
+                "name": "demo",
+                "full_name": "acme/demo",
+                "url": "https://api.github.com/repos/acme/demo"
+            }
+        },
+        "base": {
+            "ref": "main",
+            "sha": base_sha
+        }
+    }])
+}
+
+async fn run_version_pr_json(root: &Path, server: &MockServer) -> serde_json::Value {
+    let uri = server.uri();
+    let dir = root.to_path_buf();
+    let output = task::spawn_blocking(move || {
+        common::verctl()
+            .current_dir(&dir)
+            .env("GITHUB_REPOSITORY", "acme/demo")
+            .env("GITHUB_TOKEN", "test-token")
+            .env("GITHUB_API_URL", &uri)
+            .env_remove("GITHUB_REF_NAME")
+            .env("VERCTL_DEFAULT_BRANCH", "main")
+            .args(["version", "--pr", "--format", "json"])
+            .output()
+            .expect("spawn")
+    })
+    .await
+    .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).expect("JSON")
+}
+
 #[tokio::test]
 async fn version_pr_closes_stale_open_pr_with_release_commit_comment() {
     let suite = Suite::new("release-close-stale-pr");
@@ -913,27 +962,7 @@ async fn version_pr_closes_stale_open_pr_with_release_commit_comment() {
         .and(path("/repos/acme/demo/pulls"))
         .and(query_param("state", "open"))
         .and(query_param("head", "acme:verctl/release/main"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
-            "id": 1,
-            "number": 42,
-            "url": "https://api.github.com/repos/acme/demo/pulls/42",
-            "html_url": pr_url,
-            "locked": false,
-            "head": {
-                "ref": "verctl/release/main",
-                "sha": "0000000000000000000000000000000000000001",
-                "repo": {
-                    "id": 2,
-                    "name": "demo",
-                    "full_name": "acme/demo",
-                    "url": "https://api.github.com/repos/acme/demo"
-                }
-            },
-            "base": {
-                "ref": "main",
-                "sha": head
-            }
-        }])))
+        .respond_with(ResponseTemplate::new(200).set_body_json(open_version_pr_json(pr_url, &head)))
         .expect(1)
         .mount(&server)
         .await;
@@ -958,28 +987,7 @@ async fn version_pr_closes_stale_open_pr_with_release_commit_comment() {
         .mount(&server)
         .await;
 
-    let uri = server.uri();
-    let dir = root.path().to_path_buf();
-    let output = task::spawn_blocking(move || {
-        common::verctl()
-            .current_dir(&dir)
-            .env("GITHUB_REPOSITORY", "acme/demo")
-            .env("GITHUB_TOKEN", "test-token")
-            .env("GITHUB_API_URL", &uri)
-            .env_remove("GITHUB_REF_NAME")
-            .env("VERCTL_DEFAULT_BRANCH", "main")
-            .args(["version", "--pr", "--format", "json"])
-            .output()
-            .expect("spawn")
-    })
-    .await
-    .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    let value = run_version_pr_json(root.path(), &server).await;
     assert_eq!(value["closed_pr"], pr_url);
     assert!(value["pr"].is_null(), "{value}");
 }
@@ -1000,28 +1008,7 @@ async fn version_pr_noops_when_no_stale_pr_is_open() {
         .mount(&server)
         .await;
 
-    let uri = server.uri();
-    let dir = root.path().to_path_buf();
-    let output = task::spawn_blocking(move || {
-        common::verctl()
-            .current_dir(&dir)
-            .env("GITHUB_REPOSITORY", "acme/demo")
-            .env("GITHUB_TOKEN", "test-token")
-            .env("GITHUB_API_URL", &uri)
-            .env_remove("GITHUB_REF_NAME")
-            .env("VERCTL_DEFAULT_BRANCH", "main")
-            .args(["version", "--pr", "--format", "json"])
-            .output()
-            .expect("spawn")
-    })
-    .await
-    .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    let value = run_version_pr_json(root.path(), &server).await;
     assert_eq!(value["pr"], "no-op");
     assert!(value.get("closed_pr").is_none(), "{value}");
 }
@@ -1037,53 +1024,17 @@ async fn version_pr_does_not_close_pr_based_on_newer_commit() {
         .and(path("/repos/acme/demo/pulls"))
         .and(query_param("state", "open"))
         .and(query_param("head", "acme:verctl/release/main"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
-            "id": 1,
-            "number": 42,
-            "url": "https://api.github.com/repos/acme/demo/pulls/42",
-            "html_url": "https://github.com/acme/demo/pull/42",
-            "locked": false,
-            "head": {
-                "ref": "verctl/release/main",
-                "sha": "0000000000000000000000000000000000000001",
-                "repo": {
-                    "id": 2,
-                    "name": "demo",
-                    "full_name": "acme/demo",
-                    "url": "https://api.github.com/repos/acme/demo"
-                }
-            },
-            "base": {
-                "ref": "main",
-                "sha": "ffffffffffffffffffffffffffffffffffffffff"
-            }
-        }])))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(open_version_pr_json(
+                "https://github.com/acme/demo/pull/42",
+                "ffffffffffffffffffffffffffffffffffffffff",
+            )),
+        )
         .expect(1)
         .mount(&server)
         .await;
 
-    let uri = server.uri();
-    let dir = root.path().to_path_buf();
-    let output = task::spawn_blocking(move || {
-        common::verctl()
-            .current_dir(&dir)
-            .env("GITHUB_REPOSITORY", "acme/demo")
-            .env("GITHUB_TOKEN", "test-token")
-            .env("GITHUB_API_URL", &uri)
-            .env_remove("GITHUB_REF_NAME")
-            .env("VERCTL_DEFAULT_BRANCH", "main")
-            .args(["version", "--pr", "--format", "json"])
-            .output()
-            .expect("spawn")
-    })
-    .await
-    .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    let value = run_version_pr_json(root.path(), &server).await;
     assert_eq!(value["pr"], "no-op");
     assert!(value.get("closed_pr").is_none(), "{value}");
 }

@@ -20,7 +20,8 @@ use serde_json::{Value, json};
 use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
-use crate::common::{self, Root, Suite, TestRepo};
+use crate::common::mocks::allow_token_publishes;
+use crate::common::{self, Root, SnapshotScope, Suite, TestRepo, off_actions, printed, raw_output};
 
 /// The owner's token, which the entry requests carry as `Authorization`.
 const OWNER_TOKEN: &str = "t0ken";
@@ -346,19 +347,6 @@ async fn known_on_crates_io(world: &World<'_>, name: &str, version: &str) {
     newest_version(world, name, version).await;
 }
 
-/// Override crates.io's `GET /crates/{name}` to report `trustpub_only: false`.
-async fn allow_token_publishes(server: &MockServer, name: &str) {
-    Mock::given(method("GET"))
-        .and(path(format!("/crates/{name}")))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(json!({ "crate": { "trustpub_only": false } })),
-        )
-        .with_priority(1)
-        .mount(server)
-        .await;
-}
-
 /// crates.io accepts `PATCH /crates/{name}` enabling `trustpub_only: true`
 /// with the owner token.
 async fn accepts_trustpub_only(server: &MockServer, name: &str) {
@@ -472,21 +460,6 @@ async fn accepts(server: &MockServer, name: &str) {
     accepts_trustpub_only(server, name).await;
 }
 
-/// verctl with no host `CI` or `GITHUB_*` variable, so each run sees only
-/// the GitHub the test sets.
-fn off_actions() -> Command {
-    let mut command = common::verctl();
-    for (key, _) in env::vars_os() {
-        if key
-            .to_str()
-            .is_some_and(|key| key == "CI" || key.starts_with("GITHUB_"))
-        {
-            command.env_remove(key);
-        }
-    }
-    command
-}
-
 /// `release <step> <extra...>` in the world's repository, with the stand-in
 /// `cargo` first on `PATH`, the API at the world's servers, and `envs` set.
 fn run(world: &World<'_>, step: &str, envs: &[(&str, &str)], extra: &[&str]) -> Output {
@@ -537,23 +510,6 @@ fn trust(world: &World<'_>, envs: &[(&str, &str)], extra: &[&str]) -> Output {
 
 fn bootstrap(world: &World<'_>, envs: &[(&str, &str)], extra: &[&str]) -> Output {
     run(world, "bootstrap", envs, extra)
-}
-
-/// Combined stdout and stderr of `output`, uncollapsed, for snapshot review.
-fn raw_output(output: &Output) -> String {
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
-}
-
-/// stdout and stderr of `output`, with every run of whitespace one space.
-fn printed(output: &Output) -> String {
-    raw_output(output)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// The rows of a report that printed JSON on stdout.
@@ -989,10 +945,16 @@ async fn without_new_a_missing_crate_still_fails_the_proof() {
         &[],
     );
     assert!(!output.status.success(), "{}", printed(&output));
-    insta::assert_snapshot!(
-        "first_publish_without_new_missing_crate",
-        raw_output(&output)
-    );
+    insta::assert_snapshot!(raw_output(&output), @r#"
+    {
+      "status": "err",
+      "schema_version": 1,
+      "error": {
+        "bin": "ver",
+        "message": "the release proof failed, and nothing was published:\ndemo-cli: missing from crates.io, though the default branch has it; run `verctl release bootstrap demo-cli` at the default branch's tip"
+      }
+    }
+    "#);
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(count(&world.github, "POST").await, 0);
     assert_eq!(count(&world.github, "PATCH").await, 0);
@@ -1407,10 +1369,16 @@ async fn bootstrap_creates_only_the_crates_it_names() {
         &["demo-cli"],
     );
     assert!(!output.status.success(), "{}", printed(&output));
-    insta::assert_snapshot!(
-        "first_publish_bootstrap_only_named_fails",
-        raw_output(&output)
-    );
+    insta::assert_snapshot!(raw_output(&output), @r#"
+    {
+      "status": "err",
+      "schema_version": 1,
+      "error": {
+        "bin": "ver",
+        "message": "the release proof failed, and nothing was published:\ndemo-core: missing from crates.io, though the default branch has it; run `verctl release bootstrap demo-core` at the default branch's tip\ndemo-core: missing from crates.io, though the default branch has it; run `verctl release bootstrap demo-core` at the default branch's tip"
+      }
+    }
+    "#);
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(count(&world.github, "POST").await, 0);
 }
@@ -1459,6 +1427,10 @@ async fn bootstrap_needs_both_tokens() {
         assert!(!output.status.success(), "{}", printed(&output));
         outputs.push(format!("{label}: {}", raw_output(&output).trim()));
     }
+    let _guard = SnapshotScope::new()
+        .description("`release bootstrap` JSON errors for each missing-token combination")
+        .omit_expression()
+        .bind_to_scope();
     insta::assert_snapshot!(
         "first_publish_bootstrap_needs_both_tokens",
         outputs.join("\n")

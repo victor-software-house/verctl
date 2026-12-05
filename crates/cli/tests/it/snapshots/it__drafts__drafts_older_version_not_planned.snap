@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/drafts.rs
-expression: written
+description: "`status --github-output` when an older draft remains open after HEAD released"
 ---
 has_assets=true
 tag=v1.1.0

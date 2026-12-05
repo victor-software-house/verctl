@@ -1,5 +1,0 @@
----
-source: crates/cli/tests/it/gate.rs
-expression: raw_output(&output)
----
-ver: the release run https://github.com/acme/demo/actions/runs/1 was still running when the 1-second limit of --release-wait (VERCTL_RELEASE_WAIT) ran out; rerun this check once it ends, or raise the limit

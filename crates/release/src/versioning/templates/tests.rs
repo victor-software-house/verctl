@@ -385,7 +385,18 @@ fn the_schema_refuses_invalid_declarations() {
         .unwrap_err();
         lines.push(format!("{label}: {error:#}"));
     }
-    insta::assert_snapshot!("templates_invalid_declarations", lines.join("\n"));
+    insta::assert_snapshot!(lines.join("\n"), @r#"
+    path_parent: .config/templates/ver.jinja: declarations: path: must stay inside the repository
+
+    path_absolute: .config/templates/ver.jinja: declarations: path: must stay inside the repository
+
+    name_slash: .config/templates/ver.jinja: declarations: name: must be one file name
+
+    name_parent: .config/templates/ver.jinja: declarations: name: must be one file name
+
+    path_wrong_type: .config/templates/ver.jinja: declarations: cannot deserialize: invalid type: integer `5`, expected path string
+    executable_wrong_type: .config/templates/ver.jinja: declarations: cannot deserialize: invalid type: string "yes", expected a boolean
+    "#);
 }
 
 /// A template's other variables are its own business. A `tool` it uses to
@@ -620,6 +631,13 @@ fn a_repo_with_no_template_serves_nothing() {
     assert!(any(serving.path(), &Templates::default()).unwrap());
 }
 
+fn assert_write_noop(root: &Path, pairs: &[(&str, &str)]) {
+    assert_eq!(
+        write(root, &Templates::default(), &[], &versions(pairs), None).unwrap(),
+        Vec::<PathBuf>::new()
+    );
+}
+
 /// Ignoring a file is a repo disowning it. That is the same statement
 /// `tracked` reads the index for, so the author is never required to commit
 /// the file.
@@ -632,17 +650,7 @@ fn an_ignored_template_is_disowned_rather_than_forgotten() {
         &[(SERVED, BEFORE), (".gitignore", "*.local.jinja\n")],
     );
     root.file(".config/templates/draft.local.jinja", TEMPLATE);
-    assert_eq!(
-        write(
-            root.path(),
-            &Templates::default(),
-            &[],
-            &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
-            None,
-        )
-        .unwrap(),
-        Vec::<PathBuf>::new()
-    );
+    assert_write_noop(root.path(), &[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]);
     assert_eq!(read(&root, SERVED), BEFORE);
 }
 
@@ -658,17 +666,7 @@ fn a_symlink_out_of_the_repository_serves_nothing_of_its_own() {
     let root = repo(&suite, "repo", &[(SERVED, BEFORE)]);
     let templates = root.root().dir(".config/templates");
     symlink(elsewhere.path(), templates.join("linked")).unwrap();
-    assert_eq!(
-        write(
-            root.path(),
-            &Templates::default(),
-            &[],
-            &versions(&[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]),
-            None,
-        )
-        .unwrap(),
-        Vec::<PathBuf>::new()
-    );
+    assert_write_noop(root.path(), &[("verctl", "0.0.2"), ("ctl-core", "1.2.3")]);
 }
 
 /// A template here is not untracked: there is no index to not carry it.
@@ -681,17 +679,7 @@ fn a_tree_with_no_repository_has_no_templates() {
     let suite = Suite::new("templates-no-repo");
     let root = suite.scenario("plain");
     root.file(TEMPLATE_PATH, TEMPLATE);
-    assert_eq!(
-        write(
-            root.path(),
-            &Templates::default(),
-            &[],
-            &versions(&[("verctl", "0.0.2")]),
-            None,
-        )
-        .unwrap(),
-        Vec::<PathBuf>::new()
-    );
+    assert_write_noop(root.path(), &[("verctl", "0.0.2")]);
 }
 
 /// Two templates targeting the same file fail before any file is written,

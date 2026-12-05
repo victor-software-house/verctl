@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/status.rs
-expression: "written.replace(&head,\n\"<head>\").replace(env!(\"CARGO_PKG_VERSION\"), \"<version>\")"
+description: "`status --github-output` when two packages were bumped on different commits"
 ---
 has_assets=false
 tag=core@0.3.1

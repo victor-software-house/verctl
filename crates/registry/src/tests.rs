@@ -5,7 +5,7 @@ use indoc::{formatdoc, indoc};
 use serde_json::{Value, json};
 use tokio::task;
 use verctl_core::{lookup, repo};
-use verctl_test_support::{Root, Suite};
+use verctl_test_support::{Root, SnapshotScope, Suite};
 use wiremock::matchers::{body_json, header, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
@@ -297,6 +297,17 @@ async fn publishers_of_demo(base: String) -> anyhow::Result<TrustedPublishers> {
 
 /// A page with no entries ends the paging, whatever its `next_page` shows,
 /// so a server that keeps offering a next page cannot stall the check.
+async fn mount_first_trusted_publishers_page(server: &MockServer) {
+    Mock::given(method("GET"))
+        .and(path("/trusted_publishing/github_configs"))
+        .and(query_param_is_missing("seek"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(indoc! {r#"
+            {"github_configs":[{"id":1,"crate":"demo","repository_owner":"acme","repository_name":"demo","repository_owner_id":9,"workflow_filename":"release.yml","environment":null,"created_at":"2026-11-13T00:00:00Z"}],"meta":{"total":2,"next_page":"?crate=demo&seek=abc"}}
+        "#}))
+        .mount(server)
+        .await;
+}
+
 #[tokio::test]
 async fn a_page_with_no_entries_stops_the_paging() {
     let server = MockServer::start().await;
@@ -308,14 +319,7 @@ async fn a_page_with_no_entries_stops_the_paging() {
         "#}))
         .mount(&server)
         .await;
-    Mock::given(method("GET"))
-        .and(path("/trusted_publishing/github_configs"))
-        .and(query_param_is_missing("seek"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(indoc! {r#"
-            {"github_configs":[{"id":1,"crate":"demo","repository_owner":"acme","repository_name":"demo","repository_owner_id":9,"workflow_filename":"release.yml","environment":null,"created_at":"2026-11-13T00:00:00Z"}],"meta":{"total":2,"next_page":"?crate=demo&seek=abc"}}
-        "#}))
-        .mount(&server)
-        .await;
+    mount_first_trusted_publishers_page(&server).await;
     let TrustedPublishers::Listed(entries) = publishers_of_demo(server.uri()).await.unwrap() else {
         panic!("crates.io refused the token");
     };
@@ -410,14 +414,7 @@ async fn a_400_on_a_later_page_fails_naming_it() {
         "#}))
         .mount(&server)
         .await;
-    Mock::given(method("GET"))
-        .and(path("/trusted_publishing/github_configs"))
-        .and(query_param_is_missing("seek"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(indoc! {r#"
-            {"github_configs":[{"id":1,"crate":"demo","repository_owner":"acme","repository_name":"demo","repository_owner_id":9,"workflow_filename":"release.yml","environment":null,"created_at":"2026-11-13T00:00:00Z"}],"meta":{"total":2,"next_page":"?crate=demo&seek=abc"}}
-        "#}))
-        .mount(&server)
-        .await;
+    mount_first_trusted_publishers_page(&server).await;
     let base = server.uri();
     let error = publishers_of_demo(base.clone()).await.unwrap_err();
     assert_eq!(
@@ -589,7 +586,11 @@ async fn eleven_429s_fail_naming_the_last_retry_after() {
     let server = MockServer::start().await;
     accepting(&server, limited("0"), None).await;
     let error = add_entry(&server).await.unwrap_err();
-    insta::assert_snapshot!(format!("{error:#}").replace(&server.uri(), "<server>"), @"POST <server>/trusted_publishing/github_configs: 429 Too Many Requests: crates.io limited the request 11 times; the last Retry-After was 0");
+    SnapshotScope::new()
+        .literal(&server.uri(), "<server>")
+        .bind(|| {
+            insta::assert_snapshot!(format!("{error:#}"), @"POST <server>/trusted_publishing/github_configs: 429 Too Many Requests: crates.io limited the request 11 times; the last Retry-After was 0");
+        });
     assert_eq!(
         server.received_requests().await.unwrap().len(),
         MAX_RETRIES + 1
@@ -601,14 +602,20 @@ async fn eleven_429s_fail_naming_the_last_retry_after() {
 async fn a_429_without_a_retry_after_fails() {
     let server = MockServer::start().await;
     accepting(&server, ResponseTemplate::new(429), None).await;
-    let missing =
-        format!("{:#}", add_entry(&server).await.unwrap_err()).replace(&server.uri(), "<server>");
-    insta::assert_snapshot!(missing, @"POST <server>/trusted_publishing/github_configs: 429 Too Many Requests with no Retry-After header");
+    let missing = format!("{:#}", add_entry(&server).await.unwrap_err());
+    SnapshotScope::new()
+        .literal(&server.uri(), "<server>")
+        .bind(|| {
+            insta::assert_snapshot!(missing, @"POST <server>/trusted_publishing/github_configs: 429 Too Many Requests with no Retry-After header");
+        });
     let server = MockServer::start().await;
     accepting(&server, limited("soon"), None).await;
-    let bad =
-        format!("{:#}", add_entry(&server).await.unwrap_err()).replace(&server.uri(), "<server>");
-    insta::assert_snapshot!(bad, @r#"POST <server>/trusted_publishing/github_configs: 429 Too Many Requests: Retry-After "soon" is neither seconds nor an HTTP date"#);
+    let bad = format!("{:#}", add_entry(&server).await.unwrap_err());
+    SnapshotScope::new()
+        .literal(&server.uri(), "<server>")
+        .bind(|| {
+            insta::assert_snapshot!(bad, @r#"POST <server>/trusted_publishing/github_configs: 429 Too Many Requests: Retry-After "soon" is neither seconds nor an HTTP date"#);
+        });
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
 

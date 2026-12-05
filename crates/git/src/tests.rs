@@ -7,7 +7,7 @@ use rstest::rstest;
 use tokio::task;
 use verctl_core::repo::Repo;
 use verctl_test_support::{
-    BuiltRepo, GitScenario, Suite, TestRepo, fragment as demo_fragment, git,
+    BuiltRepo, GitScenario, SnapshotScope, Suite, TestRepo, fragment as demo_fragment, git,
 };
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
@@ -123,8 +123,10 @@ fn candidate_deletions_fails_at_a_shallow_boundary() {
         &built.path().join(".changeset"),
     )
     .unwrap_err()
-    .to_string()
-    .replace(&boundary, "<boundary>");
+    .to_string();
+    let _guard = SnapshotScope::new()
+        .literal(&boundary, "<boundary>")
+        .bind_to_scope();
     insta::assert_snapshot!(error, @"cannot read the candidates before commit <boundary>: the clone is shallow; fetch the full history, or set VERCTL_DEFAULT_BRANCH so verctl fetches it");
 }
 
@@ -1133,8 +1135,10 @@ fn no_repository_refuses() {
     let suite = Suite::new("git-default-history");
     let dir = suite.scenario("no-repo");
     let err = prove(dir.path(), &stock()).unwrap_err();
-    let message = format!("{err:#}").replace(&dir.path().display().to_string(), "<root>");
-    insta::assert_snapshot!(message, @"release cannot prove HEAD is on the default branch: no git repository covers <root>");
+    let _guard = SnapshotScope::new()
+        .path(dir.path(), "<root>")
+        .bind_to_scope();
+    insta::assert_snapshot!(format!("{err:#}"), @"release cannot prove HEAD is on the default branch: no git repository covers <root>");
 }
 
 #[test]
@@ -1504,9 +1508,12 @@ fn head_off_default_history_fails() {
     let off = super::prove_default_history(repo.path(), &stock())
         .expect("prove default history")
         .expect("expected off-default-branch mismatch");
-    let normalized = off.replace(&head, "<head>").replace(&first, "<default>");
+    let _guard = SnapshotScope::new()
+        .literal(&head, "<head>")
+        .literal(&first, "<default>")
+        .bind_to_scope();
     insta::assert_snapshot!(
-        normalized,
+        off,
         @"HEAD <head> is not an ancestor of the default branch at <default>"
     );
 }
@@ -1607,9 +1614,12 @@ fn a_workflow_changed_since_the_release_commit_differs() {
     let differs = super::workflows_differ(built.path())
         .expect("check workflows")
         .expect("expected workflow difference");
-    let normalized = differs.replace(release, "<release>").replace(tip, "<tip>");
+    let _guard = SnapshotScope::new()
+        .literal(release, "<release>")
+        .literal(tip, "<tip>")
+        .bind_to_scope();
     insta::assert_snapshot!(
-        normalized,
+        differs,
         @".github/workflows/ at HEAD <release> differs from the default branch at <tip>"
     );
 
@@ -1651,20 +1661,23 @@ fn the_workflows_compared_are_those_of_the_run_commit() {
         None
     );
 
-    let normalize = |text: String| text.replace(release, "<release>").replace(tip, "<tip>");
+    let _guard = SnapshotScope::new()
+        .literal(release, "<release>")
+        .literal(tip, "<tip>")
+        .bind_to_scope();
 
     let at_head = super::workflows_differ_at(built.path(), Some(&"0".repeat(40)))
         .expect("check workflows at unknown sha")
         .expect("expected workflow difference at HEAD");
     insta::assert_snapshot!(
-        normalize(at_head),
+        at_head,
         @".github/workflows/ at HEAD <release> differs from the default branch at <tip>"
     );
     let unset = super::workflows_differ_at(built.path(), None)
         .expect("check workflows without sha")
         .expect("expected workflow difference at HEAD");
     insta::assert_snapshot!(
-        normalize(unset),
+        unset,
         @".github/workflows/ at HEAD <release> differs from the default branch at <tip>"
     );
 
@@ -1672,7 +1685,7 @@ fn the_workflows_compared_are_those_of_the_run_commit() {
         .expect("check workflows at release sha")
         .expect("expected workflow difference at GITHUB_SHA");
     insta::assert_snapshot!(
-        normalize(at_run),
+        at_run,
         @".github/workflows/ at GITHUB_SHA <release> differs from the default branch at <tip>"
     );
 }

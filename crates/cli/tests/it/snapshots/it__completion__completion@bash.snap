@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/completion.rs
-expression: script
+description: "`ver completion bash` registration script"
 ---
 
 _clap_complete_ver() {

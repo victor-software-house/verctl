@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/status.rs
-expression: "written.replace(&head,\n\"<head>\").replace(env!(\"CARGO_PKG_VERSION\"), \"<version>\")"
+description: "`status --github-output` when HEAD is past the version commit"
 ---
 has_assets=false
 tag=v0.4.6

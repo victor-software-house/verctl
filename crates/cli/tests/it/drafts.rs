@@ -4,7 +4,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 use std::{env, fs};
 
 use base64::Engine as _;
@@ -14,7 +14,10 @@ use verctl::pending::Assets;
 use wiremock::matchers::{header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common::{self, Root, Suite, TestRepo};
+use crate::common::mocks::{github_not_found as not_found, tag_ref};
+use crate::common::{
+    self, Root, SnapshotScope, Suite, TestRepo, cargo_manifest, off_actions, printed, raw_output,
+};
 
 const CONFIG: &str = indoc! {"
     packages:
@@ -26,11 +29,7 @@ const CONFIG: &str = indoc! {"
 "};
 
 fn manifest(version: &str) -> String {
-    formatdoc! {r#"
-        [package]
-        name = "demo"
-        version = "{version}"
-    "#}
+    cargo_manifest("demo", version)
 }
 
 /// A repository whose first commit sets `demo` to 1.0.0 and whose second sets
@@ -148,23 +147,6 @@ async fn github_with_an_old_draft(first: &str, second: &str) -> MockServer {
     server
 }
 
-/// verctl with no host `CI` or `GITHUB_*` variable, so each run sees only
-/// the GitHub the test sets. On a pull request CI sets `GITHUB_BASE_REF`,
-/// and the release proof would then fetch that branch from the fixture's
-/// fake origin.
-fn off_actions() -> Command {
-    let mut command = common::verctl();
-    for (key, _) in env::vars_os() {
-        if key
-            .to_str()
-            .is_some_and(|key| key == "CI" || key.starts_with("GITHUB_"))
-        {
-            command.env_remove(key);
-        }
-    }
-    command
-}
-
 fn run(root: &Path, server: &MockServer, args: &[&str]) -> Output {
     off_actions()
         .current_dir(root)
@@ -223,7 +205,14 @@ async fn a_draft_at_a_version_head_no_longer_holds_is_not_planned() {
     let suite = Suite::new("drafts-old-not-planned");
     let (repo, first, second) = two_versions(&suite, "old");
     let server = github_with_an_old_draft(&first, &second).await;
-    let written = plan(repo.root(), &server).replace(env!("CARGO_PKG_VERSION"), "<version>");
+    let written = plan(repo.root(), &server);
+    let _guard = SnapshotScope::new()
+        .literal(env!("CARGO_PKG_VERSION"), "<version>")
+        .description(
+            "`status --github-output` when an older draft remains open after HEAD released",
+        )
+        .omit_expression()
+        .bind_to_scope();
     insta::assert_snapshot!("drafts_older_version_not_planned", written);
 }
 
@@ -235,9 +224,13 @@ async fn a_draft_at_head_is_planned_at_head_with_its_assets() {
     let suite = Suite::new("drafts-head-planned");
     let (repo, _, second) = two_versions(&suite, "head");
     let server = github_with_a_draft_at_head(&second).await;
-    let written = plan(repo.root(), &server)
-        .replace(&second, "<head>")
-        .replace(env!("CARGO_PKG_VERSION"), "<version>");
+    let written = plan(repo.root(), &server);
+    let _guard = SnapshotScope::new()
+        .literal(&second, "<head>")
+        .literal(env!("CARGO_PKG_VERSION"), "<version>")
+        .description("`status --github-output` when a draft at HEAD lacks declared assets")
+        .omit_expression()
+        .bind_to_scope();
     insta::assert_snapshot!("drafts_draft_at_head_planned", written);
 }
 
@@ -426,13 +419,6 @@ fn crates(root: &Root<'_>, uri: &str, packages: &[(&str, Upload)], assets: Asset
     common::git(root.path(), &["rev-parse", "HEAD"])
 }
 
-fn not_found() -> ResponseTemplate {
-    ResponseTemplate::new(404).set_body_json(serde_json::json!({
-        "message": "Not Found",
-        "documentation_url": "https://docs.github.com"
-    }))
-}
-
 /// A Release as GitHub returns it, complete enough for octocrab to read:
 /// release `id` for `tag` at `target`, containing `assets`.
 /// octocrab reads a full asset, so a Release it reads contains none.
@@ -506,20 +492,6 @@ fn uploaded_asset(uri: &str, name: &str) -> serde_json::Value {
         "updated_at": "2026-11-13T00:00:00Z",
         "uploader": null
     })
-}
-
-/// The tag ref GitHub answers with once tag `tag` names `sha`.
-fn tag_ref(tag: &str, sha: &str) -> ResponseTemplate {
-    ResponseTemplate::new(200).set_body_json(serde_json::json!({
-        "ref": format!("refs/tags/{tag}"),
-        "node_id": "R",
-        "url": format!("https://api.github.com/repos/acme/demo/git/refs/tags/{tag}"),
-        "object": {
-            "type": "commit",
-            "sha": sha,
-            "url": format!("https://api.github.com/repos/acme/demo/git/commits/{sha}")
-        }
-    }))
 }
 
 /// Tag `tag` missing for the first `missing` reads, then naming `sha`, as
@@ -999,13 +971,15 @@ async fn a_missing_tarball_fails_before_any_write() {
         &["--assets-dir", dir.path().to_str().unwrap()],
     );
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr)
-        .replace(&dir.path().display().to_string(), "<assets-dir>");
-    insta::assert_snapshot!(stderr, @"
-    ver: --assets-dir <assets-dir> lacks
-    core_0.4.0_linux_x64.tar.gz, which the release declares; build them with release
-    asset, or pass --skip-assets to release without them
-    ");
+    SnapshotScope::new()
+        .path(dir.path(), "<assets-dir>")
+        .bind(|| {
+            insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
+            ver: --assets-dir <assets-dir> lacks
+            core_0.4.0_linux_x64.tar.gz, which the release declares; build them with release
+            asset, or pass --skip-assets to release without them
+            ");
+        });
     let seen = requests(&server).await;
     assert!(
         !seen
@@ -1232,24 +1206,6 @@ fn release_against(
         .unwrap()
 }
 
-/// Combined stdout and stderr of `output`, uncollapsed, for snapshot review.
-fn raw_output(output: &Output) -> String {
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
-}
-
-/// stdout and stderr of `output`, with every run of whitespace one space, so
-/// a message the terminal wraps still reads as one line.
-fn printed(output: &Output) -> String {
-    raw_output(output)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 /// `demo` lost owner `any-victor` after the merge: the `registry` check of
 /// the release proof fails, and the run stops naming the crate and the login
 /// before the draft. GitHub takes no write and no upload runs.
@@ -1263,7 +1219,10 @@ async fn a_missing_owner_stops_the_release_before_the_draft() {
     let registry = crates_io(&["alice"]).await;
     let output = release_against(root.path(), &github, &registry, &[]);
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!("drafts_missing_owner_stops_release", raw_output(&output));
+    insta::assert_snapshot!(raw_output(&output), @"
+    ver: the release proof failed, and nothing was published:
+    demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
+    ");
     let seen = requests(&github).await;
     for write in ["POST", "PATCH", "DELETE"] {
         assert!(!sent(&seen, write, "/"), "{write}: {seen:?}");
@@ -1351,7 +1310,12 @@ async fn a_dry_run_runs_the_proof() {
         &["--dry-run", "--format", "pretty"],
     );
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!("drafts_dry_run_missing_owner", raw_output(&output));
+    SnapshotScope::new()
+        .description("`release --dry-run --format pretty` when a crate lacks a declared owner")
+        .omit_expression()
+        .bind(|| {
+            insta::assert_snapshot!("drafts_dry_run_missing_owner", raw_output(&output));
+        });
     assert_only_reads(&requests(&github).await);
     assert_only_reads(&requests(&registry.0).await);
     assert_only_reads(&requests(&registry.1).await);
@@ -1383,7 +1347,15 @@ async fn a_failed_proof_stops_a_dry_run_before_the_tag_read() {
     let registry = crates_io(&["alice"]).await;
     let output = release_against(repo.path(), &github, &registry, &["--dry-run"]);
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!("drafts_failed_proof_stops_dry_run", raw_output(&output));
+    insta::assert_snapshot!(raw_output(&output), @"
+    name	version	via
+    demo	0.4.0	cargo
+
+    dry-run	nothing published
+    skipped	trust, VERCTL_OWNER_TOKEN is unset
+
+    error	registry: demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
+    ");
     assert_only_reads(&requests(&github).await);
 }
 
@@ -1454,21 +1426,19 @@ async fn a_dry_run_fails_on_a_workflow_change_unless_allowed() {
     new_release(&server, &at_release, &[]).await;
     let refused = release(repo.path(), &server, &["--dry-run"]);
     assert!(!refused.status.success(), "{refused:?}");
-    let redact = |text: String| {
-        text.replace(&at_release, "<at-release>")
-            .replace(&tip, "<tip>")
-            .replace(&at_release[..7], "<at-release-short>")
-            .replace(&tip[..7], "<tip-short>")
-    };
-    insta::assert_snapshot!(
-        redact(String::from_utf8_lossy(&refused.stderr).into_owned()),
-        @"
-    ver: release refuses this commit: .github/workflows/ at HEAD
-    <at-release> differs from the default branch at
-    <tip>; pass --allow-workflow-change to
-    release anyway
-    "
-    );
+    let scope = SnapshotScope::new()
+        .literal(&at_release, "<at-release>")
+        .literal(&tip, "<tip>")
+        .literal(&at_release[..7], "<at-release-short>")
+        .literal(&tip[..7], "<tip-short>");
+    scope.bind(|| {
+        insta::assert_snapshot!(String::from_utf8_lossy(&refused.stderr), @"
+        ver: release refuses this commit: .github/workflows/ at HEAD
+        <at-release> differs from the default branch at
+        <tip>; pass --allow-workflow-change to
+        release anyway
+        ");
+    });
     assert_eq!(requests(&server).await, Vec::<(String, String)>::new());
     let allowed = release(
         repo.path(),
@@ -1476,10 +1446,17 @@ async fn a_dry_run_fails_on_a_workflow_change_unless_allowed() {
         &["--dry-run", "--allow-workflow-change"],
     );
     assert!(allowed.status.success(), "{allowed:?}");
-    insta::assert_snapshot!(
-        "drafts_dry_run_allowed_workflow_change",
-        redact(raw_output(&allowed))
-    );
+    scope.bind(|| {
+        insta::assert_snapshot!(raw_output(&allowed), @"
+        name	version	via
+        core	0.4.0	cargo
+
+        release	would create v0.4.0
+        dry-run	nothing published
+        allowed	workflow-change: .github/workflows/ at HEAD <at-release> differs from the default branch at <tip>
+        skipped	trust, VERCTL_OWNER_TOKEN is unset
+        ");
+    });
     assert_only_reads(&requests(&server).await);
 }
 
@@ -1710,9 +1687,13 @@ async fn a_draft_without_its_bundle_is_planned_with_signing_fields() {
         serde_json::json!([draft_full_release(&uri, 1, TAG, &head, &[TARBALL])]),
     )
     .await;
-    let written = plan(&root, &server)
-        .replace(&head, "<head>")
-        .replace(env!("CARGO_PKG_VERSION"), "<version>");
+    let written = plan(&root, &server);
+    let _guard = SnapshotScope::new()
+        .literal(&head, "<head>")
+        .literal(env!("CARGO_PKG_VERSION"), "<version>")
+        .description("`status --github-output` with a draft and no packslip signing fields")
+        .omit_expression()
+        .bind_to_scope();
     insta::assert_snapshot!("drafts_without_bundle_signing_fields", written);
 }
 
@@ -1966,9 +1947,10 @@ async fn a_tarball_on_neither_side_fails_by_name() {
     let server = github_with_the_linux_tarball(SHA_B).await;
     let output = release_packslip(repo.path(), &server);
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr)
-        .replace(&repo.path().display().to_string(), "<repo>");
-    insta::assert_snapshot!(stderr, @"
+    let _guard = SnapshotScope::new()
+        .path(repo.path(), "<repo>")
+        .bind_to_scope();
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
     ver: demo_1.2.0_macos_arm64.tar.gz are neither in
     <repo>/assets nor on the draft
     v1.2.0

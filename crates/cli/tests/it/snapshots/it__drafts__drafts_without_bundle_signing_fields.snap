@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/drafts.rs
-expression: written
+description: "`status --github-output` with a draft and no packslip signing fields"
 ---
 has_assets=true
 tag=v0.4.0

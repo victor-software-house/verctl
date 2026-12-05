@@ -304,11 +304,7 @@ impl Worktree {
 ///
 /// Returns an error when the file exists but cannot be read.
 pub fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error).with_context(|| path.display().to_string()),
-    }
+    verctl_core::read_optional(path)
 }
 
 /// Every entry in `tree` other than a directory, by path, with its object and

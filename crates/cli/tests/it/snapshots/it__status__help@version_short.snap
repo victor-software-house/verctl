@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/status.rs
-expression: "String::from_utf8_lossy(&output.stdout)"
+description: "`ver version -h` help output"
 ---
 Usage: ver version [OPTIONS]
 

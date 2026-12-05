@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/completion.rs
-expression: script
+description: "`ver completion elvish` registration script"
 ---
 
 set edit:completion:arg-completer[ver] = { |@words|

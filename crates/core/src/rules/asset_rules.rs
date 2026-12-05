@@ -445,6 +445,31 @@ fn raw_file_asset_name(
         .map(str::to_owned)
 }
 
+/// Expand a `{bin}`/`{version}`/`{id}`/`{os}`/`{arch}` asset name template,
+/// returning `None` when a required `{os}` or `{arch}` value is missing.
+fn expand_name_template(
+    template: &str,
+    id: &str,
+    bin: &str,
+    version: &str,
+    mapped_os: Option<&str>,
+    arch: Option<&str>,
+) -> Option<String> {
+    if (template.contains("{os}") && mapped_os.is_none())
+        || (template.contains("{arch}") && arch.is_none())
+    {
+        return None;
+    }
+    Some(
+        template
+            .replace("{bin}", bin)
+            .replace("{version}", version)
+            .replace("{id}", id)
+            .replace("{os}", mapped_os.unwrap_or(""))
+            .replace("{arch}", arch.unwrap_or("")),
+    )
+}
+
 /// The uploaded file name for one [`RawOutput`] entry of target `id` at
 /// `version`.
 ///
@@ -462,19 +487,7 @@ pub fn raw_output_name(
 ) -> Option<String> {
     let mapped_os = os.map(|value| if value == "darwin" { "macos" } else { value });
     if let Some(template) = output.name.as_deref() {
-        if (template.contains("{os}") && mapped_os.is_none())
-            || (template.contains("{arch}") && arch.is_none())
-        {
-            return None;
-        }
-        return Some(
-            template
-                .replace("{bin}", bin)
-                .replace("{version}", version)
-                .replace("{id}", id)
-                .replace("{os}", mapped_os.unwrap_or(""))
-                .replace("{arch}", arch.unwrap_or("")),
-        );
+        return expand_name_template(template, id, bin, version, mapped_os, arch);
     }
     raw_file_asset_name(output.file.to_str()?, id, bin, version, os, arch, triple)
 }
@@ -527,19 +540,7 @@ pub fn asset_name(
 ) -> Option<String> {
     let mapped_os = os.map(|value| if value == "darwin" { "macos" } else { value });
     if let Some(template) = spec.name.as_deref().or(spec.tarball.as_deref()) {
-        if (template.contains("{os}") && mapped_os.is_none())
-            || (template.contains("{arch}") && arch.is_none())
-        {
-            return None;
-        }
-        return Some(
-            template
-                .replace("{bin}", bin)
-                .replace("{version}", version)
-                .replace("{id}", id)
-                .replace("{os}", mapped_os.unwrap_or(""))
-                .replace("{arch}", arch.unwrap_or("")),
-        );
+        return expand_name_template(template, id, bin, version, mapped_os, arch);
     }
     match spec.format {
         AssetFormat::TarGz | AssetFormat::Zip => {

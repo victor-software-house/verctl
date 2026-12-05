@@ -1,7 +1,7 @@
 use indoc::indoc;
 use tempfile::NamedTempFile;
 use verctl_core::config::StepSpec;
-use verctl_test_support::{Suite, TestRepo};
+use verctl_test_support::{SnapshotScope, Suite, TestRepo};
 
 use super::{
     PACKAGE_ENV, PLAN_ENV, PREVIOUS_VERSION_ENV, RELEASE_COMMIT_ENV, StepOutcome, StepPlan,
@@ -159,6 +159,8 @@ fn enforced_step_refuses_non_git_root() {
         WritePolicy::Enforced,
     )
     .expect_err("non-git root must fail closed");
-    let text = format!("{error:#}").replace(&plain_dir.path().display().to_string(), "<root>");
-    insta::assert_snapshot!(text, @r#"step "smoke" requires a git repository to enforce writes"#);
+    let _guard = SnapshotScope::new()
+        .path(plain_dir.path(), "<root>")
+        .bind_to_scope();
+    insta::assert_snapshot!(format!("{error:#}"), @r#"step "smoke" requires a git repository to enforce writes"#);
 }

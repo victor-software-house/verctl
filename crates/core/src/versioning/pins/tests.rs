@@ -1,7 +1,7 @@
 use std::os::unix::fs::symlink;
 
 use indoc::indoc;
-use verctl_test_support::Suite;
+use verctl_test_support::{SnapshotScope, Suite};
 
 use super::*;
 use crate::config::Occurrences;
@@ -89,11 +89,13 @@ fn stale_names_each_pin_left_behind() {
         Vec::<Stale>::new()
     );
     let found = stale(root.path(), &current, &versions("0.0.2"));
-    let root_text = root.path().display().to_string();
     let summary: Vec<String> = found
         .iter()
-        .map(|pin| format!("{}: {}", pin.file.display(), pin.problem).replace(&root_text, "<root>"))
+        .map(|pin| format!("{}: {}", pin.file.display(), pin.problem))
         .collect();
+    let _guard = SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .bind_to_scope();
     insta::assert_snapshot!(summary.join("\n"), @r#"
     README.md: names a version other than verctl 0.0.2
     README.md: pin <root>/README.md: pattern "Floating: verctl@{version}." matches 0 times, expected exactly once
@@ -306,7 +308,17 @@ fn one_document_pins_every_release_exactly() {
             }
         }
     }
-    insta::assert_snapshot!("pin_write_failures", failures.join("\n"));
+    insta::assert_snapshot!(failures.join("\n"), @r#"
+    the same spelling left at the default arity fails: pin <root>/README.md: pattern "verctl@{version}" matches 2 times, expected exactly once
+    a spelling declared more often than the file says it fails: pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected exactly 2 times
+    one mention does not clear a floor of two: pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected 2 or more times
+    a spelling the file lost fails: pin <root>/README.md: pattern "verctl@{version} in production" matches 0 times, expected exactly once
+    a spelling declared as many, with none left, fails: pin <root>/README.md: pattern "verctl@{version} in production" matches 0 times, expected one or more
+    a retired spelling that came back fails: pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected never
+    a pattern with no placeholder fails: pin <root>/README.md: pattern "verctl@0.0.1" has no {version}
+    a pattern with two placeholders fails: pin <root>/README.md: pattern "verctl@{version}-{version}" has more than one {version}
+    a floating pin is not a version and cannot be tracked: pin <root>/README.md: pattern "verctl@{version}.\n" matches 0 times, expected exactly once
+    "#);
 }
 
 /// A version verctl never writes, with a `-linux` part or build metadata,
@@ -676,8 +688,10 @@ fn an_include_with_a_ref_that_is_not_a_version_fails_instead_of_half_rewriting()
         &versions("0.0.2"),
     )
     .unwrap_err();
-    let err = format!("{err:#}").replace(&root.path().display().to_string(), "<root>");
-    insta::assert_snapshot!(err, @r#"pin <root>/mise.toml: "/verctl.git//tasks/ver?ref=v1.2.3_local" pins v1.2.3_local, which is not a version this rewrites"#);
+    let _guard = SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .bind_to_scope();
+    insta::assert_snapshot!(format!("{err:#}"), @r#"pin <root>/mise.toml: "/verctl.git//tasks/ver?ref=v1.2.3_local" pins v1.2.3_local, which is not a version this rewrites"#);
     assert_eq!(root.read("mise.toml"), before);
 }
 

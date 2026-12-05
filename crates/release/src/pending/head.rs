@@ -13,6 +13,7 @@ use super::Assets;
 use crate::assets::{self, MatrixTarget};
 
 /// What HEAD's config declares for the Release that carries the assets.
+#[derive(Default)]
 pub(super) struct HeadAssets {
     /// The targets whose assets the Release is checked for.
     pub(super) targets: Vec<MatrixTarget>,
@@ -41,27 +42,11 @@ pub(super) fn resolve(
     declared_assets: &[String],
 ) -> Result<HeadAssets> {
     if matches!(assets, Assets::Skip) || config.assets.is_none() {
-        return Ok(HeadAssets {
-            targets: Vec::new(),
-            external: BTreeSet::new(),
-            macos_signing: BTreeMap::new(),
-            outputs: BTreeMap::new(),
-            root_prefix: None,
-            bundle: None,
-            tag: String::new(),
-        });
+        return Ok(HeadAssets::default());
     }
     let plan = assets::plan(config, root)?;
     if bump::unreleased(&plan.version) {
-        return Ok(HeadAssets {
-            targets: Vec::new(),
-            external: BTreeSet::new(),
-            macos_signing: BTreeMap::new(),
-            outputs: BTreeMap::new(),
-            root_prefix: None,
-            bundle: None,
-            tag: String::new(),
-        });
+        return Ok(HeadAssets::default());
     }
     let named =
         |name: &str| declared_assets.is_empty() || declared_assets.iter().any(|d| d == name);
