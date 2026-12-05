@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
+use clap::builder::BoolishValueParser;
+use clap::{ArgAction, Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use ctl_core::completion::CompletionCommand;
 use ctl_core::format::Formats;
 use ctl_core::{ColorLong, DryRunArgs, EnvPrefix, FormatArgs, Surface};
@@ -21,6 +22,7 @@ pub use release::{
 /// command line wins over its variable, and an empty variable is unset.
 #[derive(Debug, Parser)]
 #[command(
+    name = "ver",
     version,
     about = "Stack-agnostic version PRs from Changesets-format fragments",
     arg_required_else_help = true,
@@ -40,6 +42,16 @@ pub struct Cli {
     /// ignore an unknown variable.
     #[arg(long, global = true, value_name = "VERSION")]
     pub min_version: Option<Version>,
+    /// Suppress the notice emitted when tool-invoking commands run outside a
+    /// `mise` environment.
+    #[arg(
+        long,
+        global = true,
+        env = "VERCTL_NO_MISE_NOTICE",
+        action = ArgAction::SetTrue,
+        value_parser = BoolishValueParser::new(),
+    )]
+    pub no_mise_notice: bool,
     /// The command to run.
     #[command(subcommand)]
     pub command: Command,

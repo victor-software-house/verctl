@@ -22,6 +22,7 @@ pub(crate) fn semver_report(args: &SemverArgs) -> Result<SemverReport> {
     let fragments = fragment::load_dir(&args.dir)?;
     Ok(SemverReport {
         crates: semver_check::run(&config, &config::root_of(&config_path), &fragments)?,
+        notices: Vec::new(),
     })
 }
 

@@ -263,6 +263,46 @@ queue:
     notes:
       - '2026-12-04, encountered when adding a new workspace crate pinned with an exact version dependency on an existing trustpub_only = true workspace crate: CI --stage-missing exited before uploading the existing prerequisite crate, while local release --new deferred the existing crate and transitively deferred the new crate in bootstrap_defer.rs.'
 
+  - id: VER-181
+    title: Declarative macOS Tier 2/3 packaging provider and direct packslip ver binary
+    scope: core, release, cli, packslip
+    outcome: >-
+      ver natively packages Tier 2/3 macOS apps, pkgs, zips, and mobileconfig files
+      with unified verification, ships the ver binary directly via packslip without
+      tasks/ver/ver, and emits one notice outside mise.
+    blocked_by: []
+    acceptance:
+      - Config::load validates Tier 2 bundle and Tier 3 xcode macOS targets and derives outputs; ver release asset builds, signs, notarizes once, staples, renders mobileconfig, and runs declarative verify checks; ver binary ships via packslip without tasks/ver/ver; outside-mise notice stays ANSI-free in JSON.
+    plan: openspec/changes/macos-declarative-packaging/proposal.md
+
+  - id: VER-182
+    title: >-
+      Spike ergonomic interactive onboarding for adopting ver into an existing
+      repository
+    scope: onboarding, mise, cli
+    outcome: >-
+      Choose and design a zero-preinstall mise one-liner onboarding flow for existing
+      repositories with modern multi-step interactive prompts (similar to
+      create-next-app), without Copier or standalone shell installers.
+    blocked_by:
+      - VER-181
+    acceptance:
+      - Evaluate mise built-in prompt/input support versus a mise x interactive Rust wizard (for example cliclack or inquire in ver init) for configuring .config/ver.toml, mise.toml, and release.yml; implement before cutting stable 0.10.0 (stay on 0.10.0-rc.* until shipped).
+    notes:
+      - 'Operator requirements (2026-12-04): active queue right after VER-181 and before stable 0.10.0 (stay on rc candidates until delivered); assume only mise is installed (not pre-installed ver); invoke via a mise one-liner inside an existing repo; avoid Copier CLI UX and standalone shell scripts; modern multi-step interactive option selection similar to bun create next-app.'
+
+  - id: VER-183
+    title: >-
+      Upgrade workspace dependencies including gix 0.91.0 and modernize git crate
+      usage
+    scope: Cargo.toml, crates/git
+    outcome: >-
+      Workspace dependencies run current releases including gix 0.91.0 with minimal
+      required features, idiomatic gix APIs in crates/git, and no legacy workarounds.
+    blocked_by: []
+    acceptance:
+      - gix upgrades from 0.90.0 to 0.91.0 (plus other outdated workspace dependencies); review gix 0.91.0 changelog and feature flags to keep features minimal and adopt idiomatic APIs across crates/git removing workarounds; mise run verify passes in CI.
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all

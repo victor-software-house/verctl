@@ -1,0 +1,30 @@
+packages:
+  - name: demo
+    path: Cargo.toml
+runners:
+  mac:
+    labels: [macos-26]
+assets:
+  first:
+    runner: mac
+    os: darwin
+    arch: arm64
+    format: raw
+    macos_signing: app
+    macos:
+      xcode:
+        project: Demo.xcodeproj
+        scheme: Demo
+        bundle_id: com.example.demo
+  second:
+    runner: mac
+    os: darwin
+    arch: arm64
+    format: raw
+    macos_signing: app
+    macos:
+      bundle:
+        app_name: Demo
+        bundle_id: com.example.demo
+        binary: target/release/demo
+        info_plist: Info.plist

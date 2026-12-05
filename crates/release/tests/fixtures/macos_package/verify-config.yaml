@@ -1,0 +1,29 @@
+packages:
+  - name: demo
+    path: Cargo.toml
+assets:
+  darwin-arm64:
+    format: raw
+    macos_signing: installer
+    macos:
+      xcode:
+        project: Demo.xcodeproj
+        scheme: Demo
+        bundle_id: com.example.demo
+      pkg:
+        identifier: com.example.demo.pkg
+      verify:
+        entitlements:
+          - key: com.apple.developer.team-identifier
+            present: true
+          - key: com.apple.security.app-sandbox
+            equals: 'true'
+          - key: com.apple.security.application-groups
+            exact_single_list: TEAM123456.com.example.demo
+          - key: keychain-access-groups
+            suffix_match: .com.example.demo.shared
+        distribution:
+          title: Demo
+          min_os: '27.0'
+        payload_owners:
+          - path: ./Library/LaunchDaemons/com.example.demo.plist

@@ -1,23 +1,23 @@
 {%- set path = "examples" -%}
 {%- set version = versions["verctl"] -%}
-min_version = "2026.7.7"
+min_version = "2026.12.2"
 
 [settings]
-experimental = true
 lockfile = true
+locked = true
 
 # This file is served: `.config/templates/mise.toml.jinja` renders it onto the
 # Version PR commit, which is the commit the tag names, so the tag carries an
 # example that installs itself.
 #
-# Wire one pin only: the `?ref=` tag below.
-# The served `ver` task carries its own `#MISE tools` pin at the same version,
-# wins on `PATH`, and `mise lock` records that tool in `mise.lock` from this
-# include alone.
-# A `[tools]` entry here can only drift out of sync with the task.
-# Pin the release that carries the verbs your workflows invoke.
-[task_config]
-includes = [
-  "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v{{ version }}",
-  "mise-tasks",
-]
+# Install `ver` directly through mise's packslip backend with `lazy = true` so
+# `mise install --locked` skips it until `ver` runs. Packslip provides native
+# shell completions, usage specs, and skills without any remote git task clone.
+[tools]
+"packslip:victor-software-house/verctl" = { version = "{{ version }}", lazy = true, lazy_bins = [
+  "ver"
+] }
+# Required in repositories that configure a packslip bundle in .config/ver.toml.
+# packslip = { version = "1.11.5", lazy = true, lazy_bins = ["packslip"] }
+# Optional: include only in macOS Tier 3 XcodeGen repositories.
+# "aqua:yonaskolb/XcodeGen" = { version = "2.44.1", os = ["macos"], lazy = true, lazy_bins = ["xcodegen"] }

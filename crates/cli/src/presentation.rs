@@ -37,6 +37,26 @@ pub(crate) enum Report {
     Script(Script),
 }
 
+impl Report {
+    pub(crate) fn push_notice(&mut self, notice: String) {
+        match self {
+            Self::Version(report) => report.notices.push(notice),
+            Self::Release(report) => report.notices.push(notice),
+            Self::Assets(report) => report.notices.push(notice),
+            Self::Vendored(report) => report.notices.push(notice),
+            Self::Packslip(report) => report.notices.push(notice),
+            Self::Semver(report) => report.notices.push(notice),
+            Self::Instructions(_)
+            | Self::Check(_)
+            | Self::Status(_)
+            | Self::Crates(_)
+            | Self::Render(_)
+            | Self::Ci(_)
+            | Self::Script(_) => {}
+        }
+    }
+}
+
 impl Present for Report {
     fn present(&self) -> Document {
         match self {

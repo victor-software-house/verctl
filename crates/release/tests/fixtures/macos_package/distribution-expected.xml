@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Demo</title>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <domains enable_localSystem="true"/>
+    <allowed-os-versions>
+        <os-version min="27.0"/>
+    </allowed-os-versions>
+    <choices-outline>
+        <line choice="default">
+            <line choice="com.example.demo.pkg"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="com.example.demo.pkg" visible="false">
+        <pkg-ref id="com.example.demo.pkg"/>
+    </choice>
+    <pkg-ref id="com.example.demo.pkg" version="0" onConclusion="none">Demo-component.pkg</pkg-ref>
+</installer-gui-script>

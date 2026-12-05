@@ -11,8 +11,9 @@ version: 0.10.0-rc.2
 
 # verctl
 
-`verctl instructions` is the installed contract.  
-Actions run `verctl` from `PATH`.
+`ver instructions` is the installed contract (shipped executable `ver`, crate `verctl`, env prefix `VERCTL_*`).  
+Actions and workflows run `ver` directly from `PATH` via `packslip:victor-software-house/verctl` (`lazy = true, lazy_bins = ["ver"]`).  
+Pass `--no-mise-notice` (`VERCTL_NO_MISE_NOTICE=true`) to silence the outside-`mise` notice on tool-invoking commands.
 
 ## Invocation
 
@@ -128,7 +129,7 @@ Only an unlisted person whose pull request comes from a fork gets a byline.
 ## Release workflow
 
 Consumers use verctl's reusable workflow (`.github/workflows/release.yml`, called from a thin caller), not changesets/action.  
-Its steps run `mise run ver <verb>` with settings in `env:`.
+Its steps run `ver <verb>` directly with settings in `env:`.
 
 ## Version PR
 

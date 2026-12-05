@@ -77,7 +77,7 @@ if ! wait_for '^READY$' 60; then
   exit 1
 fi
 
-tmux send-keys -t "$session" 'verctl ' Tab
+tmux send-keys -t "$session" 'ver ' Tab
 if ! wait_for 'status' 30; then
   echo "✘ the first Tab in $usage_shell listed no verb" >&2
   screen >&2

@@ -879,11 +879,18 @@ fn a_commit_off_the_default_branch_refuses_before_any_publish() {
     common::commit_all(root.path(), "docs: ahead of main");
 
     let stderr = publish_without_token(root.path(), &[]);
-    assert!(stderr.contains("not an ancestor"), "{stderr}");
-    assert!(stderr.contains("release refuses this commit"), "{stderr}");
-    assert!(stderr.contains("to release anyway"), "{stderr}");
-    assert!(stderr.contains("--allow-off-default-branch"), "{stderr}");
-    assert!(!stderr.contains("GITHUB_TOKEN"), "{stderr}");
+    let normalized = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(normalized.contains("not an ancestor"), "{stderr}");
+    assert!(
+        normalized.contains("release refuses this commit"),
+        "{stderr}"
+    );
+    assert!(normalized.contains("to release anyway"), "{stderr}");
+    assert!(
+        normalized.contains("--allow-off-default-branch"),
+        "{stderr}"
+    );
+    assert!(!normalized.contains("GITHUB_TOKEN"), "{stderr}");
 
     let stderr = publish_without_token(root.path(), &[("VERCTL_ALLOW_OFF_DEFAULT_BRANCH", "true")]);
     assert!(stderr.contains("GITHUB_TOKEN"), "{stderr}");

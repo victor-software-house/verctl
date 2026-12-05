@@ -20,9 +20,11 @@ It never rebuilds argv in a shell.
 Versions compare in semver order, so a candidate such as `0.8.6-rc.14` orders below `0.8.6`.  
 A release workflow passes it as a flag, because a verctl that predates the option fails on an unknown flag and would ignore an unknown variable.
 
-Install a released tarball through mise's packslip backend (`packslip:victor-software-house/verctl`), or `cargo install verctl`.  
-Load shell completion at shell start with `source <(verctl completion zsh)`, `source <(verctl completion bash)`, or `verctl completion fish | source`.
-`verctl completion powershell` (alias `pwsh`) and `verctl completion elvish` print the registration for PowerShell and elvish.
+Install a released tarball through mise's packslip backend (`packslip:victor-software-house/verctl`, with `lazy = true` and `lazy_bins = ["ver"]`), or `cargo install verctl`.  
+The shipped executable is `ver` (crate `verctl`, environment prefix `VERCTL_*`).  
+mise registers shell completions, usage specs, and `skills/verctl` directly from the packslip release; to load completions manually, run `source <(ver completion zsh)`, `source <(ver completion bash)`, or `ver completion fish | source`.  
+`ver completion powershell` (alias `pwsh`) and `ver completion elvish` print the registration for PowerShell and elvish.  
+Tool-invoking commands (`release`, `release asset`, `release packslip`, `version`, `semver`) emit one notice when run outside `mise`; pass `--no-mise-notice` (`VERCTL_NO_MISE_NOTICE=true`) to suppress it.
 
 ## Output
 
@@ -369,7 +371,7 @@ A caller grants `contents: write` to the whole called workflow.
 The `assets` and `publish` jobs request `attestations: write`, so every caller grants it too, whether or not it sets `packslip`.  
 GitHub checks a called job's permissions when the run starts, so a caller that moves its pin to a release with the signing step adds the grant in the same change.
 
-Steps set `env:` and run `mise run ver <verb>`, so a caller serves the `ver` task.  
+Steps set `env:` and run `ver <verb>` directly from `PATH` (provided by mise shims via `packslip:victor-software-house/verctl`).  
 Without the App secrets the Version PR is opened with `GITHUB_TOKEN`.  
 That needs the setting `Allow GitHub Actions to create and approve pull requests`, and the Version PR's own CI does not start.  
 The actions under `actions/` remain for hand-written workflows.
@@ -881,6 +883,7 @@ A `raw` target requires `file` or `outputs` inside the repository when `external
 An `external: true` target omits `runner`, stays in `declared` and Release completeness checks, and is omitted from the `assets` build matrix.  
 `assets.attest` (`true`, `link`, or `false`) attests declared release assets in `.github/workflows/release.yml` without requiring `packslip`.  
 A macOS target may set `macos_signing` (`none`, `app`, or `installer`), optional `info_plist`, and optional `sign` argv.  
+It may also declare `macos` for Tier 2 (`bundle`) or Tier 3 (`xcode`) packaging, single-ticket `pkg` notarization, `mobileconfig` signing, and `verify` assertions (`icon_name`, `entitlements`, `distribution`, `payload_owners`).  
 Archive targets sign with Developer ID Application, notarize via `xcrun notarytool`, and verify hardened runtime with no ad-hoc fallback.  
 Signed `raw` targets verify `.pkg`, `.app.zip`, or `.mobileconfig` files before staging.  
 Upload requests set `Content-Type` from the asset filename suffix, and the reusable `release.yml` accepts `external-assets-artifact` and exposes `pending`, `released`, `tag`, and `version` outputs.  
@@ -933,8 +936,7 @@ Keyless signing ignores it, and the load fails when it has no text.
 For a private repository, the attestations use GitHub's private Sigstore instance, an Enterprise Cloud feature.  
 A consumer of a key-signed packslip sets the mise tool options `pubkey` (the `release.pub` line) and `allow_unlogged = true`.
 
-The verb needs `packslip` on `PATH`, and the served `ver` task pins packslip 1.11.5 for it.  
-So a caller needs a verctl pin and `ver` task include at a release with `release packslip`, and a fresh `mise lock`, after which the lock lists packslip.
+The verb needs `packslip` on `PATH`, declared in `mise.toml` `[tools]` (for example `packslip = { version = "1.11.5", lazy = true, lazy_bins = ["packslip"] }`) so repositories can override its version freely and lock it in `mise.lock`.
 
 A hand-written workflow runs `actions/packslip` after its asset jobs.  
 It attests the tarballs in `assets-dir` when `attest` is `true`, then runs `verctl release packslip`, with every value in `env:`.  

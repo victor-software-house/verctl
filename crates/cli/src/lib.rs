@@ -59,8 +59,8 @@
 pub mod cli;
 
 pub use verctl_core::{
-    bump, changelog, ci, config, detect, driver, fragment, graph, lockfile, lookup, members, pins,
-    process, registry_token, runners, stop,
+    bump, changelog, ci, config, detect, driver, env, fragment, graph, lockfile, lookup, members,
+    pins, process, registry_token, runners, stop,
 };
 pub use verctl_git as git;
 pub use verctl_registry as registry;

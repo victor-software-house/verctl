@@ -95,7 +95,7 @@ pub(crate) fn is_cleared(key: &OsStr) -> bool {
 /// The verctl binary under test, with every variable that [`is_cleared`]
 /// matches removed.
 pub(crate) fn verctl() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_verctl"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ver"));
     for (name, _) in env::vars_os() {
         if is_cleared(&name) {
             command.env_remove(name);

@@ -1,12 +1,12 @@
-# What mise's packslip backend needs to install verctl: its executable, its
+# What mise's packslip backend needs to install ver: its executable, its
 # shell completions, its usage spec and its skill. The release workflow signs
 # this with the tarballs of each Release, so nothing here changes per release.
-bin = ["verctl"]
+bin = ["ver"]
 
 # mise runs this on the first TAB, and caches the output per version.
 [[resource]]
 kind = "completion"
-exec = ["verctl", "completion", "{shell}"]
+exec = ["ver", "completion", "{shell}"]
 shells = ["bash", "zsh", "fish", "powershell", "elvish"]
 
 # The skill at the release commit. Linking it into an agent's skill directory
@@ -21,5 +21,5 @@ repo = "skills/verctl"
 [[resource]]
 kind = "cli-spec"
 format = "usage"
-bin = "verctl"
-archive = "share/usage/verctl.kdl"
+bin = "ver"
+archive = "share/usage/ver.kdl"

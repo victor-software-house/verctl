@@ -13,7 +13,7 @@ printf '%s\n' "$skills" | grep -q '^verctl ' || {
   exit 1
 }
 
-spec=$(mise where "$tool")/share/usage/verctl.kdl
+spec=$(mise where "$tool")/share/usage/ver.kdl
 [ -f "$spec" ] || {
   echo "✘ the installed tree has no $spec" >&2
   exit 1

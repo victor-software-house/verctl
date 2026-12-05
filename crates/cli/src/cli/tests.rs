@@ -29,6 +29,7 @@ fn version_from(args: &[&str]) -> super::VersionArgs {
             format: _,
             color: _,
             min_version: _,
+            no_mise_notice: _,
         } => args,
         _ => panic!("expected version"),
     }
@@ -72,6 +73,7 @@ fn checks_from(args: &[&str]) -> Vec<Check> {
             format: _,
             color: _,
             min_version: _,
+            no_mise_notice: _,
         } => args.selected(),
         _ => panic!("expected check"),
     }

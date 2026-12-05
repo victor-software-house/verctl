@@ -413,7 +413,7 @@ fn json_errors_use_stderr_and_one_envelope() {
     assert_eq!(output.stdout, Vec::<u8>::new());
     let value: serde_json::Value = serde_json::from_slice(&output.stderr).expect("JSON");
     assert_eq!(value["status"], "err");
-    assert_eq!(value["error"]["bin"], "verctl");
+    assert_eq!(value["error"]["bin"], "ver");
 }
 
 /// Agent shells force colour through `CLICOLOR_FORCE`, `FORCE_COLOR`, and

@@ -51,5 +51,13 @@ name = "alloc"
 path = "tests/alloc.rs"
 harness = false
 
+[lib]
+name = "verctl"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ver"
+path = "src/main.rs"
+
 [lints]
 workspace = true
