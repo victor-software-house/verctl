@@ -28,8 +28,8 @@ pub(super) const NOTARY_ISSUER_ID: &str = "NOTARY_ISSUER_ID";
 pub(super) const MACOS_TEAM_ID: &str = "MACOS_TEAM_ID";
 
 const DEVELOPER_ID_APPLICATION: &str = "Developer ID Application";
-const SIGN_TIMEOUT: Duration = Duration::from_mins(2);
-const NOTARY_TIMEOUT: Duration = Duration::from_mins(15);
+pub(super) const SIGN_TIMEOUT: Duration = Duration::from_mins(2);
+pub(super) const NOTARY_TIMEOUT: Duration = Duration::from_mins(15);
 
 /// Mach-O 32-bit, 64-bit, and fat universal binary magic numbers (big and
 /// little endian).
@@ -260,7 +260,23 @@ fn notarize_binaries(binaries: &[PathBuf], creds: &NotaryCredentials) -> Result<
     };
     let ditto = ditto_zip_argv(&source, &zip)?;
     process::run_inherit(&ditto, SIGN_TIMEOUT).context("ditto archive for notarization")?;
-    let submit = notary_submit_argv(&zip, creds)?;
+    let names = binaries
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    submit_notary_archive(&zip, &names, creds)
+}
+
+/// Submits `archive` (`.pkg` or `.zip`) to Apple notarization, failing with
+/// the notary log when status is not `"Accepted"`.
+pub(super) fn notarize_archive_file(archive: &Path, creds: &NotaryCredentials) -> Result<()> {
+    let label = archive.display().to_string();
+    submit_notary_archive(archive, &label, creds)
+}
+
+fn submit_notary_archive(archive: &Path, label: &str, creds: &NotaryCredentials) -> Result<()> {
+    let submit = notary_submit_argv(archive, creds)?;
     let stdout =
         process::run_limited(&submit, &[], NOTARY_TIMEOUT).context("xcrun notarytool submit")?;
     let result = parse_notary_result(&stdout)?;
@@ -274,21 +290,16 @@ fn notarize_binaries(binaries: &[PathBuf], creds: &NotaryCredentials) -> Result<
             })
             .unwrap_or_default();
         let trimmed = log.trim();
-        let names = binaries
-            .iter()
-            .map(|path| path.display().to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
         if trimmed.is_empty() {
             bail!(
-                "notarization failed for {names} with status {:?}",
+                "notarization failed for {label} with status {:?}",
                 result.status
             );
         }
         bail!(
             "{}",
             formatdoc! {"
-                notarization failed for {names} with status {status:?}:
+                notarization failed for {label} with status {status:?}:
                 {trimmed}
             ", status = result.status}
             .trim_end()
@@ -484,7 +495,7 @@ fn default_codesign_argv(binary: &Path) -> Result<Vec<String>> {
     ]))
 }
 
-fn ditto_zip_argv(src: &Path, zip_dest: &Path) -> Result<Vec<String>> {
+pub(super) fn ditto_zip_argv(src: &Path, zip_dest: &Path) -> Result<Vec<String>> {
     Ok(process::argv(&[
         "ditto",
         "-c",
@@ -548,7 +559,7 @@ fn codesign_verify_argv(binary: &Path) -> Result<Vec<String>> {
     ]))
 }
 
-fn codesign_display_argv(binary: &Path) -> Result<Vec<String>> {
+pub(super) fn codesign_display_argv(binary: &Path) -> Result<Vec<String>> {
     Ok(process::argv(&[
         "codesign",
         "-dv",
@@ -581,7 +592,7 @@ fn app_verify_argvs(app: &Path) -> Result<[Vec<String>; 3]> {
     ])
 }
 
-fn path_str<'a>(path: &'a Path, label: &str) -> Result<&'a str> {
+pub(super) fn path_str<'a>(path: &'a Path, label: &str) -> Result<&'a str> {
     path.to_str()
         .with_context(|| format!("{label} path {} is not valid UTF-8", path.display()))
 }

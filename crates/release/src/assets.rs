@@ -25,6 +25,7 @@ use verctl_core::{process, runners};
 use verctl_git as git;
 
 mod github_output;
+mod macos_package;
 mod macos_signing;
 mod staging;
 mod tarball;
@@ -39,6 +40,10 @@ pub use vendored::{
     VendoredPlan, VendoredTarget, VendoredUpload, build_vendored, plan_vendored, upload_vendored,
     write_vendored_github_output,
 };
+
+/// Built-in `com.apple.servicemanagement` configuration profile template.
+pub(crate) const SERVICEMANAGEMENT_TEMPLATE: &str =
+    include_str!("assets/macos_package/servicemanagement.mobileconfig.jinja");
 
 /// Time limit for each build step of one target.
 pub const BUILD_TIMEOUT: Duration = Duration::from_mins(15);
@@ -165,6 +170,16 @@ impl AssetsPlan {
     #[must_use]
     pub fn macos_package_of(&self, id: &str) -> Option<&MacosPackage> {
         self.macos.packages.get(id)
+    }
+
+    pub(super) fn has_custom_recipe(&self, id: &str) -> bool {
+        self.recipes
+            .get(id)
+            .is_some_and(|r| r.custom_build || !r.prepare.is_empty())
+    }
+
+    pub(super) fn sign_override_of(&self, id: &str) -> Option<&[String]> {
+        self.macos.signs.get(id).map(Vec::as_slice)
     }
 
     /// Effective build provenance attestation mode for declared release
@@ -552,8 +567,11 @@ pub fn build_all(
             prebuilt.is_none(),
             "target {id:?} uses format: raw and does not support --prebuilt-self"
         );
+        if let Some(macos) = plan.macos_package_of(id) {
+            return macos_package::build_and_verify(plan, target, macos, outputs, root);
+        }
         let ctx = target_ctx(plan, target);
-        run_recipe(plan, target, root, &ctx)?;
+        staging::run_recipe(plan, target, root, &ctx)?;
         let signing = plan.macos_signing_of(id).is_enabled();
         let sign_override = plan.macos.signs.get(id).map(Vec::as_slice);
         let mut staged = Vec::with_capacity(outputs.len());
@@ -630,68 +648,6 @@ fn pack_archive(format: AssetFormat, archive: &Path, dir: &Path, files: &[String
     }
 }
 
-/// Runs the target's `prepare` and `build` commands.
-fn run_recipe(
-    plan: &AssetsPlan,
-    target: &MatrixTarget,
-    root: &Path,
-    ctx: &BTreeMap<&str, String>,
-) -> Result<()> {
-    let recipe = plan
-        .recipes
-        .get(&target.id)
-        .with_context(|| format!("target {:?} is not in assets", target.id))?;
-    let mut ctx = ctx.clone();
-    let info_plist = match plan.macos.info_plists.get(&target.id) {
-        Some(rel) => {
-            let full = root.join(rel);
-            anyhow::ensure!(
-                full.is_file(),
-                "assets.{}.info_plist: {} is not a file",
-                target.id,
-                full.display()
-            );
-            let abs = fs::canonicalize(&full)
-                .with_context(|| format!("canonicalize {}", full.display()))?;
-            let text = abs
-                .to_str()
-                .with_context(|| format!("info_plist path {} is not valid UTF-8", abs.display()))?
-                .to_owned();
-            ctx.insert("info_plist", text);
-            Some(abs)
-        }
-        None => None,
-    };
-    if !recipe.prepare.is_empty() {
-        let prepare = expand(&recipe.prepare, &ctx);
-        process::run_inherit(&prepare, BUILD_TIMEOUT).context("assets.prepare")?;
-    }
-    if let Some(abs_plist) = info_plist.as_deref().filter(|_| !recipe.custom_build) {
-        if matches!(
-            plan.packs.get(&target.id),
-            Some(Pack::Files {
-                dir: _,
-                files: _,
-                list: _,
-            })
-        ) {
-            let stock = expand(&recipe.build, &ctx);
-            process::run_inherit(&stock, BUILD_TIMEOUT).context("assets.build")?;
-        }
-        let build = macos_signing::cargo_rustc_info_plist_argv(
-            &plan.package,
-            &target.triple,
-            &plan.bin,
-            abs_plist,
-        )?;
-        process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
-    } else {
-        let build = expand(&recipe.build, &ctx);
-        process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
-    }
-    Ok(())
-}
-
 /// Runs the target's `prepare` and `build`, then returns the directory its
 /// archive is cut from, the entries it contains, and the binary the build made.
 /// A target that packs `files` under `dir` has the binary at `dir/{bin}`.
@@ -702,7 +658,7 @@ fn compile(
     root: &Path,
 ) -> Result<(PathBuf, Vec<String>, PathBuf)> {
     let ctx = target_ctx(plan, target);
-    run_recipe(plan, target, root, &ctx)?;
+    staging::run_recipe(plan, target, root, &ctx)?;
     match pack {
         Pack::Binary(binary) => {
             let binary = root.join(expand_one(binary, &ctx));

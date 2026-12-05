@@ -291,6 +291,18 @@ queue:
     notes:
       - 'Operator requirements (2026-12-04): active queue right after VER-181 and before stable 0.10.0 (stay on rc candidates until delivered); assume only mise is installed (not pre-installed ver); invoke via a mise one-liner inside an existing repo; avoid Copier CLI UX and standalone shell scripts; modern multi-step interactive option selection similar to bun create next-app.'
 
+  - id: VER-183
+    title: >-
+      Upgrade workspace dependencies including gix 0.91.0 and modernize git crate
+      usage
+    scope: Cargo.toml, crates/git
+    outcome: >-
+      Workspace dependencies run current releases including gix 0.91.0 with minimal
+      required features, idiomatic gix APIs in crates/git, and no legacy workarounds.
+    blocked_by: []
+    acceptance:
+      - gix upgrades from 0.90.0 to 0.91.0 (plus other outdated workspace dependencies); review gix 0.91.0 changelog and feature flags to keep features minimal and adopt idiomatic APIs across crates/git removing workarounds; mise run verify passes in CI.
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
