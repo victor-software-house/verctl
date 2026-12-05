@@ -120,10 +120,10 @@ pub fn structured_pr_body(
         let pre = ver.pre.as_str();
         (!pre.is_empty()).then(|| pre.split('.').next().unwrap_or(pre).to_owned())
     });
-    let mode_banner_owned = if !names.is_empty() {
-        Some("Graduating prerelease to stable.".to_owned())
-    } else {
+    let mode_banner_owned = if names.is_empty() {
         prerelease_tag.map(|tag| format!("Prerelease train active (`{tag}`)."))
+    } else {
+        Some("Graduating prerelease to stable.".to_owned())
     };
     let mode_banner = mode_banner_owned.as_deref();
     let stage_one = render_structured(
@@ -167,10 +167,10 @@ fn render_structured(
     template: Option<&str>,
     input: &StructuredVersionPrInput<'_>,
 ) -> Result<String> {
-    match template {
-        Some(custom) => render_structured_version_pr_body_template(custom, input),
-        None => render_structured_version_pr_body(input),
-    }
+    template.map_or_else(
+        || render_structured_version_pr_body(input),
+        |custom| render_structured_version_pr_body_template(custom, input),
+    )
 }
 
 fn build_package_rows(

@@ -343,8 +343,9 @@ fn render_package_entries(
             .meta
             .migration
             .as_deref()
-            .map(|text| text.trim().lines().map(str::to_owned).collect())
-            .unwrap_or_default();
+            .map_or_else(Vec::new, |text| {
+                text.trim().lines().map(str::to_owned).collect()
+            });
         let bullet = changelog::render_release_entry(&ReleaseEntryInput {
             scope: fragment.meta.scope.clone(),
             summary: paragraph.join("\n"),
@@ -379,23 +380,21 @@ fn collect_origins(
     let mut commits = Vec::new();
     for path in iter::once(primary).chain(superseded.iter().copied()) {
         match origins.by_path.get(path) {
-            Some(Origin::PullRequest(pr)) => {
+            Some(Origin::PullRequest(pr))
                 if !pull_requests
                     .iter()
-                    .any(|existing: &changelog::PullRequest| existing.number == pr.number)
-                {
-                    pull_requests.push(pr.clone());
-                }
+                    .any(|existing: &changelog::PullRequest| existing.number == pr.number) =>
+            {
+                pull_requests.push(pr.clone());
             }
-            Some(Origin::Commit(commit)) => {
+            Some(Origin::Commit(commit))
                 if !commits
                     .iter()
-                    .any(|existing: &changelog::Commit| existing.short == commit.short)
-                {
-                    commits.push(commit.clone());
-                }
+                    .any(|existing: &changelog::Commit| existing.short == commit.short) =>
+            {
+                commits.push(commit.clone());
             }
-            None => {}
+            Some(Origin::PullRequest(_) | Origin::Commit(_)) | None => {}
         }
     }
     (pull_requests, commits)

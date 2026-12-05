@@ -139,7 +139,10 @@ fn rejects_numeric_bump() {
         "},
         "num.md",
     ));
-    assert!(error.contains(r#"unknown bump type "1""#), "{error}");
+    assert_eq!(
+        error,
+        "num.md:2:10: expected a bump string or `_:` metadata mapping, found integer `1`"
+    );
 }
 
 #[test]

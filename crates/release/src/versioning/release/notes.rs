@@ -8,6 +8,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use semver::Version;
+use verctl_core::bump;
 use verctl_core::changelog::{
     self, GithubReleaseInput, GithubReleasePackage, GithubReleaseSection, is_valid_iso_date,
 };
@@ -115,7 +116,7 @@ pub fn compare_urls_from(
         let Some(previous) = prev_version else {
             continue;
         };
-        if verctl_core::bump::unreleased(&previous) {
+        if bump::unreleased(&previous) {
             continue;
         }
         let Ok(prev_tag) = config.tags.render(&previous, Some(&entry.name)) else {
@@ -149,7 +150,7 @@ fn previous_compare_version(
             }
         }
     }
-    (!verctl_core::bump::unreleased(from)).then(|| from.to_owned())
+    (!bump::unreleased(from)).then(|| from.to_owned())
 }
 
 /// Artifact verification posture attached to a GitHub Release.
