@@ -47,7 +47,7 @@ fn write_min(repo: &TestRepo<'_>, extra: &str) {
 fn prepare(root: &Path) -> Output {
     common::verctl()
         .current_dir(root)
-        .args(["version", "--no-pr"])
+        .args(["bump", "--no-pr"])
         .output()
         .unwrap()
 }
@@ -291,7 +291,7 @@ fn a_dry_run_reports_the_pin_without_writing_it() {
     repo.commit("init");
     let output = common::verctl()
         .current_dir(repo.path())
-        .args(["version", "--no-pr", "--dry-run"])
+        .args(["bump", "--no-pr", "--dry-run"])
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -447,7 +447,7 @@ fn prepare_ignores_hook_variables() {
     repo.commit("init");
     repo.git(&["read-tree", "--empty", "--index-output=.git/hook-index"]);
     let index = repo.root().read_bytes(".git/index");
-    let dry_run = ["version", "--no-pr", "--dry-run", "--color", "never"];
+    let dry_run = ["bump", "--no-pr", "--dry-run", "--color", "never"];
     let plain = verctl(repo.path(), &dry_run, &[]);
     assert!(
         plain.status.success(),
@@ -467,7 +467,7 @@ fn prepare_ignores_hook_variables() {
     assert_eq!(repo.root().read_bytes(".git/index"), index);
     assert_eq!(repo.git(&["status", "--porcelain"]), "");
     let index = repo.root().read_bytes(".git/index");
-    let applied = verctl(repo.path(), &["version", "--no-pr"], &HOOK_ENV);
+    let applied = verctl(repo.path(), &["bump", "--no-pr"], &HOOK_ENV);
     assert!(
         applied.status.success(),
         "{}",
@@ -531,7 +531,7 @@ fn version_json(root: &Path) -> serde_json::Value {
     let output = common::verctl()
         .current_dir(root)
         .env("CARGO_NET_OFFLINE", "true")
-        .args(["version", "--no-pr", "--format", "json"])
+        .args(["bump", "--no-pr", "--format", "json"])
         .output()
         .unwrap();
     assert!(
@@ -738,7 +738,7 @@ fn repo_with<'suite>(
 fn planned_after(root: &Path) -> Vec<String> {
     let output = common::verctl()
         .current_dir(root)
-        .args(["version", "--no-pr", "--dry-run", "--format", "json"])
+        .args(["bump", "--no-pr", "--dry-run", "--format", "json"])
         .output()
         .unwrap();
     assert!(

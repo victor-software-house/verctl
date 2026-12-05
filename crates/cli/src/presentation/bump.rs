@@ -24,7 +24,7 @@ impl Present for InstructionsReport {
 }
 
 #[derive(Clone, Serialize)]
-pub(crate) struct VersionReport {
+pub(crate) struct BumpReport {
     pub(crate) bumps: Vec<VersionBump>,
     pub(crate) changelog: String,
     pub(crate) consume: Vec<String>,
@@ -46,7 +46,7 @@ pub(crate) struct VersionBump {
     pub(crate) bump: String,
 }
 
-impl Present for VersionReport {
+impl Present for BumpReport {
     fn present(&self) -> Document {
         let no_version_change = self.bumps.is_empty()
             && self.changelog.trim().is_empty()

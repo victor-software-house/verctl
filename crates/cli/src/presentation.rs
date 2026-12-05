@@ -2,13 +2,14 @@ use ctl_core::prelude::{Document, Notice, NoticeLevel, Outcome, Present};
 use ctl_core::shell::Script;
 use serde::Serialize;
 
+mod bump;
 mod check;
 mod registry;
 mod release;
 mod status;
 mod summary;
-mod version;
 
+pub(crate) use bump::{BumpReport, CiReport, InstructionsReport, RenderReport, VersionBump};
 pub(crate) use check::{CheckReport, CheckResult, SemverReport, VersionCheckReport};
 pub(crate) use release::{
     AssetsReport, CratesReport, PackslipReport, ReleaseReport, VendoredReport,
@@ -17,7 +18,6 @@ pub(crate) use status::{
     PartialRow, ReleaseRow, StatusAssets, StatusFragment, StatusPackage, StatusReport, Unchecked,
 };
 pub(crate) use summary::write_release_summary;
-pub(crate) use version::{CiReport, InstructionsReport, RenderReport, VersionBump, VersionReport};
 
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -25,7 +25,7 @@ pub(crate) enum Report {
     Instructions(InstructionsReport),
     Check(CheckReport),
     Status(StatusReport),
-    Version(VersionReport),
+    Bump(BumpReport),
     Release(ReleaseReport),
     Crates(CratesReport),
     Render(RenderReport),
@@ -40,7 +40,7 @@ pub(crate) enum Report {
 impl Report {
     pub(crate) fn push_notice(&mut self, notice: String) {
         match self {
-            Self::Version(report) => report.notices.push(notice),
+            Self::Bump(report) => report.notices.push(notice),
             Self::Release(report) => report.notices.push(notice),
             Self::Assets(report) => report.notices.push(notice),
             Self::Vendored(report) => report.notices.push(notice),
@@ -63,7 +63,7 @@ impl Present for Report {
             Self::Instructions(report) => report.present(),
             Self::Check(report) => report.present(),
             Self::Status(report) => report.present(),
-            Self::Version(report) => report.present(),
+            Self::Bump(report) => report.present(),
             Self::Release(report) => report.present(),
             Self::Crates(report) => report.present(),
             Self::Render(report) => report.present(),
@@ -83,7 +83,7 @@ impl Present for Report {
             Self::Crates(report) => report.outcome(),
             Self::Instructions(_)
             | Self::Status(_)
-            | Self::Version(_)
+            | Self::Bump(_)
             | Self::Render(_)
             | Self::Assets(_)
             | Self::Vendored(_)

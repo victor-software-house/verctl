@@ -785,4 +785,4 @@ jobs:
           VERCTL_PRERELEASE: ${{ inputs.prerelease }}
           VERCTL_GRADUATE: ${{ inputs.graduate }}
           VERCTL_PACKAGE: ${{ inputs.packages }}
-        run: mise exec -- ver version
+        run: mise exec -- ver bump

@@ -74,7 +74,7 @@ fn version_rewrites_out_of_range_cargo_dependent_bumps_patch_and_writes_changelo
     let repo = setup_cargo_workspace(&suite, "workspace");
     let output = common::verctl()
         .current_dir(repo.path())
-        .arg("version")
+        .arg("bump")
         .output()
         .unwrap();
     assert!(
@@ -133,7 +133,7 @@ fn version_content_check_accepts_rewritten_dependent_and_refuses_unexplained_edi
 
     let version_out = common::verctl()
         .current_dir(repo.path())
-        .arg("version")
+        .arg("bump")
         .output()
         .unwrap();
     assert!(
@@ -227,7 +227,7 @@ fn version_rewrites_explicit_npm_range_and_leaves_workspace_star_alone() {
 
     let output = common::verctl()
         .current_dir(repo.path())
-        .arg("version")
+        .arg("bump")
         .output()
         .unwrap();
     assert!(
@@ -268,7 +268,7 @@ fn version_dry_run_previews_dependent_patch_bump_and_changelog_without_writing()
     let repo = setup_cargo_workspace(&suite, "workspace");
     let output = common::verctl()
         .current_dir(repo.path())
-        .args(["version", "--dry-run", "--format", "json"])
+        .args(["bump", "--dry-run", "--format", "json"])
         .output()
         .unwrap();
     assert!(
@@ -331,7 +331,7 @@ fn unreleased_zero_dependent_rewrites_requirement_without_bumping_version() {
 
     let output = common::verctl()
         .current_dir(repo.path())
-        .arg("version")
+        .arg("bump")
         .output()
         .unwrap();
     assert!(

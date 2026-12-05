@@ -20,39 +20,39 @@ fn parse(words: &[&str]) -> Result<Cli, clap::Error> {
     Cli::from_arg_matches(&command.try_get_matches_from(raw)?)
 }
 
-fn version_from(args: &[&str]) -> super::VersionArgs {
-    let mut words = vec!["verctl", "version"];
+fn bump_from(args: &[&str]) -> super::BumpArgs {
+    let mut words = vec!["verctl", "bump"];
     words.extend_from_slice(args);
     match parse(&words).expect("parse") {
         Cli {
-            command: Command::Version(args),
+            command: Command::Bump(args),
             format: _,
             color: _,
             min_version: _,
             no_mise_notice: _,
         } => args,
-        _ => panic!("expected version"),
+        _ => panic!("expected bump"),
     }
 }
 
 #[test]
-fn version_defaults_to_local() {
-    let args = version_from(&[]);
+fn bump_defaults_to_local() {
+    let args = bump_from(&[]);
     assert!(!args.open_pr());
     assert!(!args.no_pr);
     assert!(!args.pr);
 }
 
 #[test]
-fn version_no_pr_is_local() {
-    let args = version_from(&["--no-pr"]);
+fn bump_no_pr_is_local() {
+    let args = bump_from(&["--no-pr"]);
     assert!(!args.open_pr());
     assert!(args.no_pr);
 }
 
 #[test]
-fn version_pr_is_settable() {
-    let args = version_from(&["--pr"]);
+fn bump_pr_is_settable() {
+    let args = bump_from(&["--pr"]);
     assert!(args.open_pr());
     assert!(args.pr);
     assert!(!args.no_pr);
@@ -60,8 +60,8 @@ fn version_pr_is_settable() {
 
 #[test]
 fn last_pr_flag_wins() {
-    assert!(!version_from(&["--pr", "--no-pr"]).open_pr());
-    assert!(version_from(&["--no-pr", "--pr"]).open_pr());
+    assert!(!bump_from(&["--pr", "--no-pr"]).open_pr());
+    assert!(bump_from(&["--no-pr", "--pr"]).open_pr());
 }
 
 fn checks_from(args: &[&str]) -> Vec<Check> {
@@ -130,9 +130,9 @@ fn check_takes_no_versions_flag() {
 
 #[test]
 fn preview_is_dry_run() {
-    assert!(version_from(&["--preview"]).dry_run());
-    assert!(version_from(&["--dry-run"]).dry_run());
-    assert!(version_from(&["-n"]).dry_run());
+    assert!(bump_from(&["--preview"]).dry_run());
+    assert!(bump_from(&["--dry-run"]).dry_run());
+    assert!(bump_from(&["-n"]).dry_run());
 }
 
 #[test]
@@ -162,6 +162,10 @@ fn the_renamed_verbs_and_release_plan_are_unknown() {
             ErrorKind::InvalidSubcommand,
         ),
         (
+            ["verctl", "version", "--dry-run"].as_slice(),
+            ErrorKind::InvalidSubcommand,
+        ),
+        (
             ["verctl", "prepare", "--pr"].as_slice(),
             ErrorKind::InvalidSubcommand,
         ),
@@ -179,7 +183,7 @@ fn the_renamed_verbs_and_release_plan_are_unknown() {
         assert_eq!(error.exit_code(), 2, "{words:?}");
     }
     let command = Cli::command();
-    for name in ["prepare", "pin", "publish", "assets"] {
+    for name in ["version", "prepare", "pin", "publish", "assets"] {
         assert!(command.find_subcommand(name).is_none(), "{name}");
     }
     parse(&["verctl", "release", "--dry-run"]).unwrap();
@@ -688,8 +692,8 @@ fn hand_typed_short_flags_parse_without_collisions() {
     assert!(args.skip_assets);
     assert!(args.new_crates);
 
-    assert!(version_from(&["-p"]).open_pr());
-    assert!(!version_from(&["-p", "-P"]).open_pr());
+    assert!(bump_from(&["-p"]).open_pr());
+    assert!(!bump_from(&["-p", "-P"]).open_pr());
 
     let Command::Release(args) = parse(&[
         "verctl", "release", "-s", "-r", "-a", "dist", "-N", "-W", "-B",
@@ -801,25 +805,25 @@ fn ci_only_flags_stay_long_only() {
 }
 
 #[test]
-fn version_prerelease_graduate_and_package_flags_and_env() {
-    let args = version_from(&["--prerelease", "rc", "--package", "core,cli"]);
+fn bump_prerelease_graduate_and_package_flags_and_env() {
+    let args = bump_from(&["--prerelease", "rc", "--package", "core,cli"]);
     assert_eq!(args.prerelease.as_ref().map(Prerelease::as_str), Some("rc"));
     assert!(!args.graduate);
     assert_eq!(args.packages, ["core", "cli"]);
 
-    let args = version_from(&["--graduate", "--package", "core"]);
+    let args = bump_from(&["--graduate", "--package", "core"]);
     assert!(args.graduate);
     assert!(args.prerelease.is_none());
     assert_eq!(args.packages, ["core"]);
 
     let root = Cli::command();
-    let version = root.find_subcommand("version").expect("version");
+    let bump = root.find_subcommand("bump").expect("bump");
     for (long_name, env_name) in [
         ("prerelease", "VERCTL_PRERELEASE"),
         ("graduate", "VERCTL_GRADUATE"),
         ("package", "VERCTL_PACKAGE"),
     ] {
-        let arg = version
+        let arg = bump
             .get_arguments()
             .find(|arg| arg.get_long() == Some(long_name))
             .unwrap_or_else(|| panic!("missing --{long_name}"));

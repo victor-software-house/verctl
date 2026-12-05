@@ -419,7 +419,7 @@ fn json_output_holds_no_escape_byte_under_forced_colour() {
     let cases: [&[&str]; 5] = [
         &["status", "--format", "json", "-d", good],
         &["check", "--format", "json", "-d", bad],
-        &["version", "--bogus", "--format", "json"],
+        &["bump", "--bogus", "--format", "json"],
         &["--format", "json", "check", "nosuchcheck"],
         &["--format=json", "nosuchverb"],
     ];
@@ -489,7 +489,7 @@ fn prepare_cli_writes_cargo() {
     let root = demo_root(&suite);
     let output = common::verctl()
         .current_dir(root.path())
-        .args(["version"])
+        .args(["bump"])
         .output()
         .expect("spawn");
     assert!(
@@ -508,7 +508,7 @@ fn prepare_dry_run_writes_nothing() {
     let output = common::verctl()
         .current_dir(root.path())
         .env("COLUMNS", "120")
-        .args(["version", "-n", "--format", "pretty", "--color", "never"])
+        .args(["bump", "-n", "--format", "pretty", "--color", "never"])
         .output()
         .expect("spawn");
     assert!(
@@ -548,7 +548,7 @@ fn prepare_pr_preview_needs_no_auth_and_writes_nothing() {
         .env_remove("GH_TOKEN")
         .env_remove("GITHUB_REF_NAME")
         .env_remove("GITHUB_BASE_REF")
-        .args(["version", "--pr", "--preview", "--color", "never"])
+        .args(["bump", "--pr", "--preview", "--color", "never"])
         .output()
         .expect("spawn");
     assert!(
@@ -557,7 +557,7 @@ fn prepare_pr_preview_needs_no_auth_and_writes_nothing() {
         String::from_utf8_lossy(&output.stderr)
     );
     let _guard = SnapshotScope::new()
-        .description("`version --pr --preview` output outside GitHub Actions")
+        .description("`bump --pr --preview` output outside GitHub Actions")
         .omit_expression()
         .bind_to_scope();
     insta::assert_snapshot!(
@@ -581,7 +581,7 @@ fn prepare_no_pr_still_writes() {
     let root = demo_root(&suite);
     let output = common::verctl()
         .current_dir(root.path())
-        .args(["version", "--no-pr"])
+        .args(["bump", "--no-pr"])
         .output()
         .expect("spawn");
     assert!(
@@ -602,7 +602,7 @@ fn prepare_pr_noops_without_fragments() {
         .current_dir(root.path())
         .env_remove("GITHUB_TOKEN")
         .env_remove("GH_TOKEN")
-        .args(["version", "--pr", "--color", "never"])
+        .args(["bump", "--pr", "--color", "never"])
         .output()
         .expect("spawn");
     assert!(
@@ -621,7 +621,7 @@ fn prepare_pr_fails_closed_without_github_auth() {
         .env_remove("GITHUB_TOKEN")
         .env_remove("GH_TOKEN")
         .current_dir(root.path())
-        .args(["version", "--pr"])
+        .args(["bump", "--pr"])
         .output()
         .expect("spawn");
     assert!(!output.status.success());
@@ -632,7 +632,7 @@ fn prepare_pr_fails_closed_without_github_auth() {
 #[rstest]
 #[case::short("short", &["-h"])]
 #[case::long("long", &["--help"])]
-#[case::version_short("version_short", &["version", "-h"])]
+#[case::bump_short("bump_short", &["bump", "-h"])]
 fn help_has_short_and_long(#[case] name: &str, #[case] args: &[&str]) {
     let output = common::verctl().args(args).output().expect("spawn");
     assert!(
@@ -675,7 +675,7 @@ fn prepare_refuses_auto_merge() {
     let root = demo_root(&suite);
     let output = common::verctl()
         .current_dir(root.path())
-        .args(["version", "--pr", "--auto-merge", "--color", "never"])
+        .args(["bump", "--pr", "--auto-merge", "--color", "never"])
         .output()
         .expect("spawn");
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -683,7 +683,7 @@ fn prepare_refuses_auto_merge() {
     insta::assert_snapshot!(stderr, @"
     ver: unexpected argument '--auto-merge' found
 
-    Usage: ver version --pr
+    Usage: ver bump --pr
 
     For more information, try '--help'.
     ");
@@ -776,7 +776,7 @@ fn an_empty_verctl_config_means_the_default() {
     let root = demo_root(&suite);
     let output = common::verctl()
         .current_dir(root.path())
-        .args(["version", "--dry-run", "--format", "json"])
+        .args(["bump", "--dry-run", "--format", "json"])
         .env("VERCTL_CONFIG", "")
         .output()
         .expect("spawn");
@@ -1056,7 +1056,7 @@ fn version_json_lists_follow_up_commands_under_after() {
     let root = demo_root(&suite);
     let output = common::verctl()
         .current_dir(root.path())
-        .args(["version", "--dry-run", "--format", "json"])
+        .args(["bump", "--dry-run", "--format", "json"])
         .output()
         .expect("spawn");
     assert!(

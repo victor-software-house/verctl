@@ -45,7 +45,7 @@ fn fragment(repo: &TestRepo<'_>, name: &str, summary: &str) {
 fn version_args(root: &Path, extra: &[&str]) -> Output {
     common::verctl()
         .current_dir(root)
-        .args(["version", "--no-pr"])
+        .args(["bump", "--no-pr"])
         .args(extra)
         .output()
         .expect("run")
@@ -435,7 +435,7 @@ fn version_accepts_prerelease_env_beside_false_graduate_and_rejects_both_active(
         .current_dir(repo.path())
         .env("VERCTL_PRERELEASE", "rc")
         .env("VERCTL_GRADUATE", "true")
-        .args(["version", "--no-pr"])
+        .args(["bump", "--no-pr"])
         .output()
         .expect("conflict");
     assert!(!conflict.status.success());
@@ -450,7 +450,7 @@ fn version_accepts_prerelease_env_beside_false_graduate_and_rejects_both_active(
         .env("VERCTL_PRERELEASE", "rc")
         .env("VERCTL_GRADUATE", "false")
         .env("VERCTL_PACKAGE", "demo")
-        .args(["version", "--no-pr"])
+        .args(["bump", "--no-pr"])
         .output()
         .expect("run");
     assert!(

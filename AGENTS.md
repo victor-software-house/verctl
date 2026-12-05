@@ -133,7 +133,7 @@ Human writes `.changeset/*.md` only.
 **Write the fragment on the same PR that ships the behavior.**  
 Do not save them up for a release dump.  
 Never hand-edit versions or CHANGELOG.  
-`version --pr` is the Version PR, and closes an open `verctl/release/<base>` pull request with a comment naming `HEAD` when no fragments remain pending.
+`bump --pr` is the Version PR, and closes an open `verctl/release/<base>` pull request with a comment naming `HEAD` when no fragments remain pending.
 
 `verctl check versions` compares each manifest to the merge-base of HEAD and the default branch.  
 It exempts the Version PR in two places:
@@ -212,7 +212,7 @@ Keep `minijinja` for runtime user overrides and `.config/templates/`.
 
 ### Release proofs
 
-`version` rewrites `pins` onto the Version PR commit, because the tag names that commit and `release` pushes nothing.  
+`bump` rewrites `pins` onto the Version PR commit, because the tag names that commit and `release` pushes nothing.  
 Actions run `verctl` from `PATH`.  
 `release` creates a draft Release at HEAD with no tag, uploads the declared tarballs to it, publishes to the registries in config order, and then publishes the draft, which creates the tag.  
 A failed upload leaves the draft and no tag.  
