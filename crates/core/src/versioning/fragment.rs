@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::result::Result as StdResult;
 use std::{fmt, fs};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -391,10 +392,14 @@ impl Fragment {
     /// suffix, used to match `_.supersedes` references.
     #[must_use]
     pub fn stem(&self) -> Option<&str> {
-        let name = self.path.file_name()?.to_str()?;
-        let without_sha = name.split('@').next().unwrap_or(name);
-        without_sha.strip_suffix(".md").or(Some(without_sha))
+        fragment_stem(&self.path)
     }
+}
+
+fn fragment_stem(path: &Path) -> Option<&str> {
+    let name = path.file_name()?.to_str()?;
+    let without_sha = name.split('@').next().unwrap_or(name);
+    without_sha.strip_suffix(".md").or(Some(without_sha))
 }
 
 enum FrontmatterEntry {
@@ -403,7 +408,7 @@ enum FrontmatterEntry {
 }
 
 impl<'de> Deserialize<'de> for FrontmatterEntry {
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    fn deserialize<D>(deserializer: D) -> StdResult<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
@@ -416,21 +421,21 @@ impl<'de> Deserialize<'de> for FrontmatterEntry {
                 formatter.write_str("a bump string or `_:` metadata mapping")
             }
 
-            fn visit_str<E>(self, value: &str) -> std::result::Result<Self::Value, E>
+            fn visit_str<E>(self, v: &str) -> StdResult<Self::Value, E>
             where
                 E: de::Error,
             {
-                Ok(FrontmatterEntry::Text(value.to_owned()))
+                Ok(FrontmatterEntry::Text(v.to_owned()))
             }
 
-            fn visit_string<E>(self, value: String) -> std::result::Result<Self::Value, E>
+            fn visit_string<E>(self, v: String) -> StdResult<Self::Value, E>
             where
                 E: de::Error,
             {
-                Ok(FrontmatterEntry::Text(value))
+                Ok(FrontmatterEntry::Text(v))
             }
 
-            fn visit_map<M>(self, map: M) -> std::result::Result<Self::Value, M::Error>
+            fn visit_map<M>(self, map: M) -> StdResult<Self::Value, M::Error>
             where
                 M: MapAccess<'de>,
             {
@@ -487,12 +492,7 @@ pub fn parse_str(raw: &str, path: impl Into<PathBuf>) -> Result<Fragment> {
         path.display(),
         Group::KEY
     );
-    let own_stem = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .map(|name| name.split('@').next().unwrap_or(name))
-        .and_then(|name| name.strip_suffix(".md"));
-    meta.validate(own_stem)
+    meta.validate(fragment_stem(&path))
         .with_context(|| path.display().to_string())?;
     let group = legacy_group.or(meta.kind);
     ensure!(

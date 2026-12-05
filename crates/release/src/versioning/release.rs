@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::{fs, slice};
+use std::{fs, iter, slice};
 
 use anyhow::{Context, Result, ensure};
 use ctl_core::formatdoc;
@@ -108,7 +108,7 @@ where
 
 /// Rendering options for `CHANGELOG.md` sections and structured Version PR
 /// previews.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SectionOptions<'a> {
     /// Optional ISO `YYYY-MM-DD` date written in each section heading.
     pub date: Option<&'a str>,
@@ -377,7 +377,7 @@ fn collect_origins(
 ) -> (Vec<changelog::PullRequest>, Vec<changelog::Commit>) {
     let mut pull_requests = Vec::new();
     let mut commits = Vec::new();
-    for path in std::iter::once(primary).chain(superseded.iter().copied()) {
+    for path in iter::once(primary).chain(superseded.iter().copied()) {
         match origins.by_path.get(path) {
             Some(Origin::PullRequest(pr)) => {
                 if !pull_requests
