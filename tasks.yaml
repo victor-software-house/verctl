@@ -171,6 +171,7 @@ queue:
 
   - id: VER-186
     title: Rename ver version command to ver bump with no compatibility alias
+    plan: openspec/changes/rename-version-to-bump/proposal.md
     scope: crates/cli, .github/workflows, actions, docs, skills
     outcome: >-
       The version-bump command is renamed from ver version to ver bump with zero

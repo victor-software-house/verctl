@@ -19,7 +19,7 @@ license: MIT
 Actions and workflows run `ver` directly from `PATH` via `packslip:victor-software-house/verctl` (`lazy = true, lazy_bins = ["ver"]`).  
 Pass `--no-mise-notice` (`VERCTL_NO_MISE_NOTICE=true`) to silence the outside-`mise` notice on tool-invoking commands.
 
-{{ mounted_invocation(verctl_surface, ["status", "check", "version --pr"]) }}
+{{ mounted_invocation(verctl_surface, ["status", "check", "bump --pr"]) }}
 
 {{ command_inventory(verctl_surface) | trim }}
 
@@ -60,7 +60,7 @@ dir: other/.changeset
 1. A pull request that changes behaviour adds a fragment.
 2. Each push to the default branch runs the release workflow.  
    It releases every incomplete version HEAD has, from HEAD, then opens or updates the Version PR.  
-   `version` also rewrites any explicit workspace dependency requirement in a declared `Cargo.toml` or `package.json` that a bump leaves out of range.  
+   `bump` also rewrites any explicit workspace dependency requirement in a declared `Cargo.toml` or `package.json` that a bump leaves out of range.  
    It patch-bumps that dependent and records `- Updated dependencies:` in its changelog.
 3. A person merges the Version PR, and verctl never merges it.
 4. The push that merges it releases the new versions.
@@ -89,7 +89,7 @@ A new package starts at `0.0.0`.
 Its first fragment is a `patch`, so its first release is `0.0.1`.  
 Moving to `0.1.0` or `1.0.0` is a separate operator decision, never the first fragment's bump.
 
-`version` and `check` refuse a `minor` or `major` fragment on a `0.0.0` package.  
+`bump` and `check` refuse a `minor` or `major` fragment on a `0.0.0` package.  
 Only the operator sets a package's `first_minor: true` in `.config/ver.toml`, which opens the package at `0.1.0`.  
 `release` and `status` leave a package at `0.0.0` out, so a repo can adopt the release workflow before its first release.  
 A crates.io package (standalone or Cargo workspace) at `0.0.0` joins the plan when crates.io lists `0.0.0` with no tag or when `--new` creates it, with no binary assets owed.  
@@ -99,9 +99,9 @@ A crate crates.io lacks first publishes through `verctl release --new`, which pu
 ### Release candidates
 
 Enter a prerelease train without editing `.config/ver.toml` by suffixing a fragment bump with `-<tag>` (such as `minor-rc` or `patch!-rc`).
-You can also run `ver version --prerelease <tag>` (`VERCTL_PRERELEASE`).
+You can also run `ver bump --prerelease <tag>` (`VERCTL_PRERELEASE`).
 Once a manifest has `<base>-<tag>.<count>`, later fragments stay on `<tag>` automatically, and zero pending fragments are a no-op.
-Graduate back to stable with `ver version --graduate --pr` (`VERCTL_GRADUATE`, or `graduate: true` on `release.yml`), or with a `<package>: graduate` fragment.
+Graduate back to stable with `ver bump --graduate --pr` (`VERCTL_GRADUATE`, or `graduate: true` on `release.yml`), or with a `<package>: graduate` fragment.
 Pass `--package <name>` (`VERCTL_PACKAGE`) to scope multi-package repos.
 Static `prerelease: <tag>` in `.config/ver.toml` stays available for permanent prerelease channels, and must be removed before graduating.
 `verctl instructions` contains the version rules and what each publisher does with a candidate.
@@ -123,14 +123,14 @@ Its steps run `ver <verb>` directly with settings in `env:`.
 
 verctl never merges the Version PR or enables auto-merge on it: a release starts only when a person merges it.
 
-`version --pr` opens the Version PR against `GITHUB_REF_NAME`, else `VERCTL_DEFAULT_BRANCH`, else the branch `origin/HEAD` names.  
+`bump --pr` opens the Version PR against `GITHUB_REF_NAME`, else `VERCTL_DEFAULT_BRANCH`, else the branch `origin/HEAD` names.  
 It fails before writing anything when none is set; it never guesses `main`.
 
 `proposal.title` and `proposal.commit_message` in `.config/ver.toml` set the title and commit message.  
 Unset or empty, the title is `chore(release): version packages` and the message is the title.  
 The Version PR gets no label.
 
-When no pending fragments remain and a token is set, `version --pr` closes any open `verctl/release/<base>` pull request whose base commit is in `HEAD`'s history (`fetch-depth: 0` in CI) with a comment naming the base branch and `HEAD` commit.
+When no pending fragments remain and a token is set, `bump --pr` closes any open `verctl/release/<base>` pull request whose base commit is in `HEAD`'s history (`fetch-depth: 0` in CI) with a comment naming the base branch and `HEAD` commit.
 
 ### Checks on pull requests
 
@@ -316,7 +316,7 @@ A `go.mod` package keeps its version as `// vX.Y.Z` on the `module` line.
 With no publisher, it releases on GitHub only, and a v2 bump needs the `/v2` module path first.
 
 A `VERSION` file contains only the version.  
-A missing one in an existing directory reads as `0.0.0` until `version` writes it.  
+A missing one in an existing directory reads as `0.0.0` until `bump` writes it.  
 With no publisher it releases on GitHub only.
 
 `marker: true` versions any one file, such as a reusable workflow, on its one `# version: X.Y.Z` line, and also releases on GitHub only.
@@ -345,7 +345,7 @@ An ignored one is disowned and left alone; one outside the source tree was never
 `render` rewrites those pins and renders every template at the versions on HEAD.  
 `check` fails when a served file or a pin differs from that render, whether or not fragments are pending.  
 `render` is the fix for both.  
-A file that a template and a `pins` entry both claim fails `version`, `check`, and `render` before any write.
+A file that a template and a `pins` entry both claim fails `bump`, `check`, and `render` before any write.
 
 ### Served mise tasks
 

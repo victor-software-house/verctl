@@ -138,7 +138,7 @@ pub fn check(
     bail!(
         "{}",
         formatdoc! {"
-            the Version PR differs from what the version step writes at the merge-base in {count} place(s); run `verctl version --pr` to rewrite it:
+            the Version PR differs from what the version step writes at the merge-base in {count} place(s); run `ver bump --pr` to rewrite it:
             {list}"}
     );
 }

@@ -4,8 +4,8 @@ use indoc::formatdoc;
 use verctl::{gate, publish, registry_check, stop, versions};
 
 use super::{
-    CheckReport, CheckResult, PartialRow, ReleaseReport, ReleaseRow, Report, StatusFragment,
-    StatusPackage, StatusReport, Unchecked, VersionCheckReport, VersionReport,
+    BumpReport, CheckReport, CheckResult, PartialRow, ReleaseReport, ReleaseRow, Report,
+    StatusFragment, StatusPackage, StatusReport, Unchecked, VersionCheckReport,
 };
 
 fn release_report(outcome: publish::Outcome) -> Report {
@@ -250,7 +250,7 @@ fn a_registry_report_shows_every_crate_and_fails_on_one() {
 
 #[test]
 fn empty_version_dry_run_reports_both_states() {
-    let report = Report::Version(VersionReport {
+    let report = Report::Bump(BumpReport {
         bumps: Vec::new(),
         changelog: String::new(),
         consume: Vec::new(),
@@ -274,7 +274,7 @@ fn empty_version_dry_run_reports_both_states() {
 #[test]
 fn closed_stale_version_pr_renders_closed_row() {
     let url = "https://github.com/acme/demo/pull/42";
-    let report = Report::Version(VersionReport {
+    let report = Report::Bump(BumpReport {
         bumps: Vec::new(),
         changelog: String::new(),
         consume: Vec::new(),

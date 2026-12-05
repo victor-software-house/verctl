@@ -14,7 +14,7 @@ Commands
 │              ┆ plan                                                          │
 │ check        ┆ Run the named checks, or `fragments` and `served` when none   │
 │              ┆ is named                                                      │
-│ version      ┆ Apply fragment bumps. `--pr` opens the Version PR.            │
+│ bump         ┆ Apply fragment bumps. `--pr` opens the Version PR.            │
 │              ┆ `--dry-run` previews                                          │
 │ release      ┆ Release the versions on HEAD: publish with cargo or bun, and  │
 │              ┆ create the GitHub Release. `release asset <target>` builds    │

@@ -1,5 +1,5 @@
 # This repo's own package. A .changeset fragment plus
-# `mise run ver version --pr` opens the Version PR.
+# `mise run ver bump --pr` opens the Version PR.
 
 # examples/mise.toml and skills/verctl/SKILL.md are served from
 # .config/templates/, so they need no pin. mise.release.toml pins no verctl
@@ -30,7 +30,7 @@ prerelease = "rc"
 verify = false
 
 # The workspace crates release together at one version, and root Cargo.toml
-# pins each internal crate to that exact version. `version` rewrites each pin
+# pins each internal crate to that exact version. `bump` rewrites each pin
 # onto the Version PR commit so `cargo package --workspace` packs cleanly.
 [patterns.verctl-core-requirement]
 match = 'verctl-core = { path = "crates/core", version = "={version}" }'

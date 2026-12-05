@@ -11,7 +11,7 @@ use verctl::{
     semver_check, templates, trust_check, versions,
 };
 
-use super::version::{display_paths, versions_for_templates};
+use super::bump::{display_paths, versions_for_templates};
 use crate::presentation::{
     CheckReport, CheckResult, CiReport, RenderReport, SemverReport, VersionCheckReport,
 };

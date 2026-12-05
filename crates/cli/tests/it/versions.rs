@@ -794,7 +794,7 @@ fn a_hand_edit_on_the_version_branch_fails() {
     assert!(!output.status.success(), "{stderr}");
     insta::assert_snapshot!(stderr, @"
     ver: the Version PR differs from what the version step writes at the merge-base
-    in 1 place(s); run `verctl version --pr` to rewrite it:
+    in 1 place(s); run `ver bump --pr` to rewrite it:
     Cargo.toml: the version step does not write this file
     ");
 }

@@ -104,7 +104,7 @@ finding contains {"msg": "release workflow Publish step must forward VERCTL_REGI
 
 # Composite actions ship bare `exec ver <verb>` with settings in VERCTL_* env vars.
 expected_action_verb := {
-	"actions/version-pr/action.yml": "exec ver version --pr",
+	"actions/version-pr/action.yml": "exec ver bump --pr",
 	"actions/publish/action.yml": "exec ver release",
 	"actions/asset/action.yml": "exec ver release asset",
 }

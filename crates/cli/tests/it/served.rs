@@ -168,7 +168,7 @@ fn a_file_with_two_owners_is_refused_before_any_write() {
         "},
     );
     let [version_err, check_err, render_err] =
-        [&["version"][..], &["check"], &["render"]].map(|verb| {
+        [&["bump"][..], &["check"], &["render"]].map(|verb| {
             let output = verctl(&repo, verb);
             assert!(!output.status.success(), "{verb:?}");
             stderr(&output)
@@ -210,7 +210,7 @@ fn a_prerelease_pin_moves_with_the_version() {
             Fix.
         "},
     );
-    let output = verctl(&repo, &["version"]);
+    let output = verctl(&repo, &["bump"]);
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(repo.root().read("tools.toml"), "demo@0.1.1\n");
     assert!(

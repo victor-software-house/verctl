@@ -1,8 +1,8 @@
 ---
 source: crates/cli/tests/it/status.rs
-description: "`ver version -h` help output"
+description: "`ver bump -h` help output"
 ---
-Usage: ver version [OPTIONS]
+Usage: ver bump [OPTIONS]
 
 Apply fragment bumps. `--pr` opens the Version PR. `--dry-run` previews
 

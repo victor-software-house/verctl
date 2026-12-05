@@ -6,14 +6,14 @@ use anyhow::{Context, Result, ensure};
 use ctl_core::formatdoc;
 use semver::Version;
 use verctl::changelog::{self, Dependency};
-use verctl::cli::{self, VersionArgs};
+use verctl::cli::{self, BumpArgs};
 use verctl::config::{self, Config};
 use verctl::prepare::{Overrides, VersionAction};
 use verctl::release::SectionOptions;
 use verctl::steps::{self, StepPlan, StepPlanPackage, StepTarget, WritePolicy};
 use verctl::{Writes, forge, fragment, git, github, pins, prepare, release, templates};
 
-use crate::presentation::{VersionBump, VersionReport};
+use crate::presentation::{BumpReport, VersionBump};
 
 /// The versions templates render from.
 ///
@@ -32,10 +32,10 @@ pub(super) fn versions_for_templates(
     Ok(planned.to_vec())
 }
 
-/// The token and Version PR that `version --pr` writes with, settled before
+/// The token and Version PR that `bump --pr` writes with, settled before
 /// anything is written; `None` when the run opens no pull request.
 fn version_pr_target(
-    args: &VersionArgs,
+    args: &BumpArgs,
     config: &Config,
     root: &Path,
 ) -> Result<Option<(String, release::VersionPr)>> {
@@ -47,12 +47,12 @@ fn version_pr_target(
     Ok(Some((token, version_pr)))
 }
 
-fn empty_version_report(
-    args: &VersionArgs,
+fn empty_bump_report(
+    args: &BumpArgs,
     config: &Config,
     root: &Path,
     mode: Writes,
-) -> Result<VersionReport> {
+) -> Result<BumpReport> {
     let closed_pr = if args.open_pr()
         && !mode.is_dry_run()
         && let Some(token) = release::env_token()
@@ -63,7 +63,7 @@ fn empty_version_report(
     } else {
         None
     };
-    Ok(VersionReport {
+    Ok(BumpReport {
         bumps: Vec::new(),
         changelog: String::new(),
         consume: Vec::new(),
@@ -76,7 +76,7 @@ fn empty_version_report(
     })
 }
 
-pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
+pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
     ensure!(
         args.prerelease.is_none() || !args.graduate,
         "--prerelease and --graduate cannot be used together"
@@ -96,7 +96,7 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
     let (plan, dep_rewrites) = prepare::plan_with_overrides(&config, &fragments, root, &overrides)?;
     let dep_entries = prepare::changelog_dependencies(&dep_rewrites);
     if plan.is_empty() && release::contributing_fragments(&plan, &fragments).is_empty() {
-        return empty_version_report(args, &config, root, mode);
+        return empty_bump_report(args, &config, root, mode);
     }
     let recovered = release::recovered_fragments(root, &args.dir, &plan, &fragments)?;
     let target = version_pr_target(args, &config, root)?;
@@ -167,7 +167,7 @@ pub(crate) fn version_report(args: &VersionArgs) -> Result<VersionReport> {
         &applied.paths,
         note_assets.proposal_template.as_deref(),
     )?;
-    Ok(VersionReport {
+    Ok(BumpReport {
         changelog: rendered.changelog,
         consume: applied.consume,
         pins: display_paths(applied.pinned),
@@ -602,7 +602,7 @@ pub(super) fn display_paths(paths: Vec<PathBuf>) -> Vec<String> {
         .collect()
 }
 
-/// What `version --dry-run` reports beside the changelog it renders.
+/// What `bump --dry-run` reports beside the changelog it renders.
 struct Preview<'a> {
     bumps: Vec<VersionBump>,
     pinned: Vec<PathBuf>,
@@ -618,7 +618,7 @@ fn preview_report(
     recovered: &[release::RecoveredFragment],
     dep_entries: &BTreeMap<String, Vec<Dependency>>,
     preview: Preview<'_>,
-) -> Result<VersionReport> {
+) -> Result<BumpReport> {
     let Preview {
         bumps,
         pinned,
@@ -648,7 +648,7 @@ fn preview_report(
         Vec::new()
     };
     let pr = open_pr.then(|| preview_pr(root));
-    Ok(VersionReport {
+    Ok(BumpReport {
         bumps,
         changelog,
         consume,

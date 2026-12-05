@@ -24,7 +24,7 @@ Install a released tarball through mise's packslip backend (`packslip:victor-sof
 The shipped executable is `ver` (crate `verctl`, environment prefix `VERCTL_*`).  
 mise registers shell completions, usage specs, and `skills/verctl` directly from the packslip release; to load completions manually, run `source <(ver completion zsh)`, `source <(ver completion bash)`, or `ver completion fish | source`.  
 `ver completion powershell` (alias `pwsh`) and `ver completion elvish` print the registration for PowerShell and elvish.  
-Tool-invoking commands (`release`, `release asset`, `release packslip`, `version`, `semver`) emit one notice when run outside `mise`; pass `--no-mise-notice` (`VERCTL_NO_MISE_NOTICE=true`) to suppress it.
+Tool-invoking commands (`release`, `release asset`, `release packslip`, `bump`, `semver`) emit one notice when run outside `mise`; pass `--no-mise-notice` (`VERCTL_NO_MISE_NOTICE=true`) to suppress it.
 
 ## Output
 
@@ -127,7 +127,7 @@ So a repo can adopt the release workflow before its first release.
 A crates.io package at `0.0.0` (standalone or Cargo workspace) joins the plan in two cases ([First publish](#first-publish)): crates.io lists `0.0.0` for a crate with no tag, or `--new` allows a missing crate.  
 No binary assets are owed at `0.0.0`.
 
-`version` and `check` refuse a `minor` or `major` fragment on a package at `0.0.0`, including its pre-releases and builds, naming the package.  
+`bump` and `check` refuse a `minor` or `major` fragment on a package at `0.0.0`, including its pre-releases and builds, naming the package.  
 To open at `0.1.0` on purpose, the operator sets `first_minor: true` on that package in `.config/ver.toml`.
 The key does nothing once the package has released.
 
@@ -138,10 +138,10 @@ A member of a shared-version group, such as a workspace member with `version.wor
 ### Release candidates
 
 Enter a prerelease train without editing `.config/ver.toml` by suffixing a fragment bump with `-<tag>` (such as `minor-rc`, `patch!-rc`, or `none-rc`).
-You can also pass `--prerelease <tag>` (`VERCTL_PRERELEASE`) to `ver version` or `release.yml`.
+You can also pass `--prerelease <tag>` (`VERCTL_PRERELEASE`) to `ver bump` or `release.yml`.
 The tag is lowercase ASCII letters only, such as `rc`, `beta` or `next`, and never `x` or `latest`, which npm reads as a version range and as the default install.
 When `.config/ver.toml` omits `prerelease`, a manifest at `<base>-<tag>.<count>` stays on `<tag>` across later fragments and stays unchanged with no fragment pending.
-Graduate back to stable without editing `.config/ver.toml` by running `ver version --graduate` (`VERCTL_GRADUATE`), passing `graduate: true` to `release.yml`, or writing `<package>: graduate` in a fragment.
+Graduate back to stable without editing `.config/ver.toml` by running `ver bump --graduate` (`VERCTL_GRADUATE`), passing `graduate: true` to `release.yml`, or writing `<package>: graduate` in a fragment.
 Pass `--package <name>` (`VERCTL_PACKAGE`) to scope multi-package repositories.
 Setting `prerelease: <tag>` in `.config/ver.toml` remains supported as a permanent prerelease channel, and graduation refuses a package while that static pin is set.
 
@@ -175,7 +175,7 @@ Bare `check` runs `fragments` and `served`, which need only the checkout, with n
 `--all` (`-a`) runs every check, including any named beside it.  
 An unknown name exits 2 and lists the known ones.
 
-`check fragments` plans the pending fragments against `.config/ver.toml` the way `version` does.  
+`check fragments` plans the pending fragments against `.config/ver.toml` the way `bump` does.  
 A repo that runs it in its verify task therefore fails the pull request that adds such a fragment.
 
 `check served` renders every template and rewrites every `pins` entry in memory, at the versions the manifests contain.  
@@ -185,7 +185,7 @@ A pin fails too when it names another version or its pattern matches nothing.
 
 `verctl render` writes what `check served` compares, so it fixes a hand edit and a template change alike.  
 A file that a template renders and a `pins` entry also names has two owners.  
-`version`, `check`, and `render` refuse it before writing anything.
+`bump`, `check`, and `render` refuse it before writing anything.
 
 ### Registry and trust checks
 
@@ -414,9 +414,9 @@ Open it with a GitHub App token: a pull request opened with the job's `GITHUB_TO
 
 ### The version commit
 
-`version` writes versions and a CHANGELOG.md next to each manifest.  
+`bump` writes versions and a CHANGELOG.md next to each manifest.  
 It consumes fragments as `changeset version` does, a fragment that bumps nothing included.  
-When a bumped workspace package leaves an explicit dependency requirement in another declared `Cargo.toml` or `package.json` out of range, `version` rewrites it keeping its operator and precision.  
+When a bumped workspace package leaves an explicit dependency requirement in another declared `Cargo.toml` or `package.json` out of range, `bump` rewrites it keeping its operator and precision.  
 It bumps that dependent by a patch unless already bumped, and lists the update under `- Updated dependencies:` in its CHANGELOG.md.  
 Dynamic workspace and catalog specs (`workspace:*`, `workspace:^`, `workspace:~`, `catalog:`, path-only, `{ workspace = true }`) and requirements that still admit the new version stay untouched.
 
@@ -427,8 +427,8 @@ The report's `after` lists each command it ran.
 `prepare.stage` lists extra globs those commands may write.  
 Any other dirty path fails.
 
-`version --dry-run` and `version --preview` print the same plan and write nothing.  
-`version --pr --dry-run` also lists consumed fragments and whether the Version PR would open or update.  
+`bump --dry-run` and `bump --preview` print the same plan and write nothing.  
+`bump --pr --dry-run` also lists consumed fragments and whether the Version PR would open or update.  
 Preview does not require GitHub auth.
 
 ### Lockfiles
@@ -440,8 +440,8 @@ It runs the lockfile's owner in the lockfile's directory:
 - the package manager's install for a JavaScript lockfile;
 - `uv lock` for `uv.lock`.
 
-`version` commits that lockfile with no `prepare.stage` entry.  
-A lockfile that verctl parses and that records no version for the bumped package cannot change, as with the root workspace of a `bun.lock`, so its owner does not run and `version` does not commit it.  
+`bump` commits that lockfile with no `prepare.stage` entry.  
+A lockfile that verctl parses and that records no version for the bumped package cannot change, as with the root workspace of a `bun.lock`, so its owner does not run and `bump` does not commit it.  
 A lockfile that verctl cannot read or parse keeps its owner.
 
 ### Branch, title, and auth
@@ -463,7 +463,7 @@ With none of them, `--pr` fails rather than guess `main`.
 Unset or empty, the title is `chore(release): version packages` and the message is the title.  
 The Version PR gets no label.
 
-When no pending fragments remain and a token is set, `version --pr` closes any open `verctl/release/<base>` pull request whose base commit is in `HEAD`'s history (`fetch-depth: 0` in CI) with a comment naming the base branch and `HEAD` commit.
+When no pending fragments remain and a token is set, `bump --pr` closes any open `verctl/release/<base>` pull request whose base commit is in `HEAD`'s history (`fetch-depth: 0` in CI) with a comment naming the base branch and `HEAD` commit.
 
 Auth is `GITHUB_TOKEN` / `GH_TOKEN` only.  
 Push uses that token over HTTPS instead of the machine's git or ssh account.  
@@ -526,7 +526,7 @@ A served file must equal its template's render.
 A path that `prepare.stage` names at the merge-base may change, and the Version PR's review covers its content.
 
 The error lists every difference.  
-`verctl version --pr` rewrites the Version PR.
+`ver bump --pr` rewrites the Version PR.
 
 ### Other pull requests
 
@@ -580,7 +580,7 @@ A complete release runs no proof.
 Another name, or a name listed twice, fails the load.  
 `trust` runs only when `VERCTL_OWNER_TOKEN` contains an owner's token, and the report lists it as `skipped` otherwise.
 
-The proof replays no `version`, runs no `cargo publish --dry-run`, and builds no tarball.  
+The proof replays no `bump`, runs no `cargo publish --dry-run`, and builds no tarball.  
 The Version PR's `check versions`, CI's `cargo package`, and the release workflow's asset matrix prove those before the release.
 
 `release --dry-run` (`-n`) takes the path of a release through every read and stops before the first write: no draft, upload or tag.  
@@ -992,7 +992,7 @@ To replace an archive, delete it and its `.sha256` together.
 
 A package's `path` names the file that contains its version.  
 `Cargo.toml`, `package.json`, and `pyproject.toml` need no driver.  
-`version` rewrites `workspace.package.version` or `package.version`, `version`, and `project.version` in place and keeps every other byte.
+`bump` rewrites `workspace.package.version` or `package.version`, `version`, and `project.version` in place and keeps every other byte.
 
 A `pyproject.toml` whose `project.dynamic` lists `version` fails, because its build backend sets the version.  
 Write a static one, keep it in a `VERSION` file, or declare a driver.  
@@ -1010,7 +1010,7 @@ A Go module with no publisher releases on GitHub only.
 ### VERSION files and markers
 
 A `VERSION` file contains one version and a newline.  
-A missing one reads as `0.0.0`: `check` leaves it missing and `version` writes it.  
+A missing one reads as `0.0.0`: `check` leaves it missing and `bump` writes it.  
 Its directory must exist, or the plan fails before any write.  
 With no publisher, a `VERSION` package releases on GitHub only.
 
@@ -1035,10 +1035,10 @@ Such a script repeats the match a pattern declares, without the boundary checks 
 
 Consumers run their pin, because the verctl they install is independent of the version they release.  
 `verctl render` rewrites collocated `packslip:…/verctl` entries (and `?ref=v…` includes) and renders every template, at the versions on HEAD.  
-`version` does the same at the versions it writes, so the Version PR commit contains them.
+`bump` does the same at the versions it writes, so the Version PR commit contains them.
 
 `release` pushes nothing but the tag.  
-`version` rewrites `pins` on the Version PR commit the tag will name, so the released tree carries its own pins.  
+`bump` rewrites `pins` on the Version PR commit the tag will name, so the released tree carries its own pins.  
 A pin that must name an already-published tarball, such as a repo's own bootstrap tool, is not a `pins` entry.
 
 ### Version patterns

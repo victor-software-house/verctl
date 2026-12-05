@@ -72,7 +72,7 @@ fn usage_spec_lists_no_renamed_verb() {
 fn version_outside_mise_emits_one_ansi_free_json_notice_and_honors_suppression() {
     let suite = Suite::new("usage-outside-mise");
     let root = common::demo_root(&suite);
-    let out = ver_outside_mise(root.path(), &["version", "--dry-run", "--format", "json"])
+    let out = ver_outside_mise(root.path(), &["bump", "--dry-run", "--format", "json"])
         .env("CLICOLOR_FORCE", "1")
         .env("FORCE_COLOR", "3")
         .output()
@@ -85,13 +85,7 @@ fn version_outside_mise_emits_one_ansi_free_json_notice_and_honors_suppression()
 
     let suppressed_flag = ver_outside_mise(
         root.path(),
-        &[
-            "--no-mise-notice",
-            "version",
-            "--dry-run",
-            "--format",
-            "json",
-        ],
+        &["--no-mise-notice", "bump", "--dry-run", "--format", "json"],
     )
     .output()
     .expect("spawn ver");
@@ -106,7 +100,7 @@ fn version_outside_mise_emits_one_ansi_free_json_notice_and_honors_suppression()
 
     for truthy in ["true", "1"] {
         let suppressed_env =
-            ver_outside_mise(root.path(), &["version", "--dry-run", "--format", "json"])
+            ver_outside_mise(root.path(), &["bump", "--dry-run", "--format", "json"])
                 .env("VERCTL_NO_MISE_NOTICE", truthy)
                 .output()
                 .expect("spawn ver");
@@ -123,7 +117,7 @@ fn version_outside_mise_emits_one_ansi_free_json_notice_and_honors_suppression()
         );
     }
 
-    let inside = ver_outside_mise(root.path(), &["version", "--dry-run", "--format", "json"])
+    let inside = ver_outside_mise(root.path(), &["bump", "--dry-run", "--format", "json"])
         .env("MISE_TASK_NAME", "release")
         .output()
         .expect("spawn ver");

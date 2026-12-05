@@ -14,8 +14,8 @@ mise run ver status
 mise run ver check
 mise run ver check versions
 mise run ver check registry
-mise run ver version
-mise run ver version --pr
+mise run ver bump
+mise run ver bump --pr
 mise run ver release
 ```
 
@@ -72,7 +72,7 @@ Once one does, the section gets `### Added`, `### Changed`, and `### Fixed` head
 
 A new package starts at `0.0.0`, and its first fragment is a `patch`, so its first release is `0.0.1`.  
 Moving to `0.1.0` or `1.0.0` is a separate operator decision.  
-`version` and `check` refuse a `minor` or `major` fragment on a package at `0.0.0`, including its pre-releases and builds.  
+`bump` and `check` refuse a `minor` or `major` fragment on a package at `0.0.0`, including its pre-releases and builds.  
 To open at `0.1.0` on purpose, set `first_minor: true` on the package in `.config/ver.toml`.
 
 `release` and `status` leave a package at `0.0.0` out, so a repo can adopt the release workflow before its first release.  
@@ -121,15 +121,15 @@ With a token, a byline needs a login outside that list, a person rather than a b
 
 ## Version files
 
-`verctl version` applies fragment bumps through **drivers**.  
+`ver bump` applies fragment bumps through **drivers**.  
 Local writes are the default.  
-`version --pr` is the Version PR, the Action happy path; it uses `GITHUB_TOKEN` instead of the `gh` account.  
-`version --dry-run` / `--preview` prints the plan and writes nothing.  
-`version --pr --preview` also shows consumed fragments and open vs update.
+`bump --pr` is the Version PR, the Action happy path; it uses `GITHUB_TOKEN` instead of the `gh` account.  
+`bump --dry-run` / `--preview` prints the plan and writes nothing.  
+`bump --pr --preview` also shows consumed fragments and open vs update.
 
 Cargo, npm, `pyproject.toml`, `go.mod`, and `VERSION` are stock drivers, which share one code path with declared drivers.  
 A `go.mod` keeps its version as `// vX.Y.Z` on its `module` line.  
-The version is the only content of a `VERSION` file, and a missing one reads as `0.0.0` until `version` writes it.  
+The version is the only content of a `VERSION` file, and a missing one reads as `0.0.0` until `bump` writes it.  
 `marker: true` versions any file on its one `# version: X.Y.Z` line.  
 Each `pyproject.toml` package names its `publisher`, or `none`: verctl has no stock Python publisher.
 
@@ -170,7 +170,7 @@ Stdin is the file.
 Write drivers also get `VERCTL_VERSION`.  
 Stdout is the version (read) or the new file (write).
 
-`version` runs `after` once the versions are written.  
+`bump` runs `after` once the versions are written.  
 A detected lockfile refresh runs beside its lockfile.  
 A declared `after` runs where verctl runs, split on spaces and without a shell.  
 The report's `after` lists each command it ran.
@@ -606,7 +606,7 @@ There is no local token setup.
 For a hand-written workflow, use these actions; most repositories call the reusable workflow instead.
 
 The Version PR comes from `verctl/release/<base>`, one per base branch.  
-`version` also rewrites any explicit dependency requirement in another declared `Cargo.toml` or `package.json` that a bumped workspace package leaves out of range.  
+`bump` also rewrites any explicit dependency requirement in another declared `Cargo.toml` or `package.json` that a bumped workspace package leaves out of range.  
 It patch-bumps that dependent and lists the update under `- Updated dependencies:` in its CHANGELOG.md.  
 `check versions` fails it when it changes anything the version step does not write from the merge-base.  
 That covers a source file, a manifest key no pin names, and a lockfile entry other than a workspace version the plan moves.
@@ -690,7 +690,7 @@ If a restricted package relies on `bunfig.toml` alone without setting `registry`
 
 `verctl` reads `GITHUB_TOKEN` (or `GH_TOKEN`) directly from the environment and never calls the `gh` CLI or reads a `gh auth` session.
 Signing in with `gh auth login` does not supply a token to `verctl`.
-Before running `release`, `release --dry-run`, or `version --pr` locally, export a token explicitly, for example `export GITHUB_TOKEN="$(gh auth token)"`.
+Before running `release`, `release --dry-run`, or `bump --pr` locally, export a token explicitly, for example `export GITHUB_TOKEN="$(gh auth token)"`.
 `release` requires the token before creating the draft Release and before any registry upload, so a missing token fails upfront instead of after publishing.
 
 ### `permission_denied: write_package` on GitHub Packages

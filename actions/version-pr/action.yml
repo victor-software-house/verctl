@@ -44,4 +44,4 @@ runs:
         VERCTL_PRERELEASE: ${{ inputs.prerelease }}
         VERCTL_GRADUATE: ${{ inputs.graduate }}
         VERCTL_PACKAGE: ${{ inputs.packages }}
-      run: exec ver version --pr
+      run: exec ver bump --pr

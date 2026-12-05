@@ -80,7 +80,7 @@ pub enum Command {
     /// Run the named checks, or `fragments` and `served` when none is named.
     Check(CheckArgs),
     /// Apply fragment bumps. `--pr` opens the Version PR. `--dry-run` previews.
-    Version(VersionArgs),
+    Bump(BumpArgs),
     /// Release the versions on HEAD: publish with cargo or bun, and create the
     /// GitHub Release.
     /// `release asset <target>` builds one asset, `release packslip` signs the
@@ -189,7 +189,7 @@ pub struct CheckArgs {
     #[arg(short = 'd', long, default_value = ".changeset", value_hint = clap::ValueHint::DirPath)]
     pub dir: PathBuf,
     /// Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when
-    /// omitted. The fragments are planned against it as `version` would.
+    /// omitted. The fragments are planned against it as `bump` would.
     #[arg(short = 'c', long, value_hint = clap::ValueHint::FilePath)]
     pub config: Option<PathBuf>,
     /// The checks to run. With none, `check` runs `fragments` and `served`,
@@ -239,7 +239,7 @@ impl CheckArgs {
 /// fails its build until it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Check {
-    /// Every pending fragment parses, and `version` would accept it.
+    /// Every pending fragment parses, and `bump` would accept it.
     Fragments,
     /// Every served file and pin matches what `render` writes.
     Served,
@@ -263,10 +263,10 @@ impl Check {
     pub const DEFAULT: [Self; 2] = [Self::Fragments, Self::Served];
 }
 
-/// Arguments of `version`.
+/// Arguments of `bump`.
 #[derive(Debug, Args)]
 #[non_exhaustive]
-pub struct VersionArgs {
+pub struct BumpArgs {
     /// Directory of fragments. Defaults to .changeset.
     #[arg(short = 'd', long, default_value = ".changeset", value_hint = clap::ValueHint::DirPath)]
     pub dir: PathBuf,
@@ -302,7 +302,7 @@ fn parse_prerelease_tag(raw: &str) -> Result<Prerelease, String> {
     Prerelease::new(raw).map_err(|error| format!("{error:#}"))
 }
 
-impl VersionArgs {
+impl BumpArgs {
     /// `true` when the operator asked to open a Version PR.
     #[must_use]
     pub fn open_pr(&self) -> bool {
@@ -315,7 +315,7 @@ impl VersionArgs {
         self.dry.dry_run
     }
 
-    /// Whether `version` applies writes or only previews them.
+    /// Whether `bump` applies writes or only previews them.
     #[must_use]
     pub fn writes(&self) -> Writes {
         if self.dry_run() { Writes::DryRun } else { Writes::Apply }

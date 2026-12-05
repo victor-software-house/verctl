@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/status.rs
-description: "`version --pr --preview` output outside GitHub Actions"
+description: "`bump --pr --preview` output outside GitHub Actions"
 ---
 name	from	to	bump
 demo	1.0.0	1.0.1	patch

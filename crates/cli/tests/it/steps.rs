@@ -125,7 +125,7 @@ fn version_step_writing_undeclared_file_fails_naming_file_and_step() {
 
     let output = common::verctl()
         .current_dir(repo.path())
-        .arg("version")
+        .arg("bump")
         .output()
         .unwrap();
     assert!(!output.status.success(), "undeclared write must fail");
@@ -164,7 +164,7 @@ fn version_step_writing_only_declared_writes_succeeds() {
 
     let output = common::verctl()
         .current_dir(repo.path())
-        .arg("version")
+        .arg("bump")
         .output()
         .unwrap();
     assert!(
@@ -234,7 +234,7 @@ fn stale_lockfile_after_declared_ecosystem_step_fails_naming_lockfile() {
 
     let output = common::verctl()
         .current_dir(repo.path())
-        .arg("version")
+        .arg("bump")
         .output()
         .unwrap();
     assert!(!output.status.success(), "stale uv.lock must fail");

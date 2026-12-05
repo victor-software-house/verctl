@@ -220,7 +220,7 @@ fn each_package_gets_its_own_changelog() {
     );
     let output = common::verctl()
         .current_dir(root.path())
-        .args(["version", "--no-pr"])
+        .args(["bump", "--no-pr"])
         .output()
         .unwrap();
     assert!(
@@ -542,7 +542,7 @@ fn local_prepare_writes_changelog_and_consumes() {
     );
     let output = common::verctl()
         .current_dir(root.path())
-        .args(["version", "--no-pr"])
+        .args(["bump", "--no-pr"])
         .output()
         .unwrap();
     assert!(
@@ -621,7 +621,7 @@ fn prepare_links_the_pull_request_or_commit_that_added_each_fragment() {
         .current_dir(repo.path())
         .env_remove("GITHUB_TOKEN")
         .env_remove("GH_TOKEN")
-        .args(["version", "--no-pr"])
+        .args(["bump", "--no-pr"])
         .output()
         .unwrap();
     assert!(
@@ -685,7 +685,7 @@ fn changelog_links_honor_github_server_url() {
     let output = common::verctl()
         .current_dir(repo.path())
         .env("GITHUB_SERVER_URL", "https://github.example.com/")
-        .args(["version", "--no-pr"])
+        .args(["bump", "--no-pr"])
         .output()
         .unwrap();
     assert!(
@@ -720,7 +720,7 @@ fn prepare_pr_without_a_known_base_fails_before_writing() {
         .env_remove("GH_TOKEN")
         .env_remove("GITHUB_REF_NAME")
         .env_remove("VERCTL_DEFAULT_BRANCH")
-        .args(["version", "--pr"])
+        .args(["bump", "--pr"])
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -949,7 +949,7 @@ async fn run_version_pr_json(root: &Path, server: &MockServer) -> serde_json::Va
             .env("GITHUB_API_URL", &uri)
             .env_remove("GITHUB_REF_NAME")
             .env("VERCTL_DEFAULT_BRANCH", "main")
-            .args(["version", "--pr", "--format", "json"])
+            .args(["bump", "--pr", "--format", "json"])
             .output()
             .expect("spawn")
     })
@@ -1450,7 +1450,7 @@ fn version_pr_noops_with_token_when_no_github_remote() {
         .env_remove("GITHUB_REPOSITORY")
         .env_remove("GITHUB_REF_NAME")
         .env("GITHUB_API_URL", "http://127.0.0.1:9")
-        .args(["version", "--pr", "--format", "json"])
+        .args(["bump", "--pr", "--format", "json"])
         .output()
         .expect("spawn");
     assert!(

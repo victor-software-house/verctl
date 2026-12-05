@@ -12,8 +12,8 @@ mod commands;
 mod presentation;
 
 use commands::{
-    asset_report, bootstrap_report, check_report, ci_report, packslip_report, release_report,
-    render_report, semver_report, status_report, trust_report, vendored_report, version_report,
+    asset_report, bootstrap_report, bump_report, check_report, ci_report, packslip_report,
+    release_report, render_report, semver_report, status_report, trust_report, vendored_report,
 };
 use presentation::{InstructionsReport, Report};
 
@@ -44,7 +44,7 @@ fn execute(cli: Cli) -> Result<Report> {
         ))),
         Command::Status(args) => status_report(&args).map(Report::Status),
         Command::Check(args) => check_report(&args).map(Report::Check),
-        Command::Version(args) => version_report(&args).map(Report::Version),
+        Command::Bump(args) => bump_report(&args).map(Report::Bump),
         Command::Release(args) => match &args.step {
             Some(ReleaseStep::Asset(asset)) => asset.vendored.as_ref().map_or_else(
                 || asset_report(asset, &args).map(Report::Assets),
@@ -70,7 +70,7 @@ fn execute(cli: Cli) -> Result<Report> {
 
 const fn invokes_external_tools(command: &Command) -> bool {
     match command {
-        Command::Version(_) | Command::Semver(_) => true,
+        Command::Bump(_) | Command::Semver(_) => true,
         Command::Release(args) => !matches!(args.step, Some(ReleaseStep::Trust(_))),
         Command::Instructions
         | Command::Status(_)
