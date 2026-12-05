@@ -370,10 +370,11 @@ fn normalize_workspace_metadata(meta: WorkspaceMetadata) -> NormalizedWorkspace 
 
 #[test]
 fn verctl_members_matches_pinned_cargo_metadata_on_fixture_and_self() {
-    let self_manifest = common::repo_root().join("Cargo.toml");
+    let self_root = common::repo_root();
+    let self_manifest = self_root.join("Cargo.toml");
     assert_eq!(
         normalize_workspace_metadata(members::workspace_metadata(&self_manifest).unwrap()),
-        normalize_workspace_metadata(cargo_metadata_via_cli(&common::repo_root(), &self_manifest))
+        normalize_workspace_metadata(cargo_metadata_via_cli(&self_root, &self_manifest))
     );
 
     let suite = Suite::new("cargo-parity-metadata");

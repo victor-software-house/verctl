@@ -73,7 +73,7 @@ impl Skip {
 pub struct Row {
     /// Package name from the config.
     pub name: String,
-    /// Manifest path, relative to the directory containing `.ctl/`.
+    /// Manifest path, relative to the directory containing `.config/`.
     pub path: String,
     /// Version in the working tree.
     pub local: String,

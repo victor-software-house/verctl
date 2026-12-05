@@ -22,7 +22,7 @@ use super::{Config, PackageSpec};
 #[garde(allow_unvalidated)]
 #[non_exhaustive]
 pub struct Pin {
-    /// The file, relative to the directory containing `.ctl/`.
+    /// The file, relative to the directory containing `.config/`.
     #[garde(custom(inside_the_repo))]
     pub file: PathBuf,
     /// A mise `[tools]` entry, in a file that parses as TOML. Its own
@@ -65,7 +65,7 @@ impl ReleaseCheck {
     /// Every check, in the order the proof runs them.
     pub const ALL: [Self; 2] = [Self::Registry, Self::Trust];
 
-    /// The name `.ctl/ver.yaml` and the report use.
+    /// The name `.config/ver.toml` and the report use.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -233,7 +233,7 @@ impl Tags {
     }
 
     /// Like [`Self::render_for_package`], resolving a Go submodule directory
-    /// relative to `repo_root` when `.ctl/` lives in a subdirectory.
+    /// relative to `repo_root` when `.config/` lives in a subdirectory.
     ///
     /// # Errors
     ///

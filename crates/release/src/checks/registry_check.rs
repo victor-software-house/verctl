@@ -91,7 +91,7 @@ pub struct Crate {
     /// Whether the crate is its package's only upload, as opposed to a member
     /// of a workspace package, whose version its group shares.
     pub standalone: bool,
-    /// Whether `.ctl/ver.yaml` requires crates.io `trustpub_only = true` for
+    /// Whether `.config/ver.toml` requires crates.io `trustpub_only = true` for
     /// this crate (default `true`).
     pub trusted_publishing_only: bool,
 }

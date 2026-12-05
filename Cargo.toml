@@ -8,6 +8,7 @@ members = [
   "crates/test-support",
   "crates/cli",
 ]
+exclude = ["bench"]
 default-members = ["crates/cli"]
 resolver = "3"
 

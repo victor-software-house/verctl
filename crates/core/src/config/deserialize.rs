@@ -1,5 +1,5 @@
-//! Direct `serde::Deserialize` implementations for `.ctl/ver.yaml` types that
-//! avoid `#[serde(untagged)]`, `#[serde(flatten)]`, and serde's internal
+//! Direct `serde::Deserialize` implementations for `.config/ver.toml` types
+//! that avoid `#[serde(untagged)]`, `#[serde(flatten)]`, and serde's internal
 //! `Content` buffer.
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -47,6 +47,11 @@ wiremock.workspace = true
 name = "it"
 path = "tests/it/main.rs"
 
+[[test]]
+name = "alloc"
+path = "tests/alloc.rs"
+harness = false
+
 [lib]
 name = "verctl"
 path = "src/lib.rs"

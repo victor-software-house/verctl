@@ -53,7 +53,7 @@ impl CargoEnv {
 ///
 /// It is crates.io only when all of these apply:
 ///
-/// - the package's `registry` in `.ctl/ver.yaml` is unset, empty, or
+/// - the package's `registry` in `.config/ver.toml` is unset, empty, or
 ///   `crates-io`;
 /// - the manifest's `publish` is absent, `true`, or names only `crates-io`;
 /// - the `registry.default` Cargo resolves for `cwd` is unset or `crates-io`.

@@ -48,8 +48,9 @@ pub(crate) const SERVICEMANAGEMENT_TEMPLATE: &str =
 /// Time limit for each build step of one target.
 pub const BUILD_TIMEOUT: Duration = Duration::from_mins(15);
 
-/// The signed packslip a Release carries when `.ctl/ver.yaml` sets `packslip`:
-/// the file name `packslip` writes for a project at the root of its repository.
+/// The signed packslip a Release carries when `.config/ver.toml` sets
+/// `packslip`: the file name `packslip` writes for a project at the root of its
+/// repository.
 pub const BUNDLE: &str = "packslip.sigstore.json";
 
 /// The Rust target triple this verctl was compiled for, which `build.rs`
@@ -359,8 +360,8 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
 }
 
 /// The manifest's path from the directory verctl runs in, which is the
-/// checkout root in the release workflow. `.ctl/ver.yaml` writes the path
-/// from the directory that contains `.ctl/`, so a config in a nested project
+/// checkout root in the release workflow. `.config/ver.toml` writes the path
+/// from the directory that contains `.config/`, so a config in a nested project
 /// gets that project's directory in front, and the signing step finds it.
 fn from_checkout(root: &Path, manifest: &Path) -> String {
     if root == Path::new(".") {

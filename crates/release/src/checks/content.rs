@@ -86,11 +86,11 @@ impl Inputs {
 /// Fail unless the Version PR changes exactly what the version step writes
 /// from the merge-base.
 ///
-/// `root` is the directory containing `.ctl/`, and `config` the config on HEAD,
-/// which names the served files. The plan, the pins, and `prepare.stage` come
-/// from the config at the merge-base, so a Version PR cannot widen what it may
-/// change. Nothing is checked when there is no repository, or no `origin` and
-/// none of `candidates`.
+/// `root` is the directory containing `.config/`, and `config` the config on
+/// HEAD, which names the served files. The plan, the pins, and `prepare.stage`
+/// come from the config at the merge-base, so a Version PR cannot widen what it
+/// may change. Nothing is checked when there is no repository, or no `origin`
+/// and none of `candidates`.
 ///
 /// The config at the merge-base may not load, as when this pull request
 /// removes a key the running verctl refuses.

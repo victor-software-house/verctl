@@ -63,6 +63,7 @@ jobs:
         .editorconfig
         .github/actionlint.yaml
         .github/workflows/ci.yml
+        .github/workflows/perf.yml
         .github/workflows/secrets.yml
         .github/workflows/template.yml
         .ast-grep/**
@@ -82,6 +83,7 @@ jobs:
         lefthook.yml
         mise-tasks/**
         mise.ci.toml
+        mise.bench.toml
         mise.coverage.toml
         mise.dev.toml
         mise.hooks.toml

@@ -11,8 +11,8 @@
 //!
 //! A publishing package cannot depend on a workspace package that does not
 //! publish. Cargo cycles fail at load; Bun cycles stay allowed and publish in
-//! their `.ctl/ver.yaml` order while non-cyclic packages publish in dependency
-//! order.
+//! their `.config/ver.toml` order while non-cyclic packages publish in
+//! dependency order.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
@@ -103,7 +103,7 @@ pub fn validate(config: &Config, root: &Path) -> Result<()> {
 ///
 /// Non-cyclic packages always publish after the workspace packages they depend
 /// on, whatever order `packages` lists. Members of a Bun dependency cycle stay
-/// in their `.ctl/ver.yaml` order.
+/// in their `.config/ver.toml` order.
 ///
 /// # Errors
 ///

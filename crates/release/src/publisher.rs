@@ -20,8 +20,8 @@ use crate::publish;
 /// and [`Publisher::Command`] has no check.
 ///
 /// The registry is asked for the name the manifest declares (`package.name`
-/// in `Cargo.toml`, `name` in `package.json`). The label `.ctl/ver.yaml` gives
-/// the package is unused.
+/// in `Cargo.toml`, `name` in `package.json`). The label `.config/ver.toml`
+/// gives the package is unused.
 ///
 /// A stock query takes the recipe's registry or config arguments, so it
 /// targets the registry the upload goes to. A declared query runs as written.
