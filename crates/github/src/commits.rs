@@ -1,7 +1,9 @@
 //! GitHub-Verified commit creation on a branch via GraphQL
-//! `createCommitOnBranch` (`commits` mutation), using a short-lived staging
-//! ref + forced ref swap when updating an existing branch so an open Version PR
-//! is never reset to its base and auto-closed.
+//! `createCommitOnBranch`.
+//!
+//! Each commit is authored on a throwaway `verctl-staging/` ref before the
+//! target branch is created or force-updated, so concurrent runs never race
+//! and open Version PRs are never reset to their base.
 
 use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,7 +17,7 @@ use octocrab::params::repos::Reference;
 use serde::{Deserialize, Serialize};
 use verctl_core::repo::Repo;
 
-use crate::{block, client, is_not_found};
+use crate::{block, client};
 
 /// Monotonic counter so concurrent or same-nanosecond staging refs stay unique.
 static STAGING_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -54,20 +56,17 @@ pub struct BranchCommitRequest {
 /// Creates a GitHub-Verified commit on `request.branch` rooted at
 /// `request.base_sha` and returns the resulting commit SHA.
 ///
-/// When `request.branch` does not exist yet, it is created at `base_sha` and
-/// advanced in place via GraphQL `createCommitOnBranch`, then deleted on
-/// error.
-/// When `request.branch` already exists, the signed commit is authored on a
-/// short-lived staging ref at `base_sha`.
-/// `request.branch` is then force-updated to that commit SHA via
-/// `PATCH /git/refs`, and the staging ref is always deleted so an open pull
-/// request is never auto-closed.
+/// The commit is always authored on a short-lived `verctl-staging/` ref rooted
+/// at `base_sha`, outside the target branch's namespace.
+/// `request.branch` is then created at that commit SHA, or force-updated via
+/// `PATCH /git/refs` when it already exists, and the staging ref is deleted on
+/// both success and failure.
 ///
 /// # Errors
 ///
 /// Returns an error when `request.branch` or `request.base_sha` is empty, when
-/// no additions or deletions are supplied, when ref inspection/creation/update
-/// fails, or when GraphQL `createCommitOnBranch` returns errors.
+/// no additions or deletions are supplied, when ref creation or update fails,
+/// or when GraphQL `createCommitOnBranch` returns errors.
 pub fn commit_on_branch(token: &str, repo: &Repo, request: &BranchCommitRequest) -> Result<String> {
     block(async {
         let crab = client(token)?;
@@ -90,21 +89,13 @@ pub(crate) async fn commit_on_branch_with(
         "commit must include at least one addition or deletion"
     );
 
-    let exists = branch_exists(crab, repo, &request.branch).await?;
-    if !exists {
-        create_ref(crab, repo, &request.branch, &request.base_sha).await?;
-        let created = create_verified_commit(crab, repo, &request.branch, request).await;
-        if created.is_err() {
-            let _ = delete_ref(crab, repo, &request.branch).await;
-        }
-        return created;
-    }
-
     let staging = staging_branch_name(&request.branch, &request.base_sha);
-    create_ref(crab, repo, &staging, &request.base_sha).await?;
+    create_ref(crab, repo, &staging, &request.base_sha)
+        .await
+        .with_context(|| format!("create staging branch refs/heads/{staging}"))?;
     let outcome = async {
         let oid = create_verified_commit(crab, repo, &staging, request).await?;
-        force_update_ref(crab, repo, &request.branch, &oid).await?;
+        publish_ref(crab, repo, &request.branch, &oid).await?;
         Ok(oid)
     }
     .await;
@@ -119,21 +110,9 @@ fn staging_branch_name(branch: &str, base_sha: &str) -> String {
         .map_or(0, |dur| dur.as_nanos());
     let seq = STAGING_COUNTER.fetch_add(1, Ordering::Relaxed);
     format!(
-        "{branch}--verctl-staging-{short}-{}-{nanos}-{seq}",
+        "verctl-staging/{branch}/{short}-{}-{nanos}-{seq}",
         process::id()
     )
-}
-
-async fn branch_exists(crab: &Octocrab, repo: &Repo, branch: &str) -> Result<bool> {
-    let route = format!("/repos/{}/{}/git/ref/heads/{branch}", repo.owner, repo.name);
-    match crab
-        .get::<serde_json::Value, _, _>(route, None::<&()>)
-        .await
-    {
-        Ok(_) => Ok(true),
-        Err(error) if is_not_found(&error) => Ok(false),
-        Err(error) => Err(error).with_context(|| format!("inspect branch {branch}")),
-    }
 }
 
 #[derive(Serialize)]
@@ -143,17 +122,33 @@ struct CreateRefBody<'a> {
     sha: &'a str,
 }
 
-async fn create_ref(crab: &Octocrab, repo: &Repo, branch: &str, sha: &str) -> Result<()> {
+async fn create_ref(crab: &Octocrab, repo: &Repo, branch: &str, sha: &str) -> octocrab::Result<()> {
     let route = format!("/repos/{}/{}/git/refs", repo.owner, repo.name);
     let body = CreateRefBody {
         reference: format!("refs/heads/{branch}"),
         sha,
     };
-    let _: serde_json::Value = crab
-        .post(route, Some(&body))
-        .await
-        .with_context(|| format!("create branch refs/heads/{branch}"))?;
+    let _: serde_json::Value = crab.post(route, Some(&body)).await?;
     Ok(())
+}
+
+async fn publish_ref(crab: &Octocrab, repo: &Repo, branch: &str, sha: &str) -> Result<()> {
+    match create_ref(crab, repo, branch, sha).await {
+        Ok(()) => Ok(()),
+        Err(error) if is_ref_already_exists(&error) => {
+            force_update_ref(crab, repo, branch, sha).await
+        }
+        Err(error) => Err(error).with_context(|| format!("create branch refs/heads/{branch}")),
+    }
+}
+
+fn is_ref_already_exists(error: &octocrab::Error) -> bool {
+    matches!(
+        error,
+        octocrab::Error::GitHub { source, backtrace: _ }
+            if source.status_code.as_u16() == 422
+                && source.message.contains("Reference already exists")
+    )
 }
 
 #[derive(Serialize)]

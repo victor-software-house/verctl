@@ -48,29 +48,17 @@ fn split_commit_message_separates_headline_and_optional_body() {
 }
 
 #[tokio::test]
-async fn new_branch_creates_ref_and_authors_verified_graphql_commit() {
+async fn new_branch_authors_on_staging_creates_target_and_deletes_staging() {
     let server = MockServer::start().await;
     let base_sha = "1111111111111111111111111111111111111111";
     let new_sha = "2222222222222222222222222222222222222222";
 
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path(
-            "/repos/acme/demo/git/ref/heads/verctl/release/main",
-        ))
-        .respond_with(ResponseTemplate::new(404).set_body_json(json!({"message": "Not Found"})))
-        .mount(&server)
-        .await;
-
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/repos/acme/demo/git/refs"))
-        .and(matchers::body_json(json!({
-            "ref": "refs/heads/verctl/release/main",
+        .and(matchers::body_partial_json(json!({
             "sha": base_sha,
         })))
-        .respond_with(
-            ResponseTemplate::new(201)
-                .set_body_json(json!({"ref": "refs/heads/verctl/release/main"})),
-        )
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"ok": true})))
         .expect(1)
         .mount(&server)
         .await;
@@ -84,6 +72,29 @@ async fn new_branch_creates_ref_and_authors_verified_graphql_commit() {
                 }
             }
         })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/repos/acme/demo/git/refs"))
+        .and(matchers::body_json(json!({
+            "ref": "refs/heads/verctl/release/main",
+            "sha": new_sha,
+        })))
+        .respond_with(
+            ResponseTemplate::new(201)
+                .set_body_json(json!({"ref": "refs/heads/verctl/release/main"})),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(matchers::method("DELETE"))
+        .and(matchers::path_regex(
+            r"^/repos/acme/demo/git/refs/heads/verctl-staging/verctl/release/main/11111111-",
+        ))
+        .respond_with(ResponseTemplate::new(204))
         .expect(1)
         .mount(&server)
         .await;
@@ -116,7 +127,12 @@ async fn new_branch_creates_ref_and_authors_verified_graphql_commit() {
     let body: serde_json::Value = serde_json::from_slice(&gql.body).unwrap();
     let input = &body["variables"]["input"];
     assert_eq!(input["branch"]["repositoryNameWithOwner"], "acme/demo");
-    assert_eq!(input["branch"]["branchName"], "verctl/release/main");
+    assert!(
+        input["branch"]["branchName"]
+            .as_str()
+            .expect("branchName")
+            .starts_with("verctl-staging/verctl/release/main/11111111-")
+    );
     assert_eq!(input["expectedHeadOid"], base_sha);
     assert_eq!(
         input["message"]["headline"],
@@ -134,24 +150,16 @@ async fn new_branch_creates_ref_and_authors_verified_graphql_commit() {
 }
 
 #[tokio::test]
-async fn existing_branch_uses_staging_ref_force_swaps_and_deletes_staging() {
+async fn existing_branch_falls_back_from_422_to_force_swap_and_deletes_staging() {
     let server = MockServer::start().await;
     let base_sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     let signed_sha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path(
-            "/repos/acme/demo/git/ref/heads/verctl/release/main",
-        ))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "ref": "refs/heads/verctl/release/main",
-            "object": { "sha": "cccccccccccccccccccccccccccccccccccccccc" }
-        })))
-        .mount(&server)
-        .await;
-
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/repos/acme/demo/git/refs"))
+        .and(matchers::body_partial_json(json!({
+            "sha": base_sha,
+        })))
         .respond_with(ResponseTemplate::new(201).set_body_json(json!({"ok": true})))
         .expect(1)
         .mount(&server)
@@ -165,6 +173,20 @@ async fn existing_branch_uses_staging_ref_force_swaps_and_deletes_staging() {
                     "commit": { "oid": signed_sha }
                 }
             }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/repos/acme/demo/git/refs"))
+        .and(matchers::body_json(json!({
+            "ref": "refs/heads/verctl/release/main",
+            "sha": signed_sha,
+        })))
+        .respond_with(ResponseTemplate::new(422).set_body_json(json!({
+            "message": "Reference already exists",
+            "documentation_url": "https://docs.github.com/rest/git/refs#create-a-reference",
         })))
         .expect(1)
         .mount(&server)
@@ -185,7 +207,7 @@ async fn existing_branch_uses_staging_ref_force_swaps_and_deletes_staging() {
 
     Mock::given(matchers::method("DELETE"))
         .and(matchers::path_regex(
-            r"^/repos/acme/demo/git/refs/heads/verctl/release/main--verctl-staging-aaaaaaaa-",
+            r"^/repos/acme/demo/git/refs/heads/verctl-staging/verctl/release/main/aaaaaaaa-",
         ))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
@@ -209,17 +231,9 @@ async fn existing_branch_uses_staging_ref_force_swaps_and_deletes_staging() {
 }
 
 #[tokio::test]
-async fn graphql_error_cleans_up_staging_ref_and_surfaces_message() {
+async fn graphql_error_cleans_up_staging_ref_without_touching_target_branch() {
     let server = MockServer::start().await;
     let base_sha = "1111111111111111111111111111111111111111";
-
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path(
-            "/repos/acme/demo/git/ref/heads/verctl/release/main",
-        ))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ref": "exists"})))
-        .mount(&server)
-        .await;
 
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/repos/acme/demo/git/refs"))
@@ -240,7 +254,7 @@ async fn graphql_error_cleans_up_staging_ref_and_surfaces_message() {
 
     Mock::given(matchers::method("DELETE"))
         .and(matchers::path_regex(
-            r"^/repos/acme/demo/git/refs/heads/verctl/release/main--verctl-staging-11111111-",
+            r"^/repos/acme/demo/git/refs/heads/verctl-staging/verctl/release/main/11111111-",
         ))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
