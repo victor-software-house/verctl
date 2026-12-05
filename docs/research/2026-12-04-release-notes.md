@@ -97,7 +97,7 @@ One typed `ReleasePlan` intermediate representation should feed three minijinja 
 
 - Heading: `## [0.2.0] - 2026-12-04` with footnote compare links `[0.2.0]: https://.../compare/v0.1.3...v0.2.0`.
 - Optional short lead summary paragraph for minor or major releases.
-- Ordered non-empty sections: `Security`, `Breaking Changes`, `Deprecations`, `Added`, `Changed`, `Performance`, `Fixed`, `Documentation`.
+- Ordered non-empty sections: `Security`, `Breaking Changes`, `Deprecations`, `Removed`, `Added`, `Changed`, `Performance`, `Fixed`, `Documentation`.
 - Message-first bullets with optional bold scope (`**core**: ...`) and trailing pull request link `([#412](...))`.
 - No install tables or full contributor rosters.
 
@@ -130,7 +130,7 @@ Backward-compatible `.changeset/*.md` files can support an optional reserved `_:
 "demo-core": minor
 "demo": minor
 _:
-  kind: breaking          # security | breaking | deprecate | feat | perf | fix | docs | internal
+  kind: breaking          # security | breaking | deprecate | remove | feat | perf | fix | docs | internal
   scope: core             # optional subsystem prefix
   highlight: true         # promote into GitHub Release highlights
   prerelease_only: false  # omit from stable rollup on graduation
