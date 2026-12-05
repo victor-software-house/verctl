@@ -1345,6 +1345,101 @@ fn static_prerelease_pin_refuses_promotion() {
     );
 }
 
+#[test]
+fn promote_error_paths_and_duplicate_promote_fragments() {
+    let suite = Suite::new("bump-promote-errors-and-dup");
+    let stable_root = suite.scenario("stable");
+    let stable_path = common::write_config(
+        &stable_root,
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "},
+    );
+    stable_root.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.8.0"
+        "#},
+    );
+    let stable_cfg = Config::load(&stable_path).expect("stable");
+
+    let pkg_without_action = Overrides::for_action(&stable_cfg, None, &["demo".to_owned()])
+        .expect_err("package without action");
+    assert_eq!(
+        format!("{pkg_without_action:#}"),
+        "--package requires --prerelease or --promote"
+    );
+
+    let promote_all_stable =
+        Overrides::for_action(&stable_cfg, Some(VersionAction::Promote), &[]).expect("promote all");
+    let no_pre_err =
+        prepare::plan_with_overrides(&stable_cfg, &[], stable_root.path(), &promote_all_stable)
+            .expect_err("nothing to promote");
+    assert_eq!(
+        format!("{no_pre_err:#}"),
+        "no package is currently on a prerelease version to promote"
+    );
+
+    let promote_named_stable =
+        Overrides::for_action(&stable_cfg, Some(VersionAction::Promote), &["demo".into()])
+            .expect("promote named");
+    let named_err =
+        prepare::plan_with_overrides(&stable_cfg, &[], stable_root.path(), &promote_named_stable)
+            .expect_err("named stable cannot promote");
+    assert_eq!(
+        format!("{named_err:#}"),
+        "package demo (0.8.0) is not a prerelease, so it cannot promote"
+    );
+
+    let rc_root = suite.scenario("dup-promote");
+    let rc_path = common::write_config(
+        &rc_root,
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "},
+    );
+    rc_root.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.8.0-rc.2"
+        "#},
+    );
+    let rc_cfg = Config::load(&rc_path).expect("rc");
+    let prom_a = parse_str(
+        indoc! {"
+            ---
+            demo: promote
+            ---
+
+            Promote A.
+        "},
+        "prom-a.md",
+    )
+    .expect("prom-a");
+    let prom_b = parse_str(
+        indoc! {"
+            ---
+            demo: promote
+            ---
+
+            Promote B.
+        "},
+        "prom-b.md",
+    )
+    .expect("prom-b");
+    let promoted = prepare::plan(&rc_cfg, &[prom_a, prom_b], rc_root.path()).expect("dup promote");
+    assert_eq!(promoted.len(), 1);
+    assert_eq!(promoted[0].to, "0.8.0");
+}
+
 /// `0.8.0-rc1` and a lower tag fail the plan, each naming both versions.
 #[test]
 fn prepare_fails_a_package_whose_candidate_cannot_be_counted_on() {
