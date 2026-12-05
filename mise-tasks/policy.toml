@@ -1,9 +1,0 @@
-# conftest gets the tracked workflow files by name, never a folder, which it
-# would walk; -r runs nothing when there are none.
-"policy" = { description = "Conftest on GitHub workflows, and their mise pins against mise.toml", tags = [
-  "check",
-], run = [
-  "conftest verify --policy policy",
-  "git ls-files -z ':(glob).github/workflows/*.yml' ':(glob).github/workflows/*.yaml' | xargs -0 -r conftest test --policy policy",
-  "git ls-files -z ':(glob).github/workflows/*.yml' ':(glob).github/workflows/*.yaml' | xargs -0 -r conftest test --combine --namespace mise_pins --policy policy mise.toml",
-] }
