@@ -289,9 +289,10 @@ async fn validation_rejects_empty_branch_base_or_changes() {
         additions: Vec::new(),
         deletions: vec![".changeset/a.md".into()],
     };
-    let _ = commit_on_branch_with(&octo, &repo(), &empty_branch)
+    let err = commit_on_branch_with(&octo, &repo(), &empty_branch)
         .await
         .unwrap_err();
+    assert_eq!(format!("{err:#}"), "target branch must not be empty");
 
     let empty_base = BranchCommitRequest {
         branch: "verctl/release/main".into(),
@@ -300,9 +301,10 @@ async fn validation_rejects_empty_branch_base_or_changes() {
         additions: Vec::new(),
         deletions: vec![".changeset/a.md".into()],
     };
-    let _ = commit_on_branch_with(&octo, &repo(), &empty_base)
+    let err = commit_on_branch_with(&octo, &repo(), &empty_base)
         .await
         .unwrap_err();
+    assert_eq!(format!("{err:#}"), "base_sha must not be empty");
 
     let empty_changes = BranchCommitRequest {
         branch: "verctl/release/main".into(),
@@ -311,9 +313,13 @@ async fn validation_rejects_empty_branch_base_or_changes() {
         additions: Vec::new(),
         deletions: Vec::new(),
     };
-    let _ = commit_on_branch_with(&octo, &repo(), &empty_changes)
+    let err = commit_on_branch_with(&octo, &repo(), &empty_changes)
         .await
         .unwrap_err();
+    assert_eq!(
+        format!("{err:#}"),
+        "commit must include at least one addition or deletion"
+    );
 }
 
 #[tokio::test]
@@ -361,7 +367,7 @@ async fn non_duplicate_422_surfaces_error_and_retries_staging_cleanup() {
         .and(matchers::path_regex(
             r"^/repos/acme/demo/git/refs/heads/verctl-staging/verctl/release/main/11111111-",
         ))
-        .respond_with(ResponseTemplate::new(500).set_body_json(json!({"message": "retry"})))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({"message": "conflict"})))
         .up_to_n_times(1)
         .expect(1)
         .mount(&server)
