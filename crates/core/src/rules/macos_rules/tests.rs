@@ -40,8 +40,8 @@ fn tier3_xcode_pkg_mobileconfig_and_verify_loads_and_derives_outputs() {
     assert!(matches!(
         mc.mode(),
         Some(MobileconfigMode::Template {
+            template: _,
             team_key_path: "PayloadContent.0.Rules.0.TeamIdentifier",
-            ..
         })
     ));
 
@@ -171,6 +171,15 @@ fn rejects_macos_on_linux_or_without_signing_or_pkg_without_installer() {
             "},
             "requires macos_signing: installer",
         ),
+    ] {
+        let err = parse(body).expect_err(case);
+        assert!(format!("{err:#}").contains(expected), "{case}: {err:#}");
+    }
+}
+
+#[test]
+fn rejects_invalid_verify_rules_without_pkg_or_multiple_matchers() {
+    for (case, body, expected) in [
         (
             "verify distribution without pkg",
             indoc! {"
