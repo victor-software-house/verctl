@@ -248,6 +248,21 @@ queue:
       - '2026-12-04, current gaps: verctl writes bare version headings with no date or compare link, only groups added/changed/fixed plus patch! Breaking, renders Version PR bodies as raw concatenated changelogs (truncating on multi-crate workspaces), copies single-package sections verbatim to GitHub Releases, and concatenates candidate fragments raw on prerelease graduation.'
       - '2026-12-04, primary-source analysis across 10 open-source projects and 9 release tools recorded in docs/research/2026-12-04-release-notes.md (three-surface projection model, Changesets v3 _: metadata namespace, closes-to-refs PR safeguard, 60k-char multi-stage truncation, and contradiction-free prerelease graduation via prerelease_only, supersedes, and stable_summary).'
 
+  - id: VER-180
+    title: Bootstrap new workspace crates that depend on trustpub_only members
+    scope: crates/release, .github/workflows/release.yml
+    outcome: >-
+      Adding a new crate pinned to an unreleased version of an existing trustpub_only
+      workspace member completes release bootstrap without a mutual wait between CI
+      staging and local bootstrap deferral
+    blocked_by: []
+    acceptance:
+      - CI --stage-missing publishes eligible existing trustpub_only prerequisite crates via OIDC before exiting awaiting-bootstrap, or verctl supports a clean non-deadlocking bootstrap path when a new crate depends on an existing trustpub_only workspace member at the unreleased version
+      - Local verctl release --new and verctl release bootstrap can create the new crate, register its GitHub trusted publisher, and enforce trustpub_only = true without manually toggling trustpub_only off on existing crates
+      - Integration tests cover a workspace adding a new crate that depends on an existing trustpub_only workspace member
+    notes:
+      - '2026-12-04, encountered when adding a new workspace crate pinned with an exact version dependency on an existing trustpub_only = true workspace crate: CI --stage-missing exited before uploading the existing prerequisite crate, while local release --new deferred the existing crate and transitively deferred the new crate in bootstrap_defer.rs.'
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
