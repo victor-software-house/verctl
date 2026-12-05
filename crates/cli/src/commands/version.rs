@@ -261,31 +261,28 @@ fn is_lockfile_overridden(config: &Config, root: &Path, manifest: &Path) -> bool
         .any(|spec| root.join(&spec.path) == manifest && spec.lockfile_step(config).is_some())
 }
 
+fn push_step_command(config: &Config, step_name: &str, commands: &mut Vec<String>) -> Result<()> {
+    let step = config
+        .steps
+        .get(step_name)
+        .with_context(|| format!("missing step {step_name:?}"))?;
+    commands.push(step.command());
+    Ok(())
+}
+
 fn declared_version_commands(config: &Config, plan: &[prepare::PlanEntry]) -> Result<Vec<String>> {
     let mut commands = Vec::new();
     for entry in plan {
         let spec = config.find(&entry.name)?;
         if let Some(step_name) = spec.lockfile_step(config) {
-            let step = config
-                .steps
-                .get(step_name)
-                .with_context(|| format!("missing step {step_name:?}"))?;
-            commands.push(step.command());
+            push_step_command(config, step_name, &mut commands)?;
         }
         for step_name in &spec.at.version {
-            let step = config
-                .steps
-                .get(step_name)
-                .with_context(|| format!("missing step {step_name:?}"))?;
-            commands.push(step.command());
+            push_step_command(config, step_name, &mut commands)?;
         }
     }
     for step_name in &config.at.version {
-        let step = config
-            .steps
-            .get(step_name)
-            .with_context(|| format!("missing step {step_name:?}"))?;
-        commands.push(step.command());
+        push_step_command(config, step_name, &mut commands)?;
     }
     Ok(commands)
 }
@@ -529,17 +526,8 @@ fn preview_report(
         dep_entries,
     )?;
     let consume = if open_pr {
-        fragments
-            .iter()
-            .map(|fragment| {
-                fragment
-                    .path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or("?")
-                    .to_owned()
-            })
-            .collect()
+        let refs: Vec<&fragment::Fragment> = fragments.iter().collect();
+        file_names(&refs)
     } else {
         Vec::new()
     };

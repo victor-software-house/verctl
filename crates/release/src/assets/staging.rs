@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use tempfile::NamedTempFile;
 use verctl_core::asset_rules::{DeclaredTargets, KNOWN, asset_name, asset_names, known_ids};
 use verctl_core::config::{AssetFormat, AssetTarget, Config};
@@ -26,7 +26,7 @@ pub(super) fn write_new_file(dir: &Path, relative: &str, content: &str) -> Resul
             break;
         }
         match fs::symlink_metadata(&at) {
-            Ok(meta) => anyhow::ensure!(
+            Ok(meta) => ensure!(
                 meta.is_dir(),
                 "{} is a link or a file, not a directory",
                 at.display()
@@ -41,7 +41,7 @@ pub(super) fn write_new_file(dir: &Path, relative: &str, content: &str) -> Resul
         Ok(meta) if meta.is_file() => {
             fs::remove_file(&at).with_context(|| format!("remove {}", at.display()))?;
         }
-        Ok(_) => anyhow::bail!(
+        Ok(_) => bail!(
             "{} is a link, a directory, or a device, not a regular file an earlier run left",
             at.display()
         ),
@@ -55,6 +55,26 @@ pub(super) fn write_new_file(dir: &Path, relative: &str, content: &str) -> Resul
         .with_context(|| format!("create {}", at.display()))?;
     file.write_all(content.as_bytes())
         .with_context(|| format!("write {}", at.display()))
+}
+
+/// Reads `path`'s directory entries in deterministic sorted UTF-8 name order
+/// for archive writers.
+pub(super) fn sorted_dir_entries(path: &Path) -> Result<Vec<(String, PathBuf)>> {
+    let mut children: Vec<_> = fs::read_dir(path)
+        .with_context(|| format!("read directory {}", path.display()))?
+        .collect::<Result<Vec<_>, _>>()
+        .with_context(|| format!("list directory {}", path.display()))?;
+    children.sort_by_key(fs::DirEntry::file_name);
+    children
+        .into_iter()
+        .map(|child| {
+            let child_name = child
+                .file_name()
+                .into_string()
+                .map_err(|raw| anyhow!("non-UTF-8 path {}", raw.display()))?;
+            Ok((child_name, child.path()))
+        })
+        .collect()
 }
 
 /// Copies `binary` as `bin`, mode `0755`, into a fresh directory under `root`

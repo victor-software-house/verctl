@@ -12,6 +12,8 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Context, Result};
 use toml_edit::{DocumentMut, Item};
 
+use crate::runtime::read_optional;
+
 /// How the manifest at `manifest` opts its package out of publishing, in the
 /// words an error can repeat. `None` when it publishes, when the file is
 /// missing, and for a manifest of another stack.
@@ -190,14 +192,6 @@ fn without_links(tree: &Path, path: &Path) -> Result<Option<PathBuf>> {
         }
     }
     Ok(Some(resolved))
-}
-
-fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error).with_context(|| path.display().to_string()),
-    }
 }
 
 #[cfg(test)]

@@ -9,10 +9,12 @@ use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use flate2::write::DeflateEncoder;
 use flate2::{Compression, Crc};
 use tempfile::NamedTempFile;
+
+use super::staging;
 
 const LOCAL_FILE_HEADER_SIG: u32 = 0x0403_4b50;
 const CENTRAL_DIR_HEADER_SIG: u32 = 0x0201_4b50;
@@ -202,18 +204,9 @@ fn collect_files(path: &Path, archive_name: &str, out: &mut Vec<(String, PathBuf
         return Ok(());
     }
     if meta.is_dir() {
-        let mut children: Vec<_> = fs::read_dir(path)
-            .with_context(|| format!("read directory {}", path.display()))?
-            .collect::<Result<Vec<_>, _>>()
-            .with_context(|| format!("list directory {}", path.display()))?;
-        children.sort_by_key(fs::DirEntry::file_name);
-        for child in children {
-            let child_name = child
-                .file_name()
-                .into_string()
-                .map_err(|raw| anyhow!("non-UTF-8 path {}", raw.display()))?;
+        for (child_name, child_path) in staging::sorted_dir_entries(path)? {
             let next_archive = format!("{archive_name}/{child_name}");
-            collect_files(&child.path(), &next_archive, out)?;
+            collect_files(&child_path, &next_archive, out)?;
         }
         return Ok(());
     }

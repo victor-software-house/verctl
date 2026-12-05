@@ -6,7 +6,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use tempfile::NamedTempFile;
-use verctl_core::config::{Config, PackageSpec};
+use verctl_core::config::{Config, PackageSpec, StepSpec};
 
 use super::assets::TagRelease;
 use super::{Entry, Plan};
@@ -48,33 +48,8 @@ impl ReleaseStepPlan {
             return Ok(None);
         }
         let tags_by_package = map_tags_from_releases(tags);
-        let plan_packages = selected
-            .iter()
-            .map(|(spec, entry)| {
-                let mut item = StepPlanPackage::new(
-                    &entry.name,
-                    &entry.version,
-                    spec.path.to_string_lossy().replace('\\', "/"),
-                );
-                item.tag = tags_by_package.get(&entry.name).cloned();
-                item.commit = Some(head.to_owned());
-                item
-            })
-            .collect();
-        let plan_file = steps::write_plan_file(&StepPlan::new(plan_packages))?;
-        let packages = selected
-            .iter()
-            .map(|(_, entry)| ReleaseStepPackage {
-                name: entry.name.clone(),
-                version: entry.version.clone(),
-            })
-            .collect();
-        Ok(Some(Self {
-            plan_file,
-            tags_by_package,
-            packages,
-            head: head.to_owned(),
-        }))
+        let entries: Vec<&Entry> = selected.iter().map(|(_, entry)| *entry).collect();
+        Self::build(selected, &entries, tags_by_package, head).map(Some)
     }
 
     /// Build a plan for re-checking `released` steps when `pending` is empty
@@ -94,10 +69,23 @@ impl ReleaseStepPlan {
                 tags_by_package.insert(pkg.name.clone(), tag.tag.clone());
             }
         }
-        let plan_packages = planned
+        let selected: Vec<(&PackageSpec, &Entry)> = planned
             .packages
             .iter()
             .filter_map(|entry| config.find(&entry.name).ok().map(|spec| (spec, entry)))
+            .collect();
+        let entries: Vec<&Entry> = planned.packages.iter().collect();
+        Self::build(&selected, &entries, tags_by_package, head).map(Some)
+    }
+
+    fn build(
+        selected: &[(&PackageSpec, &Entry)],
+        entries: &[&Entry],
+        tags_by_package: BTreeMap<String, String>,
+        head: &str,
+    ) -> Result<Self> {
+        let plan_packages = selected
+            .iter()
             .map(|(spec, entry)| {
                 let mut item = StepPlanPackage::new(
                     &entry.name,
@@ -110,20 +98,19 @@ impl ReleaseStepPlan {
             })
             .collect();
         let plan_file = steps::write_plan_file(&StepPlan::new(plan_packages))?;
-        let packages = planned
-            .packages
+        let packages = entries
             .iter()
             .map(|entry| ReleaseStepPackage {
                 name: entry.name.clone(),
                 version: entry.version.clone(),
             })
             .collect();
-        Ok(Some(Self {
+        Ok(Self {
             plan_file,
             tags_by_package,
             packages,
             head: head.to_owned(),
-        }))
+        })
     }
 
     /// Path of the temporary `VERCTL_PLAN` file.
@@ -145,10 +132,7 @@ impl ReleaseStepPlan {
     pub(super) fn run_verify(&self, config: &Config, root: &Path) -> Result<Vec<StepRow>> {
         let mut rows = Vec::new();
         for name in &config.at.verify {
-            let step = config
-                .steps
-                .get(name)
-                .with_context(|| format!("missing step {name:?}"))?;
+            let step = lookup_step(config, name)?;
             steps::run_step(
                 root,
                 name,
@@ -163,10 +147,7 @@ impl ReleaseStepPlan {
             let spec = config.find(&pkg.name)?;
             let target = self.target(&pkg.name, &pkg.version);
             for name in &spec.at.verify {
-                let step = config
-                    .steps
-                    .get(name)
-                    .with_context(|| format!("missing step {name:?}"))?;
+                let step = lookup_step(config, name)?;
                 steps::run_step(
                     root,
                     name,
@@ -192,10 +173,7 @@ impl ReleaseStepPlan {
     pub(super) fn run_released(&self, config: &Config, root: &Path) -> Result<Vec<StepRow>> {
         let mut rows = Vec::new();
         for name in &config.at.released {
-            let step = config
-                .steps
-                .get(name)
-                .with_context(|| format!("missing step {name:?}"))?;
+            let step = lookup_step(config, name)?;
             let outcome = steps::run_released_step(root, name, step, self.plan_path(), None)?;
             rows.push(StepRow::new(name, None, "released", outcome));
         }
@@ -203,10 +181,7 @@ impl ReleaseStepPlan {
             let spec = config.find(&pkg.name)?;
             let target = self.target(&pkg.name, &pkg.version);
             for name in &spec.at.released {
-                let step = config
-                    .steps
-                    .get(name)
-                    .with_context(|| format!("missing step {name:?}"))?;
+                let step = lookup_step(config, name)?;
                 let outcome =
                     steps::run_released_step(root, name, step, self.plan_path(), Some(&target))?;
                 rows.push(StepRow::new(
@@ -219,6 +194,13 @@ impl ReleaseStepPlan {
         }
         Ok(rows)
     }
+}
+
+fn lookup_step<'a>(config: &'a Config, name: &str) -> Result<&'a StepSpec> {
+    config
+        .steps
+        .get(name)
+        .with_context(|| format!("missing step {name:?}"))
 }
 
 fn map_tags_from_releases(tags: &[TagRelease]) -> BTreeMap<String, String> {

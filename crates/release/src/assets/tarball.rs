@@ -11,11 +11,13 @@ use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use tar::{Builder, EntryType, Header};
 use tempfile::NamedTempFile;
+
+use super::staging;
 
 /// How [`write_tar_gz`] handles symbolic links encountered under `dir`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,18 +189,9 @@ fn append_entry<W: Write>(
             .append_data(&mut header, &dir_name, io::empty())
             .with_context(|| format!("append tar directory {dir_name}"))?;
 
-        let mut children: Vec<_> = fs::read_dir(path)
-            .with_context(|| format!("read directory {}", path.display()))?
-            .collect::<Result<Vec<_>, _>>()
-            .with_context(|| format!("list directory {}", path.display()))?;
-        children.sort_by_key(fs::DirEntry::file_name);
-        for child in children {
-            let child_name = child
-                .file_name()
-                .into_string()
-                .map_err(|raw| anyhow!("non-UTF-8 path {}", raw.display()))?;
+        for (child_name, child_path) in staging::sorted_dir_entries(path)? {
             let next_archive = format!("{dir_name}{child_name}");
-            append_entry(builder, root_canon, &child.path(), &next_archive, symlinks)?;
+            append_entry(builder, root_canon, &child_path, &next_archive, symlinks)?;
         }
         return Ok(());
     }
