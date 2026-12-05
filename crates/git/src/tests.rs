@@ -1671,6 +1671,32 @@ fn head_off_default_history_fails() {
     assert!(off.contains(&first), "{off}");
 }
 
+/// A shallow clone where `HEAD != upstream` fails closed as an unreadable
+/// boundary instead of reporting HEAD as off the default branch.
+#[test]
+fn shallow_clone_refuses_default_history_proof_instead_of_reporting_off_branch() {
+    let upstream = tempfile::TempDir::new().unwrap();
+    init(upstream.path());
+    fs::write(upstream.path().join("README"), "v1\n").unwrap();
+    let older = commit_all(upstream.path(), "chore: older");
+    fs::write(upstream.path().join("README"), "v2\n").unwrap();
+    let tip = commit_all(upstream.path(), "chore: tip");
+
+    let parent = tempfile::TempDir::new().unwrap();
+    let url = format!("file://{}", upstream.path().display());
+    git(
+        parent.path(),
+        &["clone", "-q", "--depth", "1", &url, "work"],
+    );
+    let work = parent.path().join("work");
+    git(&work, &["fetch", "-q", "--depth", "1", "origin", &older]);
+    git(&work, &["checkout", "-q", "--detach", &older]);
+    track(&work, "main", &tip);
+
+    let error = super::prove_default_history(&work, &stock()).unwrap_err();
+    assert!(format!("{error:#}").contains("shallow"), "{error:#}");
+}
+
 #[test]
 fn workflows_at_the_default_tip_match() {
     let (dir, _) = fixture();

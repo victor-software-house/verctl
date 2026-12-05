@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, anyhow, bail};
 use gix::bstr::ByteSlice;
 use gix::objs::tree::EntryKind;
+use gix::shallow::Commits;
 use semver::Version;
 use verctl_core::lookup;
 
@@ -95,18 +96,17 @@ fn added_from(
     if !has_path(&head, &rel)? {
         return Ok(None);
     }
-    let boundary: Vec<gix::ObjectId> = repo
-        .shallow_commits()?
-        .map_or_default(|commits| commits.iter().copied().collect());
+    let boundary = repo.shallow_commits()?;
     let mut commit = head;
     let mut named_merge = None;
     loop {
-        let parents: Vec<gix::ObjectId> = if boundary.contains(&commit.id().detach()) {
-            Vec::new()
-        } else {
-            commit.parent_ids().map(gix::Id::detach).collect()
-        };
-        if parents.is_empty() && !boundary.is_empty() {
+        let parents: Vec<gix::ObjectId> =
+            if is_shallow_boundary(boundary.as_ref(), commit.id().detach()) {
+                Vec::new()
+            } else {
+                commit.parent_ids().map(gix::Id::detach).collect()
+            };
+        if parents.is_empty() && boundary.is_some() {
             return Ok(None);
         }
         let mut holder = None;
@@ -221,13 +221,11 @@ fn candidate_deletions_at<'a>(
     let version_at = |commit: &gix::Commit<'_>| -> Result<Option<String>> {
         Ok(blob_at(&commit.tree()?, &manifest_rel).and_then(|raw| read(&raw)))
     };
-    let boundary: Vec<gix::ObjectId> = repo
-        .shallow_commits()?
-        .map_or_default(|commits| commits.iter().copied().collect());
+    let boundary = repo.shallow_commits()?;
     let mut deleted = Vec::new();
     loop {
         let version = version_at(&commit)?;
-        if boundary.contains(&commit.id().detach()) {
+        if is_shallow_boundary(boundary.as_ref(), commit.id().detach()) {
             return Err(lookup::unavailable(anyhow!(
                 "cannot read the candidates before commit {}: the clone is shallow; fetch the full history{}",
                 commit.id(),
@@ -454,9 +452,7 @@ fn tagged_commit_from_commit<'a>(
             bail!("{start_label} has no version in {}", rel.display())
         }
     };
-    let boundary: Vec<gix::ObjectId> = repo
-        .shallow_commits()?
-        .map_or_default(|commits| commits.iter().copied().collect());
+    let boundary = repo.shallow_commits()?;
     let mut line = Vec::new();
     loop {
         if commit.id().to_string().eq_ignore_ascii_case(sha) {
@@ -467,7 +463,7 @@ fn tagged_commit_from_commit<'a>(
                     depth: line.len(),
                 }));
         }
-        if boundary.contains(&commit.id().detach()) {
+        if is_shallow_boundary(boundary.as_ref(), commit.id().detach()) {
             return Err(lookup::unavailable(anyhow!(
                 "cannot find tagged commit {sha}: the clone is shallow; fetch the full history{}",
                 shallow_hint()
@@ -510,11 +506,24 @@ fn merged_release(
     if !version_at(&commit)?.is_release_of(wanted) {
         return Ok(None);
     }
-    let contains = |at: gix::ObjectId| -> Result<bool> {
-        let base = repo.merge_base(at, tagged).with_context(|| {
-            format!("cannot tell whether HEAD contains tagged commit {sha}; fetch the full history")
-        })?;
-        Ok(base.is_some_and(|base| base == tagged))
+    let shallow = repo.is_shallow().context("read the shallow boundary")?;
+    let cache = repo.commit_graph_if_enabled()?;
+    let mut graph = repo.revision_graph(cache.as_ref());
+    let mut contains = |at: gix::ObjectId| -> Result<bool> {
+        let found = repo
+            .is_ancestor_with_graph(tagged, at, &mut graph)
+            .with_context(|| {
+                format!(
+                    "cannot tell whether HEAD contains tagged commit {sha}; fetch the full history"
+                )
+            })?;
+        if !found && shallow {
+            return Err(lookup::unavailable(anyhow!(
+                "cannot tell whether HEAD contains tagged commit {sha}: the clone is shallow; fetch the full history{}",
+                shallow_hint()
+            )));
+        }
+        Ok(found)
     };
     let Some(&head) = line.first() else {
         return Ok(None);
@@ -545,6 +554,10 @@ fn merged_release(
         sha: tagged.to_string(),
         depth: inside,
     }))
+}
+
+fn is_shallow_boundary(boundary: Option<&Commits>, id: gix::ObjectId) -> bool {
+    boundary.is_some_and(|commits| commits.iter().any(|&commit| commit == id))
 }
 
 fn has_path(commit: &gix::Commit<'_>, rel: &Path) -> Result<bool> {

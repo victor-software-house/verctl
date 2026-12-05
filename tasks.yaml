@@ -291,18 +291,6 @@ queue:
     notes:
       - 'Operator requirements (2026-12-04): active queue right after VER-181 and before stable 0.10.0 (stay on rc candidates until delivered); assume only mise is installed (not pre-installed ver); invoke via a mise one-liner inside an existing repo; avoid Copier CLI UX and standalone shell scripts; modern multi-step interactive option selection similar to bun create next-app.'
 
-  - id: VER-183
-    title: >-
-      Upgrade workspace dependencies including gix 0.91.0 and modernize git crate
-      usage
-    scope: Cargo.toml, crates/git
-    outcome: >-
-      Workspace dependencies run current releases including gix 0.91.0 with minimal
-      required features, idiomatic gix APIs in crates/git, and no legacy workarounds.
-    blocked_by: []
-    acceptance:
-      - gix upgrades from 0.90.0 to 0.91.0 (plus other outdated workspace dependencies); review gix 0.91.0 changelog and feature flags to keep features minimal and adopt idiomatic APIs across crates/git removing workarounds; mise run verify passes in CI.
-
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
@@ -674,6 +662,19 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-183
+    title: >-
+      Upgrade workspace dependencies including gix 0.91.0 and modernize git crate
+      usage
+    scope: Cargo.toml, crates/git
+    outcome: >-
+      Workspace dependencies run current releases including gix 0.91.0 with minimal
+      required features, idiomatic gix APIs in crates/git, and no legacy workarounds.
+    completed: 2026-12-04T23:56:05
+    evidence:
+      - Upgraded gix to 0.91.0 with minimal explicit features, adopted is_ancestor/is_ancestor_with_graph, trust callback, and 4 MiB object cache in verctl-git, upgraded workspace deps (octocrab 0.55.0 dropping chrono, ctl-core 0.8.0, tokio 1.54.1, clap 4.6.10, jsonc-parser 0.34.2), and cleared RUSTSEC-2026-0543.
+    disposition: completed
+
   - id: VER-157
     title: Read the declarations file in every format ctl-core reads
     scope: config loading, docs
