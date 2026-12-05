@@ -152,19 +152,16 @@ fn the_version_pr_finds_the_mark_in_its_changelog_section() {
 /// applies to the train's last release, and ends at the baseline.
 #[test]
 fn the_mark_of_an_earlier_release_in_the_train_counts() {
-    let changelog = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/semver_check/prerelease-train.md"
-    ));
+    let changelog = verctl_test_support::fixture!("semver_check/prerelease-train.md").text();
     let rc5 = version("0.8.6-rc.5");
     assert!(released_mark(
-        changelog,
+        &changelog,
         "verctl",
         &rc5,
         Some(&version("0.8.5"))
     ));
     assert!(!released_mark(
-        changelog,
+        &changelog,
         "verctl",
         &version("0.8.6-rc.1"),
         Some(&version("0.8.5"))
@@ -193,7 +190,7 @@ fn the_mark_of_an_earlier_release_in_the_train_counts() {
         Some(&version("0.8.5"))
     ));
     assert!(!released_mark(
-        changelog,
+        &changelog,
         "verctl",
         &rc5,
         Some(&version("0.7.9"))
@@ -364,11 +361,9 @@ fn parse_workspace_metadata_reads_lib_targets_features_and_lockfile() {
     let dir = suite.scenario("metadata");
     dir.file("Cargo.lock", "version = 4\n");
     let ws = dir.path().display().to_string();
-    let raw = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/semver_check/workspace-metadata.json"
-    ))
-    .replace("__WS__", &ws);
+    let raw = verctl_test_support::fixture!("semver_check/workspace-metadata.json")
+        .text()
+        .replace("__WS__", &ws);
     let parsed = workspace_from_cargo(parse_workspace_metadata(&raw).unwrap());
     assert_eq!(parsed.lockfile, LockfileMode::Locked);
     assert_eq!(parsed.packages.len(), 1);

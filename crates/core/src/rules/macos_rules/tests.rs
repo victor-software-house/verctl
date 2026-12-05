@@ -1,7 +1,5 @@
-use std::fs;
-use std::path::Path;
-
 use indoc::indoc;
+use verctl_test_support::fixtures;
 
 use crate::asset_rules::asset_names;
 use crate::config::{
@@ -13,10 +11,7 @@ fn parse(body: &str) -> anyhow::Result<Config> {
 }
 
 fn fixture(name: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/macos")
-        .join(name);
-    fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
+    fixtures!("macos").read(name)
 }
 
 #[test]

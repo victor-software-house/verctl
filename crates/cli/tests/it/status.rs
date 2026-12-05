@@ -119,10 +119,7 @@ fn an_input_document_fills_status_as_its_flags_do() {
     assert_eq!(from_document, from_flags);
     assert_eq!(
         String::from_utf8(from_document).expect("utf-8"),
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/testdata/input/status.json"
-        ))
+        verctl_test_support::fixture!("input/status.json").text()
     );
 }
 
@@ -453,9 +450,7 @@ fn instructions_preserve_the_installed_markdown() {
         .expect("spawn");
     assert!(output.status.success());
     assert_eq!(output.stderr, Vec::<u8>::new());
-    let expected = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/instructions.md"))
-        .expect("instructions");
-    assert_eq!(output.stdout, expected);
+    assert_eq!(output.stdout, common::instructions_bytes());
 }
 
 #[test]
@@ -1527,8 +1522,7 @@ fn status_names_enforcement_from_rules_fixtures() {
         .enable_all()
         .build()
         .expect("tokio runtime");
-    let rules_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/testdata/rules");
-    insta::glob!(rules_dir, "*.json", |path| {
+    insta::glob!("../testdata/rules", "*.json", |path| {
         let recorded = fs::read_to_string(path).expect("read rules fixture");
         let printed = runtime.block_on(status_for_rules(Some("test"), rules(&recorded)));
         insta::assert_snapshot!(printed);
@@ -1539,14 +1533,7 @@ fn status_names_enforcement_from_rules_fixtures() {
 /// the reason, and `status` still succeeds.
 #[tokio::test]
 async fn status_shows_an_unknown_enforcement_without_a_token() {
-    let printed = status_for_rules(
-        None,
-        rules(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/testdata/rules/merge-queue.json"
-        ))),
-    )
-    .await;
+    let printed = status_for_rules(None, rules(&common::rules_fixture("merge-queue.json"))).await;
     assert_eq!(
         printed,
         indoc! {"

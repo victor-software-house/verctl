@@ -334,11 +334,7 @@ fn the_root_is_the_directory_holding_the_config_dir() {
 /// Every arity a repo can write, in the spelling it writes it.
 #[test]
 fn every_occurrence_form_parses_and_means_what_it_says() {
-    let config = load(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/config/occurrences.yaml"
-    )))
-    .unwrap();
+    let config = load(&verctl_test_support::fixture!("config/occurrences.yaml").text()).unwrap();
     let allowed: Vec<Vec<usize>> = config.pins[0]
         .patterns
         .iter()

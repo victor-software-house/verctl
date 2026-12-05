@@ -1,4 +1,5 @@
 use indoc::indoc;
+use verctl_test_support::fixture;
 
 use super::cooldown_rejections;
 
@@ -34,14 +35,10 @@ const QCTL: &str = indoc! {r#"
 
 /// What cargo 1.100 prints when a workspace member's package step meets a
 /// sibling released seconds earlier.
-const MEMBER: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/testdata/cooldown/member-requirement.stderr"
-));
-
 #[test]
 fn a_member_requirement_on_a_release_candidate_is_rejected() {
-    assert_eq!(cooldown_rejections(MEMBER), ["ctl-text"]);
+    let member = fixture!("cooldown/member-requirement.stderr").text();
+    assert_eq!(cooldown_rejections(&member), ["ctl-text"]);
 }
 
 #[test]

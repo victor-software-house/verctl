@@ -133,11 +133,9 @@ fn prebuilt_self_packs_this_verctl_only_for_its_own_triple() {
     let root = suite.scenario("prebuilt");
     let _ = common::write_config(
         &root,
-        &include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/assets/prebuilt-self.yaml"
-        ))
-        .replace("__TRIPLE__", assets::BUILD_TARGET),
+        &verctl_test_support::fixture!("assets/prebuilt-self.yaml")
+            .text()
+            .replace("__TRIPLE__", assets::BUILD_TARGET),
     );
     root.file(
         "Cargo.toml",

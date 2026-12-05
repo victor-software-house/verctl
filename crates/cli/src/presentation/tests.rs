@@ -241,10 +241,7 @@ fn a_registry_report_shows_every_crate_and_fails_on_one() {
         .expect("JSON report");
     assert_eq!(
         json.text(),
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/presentation/registry-check-report.json"
-        ))
+        verctl_test_support::fixture!("presentation/registry-check-report.json").text()
     );
 }
 

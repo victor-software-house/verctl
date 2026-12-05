@@ -647,11 +647,8 @@ fn resolved_shapes(config: &Config, root: &Path) -> Vec<String> {
 fn each_resolution_step_picks_one_publisher() {
     let suite = Suite::new("publisher-resolution");
     let root = manifests(&suite);
-    let config = Config::parse(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/publisher/resolution.yaml"
-    )))
-    .unwrap();
+    let config =
+        Config::parse(&verctl_test_support::fixture!("publisher/resolution.yaml").text()).unwrap();
     assert_eq!(
         resolved_shapes(&config, root.path()),
         [
