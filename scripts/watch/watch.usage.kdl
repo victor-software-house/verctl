@@ -1,0 +1,7 @@
+flagset "report" {
+  flag "--report <path>" required=#true env="WATCH_REPORT_PATH" help="Path to the JSON report"
+}
+
+flagset "outage" {
+  flag "--fail-on-outage" env="WATCH_FAIL_ON_OUTAGE" default=#false help="Exit non-zero when upstream suffers a transient outage"
+}

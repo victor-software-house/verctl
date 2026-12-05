@@ -1,0 +1,23 @@
+# Loaded when `MISE_ENV` has `watch`.
+# Keeps scheduled watcher tools and tasks out of regular CI shards and default
+# local task listings.
+
+[tools]
+gh = "2.106.1"
+nushell = "0.117.0"
+
+[tasks."watch:select-contracts"]
+description = "Select registry contract matrix entries for the active GitHub event"
+file = "scripts/watch/select-contracts.nu"
+
+[tasks."watch:handle-contract"]
+description = "Classify a registry OpenAPI contract report and write workflow outputs"
+file = "scripts/watch/handle-contract.nu"
+
+[tasks."watch:handle-pq-tls"]
+description = "Classify a post-quantum TLS probe report and write workflow outputs"
+file = "scripts/watch/handle-pq-tls.nu"
+
+[tasks."watch:upsert-issue"]
+description = "Create or update one deduplicated operator-assigned GitHub Issue"
+file = "scripts/watch/upsert-issue.nu"
