@@ -129,105 +129,6 @@ queue:
     notes:
       - '2026-11-30, it waits on the ctl-core release whose binaries print a man page.'
 
-  - id: VER-178
-    title: Cut and graduate RC prereleases without editing repository config
-    scope: >-
-      .config/ver.toml, crates/verctl-release, crates/verctl,
-      .github/workflows/release.yml
-    outcome: >-
-      Operators can start, advance, and graduate RC prereleases cleanly without
-      toggling prerelease settings in .config/ver.toml, with zero trade-offs to
-      auditability, determinism, changelog rollup, or OIDC/immutable-release guarantees
-    blocked_by: []
-    acceptance:
-      - Cutting or graduating a prerelease train requires no hand edit or toggle PR against .config/ver.toml
-      - Version PRs remain deterministic from repository state, roll up candidate changelog entries cleanly on graduation, and preserve OIDC and immutable GitHub Release proofs
-      - Design is documented in an OpenSpec change covering workflow ergonomics, multi-package repos, and edge cases before implementation
-    plan: openspec/changes/ergonomic-rc-prereleases/proposal.md
-    notes:
-      - 2026-12-04, operator flagged that toggling prerelease in repository config to cut or graduate an RC is poor ergonomics; design a cleaner zero-trade-off approach.
-
-  - id: VER-179
-    title: Structured release notes across CHANGELOG.md, Version PRs, and GitHub Releases
-    plan: openspec/changes/structured-release-notes/proposal.md
-    scope: >-
-      crates/core/src/assets, crates/core/src/versioning,
-      crates/release/src/versioning, crates/release/src/publish.rs
-    outcome: >-
-      CHANGELOG.md sections, Version PR bodies, and GitHub Releases render
-      structured, template-driven release notes with dates, compare links, categorized groups,
-      optional summaries and migration guides, multi-package PR tables, and clean
-      prerelease graduation rollups.
-    blocked_by: []
-    acceptance:
-      - CHANGELOG.md sections include ISO YYYY-MM-DD release dates, version compare links against the previous tag, expanded fragment groups (Breaking, Added, Changed, Performance, Fixed, Security, Deprecated, Removed), and optional editorial release summaries or highlights without breaking existing ungrouped fragments.
-      - Version PR bodies render from a typed minijinja template with a package bump summary table (previous -> next version, bump kind, semver check status), top-level breaking changes and highlights callout, and collapsible per-package changelog sections for multi-package workspaces within GitHub's 65,536-character limit.
-      - GitHub Release titles and bodies render from a typed minijinja template supporting an optional headline, structured changelog body, full-changelog compare URL, workspace package links, and artifact or provenance verification notes while staying deterministic from repository state.
-      - Prerelease graduation rollups deduplicate and categorize accumulated candidate fragments cleanly, and the design is specified in an OpenSpec change before implementation.
-    notes:
-      - '2026-12-04, research benchmarks: Keep a Changelog 2.0 (YYYY-MM-DD dates, reference compare links, optional release summary), Common Changelog, astral-sh/uv (rooster categorized sections and release date line), jdx/mise (headline title, summary paragraph, Highlights, Breaking Changes), and release-plz (typed pr_body with package table, semver status, and breaking changes callout).'
-      - '2026-12-04, current gaps: verctl writes bare version headings with no date or compare link, only groups added/changed/fixed plus patch! Breaking, renders Version PR bodies as raw concatenated changelogs (truncating on multi-crate workspaces), copies single-package sections verbatim to GitHub Releases, and concatenates candidate fragments raw on prerelease graduation.'
-      - '2026-12-04, primary-source analysis across 10 open-source projects and 9 release tools recorded in docs/research/2026-12-04-release-notes.md (three-surface projection model, Changesets v3 _: metadata namespace, closes-to-refs PR safeguard, 60k-char multi-stage truncation, and contradiction-free prerelease graduation via prerelease_only, supersedes, and stable_summary).'
-
-  - id: VER-186
-    title: Rename ver version command to ver bump with no compatibility alias
-    plan: openspec/changes/rename-version-to-bump/proposal.md
-    scope: crates/cli, .github/workflows, actions, docs, skills
-    outcome: >-
-      The version-bump command is renamed from ver version to ver bump with zero
-      backwards-compatibility alias across CLI, actions, reusable workflows, templates, specs, and
-      operator docs
-    blocked_by: []
-    acceptance:
-      - Old ver version subcommand is removed with no alias or fallback
-      - New ver bump command is adopted consistently across CLI, actions/version-pr, release.yml, tests, specs, skills, and instructions
-    notes:
-      - 2026-12-05, operator ruled that ver version is not an unambiguous verb and chose ver bump as a breaking change with zero back-compat in a stacked PR right after VER-179.
-
-  - id: VER-187
-    title: Address workspace-wide IntelliJ IDEA inspections and deduplicate code
-    scope: crates/core, crates/git, crates/github, crates/registry, crates/release, crates/cli
-    outcome: >-
-      Every source file across the verctl workspace is inspected with IntelliJ IDEA diagnostics,
-      addressing all real issues and removing all code duplications without exception
-    blocked_by: []
-    acceptance:
-      - All Rust source files across every workspace crate pass IntelliJ IDEA lint_files inspection with real findings resolved
-      - All code duplications flagged by IntelliJ IDEA across the workspace are eliminated without exception
-    notes:
-      - 2026-12-05, operator directed inspecting all source files in IntelliJ IDEA and stacking a dedicated PR addressing all real issues and all duplications without exception.
-
-  - id: VER-188
-    title: Rename prerelease graduate verb to promote across CLI, fragments, workflows, and PR bodies
-    plan: openspec/changes/rename-graduate-to-promote/proposal.md
-    scope: crates/core, crates/release, crates/cli, .github/workflows, actions, skills
-    outcome: >-
-      Prerelease-to-stable transitions use standard release-engineering terminology (promote /
-      --promote / VERCTL_PROMOTE / Promoting prerelease to stable) with no backwards-compatibility
-      alias before 0.10.0-rc.4 ships
-    blocked_by: []
-    acceptance:
-      - CLI accepts --promote (VERCTL_PROMOTE) and rejects --graduate as an unknown argument
-      - "Fragment frontmatter accepts <pkg>: promote, workflows/actions expose promote, and Version PR bodies emit Promoting prerelease to stable and <!-- verctl:promote:... -->"
-    notes:
-      - 2026-12-05, operator chose promote over graduate before cutting 0.10.0-rc.4 and directed releasing another RC before promoting verctl itself to stable 0.10.0.
-
-  - id: VER-180
-    title: Bootstrap new workspace crates that depend on trustpub_only members
-    scope: crates/release, .github/workflows/release.yml
-    outcome: >-
-      Adding a new crate pinned to an unreleased version of an existing trustpub_only
-      workspace member completes release bootstrap without a mutual wait between CI
-      staging and local bootstrap deferral
-    blocked_by: []
-    acceptance:
-      - CI --stage-missing publishes eligible existing trustpub_only prerequisite crates via OIDC before exiting awaiting-bootstrap, or verctl supports a clean non-deadlocking bootstrap path when a new crate depends on an existing trustpub_only workspace member at the unreleased version
-      - Local verctl release --new and verctl release bootstrap can create the new crate, register its GitHub trusted publisher, and enforce trustpub_only = true without manually toggling trustpub_only off on existing crates
-      - Integration tests cover a workspace adding a new crate that depends on an existing trustpub_only workspace member
-    plan: openspec/changes/bootstrap-trustpub-deps/proposal.md
-    notes:
-      - '2026-12-04, encountered when adding a new workspace crate pinned with an exact version dependency on an existing trustpub_only = true workspace crate: CI --stage-missing exited before uploading the existing prerequisite crate, while local release --new deferred the existing crate and transitively deferred the new crate in bootstrap_defer.rs.'
-
   - id: VER-182
     title: >-
       Spike ergonomic interactive onboarding for adopting ver into an existing
@@ -242,55 +143,6 @@ queue:
       - Evaluate mise built-in prompt/input support versus a mise x interactive Rust wizard (for example cliclack or inquire in ver init) for configuring .config/ver.toml, mise.toml, and release.yml; implement before cutting stable 0.10.0 (stay on 0.10.0-rc.* until shipped).
     notes:
       - 'Operator requirements (2026-12-04): active queue right after VER-181 and before stable 0.10.0 (stay on rc candidates until delivered); assume only mise is installed (not pre-installed ver); invoke via a mise one-liner inside an existing repo; avoid Copier CLI UX and standalone shell scripts; modern multi-step interactive option selection similar to bun create next-app.'
-
-  - id: VER-189
-    title: Unify registry OpenAPI contract checks into outage-resilient workflow
-    scope: .github/workflows, crates/registry, mise-tasks
-    outcome: >-
-      crates.io and npm OpenAPI 3.1 contract checks share one outage-resilient weekly
-      workflow with bounded exponential backoff, Retry-After handling, and immediate
-      drift alerting without false alarms on transient outages
-    blocked_by: []
-    acceptance:
-      - A single weekly workflow verifies both crates.io and npm OpenAPI 3.1 contracts with bounded retry and Retry-After handling
-      - Transient 408, 429, and 5xx upstream outages are classified separately from real breaking schema drift
-      - Real breaking schema drift sends an actionable operator notification rather than silently failing a workflow or burying an unseen issue
-    notes:
-      - 2026-12-05, aligns verctl registry contract workflows with the outage-resilient freshness pattern adopted in lookup (LKP-019 and LKP-030).
-      - '2026-12-05, operator decision: daily schedule for npm OpenAPI drift, weekly for crates.io (easy one-line schedule config); on real breaking drift open/update one deduplicated GitHub Issue assigned to operator (triggering native GitHub email) plus open a PR queuing a qctl row in tasks.yaml.'
-
-  - id: VER-190
-    title: Add real JS packer E2E matrix, Verdaccio upload E2E, and Sigstore Staging OIDC smoke
-    scope: .github/workflows, crates/cli/tests/it, mise-tasks
-    outcome: >-
-      A pinned E2E matrix tests real bun, pnpm, npm, and yarn packing and upload against Verdaccio or loopback mocks, while a weekly ToS-clean smoke workflow verifies live Sigstore Staging (fulcio.sigstage.dev and rekor.sigstage.dev) OIDC signing plus read-only registry.npmjs.org packument and tarball probes without publishing spam versions
-    blocked_by: []
-    acceptance:
-      - An E2E test invokes real bun, pnpm, npm, and yarn binaries pinned in a mise e2e profile against a local Verdaccio or loopback mock registry, verifying workspace/catalog resolution, README extraction, and script suppression
-      - A weekly ToS-clean workflow verifies live Sigstore Staging (fulcio.sigstage.dev and rekor.sigstage.dev) OIDC signing plus read-only registry.npmjs.org packument and HEAD tarball probes without publishing throwaway packages to public npm
-    notes:
-      - 2026-12-05, pairs with VER-189 (outage-resilient OpenAPI contract checks) to mirror crates.io staging-smoke.yml drift protection for npm and JS package managers.
-      - 2026-12-05, revised to respect npm Acceptable Use / anti-spam policy (never publish weekly dummy packages to registry.npmjs.org); uses real local Verdaccio/loopback E2E + Sigstore Staging + read-only public npm probes.
-      - '2026-12-05, operator decision: run daily (easy configurable schedule) with operator-assigned GitHub Issue for native GitHub email plus PR queuing a qctl row in tasks.yaml on real drift.'
-
-  - id: VER-191
-    title: >-
-      Enforce strict PQ TLS on PQ-capable hosts with age-style warnings and daily
-      capability watcher
-    scope: .config, .github/workflows, crates/registry, crates/github, crates/core
-    outcome: >-
-      A declarative host capability manifest enforces strict X25519MLKEM768 PQ-only
-      TLS by default on PQ-capable hosts (crates.io, Sigstore,
-      raw.githubusercontent.com), emits age-style stderr warnings on classical fallback for legacy hosts
-      (GitHub, npmjs) with VERCTL_PQC_REQUIRED and VERCTL_PQC_WARNINGS overrides, and runs a
-      daily scheduled probe that opens a PR promoting any host once it gains PQ support
-    blocked_by: []
-    acceptance:
-      - Declarative PQ host manifest classifies PQ-capable vs legacy-fallback endpoints with strict PQ-only rustls ClientConfig on PQ-capable hosts
-      - Classical non-PQ fallback emits a concise age-style stderr warning naming host and negotiated group, with VERCTL_PQC_REQUIRED=yes for global strict mode and VERCTL_PQC_WARNINGS=silence to opt out
-      - A daily scheduled workflow probes every declared host for X25519MLKEM768 support, opens a PR automatically when a legacy host gains PQ support, and alerts via assigned GitHub Issue plus tasks.yaml PR on PQ regressions
-    notes:
-      - '2026-12-05, operator decision based on live OpenSSL 3.5.9 probe: crates.io, index.crates.io, staging.crates.io, fulcio.sigstore.dev, rekor.sigstore.dev, and raw.githubusercontent.com support X25519MLKEM768 today while api.github.com, github.com, npm.pkg.github.com, and registry.npmjs.org (TLS 1.2) still require classical fallback.'
 
   - id: VER-192
     title: Split pre-existing oversized Rust test files below 800 lines
@@ -674,6 +526,148 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-191
+    title: >-
+      Enforce strict PQ TLS on PQ-capable hosts with age-style warnings and daily
+      capability watcher
+    scope: .config, .github/workflows, crates/registry, crates/github, crates/core
+    outcome: >-
+      A declarative host capability manifest enforces strict X25519MLKEM768 PQ-only
+      TLS by default on PQ-capable hosts (crates.io, Sigstore,
+      raw.githubusercontent.com), emits age-style stderr warnings on classical fallback for legacy hosts
+      (GitHub, npmjs) with VERCTL_PQC_REQUIRED and VERCTL_PQC_WARNINGS overrides, and runs a
+      daily scheduled probe that opens a PR promoting any host once it gains PQ support
+    notes:
+      - '2026-12-05, operator decision based on live OpenSSL 3.5.9 probe: crates.io, index.crates.io, staging.crates.io, fulcio.sigstore.dev, rekor.sigstore.dev, and raw.githubusercontent.com support X25519MLKEM768 today while api.github.com, github.com, npm.pkg.github.com, and registry.npmjs.org (TLS 1.2) still require classical fallback.'
+    completed: 2026-12-06T17:51:42
+    evidence:
+      - 'Shipped in PR #592 (df8f424c)'
+    disposition: completed
+
+  - id: VER-190
+    title: Add real JS packer E2E matrix, Verdaccio upload E2E, and Sigstore Staging OIDC smoke
+    scope: .github/workflows, crates/cli/tests/it, mise-tasks
+    outcome: >-
+      A pinned E2E matrix tests real bun, pnpm, npm, and yarn packing and upload against Verdaccio or loopback mocks, while a weekly ToS-clean smoke workflow verifies live Sigstore Staging (fulcio.sigstage.dev and rekor.sigstage.dev) OIDC signing plus read-only registry.npmjs.org packument and tarball probes without publishing spam versions
+    notes:
+      - 2026-12-05, pairs with VER-189 (outage-resilient OpenAPI contract checks) to mirror crates.io staging-smoke.yml drift protection for npm and JS package managers.
+      - 2026-12-05, revised to respect npm Acceptable Use / anti-spam policy (never publish weekly dummy packages to registry.npmjs.org); uses real local Verdaccio/loopback E2E + Sigstore Staging + read-only public npm probes.
+      - '2026-12-05, operator decision: run daily (easy configurable schedule) with operator-assigned GitHub Issue for native GitHub email plus PR queuing a qctl row in tasks.yaml on real drift.'
+    completed: 2026-12-06T17:51:37
+    evidence:
+      - 'Shipped in PR #597 (0d5c844d)'
+    disposition: completed
+
+  - id: VER-189
+    title: Unify registry OpenAPI contract checks into outage-resilient workflow
+    scope: .github/workflows, crates/registry, mise-tasks
+    outcome: >-
+      crates.io and npm OpenAPI 3.1 contract checks share one outage-resilient weekly
+      workflow with bounded exponential backoff, Retry-After handling, and immediate
+      drift alerting without false alarms on transient outages
+    notes:
+      - 2026-12-05, aligns verctl registry contract workflows with the outage-resilient freshness pattern adopted in lookup (LKP-019 and LKP-030).
+      - '2026-12-05, operator decision: daily schedule for npm OpenAPI drift, weekly for crates.io (easy one-line schedule config); on real breaking drift open/update one deduplicated GitHub Issue assigned to operator (triggering native GitHub email) plus open a PR queuing a qctl row in tasks.yaml.'
+    completed: 2026-12-06T17:51:33
+    evidence:
+      - 'Shipped in PR #595 (46875be0)'
+    disposition: completed
+
+  - id: VER-188
+    title: Rename prerelease graduate verb to promote across CLI, fragments, workflows, and PR bodies
+    plan: openspec/changes/archive/2026-12-06-rename-graduate-to-promote/proposal.md
+    scope: crates/core, crates/release, crates/cli, .github/workflows, actions, skills
+    outcome: >-
+      Prerelease-to-stable transitions use standard release-engineering terminology (promote /
+      --promote / VERCTL_PROMOTE / Promoting prerelease to stable) with no backwards-compatibility
+      alias before 0.10.0-rc.4 ships
+    notes:
+      - 2026-12-05, operator chose promote over graduate before cutting 0.10.0-rc.4 and directed releasing another RC before promoting verctl itself to stable 0.10.0.
+    completed: 2026-12-06T17:51:28
+    evidence:
+      - 'Shipped in PR #593 (87ebe1c4) and archived openspec/changes/archive/2026-12-06-rename-graduate-to-promote/'
+    disposition: completed
+
+  - id: VER-187
+    title: Address workspace-wide IntelliJ IDEA inspections and deduplicate code
+    scope: crates/core, crates/git, crates/github, crates/registry, crates/release, crates/cli
+    outcome: >-
+      Every source file across the verctl workspace is inspected with IntelliJ IDEA diagnostics,
+      addressing all real issues and removing all code duplications without exception
+    notes:
+      - 2026-12-05, operator directed inspecting all source files in IntelliJ IDEA and stacking a dedicated PR addressing all real issues and all duplications without exception.
+    completed: 2026-12-06T17:51:24
+    evidence:
+      - 'Shipped in PR #589 (b2a02829)'
+    disposition: completed
+
+  - id: VER-186
+    title: Rename ver version command to ver bump with no compatibility alias
+    plan: openspec/changes/archive/2026-12-06-rename-version-to-bump/proposal.md
+    scope: crates/cli, .github/workflows, actions, docs, skills
+    outcome: >-
+      The version-bump command is renamed from ver version to ver bump with zero
+      backwards-compatibility alias across CLI, actions, reusable workflows, templates, specs, and
+      operator docs
+    notes:
+      - 2026-12-05, operator ruled that ver version is not an unambiguous verb and chose ver bump as a breaking change with zero back-compat in a stacked PR right after VER-179.
+    completed: 2026-12-06T17:51:18
+    evidence:
+      - 'Shipped in PR #587 (73472576) and archived openspec/changes/archive/2026-12-06-rename-version-to-bump/'
+    disposition: completed
+
+  - id: VER-180
+    title: Bootstrap new workspace crates that depend on trustpub_only members
+    scope: crates/release, .github/workflows/release.yml
+    outcome: >-
+      Adding a new crate pinned to an unreleased version of an existing trustpub_only
+      workspace member completes release bootstrap without a mutual wait between CI
+      staging and local bootstrap deferral
+    plan: openspec/changes/archive/2026-12-06-bootstrap-trustpub-deps/proposal.md
+    notes:
+      - '2026-12-04, encountered when adding a new workspace crate pinned with an exact version dependency on an existing trustpub_only = true workspace crate: CI --stage-missing exited before uploading the existing prerequisite crate, while local release --new deferred the existing crate and transitively deferred the new crate in bootstrap_defer.rs.'
+    completed: 2026-12-06T17:51:12
+    evidence:
+      - 'Shipped in PR #578 (2add0a13) and archived openspec/changes/archive/2026-12-06-bootstrap-trustpub-deps/'
+    disposition: completed
+
+  - id: VER-179
+    title: Structured release notes across CHANGELOG.md, Version PRs, and GitHub Releases
+    plan: openspec/changes/archive/2026-12-06-structured-release-notes/proposal.md
+    scope: >-
+      crates/core/src/assets, crates/core/src/versioning,
+      crates/release/src/versioning, crates/release/src/publish.rs
+    outcome: >-
+      CHANGELOG.md sections, Version PR bodies, and GitHub Releases render
+      structured, template-driven release notes with dates, compare links, categorized groups,
+      optional summaries and migration guides, multi-package PR tables, and clean
+      prerelease graduation rollups.
+    notes:
+      - '2026-12-04, research benchmarks: Keep a Changelog 2.0 (YYYY-MM-DD dates, reference compare links, optional release summary), Common Changelog, astral-sh/uv (rooster categorized sections and release date line), jdx/mise (headline title, summary paragraph, Highlights, Breaking Changes), and release-plz (typed pr_body with package table, semver status, and breaking changes callout).'
+      - '2026-12-04, current gaps: verctl writes bare version headings with no date or compare link, only groups added/changed/fixed plus patch! Breaking, renders Version PR bodies as raw concatenated changelogs (truncating on multi-crate workspaces), copies single-package sections verbatim to GitHub Releases, and concatenates candidate fragments raw on prerelease graduation.'
+      - '2026-12-04, primary-source analysis across 10 open-source projects and 9 release tools recorded in docs/research/2026-12-04-release-notes.md (three-surface projection model, Changesets v3 _: metadata namespace, closes-to-refs PR safeguard, 60k-char multi-stage truncation, and contradiction-free prerelease graduation via prerelease_only, supersedes, and stable_summary).'
+    completed: 2026-12-06T17:51:07
+    evidence:
+      - 'Shipped in PR #586 (2b07f72c) and archived openspec/changes/archive/2026-12-06-structured-release-notes/'
+    disposition: completed
+
+  - id: VER-178
+    title: Cut and graduate RC prereleases without editing repository config
+    scope: >-
+      .config/ver.toml, crates/verctl-release, crates/verctl,
+      .github/workflows/release.yml
+    outcome: >-
+      Operators can start, advance, and graduate RC prereleases cleanly without
+      toggling prerelease settings in .config/ver.toml, with zero trade-offs to
+      auditability, determinism, changelog rollup, or OIDC/immutable-release guarantees
+    plan: openspec/changes/archive/2026-12-06-ergonomic-rc-prereleases/proposal.md
+    notes:
+      - 2026-12-04, operator flagged that toggling prerelease in repository config to cut or graduate an RC is poor ergonomics; design a cleaner zero-trade-off approach.
+    completed: 2026-12-06T17:50:55
+    evidence:
+      - 'Shipped in PR #582 (1aa45d09) and archived openspec/changes/archive/2026-12-06-ergonomic-rc-prereleases/'
+    disposition: completed
+
   - id: VER-196
     title: >-
       Replace mise-tasks/consumers shell scripts with clean Nushell or drop redundant
@@ -740,7 +734,7 @@ archive:
       - Implemented pure-Rust Git Smart HTTP git-receive-pack + PACK v2 + caller-key SSH/OpenPGP signing in verctl-git, GitHub GraphQL createCommitOnBranch Verified commits with staging-ref force-swap in verctl-github, and capability routing in verctl-release.
     disposition: completed
     keep_change_open: Archive native-version-pr-push after stack merges
-    plan: openspec/changes/native-version-pr-push/proposal.md
+    plan: openspec/changes/archive/2026-12-06-native-version-pr-push/proposal.md
 
   - id: VER-184
     title: Minimize workspace dependency features and replace duct, os_pipe, and regex
@@ -777,7 +771,7 @@ archive:
       ver natively packages Tier 2/3 macOS apps, pkgs, zips, and mobileconfig files
       with unified verification, ships the ver binary directly via packslip without
       tasks/ver/ver, and emits one notice outside mise.
-    plan: openspec/changes/macos-declarative-packaging/proposal.md
+    plan: openspec/changes/archive/2026-12-05-macos-declarative-packaging/proposal.md
     completed: 2026-12-05T03:44:59
     evidence:
       - 'Shipped in PRs #567, #569, and #570 and released in v0.10.0-rc.3 (Self-release 47479062695, Consumers 47484527677).'
@@ -790,7 +784,7 @@ archive:
       CI publishes crates.io packages through automatic OIDC trusted publishing only,
       refuses static crates.io tokens and crate creation in CI, and gates
       non-crates.io static registry tokens behind an explicit opt-in input.
-    plan: openspec/changes/harden-oidc-ci/proposal.md
+    plan: openspec/changes/archive/2026-12-05-harden-oidc-ci/proposal.md
     completed: 2026-12-05T03:44:49
     evidence:
       - 'Shipped in PR #556 and released in v0.10.0-rc.1.'
@@ -802,7 +796,7 @@ archive:
     outcome: >-
       Callers with external or multi-file raw macOS assets run through verctl's
       reusable release workflow without custom plan or publish glue.
-    plan: openspec/changes/external-and-multi-file-raw-assets/proposal.md
+    plan: openspec/changes/archive/2026-12-05-external-and-multi-file-raw-assets/proposal.md
     completed: 2026-12-05T03:44:38
     evidence:
       - 'Shipped in PR #549 (36ad86a0) and released in v0.10.0-rc.1.'
@@ -815,7 +809,7 @@ archive:
       verctl declares macOS Developer ID signing per asset target, loads CI signing
       credentials in release.yml, and signs and notarizes macOS arm64 binaries and
       bundles with no ad-hoc fallback.
-    plan: openspec/changes/macos-release-signing/proposal.md
+    plan: openspec/changes/archive/2026-12-05-macos-release-signing/proposal.md
     completed: 2026-12-05T03:43:57
     evidence:
       - 'Shipped in PR #548 (a0a770cc) and released in v0.10.0-rc.1.'
