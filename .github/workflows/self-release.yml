@@ -67,7 +67,7 @@ jobs:
         with:
           mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
           mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
-          version: 2026.12.2
+          version: 2026.12.4
           cache: true
       - run: mise install --locked
       - name: Cache builds with mbx
