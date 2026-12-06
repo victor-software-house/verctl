@@ -44,6 +44,9 @@ pub(crate) struct NpmPackage {
     pub(crate) version: String,
     /// Path to `package.json`.
     pub(crate) manifest: PathBuf,
+    /// Manifest path relative to the repository root, as `.config/ver.toml`
+    /// declares it.
+    pub(crate) config_path: PathBuf,
     /// Human-readable publisher label (`bun`, `pnpm`, `npm`, `yarn`).
     pub(crate) label: String,
     /// Resolved npm upload settings.
@@ -71,6 +74,7 @@ pub(crate) fn discover_npm_packages(config: &Config, root: &Path) -> Result<Vec<
                 name: upload.name,
                 version: upload.version,
                 manifest: upload.manifest,
+                config_path: spec.path.clone(),
                 label: entry.label.clone(),
                 npm,
                 check: upload.check,

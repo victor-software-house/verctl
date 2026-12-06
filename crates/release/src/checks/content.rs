@@ -382,14 +382,12 @@ fn cargo_manifests(plan: &[PlanEntry], scratch: &Path, workdir: &Path) -> Result
         }
         let worktree = workdir.join(relative(&entry.path, scratch)?);
         let has_own_lock = detect::owner(&worktree).is_some_and(|owner| owner.lockfile.is_some());
-        let has_excluded_lock = !has_own_lock && {
-            let mut names = BTreeSet::from([entry.name.clone()]);
-            names.extend(lockfile::declared_name(&entry.path));
-            if let Ok(versions) = members::versions(&entry.path) {
-                names.extend(versions.into_keys());
-            }
-            !detect::excluded_cargo_owners(&worktree, &names).is_empty()
-        };
+        let has_excluded_lock = !has_own_lock
+            && !detect::excluded_cargo_owners(
+                &worktree,
+                &prepare::cargo_moved_names(&entry.path, Some(&entry.name)),
+            )
+            .is_empty();
         if has_own_lock || has_excluded_lock {
             manifests.push(entry.path.clone());
         }

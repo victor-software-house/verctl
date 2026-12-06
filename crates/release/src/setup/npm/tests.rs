@@ -21,6 +21,7 @@ fn sample_pkg(registry: &str, name: &str) -> NpmPackage {
         name: name.to_owned(),
         version: "0.1.0".to_owned(),
         manifest: PathBuf::from("package.json"),
+        config_path: PathBuf::from("package.json"),
         label: "bun".to_owned(),
         npm: NpmUpload {
             packer: NpmPacker::Bun,
