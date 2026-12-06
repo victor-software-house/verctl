@@ -67,7 +67,7 @@ New packages start at `0.0.0` so their first `patch` releases `0.0.1` (`bump` an
 `release` and `status` skip `0.0.0` packages until either crates.io lists `0.0.0` with no tag or `ver release --new` publishes it.
 
 Enter a prerelease train without editing config via a `-<tag>` bump suffix (`minor-rc`, `patch!-rc`) or `ver bump --prerelease <tag>` (`VERCTL_PRERELEASE`).
-Once on `<base>-<tag>.<count>`, later fragments stay on `<tag>` automatically; graduate to stable with `ver bump --promote --pr` (`VERCTL_PROMOTE`, or `promote: true` on `release.yml`) or a `<package>: promote` fragment (use `--package` / `VERCTL_PACKAGE` to scope multi-package repos).
+Once on `<base>-<tag>.<count>`, later fragments stay on `<tag>` automatically; promote to stable with `ver bump --promote --pr` (`VERCTL_PROMOTE`, or `promote: true` on `release.yml`) or a `<package>: promote` fragment (use `--package` / `VERCTL_PACKAGE` to scope multi-package repos).
 Static `prerelease = "<tag>"` in `.config/ver.toml` stays available for permanent prerelease channels and must be removed before promoting.
 
 Built-in Markdown surfaces (`CHANGELOG.md`, Version PR bodies, GitHub Releases, `$GITHUB_STEP_SUMMARY`) compile with Askama, with optional MiniJinja overrides (`changelog.template`, `proposal.template`, `release_notes.template`).
