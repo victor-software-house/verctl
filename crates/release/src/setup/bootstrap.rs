@@ -285,18 +285,12 @@ pub(crate) fn run_npm_before_hook(
     let hook_packages: Vec<publish::HookPackage> = selected_npm
         .iter()
         .map(|pkg| {
-            let rel = pkg
-                .manifest
-                .strip_prefix(root)
-                .unwrap_or(&pkg.manifest)
-                .to_string_lossy()
-                .replace('\\', "/");
-            publish::HookPackage {
-                name: pkg.name.clone(),
-                version: pkg.version.clone(),
-                path: rel,
-                publisher: pkg.label.clone(),
-            }
+            publish::HookPackage::new(
+                pkg.name.clone(),
+                pkg.version.clone(),
+                &pkg.config_path,
+                pkg.label.clone(),
+            )
         })
         .collect();
     publish::run_before_hook(before, root, &hook_packages)

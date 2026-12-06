@@ -678,7 +678,7 @@ fn steps_filtered(
     steps
 }
 
-fn cargo_moved_names(manifest: &Path, entry_name: Option<&str>) -> BTreeSet<String> {
+pub(crate) fn cargo_moved_names(manifest: &Path, entry_name: Option<&str>) -> BTreeSet<String> {
     if manifest.file_name().and_then(OsStr::to_str) != Some("Cargo.toml") {
         return BTreeSet::new();
     }

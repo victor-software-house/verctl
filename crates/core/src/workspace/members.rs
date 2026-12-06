@@ -16,6 +16,7 @@ use toml_edit::DocumentMut;
 
 mod manifest;
 
+pub(crate) use manifest::is_excluded;
 use manifest::read_workspace;
 
 /// A workspace member that publishes.

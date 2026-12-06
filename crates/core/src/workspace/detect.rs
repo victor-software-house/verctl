@@ -9,6 +9,7 @@ use glob::Pattern;
 use toml_edit::DocumentMut;
 
 use super::lockfile::{Format, Lockfile};
+use super::members;
 
 /// The command that owns a manifest's lockfile: what to run, where, and the
 /// lockfile it rewrites.
@@ -124,7 +125,7 @@ fn cargo_workspace_exclude(canonical_dir: &Path) -> Option<(PathBuf, Vec<String>
         let Some(exclude) = read_workspace_exclude(&candidate) else {
             continue;
         };
-        if ancestor != canonical_dir && is_excluded_dir(&ancestor, &exclude, canonical_dir) {
+        if ancestor != canonical_dir && members::is_excluded(&ancestor, &exclude, canonical_dir) {
             return None;
         }
         return Some((ancestor, exclude));
@@ -146,20 +147,6 @@ fn read_workspace_exclude(manifest: &Path) -> Option<Vec<String>> {
                 .collect()
         });
     Some(exclude)
-}
-
-fn is_excluded_dir(ws_root: &Path, exclude: &[String], candidate_dir: &Path) -> bool {
-    let Ok(rel) = candidate_dir.strip_prefix(ws_root) else {
-        return false;
-    };
-    let rel_str = rel.to_string_lossy().replace('\\', "/");
-    exclude.iter().any(|raw| {
-        let pat = raw.trim_end_matches('/');
-        if rel == Path::new(pat) || rel.starts_with(Path::new(pat)) {
-            return true;
-        }
-        Pattern::new(pat).is_ok_and(|compiled| compiled.matches(&rel_str))
-    })
 }
 
 fn expand_exclude_pattern(ws_root: &Path, pattern: &str) -> Vec<PathBuf> {

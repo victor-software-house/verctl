@@ -50,15 +50,28 @@ impl HookPhase {
     }
 }
 
+impl HookPackage {
+    pub(crate) fn new(name: String, version: String, path: &Path, publisher: String) -> Self {
+        Self {
+            name,
+            version,
+            path: path.to_string_lossy().replace('\\', "/"),
+            publisher,
+        }
+    }
+}
+
 /// Build the resolved package payload for the pending packages on HEAD.
 pub(super) fn build_packages(selected: &[(&PackageSpec, &Entry)]) -> Vec<HookPackage> {
     selected
         .iter()
-        .map(|(spec, entry)| HookPackage {
-            name: entry.name.clone(),
-            version: entry.version.clone(),
-            path: spec.path.to_string_lossy().replace('\\', "/"),
-            publisher: entry.label.clone(),
+        .map(|(spec, entry)| {
+            HookPackage::new(
+                entry.name.clone(),
+                entry.version.clone(),
+                &spec.path,
+                entry.label.clone(),
+            )
         })
         .collect()
 }
