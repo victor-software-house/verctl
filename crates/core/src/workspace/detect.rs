@@ -139,13 +139,12 @@ fn read_workspace_exclude(manifest: &Path) -> Option<Vec<String>> {
     let exclude = workspace
         .get("exclude")
         .and_then(|item| item.as_array())
-        .map(|array| {
+        .map_or_default(|array| {
             array
                 .iter()
                 .filter_map(|item| item.as_str().map(str::to_owned))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     Some(exclude)
 }
 
@@ -168,7 +167,7 @@ fn expand_exclude_pattern(ws_root: &Path, pattern: &str) -> Vec<PathBuf> {
     if trimmed.is_empty() {
         return Vec::new();
     }
-    if trimmed.contains(['*', '?', '[']) {
+    let roots = if trimmed.contains(['*', '?', '[']) {
         let Some(root_str) = ws_root.to_str() else {
             return Vec::new();
         };
@@ -179,6 +178,35 @@ fn expand_exclude_pattern(ws_root: &Path, pattern: &str) -> Vec<PathBuf> {
         paths.flatten().collect()
     } else {
         vec![ws_root.join(trimmed)]
+    };
+    let mut found = Vec::new();
+    for root in roots {
+        collect_cargo_dirs(&root, &mut found);
+    }
+    found
+}
+
+fn collect_cargo_dirs(dir: &Path, out: &mut Vec<PathBuf>) {
+    if !dir.is_dir() {
+        return;
+    }
+    if dir.join("Cargo.toml").is_file() && dir.join("Cargo.lock").is_file() {
+        out.push(dir.to_path_buf());
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(OsStr::to_str) else {
+            continue;
+        };
+        if matches!(name, "target" | "node_modules" | "vendor") || name.starts_with('.') {
+            continue;
+        }
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            collect_cargo_dirs(&path, out);
+        }
     }
 }
 

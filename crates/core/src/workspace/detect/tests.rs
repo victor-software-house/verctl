@@ -141,7 +141,7 @@ fn excluded_cargo_workspace_path_depending_on_bumped_crate_is_discovered() {
         indoc! {r#"
             [workspace]
             members = ["crates/core"]
-            exclude = ["bench", "other", "extra/*"]
+            exclude = ["bench", "benches", "other", "extra/*"]
         "#},
     );
     root.file(
@@ -213,12 +213,36 @@ fn excluded_cargo_workspace_path_depending_on_bumped_crate_is_discovered() {
             name = "unlocked"
         "#},
     );
+    root.file(
+        "benches/nested/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "nested-bench"
+        "#},
+    );
+    root.file(
+        "benches/nested/Cargo.lock",
+        indoc! {r#"
+            version = 4
+
+            [[package]]
+            name = "demo-core"
+            version = "0.1.0"
+        "#},
+    );
 
     let moved = BTreeSet::from(["demo-core".to_owned()]);
     let owners = excluded_cargo_owners(&root.path().join("Cargo.toml"), &moved);
     let top = root.path().canonicalize().unwrap();
     let dirs: Vec<_> = owners.iter().map(|owner| owner.dir.clone()).collect();
-    assert_eq!(dirs, [top.join("bench"), top.join("extra/probe")]);
+    assert_eq!(
+        dirs,
+        [
+            top.join("bench"),
+            top.join("benches/nested"),
+            top.join("extra/probe")
+        ]
+    );
     assert_eq!(owners[0].lockfile, Some(top.join("bench/Cargo.lock")));
     assert_eq!(owners[0].command(), "cargo update --workspace");
 
