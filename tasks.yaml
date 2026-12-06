@@ -303,22 +303,6 @@ queue:
       - mise run check:structure passes with an empty [test_files] table in structure-baseline.toml.
       - No test file grows above 800 lines.
 
-  - id: VER-194
-    title: >-
-      Parse dated and compare-linked CHANGELOG headings in
-      pull_request::section_bodies
-    scope: crates/release/src/checks/pull_request.rs
-    outcome: >-
-      Non-Version PRs that hand-add a dated or compare-linked CHANGELOG heading (##
-      pkg [ver](url) - YYYY-MM-DD) are rejected by check versions just like plain
-      headings
-    blocked_by: []
-    acceptance:
-      - pull_request::section_bodies parses plain, dated, and compare-linked CHANGELOG headings through the same version extractor as release::changelog_section_for
-      - Unit and integration tests cover hand-added dated and compare-linked CHANGELOG headings on non-Version PRs
-    notes:
-      - section_bodies currently inspects only heading.split_whitespace().last(), which reads the ISO date instead of the version on VER-179 headings.
-
   - id: VER-195
     title: Auto-refresh excluded path-dependent Cargo lockfiles during ver bump
     scope: crates/core, crates/release
@@ -716,6 +700,22 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-194
+    title: >-
+      Parse dated and compare-linked CHANGELOG headings in
+      pull_request::section_bodies
+    scope: crates/release/src/checks/pull_request.rs
+    outcome: >-
+      Non-Version PRs that hand-add a dated or compare-linked CHANGELOG heading (##
+      pkg [ver](url) - YYYY-MM-DD) are rejected by check versions just like plain
+      headings
+    notes:
+      - section_bodies currently inspects only heading.split_whitespace().last(), which reads the ISO date instead of the version on VER-179 headings.
+    completed: 2026-12-06T16:05:37
+    evidence:
+      - parse_heading_version in verctl_release::release backs pull_request::section_bodies; unit and integration tests cover dated and compare-linked CHANGELOG headings.
+    disposition: completed
+
   - id: VER-193
     title: Audit and migrate remaining imperative test fixtures to declarative fixture files
     scope: crates/*/tests, crates/*/src/**/tests*

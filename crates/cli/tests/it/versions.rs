@@ -41,7 +41,7 @@ fn write_crate(root: &Root<'_>, version: &str) {
     );
 }
 
-fn repo_with_origin_main<'suite>(
+pub(super) fn repo_with_origin_main<'suite>(
     suite: &'suite Suite,
     name: &str,
     version: &str,
@@ -134,7 +134,7 @@ fn checks_cmd(root: &Path, checks: &[&str]) -> Command {
     cmd
 }
 
-fn check_cmd(root: &Path) -> Command {
+pub(super) fn check_cmd(root: &Path) -> Command {
     checks_cmd(root, &["versions"])
 }
 
@@ -815,7 +815,7 @@ fn old_version_packages_branch_is_not_exempt() {
 }
 
 /// Run `check versions` and return whether it passed, with its output.
-fn run(mut cmd: Command) -> (bool, String) {
+pub(super) fn run(mut cmd: Command) -> (bool, String) {
     let output = cmd.output().unwrap();
     let text = format!(
         "{}{}",
@@ -825,7 +825,7 @@ fn run(mut cmd: Command) -> (bool, String) {
     (output.status.success(), text)
 }
 
-fn write_changelog(root: &Root<'_>, body: &str) {
+pub(super) fn write_changelog(root: &Root<'_>, body: &str) {
     root.file("CHANGELOG.md", body);
 }
 

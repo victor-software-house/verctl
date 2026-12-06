@@ -7,6 +7,9 @@ use verctl::changelog::{
     Commit, Dependency, PullRequest, ReleaseInput, render_dependencies, render_release,
 };
 
+use crate::common::Suite;
+use crate::versions;
+
 fn internal_pr() -> PullRequest {
     PullRequest {
         number: 12,
@@ -386,4 +389,33 @@ fn dependency_template_varies_by_data() {
         let rendered = render_dependencies(&deps).expect(name);
         assert_eq!(rendered, expected, "{name}");
     }
+}
+
+/// Hand-added dated and compare-linked CHANGELOG headings fail on
+/// non-Version PRs like plain headings.
+#[test]
+fn a_pull_request_that_adds_dated_and_linked_changelog_sections_fails() {
+    let suite = Suite::new("versions-changelog-add-dated-linked");
+    let repo = versions::repo_with_origin_main(&suite, "dated-linked", "1.0.0");
+    versions::write_changelog(
+        repo.root(),
+        indoc! {"
+            # Changelog
+
+            ## demo [1.0.2](https://github.com/org/repo/compare/v1.0.1...v1.0.2) - 2026-12-06
+
+            - Compare-linked fix.
+
+            ## 1.0.1 - 2026-12-05
+
+            - Dated fix.
+        "},
+    );
+    let (passed, text) = versions::run(versions::check_cmd(repo.path()));
+    assert!(!passed, "{text}");
+    insta::assert_snapshot!(text, @"
+    ver: this pull request makes 2 change(s) only the Version PR may make:
+    CHANGELOG.md: adds the section for 1.0.1, which only the Version PR writes
+    CHANGELOG.md: adds the section for 1.0.2, which only the Version PR writes
+    ");
 }

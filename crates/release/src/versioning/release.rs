@@ -28,7 +28,7 @@ pub use body::{
 };
 pub use notes::{
     HeadingMeta, ReleaseArtifacts, compare_urls_for, compare_urls_from, heading_date_for,
-    parse_heading_meta, render_github_release_notes,
+    parse_heading_meta, parse_heading_version, render_github_release_notes,
 };
 use pr::Origin;
 pub use pr::{

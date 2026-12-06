@@ -19,8 +19,8 @@ use verctl_core::fragment::{self, Bump};
 use verctl_git::{self as git, MergeBase};
 
 use crate::content::{self, Inputs, Scratch};
-use crate::forge;
 use crate::publisher::{self, Publisher};
+use crate::{forge, release};
 
 /// Each change against `base` that only the Version PR may make. One is a
 /// CHANGELOG section for a version. Another is a package's publish setting
@@ -238,32 +238,28 @@ impl RenamedChangelogs {
     }
 }
 
-/// The version each `## name version` or `## version` heading names, as
-/// [`crate::release::changelog_section_for`] finds them: its last word, when
-/// that is a version. A heading whose name changes still names the same
-/// version, so fixing a typo there adds none.
+/// The version each `## ...` changelog heading names (bare, named,
+/// compare-linked, or dated), parsed through the same heading extractor as
+/// [`crate::release::changelog_section_for`]. A heading whose package name
+/// changes still names the same version, so fixing a typo there adds none.
 fn section_versions(changelog: &str) -> BTreeSet<Version> {
     section_bodies(changelog).into_keys().collect()
 }
 
-/// Each `## name version` or `## version` section's version mapped to the
-/// trimmed bodies appearing under that version in `changelog`.
+/// Each `## ...` version section mapped to the trimmed bodies appearing under
+/// that version in `changelog`.
 fn section_bodies(changelog: &str) -> BTreeMap<Version, BTreeSet<String>> {
     let mut sections: BTreeMap<Version, BTreeSet<String>> = BTreeMap::new();
     let mut current: Option<(Version, String)> = None;
     for line in changelog.lines() {
-        if let Some(heading) = line.trim().strip_prefix("## ") {
+        if line.trim().starts_with("## ") {
             if let Some((version, body)) = current.take() {
                 sections
                     .entry(version)
                     .or_default()
                     .insert(body.trim().to_owned());
             }
-            if let Some(version) = heading
-                .split_whitespace()
-                .last()
-                .and_then(|word| Version::parse(word).ok())
-            {
+            if let Some(version) = release::parse_heading_version(line) {
                 current = Some((version, String::new()));
             }
         } else if let Some((_, body)) = &mut current {
@@ -467,23 +463,4 @@ fn publishes(
 }
 
 #[cfg(test)]
-mod tests {
-    use indoc::indoc;
-
-    use super::section_versions;
-
-    #[test]
-    fn a_section_is_read_by_the_version_its_heading_ends_with() {
-        let versions = section_versions(indoc! {"
-            # Changelog
-
-            ## demo 1.2.0
-
-            ## 1.1.0
-
-            ## Unreleased
-        "});
-        let versions: Vec<String> = versions.iter().map(ToString::to_string).collect();
-        assert_eq!(versions, ["1.1.0", "1.2.0"]);
-    }
-}
+mod tests;
