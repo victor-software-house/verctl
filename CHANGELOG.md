@@ -1,5 +1,15 @@
 # Changelog
 
+## verctl [0.10.0-rc.7](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.6...v0.10.0-rc.7) - 2026-12-06
+
+### Added
+
+- **bump**: Auto-refresh excluded nested `Cargo.lock` files (such as `bench/Cargo.lock`) that path-depend on bumped workspace crates during `ver bump`, and validate them in `ver check versions` ([#606](https://github.com/victor-software-house/verctl/pull/606)).
+
+### Fixed
+
+- **check**: Reject hand-added dated and compare-linked `CHANGELOG.md` headings in `ver check versions` on non-Version pull requests ([#605](https://github.com/victor-software-house/verctl/pull/605)).
+
 ## verctl [0.10.0-rc.6](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.5...v0.10.0-rc.6) - 2026-12-05
 
 - Compile `ver instructions` and `ver skill` directly from typed Askama templates under `crates/cli/templates/` using `ctl-core`'s `surface-model` feature, delete committed generated `crates/cli/src/instructions.md` and `skills/verctl/SKILL.md` (plus `operator_docs` MiniJinja drift tests and `verctl_surface` runtime coupling), and ship `share/skills/verctl/SKILL.md` inside release tarballs via `[[assets.generated]]` and `.config/packslip.toml`.
