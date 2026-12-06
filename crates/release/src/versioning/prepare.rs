@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -11,7 +12,7 @@ use verctl_core::detect::Owner;
 use verctl_core::driver::Driver;
 use verctl_core::fragment::{Bump, Fragment, PrereleaseIntent};
 use verctl_core::lockfile::{self, Kind, Lockfile, Member};
-use verctl_core::{bump, dependents, detect, process};
+use verctl_core::{bump, dependents, detect, members, process};
 
 /// One package's planned version change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -537,25 +538,32 @@ pub fn apply_unbumped_dependents(
 /// repository-declared `after` hooks.
 pub fn append_owner_steps(steps: &mut Vec<Step>, manifests: &[PathBuf]) {
     for manifest in manifests {
-        let Some(owner) = detect::owner(manifest) else {
-            continue;
-        };
-        if !steps
-            .iter()
-            .any(|ran| ran.argv == owner.argv && ran.dir == owner.dir)
-        {
-            let at = steps
+        let mut owners = Vec::new();
+        if let Some(owner) = detect::owner(manifest) {
+            owners.push(owner);
+        }
+        owners.extend(detect::excluded_cargo_owners(
+            manifest,
+            &cargo_moved_names(manifest, None),
+        ));
+        for owner in owners {
+            if !steps
                 .iter()
-                .position(|step| step.lockfile.is_none())
-                .unwrap_or(steps.len());
-            steps.insert(
-                at,
-                Step {
-                    argv: owner.argv,
-                    dir: owner.dir,
-                    lockfile: owner.lockfile,
-                },
-            );
+                .any(|ran| ran.argv == owner.argv && ran.dir == owner.dir)
+            {
+                let at = steps
+                    .iter()
+                    .position(|step| step.lockfile.is_none())
+                    .unwrap_or(steps.len());
+                steps.insert(
+                    at,
+                    Step {
+                        argv: owner.argv,
+                        dir: owner.dir,
+                        lockfile: owner.lockfile,
+                    },
+                );
+            }
         }
     }
 }
@@ -630,25 +638,34 @@ fn steps_filtered(
         if entry.from == entry.to {
             continue;
         }
-        let Some(after) = entry.driver.after() else {
-            continue;
-        };
         let is_overridden = overridden.contains(entry.name.as_str());
-        match detect::owner(&entry.path) {
-            Some(owner) if owner.command() == after => {
-                if !is_overridden && idle(entry, &owner) != Some(true) {
-                    push(Step {
-                        argv: owner.argv,
-                        dir: owner.dir,
-                        lockfile: owner.lockfile,
-                    });
+        if let Some(after) = entry.driver.after() {
+            match detect::owner(&entry.path) {
+                Some(owner) if owner.command() == after => {
+                    if !is_overridden && idle(entry, &owner) != Some(true) {
+                        push(Step {
+                            argv: owner.argv,
+                            dir: owner.dir,
+                            lockfile: owner.lockfile,
+                        });
+                    }
                 }
+                Some(_) | None => push(Step {
+                    argv: after.split_whitespace().map(str::to_owned).collect(),
+                    dir: cwd.to_path_buf(),
+                    lockfile: None,
+                }),
             }
-            Some(_) | None => push(Step {
-                argv: after.split_whitespace().map(str::to_owned).collect(),
-                dir: cwd.to_path_buf(),
-                lockfile: None,
-            }),
+        }
+        if !is_overridden {
+            let moved_names = cargo_moved_names(&entry.path, Some(&entry.name));
+            for excluded in detect::excluded_cargo_owners(&entry.path, &moved_names) {
+                push(Step {
+                    argv: excluded.argv,
+                    dir: excluded.dir,
+                    lockfile: excluded.lockfile,
+                });
+            }
         }
     }
     if let Some(argv) = prepare_after {
@@ -659,6 +676,21 @@ fn steps_filtered(
         });
     }
     steps
+}
+
+fn cargo_moved_names(manifest: &Path, entry_name: Option<&str>) -> BTreeSet<String> {
+    if manifest.file_name().and_then(OsStr::to_str) != Some("Cargo.toml") {
+        return BTreeSet::new();
+    }
+    let mut names = BTreeSet::new();
+    if let Some(name) = entry_name {
+        names.insert(name.to_owned());
+    }
+    names.extend(lockfile::declared_name(manifest));
+    if let Ok(versions) = members::versions(manifest) {
+        names.extend(versions.into_keys());
+    }
+    names
 }
 
 /// Whether the bump of `entry` cannot change the lockfile of `owner`, or

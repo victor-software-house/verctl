@@ -84,40 +84,51 @@ pub(super) fn stale_locks(base: &MergeBase, moved: &[FileDelta]) -> Result<Vec<S
     let mut problems = Vec::new();
     let mut parsed: BTreeMap<String, Option<(Format, Lockfile)>> = BTreeMap::new();
     for bump in moved {
-        let Some(lock) =
-            detect::owner(&workdir.join(bump.member.manifest())).and_then(|owner| owner.lockfile)
-        else {
-            continue;
-        };
-        let rel = relative(&lock, workdir)?;
-        if let Entry::Vacant(slot) = parsed.entry(rel.clone()) {
-            let read = match lockfile::kind(&lock) {
-                Some(Kind::Parsed(format)) => git::read_optional(&lock)?
-                    .and_then(|bytes| parse(format, &bytes).ok())
-                    .map(|lockfile| (format, lockfile)),
-                _ => None,
-            };
-            slot.insert(read);
+        let manifest = workdir.join(bump.member.manifest());
+        let mut locks = Vec::new();
+        if let Some(lock) = detect::owner(&manifest).and_then(|owner| owner.lockfile) {
+            locks.push(lock);
         }
-        let Some(Some((format, lockfile))) = parsed.get(&rel) else {
-            continue;
-        };
-        let lock_dir = Path::new(&rel).parent().unwrap_or_else(|| Path::new(""));
-        for entry in lockfile.members() {
-            if !bump
-                .member
-                .records(*format, lock_dir, &entry.name, &entry.label)
-                || !entry.follows_version(*format)
-            {
+        locks.extend(
+            detect::excluded_cargo_owners(&manifest, bump.member.names())
+                .into_iter()
+                .filter_map(|owner| owner.lockfile),
+        );
+        let mut checked_rels = BTreeSet::new();
+        for lock in locks {
+            let rel = relative(&lock, workdir)?;
+            if !checked_rels.insert(rel.clone()) {
                 continue;
             }
-            if entry.version.as_deref() != Some(bump.to.as_str()) {
-                problems.push(format!(
-                    "{rel}: records `{}` at {}, and the version step moves it to {}",
-                    entry.label,
-                    entry.version.as_deref().unwrap_or("no version"),
-                    bump.to
-                ));
+            if let Entry::Vacant(slot) = parsed.entry(rel.clone()) {
+                let read = match lockfile::kind(&lock) {
+                    Some(Kind::Parsed(format)) => git::read_optional(&lock)?
+                        .and_then(|bytes| parse(format, &bytes).ok())
+                        .map(|lockfile| (format, lockfile)),
+                    _ => None,
+                };
+                slot.insert(read);
+            }
+            let Some(Some((format, lockfile))) = parsed.get(&rel) else {
+                continue;
+            };
+            let lock_dir = Path::new(&rel).parent().unwrap_or_else(|| Path::new(""));
+            for entry in lockfile.members() {
+                if !bump
+                    .member
+                    .records(*format, lock_dir, &entry.name, &entry.label)
+                    || !entry.follows_version(*format)
+                {
+                    continue;
+                }
+                if entry.version.as_deref() != Some(bump.to.as_str()) {
+                    problems.push(format!(
+                        "{rel}: records `{}` at {}, and the version step moves it to {}",
+                        entry.label,
+                        entry.version.as_deref().unwrap_or("no version"),
+                        bump.to
+                    ));
+                }
             }
         }
     }

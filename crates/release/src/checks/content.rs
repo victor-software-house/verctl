@@ -371,8 +371,9 @@ fn declared_step_writes(config: &Config) -> Vec<String> {
 }
 
 /// Each planned `Cargo.toml` in the scratch tree whose working tree copy has
-/// a `Cargo.lock`: only there can workspace inheritance move a locked
-/// version.
+/// a `Cargo.lock`, either at its own workspace or in an excluded workspace that
+/// path-depends on its crates: only there can workspace inheritance move a
+/// locked version.
 fn cargo_manifests(plan: &[PlanEntry], scratch: &Path, workdir: &Path) -> Result<Vec<PathBuf>> {
     let mut manifests = Vec::new();
     for entry in plan {
@@ -380,7 +381,16 @@ fn cargo_manifests(plan: &[PlanEntry], scratch: &Path, workdir: &Path) -> Result
             continue;
         }
         let worktree = workdir.join(relative(&entry.path, scratch)?);
-        if detect::owner(&worktree).is_some_and(|owner| owner.lockfile.is_some()) {
+        let has_own_lock = detect::owner(&worktree).is_some_and(|owner| owner.lockfile.is_some());
+        let has_excluded_lock = !has_own_lock && {
+            let mut names = BTreeSet::from([entry.name.clone()]);
+            names.extend(lockfile::declared_name(&entry.path));
+            if let Ok(versions) = members::versions(&entry.path) {
+                names.extend(versions.into_keys());
+            }
+            !detect::excluded_cargo_owners(&worktree, &names).is_empty()
+        };
+        if has_own_lock || has_excluded_lock {
             manifests.push(entry.path.clone());
         }
     }

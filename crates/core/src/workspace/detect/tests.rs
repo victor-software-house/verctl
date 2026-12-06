@@ -1,8 +1,10 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 
+use indoc::indoc;
 use verctl_test_support::{Root, Suite, git};
 
-use super::follow_up;
+use super::{excluded_cargo_owners, follow_up};
 
 /// `files` are workspace-relative; parents are created.
 fn tree<'suite>(suite: &'suite Suite, name: &str, files: &[&str]) -> Root<'suite> {
@@ -127,4 +129,101 @@ fn the_package_manager_field_outranks_the_lockfile() {
         follow_up(&root.path().join("package.json")),
         Some("pnpm install".into())
     );
+}
+
+#[test]
+fn excluded_cargo_workspace_path_depending_on_bumped_crate_is_discovered() {
+    let suite = Suite::new("workspace-detect");
+    let root = suite.scenario("cargo-excluded");
+    repo_at(root.path());
+    root.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [workspace]
+            members = ["crates/core"]
+            exclude = ["bench", "other", "extra/*"]
+        "#},
+    );
+    root.file(
+        "crates/core/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo-core"
+        "#},
+    );
+    root.file(
+        "bench/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo-bench"
+        "#},
+    );
+    root.file(
+        "bench/Cargo.lock",
+        indoc! {r#"
+            version = 4
+
+            [[package]]
+            name = "demo-bench"
+            version = "0.0.0"
+
+            [[package]]
+            name = "demo-core"
+            version = "0.1.0"
+        "#},
+    );
+    root.file(
+        "other/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "other"
+        "#},
+    );
+    root.file(
+        "other/Cargo.lock",
+        indoc! {r#"
+            version = 4
+
+            [[package]]
+            name = "other"
+            version = "0.0.0"
+        "#},
+    );
+    root.file(
+        "extra/probe/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "probe"
+        "#},
+    );
+    root.file(
+        "extra/probe/Cargo.lock",
+        indoc! {r#"
+            version = 4
+
+            [[package]]
+            name = "demo-core"
+            version = "0.1.0"
+        "#},
+    );
+    root.file(
+        "extra/unlocked/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "unlocked"
+        "#},
+    );
+
+    let moved = BTreeSet::from(["demo-core".to_owned()]);
+    let owners = excluded_cargo_owners(&root.path().join("Cargo.toml"), &moved);
+    let top = root.path().canonicalize().unwrap();
+    let dirs: Vec<_> = owners.iter().map(|owner| owner.dir.clone()).collect();
+    assert_eq!(dirs, [top.join("bench"), top.join("extra/probe")]);
+    assert_eq!(owners[0].lockfile, Some(top.join("bench/Cargo.lock")));
+    assert_eq!(owners[0].command(), "cargo update --workspace");
+
+    // Discovering from a member manifest inside the workspace also finds the
+    // root workspace's excluded lockfiles.
+    let from_member = excluded_cargo_owners(&root.path().join("crates/core/Cargo.toml"), &moved);
+    assert_eq!(from_member, owners);
 }
