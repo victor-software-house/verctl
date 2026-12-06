@@ -45,8 +45,8 @@ The open change `reusable-release-workflow` drops `auto-merge` from its declared
 [release]: ../../../../crates/release/src/versioning/release.rs
 [github]: ../../../../crates/github/src/lib.rs
 [status-tests]: ../../../../crates/cli/tests/it/status.rs
-[instructions]: ../../../../crates/cli/templates/instructions.md.jinja
-[skill]: ../../../../crates/cli/templates/SKILL.md.jinja
+[instructions]: ../../../../crates/cli/src/instructions.md
+[skill]: ../../../../skills/verctl/SKILL.md
 [readme]: ../../../../README.md
 [agents]: ../../../../AGENTS.md
 [ver-079]: ../../../../tasks.yaml

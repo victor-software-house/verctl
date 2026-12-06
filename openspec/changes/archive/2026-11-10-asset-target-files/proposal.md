@@ -35,8 +35,8 @@ None.
 
 [assets]: ../../../../crates/release/src/assets.rs
 [config]: ../../../../crates/core/src/config.rs
-[instructions]: ../../../../crates/cli/templates/instructions.md.jinja
-[skill]: ../../../../crates/cli/templates/SKILL.md.jinja
+[instructions]: ../../../../crates/cli/src/instructions.md
+[skill]: ../../../../skills/verctl/SKILL.md
 [readme]: ../../../../README.md
 [example]: ../../../../examples/ver.yaml
 [package-asset-files]: ../2026-11-10-package-asset-files/proposal.md

@@ -52,7 +52,7 @@ None.
 [cli]: ../../../../crates/cli/src/cli.rs
 [main]: ../../../../crates/cli/src/main.rs
 [presentation]: ../../../../crates/cli/src/presentation.rs
-[instructions]: ../../../../crates/cli/templates/instructions.md.jinja
-[skill]: ../../../../crates/cli/templates/SKILL.md.jinja
+[instructions]: ../../../../crates/cli/src/instructions.md
+[skill]: ../../../../skills/verctl/SKILL.md
 [readme]: ../../../../README.md
 [ver-080]: ../../../../tasks.yaml
