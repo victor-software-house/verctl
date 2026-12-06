@@ -41,12 +41,45 @@ pub fn parse_heading_meta<'a>(line: &'a str, name: &str) -> Option<HeadingMeta<'
         .strip_prefix(name)
         .and_then(|after| after.strip_prefix(' '))
         .map_or(rest, str::trim_start);
-    let (version_part, date) = match without_name.rsplit_once(" - ") {
+    parse_heading_tail(without_name)
+}
+
+/// Extract the semver [`Version`] from any `## ...` changelog heading,
+/// regardless of optional package name prefix, Markdown compare link, or
+/// trailing ISO `YYYY-MM-DD` date.
+#[must_use]
+pub fn parse_heading_version(line: &str) -> Option<Version> {
+    let rest = line.trim().strip_prefix("## ")?.trim();
+    let (without_date, _) = strip_iso_date(rest);
+    let version_part = if let Some((before_url, _)) = without_date
+        .strip_suffix(')')
+        .and_then(|trimmed| trimmed.rsplit_once("]("))
+        && let Some(open) = before_url.rfind('[')
+        && (open == 0
+            || before_url[..open]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_whitespace))
+    {
+        &without_date[open..]
+    } else {
+        without_date.split_whitespace().last()?
+    };
+    let meta = parse_heading_tail(version_part)?;
+    Version::parse(meta.version).ok()
+}
+
+fn strip_iso_date(text: &str) -> (&str, Option<&str>) {
+    match text.rsplit_once(" - ") {
         Some((left, candidate_date)) if is_valid_iso_date(candidate_date.trim()) => {
             (left.trim(), Some(candidate_date.trim()))
         }
-        _ => (without_name, None),
-    };
+        _ => (text, None),
+    }
+}
+
+fn parse_heading_tail(without_name: &str) -> Option<HeadingMeta<'_>> {
+    let (version_part, date) = strip_iso_date(without_name);
     let (version, compare_url) = if let Some(inner) = version_part.strip_prefix('[')
         && let Some((ver, after_bracket)) = inner.split_once("](")
         && let Some(url) = after_bracket.strip_suffix(')')
