@@ -195,7 +195,10 @@ def verify-musl [version: string, platforms: list<string>, arch: string] {
       docker-run $work $uid_gid [] ["/work/mise/bin/mise" "where" $TOOL] | str trim
     )
     let host_install = ($install_in_container | str replace "/work" $work)
-    let host_binary = ($host_install | path join "bin/ver")
+    let resolved_in_container = (
+      docker-run $work $uid_gid [] ["readlink" "-f" $binary_in_container] | str trim
+    )
+    let host_binary = ($resolved_in_container | str replace "/work" $work)
     let interpreter = (check-elf $host_binary "musl")
 
     let skills = (
