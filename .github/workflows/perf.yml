@@ -40,7 +40,7 @@ jobs:
       id-token: write
     uses: victor-software-house/actions/.github/workflows/rust-perf.yml@27b77611aec03e547c2bc1582faa5df2c07ebcd9 # main, 2026-12-05
     with:
-      mise-version: 2026.12.2
+      mise-version: 2026.12.4
       manifest-path: bench/Cargo.toml
       shards: 1
       tolerance-pct: "0.5"

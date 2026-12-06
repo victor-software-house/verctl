@@ -33,7 +33,7 @@ jobs:
       - name: Set up mise
         uses: victor-software-house/actions/mise@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
         with:
-          version: 2026.12.2
+          version: 2026.12.4
           cache: true
       - name: Install toolchain
         run: mise install --locked
