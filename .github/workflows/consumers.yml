@@ -1,16 +1,14 @@
 name: Consumers
 
 # Checks what a consumer of a verctl release gets from mise.
-# Each job installs the release in an empty project and locks it for every
-# platform the release declares.
-# It then presses the Tab key after `verctl ` in bash, zsh and fish, and lists
-# the skill and the usage spec.
-# The steps are the mise tasks in mise-tasks/consumers.
+# Each job installs the release in an empty project, locks it for every
+# platform the release declares, checks the binary and ELF interpreter, and
+# verifies the bundled skill and usage spec.
+# The steps are the Nushell mise tasks in mise-tasks/consumers.
 #
 # The matrix is the asset targets of the release's own .config/ver.toml.
-# Each target runs on the runner the plan names for it.
-# A musl target runs in an Alpine container on that runner, so mise picks the
-# musl tarball.
+# Each target runs on the runner the plan names for it; musl targets probe
+# inside an Alpine container via Docker from their native Linux runner.
 #
 # A dispatch takes a version, or the latest release, prereleases included.
 #
@@ -67,10 +65,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up mise
-        uses: victor-software-house/actions/mise@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
+        uses: victor-software-house/actions/mise@27b77611aec03e547c2bc1582faa5df2c07ebcd9 # main, 2026-12-05
         with:
           version: 2026.12.2
-          install_args: jq
+          install_args: nushell
           cache: false
       - name: Resolve the release
         id: version
@@ -102,8 +100,6 @@ jobs:
     needs: plan
     if: needs.plan.outputs.tag != '' && fromJson(needs.plan.outputs.matrix).include[0] != null
     runs-on: ${{ matrix.labels }}
-    # A musl target runs in Alpine, and the other targets run on the runner.
-    container: ${{ matrix.container }}
     # Recent runs take under 5 minutes.
     timeout-minutes: 30
     permissions:
@@ -124,48 +120,15 @@ jobs:
       LIBC: ${{ matrix.libc }}
       GITHUB_TOKEN: ${{ github.token }}
     steps:
-      # A JavaScript action does not run in an Alpine container on an arm64
-      # runner, so a container job sets up with the container's own tools.
-      - name: Install curl and git in the container
-        if: matrix.container
-        run: apk add --no-cache curl git
-      - name: Check out the workflow's commit in the container
-        if: matrix.container
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git init -q
-          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA"
-          git checkout -q FETCH_HEAD
-      # mise is not installed yet, so this task file runs with sh.
-      - name: Install mise in the container
-        if: matrix.container
-        env:
-          MISE_VERSION: 2026.12.2
-        run: sh mise-tasks/consumers/bootstrap.sh
-      - name: Trust the checkout in the container
-        if: matrix.container
-        run: mise trust
       - name: Check out the workflow's commit
-        if: ${{ !matrix.container }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up mise
-        if: ${{ !matrix.container }}
-        uses: victor-software-house/actions/mise@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
+        uses: victor-software-house/actions/mise@27b77611aec03e547c2bc1582faa5df2c07ebcd9 # main, 2026-12-05
         with:
           version: 2026.12.2
-          install: false
+          install_args: nushell
           cache: false
-      - name: Install the shells
-        run: mise run consumers:shells
-      - name: Install and lock the release
-        run: mise run consumers:install
-      - name: Press TAB in bash
-        run: mise run consumers:complete bash
-      - name: Press TAB in zsh
-        run: mise run consumers:complete zsh
-      - name: Press TAB in fish
-        run: mise run consumers:complete fish
-      - name: List the skill and the usage spec
-        run: mise run consumers:skills
+      - name: Install, lock, and verify the release
+        run: mise run consumers:verify
