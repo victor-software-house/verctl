@@ -17,12 +17,12 @@ Define declarative Askama and MiniJinja rendering for generated `CHANGELOG.md` s
 
 ### Requirement: `CHANGELOG.md` sections include ISO dates, compare links, and editorial summaries
 
-When `changelog.dates` is enabled (the default), `ver version` SHALL include an ISO `YYYY-MM-DD` release date in each section heading (honoring `SOURCE_DATE_EPOCH` when set), and link the version to the GitHub compare URL when a previous version and GitHub remote exist.
+When `changelog.dates` is enabled (the default), `ver bump` SHALL include an ISO `YYYY-MM-DD` release date in each section heading (honoring `SOURCE_DATE_EPOCH` when set), and link the version to the GitHub compare URL when a previous version and GitHub remote exist.
 Offline `ver check versions` replay SHALL preserve a valid ISO date from HEAD's heading so open Version PRs remain deterministic across midnight UTC.
 
 #### Scenario: Dated heading with compare link passes replay
 
-- **WHEN** `ver version` runs with `SOURCE_DATE_EPOCH` set on a repository with a GitHub `origin` remote and previous tag `v0.9.0`
+- **WHEN** `ver bump` runs with `SOURCE_DATE_EPOCH` set on a repository with a GitHub `origin` remote and previous tag `v0.9.0`
 - **THEN** `CHANGELOG.md` writes `## demo [0.10.0](https://github.com/acme/demo/compare/v0.9.0...v0.10.0) - YYYY-MM-DD` and offline `ver check versions` passes on a later calendar day
 
 ### Requirement: GitHub Releases render structured upgrade notes from `github-release.jinja`
