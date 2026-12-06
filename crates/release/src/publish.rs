@@ -41,6 +41,7 @@ use burst::{already_published, rate_limited};
 #[cfg(test)]
 use dry_run::at_head;
 use dry_run::{dry_run_of, stage_dry_run};
+pub(crate) use hooks::run_before_hook;
 pub use hooks::{HookPackage, PACKAGES_ENV};
 use hooks::{maybe_run_after, maybe_run_before};
 pub use prepare::full_history;

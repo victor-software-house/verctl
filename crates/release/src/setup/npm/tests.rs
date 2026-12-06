@@ -1,4 +1,4 @@
-use std::fs::File;
+use std::fs::{self, File};
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
@@ -14,6 +14,7 @@ use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
+use crate::bootstrap;
 
 fn sample_pkg(registry: &str, name: &str) -> NpmPackage {
     NpmPackage {
@@ -458,5 +459,48 @@ fn trust_run_at_handles_npm_only_repo_dry_run_without_crates_io_token() {
     assert_snapshot!(
         format!("{err:#}"),
         @"no package named @acme/nope goes to crates.io or npm from this repository; its packages are @acme/web"
+    );
+}
+
+#[test]
+fn run_npm_before_hook_skips_dry_run_and_executes_on_apply() {
+    let suite = Suite::new("setup-npm-before-hook");
+    let root = suite.scenario("hook");
+    let marker = root.path().join("packages.json");
+    let cfg_path = root.file(
+        ".config/ver.toml",
+        format!(
+            indoc! {r#"
+                [publish]
+                before = ["sh", "-c", 'printf "%s" "$VERCTL_PUBLISH_PACKAGES" > {}']
+
+                [[packages]]
+                name = "@acme/web"
+                path = "package.json"
+            "#},
+            marker.display()
+        ),
+    );
+    let config = Config::load(&cfg_path).expect("config");
+    let mut pkg = sample_pkg("https://registry.npmjs.org", "@acme/web");
+    pkg.manifest = root.path().join("package.json");
+    let selected = [&pkg];
+
+    bootstrap::run_npm_before_hook(&config, root.path(), &selected, Writes::DryRun)
+        .expect("dry-run skips hook");
+    assert!(!marker.exists(), "dry-run must not execute publish.before");
+
+    bootstrap::run_npm_before_hook(&config, root.path(), &selected, Writes::Apply)
+        .expect("apply runs hook");
+    let raw = fs::read_to_string(&marker).expect("read marker");
+    let parsed: serde_json::Value = serde_json::from_str(&raw).expect("parse payload");
+    assert_eq!(
+        parsed,
+        json!([{
+            "name": "@acme/web",
+            "version": "0.1.0",
+            "path": "package.json",
+            "publisher": "bun",
+        }])
     );
 }

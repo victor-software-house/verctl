@@ -242,6 +242,7 @@ fn run_npm_only(
         Some(repo) => repo,
         None => forge::repo(root)?,
     };
+    run_npm_before_hook(config, root, selected_npm, mode)?;
     let explicit_token = request.registry_token.map(|tok| tok.env().1);
     let (pub_rows, trust_rows) = bootstrap_npm(
         selected_npm,
@@ -267,6 +268,38 @@ fn run_npm_only(
         steps: Vec::new(),
     };
     Ok((run, trust_rows))
+}
+
+pub(crate) fn run_npm_before_hook(
+    config: &Config,
+    root: &Path,
+    selected_npm: &[&NpmPackage],
+    mode: Writes,
+) -> Result<()> {
+    if mode.is_dry_run() {
+        return Ok(());
+    }
+    let Some(before) = config.publish.before.as_deref() else {
+        return Ok(());
+    };
+    let hook_packages: Vec<publish::HookPackage> = selected_npm
+        .iter()
+        .map(|pkg| {
+            let rel = pkg
+                .manifest
+                .strip_prefix(root)
+                .unwrap_or(&pkg.manifest)
+                .to_string_lossy()
+                .replace('\\', "/");
+            publish::HookPackage {
+                name: pkg.name.clone(),
+                version: pkg.version.clone(),
+                path: rel,
+                publisher: pkg.label.clone(),
+            }
+        })
+        .collect();
+    publish::run_before_hook(before, root, &hook_packages)
 }
 
 fn crate_policies(crates: &[Crate], requested: TrustpubPolicy) -> BTreeMap<String, TrustpubPolicy> {

@@ -63,6 +63,16 @@ pub(super) fn build_packages(selected: &[(&PackageSpec, &Entry)]) -> Vec<HookPac
         .collect()
 }
 
+/// Run `publish.before` directly with the given package payload (used by
+/// npm bootstrap before packing tarballs).
+pub(crate) fn run_before_hook(
+    before: &[String],
+    root: &Path,
+    packages: &[HookPackage],
+) -> Result<()> {
+    run_hook(HookPhase::Before, before, root, packages)
+}
+
 /// Run `publish.before` when declared and at least one registry upload is
 /// scheduled. A non-zero exit stops the run before drafts or uploads start.
 pub(super) fn maybe_run_before(
