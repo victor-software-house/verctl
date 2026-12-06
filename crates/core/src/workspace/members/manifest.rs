@@ -195,7 +195,7 @@ fn load_workspace_members(
     Ok((packages, workspace_members))
 }
 
-pub(super) fn is_excluded(ws_root: &Path, exclude: &[String], candidate_dir: &Path) -> bool {
+pub(crate) fn is_excluded(ws_root: &Path, exclude: &[String], candidate_dir: &Path) -> bool {
     let Ok(rel) = candidate_dir.strip_prefix(ws_root) else {
         return false;
     };
