@@ -1,4 +1,4 @@
-use std::fs::File;
+use std::fs::{self, File};
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
@@ -458,5 +458,38 @@ fn trust_run_at_handles_npm_only_repo_dry_run_without_crates_io_token() {
     assert_snapshot!(
         format!("{err:#}"),
         @"no package named @acme/nope goes to crates.io or npm from this repository; its packages are @acme/web"
+    );
+}
+
+#[test]
+fn run_before_hook_executes_command_with_npm_package_payload() {
+    let suite = Suite::new("setup-npm-before-hook");
+    let root = suite.scenario("hook");
+    let marker = root.path().join("packages.json");
+    let before = vec![
+        "sh".to_owned(),
+        "-c".to_owned(),
+        format!(
+            r#"printf '%s' "$VERCTL_PUBLISH_PACKAGES" > {}"#,
+            marker.display()
+        ),
+    ];
+    let packages = vec![publish::HookPackage {
+        name: "@acme/web".to_owned(),
+        version: "0.0.0".to_owned(),
+        path: "package.json".to_owned(),
+        publisher: "bun".to_owned(),
+    }];
+    publish::run_before_hook(&before, root.path(), &packages).expect("before hook");
+    let raw = fs::read_to_string(&marker).expect("read marker");
+    let parsed: serde_json::Value = serde_json::from_str(&raw).expect("parse payload");
+    assert_eq!(
+        parsed,
+        json!([{
+            "name": "@acme/web",
+            "version": "0.0.0",
+            "path": "package.json",
+            "publisher": "bun",
+        }])
     );
 }
