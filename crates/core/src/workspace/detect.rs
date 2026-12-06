@@ -1,7 +1,14 @@
 //! Infer a lockfile follow-up from the tree. Same signals mise/corepack use.
 
+use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use glob::Pattern;
+use toml_edit::DocumentMut;
+
+use super::lockfile::{Format, Lockfile};
 
 /// The command that owns a manifest's lockfile: what to run, where, and the
 /// lockfile it rewrites.
@@ -62,6 +69,117 @@ fn cargo_owner(dir: &Path) -> Option<Owner> {
     // would carry unrelated moves. Only this package's version went stale.
     let lockfile = find(dir, "Cargo.lock")?;
     Some(Owner::new("cargo update --workspace", dir, Some(lockfile)))
+}
+
+/// Lockfile owners for Cargo workspaces listed under `[workspace].exclude`
+/// whose own `Cargo.lock` records a path dependency on any crate in
+/// `moved_names`.
+#[must_use]
+pub fn excluded_cargo_owners(manifest: &Path, moved_names: &BTreeSet<String>) -> Vec<Owner> {
+    if manifest.file_name().and_then(OsStr::to_str) != Some("Cargo.toml") || moved_names.is_empty()
+    {
+        return Vec::new();
+    }
+    let dir = manifest.parent().unwrap_or(manifest);
+    let canonical_dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let Some((ws_root, exclude)) = cargo_workspace_exclude(&canonical_dir) else {
+        return Vec::new();
+    };
+    if exclude.is_empty() {
+        return Vec::new();
+    }
+    let ceiling = workdir_covering(&ws_root).unwrap_or_else(|| ws_root.clone());
+    let mut dirs = BTreeSet::new();
+    for pattern in &exclude {
+        for candidate in expand_exclude_pattern(&ws_root, pattern) {
+            let Ok(canonical) = candidate.canonicalize() else {
+                continue;
+            };
+            if canonical == ws_root || !canonical.starts_with(&ceiling) {
+                continue;
+            }
+            if canonical.join("Cargo.toml").is_file() && canonical.join("Cargo.lock").is_file() {
+                dirs.insert(canonical);
+            }
+        }
+    }
+    dirs.into_iter()
+        .filter_map(|excluded_dir| {
+            let lock_path = excluded_dir.join("Cargo.lock");
+            let text = fs::read_to_string(&lock_path).ok()?;
+            let lock = Lockfile::parse(Format::Cargo, &text).ok()?;
+            lock.members()
+                .any(|entry| moved_names.contains(&entry.name))
+                .then(|| Owner::new("cargo update --workspace", &excluded_dir, Some(lock_path)))
+        })
+        .collect()
+}
+
+fn cargo_workspace_exclude(canonical_dir: &Path) -> Option<(PathBuf, Vec<String>)> {
+    for ancestor in scope(canonical_dir) {
+        let candidate = ancestor.join("Cargo.toml");
+        if !candidate.is_file() {
+            continue;
+        }
+        let Some(exclude) = read_workspace_exclude(&candidate) else {
+            continue;
+        };
+        if ancestor != canonical_dir && is_excluded_dir(&ancestor, &exclude, canonical_dir) {
+            return None;
+        }
+        return Some((ancestor, exclude));
+    }
+    None
+}
+
+fn read_workspace_exclude(manifest: &Path) -> Option<Vec<String>> {
+    let raw = fs::read_to_string(manifest).ok()?;
+    let document = raw.parse::<DocumentMut>().ok()?;
+    let workspace = document.get("workspace")?.as_table_like()?;
+    let exclude = workspace
+        .get("exclude")
+        .and_then(|item| item.as_array())
+        .map(|array| {
+            array
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(exclude)
+}
+
+fn is_excluded_dir(ws_root: &Path, exclude: &[String], candidate_dir: &Path) -> bool {
+    let Ok(rel) = candidate_dir.strip_prefix(ws_root) else {
+        return false;
+    };
+    let rel_str = rel.to_string_lossy().replace('\\', "/");
+    exclude.iter().any(|raw| {
+        let pat = raw.trim_end_matches('/');
+        if rel == Path::new(pat) || rel.starts_with(Path::new(pat)) {
+            return true;
+        }
+        Pattern::new(pat).is_ok_and(|compiled| compiled.matches(&rel_str))
+    })
+}
+
+fn expand_exclude_pattern(ws_root: &Path, pattern: &str) -> Vec<PathBuf> {
+    let trimmed = pattern.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if trimmed.contains(['*', '?', '[']) {
+        let Some(root_str) = ws_root.to_str() else {
+            return Vec::new();
+        };
+        let escaped = format!("{}/{trimmed}", Pattern::escape(root_str));
+        let Ok(paths) = glob::glob(&escaped) else {
+            return Vec::new();
+        };
+        paths.flatten().collect()
+    } else {
+        vec![ws_root.join(trimmed)]
+    }
 }
 
 /// `uv.lock` records the project's own version, so a bump leaves it stale.

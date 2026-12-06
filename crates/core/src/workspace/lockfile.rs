@@ -140,6 +140,12 @@ impl Member {
         &self.manifest
     }
 
+    /// The package names a lockfile may record this member under.
+    #[must_use]
+    pub fn names(&self) -> &BTreeSet<String> {
+        &self.names
+    }
+
     /// The directory a JavaScript lockfile at `lock_dir` names this member
     /// by: `.` for the lockfile's own directory.
     fn label(&self, lock_dir: &Path) -> Option<String> {
