@@ -34,8 +34,9 @@ A non-zero exit SHALL record a stop comment on the draft Release, leave the tag 
 
 ### Requirement: Hooks receive the resolved package set without credentials
 
-`verctl release` SHALL pass `VERCTL_PUBLISH_PACKAGES` to `publish.before` and `publish.after` as a JSON array whose entries each contain `name`, `version`, `path`, and `publisher`.
-Both hooks SHALL run with GitHub and registry credentials stripped, and neither hook SHALL run under `--dry-run`, `--releases-only`, or `--stage-missing` staging.
+`verctl release` SHALL pass `VERCTL_PUBLISH_PACKAGES` to `publish.before` and `publish.after` as a JSON array with `name`, `version`, `path`, and `publisher`, with GitHub and registry credentials stripped.
+Neither hook SHALL run under `--dry-run`, `--releases-only`, or draft-only `--stage-missing` staging.
+When `--stage-missing` uploads eligible OIDC prerequisites, `publish.before` SHALL run before drafts and uploads start, and `publish.after` SHALL NOT run.
 
 #### Scenario: Hooks read VERCTL_PUBLISH_PACKAGES with no secrets
 
@@ -46,3 +47,8 @@ Both hooks SHALL run with GitHub and registry credentials stripped, and neither 
 
 - **WHEN** `verctl release --dry-run` runs on a config with `publish.before` and `publish.after`
 - **THEN** neither hook starts
+
+#### Scenario: Staging OIDC prerequisite uploads runs `publish.before` only
+
+- **WHEN** `verctl release --stage-missing` runs with `VERCTL_TRUSTED_PUBLISHING_TOKEN` set and at least one eligible existing crates.io prerequisite crate to upload
+- **THEN** `publish.before` runs before drafts or uploads start, and `publish.after` does not run

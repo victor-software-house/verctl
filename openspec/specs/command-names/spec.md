@@ -6,17 +6,6 @@ The top-level CLI command names and verb boundaries of verctl.
 
 ## Requirements
 
-### Requirement: The version step is the version command
-
-`verctl version` SHALL apply fragment bumps. It SHALL take every flag and
-variable the version step took in verctl 0.7. Its report SHALL list
-follow-up commands under `after`.
-
-#### Scenario: A dry run in JSON
-
-- **WHEN** `.changeset/fix.md` names `demo: patch` and `verctl version --dry-run --format json` runs
-- **THEN** the report has an `after` array and no `next` field
-
 ### Requirement: The render command writes pins and served files
 
 `verctl render` SHALL rewrite each `pins` entry, then render every template
@@ -109,20 +98,35 @@ or unshallow the clone.
 
 ### Requirement: An old verb is an unknown command
 
-`verctl prepare`, `pin`, `publish` and `assets` SHALL fail as unknown commands, and `verctl release --plan` SHALL fail as an unknown flag.
-verctl SHALL keep no hidden command or flag for them.
+`ver version`, `prepare`, `pin`, `publish`, and `assets` SHALL fail as unknown commands, and `ver release --plan` SHALL fail as an unknown flag.
+`ver` SHALL keep no hidden command or flag for them.
+
+#### Scenario: The old version verb
+
+- **WHEN** `ver version --dry-run` runs
+- **THEN** it exits 2 with clap's unrecognized subcommand error, and reads no config
 
 #### Scenario: The old publish verb
 
-- **WHEN** `verctl publish --dry-run` runs
+- **WHEN** `ver publish --dry-run` runs
 - **THEN** it exits 2 with clap's unrecognized subcommand error, and reads no config
 
 #### Scenario: The old plan flag
 
-- **WHEN** `verctl release --plan` runs
+- **WHEN** `ver release --plan` runs
 - **THEN** it exits 2 with clap's unexpected argument error
 
 #### Scenario: Help
 
-- **WHEN** `verctl --help` runs
-- **THEN** its output and the usage spec list none of `prepare`, `pin`, `publish` and `assets`
+- **WHEN** `ver --help` runs
+- **THEN** its output and usage spec list `bump` and list none of `version`, `prepare`, `pin`, `publish`, or `assets`
+
+### Requirement: The version step is the bump command
+
+`ver bump` SHALL apply fragment bumps.
+It SHALL take every flag and `VERCTL_*` environment variable the version step took, and its JSON report SHALL keep the same schema including `after`.
+
+#### Scenario: A dry run in JSON
+
+- **WHEN** `.changeset/fix.md` names `demo: patch` and `ver bump --dry-run --format json` runs
+- **THEN** the report has an `after` array and no `next` field
