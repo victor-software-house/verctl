@@ -41,7 +41,7 @@ fn write_crate(root: &Root<'_>, version: &str) {
     );
 }
 
-fn repo_with_origin_main<'suite>(
+pub(super) fn repo_with_origin_main<'suite>(
     suite: &'suite Suite,
     name: &str,
     version: &str,
@@ -134,7 +134,7 @@ fn checks_cmd(root: &Path, checks: &[&str]) -> Command {
     cmd
 }
 
-fn check_cmd(root: &Path) -> Command {
+pub(super) fn check_cmd(root: &Path) -> Command {
     checks_cmd(root, &["versions"])
 }
 
@@ -815,7 +815,7 @@ fn old_version_packages_branch_is_not_exempt() {
 }
 
 /// Run `check versions` and return whether it passed, with its output.
-fn run(mut cmd: Command) -> (bool, String) {
+pub(super) fn run(mut cmd: Command) -> (bool, String) {
     let output = cmd.output().unwrap();
     let text = format!(
         "{}{}",
@@ -825,7 +825,7 @@ fn run(mut cmd: Command) -> (bool, String) {
     (output.status.success(), text)
 }
 
-fn write_changelog(root: &Root<'_>, body: &str) {
+pub(super) fn write_changelog(root: &Root<'_>, body: &str) {
     root.file("CHANGELOG.md", body);
 }
 
@@ -862,35 +862,6 @@ fn a_pull_request_that_adds_a_changelog_section_fails() {
     insta::assert_snapshot!(text, @"
     ver: this pull request makes 1 change(s) only the Version PR may make:
     CHANGELOG.md: adds the section for 1.0.1, which only the Version PR writes
-    ");
-}
-
-/// Hand-added dated and compare-linked CHANGELOG headings fail on
-/// non-Version PRs like plain headings.
-#[test]
-fn a_pull_request_that_adds_dated_and_linked_changelog_sections_fails() {
-    let suite = Suite::new("versions-changelog-add-dated-linked");
-    let repo = repo_with_origin_main(&suite, "dated-linked", "1.0.0");
-    write_changelog(
-        repo.root(),
-        indoc! {"
-            # Changelog
-
-            ## demo [1.0.2](https://github.com/org/repo/compare/v1.0.1...v1.0.2) - 2026-12-06
-
-            - Compare-linked fix.
-
-            ## 1.0.1 - 2026-12-05
-
-            - Dated fix.
-        "},
-    );
-    let (passed, text) = run(check_cmd(repo.path()));
-    assert!(!passed, "{text}");
-    insta::assert_snapshot!(text, @"
-    ver: this pull request makes 2 change(s) only the Version PR may make:
-    CHANGELOG.md: adds the section for 1.0.1, which only the Version PR writes
-    CHANGELOG.md: adds the section for 1.0.2, which only the Version PR writes
     ");
 }
 
