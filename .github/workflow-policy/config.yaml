@@ -20,12 +20,6 @@ workflow_policy:
   #   allowed: [corp-runner-large]
   # concurrency:
   #   endings: ["${{ github.ref }}"]
-  exceptions:
-    - rule: scripts
-      file: consumers.yml
-      job: consumer
-      step: "Check out the workflow's commit in the container"
-      reason: runs inside a fresh Alpine container before the repository checkout exists, so no mise task is available yet
   # exceptions:
   #   - rule: permissions
   #     file: release.yml

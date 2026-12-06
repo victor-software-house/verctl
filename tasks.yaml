@@ -303,19 +303,6 @@ queue:
       - mise run check:structure passes with an empty [test_files] table in structure-baseline.toml.
       - No test file grows above 800 lines.
 
-  - id: VER-196
-    title: >-
-      Replace mise-tasks/consumers shell scripts with clean Nushell or drop redundant
-      smoke checks
-    scope: mise-tasks/consumers/, .github/workflows/consumers.yml
-    outcome: >-
-      Post-release consumer smoke checks no longer rely on seven ad-hoc bash scripts
-      with plain echo logging and mise-exec/alpine workarounds
-    blocked_by: []
-    acceptance:
-      - Audit mise-tasks/consumers/*.sh against what packslip and release CI already prove; remove redundant scripts and rewrite remaining consumer checks cleanly in Nushell with structured output
-      - Remove the workflow_scripts exception for consumers.yml from .github/workflow-policy/config.yaml if Alpine shell checkout is replaced or retired
-
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
@@ -687,6 +674,19 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-196
+    title: >-
+      Replace mise-tasks/consumers shell scripts with clean Nushell or drop redundant
+      smoke checks
+    scope: mise-tasks/consumers/, .github/workflows/consumers.yml
+    outcome: >-
+      Post-release consumer smoke checks no longer rely on seven ad-hoc bash scripts
+      with plain echo logging and mise-exec/alpine workarounds
+    completed: 2026-12-06T16:20:04
+    evidence:
+      - Replaced seven legacy consumer bash scripts with three Nushell tasks (version.nu, plan.nu, verify.nu), moved Alpine musl verification behind Docker on native runners, and removed the consumers.yml workflow_scripts exception.
+    disposition: completed
+
   - id: VER-195
     title: Auto-refresh excluded path-dependent Cargo lockfiles during ver bump
     scope: crates/core, crates/release
