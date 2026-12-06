@@ -36,7 +36,7 @@ def check-elf [binary: path, libc: string] {
     ^readelf -lW $binary
     | lines
     | where {|l| $l | str contains "Requesting program interpreter:" }
-    | first
+    | get 0?
     | default ""
   )
   let interpreter = if ($line | is-empty) {
@@ -134,7 +134,7 @@ def docker-run [work: path, uid_gid: string, extra_env: list<string>, cmd: list<
       "-e" "MISE_CONFIG_DIR=/work/config"
       "-e" "MISE_CACHE_DIR=/work/cache"
       "-e" "MISE_STATE_DIR=/work/state"
-      "-e" $"GITHUB_TOKEN=($env.GITHUB_TOKEN)"
+      "-e" "GITHUB_TOKEN"
     ]
     | append $extra_env
     | append [$ALPINE_IMAGE]

@@ -201,7 +201,7 @@ fn collect_cargo_dirs(dir: &Path, out: &mut Vec<PathBuf>) {
         let Some(name) = path.file_name().and_then(OsStr::to_str) else {
             continue;
         };
-        if matches!(name, "target" | ".git") {
+        if matches!(name, "target" | "node_modules" | "vendor") || name.starts_with('.') {
             continue;
         }
         if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
