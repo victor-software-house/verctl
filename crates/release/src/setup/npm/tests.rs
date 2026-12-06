@@ -14,6 +14,7 @@ use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
+use crate::bootstrap;
 
 fn sample_pkg(registry: &str, name: &str) -> NpmPackage {
     NpmPackage {
@@ -462,32 +463,42 @@ fn trust_run_at_handles_npm_only_repo_dry_run_without_crates_io_token() {
 }
 
 #[test]
-fn run_before_hook_executes_command_with_npm_package_payload() {
+fn run_npm_before_hook_skips_dry_run_and_executes_on_apply() {
     let suite = Suite::new("setup-npm-before-hook");
     let root = suite.scenario("hook");
     let marker = root.path().join("packages.json");
-    let before = vec![
-        "sh".to_owned(),
-        "-c".to_owned(),
+    let cfg_path = root.file(
+        ".config/ver.toml",
         format!(
-            r#"printf '%s' "$VERCTL_PUBLISH_PACKAGES" > {}"#,
+            indoc! {r#"
+                [publish]
+                before = ["sh", "-c", 'printf "%s" "$VERCTL_PUBLISH_PACKAGES" > {}']
+
+                [[packages]]
+                name = "@acme/web"
+                path = "package.json"
+            "#},
             marker.display()
         ),
-    ];
-    let packages = vec![publish::HookPackage {
-        name: "@acme/web".to_owned(),
-        version: "0.0.0".to_owned(),
-        path: "package.json".to_owned(),
-        publisher: "bun".to_owned(),
-    }];
-    publish::run_before_hook(&before, root.path(), &packages).expect("before hook");
+    );
+    let config = Config::load(&cfg_path).expect("config");
+    let mut pkg = sample_pkg("https://registry.npmjs.org", "@acme/web");
+    pkg.manifest = root.path().join("package.json");
+    let selected = [&pkg];
+
+    bootstrap::run_npm_before_hook(&config, root.path(), &selected, Writes::DryRun)
+        .expect("dry-run skips hook");
+    assert!(!marker.exists(), "dry-run must not execute publish.before");
+
+    bootstrap::run_npm_before_hook(&config, root.path(), &selected, Writes::Apply)
+        .expect("apply runs hook");
     let raw = fs::read_to_string(&marker).expect("read marker");
     let parsed: serde_json::Value = serde_json::from_str(&raw).expect("parse payload");
     assert_eq!(
         parsed,
         json!([{
             "name": "@acme/web",
-            "version": "0.0.0",
+            "version": "0.1.0",
             "path": "package.json",
             "publisher": "bun",
         }])

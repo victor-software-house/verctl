@@ -66,10 +66,10 @@ def check-bundled-files [install_dir: path, live_spec: string, live_skill: strin
   if not ($skill_path | path exists) {
     error make --unspanned { msg: $"✘ installed tree has no ($skill_path)" }
   }
-  if (open --raw $spec_path) != $live_spec {
+  if (open --raw $spec_path | str trim) != ($live_spec | str trim) {
     error make --unspanned { msg: $"✘ ($spec_path) differs from `ver --usage-spec`" }
   }
-  if (open --raw $skill_path) != $live_skill {
+  if (open --raw $skill_path | str trim) != ($live_skill | str trim) {
     error make --unspanned { msg: $"✘ ($skill_path) differs from `ver skill`" }
   }
 }
@@ -191,7 +191,11 @@ def verify-musl [version: string, platforms: list<string>, arch: string] {
       }
     }
 
-    let host_binary = ($binary_in_container | str replace "/work" $work)
+    let install_in_container = (
+      docker-run $work $uid_gid [] ["/work/mise/bin/mise" "where" $TOOL] | str trim
+    )
+    let host_install = ($install_in_container | str replace "/work" $work)
+    let host_binary = ($host_install | path join "bin/ver")
     let interpreter = (check-elf $host_binary "musl")
 
     let skills = (
@@ -201,10 +205,6 @@ def verify-musl [version: string, platforms: list<string>, arch: string] {
       error make --unspanned { msg: "✘ mise skills ls lists no verctl skill" }
     }
 
-    let install_in_container = (
-      docker-run $work $uid_gid [] ["/work/mise/bin/mise" "where" $TOOL] | str trim
-    )
-    let host_install = ($install_in_container | str replace "/work" $work)
     let live_spec = (docker-run $work $uid_gid [] [$binary_in_container "--usage-spec"])
     let live_skill = (docker-run $work $uid_gid [] [$binary_in_container "skill"])
     check-bundled-files $host_install $live_spec $live_skill
