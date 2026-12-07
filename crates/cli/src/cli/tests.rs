@@ -1,3 +1,4 @@
+mod init;
 mod release;
 mod short_flags;
 

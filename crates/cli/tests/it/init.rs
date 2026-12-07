@@ -4,6 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use indoc::{formatdoc, indoc};
+use serde_json::Value;
 use verctl::config::Config;
 
 use crate::common::{Suite, git, on_default_branch, stderr, stdout, verctl};
@@ -123,7 +124,7 @@ fn init_yes_adopts_cargo_bin_repo_and_passes_ver_check() {
         .output()
         .expect("re-run ver init");
     assert!(rerun.status.success(), "{}", stderr(&rerun));
-    let body: serde_json::Value = serde_json::from_str(&stdout(&rerun)).expect("parse rerun JSON");
+    let body: Value = serde_json::from_str(&stdout(&rerun)).expect("parse rerun JSON");
     assert_eq!(body["written"].as_array().map(Vec::len), Some(0));
     assert!(
         body["unchanged"]
@@ -177,9 +178,8 @@ fn init_json_under_clicolor_force_emits_zero_ansi_and_respects_dry_run() {
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(!output.stdout.contains(&0x1b), "JSON must not contain ESC");
 
-    let value: serde_json::Value =
-        serde_json::from_str(&stdout(&output)).expect("parse JSON output");
-    assert_eq!(value["dry_run"], serde_json::Value::Bool(true));
+    let value: Value = serde_json::from_str(&stdout(&output)).expect("parse JSON output");
+    assert_eq!(value["dry_run"], Value::Bool(true));
     assert_eq!(value["packages"][0]["name"], "@example/sdk");
     assert_eq!(value["packages"][0]["via"], "bun");
     assert!(!root.path().join(".config/ver.yaml").exists());

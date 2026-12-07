@@ -720,4 +720,79 @@ fn init_report_renders_tables_and_plain_json() {
     assert_eq!(value["packages"][0]["name"], "sample");
     assert_eq!(value["written"][0], ".config/ver.toml");
     assert_eq!(value["next_steps"][0]["command"], "ver check");
+
+    let cancelled = Report::Init(InitReport {
+        root: "/repo".to_owned(),
+        remote: None,
+        packages: Vec::new(),
+        files: Vec::new(),
+        written: Vec::new(),
+        skipped: Vec::new(),
+        unchanged: Vec::new(),
+        dry_run: true,
+        cancelled: true,
+        notices: Vec::new(),
+        next_steps: vec![InitNextStepRow {
+            label: "skipped".to_owned(),
+            command: "ver check".to_owned(),
+        }],
+        rendered_interactively: false,
+    });
+    let cancelled_pretty = View::new(&format::PRETTY, ColorMode::Never)
+        .width(80)
+        .capture(&cancelled)
+        .expect("cancelled pretty");
+    assert_eq!(
+        cancelled_pretty.text(),
+        formatdoc! {"
+            root    /repo
+            status  canceled
+        "},
+    );
+
+    let dry_run = Report::Init(InitReport {
+        root: "/repo".to_owned(),
+        remote: None,
+        packages: Vec::new(),
+        files: Vec::new(),
+        written: Vec::new(),
+        skipped: Vec::new(),
+        unchanged: Vec::new(),
+        dry_run: true,
+        cancelled: false,
+        notices: Vec::new(),
+        next_steps: Vec::new(),
+        rendered_interactively: false,
+    });
+    let dry_pretty = View::new(&format::PRETTY, ColorMode::Never)
+        .width(80)
+        .capture(&dry_run)
+        .expect("dry run pretty");
+    assert_eq!(
+        dry_pretty.text(),
+        formatdoc! {"
+            root     /repo
+            dry-run  nothing written
+        "},
+    );
+
+    let interactive = Report::Init(InitReport {
+        root: "/repo".to_owned(),
+        remote: None,
+        packages: Vec::new(),
+        files: Vec::new(),
+        written: Vec::new(),
+        skipped: Vec::new(),
+        unchanged: Vec::new(),
+        dry_run: false,
+        cancelled: false,
+        notices: Vec::new(),
+        next_steps: Vec::new(),
+        rendered_interactively: true,
+    });
+    let interactive_pretty = View::new(&format::PRETTY, ColorMode::Never)
+        .width(80)
+        .capture(&interactive)
+        .expect("interactive pretty");
+    assert!(interactive_pretty.text().trim().is_empty());
 }

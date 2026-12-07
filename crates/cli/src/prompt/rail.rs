@@ -167,8 +167,7 @@ impl<R: Read, W: Write> Rail<R, W> {
                 let hint = choice
                     .hint
                     .as_deref()
-                    .map(|text| format!("  {}", self.dim(text)))
-                    .unwrap_or_default();
+                    .map_or_else(String::new, |text| format!("  {}", self.dim(text)));
                 lines.push(format!("{}  {marker} {label}{hint}", self.cyan("│")));
             }
             lines.push(self.dim("└"));
@@ -224,8 +223,7 @@ impl<R: Read, W: Write> Rail<R, W> {
                 let hint = choice
                     .hint
                     .as_deref()
-                    .map(|text| format!("  {}", self.dim(text)))
-                    .unwrap_or_default();
+                    .map_or_else(String::new, |text| format!("  {}", self.dim(text)));
                 let pointer = if index == cursor { ">" } else { " " };
                 lines.push(format!(
                     "{} {pointer}{box_glyph} {label}{hint}",
@@ -251,9 +249,7 @@ impl<R: Read, W: Write> Rail<R, W> {
                 }
                 Key::Char('a' | 'A') => {
                     let target = !checked.iter().all(|is_on| *is_on);
-                    for flag in &mut checked {
-                        *flag = target;
-                    }
+                    checked.fill(target);
                 }
                 Key::Enter => break,
                 Key::Cancel | Key::Escape | Key::Eof => {
