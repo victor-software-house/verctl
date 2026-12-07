@@ -1,5 +1,17 @@
 # Changelog
 
+## verctl [0.10.0-rc.8](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.7...v0.10.0-rc.8) - 2026-12-07
+
+### Changed
+
+- Accept any `2xx` status (including `202 Accepted`) on npm publish, trust, and OIDC writes, and treat duplicate `403 Forbidden` publish refusals as already published.
+  Send `npm-auth-type: web` only on interactive sessions, honor `publishConfig.tag`, fail fast when npm marks a version blocked or staged, and tighten feature flags in `Cargo.toml` ([#622](https://github.com/victor-software-house/verctl/pull/622)).
+- Use `mimalloc` as the global allocator on `cfg(target_env = "musl")` builds to avoid `mallocng` global lock contention in static Linux release binaries ([#618](https://github.com/victor-software-house/verctl/pull/618)).
+
+### Fixed
+
+- **release**: Run `[publish].before` hooks before packing npm tarballs during `ver release bootstrap`, matching `ver release` in CI ([#612](https://github.com/victor-software-house/verctl/pull/612)).
+
 ## verctl [0.10.0-rc.7](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.6...v0.10.0-rc.7) - 2026-12-06
 
 ### Added
