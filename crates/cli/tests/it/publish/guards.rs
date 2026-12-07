@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use indoc::indoc;
+use rstest::rstest;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -111,48 +112,51 @@ fn both_registry_tokens_fail_before_any_work() {
 
 /// A token variable name a shell could not export is a usage error, from the
 /// flag or from its variable.
-#[test]
-fn a_registry_token_variable_that_is_no_name_is_a_usage_error() {
-    let suite = Suite::new("publish-invalid-token-env");
-    let root = suite.scenario("env");
-    let mut outputs = Vec::new();
-    for (label, args, env) in [
-        (
-            "flag",
-            ["release", "--registry-token-env", "1TOKEN"].as_slice(),
-            None,
-        ),
-        (
-            "env",
-            ["release"].as_slice(),
-            Some(("VERCTL_REGISTRY_TOKEN_ENV", "CARGO-TOKEN")),
-        ),
-    ] {
-        let mut command = common::verctl();
-        command
-            .current_dir(root.path())
-            .env("VERCTL_REGISTRY_TOKEN", "t0ken")
-            .args(args);
-        if let Some((key, value)) = env {
-            command.env(key, value);
-        }
-        let output = command.output().unwrap();
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
-        outputs.push(format!("{label}: {}", stderr.trim()));
+#[rstest]
+#[case::flag(
+    "flag",
+    &["release", "--registry-token-env", "1TOKEN"],
+    None,
+    indoc! {r#"
+        ver: invalid value '1TOKEN' for '--registry-token-env <REGISTRY_TOKEN_ENV>':
+        "1TOKEN" is not a variable name: use letters, digits, and underscores, and start
+        with a letter or an underscore
+
+        For more information, try '--help'.
+    "#}
+)]
+#[case::env(
+    "env",
+    &["release"],
+    Some(("VERCTL_REGISTRY_TOKEN_ENV", "CARGO-TOKEN")),
+    indoc! {r#"
+        ver: invalid value 'CARGO-TOKEN' for '--registry-token-env
+        <REGISTRY_TOKEN_ENV>': "CARGO-TOKEN" is not a variable name: use letters,
+        digits, and underscores, and start with a letter or an underscore
+
+        For more information, try '--help'.
+    "#}
+)]
+fn a_registry_token_variable_that_is_no_name_is_a_usage_error(
+    #[case] label: &str,
+    #[case] args: &[&str],
+    #[case] env: Option<(&str, &str)>,
+    #[case] expected: &str,
+) {
+    let suite = Suite::new(&format!("publish-invalid-token-env-{label}"));
+    let root = suite.scenario(label);
+    let mut command = common::verctl();
+    command
+        .current_dir(root.path())
+        .env("VERCTL_REGISTRY_TOKEN", "t0ken")
+        .args(args);
+    if let Some((key, value)) = env {
+        command.env(key, value);
     }
-    insta::assert_snapshot!(outputs.join("\n"), @r#"
-    flag: ver: invalid value '1TOKEN' for '--registry-token-env <REGISTRY_TOKEN_ENV>':
-    "1TOKEN" is not a variable name: use letters, digits, and underscores, and start
-    with a letter or an underscore
-
-    For more information, try '--help'.
-    env: ver: invalid value 'CARGO-TOKEN' for '--registry-token-env
-    <REGISTRY_TOKEN_ENV>': "CARGO-TOKEN" is not a variable name: use letters,
-    digits, and underscores, and start with a letter or an underscore
-
-    For more information, try '--help'.
-    "#);
+    let output = command.output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+    assert_eq!(stderr.trim(), expected.trim());
 }
 
 /// A crate that adopts the release workflow at `0.0.0` has nothing to

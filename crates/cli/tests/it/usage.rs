@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use indoc::formatdoc;
+use rstest::rstest;
 use verctl::env::{MISE_ENV_MARKERS, OUTSIDE_MISE_NOTICE};
 
 use crate::common::{self, Suite, stderr, stdout};
@@ -49,27 +50,29 @@ fn usage_spec_bare_defaults_to_ver() {
 
 /// The usage spec lists none of the verbs 0.8.0 renamed, so neither help nor
 /// completion offers them.
-#[test]
-fn usage_spec_lists_no_renamed_verb() {
+#[rstest]
+#[case::prepare("prepare")]
+#[case::pin("pin")]
+#[case::publish("publish")]
+#[case::assets("assets")]
+fn usage_spec_lists_no_renamed_verb(#[case] removed: &str) {
     let output = ver(&["--usage-spec=ver"]);
     assert!(output.status.success(), "{}", stderr(&output));
     let spec = stdout(&output);
-    for removed in ["prepare", "pin", "publish", "assets"] {
-        assert!(
-            !spec
-                .lines()
-                .any(|line| line.trim_start().starts_with(&format!("cmd {removed} "))),
-            "{}",
-            formatdoc! {"
-                cmd {removed}:
-                {spec}
-            "}
-        );
-    }
+    assert!(
+        !spec
+            .lines()
+            .any(|line| line.trim_start().starts_with(&format!("cmd {removed} "))),
+        "{}",
+        formatdoc! {"
+            cmd {removed}:
+            {spec}
+        "}
+    );
 }
 
 #[test]
-fn version_outside_mise_emits_one_ansi_free_json_notice_and_honors_suppression() {
+fn version_outside_mise_emits_one_ansi_free_json_notice() {
     let suite = Suite::new("usage-outside-mise");
     let root = common::demo_root(&suite);
     let out = ver_outside_mise(root.path(), &["bump", "--dry-run", "--format", "json"])
@@ -82,47 +85,42 @@ fn version_outside_mise_emits_one_ansi_free_json_notice_and_honors_suppression()
     assert!(!raw.contains('\x1b'), "JSON must never contain ANSI: {raw}");
     let parsed: serde_json::Value = serde_json::from_str(&raw).expect("valid JSON");
     assert_eq!(parsed["notices"], serde_json::json!([OUTSIDE_MISE_NOTICE]));
+}
 
-    let suppressed_flag = ver_outside_mise(
-        root.path(),
-        &["--no-mise-notice", "bump", "--dry-run", "--format", "json"],
-    )
-    .output()
-    .expect("spawn ver");
-    assert!(
-        suppressed_flag.status.success(),
-        "{}",
-        stderr(&suppressed_flag)
-    );
-    let parsed_flag: serde_json::Value =
-        serde_json::from_str(&stdout(&suppressed_flag)).expect("valid JSON");
-    assert!(parsed_flag.get("notices").is_none(), "{parsed_flag}");
-
-    for truthy in ["true", "1"] {
-        let suppressed_env =
-            ver_outside_mise(root.path(), &["bump", "--dry-run", "--format", "json"])
-                .env("VERCTL_NO_MISE_NOTICE", truthy)
-                .output()
-                .expect("spawn ver");
-        assert!(
-            suppressed_env.status.success(),
-            "VERCTL_NO_MISE_NOTICE={truthy}: {}",
-            stderr(&suppressed_env)
-        );
-        let parsed_env: serde_json::Value =
-            serde_json::from_str(&stdout(&suppressed_env)).expect("valid JSON");
-        assert!(
-            parsed_env.get("notices").is_none(),
-            "VERCTL_NO_MISE_NOTICE={truthy}: {parsed_env}"
-        );
+#[rstest]
+#[case::no_mise_notice_flag(
+    "flag",
+    &["--no-mise-notice", "bump", "--dry-run", "--format", "json"],
+    None
+)]
+#[case::env_true(
+    "env-true",
+    &["bump", "--dry-run", "--format", "json"],
+    Some(("VERCTL_NO_MISE_NOTICE", "true"))
+)]
+#[case::env_one(
+    "env-one",
+    &["bump", "--dry-run", "--format", "json"],
+    Some(("VERCTL_NO_MISE_NOTICE", "1"))
+)]
+#[case::inside_mise(
+    "inside-mise",
+    &["bump", "--dry-run", "--format", "json"],
+    Some(("MISE_TASK_NAME", "release"))
+)]
+fn version_outside_mise_notice_is_suppressed(
+    #[case] case_name: &str,
+    #[case] args: &[&str],
+    #[case] extra_env: Option<(&str, &str)>,
+) {
+    let suite = Suite::new(&format!("usage-outside-mise-{case_name}"));
+    let root = common::demo_root(&suite);
+    let mut cmd = ver_outside_mise(root.path(), args);
+    if let Some((key, value)) = extra_env {
+        cmd.env(key, value);
     }
-
-    let inside = ver_outside_mise(root.path(), &["bump", "--dry-run", "--format", "json"])
-        .env("MISE_TASK_NAME", "release")
-        .output()
-        .expect("spawn ver");
-    assert!(inside.status.success(), "{}", stderr(&inside));
-    let parsed_inside: serde_json::Value =
-        serde_json::from_str(&stdout(&inside)).expect("valid JSON");
-    assert!(parsed_inside.get("notices").is_none(), "{parsed_inside}");
+    let out = cmd.output().expect("spawn ver");
+    assert!(out.status.success(), "{case_name}: {}", stderr(&out));
+    let parsed: serde_json::Value = serde_json::from_str(&stdout(&out)).expect("valid JSON");
+    assert!(parsed.get("notices").is_none(), "{case_name}: {parsed}");
 }

@@ -31,9 +31,11 @@ async fn a_missing_owner_stops_the_release_before_the_draft() {
     demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
     ");
     let seen = requests(&github).await;
-    for write in ["POST", "PATCH", "DELETE"] {
-        assert!(!sent(&seen, write, "/"), "{write}: {seen:?}");
-    }
+    assert!(
+        seen.iter()
+            .all(|(by, _)| !matches!(by.as_str(), "POST" | "PATCH" | "DELETE")),
+        "{seen:?}"
+    );
     assert!(!sent(&seen, "GET", "/__upload/"), "{seen:?}");
 }
 

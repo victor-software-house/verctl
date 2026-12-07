@@ -1,4 +1,5 @@
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 use verctl::config::Config;
 use verctl::fragment::parse_str;
 use verctl::prepare;
@@ -242,18 +243,15 @@ fn a_missing_version_file_starts_at_0_0_0() {
     assert_eq!(after, "0.0.1\n");
 }
 
-#[test]
-fn a_version_file_with_more_than_a_version_fails() {
-    for raw in [
-        "version 1.2.3\n",
-        indoc! {"
-            1.2.3
-            notes
-        "},
-    ] {
-        let error = bump_version_file(Some(raw)).expect_err(raw);
-        assert!(format!("{error:#}").contains("VERSION"), "{raw}: {error:#}");
-    }
+#[rstest]
+#[case::prefixed_word("version 1.2.3\n")]
+#[case::trailing_notes(indoc! {"
+    1.2.3
+    notes
+"})]
+fn a_version_file_with_more_than_a_version_fails(#[case] raw: &str) {
+    let error = bump_version_file(Some(raw)).expect_err(raw);
+    assert!(format!("{error:#}").contains("VERSION"), "{raw}: {error:#}");
 }
 
 /// A `VERSION` path whose directory is missing is a wrong path, so it is never

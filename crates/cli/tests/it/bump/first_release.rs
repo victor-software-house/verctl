@@ -1,6 +1,7 @@
 use std::slice;
 
 use indoc::indoc;
+use rstest::rstest;
 use verctl::bump::{FirstRelease, apply};
 use verctl::config::Config;
 use verctl::fragment::{Bump, parse_str};
@@ -17,19 +18,18 @@ fn a_new_package_takes_a_patch() {
     );
 }
 
-#[test]
-fn a_new_package_refuses_minor_and_major() {
-    let lines: Vec<String> = [Bump::Minor, Bump::Major]
-        .into_iter()
-        .map(|bump| {
-            let error = apply("0.0.0", bump, FirstRelease::Patch).expect_err("refused");
-            format!("{bump:?}: {error:#}")
-        })
-        .collect();
-    insta::assert_snapshot!(lines.join("\n"), @"
-    Minor: 0.0.0 refuses a minor bump: a new package releases 0.0.1 first, from a patch fragment; set `first_minor: true` on the package to open at 0.1.0
-    Major: 0.0.0 refuses a major bump: a new package releases 0.0.1 first, from a patch fragment; set `first_minor: true` on the package to open at 0.1.0
-    ");
+#[rstest]
+#[case::minor(
+    Bump::Minor,
+    "0.0.0 refuses a minor bump: a new package releases 0.0.1 first, from a patch fragment; set `first_minor: true` on the package to open at 0.1.0"
+)]
+#[case::major(
+    Bump::Major,
+    "0.0.0 refuses a major bump: a new package releases 0.0.1 first, from a patch fragment; set `first_minor: true` on the package to open at 0.1.0"
+)]
+fn a_new_package_refuses_minor_and_major(#[case] bump: Bump, #[case] expected: &str) {
+    let error = apply("0.0.0", bump, FirstRelease::Patch).expect_err("refused");
+    assert_eq!(format!("{error:#}"), expected);
 }
 
 #[test]

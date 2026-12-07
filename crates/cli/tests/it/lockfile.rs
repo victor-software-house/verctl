@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 use verctl::config::Config;
 use verctl::lockfile::{Change, Format, Kind, Lockfile, kind};
 use verctl::{content, versions};
@@ -31,25 +32,24 @@ fn member(label: &str, name: &str, from: &str, to: &str) -> Change {
     }
 }
 
-#[test]
-fn a_file_name_decides_how_check_reads_a_lockfile() {
-    let cases = [
-        ("Cargo.lock", Some(Kind::Parsed(Format::Cargo))),
-        ("web/bun.lock", Some(Kind::Parsed(Format::Bun))),
-        ("package-lock.json", Some(Kind::Parsed(Format::Npm))),
-        ("npm-shrinkwrap.json", Some(Kind::Parsed(Format::Npm))),
-        ("uv.lock", Some(Kind::Parsed(Format::Uv))),
-        ("pnpm-lock.yaml", Some(Kind::Unchanged)),
-        ("poetry.lock", Some(Kind::Unchanged)),
-        ("pdm.lock", Some(Kind::Unchanged)),
-        ("yarn.lock", Some(Kind::Unreadable)),
-        ("bun.lockb", Some(Kind::Unreadable)),
-        ("mise.lock", None),
-        ("Cargo.toml", None),
-    ];
-    for (path, expected) in cases {
-        assert_eq!(kind(Path::new(path)), expected, "{path}");
-    }
+#[rstest]
+#[case::cargo_lock("Cargo.lock", Some(Kind::Parsed(Format::Cargo)))]
+#[case::bun_lock("web/bun.lock", Some(Kind::Parsed(Format::Bun)))]
+#[case::package_lock("package-lock.json", Some(Kind::Parsed(Format::Npm)))]
+#[case::npm_shrinkwrap("npm-shrinkwrap.json", Some(Kind::Parsed(Format::Npm)))]
+#[case::uv_lock("uv.lock", Some(Kind::Parsed(Format::Uv)))]
+#[case::pnpm_lock("pnpm-lock.yaml", Some(Kind::Unchanged))]
+#[case::poetry_lock("poetry.lock", Some(Kind::Unchanged))]
+#[case::pdm_lock("pdm.lock", Some(Kind::Unchanged))]
+#[case::yarn_lock("yarn.lock", Some(Kind::Unreadable))]
+#[case::bun_lockb("bun.lockb", Some(Kind::Unreadable))]
+#[case::mise_lock("mise.lock", None)]
+#[case::cargo_toml("Cargo.toml", None)]
+fn a_file_name_decides_how_check_reads_a_lockfile(
+    #[case] path: &str,
+    #[case] expected: Option<Kind>,
+) {
+    assert_eq!(kind(Path::new(path)), expected, "{path}");
 }
 
 #[test]
@@ -225,19 +225,16 @@ fn a_uv_package_that_moves_is_a_change() {
     assert_eq!(changes, [Change::Changed("six".to_owned())]);
 }
 
-#[test]
-fn a_lockfile_that_does_not_parse_is_an_error() {
-    for (format, input) in [
-        (Format::Cargo, "[[package]"),
-        (Format::Bun, ""),
-        (Format::Npm, "{"),
-    ] {
-        let error = Lockfile::parse(format, input).unwrap_err();
-        assert!(
-            !format!("{error:#}").is_empty(),
-            "parse error for {format:?} must explain the failure"
-        );
-    }
+#[rstest]
+#[case::cargo(Format::Cargo, "[[package]")]
+#[case::bun(Format::Bun, "")]
+#[case::npm(Format::Npm, "{")]
+fn a_lockfile_that_does_not_parse_is_an_error(#[case] format: Format, #[case] input: &str) {
+    let error = Lockfile::parse(format, input).unwrap_err();
+    assert!(
+        !format!("{error:#}").is_empty(),
+        "parse error for {format:?} must explain the failure"
+    );
 }
 
 const EXCLUDED_BENCH_FILES: &[(&str, &str)] = &[
