@@ -27,8 +27,8 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_mins(5);
 /// Structured outcome of a direct npm `PUT /<escaped-name>` publish request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NpmPublishOutcome {
-    /// Registry accepted the package version (`200 OK`, `201 Created`, or
-    /// `202 Accepted`).
+    /// Registry accepted the package version (any `2xx` status, including
+    /// `200 OK`, `201 Created`, and `202 Accepted` for async/staged publishes).
     Published,
     /// Registry reported the package version already exists (`409 Conflict`).
     AlreadyPublished,
@@ -206,7 +206,7 @@ pub fn npm_version_status(
 /// # Errors
 ///
 /// Returns an error when the HTTP request fails or the registry refuses the
-/// upload with a status other than `200`, `201`, `202`, `409`, or `429`.
+/// upload with a status other than `2xx`, `409`, or `429`.
 pub fn npm_publish(
     registry: &str,
     token: &str,
@@ -244,9 +244,7 @@ pub fn npm_publish(
             .map(str::to_owned);
         let text = response.text().await.unwrap_or_default();
         match status {
-            StatusCode::OK | StatusCode::CREATED | StatusCode::ACCEPTED => {
-                Ok(NpmPublishOutcome::Published)
-            }
+            status if status.is_success() => Ok(NpmPublishOutcome::Published),
             StatusCode::CONFLICT => Ok(NpmPublishOutcome::AlreadyPublished),
             StatusCode::TOO_MANY_REQUESTS => {
                 let retry_at = retry_after.as_deref().and_then(parse_retry_after);

@@ -241,7 +241,7 @@ pub fn npm_create_github_trust_checked(
         let headers = response.headers().clone();
         let retry_after = header_str(&headers, "retry-after");
         let text = response.text().await.unwrap_or_default();
-        if matches!(status, StatusCode::OK | StatusCode::CREATED) {
+        if status.is_success() {
             return Ok(NpmTrustOutcome::Ready(()));
         }
         if status == StatusCode::TOO_MANY_REQUESTS {

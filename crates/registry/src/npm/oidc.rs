@@ -67,7 +67,7 @@ pub fn npm_exchange_oidc_token(
             .map_err(|error| unanswered(error, &url))?;
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
-        if !matches!(status, StatusCode::OK | StatusCode::CREATED) {
+        if !status.is_success() {
             let detail = npm_error_reason(&body);
             if detail.is_empty() {
                 bail!("npm OIDC token exchange for {package_name} failed: {status}")
