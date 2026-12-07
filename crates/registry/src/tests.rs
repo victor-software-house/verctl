@@ -4,6 +4,7 @@ use std::panic;
 use std::time::Duration;
 
 use indoc::indoc;
+use rstest::rstest;
 use tokio::task;
 use verctl_core::lookup;
 use verctl_test_support::{Root, Suite};
@@ -59,17 +60,27 @@ async fn index_answers(
 }
 
 /// A rate limit or a 5xx is no answer, so `status` reports the check as
-/// not run. A plain 403 is a refusal and stays an error.
+/// not run.
+#[rstest]
+#[case::too_many_requests(429, None)]
+#[case::rate_limited_forbidden(403, Some(("x-ratelimit-remaining", "0")))]
+#[case::service_unavailable(503, None)]
 #[tokio::test]
-async fn an_index_that_cannot_answer_now_is_a_lookup_that_cannot_run() {
-    for response in [
-        ResponseTemplate::new(429),
-        ResponseTemplate::new(403).insert_header("x-ratelimit-remaining", "0"),
-        ResponseTemplate::new(503),
-    ] {
-        let error = index_answers(response, "demo", "0.4.5").await.unwrap_err();
-        assert!(lookup::is_unavailable(&error), "{error:#}");
-    }
+async fn an_index_that_cannot_answer_now_is_a_lookup_that_cannot_run(
+    #[case] status: u16,
+    #[case] header: Option<(&str, &str)>,
+) {
+    let response = header.map_or_else(
+        || ResponseTemplate::new(status),
+        |(name, value)| ResponseTemplate::new(status).insert_header(name, value),
+    );
+    let error = index_answers(response, "demo", "0.4.5").await.unwrap_err();
+    assert!(lookup::is_unavailable(&error), "{error:#}");
+}
+
+/// A plain 403 is a refusal and stays an error.
+#[tokio::test]
+async fn a_plain_forbidden_index_answer_stays_an_error() {
     let error = index_answers(ResponseTemplate::new(403), "demo", "0.4.5")
         .await
         .unwrap_err();

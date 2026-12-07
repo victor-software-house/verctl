@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use rstest::rstest;
 use serde_json::{Value, json};
 use tokio::task::spawn_blocking;
 use verctl_core::publisher_spec::NpmPacker;
@@ -30,9 +31,17 @@ fn e2e_fixture_seeds_manifest_readme_and_yarn_config() {
     assert!(yarn_dir.exists(".yarnrc.yml"));
 }
 
+#[rstest]
+#[case::bun("bun", NpmPacker::Bun)]
+#[case::pnpm("pnpm", NpmPacker::Pnpm)]
+#[case::npm("npm", NpmPacker::Npm)]
+#[case::yarn("yarn", NpmPacker::Yarn)]
 #[tokio::test]
 #[ignore = "requires MISE_ENV=e2e with pinned bun, pnpm, npm, and yarn on PATH"]
-async fn real_packers_pack_and_publish_to_mock_registry() {
+async fn real_packers_pack_and_publish_to_mock_registry(
+    #[case] label: &str,
+    #[case] packer: NpmPacker,
+) {
     let suite = suite!();
     let expected_readme = fixtures!("npm_packer_e2e").read("base/README.md");
     let server = MockServer::start().await;
@@ -52,57 +61,48 @@ async fn real_packers_pack_and_publish_to_mock_registry() {
         .mount(&server)
         .await;
 
-    for (label, packer) in [
-        ("bun", NpmPacker::Bun),
-        ("pnpm", NpmPacker::Pnpm),
-        ("npm", NpmPacker::Npm),
-        ("yarn", NpmPacker::Yarn),
-    ] {
-        let dir = seed_package(&suite, label, packer);
-        let manifest_path = dir.join("package.json");
-        let req_uri = uri.clone();
-        let outcome = spawn_blocking(move || {
-            let packed = pack_publish_document_with(
-                packer,
-                &manifest_path,
-                "@verctl-e2e/demo",
-                "1.2.3",
-                "public",
-                &req_uri,
-                "latest",
-            )?;
-            npm_publish(&req_uri, "e2e-token", &packed, None)
-        })
-        .await
-        .expect("join")
-        .unwrap_or_else(|err| panic!("{label} real packer E2E failed: {err:#}"));
-        assert_eq!(outcome, NpmPublishOutcome::Published, "{label} publish");
-    }
+    let dir = seed_package(&suite, label, packer);
+    let manifest_path = dir.join("package.json");
+    let outcome = spawn_blocking(move || {
+        let packed = pack_publish_document_with(
+            packer,
+            &manifest_path,
+            "@verctl-e2e/demo",
+            "1.2.3",
+            "public",
+            &uri,
+            "latest",
+        )?;
+        npm_publish(&uri, "e2e-token", &packed, None)
+    })
+    .await
+    .expect("join")
+    .unwrap_or_else(|err| panic!("{label} real packer E2E failed: {err:#}"));
+    assert_eq!(outcome, NpmPublishOutcome::Published, "{label} publish");
 
     let docs = captured.lock().expect("lock");
-    assert_eq!(docs.len(), 4, "all four packers uploaded a document");
-    for doc in docs.iter() {
-        assert_eq!(doc["name"], "@verctl-e2e/demo");
-        assert_eq!(doc["access"], "public");
-        assert_eq!(doc["readme"], expected_readme);
-        assert_eq!(doc["versions"]["1.2.3"]["readmeFilename"], "README.md");
-        let dist = &doc["versions"]["1.2.3"]["dist"];
-        assert!(
-            dist["integrity"]
-                .as_str()
-                .is_some_and(|val| val.starts_with("sha512-")),
-            "missing sha512 integrity: {dist}"
-        );
-        assert_eq!(
-            dist["shasum"].as_str().map(str::len),
-            Some(40),
-            "missing 40-char sha1 shasum: {dist}"
-        );
-        assert!(
-            doc["_attachments"]["@verctl-e2e/demo-1.2.3.tgz"]["data"]
-                .as_str()
-                .is_some_and(|data| !data.is_empty()),
-            "missing base64 tarball attachment"
-        );
-    }
+    assert_eq!(docs.len(), 1, "{label} uploaded one document");
+    let doc = &docs[0];
+    assert_eq!(doc["name"], "@verctl-e2e/demo");
+    assert_eq!(doc["access"], "public");
+    assert_eq!(doc["readme"], expected_readme);
+    assert_eq!(doc["versions"]["1.2.3"]["readmeFilename"], "README.md");
+    let dist = &doc["versions"]["1.2.3"]["dist"];
+    assert!(
+        dist["integrity"]
+            .as_str()
+            .is_some_and(|val| val.starts_with("sha512-")),
+        "missing sha512 integrity: {dist}"
+    );
+    assert_eq!(
+        dist["shasum"].as_str().map(str::len),
+        Some(40),
+        "missing 40-char sha1 shasum: {dist}"
+    );
+    assert!(
+        doc["_attachments"]["@verctl-e2e/demo-1.2.3.tgz"]["data"]
+            .as_str()
+            .is_some_and(|data| !data.is_empty()),
+        "missing base64 tarball attachment"
+    );
 }

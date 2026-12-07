@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use rstest::rstest;
 use verctl_test_support::Suite;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -73,38 +74,36 @@ async fn an_upload_goes_to_the_drafts_id_when_two_drafts_share_the_tag() {
     assert!(url.ends_with("/app.tar.gz"), "{url}");
 }
 
+#[rstest]
+#[case::tar_gz("app_1.0.0_linux_x64.tar.gz", "application/gzip")]
+#[case::zip("app_1.0.0_macos_arm64.zip", "application/zip")]
+#[case::pkg("App.pkg", "application/octet-stream")]
+#[case::dmg("App.dmg", "application/x-apple-diskimage")]
+#[case::deb("app_1.0.0_amd64.deb", "application/vnd.debian.binary-package")]
+#[case::rpm("app-1.0.0.rpm", "application/x-rpm")]
+#[case::msi("app-1.0.0.msi", "application/x-msi")]
+#[case::json("packslip.sigstore.json", "application/json")]
+#[case::sha256("app.tar.gz.sha256", "text/plain; charset=utf-8")]
+#[case::bin("App.bin", "application/octet-stream")]
 #[tokio::test]
-async fn asset_uploads_send_content_type_by_extension() {
-    for (name, expected_type) in [
-        ("app_1.0.0_linux_x64.tar.gz", "application/gzip"),
-        ("app_1.0.0_macos_arm64.zip", "application/zip"),
-        ("App.pkg", "application/octet-stream"),
-        ("App.dmg", "application/x-apple-diskimage"),
-        (
-            "app_1.0.0_amd64.deb",
-            "application/vnd.debian.binary-package",
-        ),
-        ("app-1.0.0.rpm", "application/x-rpm"),
-        ("app-1.0.0.msi", "application/x-msi"),
-        ("packslip.sigstore.json", "application/json"),
-        ("app.tar.gz.sha256", "text/plain; charset=utf-8"),
-        ("App.bin", "application/octet-stream"),
-    ] {
-        let server = MockServer::start().await;
-        let uri = server.uri();
-        mount_draft_asset_upload(&server, name, expected_type, 5).await;
-        let url = crate::upload_release_asset_with(
-            &crab(&uri),
-            &repo(),
-            crate::Target::Id { id: 2, tag: TAG },
-            name,
-            bytes::Bytes::from_static(b"bytes"),
-            &[Duration::ZERO; 2],
-        )
-        .await
-        .unwrap();
-        assert!(url.ends_with(&format!("/{name}")), "{name}: {url}");
-    }
+async fn asset_uploads_send_content_type_by_extension(
+    #[case] name: &str,
+    #[case] expected_type: &str,
+) {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+    mount_draft_asset_upload(&server, name, expected_type, 5).await;
+    let url = crate::upload_release_asset_with(
+        &crab(&uri),
+        &repo(),
+        crate::Target::Id { id: 2, tag: TAG },
+        name,
+        bytes::Bytes::from_static(b"bytes"),
+        &[Duration::ZERO; 2],
+    )
+    .await
+    .unwrap();
+    assert!(url.ends_with(&format!("/{name}")), "{name}: {url}");
 }
 
 fn upload_target_json(uri: &str, assets: &serde_json::Value) -> Mock {

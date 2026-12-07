@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use indoc::indoc;
+use rstest::rstest;
 use verctl_core::config::{Config, PublishOptions};
 use verctl_registry::Check;
 use verctl_test_support::{Root, Suite};
@@ -369,47 +370,47 @@ fn bun_options_and_publish_config_resolve_direct_npm_upload() {
     assert_eq!(npm.dist_tag, "rc");
 }
 
-#[test]
-fn npm_packer_auto_detects_lockfiles_and_accepts_explicit_publishers() {
+#[rstest]
+#[case::pnpm("pnpm-lock.yaml", NpmPacker::Pnpm)]
+#[case::yarn("yarn.lock", NpmPacker::Yarn)]
+#[case::npm("package-lock.json", NpmPacker::Npm)]
+#[case::bun("bun.lock", NpmPacker::Bun)]
+fn npm_packer_auto_detects_lockfiles_and_accepts_explicit_publishers(
+    #[case] lockfile: &str,
+    #[case] expected: NpmPacker,
+) {
     let suite = Suite::new("publisher-npm-packers");
-    for (lockfile, expected) in [
-        ("pnpm-lock.yaml", NpmPacker::Pnpm),
-        ("yarn.lock", NpmPacker::Yarn),
-        ("package-lock.json", NpmPacker::Npm),
-        ("bun.lock", NpmPacker::Bun),
-    ] {
-        let root = suite.scenario(expected.as_str());
-        root.file(
-            "package.json",
-            r#"{"name": "@acme/pkg", "version": "1.0.0"}"#,
-        );
-        root.file(lockfile, "");
-        let config = Config::parse(indoc! {"
-            packages:
-              - name: pkg
-                path: package.json
-                publish:
-                  provenance: true
-        "})
-        .unwrap();
-        let (label, _, argv) =
-            resolve_for_version(&config, &config.packages[0], root.path(), "1.0.0").unwrap();
-        assert_eq!(label, format!("{}, provenance", expected.as_str()));
-        assert_eq!(
-            argv.first().map(String::as_str),
-            Some(expected.as_str()),
-            "inferred recipe argv must match lockfile packer"
-        );
-        let entry = publish::Entry {
-            name: "pkg".into(),
-            label,
-            noun: "package".into(),
-            version: "1.0.0".into(),
-            argv,
-        };
-        let found = uploads(&config, &config.packages[0], root.path(), &entry).unwrap();
-        let npm = found[0].npm.as_ref().expect("direct npm upload");
-        assert_eq!(npm.packer, expected);
-        assert_eq!(npm.provenance, NpmProvenance::Always);
-    }
+    let root = suite.scenario(expected.as_str());
+    root.file(
+        "package.json",
+        r#"{"name": "@acme/pkg", "version": "1.0.0"}"#,
+    );
+    root.file(lockfile, "");
+    let config = Config::parse(indoc! {"
+        packages:
+          - name: pkg
+            path: package.json
+            publish:
+              provenance: true
+    "})
+    .unwrap();
+    let (label, _, argv) =
+        resolve_for_version(&config, &config.packages[0], root.path(), "1.0.0").unwrap();
+    assert_eq!(label, format!("{}, provenance", expected.as_str()));
+    assert_eq!(
+        argv.first().map(String::as_str),
+        Some(expected.as_str()),
+        "inferred recipe argv must match lockfile packer"
+    );
+    let entry = publish::Entry {
+        name: "pkg".into(),
+        label,
+        noun: "package".into(),
+        version: "1.0.0".into(),
+        argv,
+    };
+    let found = uploads(&config, &config.packages[0], root.path(), &entry).unwrap();
+    let npm = found[0].npm.as_ref().expect("direct npm upload");
+    assert_eq!(npm.packer, expected);
+    assert_eq!(npm.provenance, NpmProvenance::Always);
 }

@@ -1,5 +1,6 @@
 use ctl_core::input::Input;
 use indoc::indoc;
+use rstest::rstest;
 use verctl_core::config::{Assets, Config, MacosSigning};
 
 use super::super::{
@@ -222,52 +223,62 @@ fn an_old_config_names_its_targets_whatever_else_it_holds() {
     assert_eq!(declared.assets.unwrap().0, ["linux-x64", "darwin-arm64"]);
 }
 
+const PACKED_SETTINGS_YAML: &str = indoc! {"
+    packages:
+      - name: demo
+        path: Cargo.toml
+    assets:
+      bin: demo
+      prepare: [rustup]
+      build: [cargo]
+      dir: dist
+      files: [demo]
+      generated:
+        - path: share/demo.txt
+          run: [spec]
+      linux-x64: {}
+"};
+
+const SINGLE_BINARY_SETTINGS_YAML: &str = indoc! {"
+    packages:
+      - name: demo
+        path: Cargo.toml
+    assets:
+      binary: target/{triple}/release/{bin}
+      linux-x64: {}
+"};
+
 /// Every setting [`Assets::SETTINGS`] names is a field of the schema, so
 /// none of them can be read as a target.
+#[rstest]
+#[case::packed(PACKED_SETTINGS_YAML)]
+#[case::single_binary(SINGLE_BINARY_SETTINGS_YAML)]
+fn asset_settings_are_not_read_as_targets(#[case] yaml: &str) {
+    let config = Config::parse(yaml).unwrap();
+    let assets = config.assets.unwrap();
+    assert_eq!(assets.targets.keys().collect::<Vec<_>>(), ["linux-x64"]);
+    let ids = Input::new("config.yaml", yaml)
+        .parse::<DeclaredTargets>()
+        .unwrap()
+        .assets
+        .unwrap()
+        .0;
+    assert_eq!(ids, ["linux-x64"], "{yaml}");
+}
+
+/// Every key in [`Assets::SETTINGS`] is exercised once across the schema
+/// fixtures above.
 #[test]
 fn the_asset_settings_match_the_schema() {
-    let packed = indoc! {"
-        packages:
-          - name: demo
-            path: Cargo.toml
-        assets:
-          bin: demo
-          prepare: [rustup]
-          build: [cargo]
-          dir: dist
-          files: [demo]
-          generated:
-            - path: share/demo.txt
-              run: [spec]
-          linux-x64: {}
-    "};
-    let single = indoc! {"
-        packages:
-          - name: demo
-            path: Cargo.toml
-        assets:
-          binary: target/{triple}/release/{bin}
-          linux-x64: {}
-    "};
-    let mut seen = Vec::new();
-    for yaml in [packed, single] {
-        let config = Config::parse(yaml).unwrap();
-        let assets = config.assets.unwrap();
-        assert_eq!(assets.targets.keys().collect::<Vec<_>>(), ["linux-x64"]);
-        let ids = Input::new("config.yaml", yaml)
-            .parse::<DeclaredTargets>()
-            .unwrap()
-            .assets
-            .unwrap()
-            .0;
-        assert_eq!(ids, ["linux-x64"], "{yaml}");
-        seen.extend(
+    let mut seen: Vec<&str> = [PACKED_SETTINGS_YAML, SINGLE_BINARY_SETTINGS_YAML]
+        .into_iter()
+        .flat_map(|yaml| {
             Assets::SETTINGS
                 .iter()
                 .copied()
-                .filter(|key| yaml.contains(&format!("  {key}:"))),
-        );
-    }
+                .filter(move |key| yaml.contains(&format!("  {key}:")))
+        })
+        .collect();
     seen.sort_unstable();
     let mut settings = Assets::SETTINGS.to_vec();
     settings.sort_unstable();

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 use verctl_core::config::Config;
 use verctl_registry::Check;
 use verctl_test_support::{Root, Suite};
@@ -170,23 +171,20 @@ fn the_tag_is_the_first_prerelease_identifier() {
 /// A first identifier the `prerelease` setting would refuse never becomes
 /// the tag: npm refuses a range such as `0`, `x` or `v1`, and `latest` is
 /// every plain install's.
-#[test]
-fn a_prerelease_with_an_unusable_tag_uploads_under_next() {
-    for version in [
-        "1.0.0-0",
-        "2.0.0-1.rc",
-        "1.0.0-x.1",
-        "1.0.0-X.1",
-        "1.0.0-latest.1",
-        "1.0.0-v1.1",
-        "1.0.0-RC.1",
-    ] {
-        assert_eq!(
-            super::prerelease_tag(version).as_deref(),
-            Some("next"),
-            "{version}"
-        );
-    }
+#[rstest]
+#[case::zero("1.0.0-0")]
+#[case::numeric("2.0.0-1.rc")]
+#[case::lower_x("1.0.0-x.1")]
+#[case::upper_x("1.0.0-X.1")]
+#[case::latest("1.0.0-latest.1")]
+#[case::v_prefix("1.0.0-v1.1")]
+#[case::uppercase_rc("1.0.0-RC.1")]
+fn a_prerelease_with_an_unusable_tag_uploads_under_next(#[case] version: &str) {
+    assert_eq!(
+        super::prerelease_tag(version).as_deref(),
+        Some("next"),
+        "{version}"
+    );
 }
 
 /// An empty upload command means release-only, so only `publisher: none`
