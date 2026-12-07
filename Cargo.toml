@@ -70,6 +70,9 @@ insta = { version = "=1.49.0", default-features = false, features = [
 ] }
 jsonc-parser = { version = "0.34.2", features = ["cst"] }
 libc = { version = "0.2.191", default-features = false }
+# musl's default mallocng allocator contends on a global lock under parallel
+# work, so static musl release builds allocate with mimalloc.
+mimalloc = { version = "0.1.52", default-features = false }
 minijinja = { version = "2.24.0", default-features = false, features = [
   "builtins",
   "macros",

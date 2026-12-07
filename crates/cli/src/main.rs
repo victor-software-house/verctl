@@ -17,6 +17,12 @@ use commands::{
 };
 use presentation::{InstructionsReport, Report, SkillReport};
 
+/// musl's default allocator (`mallocng`) contends on a global lock under
+/// parallel work, so static musl release builds allocate with mimalloc.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> ExitCode {
     App::<Cli>::new("ver")
         .completion()
