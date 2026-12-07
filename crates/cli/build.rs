@@ -30,8 +30,7 @@ fn verctl_release_github_sha() -> Option<String> {
         Some("push" | "workflow_dispatch")
     );
     let is_release_ref = env::var("GITHUB_REF")
-        .ok()
-        .is_some_and(|git_ref| git_ref == "refs/heads/main" || git_ref.starts_with("refs/tags/"));
+        .is_ok_and(|git_ref| git_ref == "refs/heads/main" || git_ref.starts_with("refs/tags/"));
     if !(is_verctl_repo && is_release_event && is_release_ref) {
         return None;
     }

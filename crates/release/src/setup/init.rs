@@ -23,7 +23,8 @@ pub use inspect::inspect;
 pub use plan::{apply, plan};
 pub use render::{
     DEFAULT_MISE_MIN_VERSION, DEFAULT_PACKSLIP_VERSION, PACKSLIP_TOOL_KEY, VERCTL_TOOL_KEY,
-    render_mise_toml, render_packslip_manifest, render_release_workflow, render_ver_config,
+    render_changeset_readme, render_mise_toml, render_packslip_manifest, render_release_workflow,
+    render_ver_config,
 };
 
 /// Configuration file format written under `.config/`.
@@ -348,10 +349,10 @@ fn serialize_remote<S>(remote: &Option<Repo>, serializer: S) -> Result<S::Ok, S:
 where
     S: Serializer,
 {
-    match remote {
-        Some(repo) => serializer.serialize_str(&format!("{}/{}", repo.owner, repo.name)),
-        None => serializer.serialize_none(),
-    }
+    remote.as_ref().map_or_else(
+        || serializer.serialize_none(),
+        |repo| serializer.serialize_str(&format!("{}/{}", repo.owner, repo.name)),
+    )
 }
 
 impl RepoInspection {

@@ -28,10 +28,8 @@ pub fn inspect(start_dir: &Path) -> Result<RepoInspection> {
     let canonical_start = start_dir
         .canonicalize()
         .with_context(|| format!("resolve directory {}", start_dir.display()))?;
-    let (root, is_git_repo) = match verctl_git::workdir_covering(&canonical_start) {
-        Some(workdir) => (workdir, true),
-        None => (canonical_start, false),
-    };
+    let (root, is_git_repo) = verctl_git::workdir_covering(&canonical_start)
+        .map_or((canonical_start, false), |workdir| (workdir, true));
     let remote = forge::repo(&root).ok();
     let default_branch = verctl_git::upstream_default_branch(&root)
         .or_else(|| verctl_git::current_branch(&root))
@@ -561,7 +559,7 @@ fn inspect_existing_files(root: &Path, notices: &mut Vec<String>) -> ExistingFil
 
     let workflow_path = root.join(".github/workflows/release.yml");
     let has_release_workflow = workflow_path.is_file();
-    let workflow_uses_verctl = fs::read_to_string(&workflow_path).ok().is_some_and(|text| {
+    let workflow_uses_verctl = fs::read_to_string(&workflow_path).is_ok_and(|text| {
         text.contains("victor-software-house/verctl/.github/workflows/release.yml")
     });
 

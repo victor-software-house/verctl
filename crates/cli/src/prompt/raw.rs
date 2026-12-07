@@ -37,9 +37,8 @@ fn read_stdin_unix(buf: &mut [u8]) -> io::Result<usize> {
         // the call.
         let count = unsafe { libc::read(libc::STDIN_FILENO, buf.as_mut_ptr().cast(), buf.len()) };
         if count >= 0 {
-            return usize::try_from(count).map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidData, "negative byte count from read")
-            });
+            return usize::try_from(count)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error));
         }
         let err = io::Error::last_os_error();
         if err.kind() != io::ErrorKind::Interrupted {

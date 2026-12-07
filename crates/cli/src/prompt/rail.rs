@@ -18,6 +18,7 @@ pub(crate) enum RedrawMode {
     /// Erase the active widget frame before redrawing or collapsing (real TTY).
     Ansi,
     /// Append frames sequentially without cursor movement (plain test output).
+    #[cfg(test)]
     Linear,
 }
 
