@@ -4,6 +4,50 @@ use std::io::Write;
 #[cfg(unix)]
 use std::mem::MaybeUninit;
 
+/// Unbuffered reader over `stdin` (`fd 0` on Unix) so `libc::poll` on
+/// `STDIN_FILENO` sees trailing bytes of multi-byte ANSI escape sequences
+/// instead of having `std::io::Stdin` swallow them into a userspace buffer.
+#[derive(Debug, Default)]
+pub(crate) struct RawStdin;
+
+impl io::Read for RawStdin {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        #[cfg(unix)]
+        {
+            read_stdin_unix(buf)
+        }
+        #[cfg(not(unix))]
+        {
+            io::stdin().read(buf)
+        }
+    }
+}
+
+#[cfg(unix)]
+fn read_stdin_unix(buf: &mut [u8]) -> io::Result<usize> {
+    if buf.is_empty() {
+        return Ok(0);
+    }
+    loop {
+        #[expect(
+            unsafe_code,
+            reason = "read directly from STDIN_FILENO without userspace buffering so poll sees trailing escape bytes"
+        )]
+        // SAFETY: `buf.as_mut_ptr()` is valid for `buf.len()` writable bytes for the duration of
+        // the call.
+        let count = unsafe { libc::read(libc::STDIN_FILENO, buf.as_mut_ptr().cast(), buf.len()) };
+        if count >= 0 {
+            return usize::try_from(count).map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidData, "negative byte count from read")
+            });
+        }
+        let err = io::Error::last_os_error();
+        if err.kind() != io::ErrorKind::Interrupted {
+            return Err(err);
+        }
+    }
+}
+
 /// RAII guard that switches `stdin` into Unix raw mode (`ICANON`, `ECHO`, and
 /// `ISIG` disabled while keeping `OPOST`) and restores the previous terminal
 /// attributes and cursor visibility when dropped.

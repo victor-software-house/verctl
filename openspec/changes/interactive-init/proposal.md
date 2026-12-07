@@ -34,7 +34,7 @@ None.
 
 ## Impact
 
-1. Code: `crates/release/src/init/` (`inspect`, `render`, `plan`), `crates/cli/src/prompt/` (`raw`, `keys`, `rail`), `crates/cli/src/cli/init.rs`, `crates/cli/src/commands/init.rs`, `crates/cli/src/presentation/init.rs`, and `crates/cli/build.rs`.
+1. Code: `crates/release/src/setup/init/` (`inspect`, `render`, `plan`), `crates/cli/src/prompt/` (`raw`, `keys`, `rail`), `crates/cli/src/cli/init.rs`, `crates/cli/src/commands/init.rs`, `crates/cli/src/presentation/init.rs`, and `crates/cli/build.rs`.
 2. Dependencies: zero new external Cargo crates; reuses workspace `libc`, `toml_edit`, `ctl-core`, `verctl-core`, and `verctl-git`.
 3. Docs and surfaces: [crates/cli/templates/instructions.md.jinja][tpl-instructions], [crates/cli/templates/SKILL.md.jinja][tpl-skill], [README.md][readme], and [AGENTS.md][agents].
 

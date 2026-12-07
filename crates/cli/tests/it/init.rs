@@ -6,7 +6,7 @@ use std::path::Path;
 use indoc::{formatdoc, indoc};
 use verctl::config::Config;
 
-use crate::common::{Suite, git, stderr, stdout, verctl};
+use crate::common::{Suite, git, on_default_branch, stderr, stdout, verctl};
 
 fn init_sample_git_repo(dir: &Path) {
     git(dir, &["init", "-b", "main"]);
@@ -50,7 +50,6 @@ fn init_fails_fast_on_non_tty_without_yes_or_flags() {
 fn init_yes_adopts_cargo_bin_repo_and_passes_ver_check() {
     let suite = Suite::new("it-init-yes");
     let root = suite.scenario("cargo-bin");
-    init_sample_git_repo(root.path());
     root.file(
         "Cargo.toml",
         indoc! {r#"
@@ -73,6 +72,7 @@ fn init_yes_adopts_cargo_bin_repo_and_passes_ver_check() {
             run = "cargo test"
         "#},
     );
+    on_default_branch(&root);
 
     let output = verctl()
         .current_dir(root.path())
@@ -90,7 +90,7 @@ fn init_yes_adopts_cargo_bin_repo_and_passes_ver_check() {
 
     let loaded = Config::load(&root.path().join(".config/ver.toml")).expect("valid ver.toml");
     assert_eq!(loaded.packages[0].name, "sample-app");
-    assert_eq!(loaded.packages[0].owners, vec!["maintainer".to_owned()]);
+    assert_eq!(loaded.owners, Some(vec!["maintainer".to_owned()]));
     assert!(loaded.assets.is_some());
     assert!(loaded.packslip.is_some());
 
@@ -195,7 +195,7 @@ fn init_accepts_explicit_flags_and_input_document_without_yes() {
             version = "0.2.0"
         "#},
     );
-    let doc = root.file(
+    root.file(
         "init-spec.yaml",
         indoc! {"
             config-format: jsonc
@@ -207,7 +207,7 @@ fn init_accepts_explicit_flags_and_input_document_without_yes() {
 
     let output = verctl()
         .current_dir(root.path())
-        .args(["init", "--input", doc.to_str().expect("utf8 path")])
+        .args(["init", "--input", "init-spec.yaml"])
         .output()
         .expect("run ver init --input");
     assert!(output.status.success(), "{}", stderr(&output));

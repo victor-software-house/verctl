@@ -6,9 +6,6 @@ pub mod assets;
 mod checks;
 /// Git + GitHub glue (`repo`, `base_branch`, `load_config`).
 pub mod forge;
-/// Brownfield repository inspection, reconciliation, and onboarding for `ver
-/// init`.
-pub mod init;
 /// Packslip release manifest assembly and signing.
 pub mod packslip;
 /// Incomplete releases owed by HEAD.
@@ -26,7 +23,7 @@ mod versioning;
 pub use checks::{
     content, gate, pull_request, registry_check, semver_check, trust_check, versions,
 };
-pub use setup::{bootstrap, first_publish, trust};
+pub use setup::{bootstrap, first_publish, init, trust};
 pub use versioning::{prepare, release, templates};
 
 /// Whether a release command applies writes or only previews them.

@@ -5,7 +5,7 @@
 - [x] 1.1 Author OpenSpec proposal, design, spec deltas, and task checklist for `interactive-init` (`VER-182`).
 - [x] 1.2 Validate the OpenSpec change (`openspec validate interactive-init --strict --no-interactive`) and `mise run specs:budget`.
 
-## 2. Brownfield Inspection and Reconciliation (`crates/release/src/init/`)
+## 2. Brownfield Inspection and Reconciliation (`crates/release/src/setup/init/`)
 
 - [x] 2.1 Implement read-only repository inspection (`inspect.rs`) covering git root/remote resolution, root manifests (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`, `pyproject.toml`, `go.mod`, `VERSION`), lockfiles, binaries, internal workspace pins, existing verctl files, and competing tool notices.
 - [x] 2.2 Implement deterministic renderers (`render.rs`) for `.config/ver.{toml,yaml,jsonc}` (self-validated via `Config::parse_as`), surgical `toml_edit` `mise.toml` merging, `.github/workflows/release.yml`, `.config/packslip.toml`, and `.changeset/README.md`.

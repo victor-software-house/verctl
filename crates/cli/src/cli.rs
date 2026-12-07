@@ -70,8 +70,7 @@ pub enum Command {
     Instructions,
     /// Print the installed-version Agent Skill (`SKILL.md`).
     Skill,
-    /// Inspect an existing repository and adopt `verctl` configuration,
-    /// `mise.toml` pin, release workflow, and `.changeset/`.
+    /// Inspect an existing repository and configure `verctl`.
     Init(InitArgs),
     /// List pending fragments, the asset plan, and HEAD's incomplete
     /// releases. `--github-output` writes the release workflow's plan.

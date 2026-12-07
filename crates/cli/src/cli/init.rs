@@ -147,13 +147,13 @@ fn parse_prerelease_tag(raw: &str) -> Result<Prerelease, String> {
 impl InitArgs {
     /// Whether `--dry-run` was given.
     #[must_use]
-    pub fn dry_run(&self) -> bool {
+    pub const fn dry_run(&self) -> bool {
         self.dry.dry_run
     }
 
     /// Whether `init` applies writes or only previews them.
     #[must_use]
-    pub fn writes(&self) -> Writes {
+    pub const fn writes(&self) -> Writes {
         if self.dry_run() { Writes::DryRun } else { Writes::Apply }
     }
 
@@ -161,7 +161,7 @@ impl InitArgs {
     /// supplied, selecting non-interactive reconciliation with defaults for
     /// omitted options.
     #[must_use]
-    pub fn is_non_interactive(&self) -> bool {
+    pub const fn is_non_interactive(&self) -> bool {
         self.yes
             || self.force
             || self.config_format.is_some()

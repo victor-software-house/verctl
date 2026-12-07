@@ -16,7 +16,7 @@ mod raw;
 
 pub(crate) use keys::{Key, KeyReader};
 pub(crate) use rail::{ConfirmDefault, Rail, RedrawMode};
-pub(crate) use raw::RawGuard;
+pub(crate) use raw::{RawGuard, RawStdin};
 
 /// Outcome of an interactive prompt step.
 pub(crate) type PromptResult<T> = Result<T, PromptError>;
