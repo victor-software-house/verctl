@@ -280,7 +280,8 @@ impl<R: Read, W: Write> Rail<R, W> {
         Ok(choices
             .iter()
             .zip(checked)
-            .filter_map(|(choice, is_on)| is_on.then(|| choice.selection.clone()))
+            .filter(|&(_, is_on)| is_on)
+            .map(|(choice, _)| choice.selection.clone())
             .collect())
     }
 

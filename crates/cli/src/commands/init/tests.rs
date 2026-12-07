@@ -10,8 +10,8 @@ use verctl_test_support::{Suite, git};
 use super::{InitSession, drive_interactive, init_report};
 use crate::prompt::{Rail, RedrawMode, StyleMode};
 
-fn parse_init_args(argv: &[&str]) -> InitArgs {
-    let Command::Init(args) = Cli::parse_from(argv).command else {
+fn parse_init_args(words: &[&str]) -> InitArgs {
+    let Command::Init(args) = Cli::parse_from(words).command else {
         panic!("expected init command");
     };
     args
