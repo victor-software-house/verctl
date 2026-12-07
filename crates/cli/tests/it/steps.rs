@@ -1,6 +1,6 @@
 //! End-to-end integration tests for declarative steps, lifecycle attachment
 //! points (`version`, `verify`, `released`), per-package publish overrides,
-//! and lockfile step verification (`VER-096`).
+//! and lockfile step verification.
 
 use std::path::Path;
 use std::process::Output;

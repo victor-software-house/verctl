@@ -1,5 +1,5 @@
 //! End-to-end integration tests for workspace publish dependency rules,
-//! ecosystem lockfile guards, and Cargo/Bun cycle handling (`VER-096`).
+//! ecosystem lockfile guards, and Cargo/Bun cycle handling.
 
 use indoc::indoc;
 use verctl::config::Config;

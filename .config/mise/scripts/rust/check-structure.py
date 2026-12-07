@@ -728,6 +728,278 @@ def evaluate_fixture_suffixes() -> list[str]:
     return errors
 
 
+VER_CONFIG_CANDIDATES = (
+    Path(".config/ver.toml"),
+    Path(".config/ver.yaml"),
+    Path(".config/ver.yml"),
+    Path(".ctl/ver.yaml"),
+)
+MUSL_ALLOCATOR_CRATES = frozenset(
+    {
+        "mimalloc",
+        "tikv-jemallocator",
+        "jemallocator",
+        "snmalloc-rs",
+        "rpmalloc",
+    }
+)
+
+
+TRIPLE_ARCH_PROFILES: dict[str, tuple[str, str]] = {
+    "x86_64": ("x86_64", "64"),
+    "aarch64": ("aarch64", "64"),
+    "armv7": ("arm", "32"),
+    "arm": ("arm", "32"),
+    "i686": ("x86", "32"),
+    "i586": ("x86", "32"),
+    "riscv64": ("riscv64", "64"),
+    "powerpc64": ("powerpc64", "64"),
+    "s390x": ("s390x", "64"),
+    "loongarch64": ("loongarch64", "64"),
+}
+
+
+ARCH_ALIASES: dict[str, str] = {
+    "arm64": "aarch64",
+    "amd64": "x86_64",
+    "x64": "x86_64",
+    "x86": "i686",
+}
+
+
+def profile_from_musl_label(label: str) -> tuple[str, str] | None:
+    lower = label.lower()
+    if re.search(r"(?:^|[^a-z0-9])(x86[-_]64|amd64)(?![0-9])", lower):
+        return TRIPLE_ARCH_PROFILES["x86_64"]
+    for raw_token in re.split(r"[^a-z0-9]+", lower):
+        token = ARCH_ALIASES.get(raw_token, raw_token)
+        if token in TRIPLE_ARCH_PROFILES:
+            return TRIPLE_ARCH_PROFILES[token]
+        if token.startswith("armv7"):
+            return TRIPLE_ARCH_PROFILES["armv7"]
+        if token.startswith("riscv64"):
+            return TRIPLE_ARCH_PROFILES["riscv64"]
+        if token.startswith("powerpc64"):
+            return TRIPLE_ARCH_PROFILES["powerpc64"]
+    return None
+
+
+def yaml_assets_musl_labels(text: str) -> list[str]:
+    labels: list[str] = []
+    in_assets = False
+    for raw_line in text.splitlines():
+        line = raw_line.split("#", 1)[0].rstrip()
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent == 0:
+            in_assets = line.lstrip(" ").startswith("assets:")
+            continue
+        if not in_assets:
+            continue
+        stripped = line.strip()
+        if stripped.startswith("triple:"):
+            val = stripped.split(":", 1)[1].strip().strip("'\"")
+            if "musl" in val.lower():
+                labels.append(val)
+        elif ":" in stripped:
+            key = stripped.split(":", 1)[0].strip().strip("'\"")
+            if "musl" in key.lower():
+                labels.append(key)
+    return labels
+
+
+def ver_config_musl_targets() -> tuple[Path, list[tuple[str, str] | None]] | None:
+    for path in VER_CONFIG_CANDIDATES:
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        labels: list[str] = []
+        if path.suffix == ".toml":
+            try:
+                data = tomllib.loads(text)
+            except tomllib.TOMLDecodeError:
+                continue
+            assets = data.get("assets")
+            if not isinstance(assets, dict):
+                continue
+            for key, entry in assets.items():
+                triple = entry.get("triple", "") if isinstance(entry, dict) else ""
+                if "musl" in str(triple).lower():
+                    labels.append(str(triple))
+                elif "musl" in str(key).lower():
+                    labels.append(str(key))
+        else:
+            labels = yaml_assets_musl_labels(text)
+        if labels:
+            profiles = list(dict.fromkeys(profile_from_musl_label(lbl) for lbl in labels))
+            return path, profiles
+    return None
+
+
+def split_cfg_args(text: str) -> list[str]:
+    parts: list[str] = []
+    depth = 0
+    in_str = False
+    start = 0
+    for idx, ch in enumerate(text):
+        if ch == '"':
+            in_str = not in_str
+        elif not in_str:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            elif ch == "," and depth == 0:
+                parts.append(text[start:idx].strip())
+                start = idx + 1
+    tail = text[start:].strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def eval_cfg_for_profile(expr: str, profile: tuple[str, str] | None) -> bool | None:
+    s = re.sub(r"\s+\(", "(", expr.strip())
+    if s.startswith("all(") and s.endswith(")"):
+        values = [eval_cfg_for_profile(arg, profile) for arg in split_cfg_args(s[4:-1])]
+        if any(v is False for v in values):
+            return False
+        if all(v is True for v in values):
+            return True
+        return None
+    if s.startswith("any(") and s.endswith(")"):
+        values = [eval_cfg_for_profile(arg, profile) for arg in split_cfg_args(s[4:-1])]
+        if any(v is True for v in values):
+            return True
+        if all(v is False for v in values):
+            return False
+        return None
+    if s.startswith("not(") and s.endswith(")"):
+        inner = eval_cfg_for_profile(s[4:-1], profile)
+        return None if inner is None else (not inner)
+    compact = re.sub(r"\s+", "", s).lower()
+    if compact in ("unix", 'target_family="unix"', 'target_os="linux"', 'target_env="musl"'):
+        return True
+    if compact in ("windows", 'target_family="windows"'):
+        return False
+    if compact.startswith("target_os="):
+        return compact == 'target_os="linux"'
+    if compact.startswith("target_env="):
+        return compact == 'target_env="musl"'
+    if compact.startswith("target_family="):
+        return compact == 'target_family="unix"'
+    if compact.startswith("target_vendor="):
+        return compact == 'target_vendor="unknown"'
+    if compact.startswith("target_pointer_width="):
+        return None if profile is None else compact == f'target_pointer_width="{profile[1]}"'
+    if compact.startswith("target_arch="):
+        return None if profile is None else compact == f'target_arch="{profile[0]}"'
+    return None
+
+
+def target_cfg_covers_musl(cfg_key: str, profiles: list[tuple[str, str] | None]) -> bool:
+    key = re.sub(r"\s+\(", "(", cfg_key.strip())
+    if key.startswith("cfg(") and key.endswith(")"):
+        return any(eval_cfg_for_profile(key[4:-1], profile) is True for profile in profiles)
+    return "musl" in key.lower()
+
+
+def manifest_declares_musl_allocator(
+    data: dict[str, object], profiles: list[tuple[str, str] | None]
+) -> bool:
+    dep_tables: list[object] = [data.get("dependencies")]
+    targets = data.get("target")
+    if isinstance(targets, dict):
+        for cfg_key, cfg_table in targets.items():
+            if not target_cfg_covers_musl(str(cfg_key), profiles):
+                continue
+            if isinstance(cfg_table, dict):
+                dep_tables.append(cfg_table.get("dependencies"))
+    for table in dep_tables:
+        if not isinstance(table, dict):
+            continue
+        for name, spec in table.items():
+            pkg_name = name
+            if isinstance(spec, dict) and isinstance(spec.get("package"), str):
+                pkg_name = spec["package"]
+            if pkg_name in MUSL_ALLOCATOR_CRATES:
+                return True
+    return False
+
+
+def has_global_allocator_in_sources(all_rs: list[Path]) -> bool:
+    for path in all_rs:
+        if any(part in ("tests", "examples", "benches") for part in path.parts):
+            continue
+        if "src" not in path.parts:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for raw_line in text.splitlines():
+            code = raw_line.split("//", 1)[0]
+            if "#[global_allocator]" in code:
+                return True
+    return False
+
+
+def evaluate_musl_allocator(all_rs: list[Path]) -> list[str]:
+    found = ver_config_musl_targets()
+    if found is None:
+        return []
+    ver_path, profiles = found
+    manifests = workspace_manifests()
+    root = Path("Cargo.toml")
+    if root.is_file() and root not in manifests:
+        manifests = [root, *manifests]
+
+    has_allocator_dep = False
+    for manifest in manifests:
+        try:
+            data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            continue
+        if manifest == root:
+            for section in ("workspace", "package"):
+                table = data.get(section)
+                if not isinstance(table, dict):
+                    continue
+                metadata = table.get("metadata")
+                if not isinstance(metadata, dict):
+                    continue
+                opt_out = metadata.get("musl-allocator")
+                if isinstance(opt_out, dict) and opt_out.get("allow_default") is True:
+                    reason = opt_out.get("reason")
+                    if isinstance(reason, str) and reason.strip():
+                        return []
+                    return [
+                        f"✘ {manifest.as_posix()}: [{section}.metadata.musl-allocator] "
+                        "allow_default = true requires a non-empty reason"
+                    ]
+        if manifest_declares_musl_allocator(data, profiles):
+            has_allocator_dep = True
+
+    errors: list[str] = []
+    if not has_allocator_dep:
+        errors.append(
+            f"✘ {ver_path.as_posix()} declares a musl target without a musl allocator dependency; "
+            "add mimalloc under [target.'cfg(target_env = \"musl\")'.dependencies] "
+            "or opt out with [workspace.metadata.musl-allocator] allow_default = true and reason"
+        )
+    if not has_global_allocator_in_sources(all_rs):
+        errors.append(
+            f"✘ {ver_path.as_posix()} declares a musl target without #[global_allocator] in any crate source; "
+            "install MiMalloc behind #[cfg(target_env = \"musl\")] in main.rs "
+            "or opt out with [workspace.metadata.musl-allocator] allow_default = true and reason"
+        )
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check Rust structural limits.")
     parser.add_argument(
@@ -758,6 +1030,7 @@ def main() -> int:
     errors.extend(cargo_errors)
     errors.extend(evaluate_integration_binaries(all_rs))
     errors.extend(evaluate_fixture_suffixes())
+    errors.extend(evaluate_musl_allocator(all_rs))
     for line in warnings:
         print(line, file=sys.stderr)
     for line in errors:

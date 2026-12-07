@@ -8,8 +8,8 @@ fail_level: error
 # not prose, so it draws no warning.
 on_unmatched: ignore
 packages:
-  - url: https://github.com/victor-software-house/prose-style/releases/download/v0.0.22/ProseStyle.zip
-    sha256: 9c37dc180e7dfd63c89f7de623b70e62ff5059866334e4d256a4ab8282854d86
+  - url: https://github.com/victor-software-house/prose-style/releases/download/v0.0.24/ProseStyle.zip
+    sha256: 851718a08ab89df7b887e1e443861f4207d37b878b0f64933012f4d591ff4e5e
 files:
   # Copier writes this file; nobody edits it by hand.
   .copier-answers.yml: {styles: []}

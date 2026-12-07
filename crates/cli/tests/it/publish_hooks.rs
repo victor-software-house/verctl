@@ -1,4 +1,4 @@
-//! End-to-end tests for `publish.before` and `publish.after` hooks (`VER-034`).
+//! End-to-end tests for `publish.before` and `publish.after` hooks.
 
 use std::path::Path;
 use std::process::Output;
