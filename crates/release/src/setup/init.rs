@@ -349,10 +349,10 @@ fn serialize_remote<S>(remote: &Option<Repo>, serializer: S) -> Result<S::Ok, S:
 where
     S: Serializer,
 {
-    remote.as_ref().map_or_else(
-        || serializer.serialize_none(),
-        |repo| serializer.serialize_str(&format!("{}/{}", repo.owner, repo.name)),
-    )
+    remote
+        .as_ref()
+        .map(|repo| format!("{}/{}", repo.owner, repo.name))
+        .serialize(serializer)
 }
 
 impl RepoInspection {
