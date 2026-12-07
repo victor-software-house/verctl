@@ -110,6 +110,43 @@ async fn mock_oidc_exchange_and_direct_put_publish() {
 }
 
 #[tokio::test]
+async fn mock_publish_accepts_202_staged_response() {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+
+    Mock::given(method("PUT"))
+        .and(path("/@acme%2fstaged"))
+        .and(header("authorization", "Bearer web_tok"))
+        .and(header("npm-command", "publish"))
+        .respond_with(ResponseTemplate::new(202).set_body_json(json!({ "success": true })))
+        .mount(&server)
+        .await;
+
+    let suite = Suite::new("registry-npm-http-202");
+    let dir = suite.scenario("publish-202");
+    let manifest = indoc! {r#"
+        {
+          "name": "@acme/staged",
+          "version": "0.0.0"
+        }
+    "#};
+    let tarball = make_npm_tarball(
+        dir.path(),
+        "staged-0.0.0.tgz",
+        &[("package.json", manifest)],
+    );
+    let packed =
+        inspect_packed_tarball(&tarball, "@acme/staged", "0.0.0", "public", &uri, "latest")
+            .expect("inspect tarball");
+
+    let outcome = spawn_blocking(move || npm_publish(&uri, "web_tok", &packed, None))
+        .await
+        .expect("join")
+        .expect("202 Accepted publish");
+    assert_eq!(outcome, NpmPublishOutcome::Published);
+}
+
+#[tokio::test]
 async fn mock_publish_handles_conflict_rate_limit_stage_required_and_errors() {
     let server = MockServer::start().await;
     let uri = server.uri();
