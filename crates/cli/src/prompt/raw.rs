@@ -103,7 +103,7 @@ fn enter_unix() -> io::Result<RawGuard> {
         reason = "apply non-canonical, no-echo terminal mode to stdin for interactive prompt keys"
     )]
     // SAFETY: `raw` is a valid initialized `libc::termios` derived from `tcgetattr`.
-    let applied = unsafe { libc::tcsetattr(fd, libc::TCSANOW, &raw) };
+    let applied = unsafe { libc::tcsetattr(fd, libc::TCSANOW, &raw const raw) };
     if applied != 0 {
         return Err(io::Error::last_os_error());
     }
@@ -119,7 +119,7 @@ impl Drop for RawGuard {
             reason = "restore original POSIX terminal attributes when the prompt rail exits"
         )]
         // SAFETY: `self.original` was populated by a successful `tcgetattr` call on `self.fd`.
-        let _ = unsafe { libc::tcsetattr(self.fd, libc::TCSANOW, &self.original) };
+        let _ = unsafe { libc::tcsetattr(self.fd, libc::TCSANOW, &raw const self.original) };
         let mut stderr = io::stderr();
         let _ = stderr.write_all(b"\x1b[?25h");
         let _ = stderr.flush();

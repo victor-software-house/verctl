@@ -77,7 +77,7 @@ fn init_report_renders_cancelled_dry_run_and_interactive_modes() {
     assert_eq!(
         cancelled_pretty.text(),
         formatdoc! {"
-            root    /repo
+              root  /repo
             status  canceled
         "},
     );
@@ -103,7 +103,7 @@ fn init_report_renders_cancelled_dry_run_and_interactive_modes() {
     assert_eq!(
         dry_pretty.text(),
         formatdoc! {"
-            root     /repo
+               root  /repo
             dry-run  nothing written
         "},
     );
