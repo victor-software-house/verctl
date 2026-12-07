@@ -13,6 +13,8 @@ use super::{
     tagged_commit,
 };
 
+const REMOTE_SRC: &str = include_str!("remote.rs");
+
 /// The version a `VERSION` fixture contains, or `None` for an empty file.
 fn version_file(raw: &str) -> Option<String> {
     let version = raw.trim();

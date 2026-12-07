@@ -5,7 +5,7 @@ use rstest::rstest;
 use verctl_test_support::{GitScenario, SnapshotScope, Suite, TestRepo, git};
 
 use super::super::{VersionCommit, tagged_commit};
-use super::{add_origin, fixture, version_line, write_version};
+use super::{REMOTE_SRC, add_origin, fixture, version_line, write_version};
 
 fn stock() -> Vec<String> {
     crate::candidate_names(None)
@@ -346,20 +346,18 @@ fn a_full_clone_without_the_branch_fetches_it_for_a_comparison() {
 
 #[test]
 fn fetch_one_branch_does_not_set_depth() {
-    let src = include_str!("../remote.rs");
     assert!(
-        !src.contains("opts.depth"),
+        !REMOTE_SRC.contains("opts.depth"),
         "a depth-limited fetch leaves the tip parentless so graph_descendant_of cannot prove ancestry"
     );
 }
 
 #[test]
 fn configured_default_branch_is_only_verctl_default_branch() {
-    let src = include_str!("../remote.rs");
-    let start = src
+    let start = REMOTE_SRC
         .find("pub fn configured_default_branch")
         .expect("configured_default_branch");
-    let rest = &src[start..];
+    let rest = &REMOTE_SRC[start..];
     let end = rest
         .find("pub fn ensure_origin_head")
         .expect("ensure_origin_head");
