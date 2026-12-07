@@ -61,10 +61,6 @@ pub struct Cli {
 
 /// The verctl commands.
 #[derive(Debug, Subcommand)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "Command is parsed once per CLI invocation; boxing ReleaseArgs would break the public variant"
-)]
 pub enum Command {
     /// Print the installed-version operator contract.
     Instructions,

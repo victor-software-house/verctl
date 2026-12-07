@@ -201,10 +201,9 @@ fn styled_ansi_rail_exercises_all_widgets_empty_and_cancel_paths() {
         rail.select("Empty", &empty, 0),
         Err(PromptError::Cancelled)
     ));
-    assert!(
-        rail.multiselect("Empty", &empty)
-            .expect("empty multi")
-            .is_empty()
+    assert_eq!(
+        rail.multiselect("Empty", &empty).expect("empty multi"),
+        Vec::<&str>::new()
     );
 
     let choices = vec![
