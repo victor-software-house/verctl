@@ -5,7 +5,7 @@ use verctl::pending::Assets;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::fixtures::{
+use super::harness::{
     TAG, Upload, assert_only_reads, crates, crates_io, listed, new_release, proof_crate,
     published_full_release, release, release_against, requests, sent,
 };

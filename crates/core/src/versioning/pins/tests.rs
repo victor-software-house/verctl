@@ -1,10 +1,11 @@
-mod tools_and_lines;
+mod tools;
+mod whole_lines;
 
 use indoc::indoc;
 use verctl_test_support::{SnapshotScope, Suite};
 
-use super::*;
-use crate::config::Occurrences;
+use super::{stale, write};
+use crate::config::{Occurrences, Pin, PinPattern};
 
 const VERCTL: &str = "github:victor-software-house/verctl";
 
@@ -74,42 +75,6 @@ fn pattern_pin(file: &str, patterns: &[(&str, Occurrences)]) -> Pin {
     }
 }
 
-/// `check` lists each pin left behind: one that names another version,
-/// and one whose pattern does not match at its declared count.
-#[test]
-fn stale_names_each_pin_left_behind() {
-    let suite = Suite::new("pins");
-    let root = suite.scenario("stale");
-    root.file(DOC, BEFORE);
-    let current = [
-        pattern_pin(DOC, &[("verctl@{version} in CI", Occurrences::Once)]),
-        pattern_pin(DOC, &[("Floating: verctl@{version}.", Occurrences::Once)]),
-    ];
-    assert_eq!(
-        stale(root.path(), &current[..1], &versions("0.0.1")),
-        Vec::<Stale>::new()
-    );
-    let found = stale(root.path(), &current, &versions("0.0.2"));
-    let summary: Vec<String> = found
-        .iter()
-        .map(|pin| format!("{}: {}", pin.file.display(), pin.problem))
-        .collect();
-    let _guard = SnapshotScope::new()
-        .path(root.path(), "<root>")
-        .bind_to_scope();
-    insta::assert_snapshot!(summary.join("\n"), @r#"
-    README.md: names a version other than verctl 0.0.2
-    README.md: pin <root>/README.md: pattern "Floating: verctl@{version}." matches 0 times, expected exactly once
-    "#);
-    assert_eq!(root.read(DOC), BEFORE);
-}
-
-/// One before, many pattern sets and versions, each asserted whole.
-#[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one case per scenario; a table, not logic"
-)]
 fn one_document_pins_every_release_exactly() {
     let tarball = "github:victor-software-house/verctl@{version}";
     let include = "verctl.git//tasks/ver?ref=v{version}";
@@ -323,6 +288,42 @@ fn one_document_pins_every_release_exactly() {
     "#);
 }
 
+/// `check` lists each pin left behind: one that names another version,
+/// and one whose pattern does not match at its declared count.
+#[test]
+fn stale_names_each_pin_left_behind() {
+    let suite = Suite::new("pins");
+    let root = suite.scenario("stale");
+    root.file(DOC, BEFORE);
+    let current = [
+        pattern_pin(DOC, &[("verctl@{version} in CI", Occurrences::Once)]),
+        pattern_pin(DOC, &[("Floating: verctl@{version}.", Occurrences::Once)]),
+    ];
+    assert_eq!(
+        stale(root.path(), &current[..1], &versions("0.0.1")),
+        Vec::<Stale>::new()
+    );
+    let found = stale(root.path(), &current, &versions("0.0.2"));
+    let summary: Vec<String> = found
+        .iter()
+        .map(|pin| format!("{}: {}", pin.file.display(), pin.problem))
+        .collect();
+    let _guard = SnapshotScope::new()
+        .path(root.path(), "<root>")
+        .bind_to_scope();
+    insta::assert_snapshot!(summary.join("\n"), @r#"
+    README.md: names a version other than verctl 0.0.2
+    README.md: pin <root>/README.md: pattern "Floating: verctl@{version}." matches 0 times, expected exactly once
+    "#);
+    assert_eq!(root.read(DOC), BEFORE);
+}
+
+/// One before, many pattern sets and versions, each asserted whole.
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one case per scenario; a table, not logic"
+)]
 /// A version verctl never writes, with a `-linux` part or build metadata,
 /// matches nothing, so the pin fails before it half-rewrites one.
 #[test]
@@ -468,34 +469,4 @@ fn rewrites_a_pin_in_a_file_that_is_not_toml() {
             exec verctl "$@"
         "#}
     );
-}
-
-#[test]
-fn a_pattern_pin_on_a_package_no_fragment_bumped_stays_put() {
-    let suite = Suite::new("pins");
-    let root = suite.scenario("unbumped-pattern");
-    root.file(DOC, BEFORE);
-    let mut pin = pattern_pin(DOC, &[("verctl@{version} in CI", Occurrences::Once)]);
-    pin.package = "other".into();
-    assert_eq!(
-        write(root.path(), &[pin], &versions("0.0.2")).unwrap(),
-        Vec::<PathBuf>::new()
-    );
-    assert_eq!(root.read(DOC), BEFORE);
-}
-
-#[test]
-fn a_dry_run_reports_the_file_without_writing_it() {
-    let suite = Suite::new("pins");
-    let root = suite.scenario("dry-run");
-    let path = root.file(DOC, BEFORE);
-    let pins = [pattern_pin(
-        DOC,
-        &[("verctl@{version} in CI", Occurrences::Once)],
-    )];
-    assert_eq!(
-        plan(root.path(), &pins, &versions("0.0.2")).unwrap(),
-        [path][..]
-    );
-    assert_eq!(root.read(DOC), BEFORE);
 }

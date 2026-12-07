@@ -1,10 +1,13 @@
-mod drafts_and_tags;
-mod uploads_and_vendored;
+mod drafts;
+mod releases;
+mod tags;
+mod uploads;
+mod vendored;
 
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::{Octocrab, ReleaseList, parse_remote, parse_slug};
+use super::{Octocrab, parse_remote, parse_slug};
 
 #[test]
 fn slug_and_remotes() {
@@ -115,6 +118,44 @@ fn rejects_non_github() {
     insta::assert_snapshot!(format!("{err:#}"), @"origin is not GitHub (gitlab.com)");
 }
 
+#[tokio::test]
+async fn close_pr_comments_and_closes_pull_request() {
+    let server = MockServer::start().await;
+    let expected_url = format!("https://github.com/{OWNER}/{NAME}/pull/42");
+    Mock::given(method("POST"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/issues/42/comments")))
+        .and(body_partial_json(serde_json::json!({
+            "body": "Closing this Version PR: no pending fragments remain on `main` at abc123."
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({
+            "id": 99
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/pulls/42")))
+        .and(body_partial_json(serde_json::json!({
+            "state": "closed"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "number": 42,
+            "state": "closed",
+            "html_url": expected_url,
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let url = crate::close_pr_with(
+        &crab(&server.uri()),
+        &repo(),
+        42,
+        "Closing this Version PR: no pending fragments remain on `main` at abc123.",
+    )
+    .await
+    .unwrap();
+    assert_eq!(url, expected_url);
+}
 const OWNER: &str = "acme";
 
 const NAME: &str = "app";
@@ -347,234 +388,11 @@ fn missing_tag() -> Mock {
         })))
 }
 
-#[tokio::test]
-async fn a_release_never_made_has_no_tag_and_no_release() {
-    let server = MockServer::start().await;
-    missing_tag().mount(&server).await;
-    missing_release().expect(1).mount(&server).await;
-    no_releases_listed().expect(1).mount(&server).await;
-    let state =
-        super::release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
-            .await
-            .unwrap();
-    assert_eq!(state, super::ReleaseState::default());
-}
-
-#[tokio::test]
-async fn a_finished_release_names_its_commit_and_assets() {
-    let server = MockServer::start().await;
-    lightweight_tag(PUBLISHED).mount(&server).await;
-    release_with_assets(&[
-        ("app-darwin-arm64.tar.gz", "uploaded"),
-        ("app-linux-x64.tar.gz", "uploaded"),
-        ("app.pkg", "starter"),
-    ])
-    .mount(&server)
-    .await;
-    let state =
-        super::release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
-            .await
-            .unwrap();
-    assert_eq!(state.tag.as_deref(), Some(PUBLISHED));
-    assert!(state.release);
-    assert!(!state.draft);
-    assert_eq!(
-        state.assets,
-        ["app-darwin-arm64.tar.gz", "app-linux-x64.tar.gz"]
-    );
-}
-
-#[tokio::test]
-async fn an_immutable_release_is_read_as_immutable() {
-    let server = MockServer::start().await;
-    lightweight_tag(PUBLISHED).mount(&server).await;
-    let mut json = release_json("main");
-    json["immutable"] = true.into();
-    Mock::given(method("GET"))
-        .and(path(format!("/repos/{OWNER}/{NAME}/releases/tags/{TAG}")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json))
-        .mount(&server)
-        .await;
-    let state =
-        super::release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
-            .await
-            .unwrap();
-    assert!(
-        state.release && !state.draft && state.immutable,
-        "{state:?}"
-    );
-}
-
-/// `GET /releases/tags/{tag}` answers 404 for a draft, so the lookup reads
-/// the list, and only an asset in state `uploaded` counts.
-#[tokio::test]
-async fn a_draft_is_found_through_the_release_list() {
-    let server = MockServer::start().await;
-    lightweight_tag(PUBLISHED).mount(&server).await;
-    missing_release().mount(&server).await;
-    let mut other = release_json("main");
-    other["tag_name"] = "v0.9.0".into();
-    listed_releases(serde_json::json!([
-        other,
-        draft_json(&[
-            ("app.pkg", "uploaded"),
-            ("app_1.0.0_linux_x64.tar.gz", "starter")
-        ])
-    ]))
-    .mount(&server)
-    .await;
-    let state =
-        super::release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
-            .await
-            .unwrap();
-    assert!(
-        state.release && state.draft && !state.immutable,
-        "{state:?}"
-    );
-    assert_eq!(state.assets, ["app.pkg"]);
-}
-
-/// A tag with no Release opens a draft at HEAD, and no tag is created:
-/// GitHub creates it when the draft is published.
-#[tokio::test]
-async fn a_missing_release_opens_a_draft_at_head_with_no_tag() {
-    let server = MockServer::start().await;
-    create_tag_ref().expect(0).mount(&server).await;
-    create_draft().expect(1).mount(&server).await;
-    let declared = declared();
-    let id = super::open_draft_with(
-        &crab(&server.uri()),
-        &repo(),
-        &with_assets(&declared),
-        &super::DraftState::Missing,
-    )
-    .await
-    .unwrap();
-    assert_eq!(id, 1);
-}
-
-#[tokio::test]
-async fn a_release_with_no_assets_is_published_at_once() {
-    let server = MockServer::start().await;
-    missing_release().mount(&server).await;
-    no_releases_listed().mount(&server).await;
-    lightweight_tag(PUBLISHED).mount(&server).await;
-    Mock::given(method("POST"))
-        .and(path(format!("/repos/{OWNER}/{NAME}/releases")))
-        .and(body_partial_json(serde_json::json!({
-            "tag_name": TAG,
-            "target_commitish": PUBLISHED
-        })))
-        .and(|request: &wiremock::Request| {
-            let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
-            body.get("draft").is_none()
-        })
-        .respond_with(ResponseTemplate::new(201).set_body_json(release_json("main")))
-        .expect(1)
-        .mount(&server)
-        .await;
-    create_tag_ref().expect(0).mount(&server).await;
-    let url = super::ensure_release_with(
-        &crab(&server.uri()),
-        &repo(),
-        &stable(),
-        super::PackageUpload::Shipped,
-    )
-    .await
-    .unwrap();
-    assert!(url.contains(TAG), "{url}");
-}
-
 /// The draft as `GET /releases/{id}` returns it, containing `assets`.
 fn draft_by_id(assets: &[(&str, &str)]) -> Mock {
     Mock::given(method("GET"))
         .and(path(format!("/repos/{OWNER}/{NAME}/releases/1")))
         .respond_with(ResponseTemplate::new(200).set_body_json(draft_json(assets)))
-}
-
-/// The update sends this run's title, notes and commit, so a draft
-/// someone edited reads as this run would have written it.
-#[tokio::test]
-async fn a_draft_with_every_asset_uploaded_is_published() {
-    let server = MockServer::start().await;
-    draft_by_id(&[
-        ("app.pkg", "uploaded"),
-        ("app_1.0.0_linux_x64.tar.gz", "uploaded"),
-    ])
-    .mount(&server)
-    .await;
-    publish_draft()
-        .and(body_partial_json(serde_json::json!({
-            "name": TAG,
-            "body": "notes",
-            "target_commitish": PUBLISHED,
-            "make_latest": "legacy"
-        })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(release_json(PUBLISHED)))
-        .expect(1)
-        .mount(&server)
-        .await;
-    let declared = declared();
-    let url = super::publish_draft_with(&crab(&server.uri()), &repo(), &with_assets(&declared), 1)
-        .await
-        .unwrap();
-    assert_eq!(
-        url,
-        format!("https://github.com/{OWNER}/{NAME}/releases/tag/{TAG}")
-    );
-}
-
-#[tokio::test]
-async fn a_candidate_draft_is_published_as_a_prerelease_that_is_never_the_latest() {
-    let server = MockServer::start().await;
-    draft_by_id(&[("app.pkg", "uploaded")]).mount(&server).await;
-    Mock::given(method("PATCH"))
-        .and(path(format!("/repos/{OWNER}/{NAME}/releases/1")))
-        .and(body_partial_json(serde_json::json!({
-            "draft": false,
-            "prerelease": true,
-            "make_latest": "false"
-        })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(release_json(PUBLISHED)))
-        .expect(1)
-        .mount(&server)
-        .await;
-    let declared = ["app.pkg".to_owned()];
-    let candidate = super::NewRelease {
-        stage: super::Stage::Candidate,
-        ..with_assets(&declared)
-    };
-    super::publish_draft_with(&crab(&server.uri()), &repo(), &candidate, 1)
-        .await
-        .unwrap();
-}
-
-/// Only an asset in state `uploaded` counts, and a draft that lacks one is
-/// never published.
-#[tokio::test]
-async fn a_draft_missing_an_asset_is_not_published_and_names_what_it_lacks() {
-    let server = MockServer::start().await;
-    draft_by_id(&[
-        ("app.pkg", "uploaded"),
-        ("app_1.0.0_linux_x64.tar.gz", "starter"),
-    ])
-    .mount(&server)
-    .await;
-    publish_draft()
-        .respond_with(ResponseTemplate::new(500))
-        .expect(0)
-        .mount(&server)
-        .await;
-    let declared = declared();
-    let error =
-        super::publish_draft_with(&crab(&server.uri()), &repo(), &with_assets(&declared), 1)
-            .await
-            .unwrap_err();
-    let message = format!("{error:#}");
-    assert!(
-        message.contains(&format!("{TAG} lacks app_1.0.0_linux_x64.tar.gz")),
-        "{message}"
-    );
 }
 
 async fn found(server: &MockServer) -> anyhow::Result<super::ExistingRelease> {
@@ -587,46 +405,4 @@ async fn found(server: &MockServer) -> anyhow::Result<super::ExistingRelease> {
         &ReleaseList::default(),
     )
     .await
-}
-
-#[tokio::test]
-async fn an_untagged_draft_matching_the_title_at_head_is_reused_and_published_with_tag() {
-    let server = MockServer::start().await;
-    missing_tag().mount(&server).await;
-    missing_release().mount(&server).await;
-    let mut untagged = draft_json(&[("app.pkg", "uploaded")]);
-    untagged["tag_name"] = "untagged-def8eb8b707145e629b3".into();
-    untagged["name"] = "demo 0.4.0".into();
-    listed_releases(serde_json::json!([untagged.clone()]))
-        .mount(&server)
-        .await;
-    let super::ExistingRelease::DraftState(super::DraftState::AtHead(draft)) =
-        super::read_release_with(
-            &crab(&server.uri()),
-            &repo(),
-            TAG,
-            Some("demo 0.4.0"),
-            PUBLISHED,
-            &ReleaseList::default(),
-        )
-        .await
-        .unwrap()
-    else {
-        panic!("expected untagged draft at HEAD to be reused");
-    };
-    assert_eq!(draft.id(), 1);
-    Mock::given(method("GET"))
-        .and(path(format!("/repos/{OWNER}/{NAME}/releases/1")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(untagged))
-        .mount(&server)
-        .await;
-    publish_draft()
-        .respond_with(ResponseTemplate::new(200).set_body_json(release_json(PUBLISHED)))
-        .expect(1)
-        .mount(&server)
-        .await;
-    let declared = ["app.pkg".to_owned()];
-    super::publish_draft_with(&crab(&server.uri()), &repo(), &with_assets(&declared), 1)
-        .await
-        .unwrap();
 }

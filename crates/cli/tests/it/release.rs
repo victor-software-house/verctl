@@ -2,7 +2,10 @@
 //! pull request and commit links.
 
 mod changelogs;
-mod groups_and_version_pr;
+mod groups;
+mod links;
+mod pr_body_budget;
+mod version_pr;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter;

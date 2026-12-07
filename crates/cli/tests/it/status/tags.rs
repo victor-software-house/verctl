@@ -1,0 +1,318 @@
+use std::fs;
+use std::process::Output;
+
+use indoc::indoc;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use crate::common;
+use crate::common::{Suite, TestRepo};
+
+/// What `status` prints in a repository with no release to look up, whose
+/// default branch `main` has `rules` for GitHub's answer to the rules read.
+/// `demo` sits at `0.0.0`, which `status` leaves out before any lookup, so
+/// only the rules and the token decide the output. With `token` set to `None`,
+/// no request reaches GitHub.
+async fn status_for_rules(token: Option<&str>, rules: ResponseTemplate) -> String {
+    let suite = Suite::new("status-rules");
+    let root = suite.scenario("rules");
+    let _ = common::write_config(
+        &root,
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+                publisher: none
+        "},
+    );
+    root.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.0.0"
+        "#},
+    );
+    common::on_default_branch(&root);
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/rules/branches/main"))
+        .respond_with(rules)
+        .mount(&server)
+        .await;
+    let mut command = common::verctl();
+    command
+        .current_dir(root.path())
+        .env("GITHUB_REPOSITORY", "acme/demo")
+        .env("GITHUB_API_URL", server.uri())
+        .env("VERCTL_DEFAULT_BRANCH", "main")
+        .env("COLUMNS", "400")
+        .args(["status", "--format", "pretty", "--color", "never"]);
+    if let Some(token) = token {
+        command.env("GITHUB_TOKEN", token);
+    }
+    let output = command.output().expect("spawn");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).expect("utf-8")
+}
+
+/// GitHub's answer to the rules read, from a recorded file.
+fn rules(recorded: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_raw(recorded.to_owned(), "application/json")
+}
+
+/// Recorded branch-rules payloads under `tests/testdata/rules/` decide the
+/// reported enforcement level and gate status.
+#[test]
+fn status_names_enforcement_from_rules_fixtures() {
+    let runtime = Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    insta::glob!("../testdata/rules", "*.json", |path| {
+        let recorded = fs::read_to_string(path).expect("read rules fixture");
+        let printed = runtime.block_on(status_for_rules(Some("test"), rules(&recorded)));
+        insta::assert_snapshot!(printed);
+    });
+}
+
+/// Without a token no request reads the rules: enforcement is unknown, with
+/// the reason, and `status` still succeeds.
+#[tokio::test]
+async fn status_shows_an_unknown_enforcement_without_a_token() {
+    let printed = status_for_rules(None, rules(&common::rules_fixture("merge-queue.json"))).await;
+    assert_eq!(
+        printed,
+        indoc! {"
+                pending  0
+                 assets  none
+             unreleased  not checked (no GITHUB_TOKEN or GH_TOKEN)
+            enforcement  unknown (no GITHUB_TOKEN or GH_TOKEN)
+        "}
+    );
+}
+
+/// A token is set but the check cannot run, here because the clone has no
+/// GitHub `origin`. `status` still reports, with the failure as the reason;
+/// only the plan for `--github-output` fails on it.
+#[test]
+fn a_check_that_fails_leaves_unreleased_unchecked() {
+    let suite = Suite::new("status-unreleased-unchecked");
+    let repo = TestRepo::init(suite.scenario("unchecked"));
+    common::write_demo_package(repo.root());
+    let _ = repo.commit("demo 1.0.0");
+    let status = |extra: &[&str]| {
+        common::verctl()
+            .current_dir(repo.path())
+            .env_remove("GITHUB_REPOSITORY")
+            .env("GITHUB_TOKEN", "test")
+            .env("GITHUB_API_URL", "http://127.0.0.1:9")
+            .args(["status", "--format", "json"])
+            .args(extra)
+            .output()
+            .expect("spawn")
+    };
+    let output = status(&[]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert!(value["unreleased"].is_null(), "{value}");
+    assert!(
+        value["unreleased_unchecked"]
+            .as_str()
+            .is_some_and(|reason| !reason.is_empty()),
+        "{value}"
+    );
+    let out = repo.path().join("out");
+    let planned = status(&["--github-output", out.to_str().expect("utf-8")]);
+    assert!(!planned.status.success(), "{planned:?}");
+}
+
+/// The case `actions/checkout` produces: a depth-1 clone whose version
+/// commit lies past the shallow boundary, with a token set. The plan names
+/// HEAD and walks no history, so the boundary stops nothing: `status` reaches
+/// the tag lookup, and here only the unreachable GitHub leaves the releases
+/// unchecked.
+#[test]
+fn a_depth_1_clone_plans_without_a_history_walk() {
+    let suite = Suite::new("status-depth-1-clone");
+    let source = TestRepo::init(suite.scenario("source"));
+    common::write_demo_package(source.root());
+    let _ = source.commit("demo 1.0.0");
+    source.file("README.md", "Demo.\n");
+    let _ = source.commit("docs: add a readme");
+    let work = suite.scenario("work");
+    let url = format!("file://{}", source.path().display());
+    common::git(
+        work.path(),
+        &["clone", "-q", "--depth", "1", url.as_str(), "clone"],
+    );
+    let clone = work.path().join("clone");
+    common::git(
+        &clone,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/acme/demo.git",
+        ],
+    );
+    let status = |extra: &[&str]| {
+        common::verctl()
+            .current_dir(&clone)
+            .env("GITHUB_TOKEN", "test")
+            .env("GITHUB_API_URL", "http://127.0.0.1:9")
+            .arg("status")
+            .args(extra)
+            .output()
+            .expect("spawn")
+    };
+    let output = status(&["--format", "json"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert!(value["unreleased"].is_null(), "{value}");
+    let reason = value["unreleased_unchecked"]
+        .as_str()
+        .expect("unreleased_unchecked reason");
+    assert!(reason.starts_with("read tag v1.0.0:"), "{value}");
+}
+
+/// `verctl status --format json` with a token and a repository at
+/// `demo@1.0.0` whose `origin` is GitHub. GitHub answers the lookup of tag
+/// `v1.0.0` with `answer`.
+async fn status_with_tag_lookup(answer: ResponseTemplate) -> Output {
+    let suite = Suite::new("status-tag-lookup");
+    let repo = TestRepo::init(suite.scenario("repo"));
+    let _ = common::write_config(
+        repo.root(),
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+                publisher: none
+        "},
+    );
+    repo.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "1.0.0"
+        "#},
+    );
+    let _ = repo.commit("demo 1.0.0");
+    repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://github.com/acme/demo.git",
+    ]);
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/git/ref/tags/v1.0.0"))
+        .respond_with(answer)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/releases"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
+        .mount(&server)
+        .await;
+    common::verctl()
+        .current_dir(repo.path())
+        .env("GITHUB_REPOSITORY", "acme/demo")
+        .env("GITHUB_TOKEN", "test")
+        .env("GITHUB_API_URL", server.uri())
+        .args(["status", "--format", "json"])
+        .output()
+        .expect("spawn")
+}
+
+/// A tag ref GitHub would return for `v1.0.0` naming `object`.
+fn tag_ref(kind: &str, sha: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "ref": "refs/tags/v1.0.0",
+        "node_id": "R",
+        "url": "https://api.github.com/repos/acme/demo/git/refs/tags/v1.0.0",
+        "object": {
+            "type": kind,
+            "sha": sha,
+            "url": format!("https://api.github.com/repos/acme/demo/git/{kind}s/{sha}")
+        }
+    }))
+}
+
+/// A release tag that GitHub reports on a commit HEAD does not contain at that
+/// version is a wrong answer. It is not a lookup that could not run, so
+/// `status` fails on it even without `--github-output`.
+#[tokio::test]
+async fn a_misplaced_release_tag_fails_status() {
+    let output = status_with_tag_lookup(tag_ref(
+        "commit",
+        "1111111111111111111111111111111111111111",
+    ))
+    .await;
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("tag v1.0.0 names"), "{stderr}");
+}
+
+/// A release tag on a tree is a wrong answer too.
+#[tokio::test]
+async fn a_release_tag_on_a_tree_fails_status() {
+    let output =
+        status_with_tag_lookup(tag_ref("tree", "2222222222222222222222222222222222222222")).await;
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("tag v1.0.0 names Tree"), "{stderr}");
+}
+
+/// A 401 is GitHub's answer to a bad token, and a 403 without a spent rate
+/// limit is a refusal. The operator has to fix either, so `status` fails on
+/// them rather than reporting the check as not run.
+#[tokio::test]
+async fn a_rejected_token_fails_status() {
+    for status in [401, 403] {
+        let output = status_with_tag_lookup(ResponseTemplate::new(status).set_body_json(
+            serde_json::json!({
+                "message": "Bad credentials",
+                "documentation_url": "https://docs.github.com/rest"
+            }),
+        ))
+        .await;
+        assert!(!output.status.success(), "{status}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("read tag v1.0.0"), "{status}: {stderr}");
+    }
+}
+
+/// A 5xx, even an HTML page from a proxy, is no answer. A spent rate limit is
+/// none either: a 429, or a 403 with `x-ratelimit-remaining: 0`. In both
+/// cases `status` reports the check as not run.
+#[tokio::test]
+async fn a_github_that_cannot_answer_now_leaves_unreleased_unchecked() {
+    for answer in [
+        ResponseTemplate::new(502)
+            .set_body_raw("<html><body>Bad gateway</body></html>", "text/html"),
+        ResponseTemplate::new(429),
+        ResponseTemplate::new(403).insert_header("x-ratelimit-remaining", "0"),
+    ] {
+        let output = status_with_tag_lookup(answer).await;
+        assert!(output.status.success(), "{output:?}");
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+        assert!(value["unreleased"].is_null(), "{value}");
+        let reason = value["unreleased_unchecked"].as_str().expect("reason");
+        assert!(reason.starts_with("read tag v1.0.0"), "{reason}");
+    }
+}

@@ -5,8 +5,8 @@ use indoc::indoc;
 use verctl_core::config::{Attest, MacosSigning};
 use verctl_test_support::{SnapshotScope, Suite};
 
-use super::super::plan;
-use super::{super as parent, with, write_cargo};
+use super::super::{build, build_all, plan, write_github_output};
+use super::{with, write_cargo};
 use crate::packslip;
 
 #[test]
@@ -26,7 +26,7 @@ fn raw_target_stages_file_without_tar_and_keeps_in_place_file_intact() {
     root.file("build/App.pkg", b"pkg-payload");
 
     let planned = plan(&config, root.path()).unwrap();
-    let staged = parent::build(&planned, "macos-pkg", root.path(), None).unwrap();
+    let staged = build(&planned, "macos-pkg", root.path(), None).unwrap();
     assert_eq!(staged, root.path().join("App.pkg"));
     assert_eq!(fs::read(&staged).unwrap(), b"pkg-payload");
 
@@ -40,7 +40,7 @@ fn raw_target_stages_file_without_tar_and_keeps_in_place_file_intact() {
     "#})
     .unwrap();
     let in_place_plan = plan(&in_place, root.path()).unwrap();
-    let kept = parent::build(&in_place_plan, "macos-pkg", root.path(), None).unwrap();
+    let kept = build(&in_place_plan, "macos-pkg", root.path(), None).unwrap();
     assert_eq!(kept, root.path().join("App.pkg"));
     assert_eq!(fs::read(&kept).unwrap(), b"pkg-payload");
 }
@@ -61,7 +61,7 @@ fn raw_target_rejects_missing_file() {
     write_cargo(&root, "1.2.3");
     let planned = plan(&config, root.path()).unwrap();
 
-    let missing = parent::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
+    let missing = build(&planned, "macos-pkg", root.path(), None).unwrap_err();
     let _guard = SnapshotScope::new()
         .path(root.path(), "<root>")
         .bind_to_scope();
@@ -93,14 +93,14 @@ fn raw_target_rejects_source_or_destination_symlinks() {
         .path(root.path(), "<root>")
         .path(outside.path(), "<outside>")
         .bind_to_scope();
-    let src_link = parent::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
+    let src_link = build(&planned, "macos-pkg", root.path(), None).unwrap_err();
     insta::assert_snapshot!(format!("{src_link:#}"), @"assets.macos-pkg.file: <root>/build/App.pkg is a symlink; raw targets accept only a regular file");
 
     root.remove("build/App.pkg");
     root.file("build/App.pkg", b"legit");
     symlink(&secret, root.path().join("App.pkg")).unwrap();
 
-    let dest_link = parent::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
+    let dest_link = build(&planned, "macos-pkg", root.path(), None).unwrap_err();
     insta::assert_snapshot!(format!("{dest_link:#}"), @"destination <root>/App.pkg is a symlink; refusing to stage raw asset");
     assert_eq!(fs::read(&secret).unwrap(), b"outside");
 }
@@ -128,7 +128,7 @@ fn zip_target_packs_zip_archive_with_executable_bits() {
     fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
 
     let planned = plan(&config, root.path()).unwrap();
-    let archive = parent::build(&planned, "darwin-arm64", root.path(), None).unwrap();
+    let archive = build(&planned, "darwin-arm64", root.path(), None).unwrap();
     assert_eq!(archive, root.path().join("verctl_1.2.3_macos_arm64.zip"));
     let bytes = fs::read(&archive).unwrap();
     assert_eq!(&bytes[..4], b"PK\x03\x04");
@@ -153,7 +153,7 @@ fn external_target_omits_matrix_row_and_refuses_release_asset_build() {
     assert!(!planned.is_external("linux-x64"));
 
     let out = root.path().join("out");
-    parent::write_github_output(&planned, &out).unwrap();
+    write_github_output(&planned, &out).unwrap();
     insta::assert_snapshot!(
         fs::read_to_string(&out).unwrap(),
         @r#"
@@ -177,7 +177,7 @@ fn external_target_omits_matrix_row_and_refuses_release_asset_build() {
     .unwrap();
     let ext_plan = plan(&external_only, root.path()).unwrap();
     let ext_out = root.path().join("ext-out");
-    parent::write_github_output(&ext_plan, &ext_out).unwrap();
+    write_github_output(&ext_plan, &ext_out).unwrap();
     insta::assert_snapshot!(
         fs::read_to_string(&ext_out).unwrap(),
         @r#"
@@ -191,7 +191,7 @@ fn external_target_omits_matrix_row_and_refuses_release_asset_build() {
         "#
     );
 
-    let err = parent::build(&planned, "macos-pkg", root.path(), None).unwrap_err();
+    let err = build(&planned, "macos-pkg", root.path(), None).unwrap_err();
     insta::assert_snapshot!(format!("{err:#}"), @r#"target "macos-pkg" is external; build it in its own job and pass it to `verctl release --assets-dir`"#);
 }
 
@@ -213,7 +213,7 @@ fn macos_signing_archive_aborts_before_packing_when_notary_env_is_missing() {
 
     let planned = plan(&config, root.path()).unwrap();
     assert_eq!(planned.macos_signing_of("darwin-arm64"), MacosSigning::App);
-    let err = parent::build(&planned, "darwin-arm64", root.path(), None).unwrap_err();
+    let err = build(&planned, "darwin-arm64", root.path(), None).unwrap_err();
     let msg = format!("{err:#}");
     assert!(msg.contains("NOTARY_KEY_PATH"), "{msg}");
     assert!(!root.path().join("verctl_1.2.3_macos_arm64.tar.gz").exists());
@@ -264,7 +264,7 @@ fn multi_file_raw_target_runs_build_once_and_stages_every_output() {
     assert_eq!(planned.attest_mode(), Some(Attest::True));
 
     let out = root.path().join("out");
-    parent::write_github_output(&planned, &out).unwrap();
+    write_github_output(&planned, &out).unwrap();
     insta::assert_snapshot!(fs::read_to_string(&out).unwrap(), @r#"
     has_assets=true
     tag=v1.2.3
@@ -285,7 +285,7 @@ fn multi_file_raw_target_runs_build_once_and_stages_every_output() {
         ["demo.pkg", "Demo-1.2.3.app.zip", "demo.mobileconfig"]
     );
 
-    let staged = parent::build_all(&planned, "macos-bundle", root.path(), None).unwrap();
+    let staged = build_all(&planned, "macos-bundle", root.path(), None).unwrap();
     assert_eq!(staged.len(), 3);
     assert_eq!(fs::read_to_string(&counter).unwrap(), "x");
     assert_eq!(

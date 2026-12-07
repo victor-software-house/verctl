@@ -1,4 +1,5 @@
-mod changes_and_signing;
+mod changes;
+mod signing;
 mod smart_http;
 
 use std::collections::BTreeSet;

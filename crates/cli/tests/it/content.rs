@@ -6,7 +6,9 @@
 //! on `verctl/release/main` with the version step's own library calls. The
 //! expected bytes therefore come from the code under test.
 
-mod lockfiles_and_pins;
+mod changelogs;
+mod lockfiles;
+mod pins;
 
 use std::os::unix::fs::symlink;
 use std::path::Path;

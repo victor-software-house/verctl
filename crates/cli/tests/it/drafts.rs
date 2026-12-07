@@ -2,7 +2,7 @@
 //! the registries, then publishes the draft, which creates the tag. `status`
 //! and `release` see each state through the binary.
 
-mod fixtures;
+mod harness;
 mod packslip;
 mod proofs;
 mod release_flow;
@@ -10,7 +10,7 @@ mod release_flow;
 use std::path::Path;
 use std::process::Output;
 
-use fixtures::{
+use harness::{
     TAG, TARBALL, Upload, assert_only_reads, crates_io, crates_with_a_packslip, draft_full_release,
     listed, new_release, proof_crate, release_against, requests, tag_after,
 };

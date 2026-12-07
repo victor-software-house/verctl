@@ -1,4 +1,5 @@
-mod release_and_flags;
+mod release;
+mod short_flags;
 
 use std::ffi::OsString;
 

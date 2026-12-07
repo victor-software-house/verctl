@@ -9,7 +9,7 @@ use indoc::{formatdoc, indoc};
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::fixtures::{
+use super::harness::{
     TAG, TARBALL, Upload, crate_entry, crates_with_a_packslip, draft_full_release, first, listed,
     new_release, release, requests, sent, tarballs,
 };

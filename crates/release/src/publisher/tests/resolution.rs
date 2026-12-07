@@ -6,10 +6,10 @@ use verctl_registry::Check;
 use verctl_test_support::{Root, Suite};
 
 use super::super::{
-    NpmAccess, NpmAuth, NpmPacker, NpmProvenance, PublisherSpec, resolve, resolve_for_version,
-    uploads,
+    CargoPublish, NpmAccess, NpmAuth, NpmPacker, NpmProvenance, Publisher, PublisherSpec, Upload,
+    resolve, resolve_for_version, uploads,
 };
-use super::{super as parent, checks, manifests};
+use super::{checks, manifests};
 use crate::publish;
 
 /// A virtual workspace with one library member and one tool crate.
@@ -51,7 +51,7 @@ fn workspace(suite: &Suite) -> Root<'_> {
     root
 }
 
-fn uploads_for(yaml: &str, root: &Path) -> Vec<parent::Upload> {
+fn uploads_for(yaml: &str, root: &Path) -> Vec<Upload> {
     let config = Config::parse(yaml).unwrap();
     let spec = &config.packages[0];
     let (label, noun, argv) = resolve(&config, spec, root).unwrap();
@@ -126,14 +126,14 @@ fn custom_argv_is_the_whole_recipe() {
     assert_eq!(argv, ["uv", "publish"]);
 }
 
-fn cargo_options(json: &str) -> Result<parent::CargoPublish, String> {
+fn cargo_options(json: &str) -> Result<CargoPublish, String> {
     let written: PublishOptions = serde_json::from_str(json).unwrap();
-    parent::CargoPublish::read("demo", Some(&written))
+    CargoPublish::read("demo", Some(&written))
 }
 
 #[test]
 fn cargo_verifies_unless_told_not_to() {
-    assert!(parent::CargoPublish::read("demo", None).unwrap().verify);
+    assert!(CargoPublish::read("demo", None).unwrap().verify);
     assert!(cargo_options(r#"{"verify": true}"#).unwrap().verify);
     assert!(!cargo_options(r#"{"verify": false}"#).unwrap().verify);
     assert_eq!(
@@ -147,20 +147,20 @@ fn cargo_verifies_unless_told_not_to() {
 }
 
 /// One line per publisher, so a table of packages reads as one list.
-fn shape(publisher: &parent::Publisher) -> String {
+fn shape(publisher: &Publisher) -> String {
     match publisher {
-        parent::Publisher::ReleaseOnly => "release only".into(),
-        parent::Publisher::Cargo { options, recipe: _ } if options.verify => "cargo".into(),
-        parent::Publisher::Cargo {
+        Publisher::ReleaseOnly => "release only".into(),
+        Publisher::Cargo { options, recipe: _ } if options.verify => "cargo".into(),
+        Publisher::Cargo {
             recipe: _,
             options: _,
         } => "cargo, no verify".into(),
-        parent::Publisher::Npm {
+        Publisher::Npm {
             packer,
             recipe: _,
             options: _,
         } => packer.as_str().to_owned(),
-        parent::Publisher::Command { name, recipe: _ } => format!("command {name}"),
+        Publisher::Command { name, recipe: _ } => format!("command {name}"),
     }
 }
 
@@ -168,7 +168,7 @@ fn resolved_shapes(config: &Config, root: &Path) -> Vec<String> {
     config
         .packages
         .iter()
-        .map(|spec| shape(&parent::Publisher::of(config, spec, root).unwrap()))
+        .map(|spec| shape(&Publisher::of(config, spec, root).unwrap()))
         .collect()
 }
 
@@ -230,13 +230,12 @@ fn options_beside_a_manifest_that_opts_out_fail_the_plan_only() {
               verify: false
     "})
     .unwrap();
-    let error = parent::Publisher::of(&config, &config.packages[0], root.path()).unwrap_err();
+    let error = Publisher::of(&config, &config.packages[0], root.path()).unwrap_err();
     assert_eq!(
         error.to_string(),
         r#"package "private" does not publish: Cargo.toml sets publish = false; remove its publish and registry, or the manifest key"#
     );
-    let check =
-        parent::Publisher::of_in(&config, &config.packages[0], root.path(), root.path()).unwrap();
+    let check = Publisher::of_in(&config, &config.packages[0], root.path(), root.path()).unwrap();
     assert_eq!(shape(&check), "release only");
 }
 

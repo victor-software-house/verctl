@@ -2,7 +2,7 @@ use verctl::pending::Assets;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::fixtures::{
+use super::harness::{
     TAG, TARBALL, Upload, crates, draft_full_release, draft_to_publish, first, listed, new_release,
     published_full_release, release, requests, sent, tag_after, tarballs, uploaded_asset,
 };

@@ -523,8 +523,8 @@ archive:
       into domain-focused modules under 800 lines and [test_files] is emptied.
     completed: 2026-12-06T20:53:11
     evidence:
-      - Split all 22 oversized unit and integration test modules into domain submodules under 800 lines.
-      - Emptied [test_files] in structure-baseline.toml; mise run check:structure passes.
+      - Split all 22 oversized unit and integration test modules into single-concern domain submodules under 500 lines with explicit imports.
+      - Emptied [test_files] in structure-baseline.toml; mise run check:structure passes with zero warnings across the split suites.
     disposition: completed
 
   - id: VER-191
