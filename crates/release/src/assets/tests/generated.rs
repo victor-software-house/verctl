@@ -1,41 +1,6 @@
-use indoc::indoc;
-use verctl_test_support::SnapshotScope;
+use indoc::{formatdoc, indoc};
 
 use super::{indented, with};
-
-/// Each refusal names the entry's path and what is wrong with it.
-#[test]
-fn a_generated_path_that_leaves_the_tarball_fails_the_load() {
-    let mut lines = Vec::new();
-    for path in [
-        "../share/x.kdl",
-        "share/../../x",
-        "/etc/x",
-        "-x/y.kdl",
-        "share/--help",
-        "share/",
-        "",
-        ".",
-        "share\\x.kdl",
-        "share/caf\u{e9}.kdl",
-        "share/{version}.kdl",
-    ] {
-        let error = with(&indoc::formatdoc! {r"
-            assets:
-              generated:
-                - path: '{path}'
-                  run: [spec]
-              linux-x64: {{}}
-        "})
-        .expect_err(path);
-        lines.push(format!("{path:?}: {error:#}"));
-    }
-    let _guard = SnapshotScope::new()
-        .description("rejected `assets.generated[*].path` values")
-        .omit_expression()
-        .bind_to_scope();
-    insta::assert_snapshot!("invalid_generated_paths", lines.join("\n"));
-}
 
 /// A path that equals, contains, or sits under another one, or replaces
 /// the binary, however it is spelled, fails the load.
@@ -55,7 +20,7 @@ fn generated_paths_name_distinct_files() {
             .iter()
             .map(|path| {
                 indented(
-                    &indoc::formatdoc! {"
+                    &formatdoc! {"
                         - path: {path}
                           run: [spec]
                     "},
@@ -63,7 +28,7 @@ fn generated_paths_name_distinct_files() {
                 )
             })
             .collect();
-        let error = with(&indoc::formatdoc! {"
+        let error = with(&formatdoc! {"
             assets:
               bin: demo
               generated:
@@ -87,7 +52,7 @@ fn generated_paths_name_distinct_files() {
 /// a directory never meet, and a packed file elsewhere is no conflict.
 #[test]
 fn a_generated_path_is_checked_for_each_target() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           bin: demo
           generated:
@@ -106,7 +71,7 @@ fn a_generated_path_is_checked_for_each_target() {
 /// placeholders of that target expand.
 #[test]
 fn a_generated_path_may_not_replace_a_listed_file() {
-    let error = with(indoc::indoc! {"
+    let error = with(indoc! {"
         assets:
           dir: out/{triple}
           files: [demo, LICENSE]

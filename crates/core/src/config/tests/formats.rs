@@ -1,7 +1,7 @@
 use indoc::indoc;
 use verctl_test_support::{SnapshotScope, Suite};
 
-use super::super::{Config, DIR, STEM};
+use super::super::{Config, DIR, STEM, discover, resolve_in};
 
 #[test]
 fn all_supported_config_formats_parse_identically() {

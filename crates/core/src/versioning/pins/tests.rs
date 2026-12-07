@@ -1,10 +1,12 @@
 mod tools;
 mod whole_lines;
 
+use std::path::PathBuf;
+
 use indoc::indoc;
 use verctl_test_support::{SnapshotScope, Suite};
 
-use super::{stale, write};
+use super::{Stale, stale, write};
 use crate::config::{Occurrences, Pin, PinPattern};
 
 const VERCTL: &str = "github:victor-software-house/verctl";
@@ -75,6 +77,12 @@ fn pattern_pin(file: &str, patterns: &[(&str, Occurrences)]) -> Pin {
     }
 }
 
+/// One before, many pattern sets and versions, each asserted whole.
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one case per scenario; a table, not logic"
+)]
 fn one_document_pins_every_release_exactly() {
     let tarball = "github:victor-software-house/verctl@{version}";
     let include = "verctl.git//tasks/ver?ref=v{version}";
@@ -318,12 +326,6 @@ fn stale_names_each_pin_left_behind() {
     assert_eq!(root.read(DOC), BEFORE);
 }
 
-/// One before, many pattern sets and versions, each asserted whole.
-#[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one case per scenario; a table, not logic"
-)]
 /// A version verctl never writes, with a `-linux` part or build metadata,
 /// matches nothing, so the pin fails before it half-rewrites one.
 #[test]

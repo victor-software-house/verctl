@@ -7,7 +7,8 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use super::mocks::{
-    absent, accepts, entries, entry, known_on_crates_io, new_release, pending_on_crates_io,
+    absent, accepts, entries, entry, index_after_publish, known_on_crates_io, new_release,
+    pending_on_crates_io,
 };
 use super::{
     BOTH, World, assert_only_reads, base, bootstrap, count, no_requests, proof_notices, received,

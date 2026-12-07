@@ -3,12 +3,16 @@ use verctl_core::stop::{Record, Stop};
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::super::ReleaseList;
 use super::releases::mount_forbidden_release_create;
 use super::{
     NAME, OTHER, OWNER, PUBLISHED, TAG, crab, create_draft, create_tag_ref, declared, draft_by_id,
     draft_json, found, lightweight_tag, listed_releases, missing_release, missing_tag,
     no_releases_listed, publish_draft, release_json, repo, stable, with_assets,
+};
+use crate::{
+    DraftState, ExistingRelease, NewRelease, PackageUpload, ReleaseList, Stage,
+    ensure_release_with, open_draft_with, publish_draft_with, read_release_with,
+    release_state_with,
 };
 
 /// `GET /releases/tags/{tag}` answers 404 for a draft, so the lookup reads
@@ -29,10 +33,9 @@ async fn a_draft_is_found_through_the_release_list() {
     ]))
     .mount(&server)
     .await;
-    let state =
-        super::release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
-            .await
-            .unwrap();
+    let state = release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
+        .await
+        .unwrap();
     assert!(
         state.release && state.draft && !state.immutable,
         "{state:?}"
@@ -48,11 +51,11 @@ async fn a_missing_release_opens_a_draft_at_head_with_no_tag() {
     create_tag_ref().expect(0).mount(&server).await;
     create_draft().expect(1).mount(&server).await;
     let declared = declared();
-    let id = super::open_draft_with(
+    let id = open_draft_with(
         &crab(&server.uri()),
         &repo(),
         &with_assets(&declared),
-        &super::DraftState::Missing,
+        &DraftState::Missing,
     )
     .await
     .unwrap();
@@ -80,11 +83,11 @@ async fn a_release_with_no_assets_is_published_at_once() {
         .mount(&server)
         .await;
     create_tag_ref().expect(0).mount(&server).await;
-    let url = super::ensure_release_with(
+    let url = ensure_release_with(
         &crab(&server.uri()),
         &repo(),
         &stable(),
-        super::PackageUpload::Shipped,
+        PackageUpload::Shipped,
     )
     .await
     .unwrap();
@@ -114,7 +117,7 @@ async fn a_draft_with_every_asset_uploaded_is_published() {
         .mount(&server)
         .await;
     let declared = declared();
-    let url = super::publish_draft_with(&crab(&server.uri()), &repo(), &with_assets(&declared), 1)
+    let url = publish_draft_with(&crab(&server.uri()), &repo(), &with_assets(&declared), 1)
         .await
         .unwrap();
     assert_eq!(
@@ -139,11 +142,11 @@ async fn a_candidate_draft_is_published_as_a_prerelease_that_is_never_the_latest
         .mount(&server)
         .await;
     let declared = ["app.pkg".to_owned()];
-    let candidate = super::NewRelease {
-        stage: super::Stage::Candidate,
+    let candidate = NewRelease {
+        stage: Stage::Candidate,
         ..with_assets(&declared)
     };
-    super::publish_draft_with(&crab(&server.uri()), &repo(), &candidate, 1)
+    publish_draft_with(&crab(&server.uri()), &repo(), &candidate, 1)
         .await
         .unwrap();
 }
@@ -165,10 +168,9 @@ async fn a_draft_missing_an_asset_is_not_published_and_names_what_it_lacks() {
         .mount(&server)
         .await;
     let declared = declared();
-    let error =
-        super::publish_draft_with(&crab(&server.uri()), &repo(), &with_assets(&declared), 1)
-            .await
-            .unwrap_err();
+    let error = publish_draft_with(&crab(&server.uri()), &repo(), &with_assets(&declared), 1)
+        .await
+        .unwrap_err();
     let message = format!("{error:#}");
     assert!(
         message.contains(&format!("{TAG} lacks app_1.0.0_linux_x64.tar.gz")),
@@ -187,18 +189,16 @@ async fn an_untagged_draft_matching_the_title_at_head_is_reused_and_published_wi
     listed_releases(serde_json::json!([untagged.clone()]))
         .mount(&server)
         .await;
-    let super::ExistingRelease::DraftState(super::DraftState::AtHead(draft)) =
-        super::read_release_with(
-            &crab(&server.uri()),
-            &repo(),
-            TAG,
-            Some("demo 0.4.0"),
-            PUBLISHED,
-            &ReleaseList::default(),
-        )
-        .await
-        .unwrap()
-    else {
+    let ExistingRelease::DraftState(DraftState::AtHead(draft)) = read_release_with(
+        &crab(&server.uri()),
+        &repo(),
+        TAG,
+        Some("demo 0.4.0"),
+        PUBLISHED,
+        &ReleaseList::default(),
+    )
+    .await
+    .unwrap() else {
         panic!("expected untagged draft at HEAD to be reused");
     };
     assert_eq!(draft.id(), 1);
@@ -213,7 +213,7 @@ async fn an_untagged_draft_matching_the_title_at_head_is_reused_and_published_wi
         .mount(&server)
         .await;
     let declared = ["app.pkg".to_owned()];
-    super::publish_draft_with(&crab(&server.uri()), &repo(), &with_assets(&declared), 1)
+    publish_draft_with(&crab(&server.uri()), &repo(), &with_assets(&declared), 1)
         .await
         .unwrap();
 }

@@ -5,7 +5,7 @@ use wiremock::{Mock, ResponseTemplate};
 
 use super::{OWNER_TOKEN, World, bootstrap, no_requests, received, release, report, standalone};
 use crate::common;
-use crate::common::{Suite, raw_output};
+use crate::common::{Suite, printed, raw_output};
 
 /// Plain `verctl release` in CI refuses `VERCTL_REGISTRY_TOKEN` when the
 /// configuration uploads to crates.io (even with

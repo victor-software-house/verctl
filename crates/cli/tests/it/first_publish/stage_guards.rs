@@ -3,7 +3,10 @@ use serde_json::json;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
 
-use super::mocks::{accepts, entries, known_on_crates_io, pending_on_crates_io};
+use super::mocks::{
+    accepts, entries, entry, gh_not_found, index_after_publish, known_on_crates_io, newest_version,
+    pending_on_crates_io,
+};
 use super::stage_missing::{link_member_dep, staged_release};
 use super::{BOTH, World, assert_only_reads, bootstrap, count, release, report, workspace};
 use crate::common;

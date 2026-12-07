@@ -16,7 +16,7 @@ use std::path::Path;
 use indoc::{formatdoc, indoc};
 use verctl::config::Config;
 use verctl::{
-    changelog, content, fragment, git, pins, prepare, pull_request, release, templates, versions,
+    changelog, content, fragment, git, prepare, pull_request, release, templates, versions,
 };
 
 use crate::common;
@@ -85,7 +85,7 @@ impl<'suite> Repo<'suite> {
             .collect();
         prepare::apply_plan(&plan).expect("apply");
         prepare::apply_unbumped_dependents(&config, root, &plan).expect("dependents");
-        pins::write(root, &config.pins, &planned).expect("pins");
+        verctl::pins::write(root, &config.pins, &planned).expect("pins");
         if templates::any(root, &config.templates).expect("templates") {
             let versions = release::served_versions(root, &config, &planned);
             templates::write(root, &config.templates, &config.pins, &versions).expect("render");

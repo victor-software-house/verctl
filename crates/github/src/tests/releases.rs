@@ -1,12 +1,31 @@
 use wiremock::matchers::{body_partial_json, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::super::ReleaseList;
 use super::{
     NAME, OTHER, OWNER, PUBLISHED, TAG, crab, create_at_published_sha, draft_json,
     existing_release, found, lightweight_tag, listed_releases, missing_release, missing_tag,
     no_releases_listed, release_json, release_with_assets, repo, stable,
 };
+use crate::{ReleaseList, ReleaseState, release_state_with};
+
+async fn mount_release_by_tag(server: &MockServer, target: &str) {
+    Mock::given(method("GET"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/releases/tags/{TAG}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(release_json(target)))
+        .mount(server)
+        .await;
+}
+
+pub(super) async fn mount_forbidden_release_create(server: &MockServer) {
+    Mock::given(method("POST"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/releases")))
+        .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({
+            "message": "Resource not accessible by integration",
+            "documentation_url": "https://docs.github.com/rest/releases/releases#create-a-release"
+        })))
+        .mount(server)
+        .await;
+}
 
 fn other_releases(count: usize) -> Vec<serde_json::Value> {
     (0..count)
@@ -24,11 +43,10 @@ async fn a_release_never_made_has_no_tag_and_no_release() {
     missing_tag().mount(&server).await;
     missing_release().expect(1).mount(&server).await;
     no_releases_listed().expect(1).mount(&server).await;
-    let state =
-        super::release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
-            .await
-            .unwrap();
-    assert_eq!(state, super::ReleaseState::default());
+    let state = release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
+        .await
+        .unwrap();
+    assert_eq!(state, ReleaseState::default());
 }
 
 #[tokio::test]
@@ -42,10 +60,9 @@ async fn a_finished_release_names_its_commit_and_assets() {
     ])
     .mount(&server)
     .await;
-    let state =
-        super::release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
-            .await
-            .unwrap();
+    let state = release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
+        .await
+        .unwrap();
     assert_eq!(state.tag.as_deref(), Some(PUBLISHED));
     assert!(state.release);
     assert!(!state.draft);
@@ -66,10 +83,9 @@ async fn an_immutable_release_is_read_as_immutable() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json))
         .mount(&server)
         .await;
-    let state =
-        super::release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
-            .await
-            .unwrap();
+    let state = release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
+        .await
+        .unwrap();
     assert!(
         state.release && !state.draft && state.immutable,
         "{state:?}"

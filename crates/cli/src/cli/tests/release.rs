@@ -1,10 +1,11 @@
 use std::ffi::OsString;
 use std::path::Path;
 
+use clap::error::ErrorKind;
 use verctl_core::config::Attest;
 use verctl_registry::CRATES_IO_API;
 
-use super::super::{Command, ReleaseArgs, ReleaseStep, SubcommandOverrides};
+use super::super::{Cli, Command, ReleaseArgs, ReleaseStep, SubcommandOverrides};
 use super::parse;
 
 /// `release packslip` reads each plan value from its flag, and an

@@ -1,5 +1,6 @@
 use indoc::indoc;
 
+use super::super::Config;
 use super::{PACKAGE, load};
 
 #[test]

@@ -8,7 +8,7 @@ use crate::common::{Suite, TestRepo};
 
 /// A repository whose `main` released 1.0.1 after `next` branched from it at
 /// 1.0.0, with both branches tracked on `origin` and HEAD on `next`.
-fn repo_with_next<'suite>(suite: &'suite Suite, name: &str) -> TestRepo<'suite> {
+pub(super) fn repo_with_next<'suite>(suite: &'suite Suite, name: &str) -> TestRepo<'suite> {
     let repo = repo_with_origin_main(suite, name, "1.0.0");
     repo.git(&["checkout", "-q", "-b", "next"]);
     repo.file("next.txt", "next\n");

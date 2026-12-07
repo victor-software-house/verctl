@@ -1,19 +1,19 @@
-use std::fs;
 use std::process::Output;
 
 use indoc::indoc;
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use super::{github_without_releases, on_github, plan_at_head, row};
 use crate::common;
-use crate::common::{Suite, TestRepo};
+use crate::common::{Suite, TestRepo, cargo_manifest as manifest};
 
 /// What `status` prints in a repository with no release to look up, whose
 /// default branch `main` has `rules` for GitHub's answer to the rules read.
 /// `demo` sits at `0.0.0`, which `status` leaves out before any lookup, so
 /// only the rules and the token decide the output. With `token` set to `None`,
 /// no request reaches GitHub.
-async fn status_for_rules(token: Option<&str>, rules: ResponseTemplate) -> String {
+pub(super) async fn status_for_rules(token: Option<&str>, rules: ResponseTemplate) -> String {
     let suite = Suite::new("status-rules");
     let root = suite.scenario("rules");
     let _ = common::write_config(
@@ -61,23 +61,123 @@ async fn status_for_rules(token: Option<&str>, rules: ResponseTemplate) -> Strin
 }
 
 /// GitHub's answer to the rules read, from a recorded file.
-fn rules(recorded: &str) -> ResponseTemplate {
+pub(super) fn rules(recorded: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_raw(recorded.to_owned(), "application/json")
 }
 
-/// Recorded branch-rules payloads under `tests/testdata/rules/` decide the
-/// reported enforcement level and gate status.
-#[test]
-fn status_names_enforcement_from_rules_fixtures() {
-    let runtime = Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("tokio runtime");
-    insta::glob!("../testdata/rules", "*.json", |path| {
-        let recorded = fs::read_to_string(path).expect("read rules fixture");
-        let printed = runtime.block_on(status_for_rules(Some("test"), rules(&recorded)));
-        insta::assert_snapshot!(printed);
-    });
+/// A version HEAD does not contain stays unreleased.
+/// The commit `A` set `core` to 0.3.1, and the commit `C` set it to 0.4.0.
+/// The plan has 0.4.0 only, and GitHub is never asked about 0.3.1.
+#[tokio::test]
+async fn a_version_head_no_longer_holds_is_not_planned() {
+    let suite = Suite::new("status-older-version-not-planned");
+    let repo = TestRepo::init(suite.scenario("older"));
+    let _ = common::write_config(
+        repo.root(),
+        indoc! {r#"
+            packages:
+              - name: core
+                path: Cargo.toml
+                publisher: none
+            tags:
+              template: "{name}@{version}"
+        "#},
+    );
+    repo.file("Cargo.toml", manifest("core", "0.3.0"));
+    let _ = repo.commit("chore: start");
+    repo.file("Cargo.toml", manifest("core", "0.3.1"));
+    let _ = repo.commit("chore(release): core 0.3.1");
+    repo.file("Cargo.toml", manifest("core", "0.4.0"));
+    let head = repo.commit("chore(release): core 0.4.0");
+    on_github(repo.path());
+    let server = github_without_releases(&["core@0.3.1"]).await;
+    let (written, report) = plan_at_head(repo.path(), &server);
+    assert!(
+        written.contains(&format!(r#"commits=["{head}"]"#)),
+        "{written}"
+    );
+    assert_eq!(
+        report["unreleased"],
+        serde_json::json!([row("core", "0.4.0", &head)])
+    );
+}
+
+/// `status --github-output` writes `crates-io=true` when a package publishes
+/// to crates.io and `crates-io=false` for release-only or custom-registry
+/// packages.
+#[tokio::test]
+async fn status_github_output_reports_crates_io_presence() {
+    let suite = Suite::new("status-crates-io-presence");
+    let index = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/.+"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&index)
+        .await;
+    let github = github_without_releases(&[]).await;
+
+    for (name, config_yaml, expected) in [
+        (
+            "crates-io",
+            indoc! {"
+                packages:
+                  - name: demo
+                    path: Cargo.toml
+            "},
+            "crates-io=true",
+        ),
+        (
+            "none",
+            indoc! {"
+                packages:
+                  - name: demo
+                    path: Cargo.toml
+                    publisher: none
+            "},
+            "crates-io=false",
+        ),
+        (
+            "custom",
+            indoc! {r#"
+                packages:
+                  - name: demo
+                    path: Cargo.toml
+                    query: ["true"]
+            "#},
+            "crates-io=false",
+        ),
+    ] {
+        let repo = TestRepo::init(suite.scenario(name));
+        let _ = common::write_config(repo.root(), config_yaml);
+        repo.file("Cargo.toml", manifest("demo", "0.0.0"));
+        let _ = repo.commit("chore: init");
+        on_github(repo.path());
+        let out = repo.path().join("github-output");
+        let output = common::verctl()
+            .current_dir(repo.path())
+            .env("GITHUB_TOKEN", "test")
+            .env("GITHUB_REPOSITORY", "acme/demo")
+            .env("GITHUB_API_URL", github.uri())
+            .args([
+                "status",
+                "--crates-io-index",
+                &index.uri(),
+                "--github-output",
+                out.to_str().expect("utf-8"),
+            ])
+            .output()
+            .expect("spawn");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let written = repo.root().read("github-output");
+        assert!(
+            written.lines().any(|line| line == expected),
+            "expected `{expected}` in: {written}"
+        );
+    }
 }
 
 /// Without a token no request reads the rules: enforcement is unknown, with

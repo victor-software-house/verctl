@@ -1,6 +1,7 @@
 use indoc::indoc;
 use verctl::config::Config;
 use verctl::driver::{CommandSpec, Driver, Format};
+use verctl::fragment::parse_str;
 use verctl::prepare;
 
 use crate::common;

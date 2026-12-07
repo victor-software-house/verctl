@@ -4,6 +4,7 @@ use indoc::{formatdoc, indoc};
 
 use super::super::AssetFormat;
 use super::{PACKAGE, load};
+use crate::asset_rules;
 
 /// The package config followed by `section`, an `assets` mapping.
 fn assets(section: &str) -> String {

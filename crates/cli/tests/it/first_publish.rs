@@ -20,8 +20,9 @@ use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
+use self::mocks::absent;
 use crate::common;
-use crate::common::{Root, Suite, off_actions, raw_output};
+use crate::common::{Root, SnapshotScope, Suite, TestRepo, off_actions, printed, raw_output};
 
 /// The owner's token, which the entry requests carry as `Authorization`.
 const OWNER_TOKEN: &str = "t0ken";

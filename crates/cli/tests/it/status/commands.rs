@@ -1,64 +1,7 @@
 use indoc::indoc;
-use rstest::rstest;
 
 use crate::common;
-use crate::common::{SnapshotScope, Suite, demo_root};
-
-#[test]
-fn prepare_pr_preview_needs_no_auth_and_writes_nothing() {
-    let suite = Suite::new("status-version-pr-preview");
-    let root = demo_root(&suite);
-    let output = common::verctl()
-        .current_dir(root.path())
-        .env_remove("GITHUB_TOKEN")
-        .env_remove("GH_TOKEN")
-        .env_remove("GITHUB_REF_NAME")
-        .env_remove("GITHUB_BASE_REF")
-        .args(["bump", "--pr", "--preview", "--color", "never"])
-        .output()
-        .expect("spawn");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let _guard = SnapshotScope::new()
-        .description("`bump --pr --preview` output outside GitHub Actions")
-        .omit_expression()
-        .bind_to_scope();
-    insta::assert_snapshot!(
-        "status_version_pr_preview",
-        String::from_utf8_lossy(&output.stdout)
-    );
-    assert_eq!(
-        root.read("Cargo.toml"),
-        indoc! {r#"
-            [package]
-            name = "demo"
-            version = "1.0.0"
-        "#}
-    );
-    assert!(root.path().join(".changeset/bump.md").exists());
-}
-
-#[rstest]
-#[case::short("short", &["-h"])]
-#[case::long("long", &["--help"])]
-#[case::bump_short("bump_short", &["bump", "-h"])]
-fn help_has_short_and_long(#[case] name: &str, #[case] args: &[&str]) {
-    let output = common::verctl().args(args).output().expect("spawn");
-    assert!(
-        output.status.success(),
-        "{name}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let _guard = SnapshotScope::new()
-        .suffix(name)
-        .description(format!("`ver {}` help output", args.join(" ")))
-        .omit_expression()
-        .bind_to_scope();
-    insta::assert_snapshot!("help", String::from_utf8_lossy(&output.stdout));
-}
+use crate::common::{Suite, demo_root};
 
 #[test]
 fn check_ok_when_dir_missing() {

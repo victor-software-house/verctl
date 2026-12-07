@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use indoc::indoc;
 use verctl_test_support::Suite;
 
-use super::super::{dry_run, write};
+use super::super::{ensure_inside, plan, write};
 use super::{BEFORE, DOC, VERCTL, pattern_pin, versions};
 use crate::config::{Occurrences, Pin, PinPattern};
 

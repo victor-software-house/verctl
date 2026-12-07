@@ -7,17 +7,19 @@ use std::fs;
 use std::path::Path;
 
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
+use tokio::runtime::Builder;
 use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::common;
 use crate::common::mocks::github_not_found;
-use crate::common::{Suite, TestRepo, cargo_manifest as manifest};
+use crate::common::{SnapshotScope, Suite, TestRepo, cargo_manifest as manifest, demo_root};
 
 /// A GitHub that contains no tag and no Release, so every version a plan has is
 /// unpublished. Each tag in `never_asked` fails the test when the plan looks it
 /// up.
-async fn github_without_releases(never_asked: &[&str]) -> MockServer {
+pub(super) async fn github_without_releases(never_asked: &[&str]) -> MockServer {
     let server = MockServer::start().await;
     for tag in never_asked {
         Mock::given(method("GET"))
@@ -46,7 +48,7 @@ async fn github_without_releases(never_asked: &[&str]) -> MockServer {
 }
 
 /// Put `origin` on GitHub, with `origin/main` at HEAD.
-fn on_github(root: &Path) {
+pub(super) fn on_github(root: &Path) {
     common::git(
         root,
         &[
@@ -61,7 +63,7 @@ fn on_github(root: &Path) {
 }
 
 /// Run `status --github-output` and return what it wrote and its JSON report.
-fn plan_at_head(root: &Path, server: &MockServer) -> (String, serde_json::Value) {
+pub(super) fn plan_at_head(root: &Path, server: &MockServer) -> (String, serde_json::Value) {
     let out = root.join("github-output");
     let output = common::verctl()
         .current_dir(root)
@@ -88,7 +90,7 @@ fn plan_at_head(root: &Path, server: &MockServer) -> (String, serde_json::Value)
     )
 }
 
-fn row(name: &str, version: &str, commit: &str) -> serde_json::Value {
+pub(super) fn row(name: &str, version: &str, commit: &str) -> serde_json::Value {
     serde_json::json!({ "name": name, "version": version, "commit": commit })
 }
 
@@ -134,43 +136,6 @@ async fn packages_bumped_at_different_commits_are_planned_at_head() {
     assert_eq!(
         report["unreleased"],
         serde_json::json!([row("core", "0.3.1", &head), row("app", "0.2.1", &head)])
-    );
-}
-
-/// A version HEAD does not contain stays unreleased.
-/// The commit `A` set `core` to 0.3.1, and the commit `C` set it to 0.4.0.
-/// The plan has 0.4.0 only, and GitHub is never asked about 0.3.1.
-#[tokio::test]
-async fn a_version_head_no_longer_holds_is_not_planned() {
-    let suite = Suite::new("status-older-version-not-planned");
-    let repo = TestRepo::init(suite.scenario("older"));
-    let _ = common::write_config(
-        repo.root(),
-        indoc! {r#"
-            packages:
-              - name: core
-                path: Cargo.toml
-                publisher: none
-            tags:
-              template: "{name}@{version}"
-        "#},
-    );
-    repo.file("Cargo.toml", manifest("core", "0.3.0"));
-    let _ = repo.commit("chore: start");
-    repo.file("Cargo.toml", manifest("core", "0.3.1"));
-    let _ = repo.commit("chore(release): core 0.3.1");
-    repo.file("Cargo.toml", manifest("core", "0.4.0"));
-    let head = repo.commit("chore(release): core 0.4.0");
-    on_github(repo.path());
-    let server = github_without_releases(&["core@0.3.1"]).await;
-    let (written, report) = plan_at_head(repo.path(), &server);
-    assert!(
-        written.contains(&format!(r#"commits=["{head}"]"#)),
-        "{written}"
-    );
-    assert_eq!(
-        report["unreleased"],
-        serde_json::json!([row("core", "0.4.0", &head)])
     );
 }
 
@@ -342,80 +307,74 @@ async fn a_target_added_after_the_release_does_not_reopen_it() {
     assert_eq!(report["unreleased"], serde_json::json!([]));
 }
 
-/// `status --github-output` writes `crates-io=true` when a package publishes
-/// to crates.io and `crates-io=false` for release-only or custom-registry
-/// packages.
-#[tokio::test]
-async fn status_github_output_reports_crates_io_presence() {
-    let suite = Suite::new("status-crates-io-presence");
-    let index = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path_regex(r"^/.+"))
-        .respond_with(ResponseTemplate::new(404))
-        .mount(&index)
-        .await;
-    let github = github_without_releases(&[]).await;
+#[test]
+fn prepare_pr_preview_needs_no_auth_and_writes_nothing() {
+    let suite = Suite::new("status-version-pr-preview");
+    let root = demo_root(&suite);
+    let output = common::verctl()
+        .current_dir(root.path())
+        .env_remove("GITHUB_TOKEN")
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_REF_NAME")
+        .env_remove("GITHUB_BASE_REF")
+        .args(["bump", "--pr", "--preview", "--color", "never"])
+        .output()
+        .expect("spawn");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _guard = SnapshotScope::new()
+        .description("`bump --pr --preview` output outside GitHub Actions")
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!(
+        "status_version_pr_preview",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert_eq!(
+        root.read("Cargo.toml"),
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "1.0.0"
+        "#}
+    );
+    assert!(root.path().join(".changeset/bump.md").exists());
+}
 
-    for (name, config_yaml, expected) in [
-        (
-            "crates-io",
-            indoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-            "},
-            "crates-io=true",
-        ),
-        (
-            "none",
-            indoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-                    publisher: none
-            "},
-            "crates-io=false",
-        ),
-        (
-            "custom",
-            indoc! {r#"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-                    query: ["true"]
-            "#},
-            "crates-io=false",
-        ),
-    ] {
-        let repo = TestRepo::init(suite.scenario(name));
-        let _ = common::write_config(repo.root(), config_yaml);
-        repo.file("Cargo.toml", manifest("demo", "0.0.0"));
-        let _ = repo.commit("chore: init");
-        on_github(repo.path());
-        let out = repo.path().join("github-output");
-        let output = common::verctl()
-            .current_dir(repo.path())
-            .env("GITHUB_TOKEN", "test")
-            .env("GITHUB_REPOSITORY", "acme/demo")
-            .env("GITHUB_API_URL", github.uri())
-            .args([
-                "status",
-                "--crates-io-index",
-                &index.uri(),
-                "--github-output",
-                out.to_str().expect("utf-8"),
-            ])
-            .output()
-            .expect("spawn");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let written = repo.root().read("github-output");
-        assert!(
-            written.lines().any(|line| line == expected),
-            "expected `{expected}` in: {written}"
-        );
-    }
+#[rstest]
+#[case::short("short", &["-h"])]
+#[case::long("long", &["--help"])]
+#[case::bump_short("bump_short", &["bump", "-h"])]
+fn help_has_short_and_long(#[case] name: &str, #[case] args: &[&str]) {
+    let output = common::verctl().args(args).output().expect("spawn");
+    assert!(
+        output.status.success(),
+        "{name}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _guard = SnapshotScope::new()
+        .suffix(name)
+        .description(format!("`ver {}` help output", args.join(" ")))
+        .omit_expression()
+        .bind_to_scope();
+    insta::assert_snapshot!("help", String::from_utf8_lossy(&output.stdout));
+}
+
+/// Recorded branch-rules payloads under `tests/testdata/rules/` decide the
+/// reported enforcement level and gate status.
+#[test]
+fn status_names_enforcement_from_rules_fixtures() {
+    let runtime = Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    insta::glob!("../testdata/rules", "*.json", |path| {
+        let recorded = fs::read_to_string(path).expect("read rules fixture");
+        let printed =
+            runtime.block_on(tags::status_for_rules(Some("test"), tags::rules(&recorded)));
+        insta::assert_snapshot!(printed);
+    });
 }

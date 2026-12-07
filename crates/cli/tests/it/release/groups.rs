@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use indoc::indoc;
-use verctl::fragment::{Bump, Fragment, FragmentMeta, Group, PackageBump};
+use verctl::fragment::{self, Bump, Fragment, FragmentMeta, Group, PackageBump};
 use verctl::prepare::PlanEntry;
 use verctl::release;
 

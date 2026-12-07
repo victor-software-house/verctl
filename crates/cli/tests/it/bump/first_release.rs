@@ -3,7 +3,7 @@ use std::slice;
 use indoc::indoc;
 use verctl::bump::{FirstRelease, apply};
 use verctl::config::Config;
-use verctl::fragment::Bump;
+use verctl::fragment::{Bump, parse_str};
 use verctl::prepare;
 
 use crate::common;

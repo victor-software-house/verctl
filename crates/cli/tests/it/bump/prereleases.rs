@@ -1,7 +1,7 @@
 use indoc::{formatdoc, indoc};
 use verctl::bump::{FirstRelease, apply, apply_with};
 use verctl::config::{Config, Prerelease};
-use verctl::fragment::Bump;
+use verctl::fragment::{Bump, parse_str};
 use verctl::prepare;
 
 use crate::common;

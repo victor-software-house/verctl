@@ -1,7 +1,7 @@
 use indoc::{formatdoc, indoc};
 use serde_json::json;
 
-use super::mocks::{accepts, entries, new_release, pending_on_crates_io};
+use super::mocks::{accepts, entries, live_on_crates_io, new_release, pending_on_crates_io};
 use super::{BOTH, World, body_of, bootstrap, count, release, report};
 use crate::common;
 use crate::common::{Root, Suite};

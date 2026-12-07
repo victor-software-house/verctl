@@ -4,7 +4,7 @@ use std::path::Path;
 use clap::CommandFactory;
 use ctl_core::format::Formats;
 
-use super::super::{Cli, Command};
+use super::super::{Cli, Command, ReleaseStep};
 use super::{bump_from, parse};
 
 fn assert_no_short_collisions(command: &clap::Command, inherited: &BTreeSet<char>) {

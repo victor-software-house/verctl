@@ -1,6 +1,6 @@
 use indoc::indoc;
 use verctl::bump::current_prerelease;
-use verctl::config::Config;
+use verctl::config::{Config, Prerelease};
 use verctl::fragment::{Bump, PrereleaseIntent, parse_str};
 use verctl::prepare;
 use verctl::prepare::{Overrides, VersionAction};
