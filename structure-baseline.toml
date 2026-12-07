@@ -4,27 +4,3 @@
 # `mise run check:structure -- --write-baseline`.
 
 [files]
-
-[test_files]
-"crates/cli/src/cli/tests.rs" = 836
-"crates/cli/tests/it/assets.rs" = 1202
-"crates/cli/tests/it/bump.rs" = 1602
-"crates/cli/tests/it/content.rs" = 1202
-"crates/cli/tests/it/drafts.rs" = 2044
-"crates/cli/tests/it/first_publish.rs" = 2996
-"crates/cli/tests/it/prepare_stage.rs" = 934
-"crates/cli/tests/it/publish.rs" = 977
-"crates/cli/tests/it/registry.rs" = 972
-"crates/cli/tests/it/release.rs" = 1516
-"crates/cli/tests/it/status.rs" = 1637
-"crates/cli/tests/it/versions.rs" = 1301
-"crates/core/src/config/tests.rs" = 2441
-"crates/core/src/versioning/pins/tests.rs" = 988
-"crates/git/src/push/tests.rs" = 1223
-"crates/git/src/tests.rs" = 1772
-"crates/github/src/tests.rs" = 1739
-"crates/registry/src/tests.rs" = 902
-"crates/release/src/assets/tests.rs" = 1330
-"crates/release/src/packslip/tests.rs" = 857
-"crates/release/src/pending/tests.rs" = 1288
-"crates/release/src/publisher/tests.rs" = 890

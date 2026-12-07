@@ -144,16 +144,16 @@ queue:
     notes:
       - 'Operator requirements (2026-12-04): active queue right after VER-181 and before stable 0.10.0 (stay on rc candidates until delivered); assume only mise is installed (not pre-installed ver); invoke via a mise one-liner inside an existing repo; avoid Copier CLI UX and standalone shell scripts; modern multi-step interactive option selection similar to bun create next-app.'
 
-  - id: VER-192
-    title: Split pre-existing oversized Rust test files below 800 lines
-    scope: tests
-    outcome: >-
-      Every test module recorded under [test_files] in structure-baseline.toml splits
-      into domain-focused modules under 800 lines and [test_files] is emptied.
+  - id: VER-197
+    title: Migrate table-driven test loops to declarative rstest cases and fixtures
+    scope: crates/*/src/**/tests*, crates/*/tests/it
+    outcome: "Every test suite in verctl uses #[rstest] (#[case::name], #[values], #[fixture]) or fixture globs instead of manual for-in-array loops and lines.join snapshot aggregation."
     blocked_by: []
     acceptance:
-      - mise run check:structure passes with an empty [test_files] table in structure-baseline.toml.
-      - No test file grows above 800 lines.
+      - 'No #[test] or #[tokio::test] function iterates over a literal case array with for ... in [...] or aggregates outputs via lines.push/lines.join.'
+      - All workspace crates pass the templates rust-no-test-case-loop ast-grep rule with zero baseline exceptions.
+    notes:
+      - Follow-up after VER-192 split and operator directive banning manual for-in-array test-case loops across Rust crates.
 
 horizon:
   - id: VER-038
@@ -526,6 +526,18 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-192
+    title: Split pre-existing oversized Rust test files below 800 lines
+    scope: tests
+    outcome: >-
+      Every test module recorded under [test_files] in structure-baseline.toml splits
+      into domain-focused modules under 800 lines and [test_files] is emptied.
+    completed: 2026-12-06T20:53:11
+    evidence:
+      - Split all 22 oversized unit and integration test modules into single-concern domain submodules under 500 lines with explicit imports.
+      - Emptied [test_files] in structure-baseline.toml; mise run check:structure passes with zero warnings across the split suites.
+    disposition: completed
+
   - id: VER-191
     title: >-
       Enforce strict PQ TLS on PQ-capable hosts with age-style warnings and daily
