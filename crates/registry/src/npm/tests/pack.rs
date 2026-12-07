@@ -328,41 +328,38 @@ fn find_packed_tarball_handles_zero_one_and_multiple_archives() {
         });
 }
 
-#[test]
-fn validate_packed_manifest_covers_name_version_and_mismatch_errors() {
-    let cases = [
-        (Map::new(), "@acme/web", "1.0.0"),
-        (
-            serde_json::from_str::<Map<String, Value>>(r#"{"name":"../evil","version":"1.0.0"}"#)
-                .unwrap(),
-            "../evil",
-            "1.0.0",
-        ),
-        (
-            serde_json::from_str::<Map<String, Value>>(r#"{"name":"@acme/web"}"#).unwrap(),
-            "@acme/web",
-            "1.0.0",
-        ),
-        (
-            serde_json::from_str::<Map<String, Value>>(r#"{"name":"@acme/web","version":"2.0.0"}"#)
-                .unwrap(),
-            "@acme/web",
-            "1.0.0",
-        ),
-    ];
-    let rendered: Vec<String> = cases
-        .iter()
-        .map(|(manifest, name, version)| {
-            format!(
-                "{:#}",
-                validate_packed_manifest(manifest, name, version, "public").unwrap_err()
-            )
-        })
-        .collect();
-    insta::assert_snapshot!(rendered.join("\n"), @r#"
-    packed package/package.json is missing a non-empty "name"
-    invalid npm package name "../evil"
-    packed package/package.json is missing a non-empty "version"
-    packed package/package.json is @acme/web@2.0.0, expected @acme/web@1.0.0
-    "#);
+#[rstest]
+#[case::missing_name(
+    "{}",
+    "@acme/web",
+    "1.0.0",
+    r#"packed package/package.json is missing a non-empty "name""#
+)]
+#[case::invalid_name(
+    r#"{"name":"../evil","version":"1.0.0"}"#,
+    "../evil",
+    "1.0.0",
+    r#"invalid npm package name "../evil""#
+)]
+#[case::missing_version(
+    r#"{"name":"@acme/web"}"#,
+    "@acme/web",
+    "1.0.0",
+    r#"packed package/package.json is missing a non-empty "version""#
+)]
+#[case::version_mismatch(
+    r#"{"name":"@acme/web","version":"2.0.0"}"#,
+    "@acme/web",
+    "1.0.0",
+    "packed package/package.json is @acme/web@2.0.0, expected @acme/web@1.0.0"
+)]
+fn validate_packed_manifest_covers_name_version_and_mismatch_errors(
+    #[case] manifest_json: &str,
+    #[case] name: &str,
+    #[case] version: &str,
+    #[case] expected: &str,
+) {
+    let manifest: Map<String, Value> = serde_json::from_str(manifest_json).unwrap();
+    let error = validate_packed_manifest(&manifest, name, version, "public").unwrap_err();
+    assert_eq!(format!("{error:#}"), expected);
 }

@@ -1,4 +1,5 @@
 use indoc::indoc;
+use rstest::rstest;
 use serde_json::json;
 
 use super::mocks::{
@@ -122,21 +123,22 @@ async fn trust_fails_a_crate_at_the_limit() {
 
 /// Without `VERCTL_OWNER_TOKEN` it fails naming the variable and sends no
 /// request, a dry run included.
+#[rstest]
+#[case::apply("apply", &[])]
+#[case::dry_run("dry-run", &["--dry-run"])]
 #[tokio::test]
-async fn trust_needs_the_owner_token() {
-    let suite = Suite::new("first-publish-trust-needs-token");
+async fn trust_needs_the_owner_token(#[case] label: &str, #[case] extra: &[&str]) {
+    let suite = Suite::new(&format!("first-publish-trust-needs-token-{label}"));
     let world = World::new(&suite).await;
     standalone(world.root(), &[("demo", "0.1.0")]);
     live_on_crates_io(&world, "demo", "0.1.0").await;
-    for extra in [&[][..], &["--dry-run"][..]] {
-        let output = trust(&world, &[], extra);
-        assert!(!output.status.success(), "{}", printed(&output));
-        assert!(
-            printed(&output).contains("VERCTL_OWNER_TOKEN"),
-            "{}",
-            printed(&output)
-        );
-    }
+    let output = trust(&world, &[], extra);
+    assert!(!output.status.success(), "{}", printed(&output));
+    assert!(
+        printed(&output).contains("VERCTL_OWNER_TOKEN"),
+        "{}",
+        printed(&output)
+    );
     assert_eq!(received(&world.api).await, no_requests());
 }
 

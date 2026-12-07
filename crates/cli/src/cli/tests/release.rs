@@ -3,6 +3,7 @@ use std::path::Path;
 
 use clap::CommandFactory;
 use clap::error::ErrorKind;
+use rstest::rstest;
 use verctl_core::config::Attest;
 use verctl_registry::CRATES_IO_API;
 
@@ -133,60 +134,55 @@ fn release_asset_takes_prebuilt_self() {
     ])
     .expect_err("--prebuilt-self and --vendored must not combine");
     assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
-    for words in [
-        [
-            "verctl",
-            "release",
-            "asset",
-            "linux-x64",
-            "--prebuilt",
-            "build/verctl",
-        ],
-        [
-            "verctl",
-            "release",
-            "asset",
-            "linux-x64",
-            "--prebuilt-triple",
-            "x86_64-unknown-linux-gnu",
-        ],
-    ] {
-        let error = parse(&words).expect_err("the old flags are gone");
-        assert_eq!(error.kind(), ErrorKind::UnknownArgument, "{words:?}");
-    }
+}
+
+#[rstest]
+#[case::prebuilt(&[
+    "verctl",
+    "release",
+    "asset",
+    "linux-x64",
+    "--prebuilt",
+    "build/verctl",
+])]
+#[case::prebuilt_triple(&[
+    "verctl",
+    "release",
+    "asset",
+    "linux-x64",
+    "--prebuilt-triple",
+    "x86_64-unknown-linux-gnu",
+])]
+fn release_asset_rejects_removed_prebuilt_flags(#[case] words: &[&str]) {
+    let error = parse(words).expect_err("the old flags are gone");
+    assert_eq!(error.kind(), ErrorKind::UnknownArgument, "{words:?}");
 }
 
 /// The release workflow sets these and runs the bare verb, so each must
 /// read its variable at subcommand depth.
-#[test]
-fn release_flags_read_their_variables() {
+#[rstest]
+#[case::skip_assets("skip_assets", "VERCTL_SKIP_ASSETS")]
+#[case::declared_assets("declared_assets", "VERCTL_DECLARED_ASSETS")]
+#[case::releases_only("releases_only", "VERCTL_RELEASES_ONLY")]
+#[case::allow_workflow_change("allow_workflow_change", "VERCTL_ALLOW_WORKFLOW_CHANGE")]
+#[case::allow_off_default_branch("allow_off_default_branch", "VERCTL_ALLOW_OFF_DEFAULT_BRANCH")]
+#[case::config("config", "VERCTL_CONFIG")]
+#[case::registry_token_env("registry_token_env", "VERCTL_REGISTRY_TOKEN_ENV")]
+#[case::crates_io_api("crates_io_api", "VERCTL_CRATES_IO_API")]
+#[case::crates_io_index("crates_io_index", "VERCTL_CRATES_IO_INDEX")]
+#[case::new_crates("new_crates", "VERCTL_NEW")]
+fn release_flags_read_their_variables(#[case] id: &str, #[case] variable: &str) {
     let command = Cli::command();
     let release = command.find_subcommand("release").expect("release");
-    for (id, variable) in [
-        ("skip_assets", "VERCTL_SKIP_ASSETS"),
-        ("declared_assets", "VERCTL_DECLARED_ASSETS"),
-        ("releases_only", "VERCTL_RELEASES_ONLY"),
-        ("allow_workflow_change", "VERCTL_ALLOW_WORKFLOW_CHANGE"),
-        (
-            "allow_off_default_branch",
-            "VERCTL_ALLOW_OFF_DEFAULT_BRANCH",
-        ),
-        ("config", "VERCTL_CONFIG"),
-        ("registry_token_env", "VERCTL_REGISTRY_TOKEN_ENV"),
-        ("crates_io_api", "VERCTL_CRATES_IO_API"),
-        ("crates_io_index", "VERCTL_CRATES_IO_INDEX"),
-        ("new_crates", "VERCTL_NEW"),
-    ] {
-        let arg = release
-            .get_arguments()
-            .find(|arg| arg.get_id() == id)
-            .unwrap_or_else(|| panic!("{id}"));
-        assert_eq!(
-            arg.get_env(),
-            Some(OsString::from(variable).as_os_str()),
-            "{id}"
-        );
-    }
+    let arg = release
+        .get_arguments()
+        .find(|arg| arg.get_id() == id)
+        .unwrap_or_else(|| panic!("{id}"));
+    assert_eq!(
+        arg.get_env(),
+        Some(OsString::from(variable).as_os_str()),
+        "{id}"
+    );
 }
 
 /// `release bootstrap` takes crate names and every option `release`
@@ -245,55 +241,45 @@ fn release_bootstrap_and_trust_take_crates_and_flags() {
     assert!(trust.dry_run_under(&release));
     assert_eq!(trust.config_under(&release), Some(Path::new("other.yaml")));
     assert_eq!(trust.crates_io_api, CRATES_IO_API);
+}
 
+#[rstest]
+#[case::bootstrap_config("bootstrap", "config", "VERCTL_CONFIG")]
+#[case::bootstrap_skip_assets("bootstrap", "skip_assets", "VERCTL_SKIP_ASSETS")]
+#[case::bootstrap_registry_token_env(
+    "bootstrap",
+    "registry_token_env",
+    "VERCTL_REGISTRY_TOKEN_ENV"
+)]
+#[case::bootstrap_crates_io_api("bootstrap", "crates_io_api", "VERCTL_CRATES_IO_API")]
+#[case::bootstrap_crates_io_index("bootstrap", "crates_io_index", "VERCTL_CRATES_IO_INDEX")]
+#[case::trust_config("trust", "config", "VERCTL_CONFIG")]
+#[case::trust_crates_io_api("trust", "crates_io_api", "VERCTL_CRATES_IO_API")]
+#[case::packslip_manifest("packslip", "manifest", "VERCTL_MANIFEST")]
+#[case::packslip_tag("packslip", "tag", "VERCTL_TAG")]
+#[case::packslip_release_version("packslip", "release_version", "VERCTL_RELEASE_VERSION")]
+#[case::packslip_commit("packslip", "commit", "VERCTL_COMMIT")]
+#[case::packslip_attest("packslip", "attest", "VERCTL_ATTEST")]
+#[case::packslip_assets_dir("packslip", "assets_dir", "VERCTL_ASSETS_DIR")]
+fn release_step_flags_read_their_variables(
+    #[case] step: &str,
+    #[case] id: &str,
+    #[case] variable: &str,
+) {
     let command = Cli::command();
-    let release = command.find_subcommand("release").expect("release");
-    for (step, ids) in [
-        (
-            "bootstrap",
-            [
-                ("config", "VERCTL_CONFIG"),
-                ("skip_assets", "VERCTL_SKIP_ASSETS"),
-                ("registry_token_env", "VERCTL_REGISTRY_TOKEN_ENV"),
-                ("crates_io_api", "VERCTL_CRATES_IO_API"),
-                ("crates_io_index", "VERCTL_CRATES_IO_INDEX"),
-            ]
-            .as_slice(),
-        ),
-        (
-            "trust",
-            [
-                ("config", "VERCTL_CONFIG"),
-                ("crates_io_api", "VERCTL_CRATES_IO_API"),
-            ]
-            .as_slice(),
-        ),
-        (
-            "packslip",
-            [
-                ("manifest", "VERCTL_MANIFEST"),
-                ("tag", "VERCTL_TAG"),
-                ("release_version", "VERCTL_RELEASE_VERSION"),
-                ("commit", "VERCTL_COMMIT"),
-                ("attest", "VERCTL_ATTEST"),
-                ("assets_dir", "VERCTL_ASSETS_DIR"),
-            ]
-            .as_slice(),
-        ),
-    ] {
-        let step_command = release.find_subcommand(step).expect(step);
-        for (id, variable) in ids {
-            let arg = step_command
-                .get_arguments()
-                .find(|arg| arg.get_id() == *id)
-                .unwrap_or_else(|| panic!("{step} {id}"));
-            assert_eq!(
-                arg.get_env(),
-                Some(OsString::from(*variable).as_os_str()),
-                "{step} {id}"
-            );
-        }
-    }
+    let step_command = command
+        .find_subcommand("release")
+        .and_then(|release| release.find_subcommand(step))
+        .expect(step);
+    let arg = step_command
+        .get_arguments()
+        .find(|arg| arg.get_id() == id)
+        .unwrap_or_else(|| panic!("{step} {id}"));
+    assert_eq!(
+        arg.get_env(),
+        Some(OsString::from(variable).as_os_str()),
+        "{step} {id}"
+    );
 }
 
 /// `release --new` and `status --new` read `VERCTL_NEW`, and
@@ -310,28 +296,33 @@ fn new_replaces_bootstrap_as_a_flag() {
         panic!("expected status");
     };
     assert!(status.new_crates);
+}
+
+#[rstest]
+#[case::release("release")]
+#[case::status("status")]
+fn new_flag_reads_verctl_new(#[case] verb: &str) {
     let command = Cli::command();
-    for verb in ["release", "status"] {
-        let arg = command
-            .find_subcommand(verb)
-            .and_then(|verb| {
-                verb.get_arguments()
-                    .find(|arg| arg.get_id() == "new_crates")
-            })
-            .expect(verb);
-        assert_eq!(
-            arg.get_env(),
-            Some(OsString::from("VERCTL_NEW").as_os_str()),
-            "{verb}"
-        );
-    }
-    for words in [
-        ["verctl", "release", "--bootstrap"].as_slice(),
-        ["verctl", "status", "--bootstrap"].as_slice(),
-    ] {
-        let error = parse(words).expect_err("--bootstrap is gone");
-        assert_eq!(error.exit_code(), 2, "{words:?}");
-    }
+    let arg = command
+        .find_subcommand(verb)
+        .and_then(|verb| {
+            verb.get_arguments()
+                .find(|arg| arg.get_id() == "new_crates")
+        })
+        .expect(verb);
+    assert_eq!(
+        arg.get_env(),
+        Some(OsString::from("VERCTL_NEW").as_os_str()),
+        "{verb}"
+    );
+}
+
+#[rstest]
+#[case::release(&["verctl", "release", "--bootstrap"])]
+#[case::status(&["verctl", "status", "--bootstrap"])]
+fn bootstrap_flag_is_gone(#[case] words: &[&str]) {
+    let error = parse(words).expect_err("--bootstrap is gone");
+    assert_eq!(error.exit_code(), 2, "{words:?}");
 }
 
 /// The options of `release bootstrap` that `release` takes before the

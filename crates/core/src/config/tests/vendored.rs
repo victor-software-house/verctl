@@ -1,4 +1,5 @@
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 
 use super::load;
 
@@ -58,93 +59,54 @@ fn a_vendored_set_without_targets_fails() {
     );
 }
 
-#[test]
-fn a_vendored_set_rejects_what_it_cannot_publish() {
-    let base = vendored("");
-    let cases = [
-        (
-            "archive without the target",
-            vendored("archive: lib.tar.gz"),
-            "must contain {id}",
-        ),
-        (
-            "archive in another format",
-            vendored(r#"archive: "{id}.zip""#),
-            "must end in .tar.gz",
-        ),
-        (
-            "archive in a directory",
-            vendored(r#"archive: "dist/{id}.tar.gz""#),
-            "must be one file name",
-        ),
-        (
-            "archive with a typo",
-            vendored(r#"archive: "{ids}.tar.gz""#),
-            "that is not {name}, {version}, {id}",
-        ),
-        (
-            "tag that varies by target",
-            vendored(r#"tag: "lib-{id}""#),
-            "that is not {name}, {version}",
-        ),
-        ("empty tag", vendored(r#"tag: """#), "cannot be empty"),
-        (
-            "notes outside the repo",
-            vendored("notes: ../notes.md"),
-            "must stay inside the repository",
-        ),
-        ("unknown key", vendored("bin: lib"), "bin"),
-        (
-            "empty version",
-            base.replace("version: 1.4.0", r#"version: """#),
-            "cannot be empty",
-        ),
-        (
-            "dir outside the repo",
-            base.replace("dir: out", "dir: /tmp"),
-            "must stay inside the repository",
-        ),
-        (
-            "no files",
-            base.replace("files: [lib]", "files: []"),
-            "must declare at least one file",
-        ),
-        (
-            "a file outside the repo",
-            base.replace("files: [lib]", "files: [../secret]"),
-            "must stay inside the repository",
-        ),
-        (
-            "version with a path separator",
-            base.replace("version: 1.4.0", "version: 1.4/../../x"),
-            "must be one plain name",
-        ),
-        (
-            "target key with a parent step",
-            base.replace("linux-x64:", r#""..":"#),
-            "must be one plain name",
-        ),
-        (
-            "target key with a path separator",
-            base.replace("linux-x64:", "a/b:"),
-            "must be one plain name",
-        ),
-        (
-            "set name with a path separator",
-            base.replace("  lib:", r#"  "../lib":"#),
-            "must be one plain name",
-        ),
-        (
-            "undeclared machine",
-            base.replace("runner: linux", "runner: big"),
-            r#""big" is not declared in runners (declared: linux)"#,
-        ),
-    ];
-    for (scenario, body, expected) in cases {
-        let error = load(&body).expect_err(scenario);
-        assert!(
-            format!("{error:#}").contains(expected),
-            "{scenario}: {error:#}"
-        );
-    }
+#[rstest]
+#[case::archive_without_target("archive: lib.tar.gz", "must contain {id}")]
+#[case::archive_in_another_format(r#"archive: "{id}.zip""#, "must end in .tar.gz")]
+#[case::archive_in_a_directory(r#"archive: "dist/{id}.tar.gz""#, "must be one file name")]
+#[case::archive_with_a_typo(r#"archive: "{ids}.tar.gz""#, "that is not {name}, {version}, {id}")]
+#[case::tag_varying_by_target(r#"tag: "lib-{id}""#, "that is not {name}, {version}")]
+#[case::empty_tag(r#"tag: """#, "cannot be empty")]
+#[case::notes_outside_repo("notes: ../notes.md", "must stay inside the repository")]
+#[case::unknown_key("bin: lib", "bin")]
+fn a_vendored_set_rejects_invalid_extra_keys(#[case] extra: &str, #[case] expected: &str) {
+    let error = load(&vendored(extra)).expect_err(expected);
+    assert!(
+        format!("{error:#}").contains(expected),
+        "{extra}: {error:#}"
+    );
+}
+
+#[rstest]
+#[case::empty_version("version: 1.4.0", r#"version: """#, "cannot be empty")]
+#[case::dir_outside_repo("dir: out", "dir: /tmp", "must stay inside the repository")]
+#[case::no_files("files: [lib]", "files: []", "must declare at least one file")]
+#[case::file_outside_repo(
+    "files: [lib]",
+    "files: [../secret]",
+    "must stay inside the repository"
+)]
+#[case::version_with_path_separator(
+    "version: 1.4.0",
+    "version: 1.4/../../x",
+    "must be one plain name"
+)]
+#[case::target_key_with_parent_step("linux-x64:", r#""..":"#, "must be one plain name")]
+#[case::target_key_with_path_separator("linux-x64:", "a/b:", "must be one plain name")]
+#[case::set_name_with_path_separator("  lib:", r#"  "../lib":"#, "must be one plain name")]
+#[case::undeclared_machine(
+    "runner: linux",
+    "runner: big",
+    r#""big" is not declared in runners (declared: linux)"#
+)]
+fn a_vendored_set_rejects_invalid_fields(
+    #[case] from: &str,
+    #[case] to: &str,
+    #[case] expected: &str,
+) {
+    let body = vendored("").replace(from, to);
+    let error = load(&body).expect_err(expected);
+    assert!(
+        format!("{error:#}").contains(expected),
+        "{from} -> {to}: {error:#}"
+    );
 }

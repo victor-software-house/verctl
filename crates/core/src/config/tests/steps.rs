@@ -1,4 +1,5 @@
 use indoc::indoc;
+use rstest::rstest;
 
 use super::super::Config;
 use super::{PACKAGE, load};
@@ -121,104 +122,101 @@ fn release_only_ecosystem_rejects_publish_options() {
     assert!(error.contains("publish"), "{error}");
 }
 
-#[test]
-fn invalid_steps_at_and_ecosystems_are_refused() {
-    for (snippet, expected) in [
-        (
-            indoc! {"
-                steps:
-                  both:
-                    task: a
-                    run: [b]
-                at:
-                  verify: [both]
-            "},
-            "set either task or run, not both",
-        ),
-        (
-            indoc! {"
-                steps:
-                  neither: {}
-                at:
-                  verify: [neither]
-            "},
-            "must set either task or run",
-        ),
-        (
-            indoc! {"
-                steps:
-                  unused:
-                    run: [true]
-            "},
-            "nothing references it",
-        ),
-        (
-            indoc! {"
-                steps:
-                  announce:
-                    run: [echo, hi]
-                at:
-                  released: [announce]
-            "},
-            "declares no check",
-        ),
-        (
-            indoc! {"
-                steps:
-                  dirty:
-                    run: [true]
-                    writes: [out.txt]
-                at:
-                  verify: [dirty]
-            "},
-            "verify steps may change nothing",
-        ),
-        (
-            indoc! {"
-                at:
-                  version: [missing]
-            "},
-            "not declared under steps",
-        ),
-        (
-            indoc! {"
-                steps:
-                  ok:
-                    run: [true]
-                at:
-                  verify: [ok, ok]
-            "},
-            "twice",
-        ),
-        (
-            indoc! {"
-                steps:
-                  ok:
-                    run: [true]
-                ecosystems:
-                  cargo:
-                    publish: ok
-            "},
-            "built-in ecosystem",
-        ),
-        (
-            indoc! {"
-                steps:
-                  ok:
-                    run: [true]
-                ecosystems:
-                  unused-eco:
-                    publish: ok
-            "},
-            "no package selects it",
-        ),
-    ] {
-        let error = format!(
-            "{:#}",
-            load(&format!("{PACKAGE}{snippet}")).expect_err(expected)
-        );
-        assert!(error.contains(expected), "{snippet} | error: {error}");
-    }
+#[rstest]
+#[case::task_and_run_both_set(
+    indoc! {"
+        steps:
+          both:
+            task: a
+            run: [b]
+        at:
+          verify: [both]
+    "},
+    "set either task or run, not both",
+)]
+#[case::neither_task_nor_run(
+    indoc! {"
+        steps:
+          neither: {}
+        at:
+          verify: [neither]
+    "},
+    "must set either task or run",
+)]
+#[case::unused_step(
+    indoc! {"
+        steps:
+          unused:
+            run: [true]
+    "},
+    "nothing references it",
+)]
+#[case::released_step_without_check(
+    indoc! {"
+        steps:
+          announce:
+            run: [echo, hi]
+        at:
+          released: [announce]
+    "},
+    "declares no check",
+)]
+#[case::verify_step_with_writes(
+    indoc! {"
+        steps:
+          dirty:
+            run: [true]
+            writes: [out.txt]
+        at:
+          verify: [dirty]
+    "},
+    "verify steps may change nothing",
+)]
+#[case::unknown_step_in_at(
+    indoc! {"
+        at:
+          version: [missing]
+    "},
+    "not declared under steps",
+)]
+#[case::duplicate_step_in_at(
+    indoc! {"
+        steps:
+          ok:
+            run: [true]
+        at:
+          verify: [ok, ok]
+    "},
+    "twice",
+)]
+#[case::builtin_ecosystem_override(
+    indoc! {"
+        steps:
+          ok:
+            run: [true]
+        ecosystems:
+          cargo:
+            publish: ok
+    "},
+    "built-in ecosystem",
+)]
+#[case::unused_ecosystem(
+    indoc! {"
+        steps:
+          ok:
+            run: [true]
+        ecosystems:
+          unused-eco:
+            publish: ok
+    "},
+    "no package selects it",
+)]
+fn invalid_steps_at_and_ecosystems_are_refused(#[case] snippet: &str, #[case] expected: &str) {
+    let error = format!(
+        "{:#}",
+        load(&format!("{PACKAGE}{snippet}")).expect_err(expected)
+    );
+    assert!(error.contains(expected), "{snippet} | error: {error}");
 }
 
 #[test]

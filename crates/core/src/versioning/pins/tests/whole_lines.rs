@@ -2,108 +2,105 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use indoc::indoc;
+use rstest::rstest;
 use verctl_test_support::Suite;
 
 use super::super::{ensure_inside, plan, write};
 use super::{BEFORE, DOC, VERCTL, pattern_pin, versions};
 use crate::config::{Occurrences, Pin, PinPattern};
 
+fn skill_whole_line_pin() -> Pin {
+    Pin {
+        file: PathBuf::from("SKILL.md"),
+        tool: None,
+        pattern_ids: Vec::new(),
+        patterns: vec![PinPattern {
+            r#match: "version: {version}".into(),
+            occurrences: Occurrences::Once,
+            whole_line: true,
+        }],
+        package: "verctl".into(),
+    }
+}
+
 /// A line-owning spelling anchors on the line and ignores the text next to
 /// it. Every case here is the same pattern against a different document.
 /// Only the neighbourhood changes.
-#[test]
-fn a_whole_line_pattern_owns_its_line_and_nothing_else() {
-    let cases = [
-        (
-            "the line moves, and the key after it is irrelevant",
-            indoc! {"
-                ---
-                name: demo
-                version: 0.0.1
-                files: [a.md]
-                ---
-            "},
-            Ok(indoc! {"
-                ---
-                name: demo
-                version: 0.0.2
-                files: [a.md]
-                ---
-            "}),
-        ),
-        (
-            "the same words inside a sentence are not the line",
-            indoc! {"
-                ---
-                version: 0.0.1
-                ---
+#[rstest]
+#[case::sibling_key_untouched(
+    indoc! {"
+        ---
+        name: demo
+        version: 0.0.1
+        files: [a.md]
+        ---
+    "},
+    indoc! {"
+        ---
+        name: demo
+        version: 0.0.2
+        files: [a.md]
+        ---
+    "},
+)]
+#[case::words_inside_sentence_ignored(
+    indoc! {"
+        ---
+        version: 0.0.1
+        ---
 
-                Write version: 9.9.9 when you mean the tool's own.
-            "},
-            Ok(indoc! {"
-                ---
-                version: 0.0.2
-                ---
+        Write version: 9.9.9 when you mean the tool's own.
+    "},
+    indoc! {"
+        ---
+        version: 0.0.2
+        ---
 
-                Write version: 9.9.9 when you mean the tool's own.
-            "}),
-        ),
-        (
-            "a tail the version does not cover leaves the line unmatched",
-            indoc! {"
-                ---
-                version: 0.0.1_local
-                ---
-            "},
-            Err("matches 0 times"),
-        ),
-        (
-            "a line ends where the file says it does, CRLF included",
-            "---\r\nversion: 0.0.1\r\n---\r\n",
-            Ok("---\r\nversion: 0.0.2\r\n---\r\n"),
-        ),
-        (
-            "an indented key is a line that starts with something else",
-            indoc! {"
-                ---
-                tool:
-                  version: 0.0.1
-                ---
-            "},
-            Err("matches 0 times"),
-        ),
-    ];
+        Write version: 9.9.9 when you mean the tool's own.
+    "},
+)]
+#[case::crlf_line_endings_preserved(
+    "---\r\nversion: 0.0.1\r\n---\r\n",
+    "---\r\nversion: 0.0.2\r\n---\r\n"
+)]
+fn a_whole_line_pattern_owns_its_line_and_nothing_else(#[case] before: &str, #[case] after: &str) {
     let suite = Suite::new("pins");
-    for (index, (scenario, before, expected)) in cases.into_iter().enumerate() {
-        let root = suite.scenario(&format!("whole-line-{index}"));
-        root.file("SKILL.md", before);
-        let pins = [Pin {
-            file: PathBuf::from("SKILL.md"),
-            tool: None,
-            pattern_ids: Vec::new(),
-            patterns: vec![PinPattern {
-                r#match: "version: {version}".into(),
-                occurrences: Occurrences::Once,
-                whole_line: true,
-            }],
-            package: "verctl".into(),
-        }];
-        match (write(root.path(), &pins, &versions("0.0.2")), expected) {
-            (Ok(_), Ok(after)) => {
-                assert_eq!(root.read("SKILL.md"), after, "{scenario}");
-            }
-            (Err(error), Err(needle)) => {
-                let text = format!("{error:#}");
-                assert!(text.contains(needle), "{scenario}: {text}");
-                assert_eq!(
-                    root.read("SKILL.md"),
-                    before,
-                    "{scenario}: nothing is written when the pin cannot be rewritten"
-                );
-            }
-            (outcome, _) => panic!("{scenario}: {outcome:?}"),
-        }
-    }
+    let root = suite.scenario("whole-line");
+    root.file("SKILL.md", before);
+    write(root.path(), &[skill_whole_line_pin()], &versions("0.0.2")).unwrap();
+    assert_eq!(root.read("SKILL.md"), after);
+}
+
+#[rstest]
+#[case::trailing_suffix(
+    indoc! {"
+        ---
+        version: 0.0.1_local
+        ---
+    "},
+    "matches 0 times",
+)]
+#[case::indented_key(
+    indoc! {"
+        ---
+        tool:
+          version: 0.0.1
+        ---
+    "},
+    "matches 0 times",
+)]
+fn a_whole_line_pattern_rejects_unmatched_lines(#[case] before: &str, #[case] needle: &str) {
+    let suite = Suite::new("pins");
+    let root = suite.scenario("whole-line-reject");
+    root.file("SKILL.md", before);
+    let error = write(root.path(), &[skill_whole_line_pin()], &versions("0.0.2")).unwrap_err();
+    let text = format!("{error:#}");
+    assert!(text.contains(needle), "{text}");
+    assert_eq!(
+        root.read("SKILL.md"),
+        before,
+        "nothing is written when the pin cannot be rewritten"
+    );
 }
 
 /// Owning a line does not set how many lines match. The arity does.

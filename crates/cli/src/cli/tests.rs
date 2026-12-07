@@ -7,6 +7,7 @@ use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
 use ctl_core::flags;
 use ctl_core::format::FormatName;
+use rstest::rstest;
 use semver::Version;
 use verctl_core::config::Prerelease;
 
@@ -135,103 +136,99 @@ fn preview_is_dry_run() {
     assert!(bump_from(&["-n"]).dry_run());
 }
 
-#[test]
-fn format_json_works_before_and_after_the_verb() {
-    for args in [
-        ["verctl", "--format", "json", "render"].as_slice(),
-        ["verctl", "render", "--format", "json"].as_slice(),
-        ["verctl", "status", "--format", "json"].as_slice(),
-        ["verctl", "-f", "json", "render"].as_slice(),
-    ] {
-        let cli = parse(args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
-        assert_eq!(cli.format.format, Some(FormatName::JSON), "{args:?}");
-    }
+#[rstest]
+#[case::before_verb(&["verctl", "--format", "json", "render"])]
+#[case::after_render(&["verctl", "render", "--format", "json"])]
+#[case::after_status(&["verctl", "status", "--format", "json"])]
+#[case::short_before_verb(&["verctl", "-f", "json", "render"])]
+fn format_json_works_before_and_after_the_verb(#[case] args: &[&str]) {
+    let cli = parse(args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+    assert_eq!(cli.format.format, Some(FormatName::JSON), "{args:?}");
 }
 
 /// The verbs 0.8.0 renamed, and `release --plan`, are unknown: verctl
 /// keeps no hidden command or flag for an old name.
-#[test]
-fn the_renamed_verbs_and_release_plan_are_unknown() {
-    for (words, kind) in [
-        (
-            ["verctl", "publish", "--dry-run"].as_slice(),
-            ErrorKind::InvalidSubcommand,
-        ),
-        (
-            ["verctl", "assets", "--build", "linux-x64"].as_slice(),
-            ErrorKind::InvalidSubcommand,
-        ),
-        (
-            ["verctl", "version", "--dry-run"].as_slice(),
-            ErrorKind::InvalidSubcommand,
-        ),
-        (
-            ["verctl", "prepare", "--pr"].as_slice(),
-            ErrorKind::InvalidSubcommand,
-        ),
-        (
-            ["verctl", "pin", "--dry-run"].as_slice(),
-            ErrorKind::InvalidSubcommand,
-        ),
-        (
-            ["verctl", "release", "--plan"].as_slice(),
-            ErrorKind::UnknownArgument,
-        ),
-    ] {
-        let error = parse(words).expect_err("an old name must not parse");
-        assert_eq!(error.kind(), kind, "{words:?}");
-        assert_eq!(error.exit_code(), 2, "{words:?}");
-    }
+#[rstest]
+#[case::publish(&["verctl", "publish", "--dry-run"], ErrorKind::InvalidSubcommand)]
+#[case::assets(&["verctl", "assets", "--build", "linux-x64"], ErrorKind::InvalidSubcommand)]
+#[case::version(&["verctl", "version", "--dry-run"], ErrorKind::InvalidSubcommand)]
+#[case::prepare(&["verctl", "prepare", "--pr"], ErrorKind::InvalidSubcommand)]
+#[case::pin(&["verctl", "pin", "--dry-run"], ErrorKind::InvalidSubcommand)]
+#[case::release_plan(&["verctl", "release", "--plan"], ErrorKind::UnknownArgument)]
+fn the_renamed_verbs_and_release_plan_are_unknown(#[case] words: &[&str], #[case] kind: ErrorKind) {
+    let error = parse(words).expect_err("an old name must not parse");
+    assert_eq!(error.kind(), kind, "{words:?}");
+    assert_eq!(error.exit_code(), 2, "{words:?}");
+}
+
+#[rstest]
+#[case::version("version")]
+#[case::prepare("prepare")]
+#[case::pin("pin")]
+#[case::publish("publish")]
+#[case::assets("assets")]
+fn the_renamed_verbs_are_absent_from_the_command_tree(#[case] name: &str) {
     let command = Cli::command();
-    for name in ["version", "prepare", "pin", "publish", "assets"] {
-        assert!(command.find_subcommand(name).is_none(), "{name}");
-    }
+    assert!(command.find_subcommand(name).is_none(), "{name}");
+}
+
+#[test]
+fn release_dry_run_parses() {
     parse(&["verctl", "release", "--dry-run"]).unwrap();
 }
 
-/// `--registry-token-env` takes a variable name a shell could export, and
-/// anything else fails the parse as a usage error before any work.
-#[test]
-fn registry_token_env_takes_a_variable_name() {
-    for name in ["CARGO_REGISTRY_TOKEN", "NODE_AUTH_TOKEN", "_token2"] {
-        let cli = parse(&["verctl", "release", "--registry-token-env", name]).expect(name);
-        let Command::Release(args) = cli.command else {
-            panic!("expected release");
-        };
-        assert_eq!(args.registry_token_env, name);
-    }
-    for name in ["", "1TOKEN", "CARGO-TOKEN", "TOKEN=x", "A B"] {
-        let error = parse(&["verctl", "release", "--registry-token-env", name])
-            .expect_err("a bad name must not parse");
-        assert_eq!(error.exit_code(), 2, "{name:?}");
-        assert!(
-            error.to_string().contains("is not a variable name"),
-            "{name:?}: {error}"
-        );
-    }
+/// `--registry-token-env` takes a variable name a shell could export.
+#[rstest]
+#[case::cargo("CARGO_REGISTRY_TOKEN")]
+#[case::node("NODE_AUTH_TOKEN")]
+#[case::leading_underscore("_token2")]
+fn registry_token_env_takes_a_variable_name(#[case] name: &str) {
+    let cli = parse(&["verctl", "release", "--registry-token-env", name]).expect(name);
+    let Command::Release(args) = cli.command else {
+        panic!("expected release");
+    };
+    assert_eq!(args.registry_token_env, name);
 }
 
-/// `--min-version` takes a semver version before or after the verb, and a
-/// value that is no version is a usage error.
-#[test]
-fn min_version_is_a_global_semver_option() {
+/// Anything that is not a shell variable name fails `--registry-token-env` as
+/// a usage error before any work.
+#[rstest]
+#[case::empty("")]
+#[case::leading_digit("1TOKEN")]
+#[case::hyphen("CARGO-TOKEN")]
+#[case::equals("TOKEN=x")]
+#[case::space("A B")]
+fn registry_token_env_rejects_invalid_variable_names(#[case] name: &str) {
+    let error = parse(&["verctl", "release", "--registry-token-env", name])
+        .expect_err("a bad name must not parse");
+    assert_eq!(error.exit_code(), 2, "{name:?}");
+    assert!(
+        error.to_string().contains("is not a variable name"),
+        "{name:?}: {error}"
+    );
+}
+
+/// `--min-version` takes a semver version before or after the verb.
+#[rstest]
+#[case::before_verb(&["verctl", "--min-version", "0.8.6-rc.14", "status"])]
+#[case::after_verb(&["verctl", "status", "--min-version", "0.8.6-rc.14"])]
+#[case::after_nested_subcommand(&[
+    "verctl",
+    "release",
+    "asset",
+    "linux-x64",
+    "--min-version",
+    "0.8.6-rc.14",
+])]
+fn min_version_is_a_global_semver_option(#[case] words: &[&str]) {
     let expected = Version::parse("0.8.6-rc.14").expect("version");
-    for words in [
-        ["verctl", "--min-version", "0.8.6-rc.14", "status"].as_slice(),
-        ["verctl", "status", "--min-version", "0.8.6-rc.14"].as_slice(),
-        [
-            "verctl",
-            "release",
-            "asset",
-            "linux-x64",
-            "--min-version",
-            "0.8.6-rc.14",
-        ]
-        .as_slice(),
-    ] {
-        let cli = parse(words).expect("parse");
-        assert_eq!(cli.min_version.as_ref(), Some(&expected), "{words:?}");
-    }
+    let cli = parse(words).expect("parse");
+    assert_eq!(cli.min_version.as_ref(), Some(&expected), "{words:?}");
+}
+
+/// `--min-version` defaults to `None` and rejects values that are not semver.
+#[test]
+fn min_version_defaults_to_none_and_rejects_non_semver() {
     assert_eq!(
         parse(&["verctl", "status"]).expect("parse").min_version,
         None
@@ -275,7 +272,7 @@ fn release_bootstrap_takes_no_version() {
 }
 
 #[test]
-fn bump_prerelease_promote_and_package_flags_and_env() {
+fn bump_prerelease_promote_and_package_flags() {
     let args = bump_from(&["--prerelease", "rc", "--package", "core,cli"]);
     assert_eq!(args.prerelease.as_ref().map(Prerelease::as_str), Some("rc"));
     assert!(!args.promote);
@@ -289,18 +286,18 @@ fn bump_prerelease_promote_and_package_flags_and_env() {
     let old_flag = parse(&["verctl", "bump", "--graduate"]).expect_err("--graduate is gone");
     assert_eq!(old_flag.kind(), ErrorKind::UnknownArgument);
     assert_eq!(old_flag.exit_code(), 2);
+}
 
+#[rstest]
+#[case::prerelease("prerelease", "VERCTL_PRERELEASE")]
+#[case::promote("promote", "VERCTL_PROMOTE")]
+#[case::package("package", "VERCTL_PACKAGE")]
+fn bump_flags_read_their_variables(#[case] long_name: &str, #[case] env_name: &str) {
     let root = Cli::command();
     let bump = root.find_subcommand("bump").expect("bump");
-    for (long_name, env_name) in [
-        ("prerelease", "VERCTL_PRERELEASE"),
-        ("promote", "VERCTL_PROMOTE"),
-        ("package", "VERCTL_PACKAGE"),
-    ] {
-        let arg = bump
-            .get_arguments()
-            .find(|arg| arg.get_long() == Some(long_name))
-            .unwrap_or_else(|| panic!("missing --{long_name}"));
-        assert_eq!(arg.get_env(), Some(OsString::from(env_name).as_os_str()));
-    }
+    let arg = bump
+        .get_arguments()
+        .find(|arg| arg.get_long() == Some(long_name))
+        .unwrap_or_else(|| panic!("missing --{long_name}"));
+    assert_eq!(arg.get_env(), Some(OsString::from(env_name).as_os_str()));
 }

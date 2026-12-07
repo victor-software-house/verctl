@@ -7,12 +7,13 @@ use std::sync::OnceLock;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use indoc::indoc;
+use rstest::rstest;
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::runtime::Builder;
 use verctl_core::config::{ArtifactTable, Attest};
 use verctl_github::Repo;
-use verctl_test_support::{SnapshotScope, Suite};
+use verctl_test_support::Suite;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -384,34 +385,41 @@ fn the_signing_identity_is_the_job_workflow_ref_of_the_oidc_token() {
     );
 }
 
-#[test]
-fn an_oidc_token_without_the_claim_fails_and_is_never_shown() {
-    let cases = [
-        ("not_a_jwt", 200, json!({ "value": "TOKEN-WITHOUT-DOTS" })),
-        ("bad_base64", 200, json!({ "value": "e30.!!SECRET!!.c2ln" })),
-        (
-            "no_claim",
-            200,
-            json!({ "value": jwt(&json!({ "sub": "SECRET-SUBJECT" })) }),
-        ),
-        ("no_value", 200, json!({ "token": "x" })),
-        ("http_403", 403, json!({ "message": "SECRET-BODY" })),
-    ];
-    let mut lines = Vec::new();
-    let mut scope = SnapshotScope::new().omit_expression();
-    for (label, status, body) in cases {
-        let (server, request) = answering(status, body);
-        scope = scope.literal(&server.uri(), "<server>");
-        let error = signer_identity(&request, "https://github.com").expect_err("no claim");
-        lines.push(format!("{label}: {error:#}"));
-    }
-    scope.bind(|| {
-        insta::assert_snapshot!(lines.join("\n"), @"
-        not_a_jwt: the OIDC token of ACTIONS_ID_TOKEN_REQUEST_URL is not a JWT
-        bad_base64: the OIDC token of ACTIONS_ID_TOKEN_REQUEST_URL is not base64url
-        no_claim: the OIDC token of ACTIONS_ID_TOKEN_REQUEST_URL has no job_workflow_ref claim
-        no_value: the answer of ACTIONS_ID_TOKEN_REQUEST_URL has no OIDC token
-        http_403: request the OIDC token from ACTIONS_ID_TOKEN_REQUEST_URL: HTTP status client error (403 Forbidden)
-        ");
-    });
+#[rstest]
+#[case::not_a_jwt(
+    200,
+    json!({ "value": "TOKEN-WITHOUT-DOTS" }),
+    "the OIDC token of ACTIONS_ID_TOKEN_REQUEST_URL is not a JWT"
+)]
+#[case::bad_base64(
+    200,
+    json!({ "value": "e30.!!SECRET!!.c2ln" }),
+    "the OIDC token of ACTIONS_ID_TOKEN_REQUEST_URL is not base64url"
+)]
+#[case::no_claim(
+    200,
+    json!({ "value": jwt(&json!({ "sub": "SECRET-SUBJECT" })) }),
+    "the OIDC token of ACTIONS_ID_TOKEN_REQUEST_URL has no job_workflow_ref claim"
+)]
+#[case::no_value(
+    200,
+    json!({ "token": "x" }),
+    "the answer of ACTIONS_ID_TOKEN_REQUEST_URL has no OIDC token"
+)]
+#[case::http_403(
+    403,
+    json!({ "message": "SECRET-BODY" }),
+    "request the OIDC token from ACTIONS_ID_TOKEN_REQUEST_URL: HTTP status client error (403 Forbidden)"
+)]
+fn an_oidc_token_without_the_claim_fails_and_is_never_shown(
+    #[case] status: u16,
+    #[case] body: serde_json::Value,
+    #[case] expected: &str,
+) {
+    let (server, request) = answering(status, body);
+    let error = signer_identity(&request, "https://github.com").expect_err("no claim");
+    assert_eq!(
+        format!("{error:#}").replace(&server.uri(), "<server>"),
+        expected
+    );
 }

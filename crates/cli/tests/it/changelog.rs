@@ -2,6 +2,7 @@
 //! dependency lists.
 
 use indoc::indoc;
+use rstest::rstest;
 use verctl::changelog;
 use verctl::changelog::{
     Commit, Dependency, PullRequest, ReleaseInput, render_dependencies, render_release,
@@ -34,279 +35,167 @@ fn commit() -> Commit {
     }
 }
 
-struct ReleaseCase {
-    name: &'static str,
-    input: ReleaseInput,
-    authors: &'static [&'static str],
-    expected: &'static str,
+fn release_input(
+    summary: &str,
+    continuations: &[&str],
+    pull_request: Option<PullRequest>,
+    commit: Option<Commit>,
+) -> ReleaseInput {
+    ReleaseInput {
+        summary: summary.into(),
+        continuations: continuations
+            .iter()
+            .map(|line| (*line).to_owned())
+            .collect(),
+        pull_request,
+        commit,
+    }
 }
 
-#[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one case per template variation; a table, not logic"
+#[rstest]
+#[case::internal_pr_no_byline(
+    release_input("Restore mise.toml", &[], Some(internal_pr()), Some(commit())),
+    &["ext"],
+    "- Restore mise.toml ([#12](https://github.com/org/repo/pull/12))."
 )]
-fn release_template_varies_by_data() {
-    let cases = [
-        ReleaseCase {
-            name: "internal pr, no byline",
-            input: ReleaseInput {
-                summary: "Restore mise.toml".into(),
-                continuations: vec![],
-                pull_request: Some(internal_pr()),
-                commit: Some(commit()),
-            },
-            authors: &["ext"],
-            expected: "- Restore mise.toml ([#12](https://github.com/org/repo/pull/12)).",
-        },
-        ReleaseCase {
-            name: "external pr, byline",
-            input: ReleaseInput {
-                summary: "Restore mise.toml".into(),
-                continuations: vec![],
-                pull_request: Some(external_pr()),
-                commit: None,
-            },
-            authors: &["owner"],
-            expected: "- Restore mise.toml ([#12](https://github.com/org/repo/pull/12) by [@ext](https://github.com/ext)).",
-        },
-        ReleaseCase {
-            name: "commit when there is no pr",
-            input: ReleaseInput {
-                summary: "Restore mise.toml".into(),
-                continuations: vec![],
-                pull_request: None,
-                commit: Some(commit()),
-            },
-            authors: &[],
-            expected: "- Restore mise.toml ([`96fb0bc`](https://github.com/org/repo/commit/96fb0bc)).",
-        },
-        ReleaseCase {
-            name: "bare period plus continuation",
-            input: ReleaseInput {
-                summary: "Restore mise.toml".into(),
-                continuations: vec!["More detail.".into(), String::new()],
-                pull_request: None,
-                commit: None,
-            },
-            authors: &[],
-            expected: indoc! {"
-                - Restore mise.toml.
-                  More detail."
-            },
-        },
-        ReleaseCase {
-            name: "a blank line between continuations stays blank",
-            input: ReleaseInput {
-                summary: "Restore mise.toml".into(),
-                continuations: vec!["More detail.".into(), String::new(), "- A list.".into()],
-                pull_request: Some(internal_pr()),
-                commit: None,
-            },
-            authors: &[],
-            expected: indoc! {"
-                - Restore mise.toml ([#12](https://github.com/org/repo/pull/12)).
-                  More detail.
-
-                  - A list."
-            },
-        },
-        ReleaseCase {
-            name: "a wrapped summary takes the link after its last line",
-            input: ReleaseInput {
-                summary: indoc! {"
-                    Restore the config file
-                    when it is missing."}
-                .into(),
-                continuations: vec![],
-                pull_request: Some(internal_pr()),
-                commit: None,
-            },
-            authors: &[],
-            expected: indoc! {"
-                - Restore the config file
-                  when it is missing ([#12](https://github.com/org/repo/pull/12))."
-            },
-        },
-        ReleaseCase {
-            name: "summary already terminal",
-            input: ReleaseInput {
-                summary: "Restore mise.toml.".into(),
-                continuations: vec![],
-                pull_request: None,
-                commit: None,
-            },
-            authors: &[],
-            expected: "- Restore mise.toml.",
-        },
-        ReleaseCase {
-            name: "question is terminal",
-            input: ReleaseInput {
-                summary: "Ship it?".into(),
-                continuations: vec![],
-                pull_request: None,
-                commit: None,
-            },
-            authors: &[],
-            expected: "- Ship it?",
-        },
-        ReleaseCase {
-            name: "bang is terminal",
-            input: ReleaseInput {
-                summary: "Ship it!".into(),
-                continuations: vec![],
-                pull_request: None,
-                commit: None,
-            },
-            authors: &[],
-            expected: "- Ship it!",
-        },
-        ReleaseCase {
-            name: "empty login is not external",
-            input: ReleaseInput {
-                summary: "Restore mise.toml".into(),
-                continuations: vec![],
-                pull_request: Some(PullRequest {
-                    number: 12,
-                    url: "https://github.com/org/repo/pull/12".into(),
-                    user: None,
-                    user_url: None,
-                    external_author: true,
-                }),
-                commit: None,
-            },
-            authors: &["owner"],
-            expected: "- Restore mise.toml ([#12](https://github.com/org/repo/pull/12)).",
-        },
-        ReleaseCase {
-            name: "pr after a terminal period keeps one period",
-            input: ReleaseInput {
-                summary: "Restore mise.toml.".into(),
-                continuations: vec![],
-                pull_request: Some(internal_pr()),
-                commit: None,
-            },
-            authors: &[],
-            expected: "- Restore mise.toml ([#12](https://github.com/org/repo/pull/12)).",
-        },
-        ReleaseCase {
-            name: "commit after a terminal period keeps one period",
-            input: ReleaseInput {
-                summary: "Restore mise.toml.".into(),
-                continuations: vec![],
-                pull_request: None,
-                commit: Some(commit()),
-            },
-            authors: &[],
-            expected: "- Restore mise.toml ([`96fb0bc`](https://github.com/org/repo/commit/96fb0bc)).",
-        },
-        ReleaseCase {
-            name: "pr after an ellipsis keeps the ellipsis",
-            input: ReleaseInput {
-                summary: "Wait for it...".into(),
-                continuations: vec![],
-                pull_request: Some(internal_pr()),
-                commit: None,
-            },
-            authors: &[],
-            expected: "- Wait for it... ([#12](https://github.com/org/repo/pull/12)).",
-        },
-        ReleaseCase {
-            name: "pr after a question keeps the question mark",
-            input: ReleaseInput {
-                summary: "Ship it?".into(),
-                continuations: vec![],
-                pull_request: Some(internal_pr()),
-                commit: None,
-            },
-            authors: &[],
-            expected: "- Ship it? ([#12](https://github.com/org/repo/pull/12)).",
-        },
-        ReleaseCase {
-            name: "pr wins over commit",
-            input: ReleaseInput {
-                summary: "Restore mise.toml".into(),
-                continuations: vec![],
-                pull_request: Some(internal_pr()),
-                commit: Some(commit()),
-            },
-            authors: &[],
-            expected: "- Restore mise.toml ([#12](https://github.com/org/repo/pull/12)).",
-        },
-        ReleaseCase {
-            name: "pr lands before a trailing colon with list continuation",
-            input: ReleaseInput {
-                summary: "Fix two bugs:".into(),
-                continuations: vec![String::new(), "- First bug.".into(), "- Second bug.".into()],
-                pull_request: Some(internal_pr()),
-                commit: None,
-            },
-            authors: &[],
-            expected: indoc! {"
-                - Fix two bugs ([#12](https://github.com/org/repo/pull/12)):
-
-                  - First bug.
-                  - Second bug."
-            },
-        },
-        ReleaseCase {
-            name: "commit lands before a trailing colon",
-            input: ReleaseInput {
-                summary: "Fix two bugs:".into(),
-                continuations: vec![],
-                pull_request: None,
-                commit: Some(commit()),
-            },
-            authors: &[],
-            expected: "- Fix two bugs ([`96fb0bc`](https://github.com/org/repo/commit/96fb0bc)):",
-        },
-        ReleaseCase {
-            name: "bare summary ending in a colon adds no trailing period",
-            input: ReleaseInput {
-                summary: "Fix two bugs:".into(),
-                continuations: vec![],
-                pull_request: None,
-                commit: None,
-            },
-            authors: &[],
-            expected: "- Fix two bugs:",
-        },
-        ReleaseCase {
-            name: "double colon stays intact before a pr reference",
-            input: ReleaseInput {
-                summary: "Drop std::".into(),
-                continuations: vec![],
-                pull_request: Some(internal_pr()),
-                commit: None,
-            },
-            authors: &[],
-            expected: "- Drop std:: ([#12](https://github.com/org/repo/pull/12)).",
-        },
-        ReleaseCase {
-            name: "emoji shortcode colon stays intact before a pr reference",
-            input: ReleaseInput {
-                summary: "Ship it :tada:".into(),
-                continuations: vec![],
-                pull_request: Some(internal_pr()),
-                commit: None,
-            },
-            authors: &[],
-            expected: "- Ship it :tada: ([#12](https://github.com/org/repo/pull/12)).",
-        },
-    ];
-
-    for ReleaseCase {
-        name,
-        input,
-        authors,
-        expected,
-    } in cases
-    {
-        let authors: Vec<String> = authors.iter().map(|author| (*author).to_owned()).collect();
-        let input = if authors.is_empty() { input } else { input.with_author_filter(&authors) };
-        let rendered = render_release(&input).expect(name);
-        assert_eq!(rendered, expected, "{name}");
+#[case::external_pr_byline(
+    release_input("Restore mise.toml", &[], Some(external_pr()), None),
+    &["owner"],
+    "- Restore mise.toml ([#12](https://github.com/org/repo/pull/12) by [@ext](https://github.com/ext))."
+)]
+#[case::commit_when_no_pr(
+    release_input("Restore mise.toml", &[], None, Some(commit())),
+    &[],
+    "- Restore mise.toml ([`96fb0bc`](https://github.com/org/repo/commit/96fb0bc))."
+)]
+#[case::bare_period_plus_continuation(
+    release_input("Restore mise.toml", &["More detail.", ""], None, None),
+    &[],
+    indoc! {"
+        - Restore mise.toml.
+          More detail."
     }
+)]
+#[case::blank_line_between_continuations_stays_blank(
+    release_input("Restore mise.toml", &["More detail.", "", "- A list."], Some(internal_pr()), None),
+    &[],
+    indoc! {"
+        - Restore mise.toml ([#12](https://github.com/org/repo/pull/12)).
+          More detail.
+
+          - A list."
+    }
+)]
+#[case::wrapped_summary_link_after_last_line(
+    release_input(
+        indoc! {"
+            Restore the config file
+            when it is missing."},
+        &[],
+        Some(internal_pr()),
+        None,
+    ),
+    &[],
+    indoc! {"
+        - Restore the config file
+          when it is missing ([#12](https://github.com/org/repo/pull/12))."
+    }
+)]
+#[case::summary_already_terminal(
+    release_input("Restore mise.toml.", &[], None, None),
+    &[],
+    "- Restore mise.toml."
+)]
+#[case::question_is_terminal(
+    release_input("Ship it?", &[], None, None),
+    &[],
+    "- Ship it?"
+)]
+#[case::bang_is_terminal(
+    release_input("Ship it!", &[], None, None),
+    &[],
+    "- Ship it!"
+)]
+#[case::empty_login_is_not_external(
+    release_input(
+        "Restore mise.toml",
+        &[],
+        Some(PullRequest {
+            number: 12,
+            url: "https://github.com/org/repo/pull/12".into(),
+            user: None,
+            user_url: None,
+            external_author: true,
+        }),
+        None,
+    ),
+    &["owner"],
+    "- Restore mise.toml ([#12](https://github.com/org/repo/pull/12))."
+)]
+#[case::pr_after_terminal_period_keeps_one_period(
+    release_input("Restore mise.toml.", &[], Some(internal_pr()), None),
+    &[],
+    "- Restore mise.toml ([#12](https://github.com/org/repo/pull/12))."
+)]
+#[case::commit_after_terminal_period_keeps_one_period(
+    release_input("Restore mise.toml.", &[], None, Some(commit())),
+    &[],
+    "- Restore mise.toml ([`96fb0bc`](https://github.com/org/repo/commit/96fb0bc))."
+)]
+#[case::pr_after_ellipsis_keeps_ellipsis(
+    release_input("Wait for it...", &[], Some(internal_pr()), None),
+    &[],
+    "- Wait for it... ([#12](https://github.com/org/repo/pull/12))."
+)]
+#[case::pr_after_question_keeps_question_mark(
+    release_input("Ship it?", &[], Some(internal_pr()), None),
+    &[],
+    "- Ship it? ([#12](https://github.com/org/repo/pull/12))."
+)]
+#[case::pr_wins_over_commit(
+    release_input("Restore mise.toml", &[], Some(internal_pr()), Some(commit())),
+    &[],
+    "- Restore mise.toml ([#12](https://github.com/org/repo/pull/12))."
+)]
+#[case::pr_before_trailing_colon_with_list_continuation(
+    release_input("Fix two bugs:", &["", "- First bug.", "- Second bug."], Some(internal_pr()), None),
+    &[],
+    indoc! {"
+        - Fix two bugs ([#12](https://github.com/org/repo/pull/12)):
+
+          - First bug.
+          - Second bug."
+    }
+)]
+#[case::commit_before_trailing_colon(
+    release_input("Fix two bugs:", &[], None, Some(commit())),
+    &[],
+    "- Fix two bugs ([`96fb0bc`](https://github.com/org/repo/commit/96fb0bc)):"
+)]
+#[case::bare_summary_trailing_colon_adds_no_period(
+    release_input("Fix two bugs:", &[], None, None),
+    &[],
+    "- Fix two bugs:"
+)]
+#[case::double_colon_stays_intact_before_pr(
+    release_input("Drop std::", &[], Some(internal_pr()), None),
+    &[],
+    "- Drop std:: ([#12](https://github.com/org/repo/pull/12))."
+)]
+#[case::emoji_shortcode_colon_stays_intact_before_pr(
+    release_input("Ship it :tada:", &[], Some(internal_pr()), None),
+    &[],
+    "- Ship it :tada: ([#12](https://github.com/org/repo/pull/12))."
+)]
+fn release_template_renders_entry(
+    #[case] input: ReleaseInput,
+    #[case] authors: &[&str],
+    #[case] expected: &str,
+) {
+    let authors: Vec<String> = authors.iter().map(|author| (*author).to_owned()).collect();
+    let input = if authors.is_empty() { input } else { input.with_author_filter(&authors) };
+    let rendered = render_release(&input).expect("render release");
+    assert_eq!(rendered, expected);
 }
 
 #[test]
@@ -339,56 +228,38 @@ fn invalid_template_fails() {
     assert!(format!("{error:#}").contains("parse"), "{error:#}");
 }
 
-struct DepsCase {
-    name: &'static str,
-    deps: &'static [(&'static str, &'static str)],
-    expected: &'static str,
-}
-
-#[test]
-fn dependency_template_varies_by_data() {
-    let cases = [
-        DepsCase {
-            name: "two crates",
-            deps: &[("left", "1.2.3"), ("right", "4.5.6")],
-            expected: indoc! {"
-                - Updated dependencies:
-                  - left@1.2.3
-                  - right@4.5.6
-            "},
-        },
-        DepsCase {
-            name: "one crate",
-            deps: &[("only", "0.1.0")],
-            expected: indoc! {"
-                - Updated dependencies:
-                  - only@0.1.0
-            "},
-        },
-        DepsCase {
-            name: "empty list",
-            deps: &[],
-            expected: indoc! {"
-                - Updated dependencies:
-            "},
-        },
-    ];
-    for DepsCase {
-        name,
-        deps,
-        expected,
-    } in cases
-    {
-        let deps: Vec<Dependency> = deps
-            .iter()
-            .map(|(pkg, version)| Dependency {
-                name: (*pkg).to_owned(),
-                new_version: (*version).to_owned(),
-            })
-            .collect();
-        let rendered = render_dependencies(&deps).expect(name);
-        assert_eq!(rendered, expected, "{name}");
-    }
+#[rstest]
+#[case::two_crates(
+    &[("left", "1.2.3"), ("right", "4.5.6")],
+    indoc! {"
+        - Updated dependencies:
+          - left@1.2.3
+          - right@4.5.6
+    "}
+)]
+#[case::one_crate(
+    &[("only", "0.1.0")],
+    indoc! {"
+        - Updated dependencies:
+          - only@0.1.0
+    "}
+)]
+#[case::empty_list(
+    &[],
+    indoc! {"
+        - Updated dependencies:
+    "}
+)]
+fn dependency_template_renders_list(#[case] deps: &[(&str, &str)], #[case] expected: &str) {
+    let deps: Vec<Dependency> = deps
+        .iter()
+        .map(|(pkg, version)| Dependency {
+            name: (*pkg).to_owned(),
+            new_version: (*version).to_owned(),
+        })
+        .collect();
+    let rendered = render_dependencies(&deps).expect("render dependencies");
+    assert_eq!(rendered, expected);
 }
 
 /// Hand-added dated and compare-linked CHANGELOG headings fail on

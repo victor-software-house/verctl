@@ -3694,6 +3694,7 @@ dependencies = [
  "insta",
  "octocrab",
  "reqwest",
+ "rstest",
  "serde",
  "serde_json",
  "tokio",

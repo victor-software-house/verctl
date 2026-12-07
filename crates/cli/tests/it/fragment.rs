@@ -4,6 +4,7 @@ use std::fmt;
 use std::path::Path;
 
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 use verctl::fragment::{Bump, Fragment, Group, is_fragment_path, load_dir, parse_str};
 
 use crate::common::Suite;
@@ -307,33 +308,35 @@ fn patch_bang_is_a_breaking_patch_for_its_package_only() {
     assert_eq!(fragment.max_bump(), Bump::Patch);
 }
 
-#[test]
-fn the_breaking_mark_goes_only_on_patch() {
-    let lines: Vec<String> = ["minor!", "major!", "none!"]
-        .into_iter()
-        .map(|raw| {
-            let text = err_text(parse_str(
-                &formatdoc! {"
-                    ---
-                    demo: {raw}
-                    ---
+#[rstest]
+#[case::minor(
+    "minor!",
+    r#"break.md: demo: "minor!": `!` goes only on patch: a minor or major already allows an API break, and none releases nothing"#
+)]
+#[case::major(
+    "major!",
+    r#"break.md: demo: "major!": `!` goes only on patch: a minor or major already allows an API break, and none releases nothing"#
+)]
+#[case::none(
+    "none!",
+    r#"break.md: demo: "none!": `!` goes only on patch: a minor or major already allows an API break, and none releases nothing"#
+)]
+fn the_breaking_mark_goes_only_on_patch(#[case] raw: &str, #[case] expected: &str) {
+    let text = err_text(parse_str(
+        &formatdoc! {"
+            ---
+            demo: {raw}
+            ---
 
-                    Break the API.
-                "},
-                "break.md",
-            ));
-            format!("{raw}: {text}")
-        })
-        .collect();
-    insta::assert_snapshot!(lines.join("\n"), @r#"
-    minor!: break.md: demo: "minor!": `!` goes only on patch: a minor or major already allows an API break, and none releases nothing
-    major!: break.md: demo: "major!": `!` goes only on patch: a minor or major already allows an API break, and none releases nothing
-    none!: break.md: demo: "none!": `!` goes only on patch: a minor or major already allows an API break, and none releases nothing
-    "#);
+            Break the API.
+        "},
+        "break.md",
+    ));
+    assert_eq!(text, expected);
 }
 
 #[test]
-fn structured_meta_block_parses_all_fields_and_ignores_guide_files() {
+fn structured_meta_block_parses_all_fields() {
     let parsed = parse_str(
         indoc! {r#"
             ---
@@ -401,16 +404,20 @@ fn structured_meta_block_parses_all_fields_and_ignores_guide_files() {
         self_ref,
         r#".changeset/same.md: _.supersedes cannot reference its own fragment "same""#
     );
+}
 
-    for ignored in [
-        ".changeset/README.md",
-        ".changeset/config.md",
-        ".changeset/RELEASE_HEADER.md",
-        ".changeset/AGENTS.md",
-        ".changeset/CLAUDE.md",
-        ".changeset/GEMINI.md",
-    ] {
-        assert!(!is_fragment_path(Path::new(ignored)));
-    }
+#[rstest]
+#[case::readme(".changeset/README.md")]
+#[case::config(".changeset/config.md")]
+#[case::release_header(".changeset/RELEASE_HEADER.md")]
+#[case::agents(".changeset/AGENTS.md")]
+#[case::claude(".changeset/CLAUDE.md")]
+#[case::gemini(".changeset/GEMINI.md")]
+fn guide_files_are_not_fragment_paths(#[case] path: &str) {
+    assert!(!is_fragment_path(Path::new(path)), "{path}");
+}
+
+#[test]
+fn regular_markdown_under_changeset_is_a_fragment_path() {
     assert!(is_fragment_path(Path::new(".changeset/real-fix.md")));
 }

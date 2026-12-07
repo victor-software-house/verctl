@@ -1,4 +1,5 @@
 use indoc::indoc;
+use rstest::rstest;
 use verctl_test_support::fixtures;
 
 use crate::asset_rules::asset_names;
@@ -108,121 +109,116 @@ fn rejects_both_bundle_and_xcode() {
     );
 }
 
-#[test]
-fn rejects_macos_on_linux_or_without_signing_or_pkg_without_installer() {
-    for (case, body, expected) in [
-        (
-            "non-macos",
-            indoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-                assets:
-                  linux-x64:
-                    format: raw
-                    macos_signing: app
-                    macos:
-                      xcode:
-                        project: Demo.xcodeproj
-                        scheme: Demo
-                        bundle_id: com.example.demo
-            "},
-            "valid only for macOS targets",
-        ),
-        (
-            "signing none",
-            indoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-                assets:
-                  darwin-arm64:
-                    format: raw
-                    macos:
-                      xcode:
-                        project: Demo.xcodeproj
-                        scheme: Demo
-                        bundle_id: com.example.demo
-            "},
-            "requires macos_signing to be app or installer",
-        ),
-        (
-            "pkg with app signing",
-            indoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-                assets:
-                  darwin-arm64:
-                    format: raw
-                    macos_signing: app
-                    macos:
-                      xcode:
-                        project: Demo.xcodeproj
-                        scheme: Demo
-                        bundle_id: com.example.demo
-                      pkg:
-                        identifier: com.example.demo.pkg
-            "},
-            "requires macos_signing: installer",
-        ),
-    ] {
-        let err = parse(body).expect_err(case);
-        assert!(format!("{err:#}").contains(expected), "{case}: {err:#}");
-    }
+#[rstest]
+#[case::non_macos(
+    indoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+        assets:
+          linux-x64:
+            format: raw
+            macos_signing: app
+            macos:
+              xcode:
+                project: Demo.xcodeproj
+                scheme: Demo
+                bundle_id: com.example.demo
+    "},
+    "valid only for macOS targets",
+)]
+#[case::signing_none(
+    indoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+        assets:
+          darwin-arm64:
+            format: raw
+            macos:
+              xcode:
+                project: Demo.xcodeproj
+                scheme: Demo
+                bundle_id: com.example.demo
+    "},
+    "requires macos_signing to be app or installer",
+)]
+#[case::pkg_with_app_signing(
+    indoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+        assets:
+          darwin-arm64:
+            format: raw
+            macos_signing: app
+            macos:
+              xcode:
+                project: Demo.xcodeproj
+                scheme: Demo
+                bundle_id: com.example.demo
+              pkg:
+                identifier: com.example.demo.pkg
+    "},
+    "requires macos_signing: installer",
+)]
+fn rejects_macos_on_linux_or_without_signing_or_pkg_without_installer(
+    #[case] body: &str,
+    #[case] expected: &str,
+) {
+    let err = parse(body).expect_err(expected);
+    assert!(format!("{err:#}").contains(expected), "{err:#}");
 }
 
-#[test]
-fn rejects_invalid_verify_rules_without_pkg_or_multiple_matchers() {
-    for (case, body, expected) in [
-        (
-            "verify distribution without pkg",
-            indoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-                assets:
-                  darwin-arm64:
-                    format: raw
-                    macos_signing: app
-                    macos:
-                      xcode:
-                        project: Demo.xcodeproj
-                        scheme: Demo
-                        bundle_id: com.example.demo
-                      verify:
-                        distribution:
-                          title: Demo
-            "},
-            "requires `macos.pkg` to be configured",
-        ),
-        (
-            "entitlement with multiple matchers",
-            indoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-                assets:
-                  darwin-arm64:
-                    format: raw
-                    macos_signing: app
-                    macos:
-                      xcode:
-                        project: Demo.xcodeproj
-                        scheme: Demo
-                        bundle_id: com.example.demo
-                      verify:
-                        entitlements:
-                          - key: com.apple.security.app-sandbox
-                            present: true
-                            equals: 'true'
-            "},
-            "must set exactly one of",
-        ),
-    ] {
-        let err = parse(body).expect_err(case);
-        assert!(format!("{err:#}").contains(expected), "{case}: {err:#}");
-    }
+#[rstest]
+#[case::verify_distribution_without_pkg(
+    indoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+        assets:
+          darwin-arm64:
+            format: raw
+            macos_signing: app
+            macos:
+              xcode:
+                project: Demo.xcodeproj
+                scheme: Demo
+                bundle_id: com.example.demo
+              verify:
+                distribution:
+                  title: Demo
+    "},
+    "requires `macos.pkg` to be configured",
+)]
+#[case::entitlement_with_multiple_matchers(
+    indoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+        assets:
+          darwin-arm64:
+            format: raw
+            macos_signing: app
+            macos:
+              xcode:
+                project: Demo.xcodeproj
+                scheme: Demo
+                bundle_id: com.example.demo
+              verify:
+                entitlements:
+                  - key: com.apple.security.app-sandbox
+                    present: true
+                    equals: 'true'
+    "},
+    "must set exactly one of",
+)]
+fn rejects_invalid_verify_rules_without_pkg_or_multiple_matchers(
+    #[case] body: &str,
+    #[case] expected: &str,
+) {
+    let err = parse(body).expect_err(expected);
+    assert!(format!("{err:#}").contains(expected), "{err:#}");
 }
 
 #[test]

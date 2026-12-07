@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 use verctl_core::stop::Record;
 use verctl_git::VersionCommit;
 use verctl_github::ReleaseState;
@@ -269,16 +270,16 @@ fn mixed_nouns_are_packages() {
     assert_eq!(partial.noun, "packages");
 }
 
-#[test]
-fn none_or_every_upload_live_is_not_partial() {
+#[rstest]
+#[case::all_listed(Answer::Listed)]
+#[case::none_listed(Answer::Unlisted)]
+fn none_or_every_upload_live_is_not_partial(#[case] answer: Answer) {
     let suite = Suite::new("pending-none-or-all");
-    for (index, answer) in [Answer::Listed, Answer::Unlisted].into_iter().enumerate() {
-        let dir = suite.scenario(&format!("case-{index}"));
-        let uploads = [upload(&dir, "a", answer), upload(&dir, "b", answer)];
-        let mut count = Count::default();
-        uploads_listed(&uploads, "crate", &draft(&[]), PUBLIC, Some(&mut count)).unwrap();
-        assert!(count.partial("v1.0.0".into(), Record::Absent).is_none());
-    }
+    let dir = suite.scenario("uploads");
+    let uploads = [upload(&dir, "a", answer), upload(&dir, "b", answer)];
+    let mut count = Count::default();
+    uploads_listed(&uploads, "crate", &draft(&[]), PUBLIC, Some(&mut count)).unwrap();
+    assert!(count.partial("v1.0.0".into(), Record::Absent).is_none());
 }
 
 /// Two packages whose versions different commits set are one entry of the

@@ -126,15 +126,17 @@ async fn bootstrap_defers_transitive_workspace_dependents() {
         parsed["trust"],
         json!([{ "name": "demo-leaf", "state": "added" }])
     );
-    for name in ["demo-core", "demo-mid"] {
-        let row = parsed["packages"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|pkg| pkg["name"] == name)
-            .unwrap();
-        assert_eq!(row["note"], "deferred to OIDC (trustpub_only)", "{row}");
-    }
+    let packages = parsed["packages"].as_array().unwrap();
+    let core = packages
+        .iter()
+        .find(|pkg| pkg["name"] == "demo-core")
+        .unwrap();
+    let mid = packages
+        .iter()
+        .find(|pkg| pkg["name"] == "demo-mid")
+        .unwrap();
+    assert_eq!(core["note"], "deferred to OIDC (trustpub_only)", "{core}");
+    assert_eq!(mid["note"], "deferred to OIDC (trustpub_only)", "{mid}");
     assert_eq!(count(&world.github, "PATCH").await, 0);
 }
 

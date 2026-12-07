@@ -1,4 +1,5 @@
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 
 use crate::common;
 use crate::common::{SnapshotScope, Suite, TestRepo, demo_root};
@@ -55,75 +56,78 @@ fn an_empty_verctl_config_means_the_default() {
     );
 }
 
-#[test]
-fn cli_discovers_all_supported_config_formats_without_config_flag() {
-    let suite = Suite::new("status-config-formats");
-    let fixtures = [
-        (
-            "toml",
-            indoc! {r#"
-                [[packages]]
-                name = "demo"
-                path = "Cargo.toml"
-            "#},
-        ),
-        (
-            "yaml",
-            indoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-            "},
-        ),
-        (
-            "yml",
-            indoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-            "},
-        ),
-        (
-            "jsonc",
-            indoc! {r#"
-                {
-                  // JSONC comment
-                  "packages": [{ "name": "demo", "path": "Cargo.toml" }],
-                }
-            "#},
-        ),
-        (
-            "json",
-            indoc! {r#"
-                {
-                  "packages": [{ "name": "demo", "path": "Cargo.toml" }]
-                }
-            "#},
-        ),
-    ];
-    for (ext, body) in fixtures {
-        let root = suite.scenario(ext);
-        root.file(format!(".config/ver.{ext}"), body);
-        root.file(
-            "Cargo.toml",
-            indoc! {r#"
-                [package]
-                name = "demo"
-                version = "1.0.0"
-            "#},
-        );
-        let output = common::verctl()
-            .current_dir(root.path())
-            .args(["status", "--format", "json"])
-            .output()
-            .expect("spawn");
-        assert!(
-            output.status.success(),
-            "{ext}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
+#[rstest]
+#[case::toml(
+    "toml",
+    indoc! {r#"
+        [[packages]]
+        name = "demo"
+        path = "Cargo.toml"
+    "#},
+)]
+#[case::yaml(
+    "yaml",
+    indoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+    "},
+)]
+#[case::yml(
+    "yml",
+    indoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+    "},
+)]
+#[case::jsonc(
+    "jsonc",
+    indoc! {r#"
+        {
+          // JSONC comment
+          "packages": [{ "name": "demo", "path": "Cargo.toml" }],
+        }
+    "#},
+)]
+#[case::json(
+    "json",
+    indoc! {r#"
+        {
+          "packages": [{ "name": "demo", "path": "Cargo.toml" }]
+        }
+    "#},
+)]
+fn cli_discovers_all_supported_config_formats_without_config_flag(
+    #[case] ext: &str,
+    #[case] body: &str,
+) {
+    let suite = Suite::new(&format!("status-config-formats-{ext}"));
+    let root = suite.scenario(ext);
+    root.file(format!(".config/ver.{ext}"), body);
+    root.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "1.0.0"
+        "#},
+    );
+    let output = common::verctl()
+        .current_dir(root.path())
+        .args(["status", "--format", "json"])
+        .output()
+        .expect("spawn");
+    assert!(
+        output.status.success(),
+        "{ext}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
 
+#[test]
+fn cli_refuses_duplicate_config_stems() {
+    let suite = Suite::new("status-config-formats-dup");
     let dup = suite.scenario("dup");
     dup.file(".config/ver.toml", "");
     dup.file(".config/ver.yaml", "");

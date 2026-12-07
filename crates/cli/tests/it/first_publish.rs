@@ -16,13 +16,14 @@ use std::process::{Command, Output};
 use std::{env, fs};
 
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use self::mocks::absent;
 use crate::common;
-use crate::common::{Root, SnapshotScope, Suite, TestRepo, off_actions, printed, raw_output};
+use crate::common::{Root, Suite, TestRepo, off_actions, printed, raw_output};
 
 /// The owner's token, which the entry requests carry as `Authorization`.
 const OWNER_TOKEN: &str = "t0ken";
@@ -385,31 +386,46 @@ fn report(output: &Output) -> Value {
 
 /// A real `release bootstrap` checks both tokens before any write, and names
 /// each missing one.
+#[rstest]
+#[case::owner_only(
+    "owner-only",
+    &[BOTH[1]],
+    "release bootstrap creates and registers nothing until each token is set: VERCTL_REGISTRY_TOKEN is unset: set it to the crates.io token that creates new crates",
+)]
+#[case::registry_only(
+    "registry-only",
+    &[BOTH[0]],
+    "release bootstrap creates and registers nothing until each token is set: VERCTL_OWNER_TOKEN is unset: set it to an owner's crates.io token with the trusted-publishing scope, which adds each crate's entry",
+)]
+#[case::neither(
+    "neither",
+    &[],
+    "release bootstrap creates and registers nothing until each token is set: VERCTL_REGISTRY_TOKEN is unset: set it to the crates.io token that creates new crates; VERCTL_OWNER_TOKEN is unset: set it to an owner's crates.io token with the trusted-publishing scope, which adds each crate's entry",
+)]
 #[tokio::test]
-async fn bootstrap_needs_both_tokens() {
-    let suite = Suite::new("first-publish-bootstrap-needs-tokens");
+async fn bootstrap_needs_both_tokens(
+    #[case] label: &str,
+    #[case] envs: &[(&str, &str)],
+    #[case] expected_message: &str,
+) {
+    let suite = Suite::new(&format!("first-publish-bootstrap-needs-tokens-{label}"));
     let world = World::new(&suite).await;
     world.fake_cargo();
     standalone(world.root(), &[("demo", "0.0.0")]);
     absent(&world, "demo").await;
-    let mut outputs = Vec::new();
-    for (label, envs) in [
-        ("owner_only", &[BOTH[1]][..]),
-        ("registry_only", &[BOTH[0]][..]),
-        ("neither", &[][..]),
-    ] {
-        let output = bootstrap(&world, envs, &[]);
-        assert!(!output.status.success(), "{}", printed(&output));
-        outputs.push(format!("{label}: {}", raw_output(&output).trim()));
-    }
-    let _guard = SnapshotScope::new()
-        .description("`release bootstrap` JSON errors for each missing-token combination")
-        .omit_expression()
-        .bind_to_scope();
-    insta::assert_snapshot!(
-        "first_publish_bootstrap_needs_both_tokens",
-        outputs.join("\n")
-    );
+    let output = bootstrap(&world, envs, &[]);
+    assert!(!output.status.success(), "{}", printed(&output));
+    let expected = formatdoc! {r#"
+        {{
+          "status": "err",
+          "schema_version": 1,
+          "error": {{
+            "bin": "ver",
+            "message": "{expected_message}"
+          }}
+        }}
+    "#};
+    assert_eq!(raw_output(&output).trim(), expected.trim());
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(received(&world.api).await, no_requests());
 }

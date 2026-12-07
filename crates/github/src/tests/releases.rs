@@ -375,10 +375,12 @@ async fn two_missing_tags_read_the_release_list_once() {
     no_releases_listed().expect(1).mount(&server).await;
     let list = ReleaseList::default();
     let crab = crab(&server.uri());
-    for tag in ["v1.0.0", "v2.0.0"] {
-        let state = release_state_with(&crab, &repo(), tag, &list)
-            .await
-            .unwrap();
-        assert_eq!(state, ReleaseState::default());
-    }
+    let first = release_state_with(&crab, &repo(), "v1.0.0", &list)
+        .await
+        .unwrap();
+    let second = release_state_with(&crab, &repo(), "v2.0.0", &list)
+        .await
+        .unwrap();
+    assert_eq!(first, ReleaseState::default());
+    assert_eq!(second, ReleaseState::default());
 }

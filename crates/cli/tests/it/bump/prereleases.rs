@@ -1,4 +1,5 @@
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 use verctl::bump::{FirstRelease, apply, apply_with};
 use verctl::config::{Config, Prerelease};
 use verctl::fragment::{Bump, parse_str};
@@ -7,89 +8,36 @@ use verctl::prepare;
 use crate::common;
 use crate::common::Suite;
 
-/// One line of the design's table of next versions.
-struct Row {
-    current: &'static str,
-    bump: Bump,
-    prerelease: Option<&'static str>,
-    next: &'static str,
+#[rstest]
+#[case::open_rc_from_0x_minor("0.7.4", Bump::Minor, Some("rc"), "0.8.0-rc.1")]
+#[case::increment_rc_on_patch("0.8.0-rc.1", Bump::Patch, Some("rc"), "0.8.0-rc.2")]
+#[case::increment_rc_on_minor("0.8.0-rc.2", Bump::Minor, Some("rc"), "0.8.0-rc.3")]
+#[case::open_rc_from_1x_patch("1.2.3", Bump::Patch, Some("rc"), "1.2.4-rc.1")]
+#[case::escalate_rc_patch_to_minor("1.2.4-rc.1", Bump::Minor, Some("rc"), "1.3.0-rc.1")]
+#[case::escalate_rc_minor_to_major("1.3.0-rc.1", Bump::Major, Some("rc"), "2.0.0-rc.1")]
+#[case::advance_prerelease_tag("0.8.0-beta.2", Bump::None, Some("rc"), "0.8.0-rc.1")]
+#[case::promote_rc_with_no_bump("0.8.0-rc.2", Bump::None, None, "0.8.0")]
+#[case::promote_rc_with_major("1.3.0-rc.2", Bump::Major, None, "2.0.0")]
+fn the_next_version_follows_the_design_table(
+    #[case] current: &str,
+    #[case] bump: Bump,
+    #[case] prerelease: Option<&str>,
+    #[case] expected: &str,
+) {
+    let tag = prerelease.map(|tag| Prerelease::new(tag).expect("tag"));
+    let next = apply_with(current, bump, FirstRelease::Patch, tag.as_ref()).expect(current);
+    assert_eq!(next, expected, "{current} {bump:?}");
 }
 
-#[test]
-fn the_next_version_follows_the_design_table() {
-    let rows = [
-        Row {
-            current: "0.7.4",
-            bump: Bump::Minor,
-            prerelease: Some("rc"),
-            next: "0.8.0-rc.1",
-        },
-        Row {
-            current: "0.8.0-rc.1",
-            bump: Bump::Patch,
-            prerelease: Some("rc"),
-            next: "0.8.0-rc.2",
-        },
-        Row {
-            current: "0.8.0-rc.2",
-            bump: Bump::Minor,
-            prerelease: Some("rc"),
-            next: "0.8.0-rc.3",
-        },
-        Row {
-            current: "1.2.3",
-            bump: Bump::Patch,
-            prerelease: Some("rc"),
-            next: "1.2.4-rc.1",
-        },
-        Row {
-            current: "1.2.4-rc.1",
-            bump: Bump::Minor,
-            prerelease: Some("rc"),
-            next: "1.3.0-rc.1",
-        },
-        Row {
-            current: "1.3.0-rc.1",
-            bump: Bump::Major,
-            prerelease: Some("rc"),
-            next: "2.0.0-rc.1",
-        },
-        Row {
-            current: "0.8.0-beta.2",
-            bump: Bump::None,
-            prerelease: Some("rc"),
-            next: "0.8.0-rc.1",
-        },
-        Row {
-            current: "0.8.0-rc.2",
-            bump: Bump::None,
-            prerelease: None,
-            next: "0.8.0",
-        },
-        Row {
-            current: "1.3.0-rc.2",
-            bump: Bump::Major,
-            prerelease: None,
-            next: "2.0.0",
-        },
-    ];
-    for row in rows {
-        let tag = row.prerelease.map(|tag| Prerelease::new(tag).expect("tag"));
-        let next = apply_with(row.current, row.bump, FirstRelease::Patch, tag.as_ref())
-            .expect(row.current);
-        assert_eq!(next, row.next, "{} {:?}", row.current, row.bump);
-    }
-}
-
-#[test]
-fn a_candidate_stays_when_nothing_is_pending() {
+#[rstest]
+#[case::stable("0.8.0")]
+#[case::existing_rc("0.8.0-rc.2")]
+fn a_candidate_stays_when_nothing_is_pending(#[case] current: &str) {
     let rc = Prerelease::new("rc").expect("tag");
-    for current in ["0.8.0", "0.8.0-rc.2"] {
-        assert_eq!(
-            apply_with(current, Bump::None, FirstRelease::Patch, Some(&rc)).expect(current),
-            current
-        );
-    }
+    assert_eq!(
+        apply_with(current, Bump::None, FirstRelease::Patch, Some(&rc)).expect(current),
+        current
+    );
 }
 
 #[test]
@@ -115,23 +63,31 @@ fn a_candidate_keeps_the_refusals_of_a_stable_release() {
     );
 }
 
-#[test]
-fn a_prerelease_that_verctl_does_not_write_fails_naming_the_shape() {
+#[rstest]
+#[case::missing_dot(
+    "0.8.0-rc1",
+    "0.8.0-rc1 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape"
+)]
+#[case::extra_segment(
+    "0.8.0-rc.1.2",
+    "0.8.0-rc.1.2 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape"
+)]
+#[case::uppercase_tag(
+    "0.8.0-RC.1",
+    "0.8.0-RC.1 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape"
+)]
+#[case::numeric_only(
+    "0.8.0-1",
+    "0.8.0-1 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape"
+)]
+fn a_prerelease_that_verctl_does_not_write_fails_naming_the_shape(
+    #[case] current: &str,
+    #[case] expected: &str,
+) {
     let rc = Prerelease::new("rc").expect("tag");
-    let lines: Vec<String> = ["0.8.0-rc1", "0.8.0-rc.1.2", "0.8.0-RC.1", "0.8.0-1"]
-        .into_iter()
-        .map(|current| {
-            let error = apply_with(current, Bump::Patch, FirstRelease::Patch, Some(&rc))
-                .expect_err(current);
-            format!("{current}: {error:#}")
-        })
-        .collect();
-    insta::assert_snapshot!(lines.join("\n"), @"
-    0.8.0-rc1: 0.8.0-rc1 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape
-    0.8.0-rc.1.2: 0.8.0-rc.1.2 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape
-    0.8.0-RC.1: 0.8.0-RC.1 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape
-    0.8.0-1: 0.8.0-1 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape
-    ");
+    let error =
+        apply_with(current, Bump::Patch, FirstRelease::Patch, Some(&rc)).expect_err(current);
+    assert_eq!(format!("{error:#}"), expected);
 }
 
 #[test]
@@ -155,100 +111,108 @@ fn a_tag_that_sorts_above_the_current_one_restarts_the_count() {
 /// counted prerelease and config omits `prerelease`, moves to the first
 /// candidate under a newer static tag, and promotes only when explicitly
 /// promoted.
-#[test]
-fn prepare_plans_a_package_with_no_fragment_out_of_a_prerelease() {
-    let suite = Suite::new("bump-prerelease-no-fragment");
-    let rows = [
-        ("0.8.0-rc.2", "", None),
-        (
-            "0.8.0-beta.2",
-            "prerelease: rc",
-            Some(("0.8.0-beta.2", "0.8.0-rc.1")),
-        ),
-        ("0.8.0-rc.2", "prerelease: rc", None),
-        ("0.8.0", "prerelease: rc", None),
-    ];
-    for (idx, (version, setting, expected)) in rows.into_iter().enumerate() {
-        let root = suite.scenario(&format!("case-{idx}"));
-        let path = common::write_config(
-            &root,
-            &formatdoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-                    {setting}
-            "},
-        );
-        root.file(
-            "Cargo.toml",
-            formatdoc! {r#"
-                [package]
-                name = "demo"
-                version = "{version}"
-            "#},
-        );
-        let config = Config::load(&path).expect("load");
-        let plan = prepare::plan(&config, &[], root.path()).expect("plan");
-        let planned: Vec<(&str, &str)> = plan
-            .iter()
-            .map(|entry| (entry.from.as_str(), entry.to.as_str()))
-            .collect();
-        assert_eq!(
-            planned,
-            expected.into_iter().collect::<Vec<_>>(),
-            "{version} {setting}"
-        );
-        assert!(plan.iter().all(|entry| entry.bump == Bump::None));
-    }
+#[rstest]
+#[case::rc_without_setting("rc-omitted", "0.8.0-rc.2", "", None)]
+#[case::beta_advances_to_rc(
+    "beta-to-rc",
+    "0.8.0-beta.2",
+    "prerelease: rc",
+    Some(("0.8.0-beta.2", "0.8.0-rc.1"))
+)]
+#[case::rc_with_same_setting("rc-same", "0.8.0-rc.2", "prerelease: rc", None)]
+#[case::stable_with_rc_setting("stable-rc", "0.8.0", "prerelease: rc", None)]
+fn prepare_plans_a_package_with_no_fragment_out_of_a_prerelease(
+    #[case] case_name: &str,
+    #[case] version: &str,
+    #[case] setting: &str,
+    #[case] expected: Option<(&str, &str)>,
+) {
+    let suite = Suite::new(&format!("bump-prerelease-no-fragment-{case_name}"));
+    let root = suite.scenario(case_name);
+    let path = common::write_config(
+        &root,
+        &formatdoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+                {setting}
+        "},
+    );
+    root.file(
+        "Cargo.toml",
+        formatdoc! {r#"
+            [package]
+            name = "demo"
+            version = "{version}"
+        "#},
+    );
+    let config = Config::load(&path).expect("load");
+    let plan = prepare::plan(&config, &[], root.path()).expect("plan");
+    let planned: Vec<(&str, &str)> = plan
+        .iter()
+        .map(|entry| (entry.from.as_str(), entry.to.as_str()))
+        .collect();
+    assert_eq!(
+        planned,
+        expected.into_iter().collect::<Vec<_>>(),
+        "{version} {setting}"
+    );
+    assert!(plan.iter().all(|entry| entry.bump == Bump::None));
 }
 
 /// `0.8.0-rc1` and a lower tag fail the plan, each naming both versions.
-#[test]
-fn prepare_fails_a_package_whose_candidate_cannot_be_counted_on() {
-    let suite = Suite::new("bump-uncountable-candidate");
-    let rows = [
-        ("0.8.0-rc1", "prerelease: rc"),
-        ("0.8.0-rc.2", "prerelease: beta"),
-    ];
-    let mut lines = Vec::new();
-    for (idx, (version, setting)) in rows.into_iter().enumerate() {
-        let root = suite.scenario(&format!("case-{idx}"));
-        let path = common::write_config(
-            &root,
-            &formatdoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-                    {setting}
-            "},
-        );
-        root.file(
-            "Cargo.toml",
-            formatdoc! {r#"
-                [package]
-                name = "demo"
-                version = "{version}"
-            "#},
-        );
-        let config = Config::load(&path).expect("load");
-        let fragment = parse_str(
-            indoc! {"
-                ---
-                demo: patch
-                ---
+#[rstest]
+#[case::uncountable_shape(
+    "uncountable",
+    "0.8.0-rc1",
+    "prerelease: rc",
+    "package demo: 0.8.0-rc1 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape"
+)]
+#[case::lower_tag(
+    "lower-tag",
+    "0.8.0-rc.2",
+    "prerelease: beta",
+    "package demo: 0.8.0-beta.1 sorts below the current 0.8.0-rc.2; set `prerelease` to a tag that sorts above the current one, or remove it to release the stable version"
+)]
+fn prepare_fails_a_package_whose_candidate_cannot_be_counted_on(
+    #[case] case_name: &str,
+    #[case] version: &str,
+    #[case] setting: &str,
+    #[case] expected: &str,
+) {
+    let suite = Suite::new(&format!("bump-uncountable-candidate-{case_name}"));
+    let root = suite.scenario(case_name);
+    let path = common::write_config(
+        &root,
+        &formatdoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+                {setting}
+        "},
+    );
+    root.file(
+        "Cargo.toml",
+        formatdoc! {r#"
+            [package]
+            name = "demo"
+            version = "{version}"
+        "#},
+    );
+    let config = Config::load(&path).expect("load");
+    let fragment = parse_str(
+        indoc! {"
+            ---
+            demo: patch
+            ---
 
-                Patch.
-            "},
-            "a.md",
-        )
-        .expect("fragment");
-        let error = prepare::plan(&config, &[fragment], root.path()).expect_err(version);
-        lines.push(format!("{version}: {error:#}"));
-    }
-    insta::assert_snapshot!(lines.join("\n"), @"
-    0.8.0-rc1: package demo: 0.8.0-rc1 has a prerelease verctl cannot count from; verctl writes `<tag>.<count>`, such as 0.8.0-rc.2: change the version in the manifest to that shape
-    0.8.0-rc.2: package demo: 0.8.0-beta.1 sorts below the current 0.8.0-rc.2; set `prerelease` to a tag that sorts above the current one, or remove it to release the stable version
-    ");
+            Patch.
+        "},
+        "a.md",
+    )
+    .expect("fragment");
+    let error = prepare::plan(&config, &[fragment], root.path()).expect_err(version);
+    assert_eq!(format!("{error:#}"), expected);
 }
 
 /// A package that no fragment names and whose version is not semver, such as a
@@ -321,30 +285,30 @@ fn a_prerelease_of_the_placeholder_moves_to_the_first_release() {
 
 /// A prerelease of `0.0.0` that no fragment names is a package that has not
 /// released, with or without `prerelease`, so the plan leaves it alone.
-#[test]
-fn prepare_leaves_an_unnamed_placeholder_alone() {
-    let suite = Suite::new("bump-unnamed-placeholder");
-    for (idx, setting) in ["", "prerelease: rc"].into_iter().enumerate() {
-        let root = suite.scenario(&format!("case-{idx}"));
-        let path = common::write_config(
-            &root,
-            &formatdoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-                    {setting}
-            "},
-        );
-        root.file(
-            "Cargo.toml",
-            indoc! {r#"
-                [package]
-                name = "demo"
-                version = "0.0.0-dev"
-            "#},
-        );
-        let config = Config::load(&path).expect("config");
-        let plan = prepare::plan(&config, &[], root.path()).expect("plan");
-        assert!(plan.is_empty(), "{setting:?}: {plan:?}");
-    }
+#[rstest]
+#[case::without_prerelease("none", "")]
+#[case::with_rc("rc", "prerelease: rc")]
+fn prepare_leaves_an_unnamed_placeholder_alone(#[case] case_name: &str, #[case] setting: &str) {
+    let suite = Suite::new(&format!("bump-unnamed-placeholder-{case_name}"));
+    let root = suite.scenario(case_name);
+    let path = common::write_config(
+        &root,
+        &formatdoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+                {setting}
+        "},
+    );
+    root.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.0.0-dev"
+        "#},
+    );
+    let config = Config::load(&path).expect("config");
+    let plan = prepare::plan(&config, &[], root.path()).expect("plan");
+    assert!(plan.is_empty(), "{setting:?}: {plan:?}");
 }
