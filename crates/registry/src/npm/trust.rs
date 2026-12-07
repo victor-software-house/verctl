@@ -126,7 +126,6 @@ pub fn npm_list_trust_checked(
         let retry_after = header_str(&headers, "retry-after");
         let body = response.text().await.unwrap_or_default();
         match status {
-            StatusCode::NOT_FOUND => Ok(NpmTrustOutcome::Ready(Vec::new())),
             StatusCode::OK => {
                 let items: Vec<TrustWire> = serde_json::from_str(&body)
                     .with_context(|| format!("parse npm trust list for {package_name}"))?;
@@ -143,9 +142,6 @@ pub fn npm_list_trust_checked(
                         .collect(),
                 ))
             }
-            StatusCode::TOO_MANY_REQUESTS => Ok(NpmTrustOutcome::RateLimited(retry_delay(
-                retry_after.as_deref(),
-            ))),
             StatusCode::UNAUTHORIZED if is_otp_challenge(&headers, &body) => {
                 let urls = extract_otp_challenge(&body, registry).with_context(|| {
                     format!(
@@ -155,6 +151,10 @@ pub fn npm_list_trust_checked(
                 })?;
                 Ok(NpmTrustOutcome::OtpRequired(urls))
             }
+            StatusCode::NOT_FOUND => Ok(NpmTrustOutcome::Ready(Vec::new())),
+            StatusCode::TOO_MANY_REQUESTS => Ok(NpmTrustOutcome::RateLimited(retry_delay(
+                retry_after.as_deref(),
+            ))),
             _ => {
                 let detail = npm_error_reason(&body);
                 if detail.is_empty() {
@@ -241,28 +241,28 @@ pub fn npm_create_github_trust_checked(
         let headers = response.headers().clone();
         let retry_after = header_str(&headers, "retry-after");
         let text = response.text().await.unwrap_or_default();
-        if matches!(status, StatusCode::OK | StatusCode::CREATED) {
-            return Ok(NpmTrustOutcome::Ready(()));
-        }
-        if status == StatusCode::TOO_MANY_REQUESTS {
-            return Ok(NpmTrustOutcome::RateLimited(retry_delay(
+        match status {
+            status if status.is_success() => Ok(NpmTrustOutcome::Ready(())),
+            StatusCode::UNAUTHORIZED if is_otp_challenge(&headers, &text) => {
+                let urls = extract_otp_challenge(&text, registry).with_context(|| {
+                    format!(
+                        "npm trust create for {package_name} requires 2FA OTP without challenge URL: {}",
+                        npm_error_reason(&text)
+                    )
+                })?;
+                Ok(NpmTrustOutcome::OtpRequired(urls))
+            }
+            StatusCode::TOO_MANY_REQUESTS => Ok(NpmTrustOutcome::RateLimited(retry_delay(
                 retry_after.as_deref(),
-            )));
+            ))),
+            _ => {
+                let detail = npm_error_reason(&text);
+                if detail.is_empty() {
+                    bail!("npm trust create for {package_name} failed: {status}")
+                }
+                bail!("npm trust create for {package_name} failed: {status}: {detail}")
+            }
         }
-        if status == StatusCode::UNAUTHORIZED && is_otp_challenge(&headers, &text) {
-            let urls = extract_otp_challenge(&text, registry).with_context(|| {
-                format!(
-                    "npm trust create for {package_name} requires 2FA OTP without challenge URL: {}",
-                    npm_error_reason(&text)
-                )
-            })?;
-            return Ok(NpmTrustOutcome::OtpRequired(urls));
-        }
-        let detail = npm_error_reason(&text);
-        if detail.is_empty() {
-            bail!("npm trust create for {package_name} failed: {status}")
-        }
-        bail!("npm trust create for {package_name} failed: {status}: {detail}")
     })
 }
 

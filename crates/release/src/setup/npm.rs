@@ -204,9 +204,9 @@ where
 /// 2. Under `--dry-run`, stop here with `would publish` / `WouldAdd` rows.
 /// 3. Log in once per registry through browser web auth (or use
 ///    `explicit_token` when provided).
-/// 4. Upload each package serially (handling 2FA OTP browser approval and `409
-///    Conflict` idempotence), wait for packument + tarball readiness, and
-///    register the GitHub Actions OIDC trusted publisher entry.
+/// 4. Upload each package serially (handling 2FA OTP browser approval and
+///    `409`/`403` already-published idempotence), wait for packument + tarball
+///    readiness, and register the GitHub Actions OIDC trusted publisher entry.
 pub(crate) fn bootstrap_npm(
     packages: &[&NpmPackage],
     repository: &Repo,

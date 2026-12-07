@@ -368,11 +368,19 @@ pub fn inspect_packed_tarball(
     manifest.insert("version".to_owned(), Value::String(clean_ver.clone()));
     manifest.insert("dist".to_owned(), dist);
 
-    let effective_tag = manifest
-        .get("tag")
-        .and_then(Value::as_str)
-        .unwrap_or(dist_tag)
-        .to_owned();
+    let effective_tag = if dist_tag == "latest" {
+        manifest
+            .get("publishConfig")
+            .and_then(Value::as_object)
+            .and_then(|cfg| cfg.get("tag"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|tag| !tag.is_empty())
+            .unwrap_or(dist_tag)
+    } else {
+        dist_tag
+    }
+    .to_owned();
 
     let mut versions = Map::new();
     versions.insert(clean_ver.clone(), Value::Object(manifest));

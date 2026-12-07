@@ -515,6 +515,19 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-198
+    title: >-
+      Align npm client 2xx/403 status handling, headers, lifecycle polling, and
+      publishConfig.tag
+    scope: >-
+      crates/registry/src/npm, crates/registry/src/lib.rs,
+      crates/release/src/setup/npm.rs, openspec/specs/npm-registry-protocol
+    outcome: "verctl accepts any 2xx npm publish/trust/OIDC response, treats duplicate 403 refusals as AlreadyPublished, scopes npm-auth-type: web to interactive sessions, fails fast on blocked/deleted/staged versions, honors publishConfig.tag, and documents the contract in OpenSpec."
+    completed: 2026-12-07T14:31:38
+    evidence:
+      - 'Accepted 2xx across npm writes and HEAD probes, mapped duplicate 403 refusals to AlreadyPublished, scoped npm-auth-type: web to NpmWebSession, added blocked/deleted/staged fast-fail in wait_listed_with_token, honored publishConfig.tag, ordered HTTP status matches, tightened Cargo.toml features, added rstest+insta tests, and added openspec/specs/npm-registry-protocol/spec.md (73/73 openspec validate).'
+    disposition: completed
+
   - id: VER-197
     title: Migrate table-driven test loops to declarative rstest cases and fixtures
     scope: crates/*/src/**/tests*, crates/*/tests/it

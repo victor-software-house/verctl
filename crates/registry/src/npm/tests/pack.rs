@@ -2,7 +2,7 @@ use std::path::Path;
 
 use indoc::indoc;
 use rstest::rstest;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use verctl_core::publisher_spec::NpmPacker;
 use verctl_test_support::{SnapshotScope, Suite};
 
@@ -362,4 +362,58 @@ fn validate_packed_manifest_covers_name_version_and_mismatch_errors(
     let manifest: Map<String, Value> = serde_json::from_str(manifest_json).unwrap();
     let error = validate_packed_manifest(&manifest, name, version, "public").unwrap_err();
     assert_eq!(format!("{error:#}"), expected);
+}
+
+#[rstest]
+#[case::publish_config_tag_fallback(
+    "fallback",
+    r#"{"name":"@acme/tag","version":"1.0.0","publishConfig":{"tag":"next"}}"#,
+    "1.0.0",
+    "latest",
+    "next"
+)]
+#[case::prerelease_overrides_publish_config_tag(
+    "prerelease",
+    r#"{"name":"@acme/tag","version":"1.0.0-rc.1","publishConfig":{"tag":"latest"}}"#,
+    "1.0.0-rc.1",
+    "rc",
+    "rc"
+)]
+#[case::blank_publish_config_tag_falls_back_to_latest(
+    "blank",
+    r#"{"name":"@acme/tag","version":"1.0.0","publishConfig":{"tag":"   "}}"#,
+    "1.0.0",
+    "latest",
+    "latest"
+)]
+#[case::missing_publish_config_uses_caller_tag(
+    "missing",
+    r#"{"name":"@acme/tag","version":"1.0.0"}"#,
+    "1.0.0",
+    "latest",
+    "latest"
+)]
+fn inspect_packed_tarball_resolves_effective_dist_tag(
+    #[case] label: &str,
+    #[case] manifest: &str,
+    #[case] version: &str,
+    #[case] dist_tag: &str,
+    #[case] expected_tag: &str,
+) {
+    let suite = Suite::new("registry-npm-publish-config-tag");
+    let dir = suite.scenario(label);
+    let tar = make_npm_tarball(dir.path(), "pkg.tgz", &[("package.json", manifest)]);
+    let packed = inspect_packed_tarball(
+        &tar,
+        "@acme/tag",
+        version,
+        "public",
+        "https://registry.npmjs.org",
+        dist_tag,
+    )
+    .expect("inspect tarball");
+    assert_eq!(
+        packed.document["dist-tags"],
+        json!({ expected_tag: version })
+    );
 }
