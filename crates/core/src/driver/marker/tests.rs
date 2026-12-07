@@ -1,29 +1,26 @@
 use indoc::indoc;
+use rstest::rstest;
 
 use super::{read, write};
 
-#[test]
-fn each_opener_marks_the_version() {
-    let cases = [
-        indoc! {"
-            name: CI
-            # version: 1.2.0
-            on: push
-        "},
-        indoc! {"
-            // version: 1.2.0
-            export const x = 1;
-        "},
-        indoc! {"
-            <!-- version: 1.2.0 -->
-            # Title
-        "},
-    ];
-    for raw in cases {
-        assert_eq!(read(raw).unwrap(), "1.2.0", "{raw}");
-        let next = write(raw, "1.2.1").unwrap();
-        assert_eq!(next, raw.replace("1.2.0", "1.2.1"), "{raw}");
-    }
+#[rstest]
+#[case::hash_comment(indoc! {"
+    name: CI
+    # version: 1.2.0
+    on: push
+"})]
+#[case::slash_comment(indoc! {"
+    // version: 1.2.0
+    export const x = 1;
+"})]
+#[case::html_comment(indoc! {"
+    <!-- version: 1.2.0 -->
+    # Title
+"})]
+fn each_opener_marks_the_version(#[case] raw: &str) {
+    assert_eq!(read(raw).unwrap(), "1.2.0", "{raw}");
+    let next = write(raw, "1.2.1").unwrap();
+    assert_eq!(next, raw.replace("1.2.0", "1.2.1"), "{raw}");
 }
 
 #[test]

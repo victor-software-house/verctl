@@ -1,5 +1,7 @@
 use std::time::{Duration, UNIX_EPOCH};
 
+use rstest::rstest;
+
 use super::{parse, parse_prefix, wait};
 
 fn seconds(text: &str) -> Option<u64> {
@@ -46,18 +48,15 @@ fn a_zone_other_than_gmt_is_refused() {
     assert_eq!(seconds("Fri, 13 Nov 2026 15:10:00"), None);
 }
 
-#[test]
-fn another_shape_is_refused() {
-    for text in [
-        "",
-        "Friday, 13-Nov-26 15:10:00 GMT",
-        "Fri Nov 13 15:10:00 2026",
-        "Fri, 13 Nov 2026 25:10:00 GMT",
-        "Fri, 13 Nov 2026 15:10 GMT",
-        "Fri, 13 Nov 2026 15:10:00 GMT extra",
-    ] {
-        assert_eq!(seconds(text), None, "{text:?}");
-    }
+#[rstest]
+#[case::empty("")]
+#[case::rfc850("Friday, 13-Nov-26 15:10:00 GMT")]
+#[case::asctime("Fri Nov 13 15:10:00 2026")]
+#[case::hour_out_of_range("Fri, 13 Nov 2026 25:10:00 GMT")]
+#[case::missing_seconds("Fri, 13 Nov 2026 15:10 GMT")]
+#[case::trailing_text("Fri, 13 Nov 2026 15:10:00 GMT extra")]
+fn another_shape_is_refused(#[case] text: &str) {
+    assert_eq!(seconds(text), None, "{text:?}");
 }
 
 /// Seconds wait as given, and a date in the past is no wait.

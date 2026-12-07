@@ -79,32 +79,34 @@ fn a_version_label_is_refused_with_what_to_do(#[case] value: &str) {
 
 /// A misspelled key under a package, whether its own or a flattened
 /// driver field, fails the load and names the key and the package.
+#[rstest]
+#[case::publisher_typo(
+    "publsher: none",
+    r#".config/ver.yaml:2:3: packages: package "demo" has a key verctl does not read: publsher; check the spelling"#,
+)]
+#[case::format_typo(
+    "foramt: toml",
+    r#".config/ver.yaml:2:3: packages: package "demo" has a key verctl does not read: foramt; check the spelling"#,
+)]
+#[case::keys_typo(
+    indoc! {"
+        keys: [package.version]
+            kes: [x]"},
+    r#".config/ver.yaml:2:3: packages: package "demo" has a key verctl does not read: kes; check the spelling"#,
+)]
+fn an_unknown_key_under_a_package_fails(#[case] line: &str, #[case] expected: &str) {
+    let error = load(&formatdoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+            {line}
+    "})
+    .unwrap_err();
+    assert_eq!(format!("{error:#}"), expected);
+}
+
 #[test]
-fn an_unknown_key_under_a_package_fails() {
-    let reports: Vec<String> = [
-        "publsher: none",
-        "foramt: toml",
-        indoc! {"
-            keys: [package.version]
-                kes: [x]"},
-    ]
-    .into_iter()
-    .map(|line| {
-        let error = load(&formatdoc! {"
-            packages:
-              - name: demo
-                path: Cargo.toml
-                {line}
-        "})
-        .unwrap_err();
-        format!("{error:#}")
-    })
-    .collect();
-    insta::assert_snapshot!(reports.join("\n"), @r#"
-    .config/ver.yaml:2:3: packages: package "demo" has a key verctl does not read: publsher; check the spelling
-    .config/ver.yaml:2:3: packages: package "demo" has a key verctl does not read: foramt; check the spelling
-    .config/ver.yaml:2:3: packages: package "demo" has a key verctl does not read: kes; check the spelling
-    "#);
+fn known_package_and_driver_keys_load() {
     load(indoc! {"
         packages:
           - name: demo

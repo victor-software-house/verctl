@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 
 use super::super::AssetFormat;
 use super::{PACKAGE, load};
@@ -56,139 +57,116 @@ fn a_target_lists_its_own_files() {
     );
 }
 
-#[test]
-fn asset_files_reject_what_they_cannot_pack() {
-    let cases = [
-        (
-            "dir without files",
-            indoc! {"
-                assets:
-                  dir: out
-                  linux-x64: {}
-            "},
-            "must come with files",
-        ),
-        (
-            "dir with no files",
-            indoc! {"
-                assets:
-                  dir: out
-                  files: []
-                  linux-x64: {}
-            "},
-            "must come with files",
-        ),
-        (
-            "files without dir",
-            indoc! {"
-                assets:
-                  files: [demo]
-                  linux-x64: {}
-            "},
-            "must come with dir",
-        ),
-        (
-            "binary beside files",
-            indoc! {"
-                assets:
-                  binary: out/{bin}
-                  dir: out
-                  files: [demo]
-                  linux-x64: {}
-            "},
-            "list the binary in files",
-        ),
-        (
-            "dir outside the repo",
-            indoc! {"
-                assets:
-                  dir: /tmp
-                  files: [demo]
-                  linux-x64: {}
-            "},
-            "must stay inside the repository",
-        ),
-        (
-            "a file outside the repo",
-            indoc! {"
-                assets:
-                  dir: out
-                  files: [../secret]
-                  linux-x64: {}
-            "},
-            "must stay inside the repository",
-        ),
-    ];
-    assert_asset_rejections(&cases);
+#[rstest]
+#[case::dir_without_files(
+    indoc! {"
+        assets:
+          dir: out
+          linux-x64: {}
+    "},
+    "must come with files",
+)]
+#[case::dir_with_no_files(
+    indoc! {"
+        assets:
+          dir: out
+          files: []
+          linux-x64: {}
+    "},
+    "must come with files",
+)]
+#[case::files_without_dir(
+    indoc! {"
+        assets:
+          files: [demo]
+          linux-x64: {}
+    "},
+    "must come with dir",
+)]
+#[case::binary_beside_files(
+    indoc! {"
+        assets:
+          binary: out/{bin}
+          dir: out
+          files: [demo]
+          linux-x64: {}
+    "},
+    "list the binary in files",
+)]
+#[case::dir_outside_repo(
+    indoc! {"
+        assets:
+          dir: /tmp
+          files: [demo]
+          linux-x64: {}
+    "},
+    "must stay inside the repository",
+)]
+#[case::file_outside_repo(
+    indoc! {"
+        assets:
+          dir: out
+          files: [../secret]
+          linux-x64: {}
+    "},
+    "must stay inside the repository",
+)]
+fn asset_files_reject_what_they_cannot_pack(#[case] section: &str, #[case] expected: &str) {
+    let error = load(&assets(section)).expect_err(expected);
+    assert!(format!("{error:#}").contains(expected), "{error:#}");
 }
 
-fn assert_asset_rejections(cases: &[(&str, &str, &str)]) {
-    for &(scenario, section, expected) in cases {
-        let error = load(&assets(section)).expect_err(scenario);
-        assert!(
-            format!("{error:#}").contains(expected),
-            "{scenario}: {error:#}"
-        );
-    }
-}
-
-#[test]
-fn asset_target_files_reject_what_they_cannot_pack() {
-    let cases = [
-        (
-            "target files without dir",
-            indoc! {"
-                assets:
-                  linux-x64:
-                    files: [demo]
-            "},
-            "assets.linux-x64.files: must come with assets.dir",
-        ),
-        (
-            "an empty target list",
-            indoc! {"
-                assets:
-                  dir: out
-                  files: [demo]
-                  linux-x64:
-                    files: []
-            "},
-            "assets.linux-x64.files: must declare at least one file",
-        ),
-        (
-            "binary beside target files",
-            indoc! {"
-                assets:
-                  binary: out/{bin}
-                  darwin-arm64: {}
-                  linux-x64:
-                    files: [demo]
-            "},
-            "assets.binary: must be omitted when assets.linux-x64.files lists what the tarball contains",
-        ),
-        (
-            "a target file outside the repo",
-            indoc! {"
-                assets:
-                  dir: out
-                  linux-x64:
-                    files: [../secret]
-            "},
-            "assets.linux-x64.files[0]: must stay inside the repository",
-        ),
-        (
-            "dir with a target that lists no files",
-            indoc! {"
-                assets:
-                  dir: out
-                  darwin-arm64: {}
-                  linux-x64:
-                    files: [demo]
-            "},
-            "must come with files",
-        ),
-    ];
-    assert_asset_rejections(&cases);
+#[rstest]
+#[case::target_files_without_dir(
+    indoc! {"
+        assets:
+          linux-x64:
+            files: [demo]
+    "},
+    "assets.linux-x64.files: must come with assets.dir",
+)]
+#[case::empty_target_list(
+    indoc! {"
+        assets:
+          dir: out
+          files: [demo]
+          linux-x64:
+            files: []
+    "},
+    "assets.linux-x64.files: must declare at least one file",
+)]
+#[case::binary_beside_target_files(
+    indoc! {"
+        assets:
+          binary: out/{bin}
+          darwin-arm64: {}
+          linux-x64:
+            files: [demo]
+    "},
+    "assets.binary: must be omitted when assets.linux-x64.files lists what the tarball contains",
+)]
+#[case::target_file_outside_repo(
+    indoc! {"
+        assets:
+          dir: out
+          linux-x64:
+            files: [../secret]
+    "},
+    "assets.linux-x64.files[0]: must stay inside the repository",
+)]
+#[case::dir_with_target_listing_no_files(
+    indoc! {"
+        assets:
+          dir: out
+          darwin-arm64: {}
+          linux-x64:
+            files: [demo]
+    "},
+    "must come with files",
+)]
+fn asset_target_files_reject_what_they_cannot_pack(#[case] section: &str, #[case] expected: &str) {
+    let error = load(&assets(section)).expect_err(expected);
+    assert!(format!("{error:#}").contains(expected), "{error:#}");
 }
 
 /// The targets map is flattened under `assets`, so the file has no
@@ -268,125 +246,119 @@ fn asset_formats_and_names_load_and_validate() {
     );
 }
 
-#[test]
-fn invalid_asset_format_and_name_combinations_fail_load() {
-    for (snippet, expected) in [
-        (
-            indoc! {"
-                assets:
-                  linux-x64:
-                    format: 7z
-            "},
-            "tar.gz, zip, or raw",
-        ),
-        (
-            indoc! {"
-                assets:
-                  linux-x64:
-                    name: demo.tar.gz
-                    tarball: demo.tar.gz
-            "},
-            "assets.linux-x64.tarball",
-        ),
-        (
-            indoc! {"
-                assets:
-                  macos-pkg:
-                    format: raw
-                    tarball: App.tar.gz
-                    file: build/App.pkg
-            "},
-            "assets.macos-pkg.tarball",
-        ),
-        (
-            indoc! {"
-                assets:
-                  macos-pkg:
-                    format: raw
-            "},
-            "assets.macos-pkg.file",
-        ),
-        (
-            indoc! {"
-                assets:
-                  macos-pkg:
-                    format: raw
-                    external: true
-            "},
-            "assets.macos-pkg.name",
-        ),
-    ] {
-        let error = format!(
-            "{:#}",
-            load(&format!("{PACKAGE}{snippet}")).expect_err(expected)
-        );
-        assert!(error.contains(expected), "{snippet} | error: {error}");
-    }
+#[rstest]
+#[case::unsupported_format(
+    indoc! {"
+        assets:
+          linux-x64:
+            format: 7z
+    "},
+    "tar.gz, zip, or raw",
+)]
+#[case::name_and_tarball(
+    indoc! {"
+        assets:
+          linux-x64:
+            name: demo.tar.gz
+            tarball: demo.tar.gz
+    "},
+    "assets.linux-x64.tarball",
+)]
+#[case::raw_with_tarball(
+    indoc! {"
+        assets:
+          macos-pkg:
+            format: raw
+            tarball: App.tar.gz
+            file: build/App.pkg
+    "},
+    "assets.macos-pkg.tarball",
+)]
+#[case::raw_without_file(
+    indoc! {"
+        assets:
+          macos-pkg:
+            format: raw
+    "},
+    "assets.macos-pkg.file",
+)]
+#[case::external_raw_without_name(
+    indoc! {"
+        assets:
+          macos-pkg:
+            format: raw
+            external: true
+    "},
+    "assets.macos-pkg.name",
+)]
+fn invalid_asset_format_and_name_combinations_fail_load(
+    #[case] snippet: &str,
+    #[case] expected: &str,
+) {
+    let error = format!("{:#}", load(&assets(snippet)).expect_err(expected));
+    assert!(error.contains(expected), "{snippet} | error: {error}");
 }
 
-#[test]
-fn invalid_raw_file_and_generated_combinations_fail_load() {
-    for (snippet, expected) in [
-        (
-            indoc! {"
-                assets:
-                  linux-x64:
-                    format: tar.gz
-                    file: build/demo
-            "},
-            "assets.linux-x64.file",
-        ),
-        (
-            indoc! {"
-                assets:
-                  dir: dist
-                  files: [demo]
-                  macos-pkg:
-                    format: raw
-                    file: build/App.pkg
-                    files: [App.pkg]
-            "},
-            "assets.macos-pkg.files",
-        ),
-        (
-            indoc! {"
-                assets:
-                  macos-pkg:
-                    format: raw
-                    file: ../App.pkg
-            "},
-            "must stay inside the repository",
-        ),
-        (
-            indoc! {r#"
-                assets:
-                  generated:
-                    - path: share/usage/{bin}.kdl
-                      run: ["{binary}", --usage-spec]
-                  macos-pkg:
-                    format: raw
-                    file: build/App.pkg
-            "#},
-            "assets.generated",
-        ),
-        (
-            indoc! {"
-                assets:
-                  first-pkg:
-                    format: raw
-                    file: build/App.pkg
-                  second-pkg:
-                    format: raw
-                    external: true
-                    name: App.pkg
-            "},
-            "App.pkg",
-        ),
-    ] {
-        let error = format!(
-            "{:#}",
-            load(&format!("{PACKAGE}{snippet}")).expect_err(expected)
-        );
-        assert!(error.contains(expected), "{snippet} | error: {error}");
-    }
+#[rstest]
+#[case::tar_gz_with_file(
+    indoc! {"
+        assets:
+          linux-x64:
+            format: tar.gz
+            file: build/demo
+    "},
+    "assets.linux-x64.file",
+)]
+#[case::raw_with_files(
+    indoc! {"
+        assets:
+          dir: dist
+          files: [demo]
+          macos-pkg:
+            format: raw
+            file: build/App.pkg
+            files: [App.pkg]
+    "},
+    "assets.macos-pkg.files",
+)]
+#[case::raw_file_outside_repo(
+    indoc! {"
+        assets:
+          macos-pkg:
+            format: raw
+            file: ../App.pkg
+    "},
+    "must stay inside the repository",
+)]
+#[case::generated_with_raw(
+    indoc! {r#"
+        assets:
+          generated:
+            - path: share/usage/{bin}.kdl
+              run: ["{binary}", --usage-spec]
+          macos-pkg:
+            format: raw
+            file: build/App.pkg
+    "#},
+    "assets.generated",
+)]
+#[case::duplicate_raw_name(
+    indoc! {"
+        assets:
+          first-pkg:
+            format: raw
+            file: build/App.pkg
+          second-pkg:
+            format: raw
+            external: true
+            name: App.pkg
+    "},
+    "App.pkg",
+)]
+fn invalid_raw_file_and_generated_combinations_fail_load(
+    #[case] snippet: &str,
+    #[case] expected: &str,
+) {
+    let error = format!("{:#}", load(&assets(snippet)).expect_err(expected));
+    assert!(error.contains(expected), "{snippet} | error: {error}");
 }

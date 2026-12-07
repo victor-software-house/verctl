@@ -1,88 +1,91 @@
 use indoc::indoc;
+use rstest::rstest;
 use verctl_test_support::{SnapshotScope, Suite};
 
 use super::super::{Config, DIR, STEM, discover, resolve_in};
 
-#[test]
-fn all_supported_config_formats_parse_identically() {
-    let toml_doc = indoc! {r#"
-        owners = ["alice"]
-        release_workflow = "ship.yml"
-        packages = [{ name = "demo", path = "Cargo.toml" }]
-        pins = [{ file = "README.md", patterns = ["readme"], package = "demo" }]
-        [patterns.readme]
-        match = 'version = "{version}"'
-        [assets.darwin-arm64]
-        [assets.linux-x64-musl]
-        [packslip]
-        attest = "link"
-    "#};
-    let yaml_doc = indoc! {r#"
-        owners: [alice]
-        release_workflow: ship.yml
-        packages:
-          - name: demo
-            path: Cargo.toml
-        patterns:
-          readme:
-            match: 'version = "{version}"'
-        pins:
-          - file: README.md
-            patterns: [readme]
-            package: demo
-        assets:
-          darwin-arm64: {}
-          linux-x64-musl: {}
-        packslip:
-          attest: link
-    "#};
-    let commented_json = indoc! {r#"
-        {
-          // JSONC allows comments and trailing commas
-          "owners": ["alice"],
-          "release_workflow": "ship.yml",
-          "packages": [{ "name": "demo", "path": "Cargo.toml" }],
-          "patterns": { "readme": { "match": "version = \"{version}\"" } },
-          "pins": [{ "file": "README.md", "patterns": ["readme"], "package": "demo" }],
-          "assets": { "darwin-arm64": {}, "linux-x64-musl": {} },
-          "packslip": { "attest": "link" },
-        }
-    "#};
-    let strict_json = indoc! {r#"
-        {
-          "owners": ["alice"],
-          "release_workflow": "ship.yml",
-          "packages": [{ "name": "demo", "path": "Cargo.toml" }],
-          "patterns": { "readme": { "match": "version = \"{version}\"" } },
-          "pins": [{ "file": "README.md", "patterns": ["readme"], "package": "demo" }],
-          "assets": { "darwin-arm64": {}, "linux-x64-musl": {} },
-          "packslip": { "attest": "link" }
-        }
-    "#};
+const TOML_DOC: &str = indoc! {r#"
+    owners = ["alice"]
+    release_workflow = "ship.yml"
+    packages = [{ name = "demo", path = "Cargo.toml" }]
+    pins = [{ file = "README.md", patterns = ["readme"], package = "demo" }]
+    [patterns.readme]
+    match = 'version = "{version}"'
+    [assets.darwin-arm64]
+    [assets.linux-x64-musl]
+    [packslip]
+    attest = "link"
+"#};
 
+const YAML_DOC: &str = indoc! {r#"
+    owners: [alice]
+    release_workflow: ship.yml
+    packages:
+      - name: demo
+        path: Cargo.toml
+    patterns:
+      readme:
+        match: 'version = "{version}"'
+    pins:
+      - file: README.md
+        patterns: [readme]
+        package: demo
+    assets:
+      darwin-arm64: {}
+      linux-x64-musl: {}
+    packslip:
+      attest: link
+"#};
+
+const COMMENTED_JSON: &str = indoc! {r#"
+    {
+      // JSONC allows comments and trailing commas
+      "owners": ["alice"],
+      "release_workflow": "ship.yml",
+      "packages": [{ "name": "demo", "path": "Cargo.toml" }],
+      "patterns": { "readme": { "match": "version = \"{version}\"" } },
+      "pins": [{ "file": "README.md", "patterns": ["readme"], "package": "demo" }],
+      "assets": { "darwin-arm64": {}, "linux-x64-musl": {} },
+      "packslip": { "attest": "link" },
+    }
+"#};
+
+const STRICT_JSON: &str = indoc! {r#"
+    {
+      "owners": ["alice"],
+      "release_workflow": "ship.yml",
+      "packages": [{ "name": "demo", "path": "Cargo.toml" }],
+      "patterns": { "readme": { "match": "version = \"{version}\"" } },
+      "pins": [{ "file": "README.md", "patterns": ["readme"], "package": "demo" }],
+      "assets": { "darwin-arm64": {}, "linux-x64-musl": {} },
+      "packslip": { "attest": "link" }
+    }
+"#};
+
+#[rstest]
+#[case::toml("toml", TOML_DOC)]
+#[case::yaml("yaml", YAML_DOC)]
+#[case::yml("yml", YAML_DOC)]
+#[case::jsonc("jsonc", COMMENTED_JSON)]
+#[case::json("json", STRICT_JSON)]
+fn all_supported_config_formats_parse_identically(#[case] ext: &str, #[case] body: &str) {
     let suite = Suite::new("config-discovery");
-    let mut rendered: Vec<(&str, String)> = Vec::new();
-    for (ext, body) in [
-        ("toml", toml_doc),
-        ("yaml", yaml_doc),
-        ("yml", yaml_doc),
-        ("jsonc", commented_json),
-        ("json", strict_json),
-    ] {
-        let dir = suite.scenario(ext);
-        let file = dir.file(format!("{DIR}/{STEM}.{ext}"), body);
-        let resolved = resolve_in(dir.path(), None).expect("resolve discovered config");
-        assert_eq!(resolved, file);
-        let parsed = Config::load(&resolved).expect("load config");
-        let from_mem = Config::parse_as(&file, body).expect("parse_as");
-        assert_eq!(format!("{parsed:#?}"), format!("{from_mem:#?}"), "{ext}");
-        rendered.push((ext, format!("{parsed:#?}")));
-    }
+    let baseline_dir = suite.scenario("toml-baseline");
+    let baseline_file = baseline_dir.file(format!("{DIR}/{STEM}.toml"), TOML_DOC);
+    let baseline = Config::load(&baseline_file).expect("load toml baseline");
 
-    let (_, baseline) = &rendered[0];
-    for (ext, snapshot) in &rendered[1..] {
-        assert_eq!(snapshot, baseline, "{ext} differed from toml");
-    }
+    let dir = suite.scenario(ext);
+    let file = dir.file(format!("{DIR}/{STEM}.{ext}"), body);
+    let resolved = resolve_in(dir.path(), None).expect("resolve discovered config");
+    assert_eq!(resolved, file);
+    let parsed = Config::load(&resolved).expect("load config");
+    let from_mem = Config::parse_as(&file, body).expect("parse_as");
+    assert_eq!(format!("{parsed:#?}"), format!("{from_mem:#?}"), "{ext}");
+    assert_eq!(
+        format!("{parsed:#?}"),
+        format!("{baseline:#?}"),
+        "{ext} differed from toml"
+    );
 }
 
 #[test]

@@ -11,6 +11,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 
 use super::{Attest, Config, Prerelease, root_of};
 
@@ -49,20 +50,24 @@ fn a_release_only_package_names_no_registry() {
         format!("{error:#}").contains("publishers.none is reserved"),
         "{error:#}"
     );
-    for extra in ["registry: crates-io", "publish: [cargo, publish]"] {
-        let error = load(&formatdoc! {"
-            packages:
-              - name: demo
-                path: Cargo.toml
-                publisher: none
-                {extra}
-        "})
-        .expect_err(extra);
-        assert!(
-            format!("{error:#}").contains("has publisher: none"),
-            "{extra}: {error:#}"
-        );
-    }
+}
+
+#[rstest]
+#[case::registry("registry: crates-io")]
+#[case::publish("publish: [cargo, publish]")]
+fn a_release_only_package_refuses_registry_or_publish(#[case] extra: &str) {
+    let error = load(&formatdoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+            publisher: none
+            {extra}
+    "})
+    .expect_err(extra);
+    assert!(
+        format!("{error:#}").contains("has publisher: none"),
+        "{extra}: {error:#}"
+    );
 }
 
 /// `packslip` is a mapping of `manifest`, `attest` and `pubkey`, and the
@@ -110,53 +115,45 @@ fn packslip_is_a_mapping_and_the_path_form_shows_it() {
 }
 
 /// A `pubkey` with no text in it fails the load, naming the field.
-#[test]
-fn a_blank_pubkey_fails_the_load() {
-    let reports: Vec<String> = ["''", "'  '"]
-        .into_iter()
-        .map(|blank| {
-            let error = load(&formatdoc! {"
-                {PACKAGE}
-                assets:
-                  linux-x64: {{}}
-                packslip: {{ pubkey: {blank} }}
-            "})
-            .expect_err(blank);
-            format!("{blank}: {error:#}")
-        })
-        .collect();
-    insta::assert_snapshot!(reports.join("\n"), @"
-    '': .config/ver.yaml:7:21: packslip.pubkey: cannot be empty — it is the line of the release.pub that `packslip keygen` wrote
-    '  ': .config/ver.yaml:7:21: packslip.pubkey: cannot be empty — it is the line of the release.pub that `packslip keygen` wrote
-    ");
+#[rstest]
+#[case::empty("''")]
+#[case::whitespace("'  '")]
+fn a_blank_pubkey_fails_the_load(#[case] blank: &str) {
+    let error = load(&formatdoc! {"
+        {PACKAGE}
+        assets:
+          linux-x64: {{}}
+        packslip: {{ pubkey: {blank} }}
+    "})
+    .expect_err(blank);
+    assert_eq!(
+        format!("{error:#}"),
+        ".config/ver.yaml:7:21: packslip.pubkey: cannot be empty — it is the line of the release.pub that `packslip keygen` wrote"
+    );
 }
 
 /// An `attest` that is not `true`, `link`, or `false` names the field and
 /// the three values.
-#[test]
-fn an_unknown_attest_mode_names_the_three_values() {
-    let reports: Vec<String> = [
-        indoc! {"
-            assets:
-              linux-x64: {}
-            packslip: { attest: maybe }
-        "},
-        indoc! {"
-            assets:
-              attest: maybe
-              linux-x64: {}
-        "},
-    ]
-    .into_iter()
-    .map(|snippet| {
-        let error = load(&format!("{PACKAGE}{snippet}")).expect_err("maybe is no mode");
-        format!("{error:#}")
-    })
-    .collect();
-    insta::assert_snapshot!(reports.join("\n"), @r#"
-    .config/ver.yaml:6:21: attest must be true, link, or false, not "maybe"
-    .config/ver.yaml:5:11: attest must be true, link, or false, not "maybe"
-    "#);
+#[rstest]
+#[case::packslip_attest(
+    indoc! {"
+        assets:
+          linux-x64: {}
+        packslip: { attest: maybe }
+    "},
+    r#".config/ver.yaml:6:21: attest must be true, link, or false, not "maybe""#,
+)]
+#[case::assets_attest(
+    indoc! {"
+        assets:
+          attest: maybe
+          linux-x64: {}
+    "},
+    r#".config/ver.yaml:5:11: attest must be true, link, or false, not "maybe""#,
+)]
+fn an_unknown_attest_mode_names_the_three_modes(#[case] snippet: &str, #[case] expected: &str) {
+    let error = load(&format!("{PACKAGE}{snippet}")).expect_err("maybe is no mode");
+    assert_eq!(format!("{error:#}"), expected);
 }
 
 /// A target's `packslip` table is kept as written, and renders as TOML.
@@ -190,88 +187,91 @@ fn a_target_without_a_packslip_table_has_an_empty_one() {
 }
 
 /// The tarball's `path` is verctl's to write, and TOML has no null.
-#[test]
-fn a_target_packslip_table_refuses_a_path_and_a_null() {
-    for (key, said) in [
-        ("path: elsewhere.tar.gz", "packslip.path"),
-        ("requires: ~", "null has no TOML form"),
-    ] {
-        let error = load(&formatdoc! {"
-            {PACKAGE}
-            assets:
-              darwin-arm64:
-                packslip:
-                  {key}
-        "})
-        .expect_err(key);
-        let report = format!("{error:#}");
-        assert!(report.contains(said), "{key}: {report}");
-    }
+#[rstest]
+#[case::path("path: elsewhere.tar.gz", "packslip.path")]
+#[case::null("requires: ~", "null has no TOML form")]
+fn a_target_packslip_table_refuses_a_path_and_a_null(#[case] key: &str, #[case] said: &str) {
+    let error = load(&formatdoc! {"
+        {PACKAGE}
+        assets:
+          darwin-arm64:
+            packslip:
+              {key}
+    "})
+    .expect_err(key);
+    let report = format!("{error:#}");
+    assert!(report.contains(said), "{key}: {report}");
 }
 
-/// A candidate tag is lowercase letters. Another spelling fails the load,
-/// naming the package and the field.
-#[test]
-fn a_prerelease_is_lowercase_letters() {
-    for tag in ["rc", "alpha", "beta", "next", "canary"] {
-        let config = load(&formatdoc! {"
-            packages:
-              - name: demo
-                path: Cargo.toml
-                prerelease: {tag}
-        "})
-        .expect(tag);
-        let spec = config.find("demo").expect("demo");
-        assert_eq!(spec.prerelease.as_ref().map(Prerelease::as_str), Some(tag));
-    }
-    let rejected: Vec<String> = ["rc1", "RC", "rc.1", "1", "x", "latest", r#""""#]
-        .into_iter()
-        .map(|tag| {
-            let error = load(&formatdoc! {"
-                packages:
-                  - name: demo
-                    path: Cargo.toml
-                    prerelease: {tag}
-            "})
-            .expect_err(tag);
-            format!("{tag}: {error:#}")
-        })
-        .collect();
-    insta::assert_snapshot!(rejected.join("\n"), @r#"
-    rc1: .config/ver.yaml:2:3: packages: package "demo" has prerelease "rc1", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
-    RC: .config/ver.yaml:2:3: packages: package "demo" has prerelease "RC", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
-    rc.1: .config/ver.yaml:2:3: packages: package "demo" has prerelease "rc.1", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
-    1: .config/ver.yaml:2:3: packages: package "demo" has prerelease "1", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
-    x: .config/ver.yaml:2:3: packages: package "demo" has prerelease "x", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
-    latest: .config/ver.yaml:2:3: packages: package "demo" has prerelease "latest", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
-    "": .config/ver.yaml:2:3: packages: package "demo" has prerelease "", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals
-    "#);
+/// A candidate tag is lowercase letters.
+#[rstest]
+#[case::rc("rc")]
+#[case::alpha("alpha")]
+#[case::beta("beta")]
+#[case::next("next")]
+#[case::canary("canary")]
+fn a_prerelease_is_lowercase_letters(#[case] tag: &str) {
+    let config = load(&formatdoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+            prerelease: {tag}
+    "})
+    .expect(tag);
+    let spec = config.find("demo").expect("demo");
+    assert_eq!(spec.prerelease.as_ref().map(Prerelease::as_str), Some(tag));
+}
+
+/// Another prerelease spelling fails the load, naming the package and the
+/// field.
+#[rstest]
+#[case::digits("rc1", "rc1")]
+#[case::uppercase("RC", "RC")]
+#[case::dot("rc.1", "rc.1")]
+#[case::number("1", "1")]
+#[case::x_range("x", "x")]
+#[case::latest("latest", "latest")]
+#[case::empty(r#""""#, "")]
+fn an_invalid_prerelease_fails_the_load(#[case] raw: &str, #[case] rendered: &str) {
+    let error = load(&formatdoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+            prerelease: {raw}
+    "})
+    .expect_err(raw);
+    let expected = format!(
+        r#".config/ver.yaml:2:3: packages: package "demo" has prerelease "{rendered}", which is not a tag; a prerelease tag is lowercase ASCII letters only, such as rc, beta, or next; never x, which npm reads as a version range, and never latest, which every plain install resolves; remove digits, dots, and capitals"#
+    );
+    assert_eq!(format!("{error:#}"), expected);
 }
 
 /// `marker: true` already marks where the version is. A driver beside it
-/// fails the load instead of being ignored. `after` still applies.
+/// fails the load instead of being ignored.
+#[rstest]
+#[case::driver("driver: cargo")]
+#[case::format("format: toml")]
+#[case::keys("keys: [project.version]")]
+#[case::read("read: [cat]")]
+#[case::write("write: [cat]")]
+fn a_marker_names_no_driver(#[case] extra: &str) {
+    let error = load(&formatdoc! {"
+        packages:
+          - name: ci
+            path: ci.yml
+            marker: true
+            {extra}
+    "})
+    .expect_err(extra);
+    assert!(
+        format!("{error:#}").contains("has marker: true"),
+        "{extra}: {error:#}"
+    );
+}
+
+/// `after` still applies alongside `marker: true`.
 #[test]
-fn a_marker_names_no_driver() {
-    for extra in [
-        "driver: cargo",
-        "format: toml",
-        "keys: [project.version]",
-        "read: [cat]",
-        "write: [cat]",
-    ] {
-        let error = load(&formatdoc! {"
-            packages:
-              - name: ci
-                path: ci.yml
-                marker: true
-                {extra}
-        "})
-        .expect_err(extra);
-        assert!(
-            format!("{error:#}").contains("has marker: true"),
-            "{extra}: {error:#}"
-        );
-    }
+fn a_marker_allows_after() {
     load(indoc! {"
         packages:
           - name: ci
@@ -296,22 +296,6 @@ fn a_python_package_names_its_publisher() {
         format!("{error:#}").contains("needs a publisher"),
         "{error:#}"
     );
-    for named in [
-        "publisher: none",
-        "publish: [uv, publish]",
-        "publisher: pypi",
-    ] {
-        load(&formatdoc! {"
-            packages:
-              - name: demo
-                path: pyproject.toml
-                {named}
-            publishers:
-              pypi:
-                argv: [uv, publish]
-        "})
-        .unwrap_or_else(|error| panic!("{named}: {error:#}"));
-    }
     load(indoc! {"
         packages:
           - name: demo
@@ -323,19 +307,32 @@ fn a_python_package_names_its_publisher() {
     .expect("a publishers entry under the package name");
 }
 
+#[rstest]
+#[case::publisher_none("publisher: none")]
+#[case::inline_publish("publish: [uv, publish]")]
+#[case::named_publisher("publisher: pypi")]
+fn a_python_package_accepts_a_declared_publisher(#[case] named: &str) {
+    load(&formatdoc! {"
+        packages:
+          - name: demo
+            path: pyproject.toml
+            {named}
+        publishers:
+          pypi:
+            argv: [uv, publish]
+    "})
+    .unwrap_or_else(|error| panic!("{named}: {error:#}"));
+}
+
 /// A `path` is relative to the repository, not to the directory the
 /// declarations happen to sit in, so `.config` never lands in front of it.
-#[test]
-fn the_root_is_the_directory_holding_the_config_dir() {
-    let cases = [
-        (".config/ver.toml", "."),
-        (".config/ver.yaml", "."),
-        ("crates/foo/.config/ver.toml", "crates/foo"),
-        ("/srv/repo/.config/ver.toml", "/srv/repo"),
-        ("ver.toml", "."),
-        ("/tmp/scratch/ver.yaml", "/tmp/scratch"),
-    ];
-    for (config, expected) in cases {
-        assert_eq!(root_of(Path::new(config)), Path::new(expected), "{config}");
-    }
+#[rstest]
+#[case::root_toml(".config/ver.toml", ".")]
+#[case::root_yaml(".config/ver.yaml", ".")]
+#[case::nested_crate("crates/foo/.config/ver.toml", "crates/foo")]
+#[case::absolute_config("/srv/repo/.config/ver.toml", "/srv/repo")]
+#[case::bare_filename("ver.toml", ".")]
+#[case::absolute_plain("/tmp/scratch/ver.yaml", "/tmp/scratch")]
+fn the_root_is_the_directory_holding_the_config_dir(#[case] config: &str, #[case] expected: &str) {
+    assert_eq!(root_of(Path::new(config)), Path::new(expected), "{config}");
 }

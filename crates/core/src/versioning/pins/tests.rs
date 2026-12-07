@@ -4,6 +4,7 @@ mod whole_lines;
 use std::path::PathBuf;
 
 use indoc::indoc;
+use rstest::rstest;
 use verctl_test_support::{SnapshotScope, Suite};
 
 use super::{Stale, stale, write};
@@ -36,13 +37,6 @@ const BEFORE: &str = indoc! {r#"
     Unrelated: qctl@0.0.1 and forkctl 0.0.19 stay put.
     Floating: verctl@latest.
 "#};
-
-/// What a release does to `BEFORE`: the exact bytes, or a failure captured in
-/// the snapshot below.
-enum Outcome {
-    Serves(&'static str),
-    Fails,
-}
 
 fn versions(to: &str) -> Vec<(String, String)> {
     vec![("verctl".into(), to.into())]
@@ -77,223 +71,190 @@ fn pattern_pin(file: &str, patterns: &[(&str, Occurrences)]) -> Pin {
     }
 }
 
+const TARBALL: &str = "github:victor-software-house/verctl@{version}";
+const INCLUDE: &str = "verctl.git//tasks/ver?ref=v{version}";
+const BARE: &str = "verctl@{version}";
+
+const BARE_UPDATED_TO_1_2_3: &str = indoc! {r#"
+    # verctl
+
+    ```toml
+    [task_config]
+    includes = [
+      "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v0.0.1",
+    ]
+    ```
+
+    Install: mise x github:victor-software-house/verctl@1.2.3 -- verctl --version
+    Pin verctl@1.2.3 in CI.
+    Unrelated: qctl@0.0.1 and forkctl 0.0.19 stay put.
+    Floating: verctl@latest.
+"#};
+
 /// One before, many pattern sets and versions, each asserted whole.
-#[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one case per scenario; a table, not logic"
+#[rstest]
+#[case::every_declared_spelling_moves_together(
+    &[
+        (TARBALL, Occurrences::Once),
+        (INCLUDE, Occurrences::Once),
+        ("verctl@{version} in CI", Occurrences::Once),
+    ],
+    "0.0.2",
+    indoc! {r#"
+        # verctl
+
+        ```toml
+        [task_config]
+        includes = [
+          "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v0.0.2",
+        ]
+        ```
+
+        Install: mise x github:victor-software-house/verctl@0.0.2 -- verctl --version
+        Pin verctl@0.0.2 in CI.
+        Unrelated: qctl@0.0.1 and forkctl 0.0.19 stay put.
+        Floating: verctl@latest.
+    "#},
 )]
-fn one_document_pins_every_release_exactly() {
-    let tarball = "github:victor-software-house/verctl@{version}";
-    let include = "verctl.git//tasks/ver?ref=v{version}";
-    let bare = "verctl@{version}";
-    let cases = [
-        (
-            "every declared spelling moves together",
-            &[
-                (tarball, Occurrences::Once),
-                (include, Occurrences::Once),
-                ("verctl@{version} in CI", Occurrences::Once),
-            ][..],
-            "0.0.2",
-            Outcome::Serves(indoc! {r#"
-                # verctl
+#[case::two_digit_part_replaces_whole_number(
+    &[(TARBALL, Occurrences::Once)],
+    "0.0.10",
+    indoc! {r#"
+        # verctl
 
-                ```toml
-                [task_config]
-                includes = [
-                  "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v0.0.2",
-                ]
-                ```
+        ```toml
+        [task_config]
+        includes = [
+          "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v0.0.1",
+        ]
+        ```
 
-                Install: mise x github:victor-software-house/verctl@0.0.2 -- verctl --version
-                Pin verctl@0.0.2 in CI.
-                Unrelated: qctl@0.0.1 and forkctl 0.0.19 stay put.
-                Floating: verctl@latest.
-            "#}),
-        ),
-        (
-            "a version with a two-digit part replaces the whole number",
-            &[(tarball, Occurrences::Once)][..],
-            "0.0.10",
-            Outcome::Serves(indoc! {r#"
-                # verctl
+        Install: mise x github:victor-software-house/verctl@0.0.10 -- verctl --version
+        Pin verctl@0.0.1 in CI.
+        Unrelated: qctl@0.0.1 and forkctl 0.0.19 stay put.
+        Floating: verctl@latest.
+    "#},
+)]
+#[case::release_to_already_served_version_changes_nothing(
+    &[(TARBALL, Occurrences::Once), (INCLUDE, Occurrences::Once)],
+    "0.0.1",
+    BEFORE,
+)]
+#[case::spelling_declared_twice_moves_twice(
+    &[(BARE, Occurrences::Exactly(2))],
+    "1.2.3",
+    BARE_UPDATED_TO_1_2_3,
+)]
+#[case::spelling_declared_as_many(
+    &[(BARE, Occurrences::Many)],
+    "1.2.3",
+    BARE_UPDATED_TO_1_2_3,
+)]
+#[case::two_mentions_clear_floor_of_two(
+    &[(BARE, Occurrences::AtLeast(2))],
+    "0.0.2",
+    indoc! {r#"
+        # verctl
 
-                ```toml
-                [task_config]
-                includes = [
-                  "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v0.0.1",
-                ]
-                ```
+        ```toml
+        [task_config]
+        includes = [
+          "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v0.0.1",
+        ]
+        ```
 
-                Install: mise x github:victor-software-house/verctl@0.0.10 -- verctl --version
-                Pin verctl@0.0.1 in CI.
-                Unrelated: qctl@0.0.1 and forkctl 0.0.19 stay put.
-                Floating: verctl@latest.
-            "#}),
-        ),
-        (
-            "a release to the version already served changes nothing",
-            &[(tarball, Occurrences::Once), (include, Occurrences::Once)][..],
-            "0.0.1",
-            Outcome::Serves(BEFORE),
-        ),
-        (
-            "a spelling the file says twice, declared twice, moves twice",
-            &[(bare, Occurrences::Exactly(2))][..],
-            "1.2.3",
-            Outcome::Serves(indoc! {r#"
-                # verctl
-
-                ```toml
-                [task_config]
-                includes = [
-                  "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v0.0.1",
-                ]
-                ```
-
-                Install: mise x github:victor-software-house/verctl@1.2.3 -- verctl --version
-                Pin verctl@1.2.3 in CI.
-                Unrelated: qctl@0.0.1 and forkctl 0.0.19 stay put.
-                Floating: verctl@latest.
-            "#}),
-        ),
-        (
-            "a spelling whose mentions come and go, declared as many",
-            &[(bare, Occurrences::Many)][..],
-            "1.2.3",
-            Outcome::Serves(indoc! {r#"
-                # verctl
-
-                ```toml
-                [task_config]
-                includes = [
-                  "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v0.0.1",
-                ]
-                ```
-
-                Install: mise x github:victor-software-house/verctl@1.2.3 -- verctl --version
-                Pin verctl@1.2.3 in CI.
-                Unrelated: qctl@0.0.1 and forkctl 0.0.19 stay put.
-                Floating: verctl@latest.
-            "#}),
-        ),
-        (
-            "two mentions clear a floor of two",
-            &[(bare, Occurrences::AtLeast(2))][..],
-            "0.0.2",
-            Outcome::Serves(indoc! {r#"
-                # verctl
-
-                ```toml
-                [task_config]
-                includes = [
-                  "git::https://github.com/victor-software-house/verctl.git//tasks/ver?ref=v0.0.1",
-                ]
-                ```
-
-                Install: mise x github:victor-software-house/verctl@0.0.2 -- verctl --version
-                Pin verctl@0.0.2 in CI.
-                Unrelated: qctl@0.0.1 and forkctl 0.0.19 stay put.
-                Floating: verctl@latest.
-            "#}),
-        ),
-        (
-            "the same spelling left at the default arity fails",
-            &[(bare, Occurrences::Once)][..],
-            "1.2.3",
-            Outcome::Fails,
-        ),
-        (
-            "a spelling declared more often than the file says it fails",
-            &[(tarball, Occurrences::Exactly(2))][..],
-            "0.0.2",
-            Outcome::Fails,
-        ),
-        (
-            "one mention does not clear a floor of two",
-            &[(tarball, Occurrences::AtLeast(2))][..],
-            "0.0.2",
-            Outcome::Fails,
-        ),
-        (
-            "a spelling the file lost fails",
-            &[("verctl@{version} in production", Occurrences::Once)][..],
-            "0.0.2",
-            Outcome::Fails,
-        ),
-        (
-            "a spelling declared as many, with none left, fails",
-            &[("verctl@{version} in production", Occurrences::Many)][..],
-            "0.0.2",
-            Outcome::Fails,
-        ),
-        (
-            "a retired spelling that came back fails",
-            &[(tarball, Occurrences::Never)][..],
-            "0.0.2",
-            Outcome::Fails,
-        ),
-        (
-            "a retired spelling that stayed gone is satisfied",
-            &[("verctl@{version} in production", Occurrences::Never)][..],
-            "0.0.2",
-            Outcome::Serves(BEFORE),
-        ),
-        (
-            "a pattern with no placeholder fails",
-            &[("verctl@0.0.1", Occurrences::Once)][..],
-            "0.0.2",
-            Outcome::Fails,
-        ),
-        (
-            "a pattern with two placeholders fails",
-            &[("verctl@{version}-{version}", Occurrences::Once)][..],
-            "0.0.2",
-            Outcome::Fails,
-        ),
-        (
-            "a floating pin is not a version and cannot be tracked",
-            &[("verctl@{version}.\n", Occurrences::Once)][..],
-            "0.0.2",
-            Outcome::Fails,
-        ),
-    ];
+        Install: mise x github:victor-software-house/verctl@0.0.2 -- verctl --version
+        Pin verctl@0.0.2 in CI.
+        Unrelated: qctl@0.0.1 and forkctl 0.0.19 stay put.
+        Floating: verctl@latest.
+    "#},
+)]
+#[case::retired_spelling_stayed_gone(
+    &[("verctl@{version} in production", Occurrences::Never)],
+    "0.0.2",
+    BEFORE,
+)]
+fn one_document_pins_every_release_exactly(
+    #[case] patterns: &[(&str, Occurrences)],
+    #[case] version: &str,
+    #[case] after: &str,
+) {
     let suite = Suite::new("pins");
-    let mut failures = Vec::new();
-    let mut scope = SnapshotScope::new().omit_expression();
-    for (index, (label, patterns, version, outcome)) in cases.into_iter().enumerate() {
-        let root = suite.scenario(&format!("case-{index}"));
-        let path = root.file(DOC, BEFORE);
-        let result = write(
-            root.path(),
-            &[pattern_pin(DOC, patterns)],
-            &versions(version),
-        );
-        match outcome {
-            Outcome::Serves(after) => {
-                assert_eq!(result.unwrap(), [path][..], "{label}");
-                assert_eq!(root.read(DOC), after, "{label}");
-            }
-            Outcome::Fails => {
-                scope = scope.path(root.path(), "<root>");
-                failures.push(format!("{label}: {:#}", result.unwrap_err()));
-                assert_eq!(root.read(DOC), BEFORE, "{label}");
-            }
-        }
-    }
-    let _guard = scope.bind_to_scope();
-    insta::assert_snapshot!(failures.join("\n"), @r#"
-    the same spelling left at the default arity fails: pin <root>/README.md: pattern "verctl@{version}" matches 2 times, expected exactly once
-    a spelling declared more often than the file says it fails: pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected exactly 2 times
-    one mention does not clear a floor of two: pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected 2 or more times
-    a spelling the file lost fails: pin <root>/README.md: pattern "verctl@{version} in production" matches 0 times, expected exactly once
-    a spelling declared as many, with none left, fails: pin <root>/README.md: pattern "verctl@{version} in production" matches 0 times, expected one or more
-    a retired spelling that came back fails: pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected never
-    a pattern with no placeholder fails: pin <root>/README.md: pattern "verctl@0.0.1" has no {version}
-    a pattern with two placeholders fails: pin <root>/README.md: pattern "verctl@{version}-{version}" has more than one {version}
-    a floating pin is not a version and cannot be tracked: pin <root>/README.md: pattern "verctl@{version}.\n" matches 0 times, expected exactly once
-    "#);
+    let root = suite.scenario("case");
+    let path = root.file(DOC, BEFORE);
+    let result = write(
+        root.path(),
+        &[pattern_pin(DOC, patterns)],
+        &versions(version),
+    );
+    assert_eq!(result.unwrap(), [path][..]);
+    assert_eq!(root.read(DOC), after);
+}
+
+#[rstest]
+#[case::default_arity_with_two_matches(
+    &[(BARE, Occurrences::Once)],
+    "1.2.3",
+    r#"pin <root>/README.md: pattern "verctl@{version}" matches 2 times, expected exactly once"#,
+)]
+#[case::declared_more_often_than_present(
+    &[(TARBALL, Occurrences::Exactly(2))],
+    "0.0.2",
+    r#"pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected exactly 2 times"#,
+)]
+#[case::one_mention_below_floor_of_two(
+    &[(TARBALL, Occurrences::AtLeast(2))],
+    "0.0.2",
+    r#"pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected 2 or more times"#,
+)]
+#[case::missing_spelling_once(
+    &[("verctl@{version} in production", Occurrences::Once)],
+    "0.0.2",
+    r#"pin <root>/README.md: pattern "verctl@{version} in production" matches 0 times, expected exactly once"#,
+)]
+#[case::missing_spelling_many(
+    &[("verctl@{version} in production", Occurrences::Many)],
+    "0.0.2",
+    r#"pin <root>/README.md: pattern "verctl@{version} in production" matches 0 times, expected one or more"#,
+)]
+#[case::retired_spelling_returned(
+    &[(TARBALL, Occurrences::Never)],
+    "0.0.2",
+    r#"pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected never"#,
+)]
+#[case::pattern_without_placeholder(
+    &[("verctl@0.0.1", Occurrences::Once)],
+    "0.0.2",
+    r#"pin <root>/README.md: pattern "verctl@0.0.1" has no {version}"#,
+)]
+#[case::pattern_with_two_placeholders(
+    &[("verctl@{version}-{version}", Occurrences::Once)],
+    "0.0.2",
+    r#"pin <root>/README.md: pattern "verctl@{version}-{version}" has more than one {version}"#,
+)]
+#[case::floating_pin_unmatched(
+    &[("verctl@{version}.\n", Occurrences::Once)],
+    "0.0.2",
+    r#"pin <root>/README.md: pattern "verctl@{version}.\n" matches 0 times, expected exactly once"#,
+)]
+fn one_document_pin_failures_leave_file_untouched(
+    #[case] patterns: &[(&str, Occurrences)],
+    #[case] version: &str,
+    #[case] expected: &str,
+) {
+    let suite = Suite::new("pins");
+    let root = suite.scenario("case");
+    root.file(DOC, BEFORE);
+    let error = write(
+        root.path(),
+        &[pattern_pin(DOC, patterns)],
+        &versions(version),
+    )
+    .unwrap_err();
+    let root_display = root.path().display().to_string();
+    let actual = format!("{error:#}").replace(&root_display, "<root>");
+    assert_eq!(actual, expected);
+    assert_eq!(root.read(DOC), BEFORE);
 }
 
 /// `check` lists each pin left behind: one that names another version,
@@ -328,63 +289,49 @@ fn stale_names_each_pin_left_behind() {
 
 /// A version verctl never writes, with a `-linux` part or build metadata,
 /// matches nothing, so the pin fails before it half-rewrites one.
-#[test]
-fn a_version_verctl_never_writes_fails_the_pin() {
+#[rstest]
+#[case::linux_suffix("Get tool-1.2.3-linux-x64 today.\n", "tool-{version}-x64 today")]
+#[case::build_metadata("Install verctl@1.0.0+build.5 today.\n", "verctl@{version} today")]
+fn a_version_verctl_never_writes_fails_the_pin(#[case] before: &str, #[case] pattern: &str) {
     let suite = Suite::new("pins");
-    for (index, (before, pattern)) in [
-        (
-            "Get tool-1.2.3-linux-x64 today.\n",
-            "tool-{version}-x64 today",
-        ),
-        (
-            "Install verctl@1.0.0+build.5 today.\n",
-            "verctl@{version} today",
-        ),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let root = suite.scenario(&format!("non-semver-{index}"));
-        root.file(DOC, before);
-        let pins = [pattern_pin(DOC, &[(pattern, Occurrences::Once)])];
-        let error = write(root.path(), &pins, &versions("1.3.0")).unwrap_err();
-        assert!(
-            format!("{error:#}").contains("matches 0 times"),
-            "{error:#}"
-        );
-        assert_eq!(root.read(DOC), before);
-    }
+    let root = suite.scenario("non-semver");
+    root.file(DOC, before);
+    let pins = [pattern_pin(DOC, &[(pattern, Occurrences::Once)])];
+    let error = write(root.path(), &pins, &versions("1.3.0")).unwrap_err();
+    assert!(
+        format!("{error:#}").contains("matches 0 times"),
+        "{error:#}"
+    );
+    assert_eq!(root.read(DOC), before);
 }
 
 /// A candidate moves whole to the next version, prerelease included, and
 /// a stable one drops the tail.
-#[test]
-fn a_prerelease_pin_moves_whole_to_the_next_version() {
+#[rstest]
+#[case::next_prerelease(
+    "Install verctl@1.0.0-rc.1 today.\n",
+    "1.0.0-rc.2",
+    "Install verctl@1.0.0-rc.2 today.\n"
+)]
+#[case::graduate_to_stable(
+    "Install verctl@1.0.0-rc.2 today.\n",
+    "1.0.0",
+    "Install verctl@1.0.0 today.\n"
+)]
+fn a_prerelease_pin_moves_whole_to_the_next_version(
+    #[case] before: &str,
+    #[case] next: &str,
+    #[case] after: &str,
+) {
     let suite = Suite::new("pins");
-    for (index, (before, next, after)) in [
-        (
-            "Install verctl@1.0.0-rc.1 today.\n",
-            "1.0.0-rc.2",
-            "Install verctl@1.0.0-rc.2 today.\n",
-        ),
-        (
-            "Install verctl@1.0.0-rc.2 today.\n",
-            "1.0.0",
-            "Install verctl@1.0.0 today.\n",
-        ),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let root = suite.scenario(&format!("prerelease-{index}"));
-        root.file(DOC, before);
-        let pins = [pattern_pin(
-            DOC,
-            &[("verctl@{version} today", Occurrences::Once)],
-        )];
-        write(root.path(), &pins, &versions(next)).unwrap();
-        assert_eq!(root.read(DOC), after, "{before}");
-    }
+    let root = suite.scenario("prerelease");
+    root.file(DOC, before);
+    let pins = [pattern_pin(
+        DOC,
+        &[("verctl@{version} today", Occurrences::Once)],
+    )];
+    write(root.path(), &pins, &versions(next)).unwrap();
+    assert_eq!(root.read(DOC), after, "{before}");
 }
 
 /// Two pins in the same file, back to back, with nothing between them.

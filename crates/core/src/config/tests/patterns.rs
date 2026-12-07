@@ -1,7 +1,8 @@
+use anyhow::Result;
 use indoc::formatdoc;
 use rstest::rstest;
 
-use super::super::ARITY;
+use super::super::{ARITY, Config};
 use super::{PACKAGE, load};
 
 /// Every arity a repo can write, in the spelling it writes it.
@@ -63,24 +64,24 @@ fn a_bound_with_a_second_key_is_not_the_bound_it_starts_with() {
 
 /// A count that is not a whole number is the same mistake as a wrong
 /// key. It is reported in the same words instead of serde's.
-#[test]
-fn a_bound_with_a_bad_count_names_the_arity() {
-    for count in ["-1", "many"] {
-        let error = load(&formatdoc! {r#"
-            {PACKAGE}
-            patterns:
-              wrong:
-                match: "a@{{version}} --"
-                occurrences: {{exactly: {count}}}
+#[rstest]
+#[case::negative("-1")]
+#[case::word("many")]
+fn a_bound_with_a_bad_count_names_the_arity(#[case] count: &str) {
+    let error = load(&formatdoc! {r#"
+        {PACKAGE}
+        patterns:
+          wrong:
+            match: "a@{{version}} --"
+            occurrences: {{exactly: {count}}}
 
-            pins:
-              - file: README.md
-                package: demo
-                patterns: [wrong]
-        "#})
-        .expect_err("the count is not a whole number");
-        assert!(format!("{error:#}").contains(ARITY), "{count}: {error:#}");
-    }
+        pins:
+          - file: README.md
+            package: demo
+            patterns: [wrong]
+    "#})
+    .expect_err("the count is not a whole number");
+    assert!(format!("{error:#}").contains(ARITY), "{count}: {error:#}");
 }
 
 #[test]
@@ -145,136 +146,142 @@ fn one_named_pattern_serves_every_file_that_lists_it() {
     );
 }
 
+#[derive(Debug, Clone, Copy)]
+enum MatchScope {
+    Inline,
+    WholeLine,
+}
+
+impl MatchScope {
+    const fn whole_line_yaml(self) -> &'static str {
+        match self {
+            Self::Inline => "false",
+            Self::WholeLine => "true",
+        }
+    }
+}
+
+fn load_skill_pattern(text: &str, scope: MatchScope) -> Result<Config> {
+    let whole_line = scope.whole_line_yaml();
+    load(&formatdoc! {"
+        {PACKAGE}
+        patterns:
+          skill:
+            match: '{text}'
+            whole_line: {whole_line}
+
+        pins:
+          - file: README.md
+            package: demo
+            patterns: [skill]
+    "})
+}
+
+/// Each side of `{version}` needs text a version cannot contain, or the
+/// line under `whole_line`.
+#[rstest]
+#[case::tar_gz("name-{version}.tar.gz", MatchScope::Inline)]
+#[case::download_linux("download/v{version}-linux", MatchScope::Inline)]
+#[case::v_tar("v{version}.tar", MatchScope::Inline)]
+#[case::space_dash("demo@{version} --", MatchScope::Inline)]
+#[case::backticks("`demo@{version}`", MatchScope::Inline)]
+#[case::dash_digit_word("v{version}-1x", MatchScope::Inline)]
+#[case::whole_line_prefix("verctl-{version}", MatchScope::WholeLine)]
+#[case::whole_line_yaml_key("version: {version}", MatchScope::WholeLine)]
+#[case::whole_line_bare("{version}", MatchScope::WholeLine)]
+fn a_well_bounded_pattern_loads(#[case] text: &str, #[case] scope: MatchScope) {
+    load_skill_pattern(text, scope).expect(text);
+}
+
 /// Each side of `{version}` needs text a version cannot contain, or the
 /// line under `whole_line`. Every refusal names the pattern and the side.
-#[test]
-fn a_pattern_marks_where_the_version_starts_and_ends() {
-    let only = "contains only digits, '.', '-', and '+'";
-    let cases = [
-        ("name-{version}.tar.gz", false, None),
-        ("download/v{version}-linux", false, None),
-        ("v{version}.tar", false, None),
-        ("demo@{version} --", false, None),
-        ("`demo@{version}`", false, None),
-        ("verctl-{version}", true, None),
-        ("version: {version}", true, None),
-        ("{version}", true, None),
-        (
-            "{version}",
-            false,
-            Some("nothing before {version}".to_owned()),
-        ),
-        (
-            "verctl-{version}",
-            false,
-            Some("nothing after {version}".to_owned()),
-        ),
-        (
-            "version: {version}",
-            false,
-            Some("skill: nothing after {version}".to_owned()),
-        ),
-        (
-            "verctl@{version}.",
-            false,
-            Some(format!(r#""." after {{version}} {only}"#)),
-        ),
-        (
-            "v{version}-",
-            false,
-            Some(format!(r#""-" after {{version}} {only}"#)),
-        ),
-        (
-            "v{version}+",
-            false,
-            Some(format!(r#""+" after {{version}} {only}"#)),
-        ),
-        (
-            "-{version}",
-            false,
-            Some(format!(r#""-" before {{version}} {only}"#)),
-        ),
-        (
-            "{version}.1",
-            false,
-            Some("nothing before {version}".to_owned()),
-        ),
-        (
-            "{version}.1",
-            true,
-            Some(format!(r#"".1" after {{version}} {only}"#)),
-        ),
-        (
-            "version: {version}-",
-            true,
-            Some(format!(r#""-" after {{version}} {only}"#)),
-        ),
-    ];
-    assert_bounds(cases);
+#[rstest]
+#[case::bare_inline("{version}", MatchScope::Inline, "nothing before {version}")]
+#[case::missing_after_dash("verctl-{version}", MatchScope::Inline, "nothing after {version}")]
+#[case::missing_after_key(
+    "version: {version}",
+    MatchScope::Inline,
+    "skill: nothing after {version}"
+)]
+#[case::dot_after(
+    "verctl@{version}.",
+    MatchScope::Inline,
+    r#""." after {version} contains only digits, '.', '-', and '+'"#
+)]
+#[case::dash_after(
+    "v{version}-",
+    MatchScope::Inline,
+    r#""-" after {version} contains only digits, '.', '-', and '+'"#
+)]
+#[case::plus_after(
+    "v{version}+",
+    MatchScope::Inline,
+    r#""+" after {version} contains only digits, '.', '-', and '+'"#
+)]
+#[case::dash_before(
+    "-{version}",
+    MatchScope::Inline,
+    r#""-" before {version} contains only digits, '.', '-', and '+'"#
+)]
+#[case::missing_before_dot_digit("{version}.1", MatchScope::Inline, "nothing before {version}")]
+#[case::whole_line_dot_digit_after(
+    "{version}.1",
+    MatchScope::WholeLine,
+    r#"".1" after {version} contains only digits, '.', '-', and '+'"#
+)]
+#[case::whole_line_dash_after(
+    "version: {version}-",
+    MatchScope::WholeLine,
+    r#""-" after {version} contains only digits, '.', '-', and '+'"#
+)]
+fn an_unbounded_pattern_fails_naming_the_side(
+    #[case] text: &str,
+    #[case] scope: MatchScope,
+    #[case] needle: &str,
+) {
+    let error = load_skill_pattern(text, scope).expect_err(text);
+    let report = format!("{error:#}");
+    assert!(report.contains(needle), "{text}: {report}");
 }
 
 /// A digit, or a `.` and a digit, next to `{version}` lets a longer version
 /// match in part, whatever the rest of the literal contains.
-#[test]
-fn a_digit_next_to_the_version_leaves_the_side_open() {
-    let near = "puts a digit, or a '.' and a digit, next to the version";
-    assert_bounds([
-        ("v{version}.tar", false, None),
-        ("v{version}-1x", false, None),
-        (
-            "v{version}.5x",
-            false,
-            Some(format!(r#"".5x" after {{version}} {near}"#)),
-        ),
-        (
-            "v{version}1x",
-            false,
-            Some(format!(r#""1x" after {{version}} {near}"#)),
-        ),
-        (
-            "x1.{version}-linux",
-            false,
-            Some(format!(r#""x1." before {{version}} {near}"#)),
-        ),
-        (
-            "x1{version}-linux",
-            false,
-            Some(format!(r#""x1" before {{version}} {near}"#)),
-        ),
-        (
-            "{version}.1x",
-            true,
-            Some(format!(r#"".1x" after {{version}} {near}"#)),
-        ),
-    ]);
+#[rstest]
+#[case::dot_digit_after(
+    "v{version}.5x",
+    MatchScope::Inline,
+    r#"".5x" after {version} puts a digit, or a '.' and a digit, next to the version"#
+)]
+#[case::digit_after(
+    "v{version}1x",
+    MatchScope::Inline,
+    r#""1x" after {version} puts a digit, or a '.' and a digit, next to the version"#
+)]
+#[case::digit_dot_before(
+    "x1.{version}-linux",
+    MatchScope::Inline,
+    r#""x1." before {version} puts a digit, or a '.' and a digit, next to the version"#
+)]
+#[case::digit_before(
+    "x1{version}-linux",
+    MatchScope::Inline,
+    r#""x1" before {version} puts a digit, or a '.' and a digit, next to the version"#
+)]
+#[case::whole_line_dot_digit_after(
+    "{version}.1x",
+    MatchScope::WholeLine,
+    r#"".1x" after {version} puts a digit, or a '.' and a digit, next to the version"#
+)]
+fn a_digit_next_to_the_version_leaves_the_side_open(
+    #[case] text: &str,
+    #[case] scope: MatchScope,
+    #[case] needle: &str,
+) {
+    let error = load_skill_pattern(text, scope).expect_err(text);
+    let report = format!("{error:#}");
+    assert!(report.contains(needle), "{text}: {report}");
 }
 
-/// Loads one `skill` pattern per case and checks that it loads, or that
-/// the refusal names the needle.
-fn assert_bounds<const N: usize>(cases: [(&str, bool, Option<String>); N]) {
-    for (text, whole_line, refusal) in cases {
-        let loaded = load(&formatdoc! {"
-            {PACKAGE}
-            patterns:
-              skill:
-                match: '{text}'
-                whole_line: {whole_line}
-
-            pins:
-              - file: README.md
-                package: demo
-                patterns: [skill]
-        "});
-        match (loaded, refusal) {
-            (Ok(_), None) => {}
-            (Err(error), Some(needle)) => {
-                let report = format!("{error:#}");
-                assert!(report.contains(needle.as_str()), "{text}: {report}");
-            }
-            (outcome, _) => panic!("{text} (whole_line: {whole_line}): {outcome:?}"),
-        }
-    }
-}
 #[rstest]
 #[case::undeclared_pattern_id(
     formatdoc! {r#"
