@@ -12,9 +12,9 @@ The workspace has six published crates plus internal `crates/test-support`, shar
 - `crates/git`: all `gix` repository queries, history, tree reads, fetch, and native Smart HTTP push (`deny.toml` wrapper `verctl-git`).
 - `crates/github`: all `octocrab` and `tokio` GitHub REST and GraphQL API calls (`deny.toml` wrapper `verctl-github`).
 - `crates/registry`: crates.io and npm registry clients, sparse-index lookups, and OIDC provenance (`reqwest`, `crates-io`).
-- `crates/release`: orchestration for versioning, content checks, release gate, pending plan, publishing, bootstrap, trust, assets, packslip, semver checks, and served templates.
+- `crates/release`: orchestration for versioning, content checks, release gate, pending plan, publishing, bootstrap, trust, assets, packslip, semver checks, served templates, and brownfield `init` reconciliation.
 - `crates/test-support`: unpublished workspace-only git repository fixture helpers shared across unit and integration tests.
-- `crates/cli`: CLI binary (`ver`), presentation, facade re-exports, Askama-compiled `ver instructions` and `ver skill` (`crates/cli/src/docs.rs`), and consolidated integration test binary (`crates/cli/tests/it/main.rs`).
+- `crates/cli`: CLI binary (`ver`), zero-dependency interactive prompt rail (`crates/cli/src/prompt/`), presentation, facade re-exports, Askama-compiled `ver instructions` and `ver skill` (`crates/cli/src/docs.rs`), build-time release SHA capture (`crates/cli/build.rs`), and consolidated integration test binary (`crates/cli/tests/it/main.rs`).
 
 ## CLI instructions and skill
 

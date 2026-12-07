@@ -1,0 +1,24 @@
+# Tasks
+
+## 1. Planning and Spec
+
+- [x] 1.1 Author OpenSpec proposal, design, spec deltas, and task checklist for `interactive-init` (`VER-182`).
+- [x] 1.2 Validate the OpenSpec change (`openspec validate interactive-init --strict --no-interactive`) and `mise run specs:budget`.
+
+## 2. Brownfield Inspection and Reconciliation (`crates/release/src/init/`)
+
+- [x] 2.1 Implement read-only repository inspection (`inspect.rs`) covering git root/remote resolution, root manifests (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`, `pyproject.toml`, `go.mod`, `VERSION`), lockfiles, binaries, internal workspace pins, existing verctl files, and competing tool notices.
+- [x] 2.2 Implement deterministic renderers (`render.rs`) for `.config/ver.{toml,yaml,jsonc}` (self-validated via `Config::parse_as`), surgical `toml_edit` `mise.toml` merging, `.github/workflows/release.yml`, `.config/packslip.toml`, and `.changeset/README.md`.
+- [x] 2.3 Implement reconciliation planner (`plan.rs`), tailored next steps, dry-run/apply writes, and unit tests (`tests.rs`).
+
+## 3. Zero-Dependency Interactive Rail and CLI (`crates/cli/`)
+
+- [x] 3.1 Implement zero-new-dependency interactive rail (`crates/cli/src/prompt/`) with Unix `termios` RAII guard (`libc`), key decoder, vertical-rail widgets (`select`, `multiselect`, `confirm`, `input`, `intro`, `note`, `outro`), and deterministic stream unit tests.
+- [x] 3.2 Add `crates/cli/build.rs` to capture CI build commit SHA (`VERCTL_BUILD_SHA` / `GITHUB_SHA`) for workflow ref pinning.
+- [x] 3.3 Wire `ver init` CLI flags (`crates/cli/src/cli/init.rs`), interactive/non-interactive handler (`crates/cli/src/commands/init.rs`), `InitReport` presentation (`crates/cli/src/presentation/init.rs`), and integration tests (`crates/cli/tests/it/init.rs`).
+
+## 4. Bundle Contract, Verification, and Delivery
+
+- [x] 4.1 Update `instructions.md.jinja`, `SKILL.md.jinja`, `README.md`, `AGENTS.md`, and add `.changeset/ver-init-interactive-onboarding.md`.
+- [x] 4.2 Run zero-compile repository checks (`mise run check:repo`, `git diff --check`) and fix every finding.
+- [ ] 4.3 Commit, push `feat/ver-182-interactive-init`, open PR, and verify CI + Kody review pass cleanly.

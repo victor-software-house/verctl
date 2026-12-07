@@ -6,6 +6,9 @@ pub mod assets;
 mod checks;
 /// Git + GitHub glue (`repo`, `base_branch`, `load_config`).
 pub mod forge;
+/// Brownfield repository inspection, reconciliation, and onboarding for `ver
+/// init`.
+pub mod init;
 /// Packslip release manifest assembly and signing.
 pub mod packslip;
 /// Incomplete releases owed by HEAD.

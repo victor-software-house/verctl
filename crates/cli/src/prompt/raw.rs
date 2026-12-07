@@ -1,0 +1,84 @@
+use std::io;
+#[cfg(unix)]
+use std::io::Write;
+#[cfg(unix)]
+use std::mem::MaybeUninit;
+
+/// RAII guard that switches `stdin` into Unix raw mode (`ICANON`, `ECHO`, and
+/// `ISIG` disabled while keeping `OPOST`) and restores the previous terminal
+/// attributes and cursor visibility when dropped.
+#[derive(Debug)]
+pub(crate) struct RawGuard {
+    #[cfg(unix)]
+    fd: libc::c_int,
+    #[cfg(unix)]
+    original: libc::termios,
+}
+
+impl RawGuard {
+    /// Enter raw mode on `stdin`.
+    pub(crate) fn enter() -> io::Result<Self> {
+        #[cfg(unix)]
+        {
+            enter_unix()
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(Self {})
+        }
+    }
+}
+
+#[cfg(unix)]
+fn enter_unix() -> io::Result<RawGuard> {
+    let fd = libc::STDIN_FILENO;
+    let mut slot = MaybeUninit::<libc::termios>::zeroed();
+    #[expect(
+        unsafe_code,
+        reason = "read current POSIX terminal attributes for stdin before entering raw mode"
+    )]
+    // SAFETY: `slot.as_mut_ptr()` points to valid writable storage for a `libc::termios` value.
+    let status = unsafe { libc::tcgetattr(fd, slot.as_mut_ptr()) };
+    if status != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    #[expect(
+        unsafe_code,
+        reason = "tcgetattr succeeded and initialized the termios struct"
+    )]
+    // SAFETY: `libc::tcgetattr` returned 0, so `slot` is fully initialized.
+    let original = unsafe { slot.assume_init() };
+
+    let mut raw = original;
+    raw.c_iflag &= !(libc::IXON | libc::ICRNL);
+    raw.c_lflag &= !(libc::ICANON | libc::ECHO | libc::ISIG | libc::IEXTEN);
+    raw.c_cc[libc::VMIN] = 1;
+    raw.c_cc[libc::VTIME] = 0;
+
+    #[expect(
+        unsafe_code,
+        reason = "apply non-canonical, no-echo terminal mode to stdin for interactive prompt keys"
+    )]
+    // SAFETY: `raw` is a valid initialized `libc::termios` derived from `tcgetattr`.
+    let applied = unsafe { libc::tcsetattr(fd, libc::TCSANOW, &raw) };
+    if applied != 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(RawGuard { fd, original })
+}
+
+#[cfg(unix)]
+impl Drop for RawGuard {
+    fn drop(&mut self) {
+        #[expect(
+            unsafe_code,
+            reason = "restore original POSIX terminal attributes when the prompt rail exits"
+        )]
+        // SAFETY: `self.original` was populated by a successful `tcgetattr` call on `self.fd`.
+        let _ = unsafe { libc::tcsetattr(self.fd, libc::TCSANOW, &self.original) };
+        let mut stderr = io::stderr();
+        let _ = stderr.write_all(b"\x1b[?25h");
+        let _ = stderr.flush();
+    }
+}
