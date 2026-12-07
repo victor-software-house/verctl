@@ -288,6 +288,7 @@ fn notes_for_reads_each_package_changelog() {
 
             - First crate.
 
+
             ## b 2.1.0
 
             - Second crate.

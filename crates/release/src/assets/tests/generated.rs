@@ -39,7 +39,7 @@ use super::{indented, with};
 )]
 #[case::backslash(
     r"share\x.kdl",
-    r#".config/ver.yaml:14:5: assets.generated: assets.generated[0].path "share\x.kdl" (target linux-x64) has the component "share\x.kdl": use only ASCII letters, digits, '.', '_', and '-', so no spelling names one file two ways"#,
+    r#".config/ver.yaml:14:5: assets.generated: assets.generated[0].path "share\\x.kdl" (target linux-x64) has the component "share\\x.kdl": use only ASCII letters, digits, '.', '_', and '-', so no spelling names one file two ways"#,
 )]
 #[case::non_ascii(
     "share/caf\u{e9}.kdl",
