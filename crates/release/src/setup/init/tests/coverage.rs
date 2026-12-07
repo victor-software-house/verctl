@@ -41,7 +41,7 @@ fn file_action_display_matches_expected(#[case] action: FileAction, #[case] expe
 #[case::linux_arm64_musl(BuiltinTarget::LinuxArm64Musl, "linux-arm64-musl")]
 fn builtin_target_round_trips_and_has_hint(#[case] target: BuiltinTarget, #[case] expected: &str) {
     assert_eq!(target.to_string(), expected);
-    assert!(!target.hint().is_empty());
+    assert_ne!(target.hint(), "");
     assert_eq!(BuiltinTarget::from_str(expected), Ok(target));
 }
 
@@ -315,7 +315,11 @@ fn inspects_cargo_workspace_naming_existing_files_and_error_cases() {
         empty_err.to_string(),
         "no packages selected or detected; add a package manifest (Cargo.toml, package.json, pyproject.toml, go.mod, or VERSION) first"
     );
+}
 
+#[test]
+fn inspects_cargo_library_workspace_and_rejects_non_table_mise_tools() {
+    let suite = Suite::new("init-lib-ws-and-bad-mise");
     let lib_ws = suite.scenario("lib-ws");
     lib_ws.file(
         "Cargo.toml",

@@ -140,7 +140,7 @@ fn init_args_maps_every_positive_and_negative_override() {
     assert!(negative.is_non_interactive());
     assert_eq!(negative.writes(), Writes::Apply);
     let neg_opts = negative.to_options(&inspection, "0.10.0-rc.8", None);
-    assert!(neg_opts.targets.is_empty());
+    assert_eq!(neg_opts.targets, Vec::new());
     assert!(neg_opts.asset_bin.is_none());
     assert_eq!(neg_opts.packslip, PackslipMode::Disabled);
     assert_eq!(neg_opts.mise, FileSelection::Exclude);

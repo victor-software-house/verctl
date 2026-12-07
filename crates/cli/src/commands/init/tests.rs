@@ -203,7 +203,7 @@ fn interactive_customize_dry_run_can_disable_targets_and_aux_files() {
         .expect("dry-run customize");
 
     assert!(report.dry_run);
-    assert!(report.written.is_empty());
+    assert_eq!(report.written, Vec::<String>::new());
     assert!(!root.path().join(".config/ver.jsonc").exists());
     let rail_text = String::from_utf8(output).expect("utf8 rail");
     assert_eq!(

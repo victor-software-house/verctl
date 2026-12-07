@@ -4,7 +4,7 @@ use serde::Serialize;
 use super::with_warnings;
 
 /// Serializable report returned by `ver init`.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub(crate) struct InitReport {
     pub(crate) root: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -25,7 +25,7 @@ pub(crate) struct InitReport {
 }
 
 /// One detected package shown in [`InitReport`].
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub(crate) struct InitPackageRow {
     pub(crate) name: String,
     pub(crate) version: String,
@@ -33,7 +33,7 @@ pub(crate) struct InitPackageRow {
 }
 
 /// One planned or reconciled file entry shown in [`InitReport`].
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub(crate) struct InitFileRow {
     pub(crate) path: String,
     pub(crate) action: String,
@@ -41,7 +41,7 @@ pub(crate) struct InitFileRow {
 }
 
 /// One tailored follow-up step shown in [`InitReport`].
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub(crate) struct InitNextStepRow {
     pub(crate) label: String,
     pub(crate) command: String,
@@ -92,3 +92,6 @@ impl Present for InitReport {
         with_warnings(document, &self.notices)
     }
 }
+
+#[cfg(test)]
+mod tests;
