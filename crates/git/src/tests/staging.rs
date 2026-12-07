@@ -4,9 +4,10 @@ use std::path::Path;
 use indoc::indoc;
 use verctl_test_support::{Suite, TestRepo};
 
+use super::commit::write_commit;
 use super::tree_names;
 
-const SIMPLE_CARGO: &str = indoc! {r#"
+pub(super) const SIMPLE_CARGO: &str = indoc! {r#"
     [package]
     version = "1.0.0"
 "#};

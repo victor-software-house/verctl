@@ -9,7 +9,7 @@ use verctl_test_support::{Suite, TestRepo};
 
 use super::super::{
     AssetJob, Count, PUBLIC, Registry, cargo_packages_at, checked_bundle, group, group_with,
-    state_of, uploads_listed_with,
+    state_of, uploads_listed_with, write_github_output,
 };
 use super::{Answer, at, calls, draft, entry, finished, immutable, incomplete, target, upload};
 use crate::assets::{BUNDLE, MatrixTarget};

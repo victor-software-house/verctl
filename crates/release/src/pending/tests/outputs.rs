@@ -4,9 +4,13 @@ use std::{fs, slice};
 use ctl_core::input::Input;
 use indoc::indoc;
 use verctl_core::config::MacosSigning;
+use verctl_github::ReleaseState;
 use verctl_test_support::Suite;
 
-use super::super::{DeclaredTargets, Plan, group, write_github_output};
+use super::super::{
+    DeclaredTargets, Plan, Registry, group, group_with, state_of, state_of_with,
+    write_github_output,
+};
 use super::{at, draft, entry, immutable, incomplete, target};
 use crate::assets::MatrixTarget;
 

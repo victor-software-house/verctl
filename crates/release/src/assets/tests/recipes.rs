@@ -6,7 +6,7 @@ use rstest::rstest;
 use verctl_core::config::Config;
 use verctl_test_support::{SnapshotScope, Suite};
 
-use super::super::{STOCK_BUILD, STOCK_PREPARE, plan, strings, write_github_output};
+use super::super::{STOCK_BUILD, STOCK_PREPARE, from_checkout, plan, strings, write_github_output};
 use super::{planned, with, write_cargo};
 
 fn recipe_of(config: &Config, id: &str) -> (Vec<String>, Vec<String>) {
@@ -139,11 +139,11 @@ fn a_packslip_adds_its_manifest_to_the_github_output() {
 fn a_packslip_path_starts_at_the_checkout_root() {
     let manifest = Path::new(".config/packslip.toml");
     assert_eq!(
-        parent::from_checkout(Path::new("."), manifest),
+        from_checkout(Path::new("."), manifest),
         ".config/packslip.toml"
     );
     assert_eq!(
-        parent::from_checkout(Path::new("tools/cli"), manifest),
+        from_checkout(Path::new("tools/cli"), manifest),
         "tools/cli/.config/packslip.toml"
     );
 }

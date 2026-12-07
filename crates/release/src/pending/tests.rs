@@ -2,10 +2,15 @@ mod assets;
 mod outputs;
 mod packslip;
 
+use std::fs;
+use std::path::Path;
+
+use indoc::{formatdoc, indoc};
 use verctl_core::stop::Record;
 use verctl_git::VersionCommit;
 use verctl_github::ReleaseState;
 use verctl_registry::Check;
+use verctl_test_support::{Root, Suite};
 
 use super::{Count, PUBLIC, Package, PackageState, Registry, group, state_of, uploads_listed};
 use crate::assets::MatrixTarget;

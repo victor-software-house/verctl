@@ -4,11 +4,11 @@ use anyhow::{Result, bail};
 use verctl_test_support::{GitScenario, SnapshotScope, Suite, TestRepo, git};
 
 use super::super::{VersionCommit, tagged_commit};
-use super::default_branch::track;
+use super::default_branch::{stock, track};
 use super::{add_origin, fixture, version_line, write_version};
 
 /// The proof as a pass or a failure: being off the branch fails too.
-fn prove(root: &Path, candidates: &[String]) -> Result<()> {
+pub(super) fn prove(root: &Path, candidates: &[String]) -> Result<()> {
     match crate::prove_default_history(root, candidates)? {
         None => Ok(()),
         Some(off) => bail!(off),

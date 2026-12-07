@@ -2,7 +2,9 @@ use ctl_core::input::Input;
 use indoc::indoc;
 use verctl_core::config::{Assets, Config, MacosSigning};
 
-use super::super::{AssetJob, DeclaredTargets, Shortfall, checked_targets, group, state_of};
+use super::super::{
+    AssetJob, DeclaredTargets, Registry, Shortfall, checked_targets, group, state_of,
+};
 use super::{at, draft, entry, finished, immutable, target};
 use crate::assets::MatrixTarget;
 

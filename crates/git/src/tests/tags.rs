@@ -1,8 +1,8 @@
 use indoc::formatdoc;
-use verctl_test_support::{GitScenario, Suite, TestRepo, git};
+use verctl_test_support::{BuiltRepo, GitScenario, Suite, TestRepo, git};
 
 use super::super::{VersionCommit, tagged_commit};
-use super::{fixture, version_line, write_version};
+use super::{fixture, version_file, version_line, write_version};
 
 #[test]
 fn a_tag_on_a_later_commit_at_the_same_version_is_the_release() {

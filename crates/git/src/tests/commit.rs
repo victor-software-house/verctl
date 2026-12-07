@@ -6,6 +6,7 @@ use verctl_core::repo::Repo;
 use verctl_test_support::{Suite, TestRepo};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
+use super::staging::SIMPLE_CARGO;
 use super::{fixture, tree_names};
 
 #[test]
@@ -185,7 +186,7 @@ fn a_configured_identity_wins_over_the_fallback() {
 
 /// Writes the Version PR commit of `paths` the way `commit_branch_and_push`
 /// does, and returns its SHA.
-fn write_commit(dir: &Path, paths: &[PathBuf]) -> Option<String> {
+pub(super) fn write_commit(dir: &Path, paths: &[PathBuf]) -> Option<String> {
     let repo = crate::discover(dir).unwrap();
     let workdir = crate::absolute_workdir(&repo).unwrap();
     let parent = repo.head_commit().unwrap();
