@@ -303,7 +303,10 @@ pub fn wait_listed_with_token(
         thread::sleep(*delay);
         match check.lists_with_token(index, version, env, token) {
             Ok(true) => return Ok(()),
-            Ok(false) => last_error = None,
+            Ok(false) => {
+                last_error = None;
+                check_npm_lifecycle_terminal(check, coord, version, env, token)?;
+            }
             Err(error) => last_error = Some(error),
         }
     }
@@ -313,6 +316,42 @@ pub fn wait_listed_with_token(
         )));
     }
     bail!("{coord}: the publisher exited zero, but the registry does not list {version}")
+}
+
+/// Fail fast when npm's version lifecycle endpoint reports a terminal or
+/// approval-gated state (`blocked`, `deleted`, or `staged`) while waiting for
+/// an accepted upload to become installable.
+fn check_npm_lifecycle_terminal(
+    check: &Check,
+    coord: &str,
+    version: &str,
+    env: &[(&str, &str)],
+    token: Option<&str>,
+) -> Result<()> {
+    let Check::Npm { registry, name } = check else {
+        return Ok(());
+    };
+    let Some(effective) = token
+        .filter(|val| !val.is_empty())
+        .or_else(|| npm_token_from_env(env))
+    else {
+        return Ok(());
+    };
+    match npm::npm_version_status(registry, name, version, effective) {
+        Ok(Some(npm::NpmVersionLifecycle::Blocked)) => {
+            bail!("{coord}: npm registry blocked version {version} during validation")
+        }
+        Ok(Some(npm::NpmVersionLifecycle::Deleted)) => {
+            bail!("{coord}: npm registry reports version {version} was deleted")
+        }
+        Ok(Some(npm::NpmVersionLifecycle::Staged)) => bail!(
+            "{coord}: npm registry staged version {version} for manual approval; approve it before finalizing the release"
+        ),
+        Ok(
+            Some(npm::NpmVersionLifecycle::Published | npm::NpmVersionLifecycle::Validating) | None,
+        )
+        | Err(_) => Ok(()),
+    }
 }
 
 #[cfg(test)]

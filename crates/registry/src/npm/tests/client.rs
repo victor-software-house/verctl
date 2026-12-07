@@ -1,5 +1,6 @@
 use indoc::indoc;
-use serde_json::json;
+use rstest::rstest;
+use serde_json::{Value, json};
 use tokio::task::spawn_blocking;
 use verctl_test_support::{SnapshotScope, Suite};
 use wiremock::matchers::{header, method, path};
@@ -107,6 +108,57 @@ async fn mock_oidc_exchange_and_direct_put_publish() {
     .expect("exchange and publish");
     assert_eq!(exchanged, "npm_short_lived_publish_token");
     assert_eq!(outcome, NpmPublishOutcome::Published);
+}
+
+#[rstest]
+#[case::ok_200(200, json!({ "ok": true }), NpmPublishOutcome::Published)]
+#[case::created_201(201, json!({ "ok": true }), NpmPublishOutcome::Published)]
+#[case::accepted_202(202, json!({ "success": true }), NpmPublishOutcome::Published)]
+#[case::conflict_409(409, json!({ "error": "version exists" }), NpmPublishOutcome::AlreadyPublished)]
+#[case::forbidden_403_duplicate(
+    403,
+    json!({ "error": "You cannot publish over the previously published versions: 0.0.1." }),
+    NpmPublishOutcome::AlreadyPublished
+)]
+#[tokio::test]
+async fn mock_publish_maps_success_and_duplicate_statuses(
+    #[case] status: u16,
+    #[case] body: Value,
+    #[case] expected: NpmPublishOutcome,
+) {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+
+    Mock::given(method("PUT"))
+        .and(path("/@acme%2fstatus"))
+        .and(header("authorization", "Bearer tok"))
+        .and(header("npm-command", "publish"))
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .mount(&server)
+        .await;
+
+    let suite = Suite::new("registry-npm-publish-status");
+    let dir = suite.scenario(&format!("status-{status}"));
+    let manifest = indoc! {r#"
+        {
+          "name": "@acme/status",
+          "version": "0.0.1"
+        }
+    "#};
+    let tarball = make_npm_tarball(
+        dir.path(),
+        "status-0.0.1.tgz",
+        &[("package.json", manifest)],
+    );
+    let packed =
+        inspect_packed_tarball(&tarball, "@acme/status", "0.0.1", "public", &uri, "latest")
+            .expect("inspect tarball");
+
+    let outcome = spawn_blocking(move || npm_publish(&uri, "tok", &packed, None))
+        .await
+        .expect("join")
+        .expect("publish outcome");
+    assert_eq!(outcome, expected);
 }
 
 #[tokio::test]

@@ -1,4 +1,5 @@
 mod client;
+mod lifecycle;
 mod pack;
 mod session_and_trust;
 

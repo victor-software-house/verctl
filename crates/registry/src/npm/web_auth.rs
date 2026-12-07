@@ -154,19 +154,23 @@ pub fn poll_web_token(done_url: &str, interval: Duration, budget: Duration) -> R
                 .and_then(|val| val.to_str().ok())
                 .and_then(|raw| raw.trim().parse::<u64>().ok())
                 .unwrap_or(0);
-            if status == StatusCode::OK
-                && let Ok(body) = response.text().await
-                && let Ok(parsed) = serde_json::from_str::<SessionToken>(&body)
-                && !parsed.token.is_empty()
-            {
-                return Ok(parsed.token);
-            }
-            if status == StatusCode::ACCEPTED && retry_after_secs > 0 {
-                let extra = Duration::from_secs(retry_after_secs).saturating_sub(interval);
-                let capped = extra.min(budget.saturating_sub(started.elapsed()));
-                if !capped.is_zero() {
-                    time::sleep(capped).await;
+            match status {
+                StatusCode::OK => {
+                    if let Ok(body) = response.text().await
+                        && let Ok(parsed) = serde_json::from_str::<SessionToken>(&body)
+                        && !parsed.token.is_empty()
+                    {
+                        return Ok(parsed.token);
+                    }
                 }
+                StatusCode::ACCEPTED if retry_after_secs > 0 => {
+                    let extra = Duration::from_secs(retry_after_secs).saturating_sub(interval);
+                    let capped = extra.min(budget.saturating_sub(started.elapsed()));
+                    if !capped.is_zero() {
+                        time::sleep(capped).await;
+                    }
+                }
+                _ => {}
             }
         }
     })

@@ -1,5 +1,7 @@
-//! Direct HTTP packument lookup, tarball `HEAD` probe, version-status query,
-//! and `PUT` publish client for npm-compatible registries.
+//! Direct HTTP client for npm-compatible registries.
+//!
+//! Covers packument lookup, tarball `HEAD` probing, version-status queries,
+//! and direct `PUT` package uploads.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
@@ -24,12 +26,23 @@ const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Timeout for package tarball uploads.
 const UPLOAD_TIMEOUT: Duration = Duration::from_mins(5);
 
+/// Authentication mode for direct npm `PUT` publish calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NpmPublishAuth {
+    /// Non-interactive bearer token (CI OIDC exchange or static token).
+    Token,
+    /// Interactive browser web-auth session (`npm-auth-type: web`).
+    InteractiveWeb,
+}
+
 /// Structured outcome of a direct npm `PUT /<escaped-name>` publish request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NpmPublishOutcome {
-    /// Registry accepted the package version (`200 OK` or `201 Created`).
+    /// Registry accepted the package version (any `2xx` status, including
+    /// `200 OK`, `201 Created`, and `202 Accepted` for async/staged publishes).
     Published,
-    /// Registry reported the package version already exists (`409 Conflict`).
+    /// Registry reported the package version already exists (`409 Conflict` or
+    /// `403 Forbidden` with an already-published refusal).
     AlreadyPublished,
     /// Registry rate-limited the upload (`429 Too Many Requests`).
     RateLimited {
@@ -40,8 +53,8 @@ pub enum NpmPublishOutcome {
         /// Error detail returned by the registry, if any.
         detail: Option<String>,
     },
-    /// Registry rejected the upload with `401` and an interactive OTP / web
-    /// 2FA challenge (`authUrl`/`loginUrl` + `doneUrl`).
+    /// Registry rejected the upload with `401` and an interactive one-time
+    /// password (OTP) / web 2FA challenge (`authUrl`/`loginUrl` + `doneUrl`).
     OtpRequired(WebAuthUrls),
 }
 
@@ -94,7 +107,7 @@ pub fn npm_packument_lists(
 }
 
 /// Confirm that `registry` both lists `version` in its packument and serves
-/// the version's `dist.tarball` with `200 OK` on `HEAD` (matching
+/// the version's `dist.tarball` with a `2xx` status on `HEAD` (matching
 /// `pnpm v12.27.0`'s `publish_wait/probe.rs`).
 ///
 /// # Errors
@@ -126,7 +139,7 @@ pub fn npm_version_ready(
             .await
             .map_err(|error| unanswered(error, &tarball_url))?;
         match response.status() {
-            StatusCode::OK => Ok(true),
+            status if status.is_success() => Ok(true),
             StatusCode::NOT_FOUND => Ok(false),
             status
                 if lookup::no_answer(
@@ -174,7 +187,6 @@ pub fn npm_version_status(
     block(async {
         let response = send_bearer_get(&url, token).await?;
         match response.status() {
-            StatusCode::NOT_FOUND => Ok(None),
             StatusCode::OK => {
                 #[derive(Deserialize)]
                 struct Reply {
@@ -188,6 +200,7 @@ pub fn npm_version_status(
                     .with_context(|| format!("parse npm version status from {url}"))?;
                 Ok(Some(parsed.status))
             }
+            StatusCode::NOT_FOUND => Ok(None),
             status => {
                 let body = response.text().await.unwrap_or_default();
                 let detail = npm_error_reason(&body);
@@ -200,17 +213,30 @@ pub fn npm_version_status(
     })
 }
 
-/// Upload `packed` directly to `registry` via `PUT <registry>/<escaped-name>`.
+/// Upload `packed` directly to `registry` via `PUT <registry>/<escaped-name>`
+/// using a non-interactive bearer token (CI OIDC or static token).
 ///
 /// # Errors
 ///
 /// Returns an error when the HTTP request fails or the registry refuses the
-/// upload with a status other than `200`, `201`, `409`, or `429`.
+/// upload with a non-recoverable status.
 pub fn npm_publish(
     registry: &str,
     token: &str,
     packed: &PackedNpmPackage,
     otp: Option<&str>,
+) -> Result<NpmPublishOutcome> {
+    npm_publish_with_auth(registry, token, packed, otp, NpmPublishAuth::Token)
+}
+
+/// Upload `packed` directly to `registry` with explicit interactive vs token
+/// auth headers.
+pub(crate) fn npm_publish_with_auth(
+    registry: &str,
+    token: &str,
+    packed: &PackedNpmPackage,
+    otp: Option<&str>,
+    auth: NpmPublishAuth,
 ) -> Result<NpmPublishOutcome> {
     let url = format!(
         "{}{}",
@@ -225,8 +251,10 @@ pub fn npm_publish(
             .put(&url)
             .header(AUTHORIZATION, sensitive(&format!("Bearer {token}"))?)
             .header(CONTENT_TYPE, "application/json")
-            .header("npm-auth-type", "web")
             .header("npm-command", "publish");
+        if auth == NpmPublishAuth::InteractiveWeb {
+            req = req.header("npm-auth-type", "web");
+        }
         if let Some(otp) = otp.filter(|v| !v.is_empty()) {
             req = req.header("npm-otp", sensitive(otp)?);
         }
@@ -243,17 +271,7 @@ pub fn npm_publish(
             .map(str::to_owned);
         let text = response.text().await.unwrap_or_default();
         match status {
-            StatusCode::OK | StatusCode::CREATED => Ok(NpmPublishOutcome::Published),
-            StatusCode::CONFLICT => Ok(NpmPublishOutcome::AlreadyPublished),
-            StatusCode::TOO_MANY_REQUESTS => {
-                let retry_at = retry_after.as_deref().and_then(parse_retry_after);
-                let detail = npm_error_reason(&text);
-                Ok(NpmPublishOutcome::RateLimited {
-                    retry_after,
-                    retry_at,
-                    detail: (!detail.is_empty()).then_some(detail),
-                })
-            }
+            status if status.is_success() => Ok(NpmPublishOutcome::Published),
             StatusCode::UNAUTHORIZED if is_otp_challenge(&headers, &text) => {
                 if let Some(urls) = extract_otp_challenge(&text, registry) {
                     return Ok(NpmPublishOutcome::OtpRequired(urls));
@@ -272,6 +290,19 @@ pub fn npm_publish(
                     url: url.clone(),
                 }
                 .into())
+            }
+            StatusCode::FORBIDDEN if is_already_published_403(&text) => {
+                Ok(NpmPublishOutcome::AlreadyPublished)
+            }
+            StatusCode::CONFLICT => Ok(NpmPublishOutcome::AlreadyPublished),
+            StatusCode::TOO_MANY_REQUESTS => {
+                let retry_at = retry_after.as_deref().and_then(parse_retry_after);
+                let detail = npm_error_reason(&text);
+                Ok(NpmPublishOutcome::RateLimited {
+                    retry_after,
+                    retry_at,
+                    detail: (!detail.is_empty()).then_some(detail),
+                })
             }
             _ => {
                 let detail = npm_error_reason(&text);
@@ -292,12 +323,13 @@ pub fn npm_publish(
     })
 }
 
-/// Query package visibility via `GET /-/package/{escaped-name}/visibility`,
-/// matching `pnpm v12.27.0` and `libnpmpublish`'s provenance pre-check.
+/// Query package visibility via `GET /-/package/{escaped-name}/visibility`.
 ///
-/// Returns `Ok(Some(true))` for a public package, `Ok(Some(false))` for a
-/// private/restricted package, and `Ok(None)` when the package does not exist
-/// yet (`404`) or the registry does not support the endpoint.
+/// Matches `pnpm v12.27.0` and `libnpmpublish`'s provenance pre-check.
+/// Returns `Ok(Some(true))` for a public package and `Ok(Some(false))` for a
+/// private package.
+/// Returns `Ok(None)` when the package is absent (`404`) or the endpoint is
+/// unsupported.
 ///
 /// # Errors
 ///
@@ -312,9 +344,6 @@ pub fn npm_package_is_public(registry: &str, name: &str, token: &str) -> Result<
     block(async {
         let response = send_bearer_get(&url, token).await?;
         match response.status() {
-            StatusCode::NOT_FOUND
-            | StatusCode::METHOD_NOT_ALLOWED
-            | StatusCode::NOT_IMPLEMENTED => Ok(None),
             StatusCode::OK => {
                 #[derive(Deserialize)]
                 struct Visibility {
@@ -328,6 +357,9 @@ pub fn npm_package_is_public(registry: &str, name: &str, token: &str) -> Result<
                     .with_context(|| format!("parse package visibility from {url}"))?;
                 Ok(Some(parsed.public))
             }
+            StatusCode::NOT_FOUND
+            | StatusCode::METHOD_NOT_ALLOWED
+            | StatusCode::NOT_IMPLEMENTED => Ok(None),
             status => {
                 let body = response.text().await.unwrap_or_default();
                 let detail = npm_error_reason(&body);
@@ -384,7 +416,6 @@ fn fetch_packument_tarball(
         }
         let response = req.send().await.map_err(|error| unanswered(error, &url))?;
         match response.status() {
-            StatusCode::NOT_FOUND => Ok(PackumentEntry::Missing),
             StatusCode::OK => {
                 let body = response
                     .text()
@@ -402,6 +433,7 @@ fn fetch_packument_tarball(
                     .map(str::to_owned);
                 Ok(PackumentEntry::Present(tarball))
             }
+            StatusCode::NOT_FOUND => Ok(PackumentEntry::Missing),
             status
                 if lookup::no_answer(
                     status.as_u16(),
@@ -442,4 +474,10 @@ fn same_origin(url: &str, registry: &str) -> bool {
         return false;
     };
     a.origin() == b.origin()
+}
+
+fn is_already_published_403(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    lower.contains("cannot publish over the previously published")
+        || lower.contains("cannot publish over an existing")
 }

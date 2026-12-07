@@ -8,7 +8,7 @@ use std::{fmt, thread};
 
 use anyhow::Result;
 
-use super::client::{NpmPublishOutcome, npm_publish};
+use super::client::{NpmPublishAuth, NpmPublishOutcome, npm_publish_with_auth};
 use super::pack::PackedNpmPackage;
 use super::trust::{
     GITHUB_TRUST_PUBLISH, GithubTrustedPublisher, NpmTrustOutcome, TrustEntry,
@@ -148,7 +148,13 @@ impl<'a> NpmWebSession<'a> {
             &operation,
             self.retry,
             &mut self.otp,
-            |otp| match npm_publish(registry, token, packed, otp)? {
+            |otp| match npm_publish_with_auth(
+                registry,
+                token,
+                packed,
+                otp,
+                NpmPublishAuth::InteractiveWeb,
+            )? {
                 outcome @ (NpmPublishOutcome::Published | NpmPublishOutcome::AlreadyPublished) => {
                     Ok(InteractiveReply::Ready(outcome))
                 }
