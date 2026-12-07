@@ -41,6 +41,7 @@ enum EscapeProbe {
     StdinPoll,
     /// Read directly from the underlying stream (deterministic for byte
     /// slices).
+    #[cfg(any(test, not(unix)))]
     Direct,
 }
 
@@ -53,6 +54,7 @@ pub(crate) struct KeyReader<R> {
 
 impl<R: Read> KeyReader<R> {
     /// Construct a deterministic key reader over an arbitrary byte stream.
+    #[cfg(test)]
     pub(crate) const fn new(inner: R) -> Self {
         Self {
             inner,
@@ -97,6 +99,7 @@ impl<R: Read> KeyReader<R> {
 
     fn escape_byte_ready(&self) -> bool {
         match self.probe {
+            #[cfg(any(test, not(unix)))]
             EscapeProbe::Direct => true,
             #[cfg(unix)]
             EscapeProbe::StdinPoll => poll_stdin_escape_byte(),

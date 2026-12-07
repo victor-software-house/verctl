@@ -14,8 +14,11 @@ mod keys;
 mod rail;
 mod raw;
 
+#[cfg(test)]
 pub(crate) use keys::{Key, KeyReader};
-pub(crate) use rail::{ConfirmDefault, Rail, RedrawMode};
+#[cfg(test)]
+pub(crate) use rail::RedrawMode;
+pub(crate) use rail::{ConfirmDefault, Rail};
 pub(crate) use raw::{RawGuard, RawStdin};
 
 /// Outcome of an interactive prompt step.
@@ -100,15 +103,11 @@ fn resolve_auto_style(stream: StreamTarget) -> StyleMode {
     if env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty()) {
         return StyleMode::Plain;
     }
-    if env::var("CLICOLOR_FORCE")
-        .ok()
-        .is_some_and(|value| !value.is_empty() && value != "0")
-    {
+    if env::var("CLICOLOR_FORCE").is_ok_and(|value| !value.is_empty() && value != "0") {
         return StyleMode::Styled;
     }
     if env::var("FORCE_COLOR")
-        .ok()
-        .is_some_and(|value| !value.is_empty() && value != "0" && value != "false")
+        .is_ok_and(|value| !value.is_empty() && value != "0" && value != "false")
     {
         return StyleMode::Styled;
     }
