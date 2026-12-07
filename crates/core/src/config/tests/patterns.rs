@@ -1,4 +1,5 @@
 use indoc::formatdoc;
+use rstest::rstest;
 
 use super::super::ARITY;
 use super::{PACKAGE, load};
@@ -274,180 +275,160 @@ fn assert_bounds<const N: usize>(cases: [(&str, bool, Option<String>); N]) {
         }
     }
 }
-fn a_config_that_breaks_a_rule_stops_the_load() {
-    let cases = [
-        (
-            "an id no patterns section declares",
-            formatdoc! {r#"
-                {PACKAGE}
-                patterns:
-                  install:
-                    match: "demo@{{version}} --"
+#[rstest]
+#[case::undeclared_pattern_id(
+    formatdoc! {r#"
+        {PACKAGE}
+        patterns:
+          install:
+            match: "demo@{{version}} --"
 
-                pins:
-                  - file: README.md
-                    package: demo
-                    patterns: [install, instal]
-            "#},
-            "pins[0].pattern_ids: no patterns.instal",
-        ),
-        (
-            "the same id listed twice",
-            formatdoc! {r#"
-                {PACKAGE}
-                patterns:
-                  install:
-                    match: "demo@{{version}} --"
+        pins:
+          - file: README.md
+            package: demo
+            patterns: [install, instal]
+    "#},
+    "pins[0].pattern_ids: no patterns.instal",
+)]
+#[case::duplicate_pattern_id(
+    formatdoc! {r#"
+        {PACKAGE}
+        patterns:
+          install:
+            match: "demo@{{version}} --"
 
-                pins:
-                  - file: README.md
-                    package: demo
-                    patterns: [install, install]
-            "#},
-            r#"pins[0].pattern_ids: lists "install" twice"#,
-        ),
-        (
-            "a pattern no pin lists",
-            formatdoc! {r#"
-                {PACKAGE}
-                patterns:
-                  install:
-                    match: "demo@{{version}} --"
-                  orphan:
-                    match: "old@{{version}} --"
+        pins:
+          - file: README.md
+            package: demo
+            patterns: [install, install]
+    "#},
+    r#"pins[0].pattern_ids: lists "install" twice"#,
+)]
+#[case::unused_pattern(
+    formatdoc! {r#"
+        {PACKAGE}
+        patterns:
+          install:
+            match: "demo@{{version}} --"
+          orphan:
+            match: "old@{{version}} --"
 
-                pins:
-                  - file: README.md
-                    package: demo
-                    patterns: [install]
-            "#},
-            r#"patterns: "orphan" is declared and no pin lists it"#,
-        ),
-        (
-            "a pin with nothing to rewrite",
-            formatdoc! {"
-                {PACKAGE}
-                pins:
-                  - file: README.md
-                    package: demo
-            "},
-            "pins[0].pattern_ids: needs a tool or a pattern to rewrite",
-        ),
-        (
-            "a spelling with nowhere to put the version",
-            formatdoc! {r#"
-                {PACKAGE}
-                patterns:
-                  install:
-                    match: "demo@1.2.3"
+        pins:
+          - file: README.md
+            package: demo
+            patterns: [install]
+    "#},
+    r#"patterns: "orphan" is declared and no pin lists it"#,
+)]
+#[case::pin_without_tool_or_pattern(
+    formatdoc! {"
+        {PACKAGE}
+        pins:
+          - file: README.md
+            package: demo
+    "},
+    "pins[0].pattern_ids: needs a tool or a pattern to rewrite",
+)]
+#[case::pattern_missing_version_placeholder(
+    formatdoc! {r#"
+        {PACKAGE}
+        patterns:
+          install:
+            match: "demo@1.2.3"
 
-                pins:
-                  - file: README.md
-                    package: demo
-                    patterns: [install]
-            "#},
-            "patterns: install: match says {version} 0 times",
-        ),
-        (
-            "a pin reaching out of the repository",
-            formatdoc! {r#"
-                {PACKAGE}
-                patterns:
-                  install:
-                    match: "demo@{{version}} --"
+        pins:
+          - file: README.md
+            package: demo
+            patterns: [install]
+    "#},
+    "patterns: install: match says {version} 0 times",
+)]
+#[case::pin_outside_repo(
+    formatdoc! {r#"
+        {PACKAGE}
+        patterns:
+          install:
+            match: "demo@{{version}} --"
 
-                pins:
-                  - file: ../elsewhere/README.md
-                    package: demo
-                    patterns: [install]
-            "#},
-            "pins[0].file: must stay inside the repository",
-        ),
-        (
-            "a pin naming an undeclared package",
-            formatdoc! {r#"
-                {PACKAGE}
-                patterns:
-                  install:
-                    match: "demo@{{version}} --"
+        pins:
+          - file: ../elsewhere/README.md
+            package: demo
+            patterns: [install]
+    "#},
+    "pins[0].file: must stay inside the repository",
+)]
+#[case::pin_unknown_package(
+    formatdoc! {r#"
+        {PACKAGE}
+        patterns:
+          install:
+            match: "demo@{{version}} --"
 
-                pins:
-                  - file: README.md
-                    package: ghost
-                    patterns: [install]
-            "#},
-            r#"pins[0].package: "ghost" is not a declared package"#,
-        ),
-        (
-            "a machine no label can find",
-            formatdoc! {"
-                {PACKAGE}
-                runners:
-                  ghost:
-                    labels: []
-            "},
-            "runners.ghost.labels: must declare at least one label",
-        ),
-        (
-            "a suffix that makes every file a template",
-            formatdoc! {r#"
-                {PACKAGE}
-                templates:
-                  suffix: ""
-            "#},
-            "templates.suffix: cannot be empty — it is what marks a file",
-        ),
-        (
-            "a tag template naming a placeholder that does not exist",
-            formatdoc! {r#"
-                {PACKAGE}
-                tags:
-                  template: "v{{ver}}"
-            "#},
-            "tags.template: names {ver}, and the only placeholders are {version} and {name}",
-        ),
-        (
-            "a tag template with no placeholder",
-            formatdoc! {r#"
-                {PACKAGE}
-                tags:
-                  template: "latest"
-            "#},
-            "tags.template: has no placeholder",
-        ),
-        (
-            "a tag template with only the package name",
-            formatdoc! {r#"
-                {PACKAGE}
-                tags:
-                  template: "{{name}}"
-            "#},
-            "tags.template: must say {version}",
-        ),
-        (
-            "an empty tag template",
-            formatdoc! {r#"
-                {PACKAGE}
-                tags:
-                  template: ""
-            "#},
-            "tags.template: cannot be empty",
-        ),
-        (
-            "a tag template with a leftover brace",
-            formatdoc! {r#"
-                {PACKAGE}
-                tags:
-                  template: "v{{version}}}}"
-            "#},
-            "tags.template: has a '{' or '}' that is not {version} or {name}",
-        ),
-    ];
-    for (scenario, body, expected) in cases {
-        let error = load(&body).expect_err(scenario);
-        assert!(
-            format!("{error:#}").contains(expected),
-            "{scenario}: {error:#}"
-        );
-    }
+        pins:
+          - file: README.md
+            package: ghost
+            patterns: [install]
+    "#},
+    r#"pins[0].package: "ghost" is not a declared package"#,
+)]
+#[case::runner_empty_labels(
+    formatdoc! {"
+        {PACKAGE}
+        runners:
+          ghost:
+            labels: []
+    "},
+    "runners.ghost.labels: must declare at least one label",
+)]
+#[case::empty_template_suffix(
+    formatdoc! {r#"
+        {PACKAGE}
+        templates:
+          suffix: ""
+    "#},
+    "templates.suffix: cannot be empty — it is what marks a file",
+)]
+#[case::tag_unknown_placeholder(
+    formatdoc! {r#"
+        {PACKAGE}
+        tags:
+          template: "v{{ver}}"
+    "#},
+    "tags.template: names {ver}, and the only placeholders are {version} and {name}",
+)]
+#[case::tag_no_placeholder(
+    formatdoc! {r#"
+        {PACKAGE}
+        tags:
+          template: "latest"
+    "#},
+    "tags.template: has no placeholder",
+)]
+#[case::tag_only_name_placeholder(
+    formatdoc! {r#"
+        {PACKAGE}
+        tags:
+          template: "{{name}}"
+    "#},
+    "tags.template: must say {version}",
+)]
+#[case::tag_empty_template(
+    formatdoc! {r#"
+        {PACKAGE}
+        tags:
+          template: ""
+    "#},
+    "tags.template: cannot be empty",
+)]
+#[case::tag_leftover_brace(
+    formatdoc! {r#"
+        {PACKAGE}
+        tags:
+          template: "v{{version}}}}"
+    "#},
+    "tags.template: has a '{' or '}' that is not {version} or {name}",
+)]
+fn a_config_that_breaks_a_rule_stops_the_load(#[case] body: String, #[case] expected: &str) {
+    let error = load(&body).expect_err(expected);
+    assert!(format!("{error:#}").contains(expected), "{error:#}");
 }

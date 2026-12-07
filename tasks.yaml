@@ -144,6 +144,17 @@ queue:
     notes:
       - 'Operator requirements (2026-12-04): active queue right after VER-181 and before stable 0.10.0 (stay on rc candidates until delivered); assume only mise is installed (not pre-installed ver); invoke via a mise one-liner inside an existing repo; avoid Copier CLI UX and standalone shell scripts; modern multi-step interactive option selection similar to bun create next-app.'
 
+  - id: VER-197
+    title: Migrate table-driven test loops to declarative rstest cases and fixtures
+    scope: crates/*/src/**/tests*, crates/*/tests/it
+    outcome: "Every test suite in verctl uses #[rstest] (#[case::name], #[values], #[fixture]) or fixture globs instead of manual for-in-array loops and lines.join snapshot aggregation."
+    blocked_by: []
+    acceptance:
+      - 'No #[test] or #[tokio::test] function iterates over a literal case array with for ... in [...] or aggregates outputs via lines.push/lines.join.'
+      - All workspace crates pass the templates rust-no-test-case-loop ast-grep rule with zero baseline exceptions.
+    notes:
+      - Follow-up after VER-192 split and operator directive banning manual for-in-array test-case loops across Rust crates.
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all

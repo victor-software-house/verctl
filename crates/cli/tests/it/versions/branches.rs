@@ -3,7 +3,7 @@ use std::path::Path;
 use verctl::versions::Skip;
 use verctl::{git, versions};
 
-use super::{ORIGIN, check_cmd, load, repo_with_origin_main, run, version_pr, write_crate};
+use super::{ORIGIN, check_cmd, load, repo_with_origin_main, version_pr, write_crate};
 use crate::common::{Suite, TestRepo};
 
 /// A repository whose `main` released 1.0.1 after `next` branched from it at

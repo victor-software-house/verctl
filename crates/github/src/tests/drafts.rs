@@ -229,18 +229,16 @@ async fn an_untagged_draft_at_another_commit_is_stale_even_when_the_tag_exists()
     listed_releases(serde_json::json!([stale]))
         .mount(&server)
         .await;
-    let crate::ExistingRelease::DraftState(draft @ crate::DraftState::Stale(_)) =
-        crate::read_release_with(
-            &crab(&server.uri()),
-            &repo(),
-            TAG,
-            Some("demo 0.4.0"),
-            PUBLISHED,
-            &ReleaseList::default(),
-        )
-        .await
-        .unwrap()
-    else {
+    let ExistingRelease::DraftState(draft @ DraftState::Stale(_)) = read_release_with(
+        &crab(&server.uri()),
+        &repo(),
+        TAG,
+        Some("demo 0.4.0"),
+        PUBLISHED,
+        &ReleaseList::default(),
+    )
+    .await
+    .unwrap() else {
         panic!("expected untagged draft at OTHER to be Stale");
     };
     assert_eq!(draft.uploaded(), Vec::<&str>::new());
@@ -292,8 +290,7 @@ async fn a_draft_at_head_is_kept() {
     listed_releases(serde_json::json!([draft_json(&[("app.pkg", "uploaded")])]))
         .mount(&server)
         .await;
-    let crate::ExistingRelease::DraftState(draft @ crate::DraftState::AtHead(_)) =
-        found(&server).await.unwrap()
+    let ExistingRelease::DraftState(draft @ DraftState::AtHead(_)) = found(&server).await.unwrap()
     else {
         panic!("a draft at HEAD");
     };
@@ -312,8 +309,7 @@ async fn a_draft_at_another_commit_is_stale() {
     listed_releases(serde_json::json!([stale]))
         .mount(&server)
         .await;
-    let crate::ExistingRelease::DraftState(draft @ crate::DraftState::Stale(_)) =
-        found(&server).await.unwrap()
+    let ExistingRelease::DraftState(draft @ DraftState::Stale(_)) = found(&server).await.unwrap()
     else {
         panic!("a stale draft");
     };
@@ -335,11 +331,11 @@ async fn a_stale_draft_is_deleted_and_created_again_at_head() {
     stale["id"] = 7.into();
     stale["target_commitish"] = OTHER.into();
     let stale = serde_json::from_value(stale).unwrap();
-    let id = crate::open_draft_with(
+    let id = open_draft_with(
         &crab(&server.uri()),
         &repo(),
         &stable(),
-        &crate::DraftState::Stale(stale),
+        &DraftState::Stale(stale),
     )
     .await
     .unwrap();
@@ -360,11 +356,11 @@ async fn a_stale_draft_is_deleted_and_created_again_at_head() {
 async fn a_forbidden_draft_names_the_workflows_permission() {
     let server = MockServer::start().await;
     mount_forbidden_release_create(&server).await;
-    let error = crate::open_draft_with(
+    let error = open_draft_with(
         &crab(&server.uri()),
         &repo(),
         &stable(),
-        &crate::DraftState::Missing,
+        &DraftState::Missing,
     )
     .await
     .unwrap_err();
@@ -380,11 +376,11 @@ async fn a_forbidden_draft_names_the_workflows_permission() {
 async fn a_draft_at_head_is_used_as_it_is() {
     let server = MockServer::start().await;
     let draft = serde_json::from_value(draft_json(&[])).unwrap();
-    let id = crate::open_draft_with(
+    let id = open_draft_with(
         &crab(&server.uri()),
         &repo(),
         &stable(),
-        &crate::DraftState::AtHead(draft),
+        &DraftState::AtHead(draft),
     )
     .await
     .unwrap();
@@ -402,10 +398,9 @@ async fn a_tagless_draft_is_an_incomplete_release() {
     listed_releases(serde_json::json!([draft_json(&[("app.pkg", "uploaded")])]))
         .mount(&server)
         .await;
-    let state =
-        crate::release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
-            .await
-            .unwrap();
+    let state = release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
+        .await
+        .unwrap();
     assert_eq!(state.tag, None);
     assert!(state.release && state.draft, "{state:?}");
     assert_eq!(state.assets, ["app.pkg"]);
@@ -427,10 +422,9 @@ async fn a_drafts_stop_record_is_read() {
     listed_releases(serde_json::json!([draft]))
         .mount(&server)
         .await;
-    let state =
-        crate::release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
-            .await
-            .unwrap();
+    let state = release_state_with(&crab(&server.uri()), &repo(), TAG, &ReleaseList::default())
+        .await
+        .unwrap();
     assert_eq!(
         state.stop,
         Record::Read(Stop::new("app", "1.0.0", "429 Too Many Requests", None))

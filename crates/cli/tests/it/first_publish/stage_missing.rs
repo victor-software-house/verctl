@@ -10,7 +10,7 @@ use super::mocks::{
     accepts, draft_release_json, entries, entry, gh_not_found, known_on_crates_io,
     live_on_crates_io, pending_on_crates_io, published_release_json,
 };
-use super::{BOTH, OWNER_TOKEN, World, base, bootstrap, count, release, report, workspace};
+use super::{BOTH, OWNER_TOKEN, World, base, bootstrap, count, report, workspace};
 use crate::common;
 use crate::common::{Root, Suite, printed};
 

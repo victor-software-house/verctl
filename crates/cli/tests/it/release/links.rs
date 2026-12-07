@@ -1,5 +1,4 @@
 use indoc::indoc;
-use verctl::release;
 
 use crate::common;
 use crate::common::{SnapshotScope, Suite, TestRepo};

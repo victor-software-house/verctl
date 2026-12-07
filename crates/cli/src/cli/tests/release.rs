@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 
+use clap::CommandFactory;
 use clap::error::ErrorKind;
 use verctl_core::config::Attest;
 use verctl_registry::CRATES_IO_API;

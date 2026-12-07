@@ -3,7 +3,7 @@ use std::path::Path;
 use indoc::indoc;
 use serde_json::json;
 use tokio::task;
-use verctl::{fragment, release};
+use verctl::release;
 use wiremock::matchers::{body_partial_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 

@@ -1,10 +1,11 @@
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
 use indoc::indoc;
 
-use super::{files_root, run};
+use super::files_root;
 use crate::common;
 use crate::common::{Suite, TestRepo};
 

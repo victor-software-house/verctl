@@ -13,7 +13,7 @@ use verctl::versions::Skip;
 use verctl::{git, versions};
 
 use crate::common;
-use crate::common::{Root, Suite, TestRepo, cargo_manifest as manifest};
+use crate::common::{Root, Suite, TestRepo};
 
 const ORIGIN: &str = "https://github.com/victor-software-house/verctl.git";
 

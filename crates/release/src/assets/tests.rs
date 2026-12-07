@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use std::fs;
 
 use anyhow::Result;
-use indoc::{formatdoc, indoc};
+use indoc::indoc;
 use verctl_core::config::Config;
-use verctl_test_support::{Root, SnapshotScope, Suite};
+use verctl_test_support::{Root, Suite};
 
 use super::{plan, strings};
 
@@ -428,38 +428,4 @@ fn github_output_is_one_assignment_per_line() {
         assets-attest=
         "#
     );
-}
-
-/// Each refusal names the entry's path and what is wrong with it.
-#[test]
-fn a_generated_path_that_leaves_the_tarball_fails_the_load() {
-    let mut lines = Vec::new();
-    for path in [
-        "../share/x.kdl",
-        "share/../../x",
-        "/etc/x",
-        "-x/y.kdl",
-        "share/--help",
-        "share/",
-        "",
-        ".",
-        "share\\x.kdl",
-        "share/caf\u{e9}.kdl",
-        "share/{version}.kdl",
-    ] {
-        let error = with(&formatdoc! {r"
-            assets:
-              generated:
-                - path: '{path}'
-                  run: [spec]
-              linux-x64: {{}}
-        "})
-        .expect_err(path);
-        lines.push(format!("{path:?}: {error:#}"));
-    }
-    let _guard = SnapshotScope::new()
-        .description("rejected `assets.generated[*].path` values")
-        .omit_expression()
-        .bind_to_scope();
-    insta::assert_snapshot!("invalid_generated_paths", lines.join("\n"));
 }

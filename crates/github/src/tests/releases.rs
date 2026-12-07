@@ -376,9 +376,9 @@ async fn two_missing_tags_read_the_release_list_once() {
     let list = ReleaseList::default();
     let crab = crab(&server.uri());
     for tag in ["v1.0.0", "v2.0.0"] {
-        let state = crate::release_state_with(&crab, &repo(), tag, &list)
+        let state = release_state_with(&crab, &repo(), tag, &list)
             .await
             .unwrap();
-        assert_eq!(state, crate::ReleaseState::default());
+        assert_eq!(state, ReleaseState::default());
     }
 }

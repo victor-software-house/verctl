@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::Path;
 
+use indoc::formatdoc;
+use rstest::rstest;
 use verctl_core::config::Config;
 use verctl_test_support::{SnapshotScope, Suite};
 
@@ -65,22 +67,22 @@ fn a_tarball_template_gives_each_target_its_own_name() {
     );
 }
 
-#[test]
-fn a_tarball_template_is_a_plain_tar_gz_name_with_known_placeholders() {
-    for (template, said) in [
-        ("{bin}_{id}.tar.gz", "{bin}, {version}, {os}, {arch}"),
-        ("{bin}.zip", ".tar.gz"),
-        ("dist/{bin}.tar.gz", "one file name"),
-    ] {
-        let error = with(&indoc::formatdoc! {r#"
-            assets:
-              linux-x64:
-                tarball: "{template}"
-        "#})
-        .expect_err(template);
-        let text = format!("{error:#}");
-        assert!(text.contains(said), "{template}: {text}");
-    }
+#[rstest]
+#[case::unknown_placeholder("{bin}_{id}.tar.gz", "{bin}, {version}, {os}, {arch}")]
+#[case::wrong_extension("{bin}.zip", ".tar.gz")]
+#[case::directory_prefix("dist/{bin}.tar.gz", "one file name")]
+fn a_tarball_template_is_a_plain_tar_gz_name_with_known_placeholders(
+    #[case] template: &str,
+    #[case] said: &str,
+) {
+    let error = with(&formatdoc! {r#"
+        assets:
+          linux-x64:
+            tarball: "{template}"
+    "#})
+    .expect_err(template);
+    let text = format!("{error:#}");
+    assert!(text.contains(said), "{template}: {text}");
 }
 
 #[test]
