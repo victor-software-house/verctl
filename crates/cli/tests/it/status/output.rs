@@ -1,4 +1,5 @@
 use indoc::indoc;
+use rstest::rstest;
 use verctl::docs;
 
 use crate::common;
@@ -114,43 +115,44 @@ fn json_errors_use_stderr_and_one_envelope() {
 /// `COLORTERM`. JSON output, a JSON error, and a parse error under
 /// `--format json` stay plain whatever those variables set, so `jq` never
 /// sees an escape byte.
-#[test]
-fn json_output_holds_no_escape_byte_under_forced_colour() {
-    let suite = Suite::new("status-json-forced-colour");
+#[rstest]
+#[case::status_ok("status-ok", &["status", "--format", "json"], Some("good"))]
+#[case::check_err("check-err", &["check", "--format", "json"], Some("bad"))]
+#[case::unknown_flag("unknown-flag", &["bump", "--bogus", "--format", "json"], None)]
+#[case::unknown_check("unknown-check", &["--format", "json", "check", "nosuchcheck"], None)]
+#[case::unknown_verb("unknown-verb", &["--format=json", "nosuchverb"], None)]
+fn json_output_holds_no_escape_byte_under_forced_colour(
+    #[case] label: &str,
+    #[case] args: &[&str],
+    #[case] dir: Option<&str>,
+) {
+    let suite = Suite::new(&format!("status-json-forced-colour-{label}"));
     let root = suite.scenario("colour");
     common::write_demo_package(&root);
-    let good = root.dir("good");
-    let bad = root.dir("bad");
+    let _ = root.dir("good");
+    let _ = root.dir("bad");
     root.file("bad/bad.md", "nope");
-    let good = good.to_str().expect("UTF-8 path");
-    let bad = bad.to_str().expect("UTF-8 path");
-    let cases: [&[&str]; 5] = [
-        &["status", "--format", "json", "-d", good],
-        &["check", "--format", "json", "-d", bad],
-        &["bump", "--bogus", "--format", "json"],
-        &["--format", "json", "check", "nosuchcheck"],
-        &["--format=json", "nosuchverb"],
-    ];
-    for args in cases {
-        let output = common::verctl()
-            .current_dir(root.path())
-            .args(args)
-            .env("CLICOLOR_FORCE", "1")
-            .env("FORCE_COLOR", "3")
-            .env("COLORTERM", "truecolor")
-            .env_remove("NO_COLOR")
-            .output()
-            .expect("spawn");
-        assert!(
-            !output.stdout.contains(&0x1b) && !output.stderr.contains(&0x1b),
-            "{args:?}: {}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let json = if output.status.success() { &output.stdout } else { &output.stderr };
-        serde_json::from_slice::<serde_json::Value>(json)
-            .unwrap_or_else(|error| panic!("{args:?}: not JSON: {error}"));
+    let mut command = common::verctl();
+    command
+        .current_dir(root.path())
+        .args(args)
+        .env("CLICOLOR_FORCE", "1")
+        .env("FORCE_COLOR", "3")
+        .env("COLORTERM", "truecolor")
+        .env_remove("NO_COLOR");
+    if let Some(sub) = dir {
+        command.arg("-d").arg(root.path().join(sub));
     }
+    let output = command.output().expect("spawn");
+    assert!(
+        !output.stdout.contains(&0x1b) && !output.stderr.contains(&0x1b),
+        "{args:?}: {}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json = if output.status.success() { &output.stdout } else { &output.stderr };
+    serde_json::from_slice::<serde_json::Value>(json)
+        .unwrap_or_else(|error| panic!("{args:?}: not JSON: {error}"));
 }
 
 #[test]

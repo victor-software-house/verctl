@@ -128,15 +128,17 @@ async fn bootstrap_before_ci_defers_new_dependent_without_trusting_it() {
     assert_eq!(parsed["outcome"], "deferred-to-oidc", "{parsed}");
     assert_eq!(world.token_calls(), Vec::<String>::new());
     assert!(parsed.get("trust").is_none(), "{parsed}");
-    for name in ["demo-core", "demo-cli"] {
-        let row = parsed["packages"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|pkg| pkg["name"] == name)
-            .unwrap();
-        assert_eq!(row["note"], "deferred to OIDC (trustpub_only)", "{row}");
-    }
+    let packages = parsed["packages"].as_array().unwrap();
+    let core = packages
+        .iter()
+        .find(|pkg| pkg["name"] == "demo-core")
+        .unwrap();
+    let cli = packages
+        .iter()
+        .find(|pkg| pkg["name"] == "demo-cli")
+        .unwrap();
+    assert_eq!(core["note"], "deferred to OIDC (trustpub_only)", "{core}");
+    assert_eq!(cli["note"], "deferred to OIDC (trustpub_only)", "{cli}");
     assert_eq!(count(&world.api, "POST").await, 0);
     assert_eq!(count(&world.api, "PATCH").await, 0);
     assert_eq!(count(&world.github, "PATCH").await, 0);

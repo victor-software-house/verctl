@@ -1,3 +1,5 @@
+use indoc::indoc;
+use rstest::rstest;
 use serde_json::{Value, json};
 
 use super::mocks::{
@@ -147,36 +149,32 @@ async fn without_new_a_missing_crate_still_fails_the_proof() {
 /// `--new` without `VERCTL_REGISTRY_TOKEN` fails before any request,
 /// naming the variable and the workflow secret, whether or not a trusted
 /// token is set.
+#[rstest]
+#[case::no_tokens("no-tokens", &[])]
+#[case::trusted_token_only("trusted-only", &[("VERCTL_TRUSTED_PUBLISHING_TOKEN", "trust3d")])]
 #[tokio::test]
-async fn new_needs_the_registry_token() {
-    let suite = Suite::new("first-publish-new-needs-token");
+async fn new_needs_the_registry_token(#[case] label: &str, #[case] envs: &[(&str, &str)]) {
+    let suite = Suite::new(&format!("first-publish-new-needs-token-{label}"));
     let world = World::new(&suite).await;
     world.fake_cargo();
     standalone(world.root(), &[("demo", "0.0.0")]);
     absent(&world, "demo").await;
-    let mut first_error = None;
-    for envs in [
-        &[][..],
-        &[("VERCTL_TRUSTED_PUBLISHING_TOKEN", "trust3d")][..],
-    ] {
-        let output = release(&world, envs, &["--new"]);
-        assert!(!output.status.success(), "{}", printed(&output));
-        let text = raw_output(&output);
-        match &first_error {
-            None => first_error = Some(text),
-            Some(expected) => assert_eq!(&text, expected),
-        }
-    }
-    insta::assert_snapshot!(first_error.unwrap(), @r#"
-    {
-      "status": "err",
-      "schema_version": 1,
-      "error": {
-        "bin": "ver",
-        "message": "--new needs VERCTL_REGISTRY_TOKEN: set it locally to the crates.io token that creates new crates (run `verctl release bootstrap` locally; CI uses OIDC trusted publishing only)"
-      }
-    }
-    "#);
+    let output = release(&world, envs, &["--new"]);
+    assert!(!output.status.success(), "{}", printed(&output));
+    assert_eq!(
+        raw_output(&output).trim(),
+        indoc! {r#"
+            {
+              "status": "err",
+              "schema_version": 1,
+              "error": {
+                "bin": "ver",
+                "message": "--new needs VERCTL_REGISTRY_TOKEN: set it locally to the crates.io token that creates new crates (run `verctl release bootstrap` locally; CI uses OIDC trusted publishing only)"
+              }
+            }
+        "#}
+        .trim()
+    );
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(received(&world.api).await, no_requests());
     assert_eq!(received(&world.github).await, no_requests());

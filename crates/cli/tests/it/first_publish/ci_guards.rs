@@ -1,4 +1,5 @@
 use indoc::indoc;
+use rstest::rstest;
 use serde_json::json;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
@@ -7,46 +8,55 @@ use super::{OWNER_TOKEN, World, bootstrap, no_requests, received, release, repor
 use crate::common;
 use crate::common::{Suite, printed, raw_output};
 
+/// Which first-publish command a CI guard case invokes.
+#[derive(Clone, Copy, Debug)]
+enum RefusedCommand {
+    ReleaseNew,
+    Bootstrap,
+}
+
 /// Plain `verctl release` in CI refuses `VERCTL_REGISTRY_TOKEN` when the
 /// configuration uploads to crates.io (even with
 /// `--allow-static-registry-token`), before making any GitHub, crates.io, or
 /// cargo call.
+#[rstest]
 #[tokio::test]
-async fn ci_refuses_static_registry_token_for_crates_io_before_upload() {
-    let suite = Suite::new("first-publish-ci-refuses-static-token");
+async fn ci_refuses_static_registry_token_for_crates_io_before_upload(
+    #[values(("CI", "true"), ("GITHUB_ACTIONS", "true"))] ci_env: (&str, &str),
+    #[values(&[], &["--allow-static-registry-token"])] extra: &[&str],
+) {
+    let suite = Suite::new(&format!(
+        "first-publish-ci-refuses-static-token-{}-{}",
+        ci_env.0.to_ascii_lowercase(),
+        if extra.is_empty() { "plain" } else { "allow-flag" },
+    ));
     let world = World::new(&suite).await;
     world.fake_cargo();
     standalone(world.root(), &[("demo", "0.1.0")]);
-    let mut first_error = None;
-    for ci_env in [("CI", "true"), ("GITHUB_ACTIONS", "true")] {
-        for extra in [&[][..], &["--allow-static-registry-token"][..]] {
-            let output = release(
-                &world,
-                &[
-                    ci_env,
-                    ("GITHUB_TOKEN", "gh-token"),
-                    ("VERCTL_REGISTRY_TOKEN", "r3gistry"),
-                ],
-                extra,
-            );
-            assert!(!output.status.success(), "{}", printed(&output));
-            let text = raw_output(&output);
-            match &first_error {
-                None => first_error = Some(text),
-                Some(expected) => assert_eq!(&text, expected),
+    let output = release(
+        &world,
+        &[
+            ci_env,
+            ("GITHUB_TOKEN", "gh-token"),
+            ("VERCTL_REGISTRY_TOKEN", "r3gistry"),
+        ],
+        extra,
+    );
+    assert!(!output.status.success(), "{}", printed(&output));
+    assert_eq!(
+        raw_output(&output).trim(),
+        indoc! {r#"
+            {
+              "status": "err",
+              "schema_version": 1,
+              "error": {
+                "bin": "ver",
+                "message": "VERCTL_REGISTRY_TOKEN is not allowed for crates.io uploads in CI: publish crates.io packages from CI with OIDC trusted publishing (VERCTL_TRUSTED_PUBLISHING_TOKEN) and run `verctl release bootstrap` locally for new crates"
+              }
             }
-        }
-    }
-    insta::assert_snapshot!(first_error.unwrap(), @r#"
-    {
-      "status": "err",
-      "schema_version": 1,
-      "error": {
-        "bin": "ver",
-        "message": "VERCTL_REGISTRY_TOKEN is not allowed for crates.io uploads in CI: publish crates.io packages from CI with OIDC trusted publishing (VERCTL_TRUSTED_PUBLISHING_TOKEN) and run `verctl release bootstrap` locally for new crates"
-      }
-    }
-    "#);
+        "#}
+        .trim()
+    );
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(received(&world.api).await, no_requests());
     assert_eq!(received(&world.github).await, no_requests());
@@ -55,71 +65,61 @@ async fn ci_refuses_static_registry_token_for_crates_io_before_upload() {
 /// `verctl release --new` and `verctl release bootstrap` refuse to run in CI
 /// (with or without `--dry-run` or tokens) before making any network or cargo
 /// call.
+#[rstest]
+#[case::release_new("release-new", RefusedCommand::ReleaseNew, &["--new"])]
+#[case::release_new_dry_run("release-new-dry-run", RefusedCommand::ReleaseNew, &["--new", "--dry-run"])]
+#[case::bootstrap("bootstrap", RefusedCommand::Bootstrap, &[])]
+#[case::bootstrap_dry_run("bootstrap-dry-run", RefusedCommand::Bootstrap, &["--dry-run"])]
 #[tokio::test]
-async fn ci_refuses_new_and_bootstrap_before_upload() {
-    let suite = Suite::new("first-publish-ci-refuses-new-bootstrap");
+async fn ci_refuses_new_and_bootstrap_before_upload(
+    #[case] label: &str,
+    #[case] command: RefusedCommand,
+    #[case] args: &[&str],
+    #[values(("CI", "true"), ("GITHUB_ACTIONS", "true"))] ci_env: (&str, &str),
+) {
+    let suite = Suite::new(&format!(
+        "first-publish-ci-refuses-{label}-{}",
+        ci_env.0.to_ascii_lowercase(),
+    ));
     let world = World::new(&suite).await;
     world.fake_cargo();
     standalone(world.root(), &[("demo", "0.0.0")]);
-    let mut new_error = None;
-    let mut bootstrap_error = None;
-    for ci_env in [("CI", "true"), ("GITHUB_ACTIONS", "true")] {
-        for args in [&["--new"][..], &["--new", "--dry-run"][..]] {
-            let output = release(
-                &world,
-                &[
-                    ci_env,
-                    ("GITHUB_TOKEN", "gh-token"),
-                    ("VERCTL_REGISTRY_TOKEN", "r3gistry"),
-                ],
-                args,
-            );
-            assert!(!output.status.success(), "{}", printed(&output));
-            let text = raw_output(&output);
-            match &new_error {
-                None => new_error = Some(text),
-                Some(expected) => assert_eq!(&text, expected),
+    let output = match command {
+        RefusedCommand::ReleaseNew => release(
+            &world,
+            &[
+                ci_env,
+                ("GITHUB_TOKEN", "gh-token"),
+                ("VERCTL_REGISTRY_TOKEN", "r3gistry"),
+            ],
+            args,
+        ),
+        RefusedCommand::Bootstrap => bootstrap(
+            &world,
+            &[
+                ci_env,
+                ("GITHUB_TOKEN", "gh-token"),
+                ("VERCTL_REGISTRY_TOKEN", "r3gistry"),
+                ("VERCTL_OWNER_TOKEN", OWNER_TOKEN),
+            ],
+            args,
+        ),
+    };
+    assert!(!output.status.success(), "{}", printed(&output));
+    assert_eq!(
+        raw_output(&output).trim(),
+        indoc! {r#"
+            {
+              "status": "err",
+              "schema_version": 1,
+              "error": {
+                "bin": "ver",
+                "message": "creating new crates on crates.io (`--new` / `bootstrap`) is not allowed in CI: run `verctl release bootstrap` locally and let CI publish existing crates through OIDC trusted publishing"
+              }
             }
-        }
-        for args in [&[][..], &["--dry-run"][..]] {
-            let output = bootstrap(
-                &world,
-                &[
-                    ci_env,
-                    ("GITHUB_TOKEN", "gh-token"),
-                    ("VERCTL_REGISTRY_TOKEN", "r3gistry"),
-                    ("VERCTL_OWNER_TOKEN", OWNER_TOKEN),
-                ],
-                args,
-            );
-            assert!(!output.status.success(), "{}", printed(&output));
-            let text = raw_output(&output);
-            match &bootstrap_error {
-                None => bootstrap_error = Some(text),
-                Some(expected) => assert_eq!(&text, expected),
-            }
-        }
-    }
-    insta::assert_snapshot!(new_error.unwrap(), @r#"
-    {
-      "status": "err",
-      "schema_version": 1,
-      "error": {
-        "bin": "ver",
-        "message": "creating new crates on crates.io (`--new` / `bootstrap`) is not allowed in CI: run `verctl release bootstrap` locally and let CI publish existing crates through OIDC trusted publishing"
-      }
-    }
-    "#);
-    insta::assert_snapshot!(bootstrap_error.unwrap(), @r#"
-    {
-      "status": "err",
-      "schema_version": 1,
-      "error": {
-        "bin": "ver",
-        "message": "creating new crates on crates.io (`--new` / `bootstrap`) is not allowed in CI: run `verctl release bootstrap` locally and let CI publish existing crates through OIDC trusted publishing"
-      }
-    }
-    "#);
+        "#}
+        .trim()
+    );
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(received(&world.api).await, no_requests());
     assert_eq!(received(&world.github).await, no_requests());

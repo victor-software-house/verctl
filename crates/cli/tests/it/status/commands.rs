@@ -1,4 +1,5 @@
 use indoc::indoc;
+use rstest::rstest;
 
 use crate::common;
 use crate::common::{Suite, demo_root};
@@ -125,24 +126,26 @@ fn check_leaves_a_missing_version_file_missing() {
 
 /// The verbs 0.8.0 renamed are unknown commands: each exits 2 before it
 /// reads any config, with clap's unrecognized subcommand error.
-#[test]
-fn a_renamed_verb_is_an_unknown_command() {
-    let suite = Suite::new("status-renamed-verb");
+#[rstest]
+#[case::prepare("prepare")]
+#[case::pin("pin")]
+#[case::publish("publish")]
+#[case::assets("assets")]
+fn a_renamed_verb_is_an_unknown_command(#[case] verb: &str) {
+    let suite = Suite::new(&format!("status-renamed-verb-{verb}"));
     let root = suite.scenario("renamed");
-    for verb in ["prepare", "pin", "publish", "assets"] {
-        let output = common::verctl()
-            .current_dir(root.path())
-            .args([verb, "--dry-run", "--color", "never"])
-            .output()
-            .expect("spawn");
-        assert_eq!(output.status.code(), Some(2), "{verb}");
-        assert_eq!(output.stdout, Vec::<u8>::new(), "{verb}");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            stderr.contains(&format!("unrecognized subcommand '{verb}'")),
-            "{stderr}"
-        );
-    }
+    let output = common::verctl()
+        .current_dir(root.path())
+        .args([verb, "--dry-run", "--color", "never"])
+        .output()
+        .expect("spawn");
+    assert_eq!(output.status.code(), Some(2), "{verb}");
+    assert_eq!(output.stdout, Vec::<u8>::new(), "{verb}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(&format!("unrecognized subcommand '{verb}'")),
+        "{stderr}"
+    );
 }
 
 /// `docs` is an unknown command: verctl waits for no docs.rs build, so the
@@ -260,12 +263,16 @@ fn help_leaves_out_the_removed_verbs() {
         !listed_commands.is_empty(),
         "Commands table missing: {text}"
     );
-    for removed in ["prepare", "pin", "publish", "assets"] {
-        assert!(
-            !listed_commands.contains(&removed),
-            "removed verb `{removed}` listed in Commands: {listed_commands:?}"
-        );
-    }
+    let removed: Vec<&str> = listed_commands
+        .iter()
+        .copied()
+        .filter(|name| matches!(*name, "prepare" | "pin" | "publish" | "assets"))
+        .collect();
+    assert_eq!(
+        removed,
+        Vec::<&str>::new(),
+        "removed verb(s) listed in Commands: {listed_commands:?}"
+    );
 }
 
 /// The version report lists follow-up commands under `after`; 0.7 called
