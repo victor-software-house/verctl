@@ -155,6 +155,24 @@ queue:
     notes:
       - Follow-up after VER-192 split and operator directive banning manual for-in-array test-case loops across Rust crates.
 
+  - id: VER-198
+    title: >-
+      Align npm client headers, version-status polling, and publishConfig.tag with
+      npm/bun/pnpm
+    scope: >-
+      crates/registry/src/npm, crates/release/src/publish,
+      openspec/specs/npm-registry-protocol
+    outcome: >-
+      verctl matches npm, bun, pnpm, and yarn on non-interactive OIDC headers, 202
+      async lifecycle polling, and publishConfig.tag, codified in an
+      npm-registry-protocol OpenSpec spec.
+    blocked_by: []
+    acceptance:
+      - 'Send npm-auth-type: web only for interactive NpmWebSession calls, not CI OIDC or static token publishes'
+      - Use npm_version_status during post-publish wait to fail fast on Blocked/Deleted versions and report Staged clearly
+      - Read publishConfig.tag (not top-level tag) as default dist-tag fallback in pack.rs when no explicit dist_tag is configured
+      - Add openspec/specs/npm-registry-protocol/spec.md covering 2xx publish/trust/OIDC responses, 403/409 already-published idempotence, and async 202 validation
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all

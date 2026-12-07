@@ -127,7 +127,7 @@ pub fn npm_version_ready(
             .await
             .map_err(|error| unanswered(error, &tarball_url))?;
         match response.status() {
-            StatusCode::OK => Ok(true),
+            status if status.is_success() => Ok(true),
             StatusCode::NOT_FOUND => Ok(false),
             status
                 if lookup::no_answer(
@@ -273,6 +273,9 @@ pub fn npm_publish(
                     url: url.clone(),
                 }
                 .into())
+            }
+            StatusCode::FORBIDDEN if is_already_published_403(&text) => {
+                Ok(NpmPublishOutcome::AlreadyPublished)
             }
             _ => {
                 let detail = npm_error_reason(&text);
@@ -443,4 +446,10 @@ fn same_origin(url: &str, registry: &str) -> bool {
         return false;
     };
     a.origin() == b.origin()
+}
+
+fn is_already_published_403(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    lower.contains("cannot publish over the previously published")
+        || lower.contains("cannot publish over an existing")
 }

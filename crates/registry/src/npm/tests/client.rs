@@ -147,6 +147,38 @@ async fn mock_publish_accepts_202_staged_response() {
 }
 
 #[tokio::test]
+async fn mock_publish_treats_403_cannot_publish_over_as_already_published() {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+
+    Mock::given(method("PUT"))
+        .and(path("/@acme%2fdup"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "error": "You cannot publish over the previously published versions: 0.0.1."
+        })))
+        .mount(&server)
+        .await;
+
+    let suite = Suite::new("registry-npm-http-403-dup");
+    let dir = suite.scenario("publish-403-dup");
+    let manifest = indoc! {r#"
+        {
+          "name": "@acme/dup",
+          "version": "0.0.1"
+        }
+    "#};
+    let tarball = make_npm_tarball(dir.path(), "dup-0.0.1.tgz", &[("package.json", manifest)]);
+    let packed = inspect_packed_tarball(&tarball, "@acme/dup", "0.0.1", "public", &uri, "latest")
+        .expect("inspect tarball");
+
+    let outcome = spawn_blocking(move || npm_publish(&uri, "tok", &packed, None))
+        .await
+        .expect("join")
+        .expect("403 duplicate publish");
+    assert_eq!(outcome, NpmPublishOutcome::AlreadyPublished);
+}
+
+#[tokio::test]
 async fn mock_publish_handles_conflict_rate_limit_stage_required_and_errors() {
     let server = MockServer::start().await;
     let uri = server.uri();
