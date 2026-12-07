@@ -315,10 +315,11 @@ fn inspects_and_plans_non_cargo_ecosystems(
     #[case] expected_name: &str,
 ) {
     let suite = Suite::new(&format!("init-eco-{}", expected_ecosystem.as_str()));
-    let root = suite.scenario("case-root");
-    root.file(manifest_name, body);
+    let root = suite.scenario("sandbox");
+    root.file(format!("case-root/{manifest_name}"), body);
+    let project_dir = root.path().join("case-root");
 
-    let inspection = inspect(root.path()).expect("inspect");
+    let inspection = inspect(&project_dir).expect("inspect");
     assert_eq!(inspection.packages.len(), 1);
     assert_eq!(inspection.packages[0].ecosystem, expected_ecosystem);
     assert_eq!(inspection.packages[0].name, expected_name);
@@ -332,6 +333,6 @@ fn inspects_and_plans_non_cargo_ecosystems(
             .iter()
             .any(|path| path == ".config/ver.toml")
     );
-    let loaded = Config::load(&root.path().join(".config/ver.toml")).expect("valid config");
+    let loaded = Config::load(&project_dir.join(".config/ver.toml")).expect("valid config");
     assert_eq!(loaded.packages[0].name, expected_name);
 }

@@ -248,11 +248,17 @@ fn build_next_steps(
 
     append_registry_steps(&mut steps, inspection, options);
 
+    let wrote_packslip = files
+        .iter()
+        .any(|file| file.path == PACKSLIP_MANIFEST_PATH && file.action.writes_file());
+    let verify_detail = if wrote_packslip {
+        "Stage `.config/packslip.toml` in git, run `ver check`, and add your first `.changeset/<slug>.md` fragment on your next PR"
+    } else {
+        "Run `ver check` and add your first `.changeset/<slug>.md` fragment on your next PR"
+    };
     steps.push(NextStep {
         title: "Verify configuration".to_owned(),
-        detail:
-            "Run `ver check` and add your first `.changeset/<slug>.md` fragment on your next PR"
-                .to_owned(),
+        detail: verify_detail.to_owned(),
     });
     steps
 }

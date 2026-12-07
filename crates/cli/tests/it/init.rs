@@ -131,7 +131,9 @@ fn init_yes_adopts_cargo_bin_repo_and_passes_ver_check() {
             .is_some_and(|items| items.len() >= 4)
     );
 
-    // Generated config passes `ver check` immediately.
+    // Generated config passes `ver check` once `.config/packslip.toml` is
+    // tracked.
+    git(root.path(), &["add", ".config/packslip.toml"]);
     let check = verctl()
         .current_dir(root.path())
         .args(["check"])

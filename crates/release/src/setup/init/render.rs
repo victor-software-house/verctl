@@ -425,19 +425,17 @@ pub fn render_mise_toml(
     verctl_version: &str,
     packslip: PackslipMode,
 ) -> Result<String> {
-    let mut doc = match existing {
-        Some(raw) => raw
-            .parse::<DocumentMut>()
-            .context("parse existing mise.toml")?,
-        None => {
-            let mut starter = DocumentMut::new();
-            starter["min_version"] = value(DEFAULT_MISE_MIN_VERSION);
-            let mut settings = Table::new();
-            settings["lockfile"] = value(true);
-            settings["locked"] = value(true);
-            starter["settings"] = Item::Table(settings);
-            starter
-        }
+    let mut doc = if let Some(raw) = existing {
+        raw.parse::<DocumentMut>()
+            .context("parse existing mise.toml")?
+    } else {
+        let mut starter = DocumentMut::new();
+        starter["min_version"] = value(DEFAULT_MISE_MIN_VERSION);
+        let mut settings = Table::new();
+        settings["lockfile"] = value(true);
+        settings["locked"] = value(true);
+        starter["settings"] = Item::Table(settings);
+        starter
     };
 
     if !doc.contains_key("tools") {
