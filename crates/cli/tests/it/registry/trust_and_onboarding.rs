@@ -2,11 +2,10 @@ use indoc::indoc;
 use serde_json::Value;
 use tokio::task;
 use verctl::config::Config;
-use verctl::registry_check::{Origin, Report, State, TrustpubOnly};
+use verctl::registry_check::{Origin, State, TrustpubOnly};
 use verctl::registry_token::OWNER;
 use verctl::trust_check;
 use wiremock::MockServer;
-use wiremock::matchers::path;
 
 use super::{
     absent, crates_of, entries, newest, owned_by, refused, registry, repository, trust,

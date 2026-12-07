@@ -5,7 +5,6 @@ use indoc::indoc;
 use serde_json::json;
 use verctl_core::config::ArtifactTable;
 use verctl_test_support::{Root, SnapshotScope, Suite};
-use wiremock::matchers::path;
 
 use super::super::{Declared, Source, ensure_recorded, find_program, release_toml_text, run};
 use super::{

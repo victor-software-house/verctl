@@ -13,7 +13,9 @@ use std::path::Path;
 
 use indoc::{formatdoc, indoc};
 use verctl::config::Config;
-use verctl::{changelog, content, git, pins, prepare, pull_request, release, templates, versions};
+use verctl::{
+    changelog, content, fragment, git, pins, prepare, pull_request, release, templates, versions,
+};
 
 use crate::common;
 use crate::common::{Suite, TestRepo};

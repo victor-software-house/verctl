@@ -2,7 +2,7 @@ use std::path::Path;
 
 use indoc::{formatdoc, indoc};
 
-use super::{prepare, verctl, write_min};
+use super::{prepare, write_min};
 use crate::common;
 use crate::common::{Suite, TestRepo};
 

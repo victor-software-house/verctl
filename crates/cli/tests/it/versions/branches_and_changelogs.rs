@@ -3,7 +3,6 @@ use std::path::Path;
 use indoc::{formatdoc, indoc};
 use verctl::versions::Skip;
 use verctl::{git, versions};
-use wiremock::matchers::path;
 
 use super::{
     ORIGIN, check_cmd, load, repo_with_origin_main, run, track_origin_main, version_pr,

@@ -6,7 +6,7 @@ mod groups_and_version_pr;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use indoc::{formatdoc, indoc};
 use verctl::changelog::VersionPrSection;
@@ -15,7 +15,6 @@ use verctl::driver::{Driver, Format};
 use verctl::fragment::Bump;
 use verctl::prepare::PlanEntry;
 use verctl::{fragment, release};
-use wiremock::matchers::path;
 
 use crate::common;
 use crate::common::{SnapshotScope, Suite, TestRepo};

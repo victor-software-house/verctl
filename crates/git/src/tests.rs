@@ -5,7 +5,7 @@ use std::path::Path;
 
 use indoc::formatdoc;
 use verctl_test_support::{
-    BuiltRepo, GitScenario, SnapshotScope, Suite, TestRepo, fragment as demo_fragment, git,
+    BuiltRepo, GitScenario, SnapshotScope, Suite, TestRepo, fixtures, fragment as demo_fragment,
 };
 
 use super::{

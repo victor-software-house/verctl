@@ -1,5 +1,4 @@
 use indoc::{formatdoc, indoc};
-use wiremock::matchers::path;
 
 use crate::common;
 use crate::common::{SnapshotScope, Suite, TestRepo, demo_root};

@@ -2,11 +2,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
-use indoc::indoc;
 use verctl_core::config::Config;
 use verctl_test_support::{Root, SnapshotScope, Suite};
 
-use super::super::{STOCK_BUILD, STOCK_PREPARE, plan};
+use super::super::{STOCK_BUILD, STOCK_PREPARE, plan, strings};
 use super::{super as parent, planned, with, write_cargo};
 
 /// A root containing `config`'s plan and a prebuilt file that is not

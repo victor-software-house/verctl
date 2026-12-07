@@ -9,7 +9,7 @@ use indoc::indoc;
 use verctl_core::config::Config;
 use verctl_test_support::{Root, SnapshotScope, Suite};
 
-use super::plan;
+use super::{plan, strings};
 
 /// `text` with every line indented by `spaces`, so a block written at the
 /// left margin can sit under a key.

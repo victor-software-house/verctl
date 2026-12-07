@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use indoc::indoc;
 use tokio::task;
 use verctl_core::repo::Repo;
-use verctl_test_support::{Suite, TestRepo, git};
+use verctl_test_support::{Suite, TestRepo};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use super::{fixture, tree_names};
