@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{Args, ValueEnum};
+use clap::{Args, ValueEnum, ValueHint};
 use ctl_core::DryRunArgs;
 use verctl_core::config::Prerelease;
 use verctl_release::Writes;
@@ -72,7 +72,7 @@ impl From<InitTarget> for BuiltinTarget {
 pub struct InitArgs {
     /// Directory inside the repository to initialize. Defaults to the current
     /// working directory (resolved to the covering Git repository root).
-    #[arg(long, value_hint = clap::ValueHint::DirPath)]
+    #[arg(long, value_hint = ValueHint::DirPath)]
     pub path: Option<PathBuf>,
     /// Accept detected repository defaults without prompting.
     #[arg(short = 'y', long)]

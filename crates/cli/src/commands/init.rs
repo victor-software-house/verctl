@@ -46,11 +46,10 @@ fn build_sha() -> Option<&'static str> {
 }
 
 pub(crate) fn init_report(args: &InitArgs, session: InitSession) -> Result<InitReport> {
-    let start = if let Some(path) = &args.path {
-        path.clone()
-    } else {
-        env::current_dir().context("resolve current directory")?
-    };
+    let start = args.path.clone().map_or_else(
+        || env::current_dir().context("resolve current directory"),
+        Ok,
+    )?;
     let inspection = init::inspect(&start)?;
     if inspection.packages.is_empty() {
         bail!(
@@ -147,19 +146,17 @@ fn run_wizard<R: Read, W: Write>(
     }
 
     let mut init_plan = init::plan(inspection, &options)?;
+    rail.note("Planned changes", &plan_preview_lines(&init_plan))?;
     let has_skipped = init_plan
         .files
         .iter()
         .any(|file| file.action == FileAction::Skip);
     if has_skipped {
-        rail.note("Planned changes", &plan_preview_lines(&init_plan))?;
         let overwrite = rail.confirm("Overwrite existing differing files?", ConfirmDefault::No)?;
         if overwrite {
             options.conflict_policy = ConflictPolicy::Overwrite;
             init_plan = init::plan(inspection, &options)?;
         }
-    } else {
-        rail.note("Planned changes", &plan_preview_lines(&init_plan))?;
     }
 
     if !args.dry_run() {

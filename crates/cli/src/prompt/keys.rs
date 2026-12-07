@@ -124,7 +124,7 @@ impl<R: Read> KeyReader<R> {
             b'B' => Ok(Key::Down),
             b'C' => Ok(Key::Right),
             b'D' => Ok(Key::Left),
-            b'0'..=b'9' | b';' | b'?' => {
+            0x30..=0x3f => {
                 self.drain_csi_tail()?;
                 Ok(Key::Unknown)
             }
@@ -133,7 +133,7 @@ impl<R: Read> KeyReader<R> {
     }
 
     fn drain_csi_tail(&mut self) -> io::Result<()> {
-        for _ in 0..8 {
+        for _ in 0..16 {
             if !self.escape_byte_ready() {
                 break;
             }

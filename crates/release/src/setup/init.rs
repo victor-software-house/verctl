@@ -314,7 +314,13 @@ impl MiseState {
     /// Returns `true` when `mise.toml` exists at the repository root.
     #[must_use]
     pub const fn is_present(self) -> bool {
-        matches!(self, Self::Present { .. })
+        matches!(
+            self,
+            Self::Present {
+                has_verctl: _,
+                has_packslip: _,
+            }
+        )
     }
 }
 

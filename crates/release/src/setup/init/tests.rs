@@ -1,3 +1,5 @@
+mod coverage;
+
 use std::fs;
 use std::path::Path;
 
@@ -223,9 +225,15 @@ fn conflict_policy_skips_custom_workflow_until_forced() {
     assert_eq!(forced_entry.action, FileAction::Overwrite);
 }
 
-#[test]
-fn detects_cargo_workspace_internal_pins_and_validates_config() {
-    let suite = Suite::new("init-ws-pins");
+#[rstest]
+#[case::toml(ConfigFormat::Toml, ".config/ver.toml")]
+#[case::yaml(ConfigFormat::Yaml, ".config/ver.yaml")]
+#[case::jsonc(ConfigFormat::Jsonc, ".config/ver.jsonc")]
+fn detects_cargo_workspace_internal_pins_and_validates_config(
+    #[case] format: ConfigFormat,
+    #[case] expected_path: &str,
+) {
+    let suite = Suite::new(&format!("init-ws-pins-{}", format.as_str()));
     let root = suite.scenario("workspace-pins");
     init_git_repo(root.path());
     root.file(
@@ -275,15 +283,16 @@ fn detects_cargo_workspace_internal_pins_and_validates_config() {
     );
 
     let mut options = inspection.recommended_options("0.10.0-rc.8", None);
+    options.config_format = format;
     options.targets = vec![BuiltinTarget::DarwinArm64, BuiltinTarget::LinuxX64Musl];
     let init_plan = plan(&inspection, &options).expect("plan with internal pins");
     let config_file = init_plan
         .files
         .iter()
-        .find(|file| file.path == ".config/ver.toml")
+        .find(|file| file.path == expected_path)
         .expect("config file");
-    let parsed = Config::parse_as(Path::new(".config/ver.toml"), &config_file.contents)
-        .expect("valid config");
+    let parsed =
+        Config::parse_as(Path::new(expected_path), &config_file.contents).expect("valid config");
     assert!(parsed.patterns.contains_key("sample-core-requirement"));
     assert_eq!(parsed.pins.len(), 1);
     let assets = parsed.assets.expect("assets configured");

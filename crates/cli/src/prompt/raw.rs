@@ -1,6 +1,6 @@
 use std::io;
 #[cfg(unix)]
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 #[cfg(unix)]
 use std::mem::MaybeUninit;
 
@@ -38,10 +38,10 @@ fn read_stdin_unix(buf: &mut [u8]) -> io::Result<usize> {
         let count = unsafe { libc::read(libc::STDIN_FILENO, buf.as_mut_ptr().cast(), buf.len()) };
         if count >= 0 {
             return usize::try_from(count)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error));
+                .map_err(|error| io::Error::new(ErrorKind::InvalidData, error));
         }
         let err = io::Error::last_os_error();
-        if err.kind() != io::ErrorKind::Interrupted {
+        if err.kind() != ErrorKind::Interrupted {
             return Err(err);
         }
     }
