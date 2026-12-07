@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use toml_edit::{DocumentMut, Item};
-use verctl_core::{config, detect, members, opt_out};
+use verctl_core::{config, detect, members, opt_out, repo};
 
 use super::{
-    DetectedPackage, ExistingFiles, PACKSLIP_TOOL_KEY, PackageEcosystem, RepoInspection,
-    VERCTL_TOOL_KEY, WorkspacePin,
+    DetectedPackage, ExistingFiles, MiseState, PACKSLIP_TOOL_KEY, PackageEcosystem, RepoInspection,
+    VERCTL_TOOL_KEY, WorkflowState, WorkspacePin,
 };
 use crate::forge;
 
@@ -30,7 +30,10 @@ pub fn inspect(start_dir: &Path) -> Result<RepoInspection> {
         .with_context(|| format!("resolve directory {}", start_dir.display()))?;
     let (root, is_git_repo) = verctl_git::workdir_covering(&canonical_start)
         .map_or((canonical_start, false), |workdir| (workdir, true));
-    let remote = forge::repo(&root).ok();
+    let remote = verctl_git::origin_url(&root)
+        .ok()
+        .and_then(|url| repo::parse_remote(&url).ok())
+        .or_else(|| forge::repo(&root).ok());
     let default_branch = verctl_git::upstream_default_branch(&root)
         .or_else(|| verctl_git::current_branch(&root))
         .unwrap_or_else(|| "main".to_owned());
@@ -544,24 +547,35 @@ fn inspect_existing_files(root: &Path, notices: &mut Vec<String>) -> ExistingFil
         }
     };
     let mise_path = root.join("mise.toml");
-    let has_mise_toml = mise_path.is_file();
-    let (mise_has_verctl, mise_has_packslip) = fs::read_to_string(&mise_path)
-        .ok()
-        .and_then(|raw| raw.parse::<DocumentMut>().ok())
-        .and_then(|doc| {
-            let tools = doc.get("tools")?.as_table_like()?;
-            Some((
-                tools.contains_key(VERCTL_TOOL_KEY),
-                tools.contains_key(PACKSLIP_TOOL_KEY),
-            ))
-        })
-        .unwrap_or((false, false));
+    let mise = if mise_path.is_file() {
+        let (has_verctl, has_packslip) = fs::read_to_string(&mise_path)
+            .ok()
+            .and_then(|raw| raw.parse::<DocumentMut>().ok())
+            .and_then(|doc| {
+                let tools = doc.get("tools")?.as_table_like()?;
+                Some((
+                    tools.contains_key(VERCTL_TOOL_KEY),
+                    tools.contains_key(PACKSLIP_TOOL_KEY),
+                ))
+            })
+            .unwrap_or((false, false));
+        MiseState::Present {
+            has_verctl,
+            has_packslip,
+        }
+    } else {
+        MiseState::Missing
+    };
 
     let workflow_path = root.join(".github/workflows/release.yml");
-    let has_release_workflow = workflow_path.is_file();
-    let workflow_uses_verctl = fs::read_to_string(&workflow_path).is_ok_and(|text| {
-        text.contains("victor-software-house/verctl/.github/workflows/release.yml")
-    });
+    let workflow = if workflow_path.is_file() {
+        let uses_verctl = fs::read_to_string(&workflow_path).is_ok_and(|text| {
+            text.contains("victor-software-house/verctl/.github/workflows/release.yml")
+        });
+        if uses_verctl { WorkflowState::Verctl } else { WorkflowState::Custom }
+    } else {
+        WorkflowState::Missing
+    };
 
     let has_packslip_manifest = root.join(".config/packslip.toml").is_file();
     let has_changeset_dir = root.join(".changeset").is_dir();
@@ -585,11 +599,8 @@ fn inspect_existing_files(root: &Path, notices: &mut Vec<String>) -> ExistingFil
 
     ExistingFiles {
         ver_config,
-        has_mise_toml,
-        mise_has_verctl,
-        mise_has_packslip,
-        has_release_workflow,
-        workflow_uses_verctl,
+        mise,
+        workflow,
         has_packslip_manifest,
         has_changeset_dir,
         competing_tools,

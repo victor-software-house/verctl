@@ -32,15 +32,24 @@ enum RenderTarget {
     Document,
 }
 
+/// Auxiliary repository files offered in the interactive customize flow.
+#[derive(Clone, Copy)]
+enum AuxFile {
+    Mise,
+    Workflow,
+    Changeset,
+}
+
 /// Optional build-time commit SHA baked in by `crates/cli/build.rs`.
 fn build_sha() -> Option<&'static str> {
     option_env!("VERCTL_BUILD_SHA").filter(|sha| !sha.is_empty())
 }
 
 pub(crate) fn init_report(args: &InitArgs, session: InitSession) -> Result<InitReport> {
-    let start = match &args.path {
-        Some(path) => path.clone(),
-        None => env::current_dir().context("resolve current directory")?,
+    let start = if let Some(path) = &args.path {
+        path.clone()
+    } else {
+        env::current_dir().context("resolve current directory")?
     };
     let inspection = init::inspect(&start)?;
     if inspection.packages.is_empty() {
@@ -303,15 +312,9 @@ fn customize_assets_and_files<R: Read, W: Write>(
         }
     }
 
-    #[derive(Clone, Copy)]
-    enum AuxFile {
-        Mise,
-        Workflow,
-        Changeset,
-    }
     let aux_choices = vec![
         Choice::new(AuxFile::Mise, "mise.toml")
-            .hint(if inspection.existing.has_mise_toml {
+            .hint(if inspection.existing.mise.is_present() {
                 "merge verctl pin"
             } else {
                 "create with verctl pin"

@@ -136,13 +136,14 @@ pub enum BuiltinTarget {
     /// Apple Silicon macOS (`aarch64-apple-darwin`, `xcode-27`).
     #[serde(rename = "darwin-arm64")]
     DarwinArm64,
-    /// Linux x86_64 glibc (`x86_64-unknown-linux-gnu`, `ubuntu-26.04`).
+    /// Linux `x86_64` glibc (`x86_64-unknown-linux-gnu`, `ubuntu-26.04`).
     #[serde(rename = "linux-x64")]
     LinuxX64,
     /// Linux arm64 glibc (`aarch64-unknown-linux-gnu`, `ubuntu-26.04-arm`).
     #[serde(rename = "linux-arm64")]
     LinuxArm64,
-    /// Linux x86_64 static musl (`x86_64-unknown-linux-musl`, `ubuntu-26.04`).
+    /// Linux `x86_64` static musl (`x86_64-unknown-linux-musl`,
+    /// `ubuntu-26.04`).
     #[serde(rename = "linux-x64-musl")]
     LinuxX64Musl,
     /// Linux arm64 static musl (`aarch64-unknown-linux-musl`,
@@ -292,24 +293,55 @@ pub struct DetectedPackage {
     pub internal_pins: Vec<WorkspacePin>,
 }
 
+/// State of `mise.toml` at the repository root.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum MiseState {
+    /// No `mise.toml` exists at the repository root.
+    #[default]
+    Missing,
+    /// `mise.toml` exists at the repository root.
+    Present {
+        /// Whether `[tools]` already declares
+        /// `packslip:victor-software-house/verctl`.
+        has_verctl: bool,
+        /// Whether `[tools]` already declares `packslip`.
+        has_packslip: bool,
+    },
+}
+
+impl MiseState {
+    /// Returns `true` when `mise.toml` exists at the repository root.
+    #[must_use]
+    pub const fn is_present(self) -> bool {
+        matches!(self, Self::Present { .. })
+    }
+}
+
+/// State of `.github/workflows/release.yml` at the repository root.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WorkflowState {
+    /// No `.github/workflows/release.yml` exists.
+    #[default]
+    Missing,
+    /// `.github/workflows/release.yml` exists but does not call verctl.
+    Custom,
+    /// `.github/workflows/release.yml` already calls verctl's reusable
+    /// workflow.
+    Verctl,
+}
+
 /// Existing onboarding-relevant files detected in the repository.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct ExistingFiles {
     /// Existing `.config/ver.<ext>` path, if present.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ver_config: Option<String>,
-    /// Whether `mise.toml` exists at the repository root.
-    pub has_mise_toml: bool,
-    /// Whether `mise.toml` already declares
-    /// `packslip:victor-software-house/verctl`.
-    pub mise_has_verctl: bool,
-    /// Whether `mise.toml` already declares `packslip`.
-    pub mise_has_packslip: bool,
-    /// Whether `.github/workflows/release.yml` exists.
-    pub has_release_workflow: bool,
-    /// Whether `.github/workflows/release.yml` already calls verctl's reusable
-    /// workflow.
-    pub workflow_uses_verctl: bool,
+    /// Existing `mise.toml` state at the repository root.
+    pub mise: MiseState,
+    /// Existing `.github/workflows/release.yml` state.
+    pub workflow: WorkflowState,
     /// Whether `.config/packslip.toml` exists.
     pub has_packslip_manifest: bool,
     /// Whether `.changeset/` exists.
@@ -345,6 +377,10 @@ pub struct RepoInspection {
     pub notices: Vec<String>,
 }
 
+#[expect(
+    clippy::ref_option,
+    reason = "serde serialize_with passes &Option<T> by reference"
+)]
 fn serialize_remote<S>(remote: &Option<Repo>, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
