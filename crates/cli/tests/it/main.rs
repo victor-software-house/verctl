@@ -23,6 +23,7 @@ mod examples;
 mod first_publish;
 mod fragment;
 mod gate;
+mod init;
 mod lockfile;
 mod prepare_stage;
 mod publish;

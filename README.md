@@ -9,6 +9,7 @@ Stack-agnostic version management, changelog generation, and release automation 
 `verctl` ships the `ver` executable and is not `@changesets/cli`, Knope, or a `forkctl` verb.
 
 ```sh
+ver init
 ver status
 ver check
 ver check versions
@@ -17,6 +18,19 @@ ver bump
 ver bump --pr
 ver release
 ```
+
+## Quick onboarding
+
+Adopt `verctl` into an existing repository without preinstalling it:
+
+```sh
+mise x packslip:victor-software-house/verctl@latest -- ver init
+```
+
+`ver init` inspects existing manifests (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`, `pyproject.toml`, `go.mod`, `VERSION`) and `mise.toml`.
+On an interactive terminal, it walks through a recommended-defaults fast path or custom setup.
+It surgically merges the `verctl` pin into `mise.toml`, creates `.config/ver.{toml,yaml,jsonc}`, `.github/workflows/release.yml`, optional `.config/packslip.toml`, and `.changeset/README.md`, and prints repository-specific next steps.
+For scripts and agents, run `ver init --yes` (or pass explicit flags / `--input FILE` with optional `--dry-run`, `--force`, and `--format json`).
 
 ## Install
 

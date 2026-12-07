@@ -4,6 +4,7 @@ use serde::Serialize;
 
 mod bump;
 mod check;
+mod init;
 mod registry;
 mod release;
 mod status;
@@ -13,6 +14,7 @@ pub(crate) use bump::{
     BumpReport, CiReport, InstructionsReport, RenderReport, SkillReport, VersionBump,
 };
 pub(crate) use check::{CheckReport, CheckResult, SemverReport, VersionCheckReport};
+pub(crate) use init::{InitFileRow, InitNextStepRow, InitPackageRow, InitReport};
 pub(crate) use release::{
     AssetsReport, CratesReport, PackslipReport, ReleaseReport, VendoredReport,
 };
@@ -26,6 +28,7 @@ pub(crate) use summary::write_release_summary;
 pub(crate) enum Report {
     Instructions(InstructionsReport),
     Skill(SkillReport),
+    Init(InitReport),
     Check(CheckReport),
     Status(StatusReport),
     Bump(BumpReport),
@@ -51,6 +54,7 @@ impl Report {
             Self::Semver(report) => report.notices.push(notice),
             Self::Instructions(_)
             | Self::Skill(_)
+            | Self::Init(_)
             | Self::Check(_)
             | Self::Status(_)
             | Self::Crates(_)
@@ -66,6 +70,7 @@ impl Present for Report {
         match self {
             Self::Instructions(report) => report.present(),
             Self::Skill(report) => report.present(),
+            Self::Init(report) => report.present(),
             Self::Check(report) => report.present(),
             Self::Status(report) => report.present(),
             Self::Bump(report) => report.present(),
@@ -88,6 +93,7 @@ impl Present for Report {
             Self::Crates(report) => report.outcome(),
             Self::Instructions(_)
             | Self::Skill(_)
+            | Self::Init(_)
             | Self::Status(_)
             | Self::Bump(_)
             | Self::Render(_)

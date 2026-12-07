@@ -8,8 +8,10 @@ use semver::Version;
 use verctl_core::config::Prerelease;
 use verctl_release::Writes;
 
+mod init;
 mod release;
 
+pub use init::{InitArgs, InitConfigFormat, InitTarget};
 pub use release::{
     AllowArgs, AssetArgs, BootstrapArgs, DefaultedOption, PackslipArgs, ReleaseArgs,
     ReleaseOptions, ReleaseStep, SubcommandOverrides, TrustArgs,
@@ -68,6 +70,9 @@ pub enum Command {
     Instructions,
     /// Print the installed-version Agent Skill (`SKILL.md`).
     Skill,
+    /// Inspect an existing repository and adopt `verctl` configuration,
+    /// `mise.toml` pin, release workflow, and `.changeset/`.
+    Init(InitArgs),
     /// List pending fragments, the asset plan, and HEAD's incomplete
     /// releases. `--github-output` writes the release workflow's plan.
     Status(StatusArgs),
