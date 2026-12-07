@@ -1,6 +1,6 @@
 //! End-to-end tests for rewriting out-of-range workspace dependency
 //! requirements during `verctl version` and verifying them in `verctl check
-//! versions` (`VER-105`).
+//! versions`.
 
 use std::env;
 use std::path::Path;

@@ -73,7 +73,7 @@ jobs:
         .oxfmtrc.json
         .rumdl.toml
         .typos.toml
-        .ctl/hakkiri.yaml
+        .config/hakkiri.yaml
         Cargo.toml
         bunfig.toml
         clippy.toml
