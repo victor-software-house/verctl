@@ -11,7 +11,7 @@ use verctl::init::{
 };
 
 use crate::presentation::{InitFileRow, InitNextStepRow, InitPackageRow, InitReport};
-use crate::prompt::{Choice, ConfirmDefault, PromptError, Rail, RawGuard, StyleMode};
+use crate::prompt::{Choice, ConfirmDefault, PromptError, Rail, RawGuard, RawStdin, StyleMode};
 
 /// Execution mode resolved by `main` from output format, flags, and TTY state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -54,7 +54,7 @@ pub(crate) fn init_report(args: &InitArgs, session: InitSession) -> Result<InitR
         InitSession::NonInteractive => run_non_interactive(&inspection, args),
         InitSession::Interactive(style) => {
             let _raw = RawGuard::enter().context("enter terminal raw mode")?;
-            let mut rail = Rail::interactive(io::stdin(), io::stderr(), style);
+            let mut rail = Rail::interactive(RawStdin, io::stderr(), style);
             drive_interactive(
                 &mut rail,
                 &inspection,
@@ -199,8 +199,9 @@ fn customize_options<R: Read, W: Write>(
             .packages
             .iter()
             .map(|pkg| {
+                let version = pkg.version.as_deref().unwrap_or("unversioned");
                 Choice::new(pkg.name.clone(), format!("{} ({})", pkg.name, pkg.path))
-                    .hint(format!("{} · {}", pkg.version, pkg.inferred_publisher))
+                    .hint(format!("{version} · {}", pkg.inferred_publisher))
                     .checked()
             })
             .collect();
@@ -359,9 +360,10 @@ fn detected_summary_lines(inspection: &RepoInspection) -> Vec<String> {
         } else {
             format!(" · bins: {}", pkg.binaries.join(", "))
         };
+        let version = pkg.version.as_deref().unwrap_or("unversioned");
         lines.push(format!(
-            "Package: {} {} ({}, publisher: {}){extra}",
-            pkg.name, pkg.version, pkg.path, pkg.inferred_publisher
+            "Package: {} {version} ({}, publisher: {}){extra}",
+            pkg.name, pkg.path, pkg.inferred_publisher
         ));
     }
     if let Some(existing) = &inspection.existing.ver_config {
@@ -455,7 +457,7 @@ fn package_rows(inspection: &RepoInspection) -> Vec<InitPackageRow> {
         .iter()
         .map(|pkg| InitPackageRow {
             name: pkg.name.clone(),
-            version: pkg.version.clone(),
+            version: pkg.version.clone().unwrap_or_else(|| "-".to_owned()),
             via: pkg.inferred_publisher.clone(),
         })
         .collect()

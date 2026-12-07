@@ -11,7 +11,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use verctl_core::config::Prerelease;
 use verctl_core::repo::Repo;
 
@@ -327,7 +327,10 @@ pub struct RepoInspection {
     pub is_git_repo: bool,
     /// Detected GitHub `owner/name` from `origin` or `GITHUB_REPOSITORY`, if
     /// any.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_remote"
+    )]
     pub remote: Option<Repo>,
     /// Default branch inferred from `origin/HEAD` or current branch (`main`
     /// fallback).
@@ -339,6 +342,16 @@ pub struct RepoInspection {
     /// Informational notices surfaced during inspection.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notices: Vec<String>,
+}
+
+fn serialize_remote<S>(remote: &Option<Repo>, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    match remote {
+        Some(repo) => serializer.serialize_str(&format!("{}/{}", repo.owner, repo.name)),
+        None => serializer.serialize_none(),
+    }
 }
 
 impl RepoInspection {

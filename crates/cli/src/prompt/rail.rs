@@ -134,7 +134,7 @@ impl<R: Read, W: Write> Rail<R, W> {
                     self.show_cursor()?;
                     return Err(PromptError::Cancelled);
                 }
-                Key::Backspace | Key::Char(_) => {}
+                Key::Backspace | Key::Char(_) | Key::Unknown => {}
             }
         }
         let summary = if answer { "Yes" } else { "No" };
@@ -185,7 +185,13 @@ impl<R: Read, W: Write> Rail<R, W> {
                     self.show_cursor()?;
                     return Err(PromptError::Cancelled);
                 }
-                Key::Left | Key::Right | Key::Space | Key::Tab | Key::Backspace | Key::Char(_) => {}
+                Key::Left
+                | Key::Right
+                | Key::Space
+                | Key::Tab
+                | Key::Backspace
+                | Key::Char(_)
+                | Key::Unknown => {}
             }
         }
         let chosen = &choices[cursor];
@@ -254,7 +260,12 @@ impl<R: Read, W: Write> Rail<R, W> {
                     self.show_cursor()?;
                     return Err(PromptError::Cancelled);
                 }
-                Key::Left | Key::Right | Key::Tab | Key::Backspace | Key::Char(_) => {}
+                Key::Left
+                | Key::Right
+                | Key::Tab
+                | Key::Backspace
+                | Key::Char(_)
+                | Key::Unknown => {}
             }
         }
         let selected_labels: Vec<&str> = choices
@@ -304,7 +315,7 @@ impl<R: Read, W: Write> Rail<R, W> {
                     self.collapse_cancelled(drawn, title)?;
                     return Err(PromptError::Cancelled);
                 }
-                Key::Up | Key::Down | Key::Left | Key::Right | Key::Tab => {}
+                Key::Up | Key::Down | Key::Left | Key::Right | Key::Tab | Key::Unknown => {}
             }
         }
         let trimmed = buffer.trim().to_owned();

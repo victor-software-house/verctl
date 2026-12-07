@@ -26,6 +26,9 @@ pub(crate) enum Key {
     Cancel,
     /// Printable character.
     Char(char),
+    /// Unrecognized control byte, escape sequence, or invalid UTF-8 byte that
+    /// widgets ignore instead of cancelling.
+    Unknown,
     /// End of input stream.
     Eof,
 }
@@ -82,7 +85,7 @@ impl<R: Read> KeyReader<R> {
             0x1b => self.decode_escape(),
             0x21..=0x7e => Ok(Key::Char(char::from(first))),
             0x80..=0xff => self.decode_utf8(first),
-            _ => Ok(Key::Escape),
+            _ => Ok(Key::Unknown),
         }
     }
 
@@ -108,21 +111,21 @@ impl<R: Read> KeyReader<R> {
             return Ok(Key::Escape);
         };
         if second != b'[' && second != b'O' {
-            return Ok(Key::Escape);
+            return Ok(Key::Unknown);
         }
         let Some(third) = self.read_byte()? else {
-            return Ok(Key::Escape);
+            return Ok(Key::Unknown);
         };
         match third {
             b'A' => Ok(Key::Up),
             b'B' => Ok(Key::Down),
             b'C' => Ok(Key::Right),
             b'D' => Ok(Key::Left),
-            b'0'..=b'9' => {
+            b'0'..=b'9' | b';' | b'?' => {
                 self.drain_csi_tail()?;
-                Ok(Key::Escape)
+                Ok(Key::Unknown)
             }
-            _ => Ok(Key::Escape),
+            _ => Ok(Key::Unknown),
         }
     }
 
@@ -149,7 +152,7 @@ impl<R: Read> KeyReader<R> {
         } else if first & 0b1111_1000 == 0b1111_0000 {
             4
         } else {
-            return Ok(Key::Escape);
+            return Ok(Key::Unknown);
         };
         let mut bytes = [first, 0, 0, 0];
         for slot in bytes.iter_mut().take(width).skip(1) {
@@ -161,7 +164,7 @@ impl<R: Read> KeyReader<R> {
         Ok(str::from_utf8(&bytes[..width])
             .ok()
             .and_then(|text| text.chars().next())
-            .map_or(Key::Escape, Key::Char))
+            .map_or(Key::Unknown, Key::Char))
     }
 }
 

@@ -17,6 +17,12 @@ use super::{Choice, ConfirmDefault, Key, KeyReader, PromptError, Rail, RedrawMod
 #[case::backspace(b"\x7f", Key::Backspace)]
 #[case::cancel_ctrl_c(b"\x03", Key::Cancel)]
 #[case::bare_escape(b"\x1b", Key::Escape)]
+#[case::csi_home_unknown(b"\x1b[H", Key::Unknown)]
+#[case::csi_end_unknown(b"\x1b[F", Key::Unknown)]
+#[case::csi_delete_unknown(b"\x1b[3~", Key::Unknown)]
+#[case::csi_modified_arrow_unknown(b"\x1b[1;2A", Key::Unknown)]
+#[case::ctrl_l_unknown(b"\x0c", Key::Unknown)]
+#[case::invalid_utf8_unknown(b"\xff", Key::Unknown)]
 #[case::utf8_char("é".as_bytes(), Key::Char('é'))]
 #[case::eof(b"", Key::Eof)]
 fn key_reader_decodes_sequences(#[case] raw: &[u8], #[case] expected: Key) {
@@ -118,4 +124,31 @@ fn input_edits_with_backspace_and_cancels_on_ctrl_c() {
         .input("Prerelease tag", "rc", "")
         .expect_err("ctrl-c cancels");
     assert!(matches!(err, PromptError::Cancelled));
+}
+
+#[test]
+fn unknown_escape_and_control_keys_do_not_cancel_widgets() {
+    let mut output = Vec::new();
+    let mut rail = Rail::scripted(
+        Cursor::new(b"\x1b[H\x1b[3~\x0crc\r"),
+        &mut output,
+        StyleMode::Plain,
+        RedrawMode::Linear,
+    );
+    let value = rail
+        .input("Prerelease tag", "rc", "")
+        .expect("unknown keys ignored");
+    assert_eq!(value, "rc");
+
+    let mut confirm_out = Vec::new();
+    let mut confirm_rail = Rail::scripted(
+        Cursor::new(b"\x1b[F\x1b[5~\x0c\r"),
+        &mut confirm_out,
+        StyleMode::Plain,
+        RedrawMode::Linear,
+    );
+    let accepted = confirm_rail
+        .confirm("Use recommended defaults?", ConfirmDefault::Yes)
+        .expect("unknown keys do not cancel confirm");
+    assert!(accepted);
 }

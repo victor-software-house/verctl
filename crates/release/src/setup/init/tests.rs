@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::Path;
 
-use ctl_core::input::Format as InputFormat;
 use indoc::indoc;
 use rstest::rstest;
 use verctl_core::config::{Config, Prerelease};
@@ -283,7 +282,8 @@ fn detects_cargo_workspace_internal_pins_and_validates_config() {
         .iter()
         .find(|file| file.path == ".config/ver.toml")
         .expect("config file");
-    let parsed = Config::parse_as(&config_file.contents, InputFormat::Toml).expect("valid config");
+    let parsed = Config::parse_as(Path::new(".config/ver.toml"), &config_file.contents)
+        .expect("valid config");
     assert!(parsed.patterns.contains_key("sample-core-requirement"));
     assert_eq!(parsed.pins.len(), 1);
     let assets = parsed.assets.expect("assets configured");
