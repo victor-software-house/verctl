@@ -11,9 +11,9 @@
 - [x] 2.2 Implement deterministic renderers (`render.rs`) for `.config/ver.{toml,yaml,jsonc}` (self-validated via `Config::parse_as`), surgical `toml_edit` `mise.toml` merging, `.github/workflows/release.yml`, `.config/packslip.toml`, and `.changeset/README.md`.
 - [x] 2.3 Implement reconciliation planner (`plan.rs`), tailored next steps, dry-run/apply writes, and unit tests (`tests.rs`).
 
-## 3. Zero-Dependency Interactive Rail and CLI (`crates/cli/`)
+## 3. Shared `ctl-core` Interactive Wizard and CLI (`crates/cli/`)
 
-- [x] 3.1 Implement zero-new-dependency interactive rail (`crates/cli/src/prompt/`) with Unix `termios` RAII guard (`libc`), key decoder, vertical-rail widgets (`select`, `multiselect`, `confirm`, `input`, `intro`, `note`, `outro`), and deterministic stream unit tests.
+- [x] 3.1 Wire `ver init` interactive onboarding onto `ctl-core`'s `prompt` feature (`PromptSession`, `Form`, `Select`, `MultiSelect`, `Confirm`, `Input`, and embedded `Document` cards) with `Shift+Tab` back navigation, inline validation, and deterministic `PromptSession::with_io` tests.
 - [x] 3.2 Add `crates/cli/build.rs` to capture CI build commit SHA (`VERCTL_BUILD_SHA` / `GITHUB_SHA`) for workflow ref pinning.
 - [x] 3.3 Wire `ver init` CLI flags (`crates/cli/src/cli/init.rs`), interactive/non-interactive handler (`crates/cli/src/commands/init.rs`), `InitReport` presentation (`crates/cli/src/presentation/init.rs`), and integration tests (`crates/cli/tests/it/init.rs`).
 

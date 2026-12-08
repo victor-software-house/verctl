@@ -1,6 +1,9 @@
 use std::io::Cursor;
 
 use clap::Parser;
+use ctl_core::prelude::ColorMode;
+use ctl_core::prompt::{PromptOptions, PromptSession};
+use ctl_core::term::{Color, Terminal};
 use indoc::indoc;
 use verctl::cli::{Cli, Command, InitArgs};
 use verctl::config::{Config, Prerelease};
@@ -8,13 +11,18 @@ use verctl::init;
 use verctl_test_support::{Suite, git};
 
 use super::{InitSession, drive_interactive, init_report};
-use crate::prompt::{Rail, RedrawMode, StyleMode};
 
 fn parse_init_args(words: &[&str]) -> InitArgs {
     let Command::Init(args) = Cli::parse_from(words).command else {
         panic!("expected init command");
     };
     args
+}
+
+fn scripted_session(keys: &[u8]) -> PromptSession<Cursor<Vec<u8>>, Vec<u8>> {
+    let terminal = Terminal::pipe(Color::Never).with_width(88);
+    let options = PromptOptions::new().color(ColorMode::Never).width(88);
+    PromptSession::with_io(Cursor::new(keys.to_vec()), Vec::new(), terminal, options)
 }
 
 #[test]
@@ -44,15 +52,9 @@ fn interactive_fast_path_accepts_defaults_and_writes_files() {
 
     let inspection = init::inspect(root.path()).expect("inspect");
     let args = parse_init_args(&["ver", "init"]);
-    let mut output = Vec::new();
-    let mut rail = Rail::scripted(
-        Cursor::new(b"\r\r"),
-        &mut output,
-        StyleMode::Plain,
-        RedrawMode::Linear,
-    );
+    let mut session = scripted_session(b"\r\r");
     let report = drive_interactive(
-        &mut rail,
+        &mut session,
         &inspection,
         &args,
         "0.10.0-rc.8",
@@ -68,8 +70,8 @@ fn interactive_fast_path_accepts_defaults_and_writes_files() {
     assert!(root.path().join(".config/packslip.toml").exists());
     assert!(root.path().join(".changeset/README.md").exists());
 
-    let rail_text = String::from_utf8(output).expect("utf8 rail");
-    assert_eq!(rail_text.lines().last(), Some("└  Configured verctl."));
+    let output = String::from_utf8(session.into_writer()).expect("utf8 rail");
+    assert_eq!(output.lines().last(), Some("└  ✔  Configured verctl."));
 }
 
 #[test]
@@ -80,14 +82,8 @@ fn interactive_declining_write_leaves_repository_untouched() {
 
     let inspection = init::inspect(root.path()).expect("inspect");
     let args = parse_init_args(&["ver", "init"]);
-    let mut output = Vec::new();
-    let mut rail = Rail::scripted(
-        Cursor::new(b"\rn"),
-        &mut output,
-        StyleMode::Plain,
-        RedrawMode::Linear,
-    );
-    let report = drive_interactive(&mut rail, &inspection, &args, "0.10.0-rc.8", None)
+    let mut session = scripted_session(b"\rn\r");
+    let report = drive_interactive(&mut session, &inspection, &args, "0.10.0-rc.8", None)
         .expect("declining write returns cancelled report");
 
     assert!(report.cancelled);
@@ -95,7 +91,7 @@ fn interactive_declining_write_leaves_repository_untouched() {
 }
 
 #[test]
-fn interactive_customize_flow_handles_multi_package_yaml_and_overwrite() {
+fn interactive_customize_flow_handles_multi_package_yaml_backtab_and_overwrite() {
     let suite = Suite::new("init-interactive-customize");
     let root = suite.scenario("polyglot");
     git(root.path(), &["init", "-b", "main"]);
@@ -146,15 +142,22 @@ fn interactive_customize_flow_handles_multi_package_yaml_and_overwrite() {
 
     let inspection = init::inspect(root.path()).expect("inspect");
     let args = parse_init_args(&["ver", "init"]);
-    let mut output = Vec::new();
-    let script = b"n\r\r\rgithub:org:team, maintainer\rrc\r\ry\ryy";
-    let mut rail = Rail::scripted(
-        Cursor::new(script.as_slice()),
-        &mut output,
-        StyleMode::Plain,
-        RedrawMode::Linear,
-    );
-    let report = drive_interactive(&mut rail, &inspection, &args, "0.10.0-rc.8", None)
+    let script = b"\
+n\r\
+\r\
+\r\
+\x1b[Z\
+\r\
+\r\
+bad owner\r\x15github:org:team, maintainer\r\
+BAD-TAG\r\x15rc\r\
+\r\
+\r\
+\r\
+y\r\
+\r";
+    let mut session = scripted_session(script);
+    let report = drive_interactive(&mut session, &inspection, &args, "0.10.0-rc.8", None)
         .expect("customize flow");
 
     assert!(!report.cancelled);
@@ -191,30 +194,24 @@ fn interactive_customize_dry_run_can_disable_targets_and_aux_files() {
 
     let inspection = init::inspect(root.path()).expect("inspect");
     let args = parse_init_args(&["ver", "init", "--dry-run"]);
-    let mut output = Vec::new();
-    let script = b"n\x1b[B\x1b[B\r\r\r\raa\ra\r";
-    let mut rail = Rail::scripted(
-        Cursor::new(script.as_slice()),
-        &mut output,
-        StyleMode::Plain,
-        RedrawMode::Linear,
-    );
-    let report = drive_interactive(&mut rail, &inspection, &args, "0.10.0-rc.8", None)
+    let script = b"n\r\x1b[B\x1b[B\r\r\r\raa\ra\r";
+    let mut session = scripted_session(script);
+    let report = drive_interactive(&mut session, &inspection, &args, "0.10.0-rc.8", None)
         .expect("dry-run customize");
 
     assert!(report.dry_run);
     assert_eq!(report.written, Vec::<String>::new());
     assert!(!root.path().join(".config/ver.jsonc").exists());
-    let rail_text = String::from_utf8(output).expect("utf8 rail");
+    let output = String::from_utf8(session.into_writer()).expect("utf8 rail");
     assert_eq!(
-        rail_text.lines().last(),
-        Some("└  Dry run complete — nothing written.")
+        output.lines().last(),
+        Some("└  ✔  Dry run complete; nothing written.")
     );
 }
 
 #[test]
-fn interactive_ctrl_c_and_invalid_prerelease_return_errors() {
-    let suite = Suite::new("init-interactive-errors");
+fn interactive_ctrl_c_cancels_cleanly() {
+    let suite = Suite::new("init-interactive-cancel");
     let root = suite.scenario("cargo-lib");
     root.file(
         "Cargo.toml",
@@ -230,28 +227,16 @@ fn interactive_ctrl_c_and_invalid_prerelease_return_errors() {
     let inspection = init::inspect(root.path()).expect("inspect");
     let args = parse_init_args(&["ver", "init"]);
 
-    let mut cancel_out = Vec::new();
-    let mut cancel_rail = Rail::scripted(
-        Cursor::new(b"\x03"),
-        &mut cancel_out,
-        StyleMode::Plain,
-        RedrawMode::Linear,
-    );
-    let cancel_err = drive_interactive(&mut cancel_rail, &inspection, &args, "0.10.0-rc.8", None)
-        .expect_err("ctrl-c cancels");
+    let mut cancel_session = scripted_session(b"\x03");
+    let cancel_err =
+        drive_interactive(&mut cancel_session, &inspection, &args, "0.10.0-rc.8", None)
+            .expect_err("ctrl-c cancels");
     assert_eq!(cancel_err.to_string(), "init canceled");
-
-    let mut bad_out = Vec::new();
-    let bad_script = b"n\r\r\rBAD-TAG\r";
-    let mut bad_rail = Rail::scripted(
-        Cursor::new(bad_script.as_slice()),
-        &mut bad_out,
-        StyleMode::Plain,
-        RedrawMode::Linear,
+    let output = String::from_utf8(cancel_session.into_writer()).expect("utf8 rail");
+    assert_eq!(
+        output.lines().last(),
+        Some("└  ✘  Canceled. No files were written.")
     );
-    let bad_err = drive_interactive(&mut bad_rail, &inspection, &args, "0.10.0-rc.8", None)
-        .expect_err("invalid prerelease fails");
-    assert_eq!(bad_err.to_string(), "invalid prerelease tag");
 }
 
 #[test]
@@ -263,8 +248,11 @@ fn init_report_with_path_errors_when_no_manifests_exist() {
 
     let err =
         init_report(&args, InitSession::NonInteractive).expect_err("empty repository must fail");
-    assert!(
-        err.to_string().contains("no supported package manifests"),
-        "{err}"
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "no supported package manifests found in {}: expected Cargo.toml, package.json, pnpm-workspace.yaml, pyproject.toml, go.mod, or VERSION",
+            root.path().canonicalize().expect("canon").display()
+        )
     );
 }
