@@ -211,16 +211,16 @@ fn mock_web_session_drop_inside_async_runtime_revokes_without_panicking() {
     });
 
     let warnings: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let sink_sync = Arc::clone(&warnings);
+    let first_sink = Arc::clone(&warnings);
     let sync_session = NpmWebSession::login(&uri, "dev-box", |_, _| Ok(()))
         .expect("sync web login")
-        .with_warning_sink(move |msg| sink_sync.lock().expect("lock").push(msg.to_owned()));
+        .with_warning_sink(move |msg| first_sink.lock().expect("lock").push(msg.to_owned()));
     assert_eq!(sync_session.close(), NpmTokenRevocation::Revoked);
 
-    let sink_async = Arc::clone(&warnings);
+    let second_sink = Arc::clone(&warnings);
     let async_session = NpmWebSession::login(&uri, "dev-box", |_, _| Ok(()))
         .expect("async web login")
-        .with_warning_sink(move |msg| sink_async.lock().expect("lock").push(msg.to_owned()));
+        .with_warning_sink(move |msg| second_sink.lock().expect("lock").push(msg.to_owned()));
 
     // Dropping directly inside an active Tokio runtime delegates revocation to
     // a clean worker thread instead of nesting block_on or panicking.
