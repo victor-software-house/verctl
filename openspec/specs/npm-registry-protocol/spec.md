@@ -71,3 +71,14 @@ An explicit non-default dist-tag (such as `"rc"` for release candidates) SHALL t
 
 - **WHEN** `package.json` declares `"publishConfig": {"tag": "latest"}` and `inspect_packed_tarball` runs with `dist_tag = "rc"`
 - **THEN** `dist-tags` in the publish document uses `"rc"`
+
+### Requirement: Interactive web-auth OTP tokens are single-use per HTTP operation
+
+`InteractiveStepMachine::on_reply` SHALL evict `cached_otp` when an operation completes with `Ready`, in addition to evicting it on `401` and `429`.
+Each subsequent HTTP call in `NpmWebSession` (such as `POST /-/package/<escaped-name>/trust` after `GET /-/package/<escaped-name>/trust`) SHALL start with no `npm-otp` header so npm issues fresh `authUrl` and `doneUrl` challenge URLs instead of rejecting a spent `npm-otp` with `401` without challenge URLs.
+
+#### Scenario: Creating trust after listing trust starts without the spent list OTP
+
+- **WHEN** `GET /-/package/@acme%2fweb/trust` consumes a browser OTP and succeeds, and `NpmWebSession::ensure_github_trust` then calls `POST /-/package/@acme%2fweb/trust`
+- **THEN** the first `POST /-/package/@acme%2fweb/trust` request carries no `npm-otp` header
+- **AND** resolves a fresh `401` `authUrl`/`doneUrl` challenge when npm requires 2FA

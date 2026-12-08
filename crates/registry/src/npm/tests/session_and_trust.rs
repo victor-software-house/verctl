@@ -5,7 +5,7 @@ use reqwest::header::{HeaderMap, HeaderValue, WWW_AUTHENTICATE};
 use serde_json::json;
 use tokio::task::spawn_blocking;
 use verctl_test_support::{SnapshotScope, Suite};
-use wiremock::matchers::{header, method, path};
+use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::make_npm_tarball;
@@ -171,15 +171,16 @@ async fn mock_web_session_handles_otp_publish_and_trust() {
     let server = MockServer::start().await;
     let uri = server.uri();
 
-    let done_url = format!("{uri}/-/v1/done?otp=1");
+    let done_pub = format!("{uri}/-/v1/done?otp=pub");
+    let done_trust = format!("{uri}/-/v1/done?otp=trust");
     Mock::given(method("PUT"))
         .and(path("/@acme%2fweb"))
         .respond_with(
             ResponseTemplate::new(401)
                 .insert_header("www-authenticate", "OTP")
                 .set_body_json(json!({
-                    "authUrl": format!("{uri}/auth/otp"),
-                    "doneUrl": done_url,
+                    "authUrl": format!("{uri}/auth/otp-pub"),
+                    "doneUrl": done_pub,
                 })),
         )
         .up_to_n_times(1)
@@ -187,12 +188,19 @@ async fn mock_web_session_handles_otp_publish_and_trust() {
         .await;
     Mock::given(method("GET"))
         .and(path("/-/v1/done"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "token": "otp_999" })))
+        .and(query_param("otp", "pub"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "token": "otp_pub" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/-/v1/done"))
+        .and(query_param("otp", "trust"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "token": "otp_trust" })))
         .mount(&server)
         .await;
     Mock::given(method("PUT"))
         .and(path("/@acme%2fweb"))
-        .and(header("npm-otp", "otp_999"))
+        .and(header("npm-otp", "otp_pub"))
         .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "ok": true })))
         .mount(&server)
         .await;
@@ -203,8 +211,20 @@ async fn mock_web_session_handles_otp_publish_and_trust() {
         .await;
     Mock::given(method("POST"))
         .and(path("/-/package/@acme%2fweb/trust"))
-        .and(header("npm-otp", "otp_999"))
+        .and(header("npm-otp", "otp_trust"))
         .respond_with(ResponseTemplate::new(201))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/-/package/@acme%2fweb/trust"))
+        .respond_with(
+            ResponseTemplate::new(401)
+                .insert_header("www-authenticate", "OTP")
+                .set_body_json(json!({
+                    "authUrl": format!("{uri}/auth/otp-trust"),
+                    "doneUrl": done_trust,
+                })),
+        )
         .mount(&server)
         .await;
 
@@ -243,8 +263,18 @@ async fn mock_web_session_handles_otp_publish_and_trust() {
 
     assert_eq!(pub_res, NpmPublishOutcome::Published);
     assert_eq!(trust_res, NpmTrustEnsure::Created);
-    assert_eq!(opened.len(), 1);
-    assert!(opened[0].1.ends_with("/auth/otp"));
+    assert_eq!(opened.len(), 2);
+    assert!(opened[0].1.ends_with("/auth/otp-pub"));
+    assert!(opened[1].1.ends_with("/auth/otp-trust"));
+    let requests = server.received_requests().await.expect("recorded requests");
+    let trust_get = requests
+        .iter()
+        .find(|req| req.method == "GET" && req.url.path() == "/-/package/@acme%2fweb/trust")
+        .expect("GET /trust recorded");
+    assert!(
+        !trust_get.headers.contains_key("npm-otp"),
+        "GET /trust must not reuse the consumed publish OTP"
+    );
 }
 
 #[tokio::test]

@@ -36,10 +36,12 @@ fn interactive_step_machine_evicts_otp_on_rate_limit_and_401() {
     assert_eq!(act2, InteractiveAction::ResolveOtp(sample_urls()));
     assert_eq!(otp, None, "401 must evict stale OTP before fresh prompt");
 
+    otp = Some("fresh-otp".to_owned());
     let act3 = machine
         .on_reply(&mut otp, InteractiveReply::Ready("ok"))
         .expect("ready completes");
     assert_eq!(act3, InteractiveAction::Complete("ok"));
+    assert_eq!(otp, None, "Ready must evict consumed single-use OTP");
 }
 
 #[test]
@@ -114,7 +116,10 @@ fn run_interactive_step_template_driver_chains_429_and_401_cleanly() {
         ]
     );
     assert_eq!(slept, vec![Duration::from_secs(3)]);
-    assert_eq!(cached_otp.as_deref(), Some("fresh-otp"));
+    assert_eq!(
+        cached_otp, None,
+        "completed step must clear single-use OTP before the next operation"
+    );
 }
 
 #[rstest]
