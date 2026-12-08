@@ -462,9 +462,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-core"
-version = "0.9.0-rc.4"
+version = "0.9.0-rc.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45e8872ad28c878892af6439ba5ea1a1f666f44ff135cf16d518b7279b5bbb64"
+checksum = "79c16b46fcd6f6bc7082d627cdcce4e532c116bdd95a2e0544509e03b6576b0e"
 dependencies = [
  "anyhow",
  "clap",
@@ -483,18 +483,18 @@ dependencies = [
 
 [[package]]
 name = "ctl-fixture"
-version = "0.9.0-rc.4"
+version = "0.9.0-rc.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5df4baecd2701f601434b41ff38f545a64b8bcc5c67fd45dc1cd5f9187707012"
+checksum = "9f58601090e90e0bf65bf7faf2380cecfa40e23bd2ebe92252e169d278ccbb5b"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "ctl-input"
-version = "0.9.0-rc.4"
+version = "0.9.0-rc.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a42fb03604049df96dc3cbf78de93aa2be240c3ae35724db2addee64ad20d027"
+checksum = "5d2ae05aa7f1093138ee41767ac071bc10743282775e48663abda44b2cdbdc2a"
 dependencies = [
  "document-features",
  "garde",
@@ -505,18 +505,18 @@ dependencies = [
 
 [[package]]
 name = "ctl-layout"
-version = "0.9.0-rc.4"
+version = "0.9.0-rc.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "93ed73f6697f03813194f7a4e0eed471f45d9632b3979f91da59f786c3f2e833"
+checksum = "24062445d65bb61eb8a8d116544e8da49187142c9713cc468d2ecddadf21616b"
 dependencies = [
  "ctl-text",
 ]
 
 [[package]]
 name = "ctl-term"
-version = "0.9.0-rc.4"
+version = "0.9.0-rc.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c135ea583e827fa333c12fcd07823ae72e0a2d2d126a11a009601260c9c7abe"
+checksum = "298403d6ddc68b925e015cb1b397c2d01b0f15a572a0e03055ce7da8f316be66"
 dependencies = [
  "anstyle",
  "ctl-text",
@@ -526,9 +526,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-text"
-version = "0.9.0-rc.4"
+version = "0.9.0-rc.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c73b696ef2f0ce92470b4223231e1ff226554a92956658365c0878277bb546ae"
+checksum = "b506c867df085d1d22413420d4cfd1547dbc404f2bde6fba23206ab3840b8e86"
 dependencies = [
  "anstyle",
  "unicode-bidi",

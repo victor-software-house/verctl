@@ -83,10 +83,7 @@ async fn a_rate_limit_on_the_second_crate_leaves_the_draft_and_no_tag() {
     assert!(!output.status.success(), "{output:?}");
     insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
     the remote server responded with an error (status 429 Too Many Requests): Please try again after Fri, 13 Nov 2026 19:00:00 GMT or email help@crates.io
-    ver: app@0.4.0: the registry's rate limit stopped the upload (try again after
-    Fri, 13 Nov 2026 19:00:00 GMT). No tag exists until the draft Release is
-    published, after the last upload. Rerun release then: it skips every crate the
-    registry already lists.
+    ver: app@0.4.0: the registry's rate limit stopped the upload (try again after Fri, 13 Nov 2026 19:00:00 GMT). No tag exists until the draft Release is published, after the last upload. Rerun release then: it skips every crate the registry already lists.
     ");
     let seen = requests(&server).await;
     assert!(
@@ -335,11 +332,7 @@ async fn a_missing_tarball_fails_before_any_write() {
     SnapshotScope::new()
         .path(dir.path(), "<assets-dir>")
         .bind(|| {
-            insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-            ver: --assets-dir <assets-dir> lacks
-            core_0.4.0_linux_x64.tar.gz, which the release declares; build them with release
-            asset, or pass --skip-assets to release without them
-            ");
+            insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"ver: --assets-dir <assets-dir> lacks core_0.4.0_linux_x64.tar.gz, which the release declares; build them with release asset, or pass --skip-assets to release without them");
         });
     let seen = requests(&server).await;
     assert!(

@@ -1,3 +1,4 @@
+use std::fs;
 use std::io::Cursor;
 
 use clap::Parser;
@@ -250,7 +251,7 @@ github:org:team\r\
     assert!(!report.cancelled);
     let loaded = Config::load(&root.path().join(".config/ver.toml")).expect("load ver.toml");
     assert_eq!(loaded.owners, None);
-    let raw = std::fs::read_to_string(root.path().join(".config/ver.toml")).expect("read config");
+    let raw = fs::read_to_string(root.path().join(".config/ver.toml")).expect("read config");
     assert!(!raw.contains("github:org:team"));
 }
 

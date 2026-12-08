@@ -39,7 +39,7 @@ fn prepare_refuses_auto_merge() {
     insta::assert_snapshot!(stderr, @"
     ver: unexpected argument '--auto-merge' found
 
-    Usage: ver bump --pr
+    Usage: ver bump [OPTIONS]
 
     For more information, try '--help'.
     ");

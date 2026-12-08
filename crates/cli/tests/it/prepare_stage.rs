@@ -112,10 +112,7 @@ fn after_unexpected_path_fails() {
     let output = prepare(repo.path());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    insta::assert_snapshot!(stderr, @"
-    ver: version produced unexpected paths (declare them in prepare.stage):
-    secret.env
-    ");
+    insta::assert_snapshot!(stderr, @"ver: version produced unexpected paths (declare them in prepare.stage): secret.env");
 }
 
 #[test]
@@ -260,10 +257,7 @@ fn a_pin_naming_no_configured_package_is_refused() {
         !output.status.success(),
         "an undeclared pin package must fail config validation"
     );
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"
-    ver: .config/ver.yaml:7:14: pins[0].package: "ghost" is not a declared package;
-    name one listed under packages
-    "#);
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"ver: .config/ver.yaml:7:14: pins[0].package: "ghost" is not a declared package; name one listed under packages"#);
     assert_eq!(
         repo.root().read("pinned.toml"),
         body,
