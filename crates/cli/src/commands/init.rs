@@ -228,6 +228,9 @@ fn customize_options<R: Read, W: Write>(
         })
         .ask_step(build_publisher_step, |state, publisher| {
             state.options.publisher_override = publisher;
+            if !uses_cargo_publisher(state) {
+                state.options.owners.clear();
+            }
         })
         .ask_step_when(uses_cargo_publisher, build_owners_step, |state, raw| {
             state.options.owners = parse_owners(&raw);

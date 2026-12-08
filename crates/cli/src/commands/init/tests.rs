@@ -3,7 +3,7 @@ use std::io::Cursor;
 use clap::Parser;
 use ctl_core::prelude::ColorMode;
 use ctl_core::prompt::{PromptOptions, PromptSession};
-use ctl_core::term::{Color, Terminal};
+use ctl_core::term::{DetectOptions, Probe, Terminal};
 use indoc::indoc;
 use verctl::cli::{Cli, Command, InitArgs};
 use verctl::config::{Config, Prerelease};
@@ -20,7 +20,12 @@ fn parse_init_args(words: &[&str]) -> InitArgs {
 }
 
 fn scripted_session(keys: &[u8]) -> PromptSession<Cursor<Vec<u8>>, Vec<u8>> {
-    let terminal = Terminal::pipe(Color::Never).with_width(88);
+    let terminal = Terminal::from_probe(
+        Probe::Redirected,
+        ColorMode::Never.into(),
+        DetectOptions::new().width(88),
+        &|_| None,
+    );
     let options = PromptOptions::new().color(ColorMode::Never).width(88);
     PromptSession::with_io(Cursor::new(keys.to_vec()), Vec::new(), terminal, options)
 }
@@ -207,6 +212,46 @@ fn interactive_customize_dry_run_can_disable_targets_and_aux_files() {
         output.lines().last(),
         Some("└  ✔  Dry run complete; nothing written.")
     );
+}
+
+#[test]
+fn interactive_switching_publisher_away_from_cargo_clears_stale_owners() {
+    let suite = Suite::new("init-interactive-clear-owners");
+    let root = suite.scenario("cargo-lib");
+    root.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "sample-lib"
+            version = "0.1.0"
+            edition = "2024"
+        "#},
+    );
+    root.file("src/lib.rs", "");
+
+    let inspection = init::inspect(root.path()).expect("inspect");
+    let args = parse_init_args(&["ver", "init"]);
+    let script = b"\
+n\r\
+\r\
+\r\
+github:org:team\r\
+\x1b[Z\
+\x1b[Z\
+\x1b[B\x1b[B\x1b[B\x1b[B\r\
+\r\
+\r\
+\r\
+\r";
+    let mut session = scripted_session(script);
+    let report = drive_interactive(&mut session, &inspection, &args, "0.10.0-rc.8", None)
+        .expect("switch away from cargo");
+
+    assert!(!report.cancelled);
+    let loaded = Config::load(&root.path().join(".config/ver.toml")).expect("load ver.toml");
+    assert_eq!(loaded.owners, None);
+    let raw = std::fs::read_to_string(root.path().join(".config/ver.toml")).expect("read config");
+    assert!(!raw.contains("github:org:team"));
 }
 
 #[test]
