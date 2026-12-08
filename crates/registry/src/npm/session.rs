@@ -138,7 +138,18 @@ impl<'a> NpmWebSession<'a> {
             return NpmTokenRevocation::AlreadyInvalid;
         }
         self.revoke_on_drop = false;
-        let outcome = revoke_web_token(self.registry, &self.token);
+        let outcome = if Handle::try_current().is_ok() {
+            let registry = self.registry.to_owned();
+            let token = self.token.clone();
+            thread::spawn(move || revoke_web_token(&registry, &token))
+                .join()
+                .unwrap_or_else(|_| NpmTokenRevocation::Failed {
+                    status: None,
+                    reason: "revocation worker thread panicked".to_owned(),
+                })
+        } else {
+            revoke_web_token(self.registry, &self.token)
+        };
         if let NpmTokenRevocation::Failed { status: _, reason } = &outcome {
             let message = format!("could not revoke temporary npm web-login token: {reason}");
             (self.on_warn)(&message);
@@ -315,11 +326,9 @@ impl Drop for NpmWebSession<'_> {
         if !self.revoke_on_drop {
             return;
         }
-        if thread::panicking() || Handle::try_current().is_ok() {
+        if thread::panicking() {
             self.revoke_on_drop = false;
-            (self.on_warn)(
-                "skipped revoking temporary npm web-login token during async or unwinding teardown",
-            );
+            (self.on_warn)("skipped revoking temporary npm web-login token while unwinding");
             return;
         }
         let _ = self.revoke_if_owned();

@@ -180,7 +180,7 @@ async fn mock_web_session_revokes_only_login_tokens_and_warns_without_failing() 
 }
 
 #[test]
-fn mock_web_session_drop_inside_async_runtime_warns_without_panicking() {
+fn mock_web_session_drop_inside_async_runtime_revokes_without_panicking() {
     let rt = Builder::new_current_thread()
         .enable_all()
         .build()
@@ -201,27 +201,36 @@ fn mock_web_session_drop_inside_async_runtime_warns_without_panicking() {
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "token": "async_tok" })))
             .mount(&server)
             .await;
+        Mock::given(method("DELETE"))
+            .and(path("/-/user/token/async_tok"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(2)
+            .mount(&server)
+            .await;
         (server, uri)
     });
 
     let warnings: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let sink = Arc::clone(&warnings);
-    let session = NpmWebSession::login(&uri, "dev-box", |_, _| Ok(()))
-        .expect("web login")
-        .with_warning_sink(move |msg| sink.lock().expect("lock").push(msg.to_owned()));
+    let sink_sync = Arc::clone(&warnings);
+    let sync_session = NpmWebSession::login(&uri, "dev-box", |_, _| Ok(()))
+        .expect("sync web login")
+        .with_warning_sink(move |msg| sink_sync.lock().expect("lock").push(msg.to_owned()));
+    assert_eq!(sync_session.close(), NpmTokenRevocation::Revoked);
 
-    // Dropping directly inside an active Tokio runtime must not nest block_on
-    // or panic.
+    let sink_async = Arc::clone(&warnings);
+    let async_session = NpmWebSession::login(&uri, "dev-box", |_, _| Ok(()))
+        .expect("async web login")
+        .with_warning_sink(move |msg| sink_async.lock().expect("lock").push(msg.to_owned()));
+
+    // Dropping directly inside an active Tokio runtime delegates revocation to
+    // a clean worker thread instead of nesting block_on or panicking.
     rt.block_on(async {
-        drop(session);
+        drop(async_session);
     });
     drop(server);
 
-    let recorded = warnings.lock().expect("lock").join("\n");
-    SnapshotScope::new().omit_expression().bind(|| {
-        insta::assert_snapshot!(
-            recorded,
-            @"skipped revoking temporary npm web-login token during async or unwinding teardown"
-        );
-    });
+    assert!(
+        warnings.lock().expect("lock").is_empty(),
+        "successful sync and async-runtime revocations must not warn"
+    );
 }
