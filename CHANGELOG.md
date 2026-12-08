@@ -1,5 +1,13 @@
 # Changelog
 
+## verctl [0.10.0-rc.10](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.9...v0.10.0-rc.10) - 2026-12-08
+
+### Breaking
+
+- Read pull request labels live from the GitHub API on `pull_request`, `pull_request_target`, and `merge_group` events in `ver check registry`.
+  Route every `GITHUB_EVENT_PATH` read through one shared `verctl_core::env::EventPayload` reader and replace `gate::Event::PullRequest { labels }` with `gate::Event::PullRequest { pull_request }`.
+  Downgrade missing default-branch crates awaiting bootstrap to `new` during `verctl: repair-release` repairs while keeping owner, `trustpub_only`, and `0.0.0` proofs enforced ([#629](https://github.com/victor-software-house/verctl/pull/629)).
+
 ## verctl [0.10.0-rc.9](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.8...v0.10.0-rc.9) - 2026-12-08
 
 - Revoke temporary npm web-login tokens best-effort on `NpmWebSession` exit via `DELETE /-/user/token/<token>`.
