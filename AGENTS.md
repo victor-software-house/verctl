@@ -85,8 +85,9 @@ Breaking library changes target the `next` branch, merging `main` back into `nex
 Before uploading, it proves that the default branch contains `HEAD` and that `.github/workflows/` matches the default tip (each overridable via `--allow-*`, recorded under `allowed`).
 It creates a draft GitHub Release with no tag, uploads declared tarballs, publishes registries in config order, and publishes the draft last to create the tag.
 
-`ver check registry` enforces the release gate on `pull_request`, `pull_request_target`, and `merge_group` events (requiring `GITHUB_TOKEN`) whenever an incomplete release exists on the default branch matching the merge-base version, waiting up to `--release-wait` seconds (default 1800) for an active `release_workflow` run.
-`verctl: repair-release` passes the gate when only release/CI plumbing changed; `verctl: bypass-gate` bypasses only the gate.
+`ver check registry` enforces the release gate on `pull_request`, `pull_request_target`, and `merge_group` events (requiring `GITHUB_TOKEN`) whenever an incomplete release exists on the default branch matching the merge-base version.
+It waits up to `--release-wait` seconds (default 1800) for an active `release_workflow` run and reads pull request labels live from the GitHub API.
+`verctl: repair-release` passes the gate and downgrades missing default-branch crates awaiting bootstrap to `new` when only release/CI plumbing changed; `verctl: bypass-gate` bypasses only the gate.
 `ver status` reports default-branch rule enforcement (`merge queue`, `rulesets without a queue`, `neither`, or unknown with reason) without failing on missing tokens.
 
 ## Git

@@ -351,6 +351,10 @@ impl Row {
     #[must_use]
     pub fn notice(&self) -> Option<String> {
         match &self.state {
+            State::New if self.origin == Origin::DefaultBranch => Some(format!(
+                "{name}: not on crates.io yet; finish repairing the release and run `verctl release bootstrap {name}`",
+                name = self.name
+            )),
             State::New => Some(bootstrap_notice(&self.name)),
             State::Creates => Some(format!(
                 "{name}: crates.io lacks it; this run creates it with the registry token",
@@ -388,9 +392,9 @@ impl Row {
 pub enum State {
     /// crates.io lacks a crate the default branch has: the check fails.
     Missing,
-    /// crates.io lacks a crate only the checked commit adds, or a post-tag
-    /// workspace member: the check passes, and the crate needs its bootstrap
-    /// once it lands or at the next version bump.
+    /// crates.io lacks a new pull-request crate, a post-tag workspace member,
+    /// or a default-branch crate awaiting bootstrap during a repair.
+    /// The check passes and emits a bootstrap notice.
     New,
     /// crates.io lacks a standalone package whose version is not `0.0.0`,
     /// where a never-published package starts: the check fails, whether the

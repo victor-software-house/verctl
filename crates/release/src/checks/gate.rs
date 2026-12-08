@@ -23,11 +23,12 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
-use std::{env, fs, thread};
+use std::{env, thread};
 
 use anyhow::{Context, Result, bail, ensure};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use verctl_core::config::Config;
+use verctl_core::env::EventPayload;
 use verctl_core::registry_token::NewCrates;
 use verctl_core::{bump, lookup};
 use verctl_git as git;
@@ -57,19 +58,19 @@ pub const REPAIR_LABEL: &str = "verctl: repair-release";
 /// workflow runs.
 const POLL: Duration = Duration::from_secs(30);
 
-/// The Actions event of a run that the gate blocks: a pull request, or a
-/// merge group, with what its payload contains about the label.
+/// The Actions event of a run that the gate blocks: a pull request or a
+/// merge group, carrying its pull request number so labels are always read
+/// live through the GitHub API rather than from stale webhook snapshots.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Event {
-    /// A `pull_request` or `pull_request_target` event, and the labels its
-    /// payload contains.
+    /// A `pull_request` or `pull_request_target` event and its pull request
+    /// number.
     PullRequest {
-        /// The names of the labels on the pull request.
-        labels: Vec<String>,
+        /// The pull request number from `pull_request.number`.
+        pull_request: u64,
     },
-    /// A `merge_group` event, and the pull request its head ref names, whose
-    /// labels only the API serves.
+    /// A `merge_group` event, and the pull request its head ref names.
     MergeGroup {
         /// The number in `gh-readonly-queue/<base>/pr-<n>-<sha>`, or `None`
         /// when the head ref has another shape.
@@ -77,33 +78,10 @@ pub enum Event {
     },
 }
 
-/// The part of an event payload the gate reads.
-#[derive(Deserialize)]
-struct Payload {
-    pull_request: Option<PullRequestPayload>,
-    merge_group: Option<MergeGroupPayload>,
-}
-
-#[derive(Deserialize)]
-struct PullRequestPayload {
-    #[serde(default)]
-    labels: Vec<LabelPayload>,
-}
-
-#[derive(Deserialize)]
-struct LabelPayload {
-    name: String,
-}
-
-#[derive(Deserialize)]
-struct MergeGroupPayload {
-    head_ref: String,
-}
-
 impl Event {
     /// The event of this Actions run, or `None` for any other event, or
     /// outside Actions. It reads `GITHUB_EVENT_NAME` and, for a blocking
-    /// event, the payload at `GITHUB_EVENT_PATH`.
+    /// event, the payload through [`EventPayload::from_env`].
     ///
     /// # Errors
     ///
@@ -119,53 +97,45 @@ impl Event {
         ) {
             return Ok(None);
         }
-        let path = env::var("GITHUB_EVENT_PATH")
+        let payload = EventPayload::from_env()?
             .with_context(|| format!("a {name} event needs GITHUB_EVENT_PATH"))?;
-        let raw =
-            fs::read_to_string(&path).with_context(|| format!("read GITHUB_EVENT_PATH {path}"))?;
-        let payload: Payload = serde_json::from_str(&raw)
-            .with_context(|| format!("parse GITHUB_EVENT_PATH {path}"))?;
         if name == "merge_group" {
-            let group = payload
-                .merge_group
-                .context("the merge_group event has no merge_group")?;
+            ensure!(
+                payload.merge_group_head_ref().is_some(),
+                "the merge_group event has no merge_group.head_ref"
+            );
             return Ok(Some(Self::MergeGroup {
-                pull_request: queued_pull_request(&group.head_ref),
+                pull_request: payload.queued_pull_request(),
             }));
         }
-        let pull = payload
-            .pull_request
-            .with_context(|| format!("the {name} event has no pull_request"))?;
-        Ok(Some(Self::PullRequest {
-            labels: pull.labels.into_iter().map(|label| label.name).collect(),
-        }))
+        let pull_request = payload
+            .pull_request_number()
+            .with_context(|| format!("the {name} event has no pull_request.number"))?;
+        Ok(Some(Self::PullRequest { pull_request }))
     }
 
-    /// The labels on the pull request. A merge group reads the labels of its
-    /// pull request through the API.
+    /// The pull request number associated with this event, if any.
+    #[must_use]
+    pub const fn pull_request(&self) -> Option<u64> {
+        match self {
+            Self::PullRequest { pull_request } => Some(*pull_request),
+            Self::MergeGroup { pull_request } => *pull_request,
+        }
+    }
+
+    /// The current labels on the pull request, read live through the GitHub
+    /// API for both pull request and merge group events.
     ///
     /// # Errors
     ///
-    /// Returns an error when the API cannot give a merge group's labels, as
+    /// Returns an error when the API cannot give the pull request's labels, as
     /// described for [`github::pull_labels`].
     fn labels(&self, token: &str, repo: &github::Repo) -> Result<Vec<String>> {
-        match self {
-            Self::PullRequest { labels } => Ok(labels.clone()),
-            Self::MergeGroup {
-                pull_request: Some(number),
-            } => github::pull_labels(token, repo, *number),
-            Self::MergeGroup { pull_request: None } => Ok(Vec::new()),
+        match self.pull_request() {
+            Some(number) => github::pull_labels(token, repo, number),
+            None => Ok(Vec::new()),
         }
     }
-}
-
-/// The pull request number in a merge group's head ref,
-/// `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`.
-fn queued_pull_request(head_ref: &str) -> Option<u64> {
-    let (_, entry) = head_ref
-        .strip_prefix("refs/heads/gh-readonly-queue/")?
-        .rsplit_once('/')?;
-    entry.strip_prefix("pr-")?.split('-').next()?.parse().ok()
 }
 
 /// A package whose release at the default branch's version is incomplete.

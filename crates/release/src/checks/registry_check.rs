@@ -324,6 +324,13 @@ pub fn registry(config: &Config, root: &Path, api: &str) -> Result<Report> {
 /// [`State::Missing`] to [`State::New`]. Rows already marked
 /// [`Origin::PullRequest`] keep that origin.
 ///
+/// When `gate` is [`Gate::Repairing`], the pull request is a verified
+/// release-plumbing repair that unblocks an incomplete release.
+/// Missing default-branch crates awaiting bootstrap downgrade to
+/// [`State::New`] with a notice instead of blocking the repair.
+/// Real registry defects (missing owners, unprotected `trustpub_only`, or
+/// standalone crates off `0.0.0`) still fail.
+///
 /// Every other missing crate (standalone packages, `0.0.0` workspace members,
 /// and crates present at the tagged commit) stays [`Origin::DefaultBranch`]
 /// and [`State::Missing`].
@@ -348,8 +355,18 @@ pub fn registry_with_gate(
         },
     };
     let (gate, post_tag_members) = gate::check_for_registry(config, config_path, root, settings)?;
-    if matches!(gate, Gate::Open) && !post_tag_members.is_empty() {
-        downgrade_post_tag_workspace_members(&mut report, &post_tag_members);
+    match &gate {
+        Gate::Open if !post_tag_members.is_empty() => {
+            downgrade_post_tag_workspace_members(&mut report, &post_tag_members);
+        }
+        Gate::Repairing { pending: _ } => {
+            downgrade_missing_crates_for_repair(&mut report);
+        }
+        Gate::Open
+        | Gate::Blocked { pending: _ }
+        | Gate::Advisory { pending: _ }
+        | Gate::Bypassed { pending: _ }
+        | Gate::Unavailable { reason: _ } => {}
     }
     Ok(Report {
         gate: Some(gate),
@@ -364,6 +381,14 @@ fn downgrade_post_tag_workspace_members(report: &mut Report, post_tag_members: &
             if row.state == State::Missing {
                 row.state = State::New;
             }
+        }
+    }
+}
+
+fn downgrade_missing_crates_for_repair(report: &mut Report) {
+    for row in &mut report.crates {
+        if row.state == State::Missing {
+            row.state = State::New;
         }
     }
 }

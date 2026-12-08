@@ -6,7 +6,7 @@
 
 use std::process::Output;
 
-use indoc::formatdoc;
+use indoc::{formatdoc, indoc};
 use rstest::rstest;
 use serde_json::{Value, json};
 use wiremock::matchers::{method, path, query_param};
@@ -186,6 +186,48 @@ async fn crates_io(listed: &[&str], owners: &[&str]) -> (MockServer, MockServer)
     (index, api)
 }
 
+/// Mount `GET /repos/acme/demo/pulls/{number}` returning `labels`.
+async fn mount_pull_labels(server: &MockServer, number: u64, labels: &[&str]) {
+    let entries: Vec<Value> = labels
+        .iter()
+        .enumerate()
+        .map(
+            |(id, name)| json!({ "id": id + 1, "name": name, "color": "ededed", "default": false }),
+        )
+        .collect();
+    Mock::given(method("GET"))
+        .and(path(format!("/repos/acme/demo/pulls/{number}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "number": number,
+            "labels": entries,
+        })))
+        .mount(server)
+        .await;
+}
+
+/// A crates.io whose index and API return 404 for `demo` (not yet published).
+async fn crates_io_absent() -> (MockServer, MockServer) {
+    let index = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/de/mo/demo"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&index)
+        .await;
+    let api = MockServer::start().await;
+    for route in [
+        "/crates/demo",
+        "/crates/demo/owners",
+        "/crates/demo/versions",
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&api)
+            .await;
+    }
+    (index, api)
+}
+
 /// An Actions event: its name, and the payload at `GITHUB_EVENT_PATH`.
 struct Event {
     name: &'static str,
@@ -273,6 +315,7 @@ async fn a_pull_request_blocks_on_a_partial_release() {
     let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
+    mount_pull_labels(&github, 7, &[]).await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
     let output = check(&suite, &repo, &github, &registry, &pull_request(&[]), &[]);
     assert!(!output.status.success(), "{output:?}");
@@ -371,22 +414,17 @@ async fn the_wait_runs_out() {
 }
 
 /// The label bypasses the release gate with a notice that names it and the
-/// pending release.
+/// pending release, reading live labels from the API even when the event
+/// payload snapshot carries no labels.
 #[tokio::test]
 async fn the_bypass_label_bypasses_the_release_gate() {
     let suite = Suite::new("gate-bypass-passes");
     let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
+    mount_pull_labels(&github, 7, &[LABEL]).await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
-    let output = check(
-        &suite,
-        &repo,
-        &github,
-        &registry,
-        &pull_request(&[LABEL]),
-        &[],
-    );
+    let output = check(&suite, &repo, &github, &registry, &pull_request(&[]), &[]);
     assert!(output.status.success(), "{output:?}");
     let said = printed(&output);
     assert!(
@@ -394,6 +432,11 @@ async fn the_bypass_label_bypasses_the_release_gate() {
             "`demo@0.4.0` is not fully released on the default branch; the label `{LABEL}` bypasses the release gate"
         )),
         "{said}"
+    );
+    let seen = paths(&github).await;
+    assert!(
+        seen.iter().any(|seen| seen == "/repos/acme/demo/pulls/7"),
+        "{seen:?}"
     );
 }
 
@@ -404,6 +447,7 @@ async fn the_bypass_label_still_fails_missing_owner() {
     let (repo, tip) = repository(&suite, "repo", "owners: [any-victor]\n", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
+    mount_pull_labels(&github, 7, &[LABEL]).await;
     let registry = crates_io(&["0.3.0"], &["alice"]).await;
     let output = check(
         &suite,
@@ -434,14 +478,7 @@ async fn a_merge_group_reads_the_label_of_its_pull_request() {
     let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
-    Mock::given(method("GET"))
-        .and(path("/repos/acme/demo/pulls/7"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "number": 7,
-            "labels": [{ "id": 1, "name": LABEL, "color": "ededed", "default": false }],
-        })))
-        .mount(&github)
-        .await;
+    mount_pull_labels(&github, 7, &[LABEL]).await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
     let output = check(&suite, &repo, &github, &registry, &merge_group(), &[]);
     assert!(output.status.success(), "{output:?}");
@@ -536,6 +573,7 @@ async fn a_release_plumbing_repair_pr_passes_the_gate_with_repair_label() {
     );
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
+    mount_pull_labels(&github, 7, &[REPAIR_LABEL]).await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
 
     let output = check(
@@ -543,7 +581,7 @@ async fn a_release_plumbing_repair_pr_passes_the_gate_with_repair_label() {
         &repo,
         &github,
         &registry,
-        &pull_request(&[REPAIR_LABEL]),
+        &pull_request(&[]),
         &["--format", "json"],
     );
     assert!(output.status.success(), "{output:?}");
@@ -557,14 +595,7 @@ async fn a_release_plumbing_repair_pr_passes_the_gate_with_repair_label() {
         })
     );
 
-    let pretty = check(
-        &suite,
-        &repo,
-        &github,
-        &registry,
-        &pull_request(&[REPAIR_LABEL]),
-        &[],
-    );
+    let pretty = check(&suite, &repo, &github, &registry, &pull_request(&[]), &[]);
     assert!(pretty.status.success(), "{pretty:?}");
     let said = printed(&pretty);
     assert!(
@@ -587,14 +618,7 @@ async fn a_repair_labelled_merge_group_passes_when_only_plumbing_changed() {
     );
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
-    Mock::given(method("GET"))
-        .and(path("/repos/acme/demo/pulls/7"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "number": 7,
-            "labels": [{ "id": 2, "name": REPAIR_LABEL, "color": "0e8a16", "default": false }],
-        })))
-        .mount(&github)
-        .await;
+    mount_pull_labels(&github, 7, &[REPAIR_LABEL]).await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
     let output = check(&suite, &repo, &github, &registry, &merge_group(), &[]);
     assert!(output.status.success(), "{output:?}");
@@ -611,6 +635,7 @@ async fn a_repair_label_is_refused_when_package_source_or_fragment_changed() {
     common::git(repo.path(), &["commit", "-q", "-m", "feat: touch source"]);
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
+    mount_pull_labels(&github, 7, &[REPAIR_LABEL]).await;
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
 
     let output = check(
@@ -637,6 +662,7 @@ async fn the_repair_label_passes_the_gate_and_still_fails_missing_owner() {
     );
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
+    mount_pull_labels(&github, 7, &[REPAIR_LABEL]).await;
     let registry = crates_io(&["0.3.0"], &["alice"]).await;
 
     let output = check(
@@ -658,4 +684,75 @@ async fn the_repair_label_passes_the_gate_and_still_fails_missing_owner() {
 
     error	demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
     ");
+}
+
+/// A release-plumbing repair PR passes when a crate on the default branch is
+/// missing from crates.io awaiting first-publish bootstrap, reporting it as
+/// `new` with a repair notice instead of deadlocking the repair PR.
+#[tokio::test]
+async fn a_repair_pr_admits_missing_crate_awaiting_bootstrap() {
+    let suite = Suite::new("gate-repair-missing-crate");
+    let (repo, tip) = repository(&suite, "repo", "", "0.0.0");
+    repo.file(
+        "mise.release.toml",
+        indoc! {r#"
+            [tools]
+            packslip = "1.11.5"
+        "#},
+    );
+    common::git(repo.path(), &["add", "-A"]);
+    common::git(
+        repo.path(),
+        &["commit", "-q", "-m", "fix: pin packslip in release env"],
+    );
+    let github = MockServer::start().await;
+    for route in [
+        "/repos/acme/demo/git/ref/tags/v0.0.0",
+        "/repos/acme/demo/releases/tags/v0.0.0",
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(not_found())
+            .mount(&github)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/releases"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&github)
+        .await;
+    runs(&github, &tip, &[], None).await;
+    mount_pull_labels(&github, 7, &[REPAIR_LABEL]).await;
+    let registry = crates_io_absent().await;
+
+    let output = check(
+        &suite,
+        &repo,
+        &github,
+        &registry,
+        &pull_request(&[]),
+        &["--format", "json"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let raw = String::from_utf8_lossy(&output.stdout);
+    let parsed: Value = serde_json::from_str(&raw).expect("JSON report");
+    assert_eq!(
+        parsed["checks"][0]["gate"],
+        json!({
+            "state": "repairing",
+            "pending": [{ "name": "demo", "version": "0.0.0" }],
+        })
+    );
+    assert_eq!(parsed["checks"][0]["crates"][0]["state"], "new");
+    assert_eq!(parsed["checks"][0]["crates"][0]["origin"], "default-branch");
+
+    let pretty = check(&suite, &repo, &github, &registry, &pull_request(&[]), &[]);
+    assert!(pretty.status.success(), "{pretty:?}");
+    let said = printed(&pretty);
+    assert!(
+        said.contains(
+            "demo: not on crates.io yet; finish repairing the release and run `verctl release bootstrap demo`"
+        ),
+        "{said}"
+    );
 }

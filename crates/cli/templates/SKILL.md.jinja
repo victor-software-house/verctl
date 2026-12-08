@@ -81,7 +81,7 @@ When no pending fragments remain and a token is set, `ver bump --pr` closes any 
 `ver check [CHECK]...` runs selected checks from `fragments`, `served`, `versions`, `registry`, and `trust` (bare `ver check` runs `fragments` and `served`; `-a` runs all):
 
 - `versions`: fails hand-edited versions, hand-added changelog sections, or unbumped publish-setting changes outside `verctl/release/<base>`, and replays `ver bump` from the merge-base on the Version PR.
-- `registry`: verifies crates.io existence, `owners`, and `trustpub_only` (unless `trusted_publishing_only = false`), and enforces the release gate on `pull_request`, `pull_request_target`, and `merge_group` events (requiring `GITHUB_TOKEN`, waiting up to `--release-wait` seconds, default 1800, for an active `release_workflow` run). Label `verctl: repair-release` passes the gate when only release/CI plumbing changed; `verctl: bypass-gate` bypasses only the gate.
+- `registry`: verifies crates.io existence, `owners`, and `trustpub_only` (unless `trusted_publishing_only = false`), and enforces the release gate on `pull_request`, `pull_request_target`, and `merge_group` events (requiring `GITHUB_TOKEN`, waiting up to `--release-wait` seconds, default 1800, for an active `release_workflow` run, and reading PR labels live from the GitHub API). Label `verctl: repair-release` passes the gate and downgrades default-branch crates awaiting bootstrap to `new` when only release/CI plumbing changed; `verctl: bypass-gate` bypasses only the gate.
 - `trust`: verifies crates.io trusted publisher entries and `trustpub_only` using `VERCTL_OWNER_TOKEN`.
 
 `ver status` reports default-branch gate enforcement (`merge queue`, `rulesets without a queue`, `neither`, or unknown without a token).
