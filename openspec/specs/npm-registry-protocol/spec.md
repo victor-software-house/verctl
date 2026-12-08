@@ -82,3 +82,19 @@ Each subsequent HTTP call in `NpmWebSession` (such as `POST /-/package/<escaped-
 - **WHEN** `GET /-/package/@acme%2fweb/trust` consumes a browser OTP and succeeds, and `NpmWebSession::ensure_github_trust` then calls `POST /-/package/@acme%2fweb/trust`
 - **THEN** the first `POST /-/package/@acme%2fweb/trust` request carries no `npm-otp` header
 - **AND** resolves a fresh `401` `authUrl`/`doneUrl` challenge when npm requires 2FA
+
+### Requirement: Interactive web-login tokens are revoked best-effort on session exit
+
+Sessions created by `NpmWebSession::login` SHALL send `DELETE <registry>/-/user/token/<encoded-token>` with `npm-command: logout` on drop or `close()`.
+Caller-supplied `with_token` sessions SHALL NOT be revoked.
+`2xx`, `401`, `404`, `405`, and `501` SHALL exit silently; other failures SHALL emit at most a redacted warning and SHALL NOT fail the caller.
+
+#### Scenario: Logged-in session revokes its token on drop
+
+- **WHEN** `NpmWebSession::login` mints a session token and the session drops
+- **THEN** `verctl-registry` sends `DELETE <registry>/-/user/token/<encoded-token>` with `npm-command: logout`
+
+#### Scenario: Revocation failure warns without breaking the caller
+
+- **WHEN** `DELETE <registry>/-/user/token/<encoded-token>` returns `500 Internal Server Error`
+- **THEN** `NpmWebSession` emits a redacted warning through its warning sink and returns without error or panic

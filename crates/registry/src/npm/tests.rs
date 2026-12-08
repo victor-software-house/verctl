@@ -1,6 +1,7 @@
 mod client;
 mod lifecycle;
 mod pack;
+mod revocation;
 mod session_and_trust;
 
 use std::fs::File;

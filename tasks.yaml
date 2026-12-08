@@ -515,6 +515,20 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-199
+    title: Revoke temporary npm web-login tokens best-effort on NpmWebSession exit
+    scope: >-
+      crates/registry/src/npm, crates/release/src/setup/npm.rs,
+      openspec/specs/npm-registry-protocol
+    outcome: >-
+      Temporary tokens minted by NpmWebSession::login are revoked via DELETE
+      /-/user/token/<encoded-token> on exit, warning only on unexpected failures without
+      breaking the caller.
+    completed: 2026-12-07T23:50:34
+    evidence:
+      - Added revoke_web_token and NpmWebSession Drop/close revocation (login-only, 10s timeout, token redaction, warn-only on unexpected failures), updated openspec/specs/npm-registry-protocol/spec.md (73/73), and added rstest+insta tests covering 200/204/401/404/405/501/403/429/500 and transport failures.
+    disposition: completed
+
   - id: VER-198
     title: >-
       Align npm client 2xx/403 status handling, headers, lifecycle polling, and

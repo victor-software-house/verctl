@@ -395,6 +395,11 @@ where
     }
     let host = hostname_label();
     NpmWebSession::login(registry_url, &host, open_browser)
+        .map(|session| {
+            session.with_warning_sink(|message| {
+                let _ = writeln!(io::stderr(), "verctl: warning: {message}");
+            })
+        })
         .with_context(|| format!("npm interactive web login for {registry_url}"))
 }
 

@@ -10,10 +10,13 @@
 //!   `max(interval, Retry-After)` on `202` and retrying `404` or empty `200`
 //!   until `{ "token": "..." }` arrives.
 
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
-use reqwest::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderMap, RETRY_AFTER, WWW_AUTHENTICATE};
+use anyhow::{Context, Error, Result, bail};
+use reqwest::header::{
+    AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, HeaderMap, RETRY_AFTER, WWW_AUTHENTICATE,
+};
 use reqwest::{StatusCode, Url};
 use serde::Deserialize;
 use serde_json::json;
@@ -22,10 +25,32 @@ use tokio::time;
 use super::client::npm_error_reason;
 use super::trimmed_registry;
 use crate::tls::http_client_for_url;
-use crate::{block, unanswered};
+use crate::{block, sensitive, unanswered};
 
 /// Request timeout for web-auth initiation and individual poll calls.
 const WEB_AUTH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Bounded timeout for best-effort session token revocation on exit.
+const REVOKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Best-effort outcome of revoking an npm web-login token via
+/// `DELETE /-/user/token/<token>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NpmTokenRevocation {
+    /// Registry accepted revocation (`2xx`).
+    Revoked,
+    /// Token was already expired, invalid, or absent (`401` or `404`).
+    AlreadyInvalid,
+    /// Registry does not support token revocation (`405` or `501`).
+    Unsupported,
+    /// Revocation failed with an unexpected status or transport error.
+    Failed {
+        /// HTTP status code when the registry answered.
+        status: Option<u16>,
+        /// Redacted diagnostic message (never contains the token).
+        reason: String,
+    },
+}
 
 /// Browser authorization URL and opaque poll endpoint returned by npm web
 /// login or 2FA OTP challenges.
@@ -209,4 +234,92 @@ fn validate_http_pair(login: &str, done: &str, registry: &str) -> Option<WebAuth
         login: login.to_owned(),
         done: rewrite_registry_done_url(done, registry),
     })
+}
+
+/// Best-effort revocation of an npm web-login session token via
+/// `DELETE <registry>/-/user/token/<encoded-token>` (matching `npm logout`).
+///
+/// Never fails or leaks `token` into its diagnostic output so callers can
+/// invoke it on session teardown and at most emit a warning on
+/// [`NpmTokenRevocation::Failed`].
+#[must_use]
+pub fn revoke_web_token(registry: &str, token: &str) -> NpmTokenRevocation {
+    if token.is_empty() {
+        return NpmTokenRevocation::AlreadyInvalid;
+    }
+    let encoded = encode_path_segment(token);
+    let url = format!("{}/-/user/token/{encoded}", trimmed_registry(registry));
+    let redacted_url = format!("{}/-/user/token/<redacted>", trimmed_registry(registry));
+    let auth_header = match sensitive(&format!("Bearer {token}")) {
+        Ok(val) => val,
+        Err(error) => {
+            return NpmTokenRevocation::Failed {
+                status: None,
+                reason: format!("invalid bearer header for {redacted_url}: {error:#}"),
+            };
+        }
+    };
+    let result = block(async {
+        let http = http_client_for_url(&url, REVOKE_TIMEOUT)?;
+        let response = http
+            .delete(&url)
+            .header(AUTHORIZATION, auth_header)
+            .header("npm-command", "logout")
+            .send()
+            .await
+            .map_err(|error| Error::new(error.without_url()))?;
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        Ok(match status {
+            status if status.is_success() => NpmTokenRevocation::Revoked,
+            StatusCode::UNAUTHORIZED | StatusCode::NOT_FOUND => NpmTokenRevocation::AlreadyInvalid,
+            StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_IMPLEMENTED => {
+                NpmTokenRevocation::Unsupported
+            }
+            _ => {
+                let detail = npm_error_reason(&body);
+                let reason = if detail.is_empty() {
+                    format!("DELETE {redacted_url} returned {status}")
+                } else {
+                    format!("DELETE {redacted_url} returned {status}: {detail}")
+                };
+                NpmTokenRevocation::Failed {
+                    status: Some(status.as_u16()),
+                    reason: scrub_token(&reason, token, &encoded),
+                }
+            }
+        })
+    });
+    match result {
+        Ok(outcome) => outcome,
+        Err(error) => NpmTokenRevocation::Failed {
+            status: None,
+            reason: scrub_token(
+                &format!("DELETE {redacted_url} failed: {error:#}"),
+                token,
+                &encoded,
+            ),
+        },
+    }
+}
+
+fn encode_path_segment(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+fn scrub_token(text: &str, token: &str, encoded: &str) -> String {
+    let scrubbed = text.replace(token, "<redacted>");
+    if encoded == token {
+        scrubbed
+    } else {
+        scrubbed.replace(encoded, "<redacted>")
+    }
 }
