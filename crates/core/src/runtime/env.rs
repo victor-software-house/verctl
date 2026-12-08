@@ -229,9 +229,7 @@ pub fn event_is_merge_group() -> bool {
 /// Whether an event payload is a `merge_group` event's.
 #[must_use]
 pub fn is_merge_group(raw: &str) -> bool {
-    EventPayload::parse(raw)
-        .ok()
-        .is_some_and(|event| event.is_merge_group())
+    EventPayload::parse(raw).is_ok_and(|event| event.is_merge_group())
 }
 
 /// The repository's default branch named by the Actions event payload, or

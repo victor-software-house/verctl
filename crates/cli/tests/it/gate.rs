@@ -692,7 +692,7 @@ async fn the_repair_label_passes_the_gate_and_still_fails_missing_owner() {
 #[tokio::test]
 async fn a_repair_pr_admits_missing_crate_awaiting_bootstrap() {
     let suite = Suite::new("gate-repair-missing-crate");
-    let (repo, tip) = repository(&suite, "repo", "", "0.0.0");
+    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     repo.file(
         "mise.release.toml",
         indoc! {r#"
@@ -705,22 +705,7 @@ async fn a_repair_pr_admits_missing_crate_awaiting_bootstrap() {
         repo.path(),
         &["commit", "-q", "-m", "fix: pin packslip in release env"],
     );
-    let github = MockServer::start().await;
-    for route in [
-        "/repos/acme/demo/git/ref/tags/v0.0.0",
-        "/repos/acme/demo/releases/tags/v0.0.0",
-    ] {
-        Mock::given(method("GET"))
-            .and(path(route))
-            .respond_with(not_found())
-            .mount(&github)
-            .await;
-    }
-    Mock::given(method("GET"))
-        .and(path("/repos/acme/demo/releases"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-        .mount(&github)
-        .await;
+    let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     mount_pull_labels(&github, 7, &[REPAIR_LABEL]).await;
     let registry = crates_io_absent().await;
@@ -740,7 +725,7 @@ async fn a_repair_pr_admits_missing_crate_awaiting_bootstrap() {
         parsed["checks"][0]["gate"],
         json!({
             "state": "repairing",
-            "pending": [{ "name": "demo", "version": "0.0.0" }],
+            "pending": [{ "name": "demo", "version": "0.4.0" }],
         })
     );
     assert_eq!(parsed["checks"][0]["crates"][0]["state"], "new");
