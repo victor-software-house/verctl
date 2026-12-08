@@ -756,7 +756,7 @@ async fn a_repair_pr_admits_missing_crate_awaiting_bootstrap() {
         })
     );
     assert_eq!(parsed["checks"][0]["crates"][0]["name"], "demo");
-    assert_eq!(parsed["checks"][0]["crates"][0]["state"], "ok");
+    assert_eq!(parsed["checks"][0]["crates"][0]["state"], "present");
     assert_eq!(parsed["checks"][0]["crates"][1]["name"], "demo-cli");
     assert_eq!(parsed["checks"][0]["crates"][1]["state"], "new");
     assert_eq!(parsed["checks"][0]["crates"][1]["origin"], "default-branch");
