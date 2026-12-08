@@ -25,9 +25,10 @@ const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 type BrowserOpener<'a> = Box<dyn FnMut(&str, &str) -> Result<()> + 'a>;
 
-/// Interactive npm session storing a bearer session token and an optional
-/// reusable 2FA OTP token (kept strictly distinct from the login session
-/// token, since npm rejects using a login token as `npm-otp`).
+/// Interactive npm session storing a bearer session token and an in-flight
+/// single-use 2FA OTP token (kept strictly distinct from the login session
+/// token and cleared after every completed HTTP call, matching `npm/cli`'s
+/// `otplease`).
 pub struct NpmWebSession<'a> {
     registry: &'a str,
     token: String,

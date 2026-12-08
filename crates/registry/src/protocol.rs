@@ -196,11 +196,15 @@ pub enum InteractiveAction<T> {
 /// Pure sans-IO state machine governing one interactive registry step across
 /// `401` OTP challenges and `429` rate limits.
 ///
-/// Enforces two safety invariants verified against live npm:
+/// Enforces three safety invariants verified against live npm:
 /// 1. A `429` response clears any cached `npm-otp` so a one-time token is never
 ///    replayed blindly after a rate-limit sleep.
 /// 2. A `401` OTP challenge clears any stale cached OTP before requesting fresh
 ///    browser approval.
+/// 3. A `Ready` completion clears any cached `npm-otp` so a single-use token
+///    consumed by one HTTP call (such as `GET /trust`) never leaks into the
+///    next call (such as `POST /trust`). npm rejects a spent `npm-otp` with
+///    `401` and no challenge URLs.
 #[derive(Debug, Clone)]
 pub struct InteractiveStepMachine {
     operation: String,
@@ -234,7 +238,10 @@ impl InteractiveStepMachine {
         reply: InteractiveReply<T>,
     ) -> Result<InteractiveAction<T>, RegistryError> {
         match reply {
-            InteractiveReply::Ready(value) => Ok(InteractiveAction::Complete(value)),
+            InteractiveReply::Ready(value) => {
+                *cached_otp = None;
+                Ok(InteractiveAction::Complete(value))
+            }
             InteractiveReply::RateLimited(delay) => {
                 *cached_otp = None;
                 self.rate_limits += 1;
@@ -286,7 +293,8 @@ where
 {
     let mut machine = InteractiveStepMachine::new(operation, config);
     loop {
-        let reply = call(cached_otp.as_deref())?;
+        let otp = cached_otp.take();
+        let reply = call(otp.as_deref())?;
         match machine.on_reply(cached_otp, reply)? {
             InteractiveAction::Complete(value) => return Ok(value),
             InteractiveAction::WaitAndRetry(delay) => sleep(delay),
