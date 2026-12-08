@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex};
-use std::thread;
 
 use rstest::rstest;
 use serde_json::json;
+use tokio::runtime::Builder;
 use tokio::task::spawn_blocking;
 use verctl_test_support::SnapshotScope;
 use wiremock::matchers::{header, method, path};
@@ -179,41 +179,43 @@ async fn mock_web_session_revokes_only_login_tokens_and_warns_without_failing() 
         });
 }
 
-#[tokio::test]
-async fn mock_web_session_drop_inside_async_runtime_warns_without_panicking() {
-    let server = MockServer::start().await;
-    let uri = server.uri();
-
-    Mock::given(method("POST"))
-        .and(path("/-/v1/login"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "loginUrl": format!("{uri}/login"),
-            "doneUrl": format!("{uri}/done"),
-        })))
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/done"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "token": "async_tok" })))
-        .mount(&server)
-        .await;
+#[test]
+fn mock_web_session_drop_inside_async_runtime_warns_without_panicking() {
+    let rt = Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("build tokio runtime");
+    let (server, uri) = rt.block_on(async {
+        let server = MockServer::start().await;
+        let uri = server.uri();
+        Mock::given(method("POST"))
+            .and(path("/-/v1/login"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "loginUrl": format!("{uri}/login"),
+                "doneUrl": format!("{uri}/done"),
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/done"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "token": "async_tok" })))
+            .mount(&server)
+            .await;
+        (server, uri)
+    });
 
     let warnings: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&warnings);
-    let session = thread::scope(|scope| {
-        scope
-            .spawn(|| {
-                NpmWebSession::login(&uri, "dev-box", |_, _| Ok(()))
-                    .expect("web login")
-                    .with_warning_sink(move |msg| sink.lock().expect("lock").push(msg.to_owned()))
-            })
-            .join()
-            .expect("login thread")
-    });
+    let session = NpmWebSession::login(&uri, "dev-box", |_, _| Ok(()))
+        .expect("web login")
+        .with_warning_sink(move |msg| sink.lock().expect("lock").push(msg.to_owned()));
 
-    // Dropping directly inside #[tokio::test] must not build a nested runtime
+    // Dropping directly inside an active Tokio runtime must not nest block_on
     // or panic.
-    drop(session);
+    rt.block_on(async {
+        drop(session);
+    });
+    drop(server);
 
     let recorded = warnings.lock().expect("lock").join("\n");
     SnapshotScope::new().omit_expression().bind(|| {

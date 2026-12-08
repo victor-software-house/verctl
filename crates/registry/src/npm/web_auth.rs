@@ -267,7 +267,7 @@ pub fn revoke_web_token(registry: &str, token: &str) -> NpmTokenRevocation {
             .header("npm-command", "logout")
             .send()
             .await
-            .map_err(Error::new)?;
+            .map_err(|error| Error::new(error.without_url()))?;
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         Ok(match status {
