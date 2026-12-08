@@ -13,7 +13,7 @@
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Error, Result, bail};
 use reqwest::header::{
     AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, HeaderMap, RETRY_AFTER, WWW_AUTHENTICATE,
 };
@@ -267,7 +267,7 @@ pub fn revoke_web_token(registry: &str, token: &str) -> NpmTokenRevocation {
             .header("npm-command", "logout")
             .send()
             .await
-            .map_err(|error| unanswered(error, &redacted_url))?;
+            .map_err(Error::new)?;
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         Ok(match status {

@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 use std::{fmt, thread};
 
 use anyhow::Result;
+use tokio::runtime::Handle;
 
 use super::client::{NpmPublishAuth, NpmPublishOutcome, npm_publish_with_auth};
 use super::pack::PackedNpmPackage;
@@ -127,6 +128,7 @@ impl<'a> NpmWebSession<'a> {
 
     /// Explicitly close the session, revoking the web-login token when minted
     /// by [`Self::login`] and returning the revocation outcome.
+    #[must_use]
     pub fn close(mut self) -> NpmTokenRevocation {
         self.revoke_if_owned()
     }
@@ -310,6 +312,16 @@ impl<'a> NpmWebSession<'a> {
 
 impl Drop for NpmWebSession<'_> {
     fn drop(&mut self) {
+        if !self.revoke_on_drop {
+            return;
+        }
+        if thread::panicking() || Handle::try_current().is_ok() {
+            self.revoke_on_drop = false;
+            (self.on_warn)(
+                "skipped revoking temporary npm web-login token during async or unwinding teardown",
+            );
+            return;
+        }
         let _ = self.revoke_if_owned();
     }
 }

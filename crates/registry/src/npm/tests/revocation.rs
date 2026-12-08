@@ -1,4 +1,5 @@
 use std::sync::{Arc, Mutex};
+use std::thread;
 
 use rstest::rstest;
 use serde_json::json;
@@ -176,4 +177,49 @@ async fn mock_web_session_revokes_only_login_tokens_and_warns_without_failing() 
                 @"could not revoke temporary npm web-login token: DELETE <server>/-/user/token/<redacted> returned 500 Internal Server Error: boom"
             );
         });
+}
+
+#[tokio::test]
+async fn mock_web_session_drop_inside_async_runtime_warns_without_panicking() {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+
+    Mock::given(method("POST"))
+        .and(path("/-/v1/login"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "loginUrl": format!("{uri}/login"),
+            "doneUrl": format!("{uri}/done"),
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/done"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "token": "async_tok" })))
+        .mount(&server)
+        .await;
+
+    let warnings: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&warnings);
+    let session = thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                NpmWebSession::login(&uri, "dev-box", |_, _| Ok(()))
+                    .expect("web login")
+                    .with_warning_sink(move |msg| sink.lock().expect("lock").push(msg.to_owned()))
+            })
+            .join()
+            .expect("login thread")
+    });
+
+    // Dropping directly inside #[tokio::test] must not build a nested runtime
+    // or panic.
+    drop(session);
+
+    let recorded = warnings.lock().expect("lock").join("\n");
+    SnapshotScope::new().omit_expression().bind(|| {
+        insta::assert_snapshot!(
+            recorded,
+            @"skipped revoking temporary npm web-login token during async or unwinding teardown"
+        );
+    });
 }
