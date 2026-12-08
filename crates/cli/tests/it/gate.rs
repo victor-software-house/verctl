@@ -205,27 +205,24 @@ async fn mount_pull_labels(server: &MockServer, number: u64, labels: &[&str]) {
         .await;
 }
 
-/// A crates.io whose index and API return 404 for `demo` (not yet published).
-async fn crates_io_absent() -> (MockServer, MockServer) {
-    let index = MockServer::start().await;
+/// Mount 404 responses on `index` and `api` for a crate not yet published.
+async fn mount_absent_crate(index: &MockServer, api: &MockServer, index_path: &str, name: &str) {
     Mock::given(method("GET"))
-        .and(path("/de/mo/demo"))
+        .and(path(index_path))
         .respond_with(ResponseTemplate::new(404))
-        .mount(&index)
+        .mount(index)
         .await;
-    let api = MockServer::start().await;
     for route in [
-        "/crates/demo",
-        "/crates/demo/owners",
-        "/crates/demo/versions",
+        format!("/crates/{name}"),
+        format!("/crates/{name}/owners"),
+        format!("/crates/{name}/versions"),
     ] {
         Mock::given(method("GET"))
             .and(path(route))
             .respond_with(ResponseTemplate::new(404))
-            .mount(&api)
+            .mount(api)
             .await;
     }
-    (index, api)
 }
 
 /// An Actions event: its name, and the payload at `GITHUB_EVENT_PATH`.
@@ -686,13 +683,41 @@ async fn the_repair_label_passes_the_gate_and_still_fails_missing_owner() {
     ");
 }
 
-/// A release-plumbing repair PR passes when a crate on the default branch is
-/// missing from crates.io awaiting first-publish bootstrap, reporting it as
-/// `new` with a repair notice instead of deadlocking the repair PR.
+/// A release-plumbing repair PR passes when a workspace crate on the default
+/// branch is missing from crates.io awaiting first-publish bootstrap,
+/// reporting it as `new` with a repair notice instead of deadlocking the
+/// repair PR.
 #[tokio::test]
 async fn a_repair_pr_admits_missing_crate_awaiting_bootstrap() {
     let suite = Suite::new("gate-repair-missing-crate");
-    let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
+    let repo = suite.scenario("repo");
+    let _ = common::write_config(
+        &repo,
+        indoc! {"
+            owners: [any-victor]
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "},
+    );
+    repo.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [workspace]
+            resolver = "3"
+            members = ["demo", "demo-cli"]
+
+            [workspace.package]
+            version = "0.4.0"
+            edition = "2024"
+        "#},
+    );
+    repo.file("demo/Cargo.toml", cargo_manifest("demo", "0.4.0"));
+    repo.file("demo/src/lib.rs", "");
+    repo.file("demo-cli/Cargo.toml", cargo_manifest("demo-cli", "0.4.0"));
+    repo.file("demo-cli/src/lib.rs", "");
+    common::on_default_branch(&repo);
+    let tip = common::git(repo.path(), &["rev-parse", "HEAD"]);
     repo.file(
         "mise.release.toml",
         indoc! {r#"
@@ -708,7 +733,9 @@ async fn a_repair_pr_admits_missing_crate_awaiting_bootstrap() {
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     mount_pull_labels(&github, 7, &[REPAIR_LABEL]).await;
-    let registry = crates_io_absent().await;
+    let (index, api) = crates_io(&["0.3.0"], &["any-victor"]).await;
+    mount_absent_crate(&index, &api, "/de/mo/demo-cli", "demo-cli").await;
+    let registry = (index, api);
 
     let output = check(
         &suite,
@@ -728,15 +755,18 @@ async fn a_repair_pr_admits_missing_crate_awaiting_bootstrap() {
             "pending": [{ "name": "demo", "version": "0.4.0" }],
         })
     );
-    assert_eq!(parsed["checks"][0]["crates"][0]["state"], "new");
-    assert_eq!(parsed["checks"][0]["crates"][0]["origin"], "default-branch");
+    assert_eq!(parsed["checks"][0]["crates"][0]["name"], "demo");
+    assert_eq!(parsed["checks"][0]["crates"][0]["state"], "ok");
+    assert_eq!(parsed["checks"][0]["crates"][1]["name"], "demo-cli");
+    assert_eq!(parsed["checks"][0]["crates"][1]["state"], "new");
+    assert_eq!(parsed["checks"][0]["crates"][1]["origin"], "default-branch");
 
     let pretty = check(&suite, &repo, &github, &registry, &pull_request(&[]), &[]);
     assert!(pretty.status.success(), "{pretty:?}");
     let said = printed(&pretty);
     assert!(
         said.contains(
-            "demo: not on crates.io yet; finish repairing the release and run `verctl release bootstrap demo`"
+            "demo-cli: not on crates.io yet; finish repairing the release and run `verctl release bootstrap demo-cli`"
         ),
         "{said}"
     );

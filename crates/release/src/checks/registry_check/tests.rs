@@ -83,7 +83,7 @@ fn repair_gate_downgrades_only_missing_crates_to_new() {
     downgrade_missing_crates_for_repair(&mut report);
     assert_eq!(report.crates[0].origin, Origin::DefaultBranch);
     assert_eq!(report.crates[0].state, State::New);
-    assert!(report.crates[0].failures().is_empty());
+    assert_eq!(report.crates[0].failures(), Vec::<String>::new());
     assert_eq!(
         report.crates[0].notice().as_deref(),
         Some(

@@ -131,10 +131,10 @@ impl Event {
     /// Returns an error when the API cannot give the pull request's labels, as
     /// described for [`github::pull_labels`].
     fn labels(&self, token: &str, repo: &github::Repo) -> Result<Vec<String>> {
-        match self.pull_request() {
-            Some(number) => github::pull_labels(token, repo, number),
-            None => Ok(Vec::new()),
-        }
+        self.pull_request().map_or_else(
+            || Ok(Vec::new()),
+            |number| github::pull_labels(token, repo, number),
+        )
     }
 }
 
