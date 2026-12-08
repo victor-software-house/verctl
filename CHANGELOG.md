@@ -1,5 +1,12 @@
 # Changelog
 
+## verctl [0.10.0-rc.9](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.8...v0.10.0-rc.9) - 2026-12-08
+
+- Revoke temporary npm web-login tokens best-effort on `NpmWebSession` exit via `DELETE /-/user/token/<token>`.
+  Caller-supplied tokens are untouched, `2xx`/`401`/`404`/`405`/`501` exit silently, and unexpected failures only emit a redacted warning without failing the command ([#627](https://github.com/victor-software-house/verctl/pull/627)).
+- Clear single-use npm web-auth OTP tokens after each completed HTTP call in `InteractiveStepMachine`.
+  Stops `ver release trust` from replaying the `GET /trust` OTP on `POST /trust`, which npm rejects with `401 Unauthorized` without challenge URLs ([#626](https://github.com/victor-software-house/verctl/pull/626)).
+
 ## verctl [0.10.0-rc.8](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.7...v0.10.0-rc.8) - 2026-12-07
 
 ### Changed
