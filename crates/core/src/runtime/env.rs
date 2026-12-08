@@ -7,6 +7,7 @@ use std::path::Path;
 use std::{env, fs};
 
 use anyhow::{Context, Result};
+use serde::Deserialize;
 
 /// The environment variable that supplies a private signing key for
 /// `release packslip`.
@@ -88,55 +89,166 @@ pub fn write_github_output(path: &Path, body: &str) -> Result<()> {
         .with_context(|| path.display().to_string())
 }
 
+/// Parsed subset of a GitHub Actions `GITHUB_EVENT_PATH` webhook payload.
+///
+/// Every consumer of Actions event payloads in `verctl` reads through this type
+/// instead of re-reading `GITHUB_EVENT_PATH` or re-declaring ad-hoc payload
+/// structs. Mutable pull request metadata (such as labels or base branch) is
+/// intentionally excluded because webhook snapshots go stale on reruns; read
+/// live pull request state from the GitHub API using the pull request number.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+pub struct EventPayload {
+    #[serde(default)]
+    pull_request: Option<PullRequestPayload>,
+    #[serde(default)]
+    merge_group: Option<MergeGroupPayload>,
+    #[serde(default)]
+    repository: Option<RepositoryPayload>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+struct PullRequestPayload {
+    #[serde(default)]
+    number: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+struct MergeGroupPayload {
+    #[serde(default)]
+    head_ref: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+struct RepositoryPayload {
+    #[serde(default)]
+    default_branch: Option<String>,
+}
+
+impl EventPayload {
+    /// Parse a GitHub Actions event JSON payload.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `raw` is not valid JSON matching the expected
+    /// object fields.
+    pub fn parse(raw: &str) -> Result<Self> {
+        serde_json::from_str(raw).context("parse GitHub Actions event payload")
+    }
+
+    /// Read and parse `GITHUB_EVENT_PATH`, or `Ok(None)` when the variable is
+    /// unset or empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `GITHUB_EVENT_PATH` is set to a non-empty path
+    /// that cannot be read or parsed as JSON.
+    pub fn from_env() -> Result<Option<Self>> {
+        let Ok(path) = env::var("GITHUB_EVENT_PATH") else {
+            return Ok(None);
+        };
+        if path.is_empty() {
+            return Ok(None);
+        }
+        let raw =
+            fs::read_to_string(&path).with_context(|| format!("read GITHUB_EVENT_PATH {path}"))?;
+        Self::parse(&raw)
+            .with_context(|| format!("parse GITHUB_EVENT_PATH {path}"))
+            .map(Some)
+    }
+
+    /// The pull request number from `pull_request.number`, when present.
+    #[must_use]
+    pub const fn pull_request_number(&self) -> Option<u64> {
+        match &self.pull_request {
+            Some(pull) => pull.number,
+            None => None,
+        }
+    }
+
+    /// Whether the payload carries a `merge_group` object.
+    #[must_use]
+    pub const fn is_merge_group(&self) -> bool {
+        self.merge_group.is_some()
+    }
+
+    /// The `merge_group.head_ref` string, when present.
+    #[must_use]
+    pub fn merge_group_head_ref(&self) -> Option<&str> {
+        self.merge_group
+            .as_ref()
+            .and_then(|group| group.head_ref.as_deref())
+    }
+
+    /// The pull request number extracted from `merge_group.head_ref`, when
+    /// present and formatted as
+    /// `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`.
+    #[must_use]
+    pub fn queued_pull_request(&self) -> Option<u64> {
+        self.merge_group_head_ref().and_then(queued_pull_request)
+    }
+
+    /// The non-empty `repository.default_branch` name, when present.
+    #[must_use]
+    pub fn default_branch(&self) -> Option<&str> {
+        self.repository
+            .as_ref()
+            .and_then(|repo| repo.default_branch.as_deref())
+            .filter(|name| !name.is_empty())
+    }
+}
+
+/// The pull request number in a merge group's head ref,
+/// `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`.
+#[must_use]
+pub fn queued_pull_request(head_ref: &str) -> Option<u64> {
+    let (_, entry) = head_ref
+        .strip_prefix("refs/heads/gh-readonly-queue/")?
+        .rsplit_once('/')?;
+    entry.strip_prefix("pr-")?.split('-').next()?.parse().ok()
+}
+
 /// The pull request number of a `pull_request` event payload, or `None` when
 /// it does not parse or is another event's.
 #[must_use]
 pub fn pull_request_number(raw: &str) -> Option<u64> {
-    serde_json::from_str::<serde_json::Value>(raw)
-        .ok()?
-        .get("pull_request")?
-        .get("number")?
-        .as_u64()
+    EventPayload::parse(raw)
+        .ok()
+        .and_then(|event| event.pull_request_number())
 }
 
 /// Whether the Actions event is a merge queue's `merge_group` event, read
 /// from its payload. Without an event it is `false`.
 #[must_use]
 pub fn event_is_merge_group() -> bool {
-    env::var("GITHUB_EVENT_PATH")
+    EventPayload::from_env()
         .ok()
-        .and_then(|path| fs::read_to_string(path).ok())
-        .is_some_and(|raw| is_merge_group(&raw))
+        .flatten()
+        .is_some_and(|event| event.is_merge_group())
 }
 
 /// Whether an event payload is a `merge_group` event's.
 #[must_use]
 pub fn is_merge_group(raw: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(raw)
-        .ok()
-        .and_then(|event| event.get("merge_group").map(serde_json::Value::is_object))
-        .unwrap_or(false)
+    EventPayload::parse(raw).is_ok_and(|event| event.is_merge_group())
 }
 
 /// The repository's default branch named by the Actions event payload, or
 /// `None` without an event.
 #[must_use]
 pub fn event_default_branch() -> Option<String> {
-    let raw = fs::read_to_string(env::var("GITHUB_EVENT_PATH").ok()?).ok()?;
-    default_branch_of(&raw)
+    EventPayload::from_env()
+        .ok()
+        .flatten()
+        .and_then(|event| event.default_branch().map(str::to_owned))
 }
 
 /// `repository.default_branch` of an event payload, or `None` when it does
 /// not parse or names none.
 #[must_use]
 pub fn default_branch_of(raw: &str) -> Option<String> {
-    serde_json::from_str::<serde_json::Value>(raw)
-        .ok()?
-        .get("repository")?
-        .get("default_branch")?
-        .as_str()
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
+    EventPayload::parse(raw)
+        .ok()
+        .and_then(|event| event.default_branch().map(str::to_owned))
 }
 
 /// The GitHub web base URL from `GITHUB_SERVER_URL`, with trailing slashes

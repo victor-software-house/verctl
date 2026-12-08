@@ -1,10 +1,9 @@
-use std::{env, fs};
+use std::env;
 
 use anyhow::{Context, Result};
 use octocrab::Octocrab;
 use octocrab::params::State;
 use verctl_core::env as release_env;
-use verctl_core::env::pull_request_number;
 use verctl_core::repo::{Repo, parse_slug};
 
 use crate::{block, client};
@@ -185,13 +184,11 @@ pub(crate) async fn close_pr_with(
 /// It also returns one when `GITHUB_REPOSITORY` is not `owner/name` or GitHub
 /// cannot read the pull request.
 pub fn pull_request_is_version_pr() -> Result<bool> {
-    let Ok(path) = env::var("GITHUB_EVENT_PATH") else {
-        return Ok(false);
-    };
-    let Ok(raw) = fs::read_to_string(path) else {
-        return Ok(false);
-    };
-    let Some(number) = pull_request_number(&raw) else {
+    let Some(number) = release_env::EventPayload::from_env()
+        .ok()
+        .flatten()
+        .and_then(|event| event.pull_request_number())
+    else {
         return Ok(false);
     };
     let token = release_env::env_token().context(

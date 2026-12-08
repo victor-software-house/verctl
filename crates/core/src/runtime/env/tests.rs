@@ -1,4 +1,7 @@
-use super::{MISE_ENV_MARKERS, github_server_url_from, in_ci_from, is_in_mise_from};
+use super::{
+    EventPayload, MISE_ENV_MARKERS, github_server_url_from, in_ci_from, is_in_mise_from,
+    queued_pull_request,
+};
 
 #[test]
 fn github_server_url_defaults_to_github_com() {
@@ -46,4 +49,31 @@ fn is_in_mise_detects_each_marker_and_ignores_blank_values() {
             "{marker}"
         );
     }
+}
+
+#[test]
+fn event_payload_parses_pull_request_merge_group_and_default_branch() {
+    let pr = EventPayload::parse(
+        r#"{"pull_request":{"number":59,"labels":[{"name":"stale"}]},"repository":{"default_branch":"main"}}"#,
+    )
+    .expect("parse pull_request payload");
+    assert_eq!(pr.pull_request_number(), Some(59));
+    assert!(!pr.is_merge_group());
+    assert_eq!(pr.queued_pull_request(), None);
+    assert_eq!(pr.default_branch(), Some("main"));
+
+    let mg = EventPayload::parse(
+        r#"{"merge_group":{"head_ref":"refs/heads/gh-readonly-queue/main/pr-59-0123456789abcdef"},"repository":{"default_branch":""}}"#,
+    )
+    .expect("parse merge_group payload");
+    assert_eq!(mg.pull_request_number(), None);
+    assert!(mg.is_merge_group());
+    assert_eq!(mg.queued_pull_request(), Some(59));
+    assert_eq!(mg.default_branch(), None);
+
+    assert_eq!(
+        queued_pull_request("refs/heads/gh-readonly-queue/release/v1/pr-42-abcdef"),
+        Some(42)
+    );
+    assert_eq!(queued_pull_request("refs/heads/main"), None);
 }

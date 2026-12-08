@@ -54,17 +54,26 @@ Every other `registry` proof SHALL still fail on error.
 - **WHEN** the default branch rules include `required_status_checks` and `merge_queue` and `verctl status --format json` runs
 - **THEN** JSON includes `"enforcement": {"state": "merge-queue"}`
 
+### Requirement: Gate label checks read pull request labels live from the GitHub API
+
+On `pull_request`, `pull_request_target`, and `merge_group` events, `verctl check registry` SHALL resolve the pull request number through the shared event payload reader and fetch current labels from the GitHub API.
+It SHALL ignore stale labels from the webhook payload file.
+
+#### Scenario: Release-plumbing repair PR passes the gate using live API labels
+
+- **WHEN** `demo@0.4.0` is incomplete on `main`, `GITHUB_EVENT_PATH` lists no labels, the GitHub API lists `verctl: repair-release`, the PR changes only `mise.toml`, and `verctl check registry --format json` runs
+- **THEN** it exits zero and serializes `"gate": {"state": "repairing", "pending": [{"name": "demo", "version": "0.4.0"}]}`
+
 ### Requirement: The `verctl: repair-release` label admits release-plumbing repair pull requests
 
-A pull request or merge group carrying `verctl: repair-release` SHALL pass the release gate with `"gate": {"state": "repairing", "pending": [...]}` and a notice when every changed file since the default-branch merge-base is release/CI plumbing.
-No fragment, package manifest, changelog, lockfile, or source file may change.
-Every other `registry` proof SHALL still fail on error.
-When any changed file is outside release/CI plumbing, `verctl check registry` SHALL fail naming each disallowed path.
+A pull request or merge group carrying `verctl: repair-release` SHALL pass the release gate with `"gate": {"state": "repairing", "pending": [...]}` when every changed file is release/CI plumbing.
+Missing default-branch crates awaiting bootstrap SHALL downgrade to `new` with a repair notice.
+All other `registry` proofs and non-plumbing path checks SHALL still fail on error.
 
-#### Scenario: Release-plumbing repair PR passes the gate
+#### Scenario: Repair PR passes while a default-branch crate awaits first-publish bootstrap
 
-- **WHEN** `demo@0.4.0` is incomplete on `main`, a pull request labelled `verctl: repair-release` changes only `mise.toml`, and `verctl check registry --format json` runs
-- **THEN** it exits zero and serializes `"gate": {"state": "repairing", "pending": [{"name": "demo", "version": "0.4.0"}]}`
+- **WHEN** `demo@0.0.0` is incomplete on `main` and missing from crates.io, a PR labelled `verctl: repair-release` changes only `mise.release.toml`, and `verctl check registry --format json` runs
+- **THEN** it exits zero, serializes `"gate": {"state": "repairing", "pending": [{"name": "demo", "version": "0.0.0"}]}`, and reports `demo` with `"state": "new"` and `"origin": "default-branch"`
 
 #### Scenario: Repair label refused on package source changes
 
