@@ -35,10 +35,7 @@ fn publish_without_changelog_section_fails() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    insta::assert_snapshot!(stderr, @"
-    ver: release needs a changelog section for each version (the Version PR writes
-    these): demo@0.0.1 (./CHANGELOG.md)
-    ");
+    insta::assert_snapshot!(stderr, @"ver: release needs a changelog section for each version (the Version PR writes these): demo@0.0.1 (./CHANGELOG.md)");
 }
 
 #[test]
@@ -81,10 +78,7 @@ fn publish_with_matching_changelog_asks_for_token() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    insta::assert_snapshot!(stderr, @"
-    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN;
-    locally export the same token, since verctl does not read `gh` logins)
-    ");
+    insta::assert_snapshot!(stderr, @"ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN; locally export the same token, since verctl does not read `gh` logins)");
 }
 
 /// Both token variables set fail the run before it reads any file, and the
@@ -103,11 +97,7 @@ fn both_registry_tokens_fail_before_any_work() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    insta::assert_snapshot!(stderr, @"
-    ver: VERCTL_REGISTRY_TOKEN and VERCTL_TRUSTED_PUBLISHING_TOKEN are both set: use
-    OIDC trusted publishing for crates.io in CI, or set only VERCTL_REGISTRY_TOKEN
-    locally or for a non-crates.io registry
-    ");
+    insta::assert_snapshot!(stderr, @"ver: VERCTL_REGISTRY_TOKEN and VERCTL_TRUSTED_PUBLISHING_TOKEN are both set: use OIDC trusted publishing for crates.io in CI, or set only VERCTL_REGISTRY_TOKEN locally or for a non-crates.io registry");
 }
 
 /// A token variable name a shell could not export is a usage error, from the
@@ -118,9 +108,7 @@ fn both_registry_tokens_fail_before_any_work() {
     &["release", "--registry-token-env", "1TOKEN"],
     None,
     indoc! {r#"
-        ver: invalid value '1TOKEN' for '--registry-token-env <REGISTRY_TOKEN_ENV>':
-        "1TOKEN" is not a variable name: use letters, digits, and underscores, and start
-        with a letter or an underscore
+        ver: invalid value '1TOKEN' for '--registry-token-env <REGISTRY_TOKEN_ENV>': "1TOKEN" is not a variable name: use letters, digits, and underscores, and start with a letter or an underscore
 
         For more information, try '--help'.
     "#}
@@ -130,9 +118,7 @@ fn both_registry_tokens_fail_before_any_work() {
     &["release"],
     Some(("VERCTL_REGISTRY_TOKEN_ENV", "CARGO-TOKEN")),
     indoc! {r#"
-        ver: invalid value 'CARGO-TOKEN' for '--registry-token-env
-        <REGISTRY_TOKEN_ENV>': "CARGO-TOKEN" is not a variable name: use letters,
-        digits, and underscores, and start with a letter or an underscore
+        ver: invalid value 'CARGO-TOKEN' for '--registry-token-env <REGISTRY_TOKEN_ENV>': "CARGO-TOKEN" is not a variable name: use letters, digits, and underscores, and start with a letter or an underscore
 
         For more information, try '--help'.
     "#}
@@ -238,10 +224,7 @@ fn publish_asks_no_changelog_of_a_package_at_0_0_0() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    insta::assert_snapshot!(stderr, @"
-    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN;
-    locally export the same token, since verctl does not read `gh` logins)
-    ");
+    insta::assert_snapshot!(stderr, @"ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN; locally export the same token, since verctl does not read `gh` logins)");
 }
 
 /// A crate at 0.0.1 with its changelog section, committed as the tip of
@@ -314,18 +297,10 @@ fn a_changed_workflow_refuses_before_any_publish() {
         .literal(&tip[..7], "<tip-short>")
         .bind_to_scope();
     let stderr = publish_without_token(repo.path(), &[]);
-    insta::assert_snapshot!(stderr, @"
-    ver: release refuses this commit: .github/workflows/ at HEAD
-    <release> differs from the default branch at
-    <tip>; pass --allow-workflow-change to
-    release anyway
-    ");
+    insta::assert_snapshot!(stderr, @"ver: release refuses this commit: .github/workflows/ at HEAD <release> differs from the default branch at <tip>; pass --allow-workflow-change to release anyway");
 
     let stderr = publish_without_token(repo.path(), &[("VERCTL_ALLOW_WORKFLOW_CHANGE", "true")]);
-    insta::assert_snapshot!(stderr, @"
-    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN;
-    locally export the same token, since verctl does not read `gh` logins)
-    ");
+    insta::assert_snapshot!(stderr, @"ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN; locally export the same token, since verctl does not read `gh` logins)");
 }
 
 /// A commit `main` does not contain refuses before any token is needed, and
@@ -345,18 +320,10 @@ fn a_commit_off_the_default_branch_refuses_before_any_publish() {
         .literal(&main_sha[..7], "<main-short>")
         .bind_to_scope();
     let stderr = publish_without_token(repo.path(), &[]);
-    insta::assert_snapshot!(stderr, @"
-    ver: release refuses this commit: HEAD <head>
-    is not an ancestor of the default branch at
-    <main>; pass --allow-off-default-branch to
-    release anyway
-    ");
+    insta::assert_snapshot!(stderr, @"ver: release refuses this commit: HEAD <head> is not an ancestor of the default branch at <main>; pass --allow-off-default-branch to release anyway");
 
     let stderr = publish_without_token(repo.path(), &[("VERCTL_ALLOW_OFF_DEFAULT_BRANCH", "true")]);
-    insta::assert_snapshot!(stderr, @"
-    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN;
-    locally export the same token, since verctl does not read `gh` logins)
-    ");
+    insta::assert_snapshot!(stderr, @"ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN; locally export the same token, since verctl does not read `gh` logins)");
 }
 
 /// The completeness lookup inside `release` queries the registry with the token

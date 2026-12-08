@@ -40,11 +40,7 @@ fn package_json_with_pnpm_lock_and_no_ecosystem_fails_status() {
         !output.status.success(),
         "expected non-bun lockfile refusal"
     );
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"
-    ver: package "web" at package.json has tracked pnpm-lock.yaml with no bun.lock
-    and no ecosystem; declare an entry under ecosystems and set ecosystem on this
-    package
-    "#);
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"ver: package "web" at package.json has tracked pnpm-lock.yaml with no bun.lock and no ecosystem; declare an entry under ecosystems and set ecosystem on this package"#);
 }
 
 fn plant_cargo_workspace<'suite>(
@@ -107,10 +103,7 @@ fn published_crate_depending_on_non_publishing_tool_crate_fails_status() {
         .output()
         .unwrap();
     assert!(!output.status.success(), "expected refusal");
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"
-    ver: package "demo" publishes, so it cannot depend on workspace package "xtask",
-    which does not publish
-    "#);
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"ver: package "demo" publishes, so it cannot depend on workspace package "xtask", which does not publish"#);
 }
 
 #[test]
@@ -142,10 +135,7 @@ fn versioned_dev_dep_on_non_publishing_tool_crate_fails_status() {
         .output()
         .unwrap();
     assert!(!output.status.success(), "expected refusal");
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"
-    ver: package "demo" publishes, so it cannot depend on workspace package "xtask",
-    which does not publish
-    "#);
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"ver: package "demo" publishes, so it cannot depend on workspace package "xtask", which does not publish"#);
 }
 
 #[test]
@@ -239,10 +229,7 @@ fn cargo_versioned_dev_dep_cycle_fails_naming_cycle_and_remedy() {
         .output()
         .unwrap();
     assert!(!output.status.success(), "cargo cycle must be refused");
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-    ver: cargo packages depend on each other in a cycle, which cargo cannot publish:
-    a -> b -> a; a path-only development dependency breaks it
-    ");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"ver: cargo packages depend on each other in a cycle, which cargo cannot publish: a -> b -> a; a path-only development dependency breaks it");
 }
 
 #[test]

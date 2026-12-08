@@ -67,9 +67,9 @@ pub use verctl_core::{
 pub use verctl_git as git;
 pub use verctl_registry as registry;
 pub use verctl_release::{
-    Writes, assets, bootstrap, content, first_publish, forge, gate, packslip, pending, prepare,
-    publish, publisher, pull_request, registry_check, release, semver_check, steps, templates,
-    trust, trust_check, versions,
+    Writes, assets, bootstrap, content, first_publish, forge, gate, init, packslip, pending,
+    prepare, publish, publisher, pull_request, registry_check, release, semver_check, steps,
+    templates, trust, trust_check, versions,
 };
 
 /// GitHub outputs, repositories, and pull requests.

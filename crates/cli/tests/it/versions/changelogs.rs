@@ -154,9 +154,7 @@ fn starting_to_publish_without_a_fragment_fails() {
     assert!(!passed, "{text}");
     insta::assert_snapshot!(text, @"
     ver: this pull request makes 1 change(s) only the Version PR may make:
-    demo: publishes nothing at the merge-base and publishes now, and no added
-    fragment bumps it; add a fragment that bumps demo, so the next Version PR
-    releases it under the new setting
+    demo: publishes nothing at the merge-base and publishes now, and no added fragment bumps it; add a fragment that bumps demo, so the next Version PR releases it under the new setting
     ");
 }
 

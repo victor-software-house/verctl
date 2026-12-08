@@ -35,10 +35,7 @@ fn prepare_pr_without_a_known_base_fails_before_writing() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    insta::assert_snapshot!(stderr, @"
-    ver: cannot tell which branch the Version PR targets: set VERCTL_DEFAULT_BRANCH,
-    or run `git remote set-head origin --auto`
-    ");
+    insta::assert_snapshot!(stderr, @"ver: cannot tell which branch the Version PR targets: set VERCTL_DEFAULT_BRANCH, or run `git remote set-head origin --auto`");
     assert!(
         repo.root().exists(".changeset/bump.md"),
         "the fragment stays"

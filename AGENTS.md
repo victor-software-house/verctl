@@ -12,13 +12,13 @@ The workspace has six published crates plus internal `crates/test-support`, shar
 - `crates/git`: all `gix` repository queries, history, tree reads, fetch, and native Smart HTTP push (`deny.toml` wrapper `verctl-git`).
 - `crates/github`: all `octocrab` and `tokio` GitHub REST and GraphQL API calls (`deny.toml` wrapper `verctl-github`).
 - `crates/registry`: crates.io and npm registry clients, sparse-index lookups, and OIDC provenance (`reqwest`, `crates-io`).
-- `crates/release`: orchestration for versioning, content checks, release gate, pending plan, publishing, bootstrap, trust, assets, packslip, semver checks, and served templates.
+- `crates/release`: orchestration for versioning, content checks, release gate, pending plan, publishing, bootstrap, trust, assets, packslip, semver checks, served templates, and brownfield `init` reconciliation.
 - `crates/test-support`: unpublished workspace-only git repository fixture helpers shared across unit and integration tests.
-- `crates/cli`: CLI binary (`ver`), presentation, facade re-exports, Askama-compiled `ver instructions` and `ver skill` (`crates/cli/src/docs.rs`), and consolidated integration test binary (`crates/cli/tests/it/main.rs`).
+- `crates/cli`: CLI binary (`ver`), interactive `ver init` wizard on `ctl-core`'s `prompt` feature (`crates/cli/src/commands/init.rs`), presentation, facade re-exports, Askama-compiled `ver instructions` and `ver skill` (`crates/cli/src/docs.rs`), build-time release SHA capture (`crates/cli/build.rs`), and consolidated integration test binary (`crates/cli/tests/it/main.rs`).
 
 ## CLI instructions and skill
 
-`ver instructions` and `ver skill` compile into the binary from Askama templates under `crates/cli/templates/` using `ctl-core`'s `Surface` (`surface-model`).
+`ver instructions` and `ver skill` compile into the binary from Askama templates under `crates/cli/templates/` using `ctl-core`'s `CommandCatalog`.
 Release tarballs generate `share/skills/verctl/SKILL.md` from `ver skill` via `[[assets.generated]]` in `.config/ver.toml` and expose it through `.config/packslip.toml`.
 Keep no committed generated `instructions.md` or `SKILL.md`, no repo-local `.agents/skills/`, and no duplicate operator command reference in this file.
 

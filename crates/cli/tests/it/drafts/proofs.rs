@@ -205,12 +205,7 @@ async fn a_dry_run_fails_on_a_workflow_change_unless_allowed() {
         .literal(&at_release[..7], "<at-release-short>")
         .literal(&tip[..7], "<tip-short>");
     scope.bind(|| {
-        insta::assert_snapshot!(String::from_utf8_lossy(&refused.stderr), @"
-        ver: release refuses this commit: .github/workflows/ at HEAD
-        <at-release> differs from the default branch at
-        <tip>; pass --allow-workflow-change to
-        release anyway
-        ");
+        insta::assert_snapshot!(String::from_utf8_lossy(&refused.stderr), @"ver: release refuses this commit: .github/workflows/ at HEAD <at-release> differs from the default branch at <tip>; pass --allow-workflow-change to release anyway");
     });
     assert_eq!(requests(&server).await, Vec::<(String, String)>::new());
     let allowed = release(

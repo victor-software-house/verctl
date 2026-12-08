@@ -8,8 +8,10 @@ use semver::Version;
 use verctl_core::config::Prerelease;
 use verctl_release::Writes;
 
+mod init;
 mod release;
 
+pub use init::{InitArgs, InitConfigFormat, InitTarget};
 pub use release::{
     AllowArgs, AssetArgs, BootstrapArgs, DefaultedOption, PackslipArgs, ReleaseArgs,
     ReleaseOptions, ReleaseStep, SubcommandOverrides, TrustArgs,
@@ -59,15 +61,13 @@ pub struct Cli {
 
 /// The verctl commands.
 #[derive(Debug, Subcommand)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "Command is parsed once per CLI invocation; boxing ReleaseArgs would break the public variant"
-)]
 pub enum Command {
     /// Print the installed-version operator contract.
     Instructions,
     /// Print the installed-version Agent Skill (`SKILL.md`).
     Skill,
+    /// Inspect an existing repository and configure `verctl`.
+    Init(InitArgs),
     /// List pending fragments, the asset plan, and HEAD's incomplete
     /// releases. `--github-output` writes the release workflow's plan.
     Status(StatusArgs),

@@ -48,6 +48,15 @@ fn hand_typed_short_flags_parse_without_collisions() {
     assert!(bump_from(&["-p"]).open_pr());
     assert!(!bump_from(&["-p", "-P"]).open_pr());
 
+    let Command::Init(args) = parse(&["verctl", "init", "-y", "-n"])
+        .expect("init short flags")
+        .command
+    else {
+        panic!("expected init command");
+    };
+    assert!(args.yes);
+    assert!(args.dry_run());
+
     let Command::Release(args) = parse(&[
         "verctl", "release", "-s", "-r", "-a", "dist", "-N", "-W", "-B",
     ])
