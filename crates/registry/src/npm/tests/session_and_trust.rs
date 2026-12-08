@@ -166,11 +166,7 @@ async fn mock_web_auth_poll_retries_202_and_times_out_cleanly() {
     );
 }
 
-#[tokio::test]
-async fn mock_web_session_handles_otp_publish_and_trust() {
-    let server = MockServer::start().await;
-    let uri = server.uri();
-
+async fn mount_otp_session_mocks(server: &MockServer, uri: &str) {
     let done_pub = format!("{uri}/-/v1/done?otp=pub");
     let done_trust = format!("{uri}/-/v1/done?otp=trust");
     Mock::given(method("PUT"))
@@ -184,36 +180,36 @@ async fn mock_web_session_handles_otp_publish_and_trust() {
                 })),
         )
         .up_to_n_times(1)
-        .mount(&server)
+        .mount(server)
         .await;
     Mock::given(method("GET"))
         .and(path("/-/v1/done"))
         .and(query_param("otp", "pub"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "token": "otp_pub" })))
-        .mount(&server)
+        .mount(server)
         .await;
     Mock::given(method("GET"))
         .and(path("/-/v1/done"))
         .and(query_param("otp", "trust"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "token": "otp_trust" })))
-        .mount(&server)
+        .mount(server)
         .await;
     Mock::given(method("PUT"))
         .and(path("/@acme%2fweb"))
         .and(header("npm-otp", "otp_pub"))
         .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "ok": true })))
-        .mount(&server)
+        .mount(server)
         .await;
     Mock::given(method("GET"))
         .and(path("/-/package/@acme%2fweb/trust"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-        .mount(&server)
+        .mount(server)
         .await;
     Mock::given(method("POST"))
         .and(path("/-/package/@acme%2fweb/trust"))
         .and(header("npm-otp", "otp_trust"))
         .respond_with(ResponseTemplate::new(201))
-        .mount(&server)
+        .mount(server)
         .await;
     Mock::given(method("POST"))
         .and(path("/-/package/@acme%2fweb/trust"))
@@ -225,8 +221,15 @@ async fn mock_web_session_handles_otp_publish_and_trust() {
                     "doneUrl": done_trust,
                 })),
         )
-        .mount(&server)
+        .mount(server)
         .await;
+}
+
+#[tokio::test]
+async fn mock_web_session_handles_otp_publish_and_trust() {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+    mount_otp_session_mocks(&server, &uri).await;
 
     let suite = Suite::new("registry-npm-session");
     let dir = suite.scenario("otp-session");

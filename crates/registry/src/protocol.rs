@@ -293,7 +293,8 @@ where
 {
     let mut machine = InteractiveStepMachine::new(operation, config);
     loop {
-        let reply = call(cached_otp.as_deref())?;
+        let otp = cached_otp.take();
+        let reply = call(otp.as_deref())?;
         match machine.on_reply(cached_otp, reply)? {
             InteractiveAction::Complete(value) => return Ok(value),
             InteractiveAction::WaitAndRetry(delay) => sleep(delay),

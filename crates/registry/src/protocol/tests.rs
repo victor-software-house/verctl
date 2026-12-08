@@ -120,6 +120,22 @@ fn run_interactive_step_template_driver_chains_429_and_401_cleanly() {
         cached_otp, None,
         "completed step must clear single-use OTP before the next operation"
     );
+
+    let mut failing_otp = Some("spent-otp".to_owned());
+    let err = run_interactive_step::<(), _, _, _>(
+        "npm trust @acme/web",
+        SessionRetryConfig::default(),
+        &mut failing_otp,
+        |_| anyhow::bail!("500 registry error"),
+        |_op, _urls| unreachable!("error path does not prompt"),
+        |_| unreachable!("error path does not sleep"),
+    )
+    .expect_err("propagates call error");
+    assert_snapshot!(err.to_string(), @"500 registry error");
+    assert_eq!(
+        failing_otp, None,
+        "failed call must also evict single-use OTP"
+    );
 }
 
 #[rstest]
