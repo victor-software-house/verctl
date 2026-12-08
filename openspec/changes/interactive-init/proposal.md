@@ -18,8 +18,8 @@ Queue row: [VER-182][ver-182].
    It also identifies lockfile owners, binary targets, workspace pins, git remote metadata, and existing release tooling.
 3. Add deterministic reconciliation and rendering (`verctl_release::init::plan` and `apply`) that generates minimal `.config/ver.{toml,yaml,jsonc}` validated through `Config::parse_as` and surgically merges `mise.toml` with `toml_edit`.
    It also writes `.github/workflows/release.yml`, optional `.config/packslip.toml` and `.changeset/README.md`, skips conflicting files unless `--force` or confirmed overwrite, and reports tailored next steps.
-4. Add a zero-dependency Unix interactive rail prompt module (`crates/cli/src/prompt/`) using workspace `libc` termios raw mode and `ctl-core` styling.
-   It offers fast-path recommended defaults plus conditional step-by-step customization, with full `--yes`, explicit-flag, `--dry-run`, `--input`, `VERCTL_*`, and ANSI-free `--format json` parity.
+4. Build the interactive rail prompt flow on `ctl-core`'s `prompt` feature (`PromptSession`, `Form`, `Select`, `MultiSelect`, `Confirm`, `Input`, and embedded `Document` note cards).
+   It offers fast-path recommended defaults plus conditional step-by-step customization with `Shift+Tab` back navigation, inline validation, native terminal cursor positioning, and full `--yes`, explicit-flag, `--dry-run`, `--input`, `VERCTL_*`, and ANSI-free `--format json` parity.
 5. Update `ver instructions`, `ver skill`, [README.md][readme], and [AGENTS.md][agents] in the same change.
 
 ## Capabilities
@@ -34,8 +34,8 @@ None.
 
 ## Impact
 
-1. Code: `crates/release/src/setup/init/` (`inspect`, `render`, `plan`), `crates/cli/src/prompt/` (`raw`, `keys`, `rail`), `crates/cli/src/cli/init.rs`, `crates/cli/src/commands/init.rs`, `crates/cli/src/presentation/init.rs`, and `crates/cli/build.rs`.
-2. Dependencies: zero new external Cargo crates; reuses workspace `libc`, `toml_edit`, `ctl-core`, `verctl-core`, and `verctl-git`.
+1. Code: `crates/release/src/setup/init/` (`inspect`, `render`, `plan`), `crates/cli/src/cli/init.rs`, `crates/cli/src/commands/init.rs`, `crates/cli/src/presentation/init.rs`, and `crates/cli/build.rs`.
+2. Dependencies: zero new third-party Cargo crates; enables `ctl-core`'s `prompt` feature and reuses workspace `toml_edit`, `ctl-core`, `verctl-core`, and `verctl-git`.
 3. Docs and surfaces: [crates/cli/templates/instructions.md.jinja][tpl-instructions], [crates/cli/templates/SKILL.md.jinja][tpl-skill], [README.md][readme], and [AGENTS.md][agents].
 
 [examples-ver]: ../../../examples/ver.yaml

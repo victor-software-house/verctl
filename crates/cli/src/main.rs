@@ -1,6 +1,8 @@
 //! The `ver` binary (from crate `verctl`): parses the command line and runs
 //! the chosen command.
 
+use std::io::{self, IsTerminal};
+
 use anyhow::{Context, Result, bail};
 use ctl_core::prelude::*;
 use ctl_core::shell;
@@ -10,7 +12,6 @@ use verctl::{docs, env as ver_env};
 
 mod commands;
 mod presentation;
-mod prompt;
 
 use commands::{
     InitSession, asset_report, bootstrap_report, bump_report, check_report, ci_report, init_report,
@@ -18,7 +19,6 @@ use commands::{
     vendored_report,
 };
 use presentation::{InstructionsReport, Report, SkillReport};
-use prompt::{StyleMode, is_interactive_tty};
 
 /// musl's default allocator (`mallocng`) contends on a global lock under
 /// parallel work, so static musl release builds allocate with mimalloc.
@@ -53,8 +53,11 @@ fn execute(cli: Cli) -> Result<Report> {
         Command::Skill => Ok(Report::Skill(SkillReport::new(docs::render_skill()?))),
         Command::Init(args) => {
             let pretty = format.is_none_or(|name| name == FormatName::PRETTY);
-            let session = if pretty && !args.is_non_interactive() && is_interactive_tty() {
-                InitSession::Interactive(StyleMode::for_stderr(color))
+            let interactive_tty = io::stdin().is_terminal()
+                && io::stdout().is_terminal()
+                && io::stderr().is_terminal();
+            let session = if pretty && !args.is_non_interactive() && interactive_tty {
+                InitSession::Interactive(color)
             } else {
                 InitSession::NonInteractive
             };

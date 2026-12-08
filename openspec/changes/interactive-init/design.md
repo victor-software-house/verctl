@@ -31,13 +31,14 @@ Underlying adoption logic draws from existing brownfield release and tooling com
 - **Tailored next steps** (from `release-plz init`): reports concrete follow-up commands and settings URLs derived from detected packages, git remote `owner/repo`, and selected files (such as `mise lock`, GitHub App secrets, crates.io trusted publishing URLs, `ver release bootstrap`, and `ver check`).
 - **Overrides and disable paths:** `--config-format`, `--publisher`, `--registry`, `--owners`, `--prerelease`, `--targets`, `--packslip` / `--no-packslip`, `--mise` / `--no-mise`, `--workflow` / `--no-workflow`, `--changeset` / `--no-changeset`, `--workflow-ref`, `--force`, and `--dry-run`.
 
-### 3. Zero-dependency interactive rail prompt engine
+### 3. Shared `ctl-core` interactive prompt engine
 
-Interactive prompts run through `crates/cli/src/prompt/` (~400 lines across `raw.rs`, `keys.rs`, and `rail.rs`), using workspace `libc` for Unix `termios` raw mode (restored via an RAII `Drop` guard together with cursor visibility) and `ctl-core` `anstyle` honoring `ColorMode`.
+Interactive prompts run through `ctl-core`'s `prompt` feature (`PromptSession`, `Form`, `Select`, `MultiSelect`, `Confirm`, `Input`).
+They share `ctl-core`'s `Theme`, `Document` (`Fields` and `Table`) note cards, `LiveRegion` native-cursor redraws, `Shift+Tab` back navigation, inline validation, and `ColorMode` / `BoxChars::Ascii` handling with zero `unsafe` code in `verctl`.
 Interactive chrome writes to `stderr` so `stdout` remains clean for machine-readable output.
 
-- **Alternative considered:** adding `cliclack`, `demand`, `inquire`, or `dialoguer` as a workspace dependency.
-- **Why it lost:** `ver init` needs four widgets (`select`, `multiselect`, `confirm`, `input`) plus rail chrome (`intro`, `note`, `outro`, `outro_cancel`). Implementing them directly avoids new external dependencies, avoids the `console 0.16` `windows-link` version conflict under `deny.toml` `multiple-versions = "deny"`, shares `ctl-core` color handling directly, and enables deterministic byte-stream unit tests over `Read` and `Write` without a PTY.
+- **Alternative considered:** adding `cliclack`, `demand`, `inquire`, or `dialoguer` as a third-party dependency, or maintaining a local raw-mode prompt module inside `verctl`.
+- **Why it lost:** external prompt crates pull conflicting terminal crates under `deny.toml` `multiple-versions = "deny"` and do not share `ctl-core`'s `Theme` or `Document` layout, while a local prompt engine duplicates rail/raw-mode maintenance across ctl CLIs. Building on `ctl-core`'s `prompt` feature gives every ctl CLI one shared, PTY-tested prompt chassis and deterministic `PromptSession::with_io` unit tests.
 - **Override and disable:** passing `--yes` (`-y`) or any explicit configuration flag disables interactive prompting and resolves omitted options from detected defaults. Non-TTY execution without `--yes` or explicit flags fails fast with an actionable error instead of hanging on stdin. `--format json` suppresses interactive chrome and emits an ANSI-free `InitReport`.
 
 ### 4. Reusable workflow reference pinning

@@ -462,9 +462,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-core"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24354ad875526821980fa2878d0d2a2f712146472329e4ded012cadec8d7ab69"
+checksum = "45e8872ad28c878892af6439ba5ea1a1f666f44ff135cf16d518b7279b5bbb64"
 dependencies = [
  "anyhow",
  "clap",
@@ -483,18 +483,18 @@ dependencies = [
 
 [[package]]
 name = "ctl-fixture"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e599c5fad2e703a56beab6eb431e3b3cf0e9ce296584d6a51c7d63db0cb6321"
+checksum = "5df4baecd2701f601434b41ff38f545a64b8bcc5c67fd45dc1cd5f9187707012"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "ctl-input"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5eca7657bb40c444ed8b414ce1081cc7737fe9c9fe5cd1e4081d0157d1381406"
+checksum = "a42fb03604049df96dc3cbf78de93aa2be240c3ae35724db2addee64ad20d027"
 dependencies = [
  "document-features",
  "garde",
@@ -505,29 +505,30 @@ dependencies = [
 
 [[package]]
 name = "ctl-layout"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7223fa08e4e5217bbda553a007e774e008543e8580aa80126efbaf63eb8718a5"
+checksum = "93ed73f6697f03813194f7a4e0eed471f45d9632b3979f91da59f786c3f2e833"
 dependencies = [
  "ctl-text",
 ]
 
 [[package]]
 name = "ctl-term"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "11227ea3506607d955a77c647e095c9e5fa7a3ad963a7ad93c582b13c6ce996b"
+checksum = "0c135ea583e827fa333c12fcd07823ae72e0a2d2d126a11a009601260c9c7abe"
 dependencies = [
  "anstyle",
  "ctl-text",
+ "rustix",
  "terminal_size",
 ]
 
 [[package]]
 name = "ctl-text"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00b98639fca003b7eae1c043d8f4e90537038644b0a68fd9d80bd93eb5b852a4"
+checksum = "c73b696ef2f0ce92470b4223231e1ff226554a92956658365c0878277bb546ae"
 dependencies = [
  "anstyle",
  "unicode-bidi",
@@ -3622,7 +3623,6 @@ dependencies = [
  "ctl-core",
  "indoc",
  "insta",
- "libc",
  "mimalloc",
  "rstest",
  "semver",

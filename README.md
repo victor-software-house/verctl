@@ -88,7 +88,7 @@ Static `prerelease = "<tag>"` in `.config/ver.toml` remains supported for perman
 Built-in Markdown surfaces compile into the binary with [Askama](https://crates.io/crates/askama):
 
 - Changelogs, Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY` live in [`crates/core/templates/`](crates/core/templates/) and support custom repository overrides via [minijinja](https://crates.io/crates/minijinja) (`changelog.template`, `proposal.template`, `release_notes.template`).
-- `ver instructions` and `ver skill` compile directly from [`crates/cli/templates/`](crates/cli/templates/) using `ctl-core`'s `surface-model` Clap introspection, with zero committed generated Markdown files.
+- `ver instructions` and `ver skill` compile directly from [`crates/cli/templates/`](crates/cli/templates/) using `ctl-core`'s `CommandCatalog` Clap introspection, with zero committed generated Markdown files.
 - Served repository templates live under `.config/templates/` and render via `ver render` / `ver bump` (checked by `ver check served`).
 
 Entries link their pull request (from trailing `(#N)` in the first-parent commit subject) or commit SHA and credit external fork contributors outside `changelog.internal_authors`.

@@ -22,7 +22,7 @@ ctl-core = { workspace = true, features = [
   "completion",
   "input",
   "input-document",
-  "surface-model",
+  "prompt",
   "usage",
 ] }
 semver.workspace = true
@@ -33,9 +33,6 @@ verctl-git.workspace = true
 verctl-github.workspace = true
 verctl-registry.workspace = true
 verctl-release.workspace = true
-
-[target."cfg(unix)".dependencies]
-libc.workspace = true
 
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc.workspace = true
