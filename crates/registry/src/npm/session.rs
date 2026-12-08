@@ -14,7 +14,7 @@ use super::trust::{
     GITHUB_TRUST_PUBLISH, GithubTrustedPublisher, NpmTrustOutcome, TrustEntry,
     npm_create_github_trust_checked, npm_list_trust_checked,
 };
-use super::web_auth::{poll_web_token, request_login_urls};
+use super::web_auth::{NpmTokenRevocation, poll_web_token, request_login_urls, revoke_web_token};
 use crate::protocol::{
     EnforcementRequest, EntryMatch, InteractiveReply, ReconcileMode, SessionRetryConfig,
     TokenPublishState, TrustPlan, plan_trust_step, run_interactive_step,
@@ -24,20 +24,26 @@ use crate::protocol::{
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 type BrowserOpener<'a> = Box<dyn FnMut(&str, &str) -> Result<()> + 'a>;
+type WarningSink<'a> = Box<dyn FnMut(&str) + 'a>;
 
 /// Interactive npm session storing a bearer session token and an in-flight
 /// single-use 2FA OTP token (kept strictly distinct from the login session
 /// token and cleared after every completed HTTP call, matching `npm/cli`'s
 /// `otplease`).
+///
+/// Sessions created by [`Self::login`] revoke their temporary web-login token
+/// best-effort on drop without failing the caller.
 pub struct NpmWebSession<'a> {
     registry: &'a str,
     token: String,
     otp: Option<String>,
+    revoke_on_drop: bool,
     retry: SessionRetryConfig,
     poll_interval: Duration,
     poll_timeout: Duration,
     rate_limit_sleep: Box<dyn FnMut(Duration) + 'a>,
     open_browser: BrowserOpener<'a>,
+    on_warn: WarningSink<'a>,
 }
 
 impl fmt::Debug for NpmWebSession<'_> {
@@ -46,6 +52,7 @@ impl fmt::Debug for NpmWebSession<'_> {
             .field("registry", &self.registry)
             .field("token", &"<redacted>")
             .field("has_otp", &self.otp.is_some())
+            .field("revoke_on_drop", &self.revoke_on_drop)
             .field("retry", &self.retry)
             .field("poll_interval", &self.poll_interval)
             .field("poll_timeout", &self.poll_timeout)
@@ -65,6 +72,8 @@ pub enum NpmTrustEnsure {
 impl<'a> NpmWebSession<'a> {
     /// Create a session from an existing bearer token and browser-prompt
     /// callback (`open_browser(purpose, auth_url)`).
+    ///
+    /// Caller-supplied tokens are never revoked on drop.
     pub fn with_token<F>(registry: &'a str, token: String, open_browser: F) -> Self
     where
         F: FnMut(&str, &str) -> Result<()> + 'a,
@@ -73,17 +82,21 @@ impl<'a> NpmWebSession<'a> {
             registry,
             token,
             otp: None,
+            revoke_on_drop: false,
             retry: SessionRetryConfig::default(),
             poll_interval: POLL_INTERVAL,
             poll_timeout: Duration::from_mins(5),
             rate_limit_sleep: Box::new(thread::sleep),
             open_browser: Box::new(open_browser),
+            on_warn: Box::new(|_| {}),
         }
     }
 
     /// Authenticate interactively through npm's web login endpoint
     /// (`POST /-/v1/login`), invoking `open_browser("npm login", login_url)`
     /// and polling `done` until approved.
+    ///
+    /// The minted session token is revoked best-effort on drop.
     ///
     /// # Errors
     ///
@@ -96,7 +109,39 @@ impl<'a> NpmWebSession<'a> {
         let urls = request_login_urls(registry, hostname)?;
         open_browser("npm login", &urls.login)?;
         let token = poll_web_token(&urls.done, POLL_INTERVAL, Duration::from_mins(5))?;
-        Ok(Self::with_token(registry, token, open_browser))
+        let mut session = Self::with_token(registry, token, open_browser);
+        session.revoke_on_drop = true;
+        Ok(session)
+    }
+
+    /// Attach a warning sink invoked if best-effort session token revocation
+    /// fails on teardown.
+    #[must_use]
+    pub fn with_warning_sink<W>(mut self, on_warn: W) -> Self
+    where
+        W: FnMut(&str) + 'a,
+    {
+        self.on_warn = Box::new(on_warn);
+        self
+    }
+
+    /// Explicitly close the session, revoking the web-login token when minted
+    /// by [`Self::login`] and returning the revocation outcome.
+    pub fn close(mut self) -> NpmTokenRevocation {
+        self.revoke_if_owned()
+    }
+
+    fn revoke_if_owned(&mut self) -> NpmTokenRevocation {
+        if !self.revoke_on_drop {
+            return NpmTokenRevocation::AlreadyInvalid;
+        }
+        self.revoke_on_drop = false;
+        let outcome = revoke_web_token(self.registry, &self.token);
+        if let NpmTokenRevocation::Failed { status: _, reason } = &outcome {
+            let message = format!("could not revoke temporary npm web-login token: {reason}");
+            (self.on_warn)(&message);
+        }
+        outcome
     }
 
     /// Override retry limits, poll timing, and rate-limit sleep callback.
@@ -260,6 +305,12 @@ impl<'a> NpmWebSession<'a> {
             },
             sleep,
         )
+    }
+}
+
+impl Drop for NpmWebSession<'_> {
+    fn drop(&mut self) {
+        let _ = self.revoke_if_owned();
     }
 }
 

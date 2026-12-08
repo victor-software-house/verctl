@@ -39,8 +39,8 @@ pub use trust::{
     npm_create_github_trust_checked, npm_list_trust, npm_list_trust_checked,
 };
 pub use web_auth::{
-    WebAuthUrls, extract_otp_challenge, is_otp_challenge, poll_web_token, request_login_urls,
-    rewrite_registry_done_url,
+    NpmTokenRevocation, WebAuthUrls, extract_otp_challenge, is_otp_challenge, poll_web_token,
+    request_login_urls, revoke_web_token, rewrite_registry_done_url,
 };
 
 /// Default public npm registry URL.
