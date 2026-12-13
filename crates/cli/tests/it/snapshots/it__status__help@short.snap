@@ -10,6 +10,7 @@ Commands
 ┌──────────────┬───────────────────────────────────────────────────────────────┐
 │ instructions ┆ Print the installed-version operator contract                 │
 │ skill        ┆ Print the installed-version Agent Skill (`SKILL.md`)          │
+│ init         ┆ Inspect an existing repository and configure `verctl`         │
 │ status       ┆ List pending fragments, the asset plan, and HEAD's incomplete │
 │              ┆ releases. `--github-output` writes the release workflow's     │
 │              ┆ plan                                                          │

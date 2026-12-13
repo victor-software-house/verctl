@@ -138,9 +138,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-core"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24354ad875526821980fa2878d0d2a2f712146472329e4ded012cadec8d7ab69"
+checksum = "79c16b46fcd6f6bc7082d627cdcce4e532c116bdd95a2e0544509e03b6576b0e"
 dependencies = [
  "ctl-input",
  "document-features",
@@ -150,9 +150,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-input"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5eca7657bb40c444ed8b414ce1081cc7737fe9c9fe5cd1e4081d0157d1381406"
+checksum = "5d2ae05aa7f1093138ee41767ac071bc10743282775e48663abda44b2cdbdc2a"
 dependencies = [
  "document-features",
  "garde",

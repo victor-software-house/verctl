@@ -195,10 +195,10 @@ fn check_fails_closed_on_bad_fragment() {
         .expect("spawn");
     assert!(!output.status.success());
     let _guard = SnapshotScope::new().path(&dir, "<dir>").bind_to_scope();
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-    ver: <dir>/bad.md
-    changeset must start with ---
-    ");
+    insta::assert_snapshot!(
+        String::from_utf8_lossy(&output.stderr),
+        @"ver: <dir>/bad.md changeset must start with ---"
+    );
 }
 
 #[test]

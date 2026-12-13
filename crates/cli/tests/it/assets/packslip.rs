@@ -62,10 +62,7 @@ fn release_packslip_without_packslip_on_path_says_so() {
         .output()
         .expect("spawn");
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-    ver: packslip is not on PATH: run `release packslip` through `mise run ver`,
-    whose task installs it, or install packslip
-    ");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"ver: packslip is not on PATH: run `release packslip` through `mise run ver`, whose task installs it, or install packslip");
 }
 
 /// A key-signed bundle is verified against `packslip.pubkey`, which packslip
@@ -83,10 +80,7 @@ fn release_packslip_with_a_key_and_no_public_key_refuses() {
         .output()
         .expect("spawn");
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-    ver: packslip.pubkey is unset: set it to the line of the release.pub that
-    `packslip keygen` wrote, so the signed bundle can be verified
-    ");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"ver: packslip.pubkey is unset: set it to the line of the release.pub that `packslip keygen` wrote, so the signed bundle can be verified");
 }
 
 /// A keyless signature needs the job's OIDC token, so a run without the two
@@ -104,11 +98,7 @@ fn release_packslip_keyless_without_the_oidc_variables_refuses() {
         .output()
         .expect("spawn");
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-    ver: keyless signing needs the job's OIDC token, and
-    ACTIONS_ID_TOKEN_REQUEST_URL or ACTIONS_ID_TOKEN_REQUEST_TOKEN is unset: run on
-    GitHub Actions with `id-token: write`, or sign with VERCTL_PACKSLIP_KEY
-    ");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"ver: keyless signing needs the job's OIDC token, and ACTIONS_ID_TOKEN_REQUEST_URL or ACTIONS_ID_TOKEN_REQUEST_TOKEN is unset: run on GitHub Actions with `id-token: write`, or sign with VERCTL_PACKSLIP_KEY");
 }
 
 /// A blank secret would sign keyless and write the release to the public

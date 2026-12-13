@@ -219,10 +219,7 @@ fn a_directory_at_a_generated_path_is_refused() {
     let _guard = SnapshotScope::new()
         .path(root.path(), "<root>")
         .bind_to_scope();
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-    ver: assets.generated share/usage/demo.kdl: ./out/share/usage/demo.kdl is a
-    link, a directory, or a device, not a regular file an earlier run left
-    ");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"ver: assets.generated share/usage/demo.kdl: ./out/share/usage/demo.kdl is a link, a directory, or a device, not a regular file an earlier run left");
     assert!(!root.exists("demo_1.2.3_linux_x64.tar.gz"));
 }
 
@@ -300,10 +297,7 @@ fn a_generated_command_names_the_missing_binary_of_a_files_target() {
     let _guard = SnapshotScope::new()
         .path(root.path(), "<root>")
         .bind_to_scope();
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-    ver: assets.generated share/x.kdl: ./out/demo is not a file, and its `run` uses
-    it as {binary}
-    ");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"ver: assets.generated share/x.kdl: ./out/demo is not a file, and its `run` uses it as {binary}");
     assert!(!root.exists("demo_1.2.3_linux_x64.tar.gz"));
 }
 
@@ -409,10 +403,7 @@ fn release_asset_stages_raw_file_rejects_symlinks_builds_zip_and_refuses_externa
 
     let ext_out = run(root.path(), &["release", "asset", "external-pkg"]);
     assert!(!ext_out.status.success(), "{ext_out:?}");
-    insta::assert_snapshot!(String::from_utf8_lossy(&ext_out.stderr), @r#"
-    ver: target "external-pkg" is external; build it in its own job and pass it to
-    `verctl release --assets-dir`
-    "#);
+    insta::assert_snapshot!(String::from_utf8_lossy(&ext_out.stderr), @r#"ver: target "external-pkg" is external; build it in its own job and pass it to `verctl release --assets-dir`"#);
 
     let outside = suite.scenario("outside");
     let escape = outside.file("escape.pkg", b"escape");
@@ -424,8 +415,5 @@ fn release_asset_stages_raw_file_rejects_symlinks_builds_zip_and_refuses_externa
         .path(root.path(), "<root>")
         .path(outside.path(), "<outside>")
         .bind_to_scope();
-    insta::assert_snapshot!(String::from_utf8_lossy(&sym_out.stderr), @"
-    ver: assets.macos-pkg.file: ./build/App.pkg is a symlink; raw targets accept
-    only a regular file
-    ");
+    insta::assert_snapshot!(String::from_utf8_lossy(&sym_out.stderr), @"ver: assets.macos-pkg.file: ./build/App.pkg is a symlink; raw targets accept only a regular file");
 }

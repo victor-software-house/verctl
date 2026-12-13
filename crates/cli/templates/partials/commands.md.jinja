@@ -2,6 +2,6 @@
 
 | Command | Aliases | Purpose |
 |:--|:--|:--|
-{%- for command in surface.commands %}{% if !command.hidden %}
-| `{{ command.name }}` | {% if command.visible_aliases.is_empty() %}—{% else %}`{{ command.visible_aliases.join("`, `") }}`{% endif %} | {{ command.about.replace('|', "\\|").replace('\n', " ") }} |
+{%- for command in catalog.top_level() %}{% if !command.hidden %}
+| `{{ command.name }}` | {% if command.visible_aliases.is_empty() %}—{% else %}`{{ command.visible_aliases.join("`, `") }}`{% endif %} | {% if let Some(about) = command.about %}{{ about.replace('|', "\\|").replace('\n', " ") }}{% endif %} |
 {%- endif %}{% endfor %}

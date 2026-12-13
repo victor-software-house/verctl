@@ -18,6 +18,7 @@ Pass `--no-mise-notice` (`VERCTL_NO_MISE_NOTICE=true`) to silence the notice whe
 ## Invocation
 
 ```sh
+ver init
 ver status
 ver check
 ver bump --pr
@@ -25,9 +26,14 @@ ver bump --pr
 
 {% include "partials/commands.md.jinja" %}
 
-Every long option also reads `VERCTL_<LONG>` (`VERCTL_CONFIG`, `VERCTL_DRY_RUN`, `VERCTL_FORMAT`, `VERCTL_PR`, `VERCTL_PROMOTE`); flags win over environment variables and empty variables count as unset.
-Hand-typed flags have short forms (`-c`, `-d`, `-n`, `-f`, `-q`, `-a`, `-p`/`-P`, `-v`, `-s`, `-N`, `-r`, `-W`, `-B`, `-T`), while CI-only flags stay long-only.
+Every long option also reads `VERCTL_<LONG>` (`VERCTL_CONFIG`, `VERCTL_DRY_RUN`, `VERCTL_FORMAT`, `VERCTL_PR`, `VERCTL_PROMOTE`, `VERCTL_YES`); flags win over environment variables and empty variables count as unset.
+Hand-typed flags have short forms (`-c`, `-d`, `-n`, `-f`, `-q`, `-y`, `-a`, `-p`/`-P`, `-v`, `-s`, `-N`, `-r`, `-W`, `-B`, `-T`), while CI-only flags stay long-only.
 Workflows and actions set `VERCTL_*` in `env:` and call the bare verb without building argv in bash.
+
+## Adopting an existing repository
+
+Run `mise x packslip:victor-software-house/verctl@latest -- ver init` (or `ver init`) in an existing repository to inspect root manifests (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`, `pyproject.toml`, `go.mod`, `VERSION`), generate `.config/ver.{toml,yaml,jsonc}`, merge the `verctl` pin into `mise.toml`, create `.github/workflows/release.yml`, optional `.config/packslip.toml`, and `.changeset/README.md`, and print tailored next steps.
+For agents or CI, pass `--yes` (`-y`), explicit config flags, or `--input FILE` (with optional `--dry-run`, `--force`, and `--format json`); non-TTY runs without `--yes` or explicit flags fail fast.
 
 ## Output and input documents
 

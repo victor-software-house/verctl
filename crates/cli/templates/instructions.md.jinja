@@ -14,9 +14,13 @@ ver instructions
 
 ### Flags, environment, and installation
 
-Every long option also reads `VERCTL_<LONG>` (`-` becomes `_`: `VERCTL_CONFIG`, `VERCTL_DRY_RUN`, `VERCTL_FORMAT`, `VERCTL_PR`, `VERCTL_PROMOTE`); CLI flags win over environment variables and empty variables count as unset.
-Hand-typed flags provide short forms (`-c`, `-d`, `-n`, `-f`, `-q`, `-a`, `-p`/`-P`, `-v`, `-s`, `-N`, `-r`, `-W`, `-B`, `-T`), while CI-only options stay long-only (`--help` lists every flag and variable).
+Every long option also reads `VERCTL_<LONG>` (`-` becomes `_`: `VERCTL_CONFIG`, `VERCTL_DRY_RUN`, `VERCTL_FORMAT`, `VERCTL_PR`, `VERCTL_PROMOTE`, `VERCTL_YES`); CLI flags win over environment variables and empty variables count as unset.
+Hand-typed flags provide short forms (`-c`, `-d`, `-n`, `-f`, `-q`, `-y`, `-a`, `-p`/`-P`, `-v`, `-s`, `-N`, `-r`, `-W`, `-B`, `-T`), while CI-only options stay long-only (`--help` lists every flag and variable).
 Actions and workflows set `VERCTL_*` in `env:` and invoke bare `ver <verb>` directly without building argv in bash or wrapping with `mise exec --`.
+
+Adopt `verctl` into an existing repository without preinstalling via `mise x packslip:victor-software-house/verctl@latest -- ver init` (or `ver init` once installed).
+On an interactive terminal, `ver init` inspects root manifests (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`, `pyproject.toml`, `go.mod`, `VERSION`), offers a one-keystroke recommended-defaults fast path or step-by-step customization, surgically merges the `verctl` pin into `mise.toml`, creates `.config/ver.{toml,yaml,jsonc}`, `.github/workflows/release.yml`, optional `.config/packslip.toml`, and `.changeset/README.md`, and prints tailored next steps.
+Existing differing files are skipped unless `--force` or interactive overwrite is confirmed; pass `--yes` (`-y`), explicit config flags, or `--input FILE` for non-interactive runs (including `--dry-run` and `--format json`).
 
 Install released tarballs via mise's `packslip:` backend (`"packslip:victor-software-house/verctl" = { version = "...", lazy = true, lazy_bins = ["ver"] }`) or `cargo install verctl`.
 Packslip releases bundle native shell completions, usage specs, and `share/skills/verctl/SKILL.md` (`ver skill` prints the skill directly).
