@@ -53,7 +53,7 @@ fn only_a_missing_asset_keeps_the_commit_pending() {
             asset_paths: "demo-darwin-arm64.tar.gz".into(),
             macos_signing: MacosSigning::None,
             triple: "triple".into(),
-            timeout_minutes: 45,
+            job_timeout_minutes: 90,
         }]
     );
 }

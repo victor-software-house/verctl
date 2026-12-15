@@ -16,13 +16,6 @@ mod verify;
 mod xcode;
 mod xml;
 
-/// The signed `.app` that the bundle or Xcode step produced.
-struct BuiltApp<'a> {
-    path: &'a Path,
-    name: &'a str,
-    bundle_id: &'a str,
-}
-
 /// Builds, signs, notarizes, verifies, and stages all outputs for a target
 /// declaring `assets.<id>.macos`.
 ///
@@ -67,48 +60,36 @@ fn run_pipeline(
     work_dir: &Path,
     ctx: &BTreeMap<&str, String>,
 ) -> Result<Vec<PathBuf>> {
-    let commands = plan.commands_of(&target.id)?;
     let source = macos
         .source()
         .context("assets.<id>.macos requires either `bundle` or `xcode`")?;
     let (app, app_name, bundle_id) = match source {
         MacosAppSource::Bundle(spec) => {
-            let app = bundle::build_bundle(spec, root, work_dir, ctx, commands)?;
+            let app = bundle::build_bundle(spec, root, work_dir, ctx)?;
             (app, spec.app_name.as_str(), spec.bundle_id.as_str())
         }
         MacosAppSource::Xcode(spec) => {
-            let app = xcode::build_xcode(spec, root, work_dir, ctx, commands)?;
+            let app =
+                xcode::build_xcode(spec, root, work_dir, ctx, plan.step_limit_of(&target.id))?;
             (app, spec.resolved_app_name(), spec.bundle_id.as_str())
         }
     };
 
     let packaged = if let Some(pkg_spec) = &macos.pkg {
-        pkg::build_and_notarize_pkg(
-            pkg_spec,
-            &app,
-            app_name,
-            &plan.version,
-            root,
-            work_dir,
-            commands,
-        )?
+        pkg::build_and_notarize_pkg(pkg_spec, &app, app_name, &plan.version, root, work_dir)?
     } else {
-        pkg::notarize_app_only(&app, app_name, work_dir, commands)?
+        pkg::notarize_app_only(&app, app_name, work_dir)?
     };
 
     let mobileconfig_path = if let Some(mc_spec) = &macos.mobileconfig {
-        let built = BuiltApp {
-            path: &app,
-            name: app_name,
-            bundle_id,
-        };
         Some(mobileconfig::build_and_sign(
             mc_spec,
-            &built,
+            &app,
+            app_name,
+            bundle_id,
             macos.app_identity(),
             root,
             work_dir,
-            commands,
         )?)
     } else {
         None
@@ -138,12 +119,12 @@ fn run_pipeline(
             .get(&entry.asset)
             .cloned()
             .unwrap_or_else(|| root.join(expand_one(&entry.file, ctx)));
-        macos_signing::sign_and_verify_raw(&src, sign_override, ctx, commands)?;
+        macos_signing::sign_and_verify_raw(&src, sign_override, ctx)?;
         to_stage.push((src, root.join(&entry.asset), entry.key.as_str()));
     }
 
     if let Some(verify_spec) = &macos.verify {
-        verify::run_verify(verify_spec, &app, packaged.pkg.as_deref(), commands)?;
+        verify::run_verify(verify_spec, &app, packaged.pkg.as_deref())?;
     }
 
     let mut staged = Vec::with_capacity(to_stage.len());

@@ -46,19 +46,21 @@ fn raw_target_stages_file_without_tar_and_keeps_in_place_file_intact() {
     assert_eq!(fs::read(&kept).unwrap(), b"pkg-payload");
 }
 
+/// A target's `env` reaches its `prepare` and `build` and no other target's
+/// commands, and the plan stores its step and job limits.
 #[test]
-fn raw_target_commands_see_its_env_and_the_plan_carries_its_limit() {
+fn a_raw_target_env_reaches_only_its_own_commands() {
     let suite = Suite::new("assets-raw-env");
     let root = suite.scenario("raw");
     write_cargo(&root, "1.2.3");
     root.dir("build");
-    let out = root.path().join("build/App.pkg");
+    let build_dir = root.path().join("build");
     let config = with(&indoc::formatdoc! {r#"
         assets:
           linux-pkg:
             runner: big
             format: raw
-            build: ["true"]
+            build: [sh, -c, 'printf "[%s]" "$TOOL_HOME" > "$0/Other.pkg"', "{dir}"]
             file: build/Other.pkg
           macos-pkg:
             runner: big
@@ -66,27 +68,26 @@ fn raw_target_commands_see_its_env_and_the_plan_carries_its_limit() {
             timeout_minutes: 40
             env:
               TOOL_HOME: /opt/tool
-            build: [sh, -c, 'printf %s "$TOOL_HOME" > "$0"', "{out}"]
+            prepare: [sh, -c, 'printf "[%s]" "$TOOL_HOME" > "$0/prepare.txt"', "{dir}"]
+            build: [sh, -c, 'printf "[%s]" "$TOOL_HOME" > "$0/App.pkg"', "{dir}"]
             file: build/App.pkg
-    "#, out = out.display()})
+    "#, dir = build_dir.display()})
     .unwrap();
 
     let planned = plan(&config, root.path()).unwrap();
-    assert_eq!(
-        planned.build_timeout_of("macos-pkg"),
-        Some(Duration::from_mins(40))
-    );
-    assert_eq!(planned.build_timeout_of("linux-pkg"), Some(BUILD_TIMEOUT));
-    let job_minutes: Vec<_> = planned
-        .matrix
-        .include
-        .iter()
-        .map(|row| (row.id.as_str(), row.job_minutes))
-        .collect();
-    assert_eq!(job_minutes, [("linux-pkg", 45), ("macos-pkg", 120)]);
+    assert_eq!(planned.step_limit_of("macos-pkg"), Duration::from_mins(40));
+    assert_eq!(planned.step_limit_of("linux-pkg"), BUILD_TIMEOUT);
+    assert_eq!(planned.job_timeout_minutes_of("macos-pkg"), 190);
+    assert_eq!(planned.job_timeout_minutes_of("linux-pkg"), 90);
 
     let staged = build(&planned, "macos-pkg", root.path(), None).unwrap();
-    assert_eq!(fs::read(&staged).unwrap(), b"/opt/tool");
+    assert_eq!(fs::read(&staged).unwrap(), b"[/opt/tool]");
+    assert_eq!(
+        fs::read_to_string(build_dir.join("prepare.txt")).unwrap(),
+        "[/opt/tool]"
+    );
+    let other = build(&planned, "linux-pkg", root.path(), None).unwrap();
+    assert_eq!(fs::read(&other).unwrap(), b"[]");
 }
 
 #[test]

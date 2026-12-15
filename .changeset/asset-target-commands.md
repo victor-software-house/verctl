@@ -2,7 +2,11 @@
 "verctl": patch!
 ---
 
-Let an asset target set `timeout_minutes`, from 1 to 120 and 15 by default, as the limit of each `prepare`, `build`, `generated` command, and Xcode archive and export it runs.
-Let an asset target set `env`, variables put on every command it runs, such as `DEVELOPER_DIR` to choose an Xcode; the load refuses a malformed name and a credential variable.
-Each pending asset row stores `timeout_minutes`, three times the target's limit, and the `assets` job of `release.yml` reads it as its `timeout-minutes`, so a caller pins the workflow and `ver` at the same release.
-`MatrixTarget` gains the public field `job_minutes` and `AssetJob` the field `timeout_minutes`.
+An asset target may set `timeout_minutes`, from 1 to 80 and 15 by default.
+It limits each `prepare`, `build`, `generated` command, and Xcode archive and export of that target.
+
+An asset target may set `env`, variables that every command of that target receives, such as `DEVELOPER_DIR` to choose an Xcode.
+The load refuses a malformed name and a credential variable.
+
+`ver status --github-output` writes `job_timeout_minutes` on each `assets` row: four step limits plus 30, so 90 by default.
+The `assets` job of `release.yml` reads it as its `timeout-minutes`, so a workflow that calls this `release.yml` needs this `ver` or newer.

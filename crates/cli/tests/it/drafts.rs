@@ -30,7 +30,8 @@ const CONFIG: &str = indoc! {"
         path: Cargo.toml
         publisher: none
     assets:
-      linux-x64: {}
+      linux-x64:
+        timeout_minutes: 30
 "};
 
 fn manifest(version: &str) -> String {

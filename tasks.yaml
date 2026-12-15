@@ -155,9 +155,9 @@ queue:
       cross build finishes and a macOS target picks its Xcode with DEVELOPER_DIR.
     blocked_by: []
     acceptance:
-      - Config::load accepts timeout_minutes from 1 to 120 and env names of letters, digits and underscores, and refuses 0, 121, a malformed name, and a credential variable that verctl strips from its children.
+      - Config::load accepts timeout_minutes from 1 to 80 and env names of letters, digits and underscores, and refuses 0, 81, a malformed name, and a credential variable that verctl strips from its children.
       - A release asset test proves a raw target's build command sees its declared env value, and the plan carries the target's time limit.
-      - Each pending asset row carries timeout_minutes, three times the target's limit, and the release.yml assets job reads it as its timeout-minutes.
+      - Each pending asset row carries job_timeout_minutes, four times the target's limit plus 30, and the release.yml assets job reads it as its timeout-minutes.
       - ver instructions and ver skill describe both keys, and a changeset ships them.
     plan: openspec/changes/asset-target-commands/proposal.md
 

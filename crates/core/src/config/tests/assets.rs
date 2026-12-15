@@ -261,7 +261,7 @@ fn a_target_sets_its_step_limit_and_command_environment() {
     let targets = config.assets.unwrap().targets;
     let set = &targets["darwin-arm64"];
     assert_eq!(set.timeout_minutes.minutes(), 30);
-    assert_eq!(set.timeout_minutes.job_minutes(), 90);
+    assert_eq!(set.timeout_minutes.job_minutes(), 150);
     assert_eq!(
         set.env
             .iter()
@@ -278,16 +278,13 @@ fn a_target_sets_its_step_limit_and_command_environment() {
     let unset = &targets["linux-x64"];
     assert_eq!(unset.timeout_minutes, StepTimeout::DEFAULT);
     assert_eq!(unset.timeout_minutes.minutes(), 15);
-    assert_eq!(unset.timeout_minutes.job_minutes(), 45);
+    assert_eq!(unset.timeout_minutes.job_minutes(), 90);
     assert!(unset.env.is_empty());
 }
 
 #[rstest]
-#[case::no_minutes("timeout_minutes: 0", "timeout_minutes must be from 1 to 120, not 0")]
-#[case::past_the_job_limit(
-    "timeout_minutes: 121",
-    "timeout_minutes must be from 1 to 120, not 121"
-)]
+#[case::no_minutes("timeout_minutes: 0", "timeout_minutes must be from 1 to 80, not 0")]
+#[case::past_the_job_limit("timeout_minutes: 81", "timeout_minutes must be from 1 to 80, not 81")]
 #[case::name_starting_with_a_digit("env: { 1A: x }", r#""1A" must be letters, digits and _"#)]
 #[case::name_with_a_dash("env: { A-B: x }", r#""A-B" must be letters, digits and _"#)]
 #[case::github_token("env: { GITHUB_TOKEN: x }", r#""GITHUB_TOKEN" is a credential"#)]

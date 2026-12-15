@@ -375,9 +375,9 @@ jobs:
       inputs.publish && inputs.assets && fromJson(needs.plan.outputs.assets).include[0] != null
     environment: ${{ (matrix.macos_signing == 'app' || matrix.macos_signing == 'installer') && inputs.assets-environment || '' }}
     runs-on: ${{ matrix.labels }}
-    # Three times the target's timeout_minutes, 45 unless it sets one: prepare
-    # and build may each take that long, after a cold tool install.
-    timeout-minutes: ${{ matrix.timeout_minutes }}
+    # Four of the target's timeout_minutes (prepare, build, Xcode archive and
+    # export) plus 30 for setup and notarization: 90 unless it sets one.
+    timeout-minutes: ${{ matrix.job_timeout_minutes }}
     permissions:
       contents: read # builds the tarball; publish uploads it to the draft
       id-token: write # downloads tools through the release mirror and signs the attestation

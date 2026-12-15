@@ -41,7 +41,6 @@ fn target(id: &str) -> MatrixTarget {
         arch: "arch".into(),
         triple: "triple".into(),
         asset: format!("demo-{id}.tar.gz"),
-        job_minutes: 45,
     }
 }
 

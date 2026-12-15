@@ -14,7 +14,6 @@ use verctl_core::config::{
 };
 use verctl_core::process;
 
-use super::super::commands::Commands;
 use super::super::macos_signing::{SIGN_TIMEOUT, path_str};
 use super::xml;
 
@@ -36,14 +35,9 @@ pub(super) enum EntitlementEntry {
 /// # Errors
 ///
 /// Returns an error naming the failing assertion when any declared check fails.
-pub(super) fn run_verify(
-    verify: &MacosVerify,
-    app: &Path,
-    pkg: Option<&Path>,
-    commands: &Commands,
-) -> Result<()> {
+pub(super) fn run_verify(verify: &MacosVerify, app: &Path, pkg: Option<&Path>) -> Result<()> {
     if let Some(icon_name) = &verify.icon_name {
-        verify_icon(app, icon_name, commands)?;
+        verify_icon(app, icon_name)?;
     }
     if !verify.entitlements.is_empty() {
         let argv = process::argv(&[
@@ -54,8 +48,7 @@ pub(super) fn run_verify(
             "--xml",
             path_str(app, "app bundle")?,
         ]);
-        let output = commands
-            .captured(&argv, SIGN_TIMEOUT)
+        let output = process::run_captured(&argv, &[], SIGN_TIMEOUT)
             .with_context(|| format!("read entitlements from {}", app.display()))?;
         let entitlements = parse_entitlements_xml(&output.stdout)?;
         verify_entitlements(&entitlements, &verify.entitlements)?;
@@ -70,8 +63,7 @@ pub(super) fn run_verify(
             path_str(pkg_path, "pkg")?,
             path_str(&expand_dest, "expand destination")?,
         ]);
-        commands
-            .inherit(&expand, SIGN_TIMEOUT)
+        process::run_inherit(&expand, SIGN_TIMEOUT)
             .with_context(|| format!("pkgutil --expand-full {}", pkg_path.display()))?;
 
         if let Some(dist_check) = &verify.distribution {
@@ -83,13 +75,11 @@ pub(super) fn run_verify(
         if !verify.payload_owners.is_empty() {
             let list_argv =
                 process::argv(&["pkgutil", "--payload-files", path_str(pkg_path, "pkg")?]);
-            let payload_files = commands
-                .limited(&list_argv, SIGN_TIMEOUT)
+            let payload_files = process::run_limited(&list_argv, &[], SIGN_TIMEOUT)
                 .with_context(|| format!("pkgutil --payload-files {}", pkg_path.display()))?;
             let bom = find_component_bom(&expand_dest)?;
             let bom_argv = process::argv(&["lsbom", path_str(&bom, "Bom")?]);
-            let lsbom_out = commands
-                .limited(&bom_argv, SIGN_TIMEOUT)
+            let lsbom_out = process::run_limited(&bom_argv, &[], SIGN_TIMEOUT)
                 .with_context(|| format!("lsbom {}", bom.display()))?;
             verify_payload_owners(&payload_files, &lsbom_out, &verify.payload_owners)?;
         }
@@ -97,7 +87,7 @@ pub(super) fn run_verify(
     Ok(())
 }
 
-fn verify_icon(app: &Path, expected_icon: &str, commands: &Commands) -> Result<()> {
+fn verify_icon(app: &Path, expected_icon: &str) -> Result<()> {
     let info_plist = app.join("Contents").join("Info.plist");
     ensure!(
         info_plist.is_file(),
@@ -112,8 +102,7 @@ fn verify_icon(app: &Path, expected_icon: &str, commands: &Commands) -> Result<(
         "-",
         path_str(&info_plist, "Info.plist")?,
     ]);
-    let plist_json = commands
-        .limited(&plist_argv, SIGN_TIMEOUT)
+    let plist_json = process::run_limited(&plist_argv, &[], SIGN_TIMEOUT)
         .with_context(|| format!("plutil -convert json {}", info_plist.display()))?;
     verify_info_plist_icon_json(&plist_json, expected_icon)?;
 
@@ -129,8 +118,7 @@ fn verify_icon(app: &Path, expected_icon: &str, commands: &Commands) -> Result<(
         "--info",
         path_str(&assets_car, "Assets.car")?,
     ]);
-    let car_json = commands
-        .limited(&assetutil_argv, SIGN_TIMEOUT)
+    let car_json = process::run_limited(&assetutil_argv, &[], SIGN_TIMEOUT)
         .with_context(|| format!("xcrun assetutil --info {}", assets_car.display()))?;
     verify_assetutil_icon_json(&car_json, expected_icon)
 }

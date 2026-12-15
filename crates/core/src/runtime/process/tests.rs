@@ -1,7 +1,7 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use super::{apply_env, filter, filter_limited, run_inherit};
+use super::{apply_env, filter, filter_limited, run_inherit, run_limited, with_env};
 
 #[test]
 fn a_failed_command_reports_its_stderr() {
@@ -204,6 +204,35 @@ fn no_child_inherits_a_github_credential_a_registry_token_or_the_packslip_key() 
         ("VERCTL_PACKSLIP_KEY", "key"),
     ];
     assert_eq!(seen_by_child(&inherited, &[]), "[][][][][]");
+}
+
+/// What a child started now prints for `TOOL_HOME` and `TOOL_MODE`.
+fn tool_vars() -> String {
+    run_limited(
+        &[
+            "sh".into(),
+            "-c".into(),
+            r#"printf '[%s][%s]' "$TOOL_HOME" "$TOOL_MODE""#.into(),
+        ],
+        &[],
+        Duration::from_secs(5),
+    )
+    .expect("run")
+}
+
+/// Every command inside `with_env` gets its variables, an inner call
+/// replaces them for its span only, and nothing is left once the outer call
+/// returns.
+#[test]
+fn with_env_sets_its_variables_on_the_commands_inside_it_only() {
+    let outer = [("TOOL_HOME".to_owned(), "/opt/tool".to_owned())];
+    let inner = [("TOOL_MODE".to_owned(), "fast".to_owned())];
+    let seen = with_env(&outer, || {
+        let nested = with_env(&inner, tool_vars);
+        (tool_vars(), nested)
+    });
+    assert_eq!(seen, ("[/opt/tool][]".to_owned(), "[][fast]".to_owned()));
+    assert_eq!(tool_vars(), "[][]");
 }
 
 /// A publisher whose `--registry-token-env` names `GITHUB_TOKEN`, as a

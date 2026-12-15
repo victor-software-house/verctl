@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use std::{env, fs};
 
 use anyhow::{Context, Result, ensure};
 use verctl_core::config::MacosXcode;
 use verctl_core::process;
 
-use super::super::commands::Commands;
 use super::super::expand;
 use super::super::macos_signing::{MACOS_TEAM_ID, SIGN_TIMEOUT, path_str};
 use super::xml::{render_export_options_plist, validate_team_id};
@@ -108,11 +108,10 @@ pub(super) fn build_xcode(
     root: &Path,
     work_dir: &Path,
     ctx: &BTreeMap<&str, String>,
-    commands: &Commands,
+    step_limit: Duration,
 ) -> Result<PathBuf> {
     if let Some(gen_cmd) = resolve_generate_cmd(xcode, root, ctx) {
-        commands
-            .inherit_in(&gen_cmd, root, SIGN_TIMEOUT)
+        process::run_inherit_in(&gen_cmd, Some(root), SIGN_TIMEOUT)
             .context("xcode generate_cmd")?;
     }
 
@@ -180,13 +179,10 @@ pub(super) fn build_xcode(
         profile_uuid.as_deref(),
         ctx,
     )?;
-    commands
-        .inherit_in(&archive, root, commands.build_timeout())
-        .context("xcodebuild archive")?;
+    process::run_inherit_in(&archive, Some(root), step_limit).context("xcodebuild archive")?;
 
     let export = export_archive_argv(&archive_path, &export_options, &export_dir)?;
-    commands
-        .inherit_in(&export, root, commands.build_timeout())
+    process::run_inherit_in(&export, Some(root), step_limit)
         .context("xcodebuild -exportArchive")?;
 
     let app = export_dir.join(format!("{app_name}.app"));

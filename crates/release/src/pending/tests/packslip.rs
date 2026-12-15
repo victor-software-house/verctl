@@ -171,7 +171,6 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
         arch: String::new(),
         triple: String::new(),
         asset: "App.pkg".to_owned(),
-        job_minutes: 45,
     };
     let declared = [built, external_target];
     let external = BTreeSet::from(["macos-pkg".to_owned()]);
@@ -190,6 +189,7 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
     let pending = group_with(
         vec![state],
         &external,
+        &BTreeMap::new(),
         &BTreeMap::new(),
         &BTreeMap::new(),
         None,
@@ -248,6 +248,7 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
     let ext_pending = group_with(
         vec![ext_only_state],
         &external,
+        &BTreeMap::new(),
         &BTreeMap::new(),
         &BTreeMap::new(),
         None,

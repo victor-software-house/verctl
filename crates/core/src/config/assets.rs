@@ -275,12 +275,12 @@ pub struct AssetTarget {
 }
 
 /// How long each long build step of one asset target may run, in whole
-/// minutes from 1 to 120.
+/// minutes from 1 to 80.
 ///
-/// The asset job that builds the target may run [`Self::job_minutes`]: three
-/// steps' worth, for `prepare`, `build`, and the setup, signing and upload
-/// around them. 120 keeps that within the 360 minutes a GitHub-hosted job may
-/// run.
+/// The asset job that builds the target may run [`Self::job_minutes`]: four
+/// steps (`prepare`, `build`, and the Xcode archive and export) plus 30
+/// minutes for setup and notarization. 80 keeps that within the 360 minutes a
+/// GitHub-hosted job may run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "u64")]
 pub struct StepTimeout {
@@ -291,7 +291,10 @@ impl StepTimeout {
     /// The limit of a target that sets no `timeout_minutes`.
     pub const DEFAULT: Self = Self { minutes: 15 };
     /// The longest limit a target may set.
-    pub const MAX_MINUTES: u64 = 120;
+    pub const MAX_MINUTES: u64 = 80;
+    /// The minutes the asset job adds to four steps, for setup and
+    /// notarization.
+    const JOB_OVERHEAD_MINUTES: u64 = 30;
 
     /// The limit in minutes.
     #[must_use]
@@ -305,10 +308,10 @@ impl StepTimeout {
         Duration::from_mins(self.minutes)
     }
 
-    /// How long the asset job that builds the target may run.
+    /// How long the asset job that builds the target may run, in minutes.
     #[must_use]
     pub const fn job_minutes(self) -> u64 {
-        self.minutes * 3
+        self.minutes * 4 + Self::JOB_OVERHEAD_MINUTES
     }
 }
 

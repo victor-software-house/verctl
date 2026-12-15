@@ -10,7 +10,6 @@ use verctl_core::asset_rules::expand_one;
 use verctl_core::config::MacosBundle;
 use verctl_core::process;
 
-use super::super::commands::Commands;
 use super::super::macos_signing::{SIGN_TIMEOUT, path_str};
 
 /// Environment variable pointing to an installed `.provisionprofile` file.
@@ -113,7 +112,6 @@ pub(super) fn build_bundle(
     root: &Path,
     work_dir: &Path,
     ctx: &BTreeMap<&str, String>,
-    commands: &Commands,
 ) -> Result<PathBuf> {
     let binary_rel = expand_one(&bundle.binary, ctx);
     let binary = root.join(&binary_rel);
@@ -123,8 +121,7 @@ pub(super) fn build_bundle(
         binary.display()
     );
     let lipo = lipo_archs_argv(&binary)?;
-    let archs = commands
-        .limited(&lipo, SIGN_TIMEOUT)
+    let archs = process::run_limited(&lipo, &[], SIGN_TIMEOUT)
         .with_context(|| format!("lipo -archs {}", binary.display()))?;
     check_arm64_archs(&archs, &binary)?;
 
@@ -158,9 +155,7 @@ pub(super) fn build_bundle(
         );
         let partial = work_dir.join("assetcatalog_generated_info.plist");
         let argv = actool_argv(bundle, &catalog, &resources_dir, &partial)?;
-        commands
-            .inherit(&argv, SIGN_TIMEOUT)
-            .context("xcrun actool")?;
+        process::run_inherit(&argv, SIGN_TIMEOUT).context("xcrun actool")?;
     }
 
     embed_provisioning_profile(bundle, &contents)?;
@@ -190,13 +185,9 @@ pub(super) fn build_bundle(
     }
 
     let sign_bin = codesign_argv(&dest_binary, &bundle.app_identity, entitlements.as_deref())?;
-    commands
-        .inherit(&sign_bin, SIGN_TIMEOUT)
-        .context("codesign bundle binary")?;
+    process::run_inherit(&sign_bin, SIGN_TIMEOUT).context("codesign bundle binary")?;
     let sign_app = codesign_argv(&app, &bundle.app_identity, entitlements.as_deref())?;
-    commands
-        .inherit(&sign_app, SIGN_TIMEOUT)
-        .context("codesign .app bundle")?;
+    process::run_inherit(&sign_app, SIGN_TIMEOUT).context("codesign .app bundle")?;
     Ok(app)
 }
 
