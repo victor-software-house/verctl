@@ -15,6 +15,7 @@ use serde::Deserialize;
 use tempfile::TempDir;
 use verctl_core::process;
 
+use super::commands::Commands;
 use super::expand;
 
 /// Environment variable naming the `.p8` App Store Connect API key file.
@@ -164,6 +165,7 @@ pub(super) fn sign_and_notarize_archive(
     binaries: &[PathBuf],
     sign_override: Option<&[String]>,
     ctx: &BTreeMap<&str, String>,
+    commands: &Commands,
 ) -> Result<()> {
     let creds = NotaryCredentials::from_env()?;
     ensure!(
@@ -176,15 +178,17 @@ pub(super) fn sign_and_notarize_archive(
             let mut sign_ctx = ctx.clone();
             sign_ctx.insert("binary", binary_str.to_owned());
             let argv = expand(override_argv, &sign_ctx);
-            process::run_inherit(&argv, SIGN_TIMEOUT).context("assets.<id>.sign")?;
+            commands
+                .inherit(&argv, SIGN_TIMEOUT)
+                .context("assets.<id>.sign")?;
         } else {
             let argv = default_codesign_argv(binary)?;
-            process::run_inherit(&argv, SIGN_TIMEOUT).context("codesign")?;
+            commands.inherit(&argv, SIGN_TIMEOUT).context("codesign")?;
         }
     }
-    notarize_binaries(binaries, &creds)?;
+    notarize_binaries(binaries, &creds, commands)?;
     for binary in binaries {
-        verify_signed_binary(binary)?;
+        verify_signed_binary(binary, commands)?;
     }
     Ok(())
 }
@@ -195,13 +199,16 @@ pub(super) fn sign_and_verify_raw(
     src: &Path,
     sign_override: Option<&[String]>,
     ctx: &BTreeMap<&str, String>,
+    commands: &Commands,
 ) -> Result<()> {
     if let Some(override_argv) = sign_override {
         let file_str = path_str(src, "raw file")?;
         let mut sign_ctx = ctx.clone();
         sign_ctx.insert("file", file_str.to_owned());
         let argv = expand(override_argv, &sign_ctx);
-        process::run_inherit(&argv, NOTARY_TIMEOUT).context("assets.<id>.sign")?;
+        commands
+            .inherit(&argv, NOTARY_TIMEOUT)
+            .context("assets.<id>.sign")?;
     }
     ensure!(
         src.is_file(),
@@ -218,19 +225,20 @@ pub(super) fn sign_and_verify_raw(
         .is_some_and(|ext| ext.eq_ignore_ascii_case("pkg"))
     {
         for argv in pkg_verify_argvs(src)? {
-            process::run_inherit(&argv, SIGN_TIMEOUT)
+            commands
+                .inherit(&argv, SIGN_TIMEOUT)
                 .with_context(|| format!("verify {}", src.display()))?;
         }
         return Ok(());
     }
     if name.to_ascii_lowercase().ends_with(".app.zip") {
-        return verify_app_zip(src);
+        return verify_app_zip(src, commands);
     }
     if path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("mobileconfig"))
     {
-        return verify_mobileconfig(src);
+        return verify_mobileconfig(src, commands);
     }
     bail!(
         "{} is unsupported for signed raw verification; expected .pkg, .app.zip, or .mobileconfig",
@@ -238,7 +246,11 @@ pub(super) fn sign_and_verify_raw(
     )
 }
 
-fn notarize_binaries(binaries: &[PathBuf], creds: &NotaryCredentials) -> Result<()> {
+fn notarize_binaries(
+    binaries: &[PathBuf],
+    creds: &NotaryCredentials,
+    commands: &Commands,
+) -> Result<()> {
     let temp = TempDir::new().context("create notary temporary directory")?;
     let zip = temp.path().join("notarize.zip");
     let source = match binaries {
@@ -259,26 +271,38 @@ fn notarize_binaries(binaries: &[PathBuf], creds: &NotaryCredentials) -> Result<
         }
     };
     let ditto = ditto_zip_argv(&source, &zip)?;
-    process::run_inherit(&ditto, SIGN_TIMEOUT).context("ditto archive for notarization")?;
+    commands
+        .inherit(&ditto, SIGN_TIMEOUT)
+        .context("ditto archive for notarization")?;
     let names = binaries
         .iter()
         .map(|path| path.display().to_string())
         .collect::<Vec<_>>()
         .join(", ");
-    submit_notary_archive(&zip, &names, creds)
+    submit_notary_archive(&zip, &names, creds, commands)
 }
 
 /// Submits `archive` (`.pkg` or `.zip`) to Apple notarization, failing with
 /// the notary log when status is not `"Accepted"`.
-pub(super) fn notarize_archive_file(archive: &Path, creds: &NotaryCredentials) -> Result<()> {
+pub(super) fn notarize_archive_file(
+    archive: &Path,
+    creds: &NotaryCredentials,
+    commands: &Commands,
+) -> Result<()> {
     let label = archive.display().to_string();
-    submit_notary_archive(archive, &label, creds)
+    submit_notary_archive(archive, &label, creds, commands)
 }
 
-fn submit_notary_archive(archive: &Path, label: &str, creds: &NotaryCredentials) -> Result<()> {
+fn submit_notary_archive(
+    archive: &Path,
+    label: &str,
+    creds: &NotaryCredentials,
+    commands: &Commands,
+) -> Result<()> {
     let submit = notary_submit_argv(archive, creds)?;
-    let stdout =
-        process::run_limited(&submit, &[], NOTARY_TIMEOUT).context("xcrun notarytool submit")?;
+    let stdout = commands
+        .limited(&submit, NOTARY_TIMEOUT)
+        .context("xcrun notarytool submit")?;
     let result = parse_notary_result(&stdout)?;
     if result.status != "Accepted" {
         let log = result
@@ -286,7 +310,7 @@ fn submit_notary_archive(archive: &Path, label: &str, creds: &NotaryCredentials)
             .as_deref()
             .and_then(|id| {
                 let argv = notary_log_argv(id, creds);
-                process::run_limited(&argv, &[], SIGN_TIMEOUT).ok()
+                commands.limited(&argv, SIGN_TIMEOUT).ok()
             })
             .unwrap_or_default();
         let trimmed = log.trim();
@@ -308,24 +332,28 @@ fn submit_notary_archive(archive: &Path, label: &str, creds: &NotaryCredentials)
     Ok(())
 }
 
-fn verify_signed_binary(binary: &Path) -> Result<()> {
+fn verify_signed_binary(binary: &Path, commands: &Commands) -> Result<()> {
     let verify = codesign_verify_argv(binary)?;
-    process::run_inherit(&verify, SIGN_TIMEOUT)
+    commands
+        .inherit(&verify, SIGN_TIMEOUT)
         .with_context(|| format!("codesign verify {}", binary.display()))?;
     let display = codesign_display_argv(binary)?;
-    let output = process::run_captured(&display, &[], SIGN_TIMEOUT)
+    let output = commands
+        .captured(&display, SIGN_TIMEOUT)
         .with_context(|| format!("codesign inspect {}", binary.display()))?;
     verify_codesign_streams(&output.stdout, &output.stderr, binary)
 }
 
-fn verify_app_zip(src: &Path) -> Result<()> {
+fn verify_app_zip(src: &Path, commands: &Commands) -> Result<()> {
     let temp = TempDir::new().context("create app verification directory")?;
     let unzip = ditto_unzip_argv(src, temp.path())?;
-    process::run_inherit(&unzip, SIGN_TIMEOUT)
+    commands
+        .inherit(&unzip, SIGN_TIMEOUT)
         .with_context(|| format!("unpack {}", src.display()))?;
     let app = find_app_bundle(temp.path())?;
     for argv in app_verify_argvs(&app)? {
-        process::run_inherit(&argv, SIGN_TIMEOUT)
+        commands
+            .inherit(&argv, SIGN_TIMEOUT)
             .with_context(|| format!("verify {}", app.display()))?;
     }
     Ok(())
@@ -352,10 +380,11 @@ fn find_app_bundle(dir: &Path) -> Result<PathBuf> {
         .context("missing .app bundle after count check")
 }
 
-fn verify_mobileconfig(src: &Path) -> Result<()> {
+fn verify_mobileconfig(src: &Path, commands: &Commands) -> Result<()> {
     let src_str = path_str(src, "mobileconfig")?;
     let decode = process::argv(&["security", "cms", "-D", "-i", src_str]);
-    let decoded = process::run_limited(&decode, &[], SIGN_TIMEOUT)
+    let decoded = commands
+        .limited(&decode, SIGN_TIMEOUT)
         .with_context(|| format!("decode CMS envelope {}", src.display()))?;
     ensure!(
         !decoded.trim().is_empty(),
@@ -380,15 +409,18 @@ fn verify_mobileconfig(src: &Path) -> Result<()> {
         "-out",
         "/dev/null",
     ]);
-    process::run_inherit(&cms_verify, SIGN_TIMEOUT)
+    commands
+        .inherit(&cms_verify, SIGN_TIMEOUT)
         .with_context(|| format!("verify CMS signature on {}", src.display()))?;
 
     let verify_cert = process::argv(&["security", "verify-cert", "-c", signer_str]);
-    process::run_inherit(&verify_cert, SIGN_TIMEOUT)
+    commands
+        .inherit(&verify_cert, SIGN_TIMEOUT)
         .with_context(|| format!("verify signer certificate chain for {}", src.display()))?;
 
     let subject_argv = process::argv(&["openssl", "x509", "-in", signer_str, "-noout", "-subject"]);
-    let subject = process::run_limited(&subject_argv, &[], SIGN_TIMEOUT)
+    let subject = commands
+        .limited(&subject_argv, SIGN_TIMEOUT)
         .with_context(|| format!("read signer subject for {}", src.display()))?;
     let signer_team = extract_cert_team_id(&subject).with_context(|| {
         format!(
@@ -396,7 +428,7 @@ fn verify_mobileconfig(src: &Path) -> Result<()> {
             src.display()
         )
     })?;
-    let expected_team = resolve_expected_team_id()?;
+    let expected_team = resolve_expected_team_id(commands)?;
     ensure!(
         signer_team == expected_team,
         "mobileconfig {} signer Team ID {signer_team:?} does not match expected Developer ID Team ID {expected_team:?}",
@@ -405,7 +437,7 @@ fn verify_mobileconfig(src: &Path) -> Result<()> {
     Ok(())
 }
 
-fn resolve_expected_team_id() -> Result<String> {
+fn resolve_expected_team_id(commands: &Commands) -> Result<String> {
     if let Ok(team) = env::var(MACOS_TEAM_ID) {
         let trimmed = team.trim();
         if !trimmed.is_empty() {
@@ -419,14 +451,16 @@ fn resolve_expected_team_id() -> Result<String> {
         DEVELOPER_ID_APPLICATION,
         "-p",
     ]);
-    let pem = process::run_limited(&find_cert, &[], SIGN_TIMEOUT)
+    let pem = commands
+        .limited(&find_cert, SIGN_TIMEOUT)
         .context("read Developer ID Application certificate from keychain")?;
     ensure!(
         !pem.trim().is_empty(),
         "no Developer ID Application certificate found in keychain and {MACOS_TEAM_ID} is unset"
     );
     let subject_argv = process::argv(&["openssl", "x509", "-noout", "-subject"]);
-    let subject = process::filter(&subject_argv, &pem, &[])
+    let subject = commands
+        .filter(&subject_argv, &pem)
         .context("parse Developer ID Application certificate subject")?;
     extract_cert_team_id(&subject).with_context(|| {
         format!("Developer ID Application certificate lacks an OU Team ID in subject {subject:?}")

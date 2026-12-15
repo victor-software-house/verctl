@@ -7,6 +7,7 @@ use anyhow::{Context, Result, ensure};
 use verctl_core::config::MacosPkg;
 use verctl_core::process;
 
+use super::super::commands::Commands;
 use super::super::macos_signing::{
     NOTARY_TIMEOUT, NotaryCredentials, SIGN_TIMEOUT, ditto_zip_argv, notarize_archive_file,
     path_str,
@@ -135,6 +136,7 @@ pub(super) fn build_and_notarize_pkg(
     version: &str,
     root: &Path,
     work_dir: &Path,
+    commands: &Commands,
 ) -> Result<PackagedOutputs> {
     let creds = NotaryCredentials::from_env()?;
     let payload_root = work_dir.join("payload");
@@ -147,7 +149,9 @@ pub(super) fn build_and_notarize_pkg(
         path_str(app, "app bundle")?,
         path_str(&staged_app, "staged app bundle")?,
     ]);
-    process::run_inherit(&copy_app, SIGN_TIMEOUT).context("ditto .app into pkg payload")?;
+    commands
+        .inherit(&copy_app, SIGN_TIMEOUT)
+        .context("ditto .app into pkg payload")?;
 
     for extra in &pkg.extra_payload {
         let src = root.join(&extra.src);
@@ -161,7 +165,7 @@ pub(super) fn build_and_notarize_pkg(
         copy_with_mode(&src, &payload_root.join(&extra.dest), mode)?;
     }
 
-    let component_plist = resolve_component_plist(pkg, root, &payload_root, work_dir)?;
+    let component_plist = resolve_component_plist(pkg, root, &payload_root, work_dir, commands)?;
 
     let scripts_dir =
         resolve_optional_dir(pkg.scripts_dir.as_deref(), root, "macos.pkg.scripts_dir")?;
@@ -181,7 +185,9 @@ pub(super) fn build_and_notarize_pkg(
         scripts_dir.as_deref(),
         &component_pkg,
     )?;
-    process::run_inherit(&build_component, SIGN_TIMEOUT).context("pkgbuild")?;
+    commands
+        .inherit(&build_component, SIGN_TIMEOUT)
+        .context("pkgbuild")?;
 
     let distribution_xml =
         resolve_distribution_xml(pkg, app_name, &component_pkg_name, root, work_dir)?;
@@ -194,19 +200,27 @@ pub(super) fn build_and_notarize_pkg(
         resources_dir.as_deref(),
         &output_pkg,
     )?;
-    process::run_inherit(&build_product, SIGN_TIMEOUT).context("productbuild")?;
+    commands
+        .inherit(&build_product, SIGN_TIMEOUT)
+        .context("productbuild")?;
 
-    notarize_archive_file(&output_pkg, &creds)?;
+    notarize_archive_file(&output_pkg, &creds, commands)?;
 
     let staple_pkg = stapler_staple_argv(&output_pkg)?;
-    process::run_inherit(&staple_pkg, NOTARY_TIMEOUT).context("staple .pkg")?;
+    commands
+        .inherit(&staple_pkg, NOTARY_TIMEOUT)
+        .context("staple .pkg")?;
     let staple_app = stapler_staple_argv(app)?;
-    process::run_inherit(&staple_app, NOTARY_TIMEOUT).context("staple .app")?;
+    commands
+        .inherit(&staple_app, NOTARY_TIMEOUT)
+        .context("staple .app")?;
 
     let app_zip = if pkg.app_zip {
         let zip_path = work_dir.join(format!("{app_name}.app.zip"));
         let ditto = ditto_zip_argv(app, &zip_path)?;
-        process::run_inherit(&ditto, SIGN_TIMEOUT).context("ditto stapled .app.zip")?;
+        commands
+            .inherit(&ditto, SIGN_TIMEOUT)
+            .context("ditto stapled .app.zip")?;
         Some(zip_path)
     } else {
         None
@@ -229,20 +243,27 @@ pub(super) fn notarize_app_only(
     app: &Path,
     app_name: &str,
     work_dir: &Path,
+    commands: &Commands,
 ) -> Result<PackagedOutputs> {
     let creds = NotaryCredentials::from_env()?;
     let submit_zip = work_dir.join(format!("{app_name}-submit.app.zip"));
     let pre_ditto = ditto_zip_argv(app, &submit_zip)?;
-    process::run_inherit(&pre_ditto, SIGN_TIMEOUT).context("ditto .app for notarization")?;
+    commands
+        .inherit(&pre_ditto, SIGN_TIMEOUT)
+        .context("ditto .app for notarization")?;
 
-    notarize_archive_file(&submit_zip, &creds)?;
+    notarize_archive_file(&submit_zip, &creds, commands)?;
 
     let staple_app = stapler_staple_argv(app)?;
-    process::run_inherit(&staple_app, NOTARY_TIMEOUT).context("staple .app")?;
+    commands
+        .inherit(&staple_app, NOTARY_TIMEOUT)
+        .context("staple .app")?;
 
     let final_zip = work_dir.join(format!("{app_name}.app.zip"));
     let post_ditto = ditto_zip_argv(app, &final_zip)?;
-    process::run_inherit(&post_ditto, SIGN_TIMEOUT).context("ditto stapled .app.zip")?;
+    commands
+        .inherit(&post_ditto, SIGN_TIMEOUT)
+        .context("ditto stapled .app.zip")?;
 
     Ok(PackagedOutputs {
         pkg: None,
@@ -255,6 +276,7 @@ fn resolve_component_plist(
     root: &Path,
     payload_root: &Path,
     work_dir: &Path,
+    commands: &Commands,
 ) -> Result<PathBuf> {
     if let Some(rel) = &pkg.component_plist {
         let path = root.join(rel);
@@ -267,14 +289,17 @@ fn resolve_component_plist(
     }
     let generated = work_dir.join("component.plist");
     let analyze = pkgbuild_analyze_argv(payload_root, &generated)?;
-    process::run_inherit(&analyze, SIGN_TIMEOUT).context("pkgbuild --analyze")?;
+    commands
+        .inherit(&analyze, SIGN_TIMEOUT)
+        .context("pkgbuild --analyze")?;
     let set_non_relocatable = process::argv(&[
         "/usr/libexec/PlistBuddy",
         "-c",
         "Set :0:BundleIsRelocatable false",
         path_str(&generated, "component plist")?,
     ]);
-    process::run_inherit(&set_non_relocatable, SIGN_TIMEOUT)
+    commands
+        .inherit(&set_non_relocatable, SIGN_TIMEOUT)
         .context("PlistBuddy set BundleIsRelocatable=false")?;
     Ok(generated)
 }

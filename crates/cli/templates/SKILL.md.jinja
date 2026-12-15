@@ -109,6 +109,8 @@ Every step is safe to rerun: already-published versions report `already`, and dr
 
 Built-in asset targets (`darwin-arm64`, `linux-x64`, `linux-arm64`, `linux-x64-musl`, `linux-arm64-musl`) supply `runner`, `os`, `arch`, and `triple` defaults (`release.yml` runs `actions/musl-tools` on Linux `-musl` jobs).
 Targets pack `binary` or `dir` + `files` as `tar.gz`, `zip`, or `raw` (`file` or `outputs`), support `external: true`, `assets.attest` (`true`/`link`/`false`), `assets.generated` (files written from `{binary}` such as usage specs, skills, or man pages), `--prebuilt-self`, and `macos_signing: app|installer` (Developer ID signing, notarization, and Gatekeeper checks, with optional `info_plist` and `sign`).
+Set a target's `timeout_minutes` (1 to 120, default 15) when a `prepare`, `build`, `generated` command, or Xcode archive or export step needs longer; its `release.yml` asset job may run three times that.
+Set a target's `env` to put variables on every command it runs, such as `DEVELOPER_DIR` to choose an Xcode; credential variables cannot be set and stay stripped.
 
 Configure `[packslip]` (`manifest`, `attest`, `pubkey`) to sign tarballs into `packslip.sigstore.json` via `ver release packslip` (keyless Sigstore by default, or private-key `--key --no-log` via `VERCTL_PACKSLIP_KEY` + `packslip.pubkey`, requiring `packslip` in `mise.toml` `[tools]`).
 Per-target `assets.<target>.packslip` tables pass through into `[[artifact]]` entries (such as `requires = { os_min = "11.0" }`).

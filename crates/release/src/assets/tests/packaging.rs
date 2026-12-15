@@ -1,11 +1,12 @@
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::time::Duration;
 
 use indoc::indoc;
 use verctl_core::config::{Attest, MacosSigning};
 use verctl_test_support::{SnapshotScope, Suite};
 
-use super::super::{build, build_all, plan, write_github_output};
+use super::super::{BUILD_TIMEOUT, build, build_all, plan, write_github_output};
 use super::{with, write_cargo};
 use crate::packslip;
 
@@ -43,6 +44,49 @@ fn raw_target_stages_file_without_tar_and_keeps_in_place_file_intact() {
     let kept = build(&in_place_plan, "macos-pkg", root.path(), None).unwrap();
     assert_eq!(kept, root.path().join("App.pkg"));
     assert_eq!(fs::read(&kept).unwrap(), b"pkg-payload");
+}
+
+#[test]
+fn raw_target_commands_see_its_env_and_the_plan_carries_its_limit() {
+    let suite = Suite::new("assets-raw-env");
+    let root = suite.scenario("raw");
+    write_cargo(&root, "1.2.3");
+    root.dir("build");
+    let out = root.path().join("build/App.pkg");
+    let config = with(&indoc::formatdoc! {r#"
+        assets:
+          linux-pkg:
+            runner: big
+            format: raw
+            build: ["true"]
+            file: build/Other.pkg
+          macos-pkg:
+            runner: big
+            format: raw
+            timeout_minutes: 40
+            env:
+              TOOL_HOME: /opt/tool
+            build: [sh, -c, 'printf %s "$TOOL_HOME" > "$0"', "{out}"]
+            file: build/App.pkg
+    "#, out = out.display()})
+    .unwrap();
+
+    let planned = plan(&config, root.path()).unwrap();
+    assert_eq!(
+        planned.build_timeout_of("macos-pkg"),
+        Some(Duration::from_mins(40))
+    );
+    assert_eq!(planned.build_timeout_of("linux-pkg"), Some(BUILD_TIMEOUT));
+    let job_minutes: Vec<_> = planned
+        .matrix
+        .include
+        .iter()
+        .map(|row| (row.id.as_str(), row.job_minutes))
+        .collect();
+    assert_eq!(job_minutes, [("linux-pkg", 45), ("macos-pkg", 120)]);
+
+    let staged = build(&planned, "macos-pkg", root.path(), None).unwrap();
+    assert_eq!(fs::read(&staged).unwrap(), b"/opt/tool");
 }
 
 #[test]

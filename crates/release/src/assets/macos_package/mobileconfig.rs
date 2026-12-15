@@ -7,7 +7,9 @@ use anyhow::{Context, Result, ensure};
 use verctl_core::config::{MacosMobileconfig, MobileconfigMode};
 use verctl_core::process;
 
+use super::super::commands::Commands;
 use super::super::macos_signing::{SIGN_TIMEOUT, codesign_display_argv, path_str};
+use super::BuiltApp;
 use super::xml::{
     extract_team_identifier_from_codesign, plist_buddy_key_path,
     render_servicemanagement_mobileconfig,
@@ -56,16 +58,16 @@ pub(super) fn cms_sign_argv(identity: &str, input: &Path, output: &Path) -> Resu
 /// the rendered plist is invalid.
 pub(super) fn build_and_sign(
     mc: &MacosMobileconfig,
-    app: &Path,
-    app_name: &str,
-    bundle_id: &str,
+    app: &BuiltApp<'_>,
     app_identity: &str,
     root: &Path,
     work_dir: &Path,
+    commands: &Commands,
 ) -> Result<PathBuf> {
-    let display = codesign_display_argv(app)?;
-    let output = process::run_captured(&display, &[], SIGN_TIMEOUT)
-        .with_context(|| format!("inspect TeamIdentifier on {}", app.display()))?;
+    let display = codesign_display_argv(app.path)?;
+    let output = commands
+        .captured(&display, SIGN_TIMEOUT)
+        .with_context(|| format!("inspect TeamIdentifier on {}", app.path.display()))?;
     let team_id = extract_team_identifier_from_codesign(&output.stdout, &output.stderr)?;
 
     let unsigned = work_dir.join("unsigned.mobileconfig");
@@ -93,22 +95,25 @@ pub(super) fn build_and_sign(
                 &cmd,
                 path_str(&unsigned, "unsigned mobileconfig")?,
             ]);
-            process::run_inherit(&patch, SIGN_TIMEOUT)
+            commands
+                .inherit(&patch, SIGN_TIMEOUT)
                 .with_context(|| format!("PlistBuddy patch {key_path}"))?;
         }
         MobileconfigMode::ServiceManagement { display_name } => {
             let uuid_cmd = process::argv(&["uuidgen"]);
-            let profile_uuid = process::run_limited(&uuid_cmd, &[], SIGN_TIMEOUT)
+            let profile_uuid = commands
+                .limited(&uuid_cmd, SIGN_TIMEOUT)
                 .context("uuidgen profile UUID")?
                 .trim()
                 .to_owned();
-            let payload_uuid = process::run_limited(&uuid_cmd, &[], SIGN_TIMEOUT)
+            let payload_uuid = commands
+                .limited(&uuid_cmd, SIGN_TIMEOUT)
                 .context("uuidgen payload UUID")?
                 .trim()
                 .to_owned();
             let xml = render_servicemanagement_mobileconfig(
-                app_name,
-                bundle_id,
+                app.name,
+                app.bundle_id,
                 &team_id,
                 display_name,
                 &profile_uuid,
@@ -119,10 +124,14 @@ pub(super) fn build_and_sign(
     }
 
     let lint = plutil_lint_argv(&unsigned)?;
-    process::run_inherit(&lint, SIGN_TIMEOUT).context("plutil -lint mobileconfig")?;
+    commands
+        .inherit(&lint, SIGN_TIMEOUT)
+        .context("plutil -lint mobileconfig")?;
 
-    let signed = work_dir.join(mc.resolved_name(app_name));
+    let signed = work_dir.join(mc.resolved_name(app.name));
     let sign = cms_sign_argv(app_identity, &unsigned, &signed)?;
-    process::run_inherit(&sign, SIGN_TIMEOUT).context("security cms -S mobileconfig")?;
+    commands
+        .inherit(&sign, SIGN_TIMEOUT)
+        .context("security cms -S mobileconfig")?;
     Ok(signed)
 }

@@ -10,9 +10,9 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use tempfile::NamedTempFile;
 use verctl_core::asset_rules::{DeclaredTargets, KNOWN, asset_name, asset_names, known_ids};
 use verctl_core::config::{AssetFormat, AssetTarget, Config};
-use verctl_core::{process, runners};
+use verctl_core::runners;
 
-use super::{AssetsPlan, BUILD_TIMEOUT, MatrixTarget, Pack, expand, macos_signing, strings};
+use super::{AssetsPlan, MatrixTarget, Pack, expand, macos_signing, strings};
 
 /// Writes `content` to `relative`, a path of plain components, under `dir` as
 /// a new regular file, making the directories on the way, and refuses a path
@@ -210,6 +210,7 @@ fn resolve_external_target(
         arch: arch.unwrap_or_default().to_owned(),
         triple: triple.unwrap_or_default().to_owned(),
         asset,
+        job_minutes: spec.timeout_minutes.job_minutes(),
     })
 }
 
@@ -251,6 +252,7 @@ fn resolve_raw_target(
             arch: arch.unwrap_or_default().to_owned(),
             triple: triple.unwrap_or_default().to_owned(),
             asset,
+            job_minutes: spec.timeout_minutes.job_minutes(),
         },
         assets,
     ))
@@ -297,6 +299,7 @@ pub(super) fn resolve_target(
                 arch: arch.to_owned(),
                 triple: triple.to_owned(),
                 asset,
+                job_minutes: spec.timeout_minutes.job_minutes(),
             },
             assets,
         ));
@@ -323,6 +326,7 @@ pub(super) fn resolve_target(
             arch: arch.to_owned(),
             triple: triple.to_owned(),
             asset,
+            job_minutes: spec.timeout_minutes.job_minutes(),
         },
         assets,
     ))
@@ -339,6 +343,8 @@ pub(super) fn run_recipe(
         .recipes
         .get(&target.id)
         .with_context(|| format!("target {:?} is not in assets", target.id))?;
+    let commands = plan.commands_of(&target.id)?;
+    let timeout = commands.build_timeout();
     let mut ctx = ctx.clone();
     let info_plist = match plan.macos.info_plists.get(&target.id) {
         Some(rel) => {
@@ -362,7 +368,9 @@ pub(super) fn run_recipe(
     };
     if !recipe.prepare.is_empty() {
         let prepare = expand(&recipe.prepare, &ctx);
-        process::run_inherit(&prepare, BUILD_TIMEOUT).context("assets.prepare")?;
+        commands
+            .inherit(&prepare, timeout)
+            .context("assets.prepare")?;
     }
     if let Some(abs_plist) = info_plist.as_deref().filter(|_| !recipe.custom_build) {
         if matches!(
@@ -374,7 +382,7 @@ pub(super) fn run_recipe(
             })
         ) {
             let stock = expand(&recipe.build, &ctx);
-            process::run_inherit(&stock, BUILD_TIMEOUT).context("assets.build")?;
+            commands.inherit(&stock, timeout).context("assets.build")?;
         }
         let build = macos_signing::cargo_rustc_info_plist_argv(
             &plan.package,
@@ -382,10 +390,10 @@ pub(super) fn run_recipe(
             &plan.bin,
             abs_plist,
         )?;
-        process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
+        commands.inherit(&build, timeout).context("assets.build")?;
     } else {
         let build = expand(&recipe.build, &ctx);
-        process::run_inherit(&build, BUILD_TIMEOUT).context("assets.build")?;
+        commands.inherit(&build, timeout).context("assets.build")?;
     }
     Ok(())
 }

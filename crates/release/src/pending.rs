@@ -194,6 +194,9 @@ pub struct AssetJob {
     /// Rust target triple for this job (for example,
     /// `x86_64-unknown-linux-musl`), or empty for a custom target.
     pub triple: String,
+    /// How long the job may run, in minutes: three times the target's
+    /// `timeout_minutes`.
+    pub timeout_minutes: u64,
 }
 
 /// Whether declared release assets count toward completeness.

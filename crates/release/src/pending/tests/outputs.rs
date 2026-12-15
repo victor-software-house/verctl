@@ -176,6 +176,7 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
         arch: "arm64".to_owned(),
         triple: String::new(),
         asset: "app.pkg".to_owned(),
+        job_minutes: 45,
     };
     let outputs = BTreeMap::from([(
         "macos-bundle".to_owned(),

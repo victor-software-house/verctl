@@ -127,14 +127,25 @@ pub fn run_inherit_in_env(
 /// None of them inherits one.
 const GITHUB_CREDENTIALS: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
 
+/// Every variable a child command starts without.
+fn credentials() -> impl Iterator<Item = &'static str> {
+    registry_token::SOURCES
+        .into_iter()
+        .chain([registry_token::OWNER, env::PACKSLIP_KEY])
+        .chain(GITHUB_CREDENTIALS)
+}
+
+/// Whether `name` is a credential variable that every child command starts
+/// without, so a config can never set it on one.
+#[must_use]
+pub fn is_credential(name: &str) -> bool {
+    credentials().any(|credential| credential == name)
+}
+
 /// Removes every credential variable from `cmd`, then applies `env` overrides
 /// so a command that explicitly needs a token receives only that variable.
 fn apply_env(cmd: &mut Command, env: &[(&str, &str)]) {
-    for variable in registry_token::SOURCES
-        .iter()
-        .chain(&[registry_token::OWNER, env::PACKSLIP_KEY])
-        .chain(&GITHUB_CREDENTIALS)
-    {
+    for variable in credentials() {
         cmd.env_remove(variable);
     }
     for (key, value) in env {

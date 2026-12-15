@@ -224,6 +224,7 @@ pub(super) fn group_with(
                         asset_paths,
                         macos_signing: signing,
                         triple: target.triple,
+                        timeout_minutes: target.job_minutes,
                     }
                 }),
         );

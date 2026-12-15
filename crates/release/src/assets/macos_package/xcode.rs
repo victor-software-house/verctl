@@ -8,8 +8,9 @@ use anyhow::{Context, Result, ensure};
 use verctl_core::config::MacosXcode;
 use verctl_core::process;
 
+use super::super::commands::Commands;
+use super::super::expand;
 use super::super::macos_signing::{MACOS_TEAM_ID, SIGN_TIMEOUT, path_str};
-use super::super::{BUILD_TIMEOUT, expand};
 use super::xml::{render_export_options_plist, validate_team_id};
 
 /// Environment variable naming the installed provisioning profile UUID.
@@ -107,9 +108,11 @@ pub(super) fn build_xcode(
     root: &Path,
     work_dir: &Path,
     ctx: &BTreeMap<&str, String>,
+    commands: &Commands,
 ) -> Result<PathBuf> {
     if let Some(gen_cmd) = resolve_generate_cmd(xcode, root, ctx) {
-        process::run_inherit_in(&gen_cmd, Some(root), SIGN_TIMEOUT)
+        commands
+            .inherit_in(&gen_cmd, root, SIGN_TIMEOUT)
             .context("xcode generate_cmd")?;
     }
 
@@ -177,10 +180,13 @@ pub(super) fn build_xcode(
         profile_uuid.as_deref(),
         ctx,
     )?;
-    process::run_inherit_in(&archive, Some(root), BUILD_TIMEOUT).context("xcodebuild archive")?;
+    commands
+        .inherit_in(&archive, root, commands.build_timeout())
+        .context("xcodebuild archive")?;
 
     let export = export_archive_argv(&archive_path, &export_options, &export_dir)?;
-    process::run_inherit_in(&export, Some(root), BUILD_TIMEOUT)
+    commands
+        .inherit_in(&export, root, commands.build_timeout())
         .context("xcodebuild -exportArchive")?;
 
     let app = export_dir.join(format!("{app_name}.app"));
