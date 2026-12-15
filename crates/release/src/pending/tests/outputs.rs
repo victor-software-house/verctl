@@ -74,6 +74,7 @@ fn pending_github_output_emits_per_target_macos_signing_modes() {
         &BTreeSet::new(),
         &signing,
         &BTreeMap::new(),
+        &BTreeMap::new(),
         None,
     );
     write_github_output(&pending, &path).unwrap();
@@ -179,11 +180,9 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
     };
     let outputs = BTreeMap::from([(
         "macos-bundle".to_owned(),
-        vec![
-            "app.pkg".to_owned(),
-            "App.app.zip".to_owned(),
-            "app.mobileconfig".to_owned(),
-        ],
+        ["app.pkg", "App.app.zip", "app.mobileconfig"]
+            .map(str::to_owned)
+            .to_vec(),
     )]);
     let signing = BTreeMap::from([("macos-bundle".to_owned(), MacosSigning::Installer)]);
 
@@ -198,7 +197,14 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
         None,
     );
     assert!(!state.complete);
-    let pending = group_with(vec![state], &BTreeSet::new(), &signing, &outputs, None);
+    let pending = group_with(
+        vec![state],
+        &BTreeSet::new(),
+        &signing,
+        &BTreeMap::new(),
+        &outputs,
+        None,
+    );
     assert_eq!(pending.assets.len(), 1);
     assert_eq!(
         pending.assets[0].assets,
@@ -227,6 +233,7 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
         vec![nested_state],
         &BTreeSet::new(),
         &signing,
+        &BTreeMap::new(),
         &outputs,
         Some("apps/cli"),
     );

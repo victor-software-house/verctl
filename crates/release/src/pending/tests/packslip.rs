@@ -191,6 +191,7 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
         &external,
         &BTreeMap::new(),
         &BTreeMap::new(),
+        &BTreeMap::new(),
         None,
     );
     assert_eq!(pending.assets.len(), 1);
@@ -247,6 +248,7 @@ fn external_targets_stay_declared_and_gate_completeness_without_matrix_jobs() {
     let ext_pending = group_with(
         vec![ext_only_state],
         &external,
+        &BTreeMap::new(),
         &BTreeMap::new(),
         &BTreeMap::new(),
         None,

@@ -20,6 +20,7 @@ use serde::Serialize;
 use verctl_core::asset_rules::{components, expand_one};
 use verctl_core::config::{
     AssetFormat, AssetTarget, Assets, Attest, Config, Generated, MacosPackage, MacosSigning,
+    StepTimeout,
 };
 use verctl_core::{process, runners};
 use verctl_git as git;
@@ -45,8 +46,9 @@ pub use vendored::{
 pub(crate) const SERVICEMANAGEMENT_TEMPLATE: &str =
     include_str!("assets/macos_package/servicemanagement.mobileconfig.jinja");
 
-/// Time limit for each build step of one target.
-pub const BUILD_TIMEOUT: Duration = Duration::from_mins(15);
+/// Time limit for each build step of a vendored target, and of an asset target
+/// that sets no `timeout_minutes`.
+pub const BUILD_TIMEOUT: Duration = StepTimeout::DEFAULT.duration();
 
 /// The signed packslip a Release carries when `.config/ver.toml` sets
 /// `packslip`: the file name `packslip` writes for a project at the root of its
@@ -133,6 +135,12 @@ pub struct AssetsPlan {
     /// The files written from a command's output into every archive.
     #[serde(skip)]
     generated: Vec<Generated>,
+    /// The limit of each long build step, by target id.
+    #[serde(skip)]
+    step_limits: BTreeMap<String, StepTimeout>,
+    /// The variables every command of a target receives, by target id.
+    #[serde(skip)]
+    target_env: BTreeMap<String, Vec<(String, String)>>,
 }
 
 impl AssetsPlan {
@@ -181,6 +189,21 @@ impl AssetsPlan {
 
     pub(super) fn sign_override_of(&self, id: &str) -> Option<&[String]> {
         self.macos.signs.get(id).map(Vec::as_slice)
+    }
+
+    /// The limit of each `prepare`, `build`, `generated` command, and Xcode
+    /// archive and export of target `id`.
+    fn step_limit_of(&self, id: &str) -> Duration {
+        self.step_limit(id).duration()
+    }
+
+    /// How long the asset job that builds target `id` may run, in minutes.
+    pub(crate) fn job_timeout_minutes_of(&self, id: &str) -> u64 {
+        self.step_limit(id).job_minutes()
+    }
+
+    fn step_limit(&self, id: &str) -> StepTimeout {
+        self.step_limits.get(id).copied().unwrap_or_default()
     }
 
     /// Effective build provenance attestation mode for declared release
@@ -308,6 +331,8 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
     let mut external = BTreeSet::new();
     let mut macos = MacosTargets::default();
     let mut outputs = BTreeMap::new();
+    let mut step_limits = BTreeMap::new();
+    let mut target_env = BTreeMap::new();
     for (id, spec) in &assets.targets {
         let (target, resolved_outputs) = staging::resolve_target(config, id, spec, &bin, &version)?;
         packs.insert(id.clone(), pack(&assets, id, spec, &resolved_outputs));
@@ -315,6 +340,14 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         outputs.insert(id.clone(), resolved_outputs);
         recipes.insert(id.clone(), recipe(&assets, spec));
         formats.insert(id.clone(), spec.format);
+        step_limits.insert(id.clone(), spec.timeout_minutes);
+        target_env.insert(
+            id.clone(),
+            spec.env
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect(),
+        );
         macos.signing.insert(id.clone(), spec.macos_signing);
         if let Some(plist) = &spec.info_plist {
             macos.info_plists.insert(id.clone(), plist.clone());
@@ -356,6 +389,8 @@ pub fn plan(config: &Config, root: &Path) -> Result<AssetsPlan> {
         attest,
         package: package.name.clone(),
         generated: assets.generated,
+        step_limits,
+        target_env,
     })
 }
 
@@ -547,6 +582,17 @@ pub fn build_all(
     root: &Path,
     prebuilt: Option<&Path>,
 ) -> Result<Vec<PathBuf>> {
+    let vars = plan.target_env.get(id).map_or(&[][..], Vec::as_slice);
+    process::with_env(vars, || build_target(plan, id, root, prebuilt))
+}
+
+/// [`build_all`] with the target's `env` already set on every command.
+fn build_target(
+    plan: &AssetsPlan,
+    id: &str,
+    root: &Path,
+    prebuilt: Option<&Path>,
+) -> Result<Vec<PathBuf>> {
     anyhow::ensure!(
         !plan.is_external(id),
         "target {id:?} is external; build it in its own job and pass it to `verctl release --assets-dir`"
@@ -712,8 +758,12 @@ fn generate(
                 binary.display()
             );
         }
-        let content = process::run_limited(&expand(&entry.run, &ctx), &[], BUILD_TIMEOUT)
-            .with_context(|| format!("assets.generated {relative}"))?;
+        let content = process::run_limited(
+            &expand(&entry.run, &ctx),
+            &[],
+            plan.step_limit_of(&target.id),
+        )
+        .with_context(|| format!("assets.generated {relative}"))?;
         staging::write_new_file(dir, &relative, &content)
             .with_context(|| format!("assets.generated {relative}"))?;
         files.push(relative);

@@ -7,7 +7,7 @@ use super::{
     ArtifactTable, AssetFormat, AssetTarget, Assets, Attest, Config, Generated, PackageSpec,
     Packslip, VendoredTarget,
 };
-use crate::asset_rules as assets;
+use crate::{asset_rules as assets, process};
 
 /// Two targets under one archive name would overwrite each other, and `tar
 /// czf` writes only a gzipped tarball.
@@ -66,6 +66,29 @@ pub(super) fn every_key_is_one_plain_name<V>(
     config: &Config,
 ) -> garde::Result {
     map.keys().try_for_each(|key| one_plain_name(key, config))
+}
+
+/// A variable name a shell can set and verctl does not remove from every
+/// command: letters, digits and `_`, not starting with a digit, and no
+/// credential.
+pub(super) fn env_names_are_sound(env: &BTreeMap<String, String>, _: &Config) -> garde::Result {
+    for name in env.keys() {
+        let mut chars = name.chars();
+        let starts_well = chars
+            .next()
+            .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
+        if !starts_well || !chars.all(|rest| rest.is_ascii_alphanumeric() || rest == '_') {
+            return Err(garde::Error::new(format!(
+                "{name:?} must be letters, digits and _, not starting with a digit"
+            )));
+        }
+        if process::is_credential(name) {
+            return Err(garde::Error::new(format!(
+                "{name:?} is a credential that verctl removes from every command, so a target cannot set it"
+            )));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn at_least_one_target(

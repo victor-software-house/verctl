@@ -1,11 +1,12 @@
+use std::cell::RefCell;
 use std::error::Error;
-use std::fmt;
 use std::io::{self, PipeReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+use std::{fmt, mem};
 
 use anyhow::{Context, Result, bail, ensure};
 
@@ -95,9 +96,8 @@ pub fn run_inherit_in(argv: &[String], dir: Option<&Path>, timeout: Duration) ->
     inherit(argv, dir, &[], timeout)
 }
 
-/// [`run_inherit`], plus `env` set on the command.
-/// Only a command that needs a secret takes this path, such as a publisher
-/// that reads its registry token.
+/// [`run_inherit`], plus `env` set on the command after the credentials
+/// are removed, such as the registry token a publisher reads.
 ///
 /// # Errors
 ///
@@ -127,16 +127,61 @@ pub fn run_inherit_in_env(
 /// None of them inherits one.
 const GITHUB_CREDENTIALS: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
 
-/// Removes every credential variable from `cmd`, then applies `env` overrides
-/// so a command that explicitly needs a token receives only that variable.
+/// Every variable a child command starts without.
+fn credentials() -> impl Iterator<Item = &'static str> {
+    registry_token::SOURCES
+        .into_iter()
+        .chain([registry_token::OWNER, env::PACKSLIP_KEY])
+        .chain(GITHUB_CREDENTIALS)
+}
+
+/// Whether `name` is a credential variable that every child command starts
+/// without, so a config can never set it on one.
+#[must_use]
+pub fn is_credential(name: &str) -> bool {
+    credentials().any(|credential| credential == name)
+}
+
+thread_local! {
+    /// The variables [`with_env`] sets on every command this thread starts.
+    static SCOPED_ENV: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Runs `work` with `env` set on every command this thread starts until
+/// `work` returns, after the credential variables are removed and before a
+/// call's own `env`.
+///
+/// `release asset` sets an asset target's `env` this way, so the variables
+/// reach the signing, packaging, and verification tools as well as `prepare`
+/// and `build`. The load refuses a credential name in that `env`.
+#[must_use]
+pub fn with_env<T>(env: &[(String, String)], work: impl FnOnce() -> T) -> T {
+    let _restore = RestoreEnv(SCOPED_ENV.replace(env.to_vec()));
+    work()
+}
+
+/// Puts back the variables of an outer [`with_env`] when `work` returns or
+/// unwinds.
+struct RestoreEnv(Vec<(String, String)>);
+
+impl Drop for RestoreEnv {
+    fn drop(&mut self) {
+        SCOPED_ENV.set(mem::take(&mut self.0));
+    }
+}
+
+/// Removes every credential variable from `cmd`, then applies the
+/// [`with_env`] variables and the `env` overrides, so a command that
+/// explicitly needs a token receives only that variable.
 fn apply_env(cmd: &mut Command, env: &[(&str, &str)]) {
-    for variable in registry_token::SOURCES
-        .iter()
-        .chain(&[registry_token::OWNER, env::PACKSLIP_KEY])
-        .chain(&GITHUB_CREDENTIALS)
-    {
+    for variable in credentials() {
         cmd.env_remove(variable);
     }
+    SCOPED_ENV.with_borrow(|scoped| {
+        for (key, value) in scoped {
+            cmd.env(key, value);
+        }
+    });
     for (key, value) in env {
         cmd.env(key, value);
     }

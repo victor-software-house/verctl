@@ -69,7 +69,8 @@ fn run_pipeline(
             (app, spec.app_name.as_str(), spec.bundle_id.as_str())
         }
         MacosAppSource::Xcode(spec) => {
-            let app = xcode::build_xcode(spec, root, work_dir, ctx)?;
+            let app =
+                xcode::build_xcode(spec, root, work_dir, ctx, plan.step_limit_of(&target.id))?;
             (app, spec.resolved_app_name(), spec.bundle_id.as_str())
         }
     };

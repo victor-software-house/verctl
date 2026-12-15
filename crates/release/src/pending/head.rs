@@ -21,6 +21,8 @@ pub(super) struct HeadAssets {
     pub(super) external: BTreeSet<String>,
     /// macOS signing mode per target id.
     pub(super) macos_signing: BTreeMap<String, MacosSigning>,
+    /// How long each target's asset job may run, in minutes, by target id.
+    pub(super) job_timeout_minutes: BTreeMap<String, u64>,
     /// All resolved uploaded asset file names per target id.
     pub(super) outputs: BTreeMap<String, Vec<String>>,
     /// Relative config root prefix for anchored workflow asset paths, or `None`
@@ -68,6 +70,12 @@ pub(super) fn resolve(
         .iter()
         .map(|target| (target.id.clone(), plan.macos_signing_of(&target.id)))
         .collect();
+    let job_timeout_minutes: BTreeMap<String, u64> = plan
+        .matrix
+        .include
+        .iter()
+        .map(|target| (target.id.clone(), plan.job_timeout_minutes_of(&target.id)))
+        .collect();
     let mut outputs: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut targets = Vec::new();
     for target in &plan.matrix.include {
@@ -87,6 +95,7 @@ pub(super) fn resolve(
         targets,
         external,
         macos_signing,
+        job_timeout_minutes,
         outputs,
         root_prefix,
         bundle,

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::time::Duration;
 use std::{fmt, fs};
 
 use anyhow::{Context, Result, ensure};
@@ -14,9 +15,9 @@ use super::macos::MacosPackage;
 use super::validate_assets::{
     a_packslip_table, a_tarball_name, an_asset_name, asset_targets_are_sound,
     assets_attest_is_sound, at_least_one_target, binary_is_not_beside_files, dir_comes_with_files,
-    every_key_is_one_plain_name, files_come_with_dir, generated_paths_are_sound,
-    one_archive_per_target, one_plain_name, only_placeholders, runner_is_declared,
-    target_files_come_with_dir,
+    env_names_are_sound, every_key_is_one_plain_name, files_come_with_dir,
+    generated_paths_are_sound, one_archive_per_target, one_plain_name, only_placeholders,
+    runner_is_declared, target_files_come_with_dir,
 };
 use super::{ArtifactTable, Config};
 pub use crate::asset_rules::{AssetFormat, MacosSigning};
@@ -261,6 +262,78 @@ pub struct AssetTarget {
     #[serde(default)]
     #[garde(dive)]
     pub macos: Option<MacosPackage>,
+    /// How long each long build step of this target may run: `prepare`,
+    /// `build`, each `generated` command, and the Xcode archive and export.
+    /// Omit for 15 minutes.
+    #[serde(default)]
+    pub timeout_minutes: StepTimeout,
+    /// Variables set on every command this target runs, such as
+    /// `DEVELOPER_DIR` to choose an Xcode. Omit to add none.
+    #[serde(default)]
+    #[garde(custom(env_names_are_sound))]
+    pub env: BTreeMap<String, String>,
+}
+
+/// How long each long build step of one asset target may run, in whole
+/// minutes from 1 to 80.
+///
+/// The asset job that builds the target may run [`Self::job_minutes`]: four
+/// steps (`prepare`, `build`, and the Xcode archive and export) plus 30
+/// minutes for setup and notarization. 80 keeps that within the 360 minutes a
+/// GitHub-hosted job may run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "u64")]
+pub struct StepTimeout {
+    minutes: u64,
+}
+
+impl StepTimeout {
+    /// The limit of a target that sets no `timeout_minutes`.
+    pub const DEFAULT: Self = Self { minutes: 15 };
+    /// The longest limit a target may set.
+    pub const MAX_MINUTES: u64 = 80;
+    /// The minutes the asset job adds to four steps, for setup and
+    /// notarization.
+    const JOB_OVERHEAD_MINUTES: u64 = 30;
+
+    /// The limit in minutes.
+    #[must_use]
+    pub const fn minutes(self) -> u64 {
+        self.minutes
+    }
+
+    /// The limit of one step.
+    #[must_use]
+    pub const fn duration(self) -> Duration {
+        Duration::from_mins(self.minutes)
+    }
+
+    /// How long the asset job that builds the target may run, in minutes.
+    #[must_use]
+    pub const fn job_minutes(self) -> u64 {
+        self.minutes * 4 + Self::JOB_OVERHEAD_MINUTES
+    }
+}
+
+impl Default for StepTimeout {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+impl TryFrom<u64> for StepTimeout {
+    type Error = String;
+
+    fn try_from(minutes: u64) -> Result<Self, Self::Error> {
+        if (1..=Self::MAX_MINUTES).contains(&minutes) {
+            Ok(Self { minutes })
+        } else {
+            Err(format!(
+                "timeout_minutes must be from 1 to {}, not {minutes}",
+                Self::MAX_MINUTES
+            ))
+        }
+    }
 }
 
 /// How the Release's packslip is made: the committed file that names what

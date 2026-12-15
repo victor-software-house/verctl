@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 
-use super::super::AssetFormat;
+use super::super::{AssetFormat, StepTimeout};
 use super::{PACKAGE, load};
 use crate::asset_rules;
 
@@ -244,6 +244,65 @@ fn asset_formats_and_names_load_and_validate() {
         ),
         Some("Other.pkg".to_owned())
     );
+}
+
+#[test]
+fn a_target_sets_its_step_limit_and_command_environment() {
+    let config = load(&assets(indoc! {"
+        assets:
+          darwin-arm64:
+            timeout_minutes: 30
+            env:
+              DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+              _TOOL_HOME2: /opt/tool
+          linux-x64: {}
+    "}))
+    .unwrap();
+    let targets = config.assets.unwrap().targets;
+    let set = &targets["darwin-arm64"];
+    assert_eq!(set.timeout_minutes.minutes(), 30);
+    assert_eq!(set.timeout_minutes.job_minutes(), 150);
+    assert_eq!(
+        set.env
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "DEVELOPER_DIR",
+                "/Applications/Xcode_27.2.app/Contents/Developer"
+            ),
+            ("_TOOL_HOME2", "/opt/tool"),
+        ]
+    );
+    let unset = &targets["linux-x64"];
+    assert_eq!(unset.timeout_minutes, StepTimeout::DEFAULT);
+    assert_eq!(unset.timeout_minutes.minutes(), 15);
+    assert_eq!(unset.timeout_minutes.job_minutes(), 90);
+    assert!(unset.env.is_empty());
+}
+
+#[rstest]
+#[case::no_minutes("timeout_minutes: 0", "timeout_minutes must be from 1 to 80, not 0")]
+#[case::past_the_job_limit("timeout_minutes: 81", "timeout_minutes must be from 1 to 80, not 81")]
+#[case::name_starting_with_a_digit("env: { 1A: x }", r#""1A" must be letters, digits and _"#)]
+#[case::name_with_a_dash("env: { A-B: x }", r#""A-B" must be letters, digits and _"#)]
+#[case::github_token("env: { GITHUB_TOKEN: x }", r#""GITHUB_TOKEN" is a credential"#)]
+#[case::owner_token(
+    "env: { VERCTL_OWNER_TOKEN: x }",
+    r#""VERCTL_OWNER_TOKEN" is a credential"#
+)]
+fn a_target_refuses_an_unusable_step_limit_or_variable(
+    #[case] setting: &str,
+    #[case] expected: &str,
+) {
+    let section = formatdoc! {"
+        assets:
+          linux-x64:
+            {setting}
+    "};
+    let error = format!("{:#}", load(&assets(&section)).expect_err(expected));
+    assert!(error.contains(expected), "{section} | error: {error}");
 }
 
 #[rstest]

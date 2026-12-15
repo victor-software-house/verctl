@@ -22,7 +22,7 @@ mod validate_steps;
 pub use artifact_table::ArtifactTable;
 pub use assets::{
     AssetFormat, AssetTarget, Assets, Attest, Generated, Job, MacosSigning, Packslip, RawOutput,
-    Runner, Vendored, VendoredTarget, read_packslip_manifest,
+    Runner, StepTimeout, Vendored, VendoredTarget, read_packslip_manifest,
 };
 pub use macos::{
     DEFAULT_APP_IDENTITY, DEFAULT_DEPLOYMENT_TARGET, DEFAULT_INSTALLER_IDENTITY, DistributionCheck,

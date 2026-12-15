@@ -3,7 +3,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use serde::Serialize;
-use verctl_core::config::MacosSigning;
+use verctl_core::config::{MacosSigning, StepTimeout};
 use verctl_git::VersionCommit;
 use verctl_github::{self as github, ReleaseState};
 
@@ -155,6 +155,7 @@ pub(super) fn group(states: Vec<PackageState>) -> Plan {
         &BTreeSet::new(),
         &BTreeMap::new(),
         &BTreeMap::new(),
+        &BTreeMap::new(),
         None,
     )
 }
@@ -163,6 +164,7 @@ pub(super) fn group_with(
     states: Vec<PackageState>,
     external: &BTreeSet<String>,
     macos_signing: &BTreeMap<String, MacosSigning>,
+    job_timeout_minutes: &BTreeMap<String, u64>,
     outputs: &BTreeMap<String, Vec<String>>,
     root_prefix: Option<&str>,
 ) -> Plan {
@@ -205,6 +207,10 @@ pub(super) fn group_with(
                         .get(&target.id)
                         .copied()
                         .unwrap_or(MacosSigning::None);
+                    let job_minutes = job_timeout_minutes
+                        .get(&target.id)
+                        .copied()
+                        .unwrap_or_else(|| StepTimeout::DEFAULT.job_minutes());
                     let files = target_outputs(&target, outputs);
                     let asset_paths = files
                         .iter()
@@ -224,6 +230,7 @@ pub(super) fn group_with(
                         asset_paths,
                         macos_signing: signing,
                         triple: target.triple,
+                        job_timeout_minutes: job_minutes,
                     }
                 }),
         );

@@ -194,6 +194,9 @@ pub struct AssetJob {
     /// Rust target triple for this job (for example,
     /// `x86_64-unknown-linux-musl`), or empty for a custom target.
     pub triple: String,
+    /// How long the job may run, in minutes: four of the target's
+    /// `timeout_minutes` plus 30.
+    pub job_timeout_minutes: u64,
 }
 
 /// Whether declared release assets count toward completeness.
@@ -288,6 +291,7 @@ pub fn pending(
         targets,
         external,
         macos_signing,
+        job_timeout_minutes,
         outputs,
         root_prefix,
         bundle,
@@ -372,6 +376,7 @@ pub fn pending(
             states,
             &external,
             &macos_signing,
+            &job_timeout_minutes,
             &outputs,
             root_prefix.as_deref(),
         )

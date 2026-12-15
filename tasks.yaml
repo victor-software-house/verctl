@@ -144,6 +144,23 @@ queue:
     notes:
       - 'Operator requirements (2026-12-04): active queue right after VER-181 and before stable 0.10.0 (stay on rc candidates until delivered); assume only mise is installed (not pre-installed ver); invoke via a mise one-liner inside an existing repo; avoid Copier CLI UX and standalone shell scripts; modern multi-step interactive option selection similar to bun create next-app.'
 
+  - id: VER-200
+    title: Let an asset target set its build time limit and command environment
+    scope: >-
+      crates/core/src/config/assets.rs, crates/release/src/assets,
+      crates/release/src/pending, .github/workflows/release.yml, crates/cli/templates
+    outcome: >-
+      An asset target declares timeout_minutes for its long build steps, default 15,
+      and an env map that every command release asset runs for it receives, so a slow
+      cross build finishes and a macOS target picks its Xcode with DEVELOPER_DIR.
+    blocked_by: []
+    acceptance:
+      - Config::load accepts timeout_minutes from 1 to 80 and env names of letters, digits and underscores, and refuses 0, 81, a malformed name, and a credential variable that verctl strips from its children.
+      - A release asset test proves a raw target's build command sees its declared env value, and the plan carries the target's time limit.
+      - Each pending asset row carries job_timeout_minutes, four times the target's limit plus 30, and the release.yml assets job reads it as its timeout-minutes.
+      - ver instructions and ver skill describe both keys, and a changeset ships them.
+    plan: openspec/changes/asset-target-commands/proposal.md
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
