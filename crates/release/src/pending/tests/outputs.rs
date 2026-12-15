@@ -180,11 +180,9 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
     };
     let outputs = BTreeMap::from([(
         "macos-bundle".to_owned(),
-        vec![
-            "app.pkg".to_owned(),
-            "App.app.zip".to_owned(),
-            "app.mobileconfig".to_owned(),
-        ],
+        ["app.pkg", "App.app.zip", "app.mobileconfig"]
+            .map(str::to_owned)
+            .to_vec(),
     )]);
     let signing = BTreeMap::from([("macos-bundle".to_owned(), MacosSigning::Installer)]);
 
