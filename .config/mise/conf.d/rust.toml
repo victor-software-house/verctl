@@ -27,7 +27,7 @@ file = ".config/mise/scripts/rust/patterns.sh"
 
 [tasks."check:structure"]
 description = "Rust source file size limits against structure-baseline.toml"
-tools = { "aqua:ast-grep/ast-grep" = "0.51.3", python = "3.15.2" }
+tools = { "aqua:ast-grep/ast-grep" = "0.51.3", python = "3.15.3" }
 file = ".config/mise/scripts/rust/check-structure.py"
 
 [tasks.test]
