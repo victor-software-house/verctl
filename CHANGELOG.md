@@ -1,5 +1,9 @@
 # Changelog
 
+## verctl [0.10.0-rc.12](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.11...v0.10.0-rc.12) - 2026-12-16
+
+- Check crates added after a tagged `0.0.0` release in the gate ([#636](https://github.com/victor-software-house/verctl/pull/636)).
+
 ## verctl [0.10.0-rc.11](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.10...v0.10.0-rc.11) - 2026-12-15
 
 ### Breaking
