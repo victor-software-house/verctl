@@ -4,6 +4,8 @@
 //! unreleased version, and any other event only reports it.
 //! The `verctl: bypass-gate` label bypasses the release gate alone.
 
+mod zero_post_tag;
+
 use std::process::Output;
 
 use indoc::{formatdoc, indoc};
@@ -109,7 +111,7 @@ async fn github_with(release: &Release) -> MockServer {
 
 /// GitHub lists one run of `release.yml` at `tip` per entry of `statuses`,
 /// for the next `times` reads, or for every read with `None`.
-async fn runs(server: &MockServer, tip: &str, statuses: &[&str], times: Option<u64>) {
+pub(super) async fn runs(server: &MockServer, tip: &str, statuses: &[&str], times: Option<u64>) {
     let listed: Vec<Value> = statuses
         .iter()
         .enumerate()
@@ -138,7 +140,7 @@ async fn runs(server: &MockServer, tip: &str, statuses: &[&str], times: Option<u
 /// A crates.io whose index lists the `listed` versions of `demo`, and whose
 /// API lists `owners` as its user owners. Two servers, so a test can tell
 /// which one a request reached.
-async fn crates_io(listed: &[&str], owners: &[&str]) -> (MockServer, MockServer) {
+pub(super) async fn crates_io(listed: &[&str], owners: &[&str]) -> (MockServer, MockServer) {
     let index = MockServer::start().await;
     let lines: Vec<String> = listed
         .iter()
@@ -206,7 +208,12 @@ async fn mount_pull_labels(server: &MockServer, number: u64, labels: &[&str]) {
 }
 
 /// Mount 404 responses on `index` and `api` for a crate not yet published.
-async fn mount_absent_crate(index: &MockServer, api: &MockServer, index_path: &str, name: &str) {
+pub(super) async fn mount_absent_crate(
+    index: &MockServer,
+    api: &MockServer,
+    index_path: &str,
+    name: &str,
+) {
     Mock::given(method("GET"))
         .and(path(index_path))
         .respond_with(ResponseTemplate::new(404))
@@ -226,14 +233,14 @@ async fn mount_absent_crate(index: &MockServer, api: &MockServer, index_path: &s
 }
 
 /// An Actions event: its name, and the payload at `GITHUB_EVENT_PATH`.
-struct Event {
-    name: &'static str,
-    payload: Value,
+pub(super) struct Event {
+    pub(super) name: &'static str,
+    pub(super) payload: Value,
 }
 
 /// A `pull_request` event for pull request 7, labelled `labels`, whose
 /// repository's default branch is `main`.
-fn pull_request(labels: &[&str]) -> Event {
+pub(super) fn pull_request(labels: &[&str]) -> Event {
     Event {
         name: "pull_request",
         payload: json!({
@@ -262,7 +269,7 @@ fn merge_group() -> Event {
 /// `check registry` with `args` in `root`, as `event` runs it, against
 /// `github` and `crates_io`. The report is laid out wide, so no message wraps
 /// inside a word.
-fn check(
+pub(super) fn check(
     suite: &Suite,
     root: &Root<'_>,
     github: &MockServer,

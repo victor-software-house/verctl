@@ -459,7 +459,8 @@ fn pending_default_releases(
 }
 
 /// Workspace crates added on the default branch after its current version tag,
-/// for packages whose working-tree version moved ahead (such as a Version PR).
+/// for packages whose working-tree version moved ahead (such as a Version PR)
+/// or whose default branch sits on a tagged `0.0.0` release.
 fn post_tag_members_on_default(
     config: &Config,
     root: &Path,
@@ -471,7 +472,7 @@ fn post_tag_members_on_default(
         .iter()
         .filter_map(|row| {
             let prev = row.released.as_deref()?;
-            (prev != row.local && !bump::unreleased(prev)).then_some((row, prev))
+            (prev != row.local || bump::unreleased(prev)).then_some((row, prev))
         })
         .collect();
     if moved.is_empty() {
