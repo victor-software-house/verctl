@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, Permissions};
+use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
@@ -267,7 +267,7 @@ impl MergeBase {
             let bytes = self.base_bytes(rel)?.unwrap_or_default();
             fs::write(&path, bytes).with_context(|| format!("write {}", path.display()))?;
             #[cfg(unix)]
-            fs::set_permissions(&path, Permissions::from_mode(mode))
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode))
                 .with_context(|| format!("chmod {}", path.display()))?;
             #[cfg(not(unix))]
             let _ = mode;

@@ -201,6 +201,35 @@ fn built_in_windows_x64_packs_exe_into_default_zip() {
 }
 
 #[test]
+fn built_in_windows_x64_prebuilt_self_preserves_exe_in_zip() {
+    let config = with(indoc::indoc! {r#"
+        assets:
+          windows-x64: {}
+          windows-x64-gnu:
+            format: tar.gz
+    "#})
+    .unwrap();
+    let suite = Suite::new("assets-windows-x64-prebuilt");
+    let root = suite.scenario("win");
+    write_cargo(&root, "1.2.3");
+    let prebuilt = root.file("prebuilt/verctl.exe", b"MZ");
+
+    let planned = plan(&config, root.path()).unwrap();
+    let gnu = planned
+        .targets
+        .iter()
+        .find(|target| target.id == "windows-x64-gnu")
+        .unwrap();
+    assert_eq!(gnu.tarball, "verctl_1.2.3_windows_x64_gnu.tar.gz");
+
+    let archive = build(&planned, "windows-x64", root.path(), Some(&prebuilt)).unwrap();
+    assert_eq!(archive, root.path().join("verctl_1.2.3_windows_x64.zip"));
+    let bytes = fs::read(&archive).unwrap();
+    assert_eq!(&bytes[..4], b"PK\x03\x04");
+    assert!(bytes.windows(10).any(|chunk| chunk == b"verctl.exe"));
+}
+
+#[test]
 fn external_target_omits_matrix_row_and_refuses_release_asset_build() {
     let config = with(indoc::indoc! {"
         assets:
