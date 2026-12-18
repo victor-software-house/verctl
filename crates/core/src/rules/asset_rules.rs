@@ -343,8 +343,8 @@ pub fn is_windows_target(os: Option<&str>, triple: Option<&str>) -> bool {
 
 /// Default archive format for target `id` when `format` is omitted.
 #[must_use]
-pub fn default_format(id: &str, has_tarball: bool) -> AssetFormat {
-    if !has_tarball
+pub fn default_format(id: &str, tarball: Option<&str>) -> AssetFormat {
+    if tarball.is_none()
         && KNOWN
             .iter()
             .any(|known| known.id == id && known.os == "windows")

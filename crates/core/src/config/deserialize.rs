@@ -212,7 +212,7 @@ impl RawAssetTarget {
     fn into_target(self, id: &str) -> AssetTarget {
         let format = self
             .format
-            .unwrap_or_else(|| asset_rules::default_format(id, self.tarball.is_some()));
+            .unwrap_or_else(|| asset_rules::default_format(id, self.tarball.as_deref()));
         AssetTarget {
             runner: self.runner,
             os: self.os,
