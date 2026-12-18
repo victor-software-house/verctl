@@ -10,6 +10,12 @@ use serde::{Deserialize, Serialize};
 use crate::config::{AssetTarget, Assets, RawOutput};
 use crate::macos_rules;
 
+mod generated;
+
+pub use generated::{
+    components, expand_one, generated_problem, overlaps, plain_parts, unsafe_path,
+};
+
 /// Output format of an asset target under `assets.<id>.format`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
@@ -329,6 +335,26 @@ pub fn is_musl_triple(triple: &str) -> bool {
     triple.ends_with("-musl")
 }
 
+/// Whether a target builds a Windows executable.
+#[must_use]
+pub fn is_windows_target(os: Option<&str>, triple: Option<&str>) -> bool {
+    os == Some("windows") || triple.is_some_and(|value| value.contains("-windows-"))
+}
+
+/// Default archive format for target `id` when `format` is omitted.
+#[must_use]
+pub fn default_format(id: &str, tarball: Option<&str>) -> AssetFormat {
+    if tarball.is_none()
+        && KNOWN
+            .iter()
+            .any(|known| known.id == id && known.os == "windows")
+    {
+        AssetFormat::Zip
+    } else {
+        AssetFormat::TarGz
+    }
+}
+
 /// The placeholders an `assets.generated` path may use.
 pub const GENERATED_PLACEHOLDERS: [&str; 5] = ["{bin}", "{id}", "{os}", "{arch}", "{triple}"];
 
@@ -384,6 +410,13 @@ pub const KNOWN: &[DeclaredTargets] = &[
         os: "linux",
         arch: "arm64",
         triple: "aarch64-unknown-linux-musl",
+    },
+    DeclaredTargets {
+        id: "windows-x64",
+        labels: &["ubuntu-26.04"],
+        os: "windows",
+        arch: "x64",
+        triple: "x86_64-pc-windows-gnu",
     },
 ];
 
@@ -613,160 +646,8 @@ pub fn asset_name_clash(assets: &Assets, bin: &str) -> Option<(String, String, S
     None
 }
 
-/// The ids of two targets that render one tarball name, with that name, or
-/// `None` when every target has its own.
+/// The ids of two targets that render one tarball name, with that name.
 #[must_use]
 pub fn tarball_clash(assets: &Assets, bin: &str) -> Option<(String, String, String)> {
     asset_name_clash(assets, bin)
-}
-
-/// The first reason an `assets.generated` path of `assets` is wrong, in the
-/// words the load reports, or `None` when every path is sound.
-#[must_use]
-pub fn generated_problem(assets: &Assets, bin: &str) -> Option<String> {
-    if !assets.generated.is_empty()
-        && !assets.targets.is_empty()
-        && assets
-            .targets
-            .values()
-            .all(|target| target.format == AssetFormat::Raw)
-    {
-        return Some(
-            "assets.generated cannot be set when every assets target uses format: raw".to_owned(),
-        );
-    }
-    for (at, entry) in assets.generated.iter().enumerate() {
-        let rest = GENERATED_PLACEHOLDERS
-            .iter()
-            .fold(entry.path.clone(), |rest, placeholder| {
-                rest.replace(placeholder, "")
-            });
-        if rest.contains(['{', '}']) {
-            return Some(format!(
-                "assets.generated[{at}].path {:?} has a '{{' or '}}' that is not {}",
-                entry.path,
-                GENERATED_PLACEHOLDERS.join(", ")
-            ));
-        }
-    }
-    for (id, spec) in &assets.targets {
-        if spec.format == AssetFormat::Raw {
-            continue;
-        }
-        let (Some((os, arch)), Some(triple)) = (platform(id, spec), triple(id, spec)) else {
-            continue;
-        };
-        let ctx = BTreeMap::from([
-            ("bin", bin.to_owned()),
-            ("id", id.clone()),
-            ("os", os.to_owned()),
-            ("arch", arch.to_owned()),
-            ("triple", triple.to_owned()),
-        ]);
-        let packed: Vec<String> = if assets.dir.is_some() {
-            spec.files
-                .as_ref()
-                .unwrap_or(&assets.files)
-                .iter()
-                .map(|file| expand_one(&file.display().to_string(), &ctx))
-                .collect()
-        } else {
-            vec![bin.to_owned()]
-        };
-        let mut seen: Vec<(usize, Vec<String>)> = Vec::new();
-        for (at, entry) in assets.generated.iter().enumerate() {
-            let expanded = expand_one(&entry.path, &ctx);
-            let named = format!("assets.generated[{at}].path {:?} (target {id})", entry.path);
-            if let Some(reason) = unsafe_path(&expanded) {
-                return Some(format!("{named} {reason}"));
-            }
-            let parts = plain_parts(&expanded);
-            if parts.is_empty() {
-                return Some(format!("{named} names the tarball's directory, not a file"));
-            }
-            if let Some((other, _)) = seen.iter().find(|(_, taken)| overlaps(taken, &parts)) {
-                return Some(format!(
-                    "{named} equals, contains, or sits under assets.generated[{other}].path: each names its own file"
-                ));
-            }
-            if let Some(file) = packed.iter().find(|file| {
-                let taken = plain_parts(file);
-                !taken.is_empty() && overlaps(&taken, &parts)
-            }) {
-                return Some(format!(
-                    "{named} would replace {file:?}, which the tarball already packs"
-                ));
-            }
-            seen.push((at, parts));
-        }
-    }
-    None
-}
-
-/// Expand `{key}` placeholders in `part` using `ctx`.
-#[must_use]
-pub fn expand_one(part: &str, ctx: &BTreeMap<&str, String>) -> String {
-    let mut out = part.to_owned();
-    for (key, value) in ctx {
-        out = out.replace(&format!("{{{key}}}"), value);
-    }
-    out
-}
-
-/// Why `path` could leave the tarball or name a file two ways, or `None`.
-#[must_use]
-pub fn unsafe_path(path: &str) -> Option<String> {
-    if path.is_empty() {
-        return Some("is empty".to_owned());
-    }
-    if path.starts_with('/') {
-        return Some("is absolute: write it relative to the tarball's directory".to_owned());
-    }
-    if path.ends_with('/') {
-        return Some("ends in /: it names a directory, not a file".to_owned());
-    }
-    let mut parts = path.split('/');
-    if parts.clone().any(|part| part == "..") {
-        return Some("has a .. component, which leaves the tarball's directory".to_owned());
-    }
-    if let Some(part) = parts.clone().find(|part| part.starts_with('-')) {
-        return Some(format!(
-            "has the component {part:?}, which starts with '-': tar would read it as an option"
-        ));
-    }
-    parts
-        .find(|part| {
-            !part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        })
-        .map(|part| {
-            format!(
-                "has the component {part:?}: use only ASCII letters, digits, '.', '_', and '-', so no spelling names one file two ways"
-            )
-        })
-}
-
-/// The components of `path` that name something: no `.`, and no empty one from
-/// a repeated separator.
-#[must_use]
-pub fn components(path: &str) -> Vec<&str> {
-    path.split('/')
-        .filter(|part| !part.is_empty() && *part != ".")
-        .collect()
-}
-
-/// [`components`] with ASCII case folded.
-#[must_use]
-pub fn plain_parts(path: &str) -> Vec<String> {
-    components(path)
-        .into_iter()
-        .map(str::to_ascii_lowercase)
-        .collect()
-}
-
-/// Whether one of the two component lists equals or begins with the other.
-#[must_use]
-pub fn overlaps(left: &[String], right: &[String]) -> bool {
-    left.starts_with(right) || right.starts_with(left)
 }

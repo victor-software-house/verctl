@@ -193,6 +193,7 @@ fn asset_formats_and_names_load_and_validate() {
           linux-x64: {{}}
           darwin-arm64:
             format: zip
+          windows-x64: {{}}
           macos-pkg:
             format: raw
             file: build/App.pkg
@@ -205,7 +206,30 @@ fn asset_formats_and_names_load_and_validate() {
     let targets = &config.assets.as_ref().unwrap().targets;
     assert_eq!(targets["linux-x64"].format, AssetFormat::TarGz);
     assert_eq!(targets["darwin-arm64"].format, AssetFormat::Zip);
+    assert_eq!(targets["windows-x64"].format, AssetFormat::Zip);
     assert_eq!(targets["macos-pkg"].format, AssetFormat::Raw);
+    let win_tarball = load(&formatdoc! {"
+        {PACKAGE}assets:
+          windows-x64:
+            tarball: demo_{{version}}_{{os}}_{{arch}}.tar.gz
+    "})
+    .unwrap();
+    assert_eq!(
+        win_tarball.assets.as_ref().unwrap().targets["windows-x64"].format,
+        AssetFormat::TarGz
+    );
+    let win_gen_err = load(&formatdoc! {"
+        {PACKAGE}assets:
+          generated:
+            - path: share/spec.txt
+              run: ['{{binary}}', '--spec']
+          windows-x64: {{}}
+    "})
+    .unwrap_err();
+    assert!(
+        format!("{win_gen_err:#}").contains("Linux cross-compile runner"),
+        "unexpected error: {win_gen_err:#}"
+    );
     assert!(!targets["macos-pkg"].external);
     assert!(targets["external-pkg"].external);
     assert_eq!(

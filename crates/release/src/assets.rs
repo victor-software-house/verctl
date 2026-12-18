@@ -17,7 +17,7 @@ use std::{env, fs};
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
-use verctl_core::asset_rules::{components, expand_one};
+use verctl_core::asset_rules::{expand_one, is_windows_target, target_os, triple};
 use verctl_core::config::{
     AssetFormat, AssetTarget, Assets, Attest, Config, Generated, MacosPackage, MacosSigning,
     StepTimeout,
@@ -292,6 +292,7 @@ const STOCK_BUILD: &[&str] = &[
     "{triple}",
 ];
 const STOCK_BINARY: &str = "target/{triple}/release/{bin}";
+const STOCK_WINDOWS_BINARY: &str = "target/{triple}/release/{bin}.exe";
 
 /// Resolves the declared targets, the first package's version, and its release
 /// tag.
@@ -477,11 +478,16 @@ fn pack(assets: &Assets, id: &str, spec: &AssetTarget, resolved_outputs: &[Strin
         };
     }
     let Some(dir) = &assets.dir else {
+        let default_bin = if is_windows_target(target_os(id, spec), triple(id, spec)) {
+            STOCK_WINDOWS_BINARY
+        } else {
+            STOCK_BINARY
+        };
         return Pack::Binary(
             assets
                 .binary
                 .clone()
-                .unwrap_or_else(|| STOCK_BINARY.to_owned()),
+                .unwrap_or_else(|| default_bin.to_owned()),
         );
     };
     let (files, list) = spec.files.as_ref().map_or_else(
@@ -642,7 +648,7 @@ fn build_target(
         None => compile(plan, target, pack, root)?,
     };
     let packed = sign_archive_if_enabled(plan, target, &dir, &files, &binary)
-        .and_then(|()| generate(plan, target, &dir, &binary, files))
+        .and_then(|()| staging::generate(plan, target, &dir, &binary, files))
         .and_then(|files| pack_archive(format, &artifact, &dir, &files));
     if prebuilt.is_some() {
         let removed = fs::remove_dir_all(&dir).with_context(|| format!("remove {}", dir.display()));
@@ -715,7 +721,11 @@ fn compile(
                 binary.display()
             );
             let dir = binary.parent().context("binary parent")?.to_path_buf();
-            Ok((dir, vec![plan.bin.clone()], binary))
+            let entry = binary
+                .file_name()
+                .and_then(|n| n.to_str())
+                .context("binary file name")?;
+            Ok((dir, vec![entry.to_owned()], binary))
         }
         Pack::Files { dir, files, list } => {
             let dir = root.join(expand_one(dir, &ctx));
@@ -737,45 +747,14 @@ fn compile(
     }
 }
 
-/// Writes each `generated` file under `dir` from the output of its command,
-/// and returns `files` with their paths added, so the tarball packs them
-/// beside what the build made. `{binary}` is `binary`.
-fn generate(
-    plan: &AssetsPlan,
-    target: &MatrixTarget,
-    dir: &Path,
-    binary: &Path,
-    mut files: Vec<String>,
-) -> Result<Vec<String>> {
-    let mut ctx = target_ctx(plan, target);
-    ctx.insert("binary", binary.to_str().context("binary path")?.to_owned());
-    for entry in &plan.generated {
-        let relative = components(&expand_one(&entry.path, &ctx)).join("/");
-        if entry.run.iter().any(|part| part.contains("{binary}")) {
-            anyhow::ensure!(
-                binary.is_file(),
-                "assets.generated {relative}: {} is not a file, and its `run` uses it as {{binary}}",
-                binary.display()
-            );
-        }
-        let content = process::run_limited(
-            &expand(&entry.run, &ctx),
-            &[],
-            plan.step_limit_of(&target.id),
-        )
-        .with_context(|| format!("assets.generated {relative}"))?;
-        staging::write_new_file(dir, &relative, &content)
-            .with_context(|| format!("assets.generated {relative}"))?;
-        files.push(relative);
-    }
-    Ok(files)
-}
-
 fn strings(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| (*part).to_owned()).collect()
 }
 
-fn target_ctx(plan: &AssetsPlan, target: &MatrixTarget) -> BTreeMap<&'static str, String> {
+pub(super) fn target_ctx(
+    plan: &AssetsPlan,
+    target: &MatrixTarget,
+) -> BTreeMap<&'static str, String> {
     BTreeMap::from([
         ("bin", plan.bin.clone()),
         ("version", plan.version.clone()),

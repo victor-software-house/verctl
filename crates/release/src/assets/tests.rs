@@ -176,18 +176,18 @@ fn a_partial_unknown_target_no_longer_builds_an_empty_triple() {
     "})
     .unwrap();
     let err = planned(&config, "0.0.1").unwrap_err();
-    insta::assert_snapshot!(format!("{err:#}"), @r#"unknown asset target "freebsd-x64" needs runner, os, arch, triple (or use darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl)"#);
+    insta::assert_snapshot!(format!("{err:#}"), @r#"unknown asset target "freebsd-x64" needs runner, os, arch, triple (or use darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl, windows-x64)"#);
 }
 
 #[test]
 fn an_unknown_target_alone_names_the_built_ins() {
     let config = with(indoc! {"
         assets:
-          windows-x64: {}
+          solaris-x64: {}
     "})
     .unwrap();
     let err = planned(&config, "0.0.1").unwrap_err();
-    insta::assert_snapshot!(format!("{err:#}"), @r#"unknown asset target "windows-x64" needs runner, os, arch, triple (or use darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl)"#);
+    insta::assert_snapshot!(format!("{err:#}"), @r#"unknown asset target "solaris-x64" needs runner, os, arch, triple (or use darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl, windows-x64)"#);
 }
 
 #[test]
@@ -200,6 +200,7 @@ fn built_in_linux_arm64_and_musl_targets_need_no_extra_fields() {
           linux-arm64: {}
           linux-x64-musl: {}
           linux-arm64-musl: {}
+          windows-x64: {}
     "})
     .unwrap();
     let plan = planned(&config, "1.2.3").unwrap();
@@ -248,6 +249,12 @@ fn built_in_linux_arm64_and_musl_targets_need_no_extra_fields() {
                 vec!["ubuntu-26.04"],
                 "x86_64-unknown-linux-musl",
                 "verctl_1.2.3_linux_x64_musl.tar.gz",
+            ),
+            (
+                "windows-x64",
+                vec!["ubuntu-26.04"],
+                "x86_64-pc-windows-gnu",
+                "verctl_1.2.3_windows_x64.zip",
             ),
         ]
     );

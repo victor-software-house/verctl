@@ -177,8 +177,8 @@ pub struct AssetTarget {
     pub arch: Option<String>,
     /// Target triple. Defaults from a known target id.
     pub triple: Option<String>,
-    /// Output format of this target's asset: `tar.gz` (default), `zip`, or
-    /// `raw`.
+    /// Output format of this target's asset: `tar.gz` (default for Unix),
+    /// `zip` (default for Windows), or `raw`.
     #[serde(default)]
     pub format: AssetFormat,
     /// Ran before `build` for this target alone, in place of the shared
