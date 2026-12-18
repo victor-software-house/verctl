@@ -25,11 +25,20 @@ url = "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_macOS_ar
 url_api = "https://api.github.com/repos/cli/cli/releases/assets/829690947"
 provenance = "github-attestations"
 
+[tools.gh."platforms.windows-x64"]
+checksum = "sha256:13a7ffb0aee8d0a172a6749916dd6d7b6b5013d4c3b08ef0533c6be769f61425"
+url = "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_windows_amd64.zip"
+url_api = "https://api.github.com/repos/cli/cli/releases/assets/829691011"
+provenance = "github-attestations"
+
 [[tools."github:victor-software-house/qctl"]]
 version = "0.6.0"
 backend = "github:victor-software-house/qctl"
 specifiers = ["0.6.0"]
-unsupported_platforms = ["linux-arm64"]
+unsupported_platforms = [
+    "linux-arm64",
+    "windows-x64",
+]
 
 [tools."github:victor-software-house/qctl"."platforms.linux-x64"]
 checksum = "sha256:1f175c10b26a4f756b837fa781a5bfd06e8d0c3ffce3f05f5513a7b644a5a91d"
@@ -65,3 +74,9 @@ checksum = "sha256:1d0e642ef3bff22113a82749a0fa24a0126f4fea0db46a5909e56e94a4b57
 checksum_source = "mise-versions"
 url = "https://github.com/nushell/nushell/releases/download/0.117.0/nu-0.117.0-aarch64-apple-darwin.tar.gz"
 url_api = "https://api.github.com/repos/nushell/nushell/releases/assets/729066896"
+
+[tools.nushell."platforms.windows-x64"]
+checksum = "sha256:8a135f25d3f22f1542107eb117e94628af35ce65402cbc098bfb26914227d3b2"
+checksum_source = "mise-versions"
+url = "https://github.com/nushell/nushell/releases/download/0.117.0/nu-0.117.0-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/nushell/nushell/releases/assets/729111223"

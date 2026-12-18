@@ -251,6 +251,7 @@ impl MergeBase {
     /// Returns an error when a blob cannot be read or a file cannot be
     /// written.
     pub fn write_to(&self, dir: &Path) -> Result<()> {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt as _;
         for (rel, (_, kind)) in &self.files {
             let mode = match kind {
@@ -265,8 +266,11 @@ impl MergeBase {
             }
             let bytes = self.base_bytes(rel)?.unwrap_or_default();
             fs::write(&path, bytes).with_context(|| format!("write {}", path.display()))?;
+            #[cfg(unix)]
             fs::set_permissions(&path, Permissions::from_mode(mode))
                 .with_context(|| format!("chmod {}", path.display()))?;
+            #[cfg(not(unix))]
+            let _ = mode;
         }
         Ok(())
     }
@@ -283,6 +287,7 @@ enum Worktree {
 
 impl Worktree {
     fn read(path: &Path) -> Result<Self> {
+        #[cfg(unix)]
         use std::os::unix::ffi::OsStrExt as _;
         let metadata = match fs::symlink_metadata(path) {
             Ok(metadata) => metadata,
@@ -291,7 +296,11 @@ impl Worktree {
         };
         if metadata.file_type().is_symlink() {
             let target = fs::read_link(path).with_context(|| path.display().to_string())?;
-            return Ok(Self::Link(target.as_os_str().as_bytes().to_vec()));
+            #[cfg(unix)]
+            let bytes = target.as_os_str().as_bytes().to_vec();
+            #[cfg(not(unix))]
+            let bytes = target.to_string_lossy().into_owned().into_bytes();
+            return Ok(Self::Link(bytes));
         }
         let bytes = fs::read(path).with_context(|| path.display().to_string())?;
         Ok(Self::File(bytes))

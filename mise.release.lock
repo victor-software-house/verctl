@@ -6,7 +6,10 @@ lockfile_version = 3
 version = "0.6.0"
 backend = "github:victor-software-house/qctl"
 specifiers = ["0.6.0"]
-unsupported_platforms = ["linux-arm64"]
+unsupported_platforms = [
+    "linux-arm64",
+    "windows-x64",
+]
 
 [tools."github:victor-software-house/qctl"."platforms.linux-x64"]
 checksum = "sha256:1f175c10b26a4f756b837fa781a5bfd06e8d0c3ffce3f05f5513a7b644a5a91d"
@@ -38,4 +41,9 @@ signer = "sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/releas
 [tools.packslip."platforms.macos-arm64"]
 checksum = "sha256:ec9f6b799030f5db24429f8e467a9fc3ed246097262ca9390feca93075b91123"
 url = "https://packslip.dev/v1.11.5/packslip-v1.11.5-darwin-arm64.tar.xz"
+signer = "sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/release.yml"
+
+[tools.packslip."platforms.windows-x64"]
+checksum = "sha256:3f5bea7efdee93b1ae0aa7e603f5c2f3523b00b0e55db456f6391cc8069f77e8"
+url = "https://packslip.dev/v1.11.5/packslip-v1.11.5-windows-x64.zip"
 signer = "sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/release.yml"

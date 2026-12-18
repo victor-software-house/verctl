@@ -107,7 +107,7 @@ Every step is safe to rerun: already-published versions report `already`, and dr
 
 ## Assets, packslip, and vendored sets
 
-Built-in asset targets (`darwin-arm64`, `linux-x64`, `linux-arm64`, `linux-x64-musl`, `linux-arm64-musl`, `windows-x64`) supply `runner`, `os`, `arch`, and `triple` defaults (`release.yml` runs `actions/musl-tools` on Linux `-musl` jobs and `actions/windows-tools` on Linux `-windows-gnu` jobs; `windows-x64` defaults to `zip` and `{bin}.exe`).
+Built-in asset targets (`darwin-arm64`, `linux-x64`, `linux-arm64`, `linux-x64-musl`, `linux-arm64-musl`, `windows-x64`, `windows-arm64`, `windows-x64-gnu`) supply `runner`, `os`, `arch`, and `triple` defaults (`windows-x64` builds natively on `windows-2025` MSVC, `windows-arm64` on `windows-11-arm` MSVC, and `windows-x64-gnu` cross-compiles on `ubuntu-26.04` via `actions/windows-tools`; `release.yml` runs `actions/musl-tools` on Linux `-musl` jobs, and Windows targets default to `zip` and `{bin}.exe`).
 Targets pack `binary` or `dir` + `files` as `tar.gz`, `zip`, or `raw` (`file` or `outputs`), support `external: true`, `assets.attest` (`true`/`link`/`false`), `assets.generated` (files written from `{binary}` such as usage specs, skills, or man pages), `--prebuilt-self`, and `macos_signing: app|installer` (Developer ID signing, notarization, and Gatekeeper checks, with optional `info_plist` and `sign`).
 Set a target's `timeout_minutes` (1 to 80, default 15) when a `prepare`, `build`, `generated` command, or Xcode archive or export step needs longer; its `release.yml` asset job may run four times that plus 30 minutes.
 Set a target's `env` to put variables on every command it runs, such as `DEVELOPER_DIR` to choose an Xcode; credential variables cannot be set and stay stripped.

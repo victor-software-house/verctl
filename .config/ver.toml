@@ -118,6 +118,8 @@ requires = { glibc_min = "2.39" }
 
 [assets.linux-arm64-musl]
 
+[assets.windows-x64]
+
 # Maintainers and Apps a changelog never credits (verctl 0.4.0).
 [changelog]
 internal_authors = [

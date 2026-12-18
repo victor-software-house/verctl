@@ -400,6 +400,7 @@ pub fn extract_tag_tree(
     dir: &Path,
     fetch: &FetchDefault,
 ) -> Result<PathBuf> {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
 
     ensure!(!tag.is_empty(), "baseline tag name must not be empty");
@@ -441,8 +442,11 @@ pub fn extract_tag_tree(
             .find_blob(oid)
             .with_context(|| format!("read blob {rel} at tag {tag}"))?;
         fs::write(&path, &blob.data).with_context(|| format!("write {}", path.display()))?;
+        #[cfg(unix)]
         fs::set_permissions(&path, Permissions::from_mode(mode))
             .with_context(|| format!("chmod {}", path.display()))?;
+        #[cfg(not(unix))]
+        let _ = mode;
     }
     let prefix = project_prefix(&repo, root);
     Ok(if prefix.as_os_str().is_empty() { dir.to_path_buf() } else { dir.join(prefix) })

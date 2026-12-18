@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -79,15 +80,15 @@ pub(super) fn sorted_dir_entries(path: &Path) -> Result<Vec<(String, PathBuf)>> 
         .collect()
 }
 
-/// Copies `binary` as `bin`, mode `0755`, into a fresh directory under `root`
-/// and returns that directory.
+/// Copies `binary` into a fresh directory under `root`, preserving `.exe` when
+/// targeting Windows, and returns `(dir, entry_name)`.
 pub(super) fn stage_prebuilt(
     plan: &AssetsPlan,
     id: &str,
     pack: &Pack,
     binary: &Path,
     root: &Path,
-) -> Result<PathBuf> {
+) -> Result<(PathBuf, String)> {
     anyhow::ensure!(
         matches!(pack, Pack::Binary(_)),
         "target {id:?} packs files under dir, and --prebuilt-self replaces only the one-binary pack"
@@ -102,11 +103,20 @@ pub(super) fn stage_prebuilt(
         fs::remove_dir_all(&dir).with_context(|| format!("remove {}", dir.display()))?;
     }
     fs::create_dir(&dir).with_context(|| format!("create {}", dir.display()))?;
-    let staged = dir.join(&plan.bin);
+    let entry = if binary
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    {
+        format!("{}.exe", plan.bin)
+    } else {
+        plan.bin.clone()
+    };
+    let staged = dir.join(&entry);
     fs::copy(binary, &staged).with_context(|| format!("stage {}", binary.display()))?;
+    #[cfg(unix)]
     fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))
         .with_context(|| format!("chmod {}", staged.display()))?;
-    Ok(dir)
+    Ok((dir, entry))
 }
 
 /// Verifies `src` and `dest` via `symlink_metadata` under the canonical
@@ -164,7 +174,11 @@ pub(super) fn stage_raw(root: &Path, src: &Path, dest: &Path, key: &str) -> Resu
                 dest.display(),
                 canonical_root.display()
             );
-            if src_meta.dev() == dest_meta.dev() && src_meta.ino() == dest_meta.ino() {
+            #[cfg(unix)]
+            let same_file = src_meta.dev() == dest_meta.dev() && src_meta.ino() == dest_meta.ino();
+            #[cfg(not(unix))]
+            let same_file = canonical_src == canonical_dest;
+            if same_file {
                 return Ok(());
             }
         }

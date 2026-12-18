@@ -176,7 +176,7 @@ fn a_partial_unknown_target_no_longer_builds_an_empty_triple() {
     "})
     .unwrap();
     let err = planned(&config, "0.0.1").unwrap_err();
-    insta::assert_snapshot!(format!("{err:#}"), @r#"unknown asset target "freebsd-x64" needs runner, os, arch, triple (or use darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl, windows-x64)"#);
+    insta::assert_snapshot!(format!("{err:#}"), @r#"unknown asset target "freebsd-x64" needs runner, os, arch, triple (or use darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl, windows-x64, windows-arm64, windows-x64-gnu)"#);
 }
 
 #[test]
@@ -187,7 +187,7 @@ fn an_unknown_target_alone_names_the_built_ins() {
     "})
     .unwrap();
     let err = planned(&config, "0.0.1").unwrap_err();
-    insta::assert_snapshot!(format!("{err:#}"), @r#"unknown asset target "solaris-x64" needs runner, os, arch, triple (or use darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl, windows-x64)"#);
+    insta::assert_snapshot!(format!("{err:#}"), @r#"unknown asset target "solaris-x64" needs runner, os, arch, triple (or use darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl, windows-x64, windows-arm64, windows-x64-gnu)"#);
 }
 
 #[test]
@@ -201,6 +201,8 @@ fn built_in_linux_arm64_and_musl_targets_need_no_extra_fields() {
           linux-x64-musl: {}
           linux-arm64-musl: {}
           windows-x64: {}
+          windows-arm64: {}
+          windows-x64-gnu: {}
     "})
     .unwrap();
     let plan = planned(&config, "1.2.3").unwrap();
@@ -251,10 +253,22 @@ fn built_in_linux_arm64_and_musl_targets_need_no_extra_fields() {
                 "verctl_1.2.3_linux_x64_musl.tar.gz",
             ),
             (
+                "windows-arm64",
+                vec!["windows-11-arm"],
+                "aarch64-pc-windows-msvc",
+                "verctl_1.2.3_windows_arm64.zip",
+            ),
+            (
                 "windows-x64",
+                vec!["windows-2025"],
+                "x86_64-pc-windows-msvc",
+                "verctl_1.2.3_windows_x64.zip",
+            ),
+            (
+                "windows-x64-gnu",
                 vec!["ubuntu-26.04"],
                 "x86_64-pc-windows-gnu",
-                "verctl_1.2.3_windows_x64.zip",
+                "verctl_1.2.3_windows_x64_gnu.zip",
             ),
         ]
     );

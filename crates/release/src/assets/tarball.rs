@@ -8,6 +8,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path};
 
@@ -156,7 +157,7 @@ fn append_entry<W: Write>(
         return append_symlink(builder, root_canon, path, archive_name, symlinks);
     }
     if meta.is_file() {
-        let mode = if (meta.permissions().mode() & 0o111) != 0 { 0o755 } else { 0o644 };
+        let mode = if is_executable_file(path, &meta) { 0o755 } else { 0o644 };
         let mut header = Header::new_gnu();
         header.set_entry_type(EntryType::Regular);
         header.set_size(meta.len());
@@ -199,6 +200,22 @@ fn append_entry<W: Write>(
         "tar entry {} is neither a regular file nor a directory",
         path.display()
     )
+}
+
+#[cfg(unix)]
+fn is_executable_file(_path: &Path, meta: &fs::Metadata) -> bool {
+    (meta.permissions().mode() & 0o111) != 0
+}
+
+#[cfg(not(unix))]
+fn is_executable_file(path: &Path, _meta: &fs::Metadata) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("exe")
+                || ext.eq_ignore_ascii_case("cmd")
+                || ext.eq_ignore_ascii_case("bat")
+        })
 }
 
 #[cfg(test)]

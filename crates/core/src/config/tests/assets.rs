@@ -223,12 +223,24 @@ fn asset_formats_and_names_load_and_validate() {
           generated:
             - path: share/spec.txt
               run: ['{{binary}}', '--spec']
-          windows-x64: {{}}
+          windows-x64-gnu: {{}}
     "})
     .unwrap_err();
     assert!(
         format!("{win_gen_err:#}").contains("Linux cross-compile runner"),
         "unexpected error: {win_gen_err:#}"
+    );
+    let win_native_gen = load(&formatdoc! {"
+        {PACKAGE}assets:
+          generated:
+            - path: share/spec.txt
+              run: ['{{binary}}', '--spec']
+          windows-x64: {{}}
+          windows-arm64: {{}}
+    "});
+    assert!(
+        win_native_gen.is_ok(),
+        "native Windows targets may execute {{binary}}"
     );
     assert!(!targets["macos-pkg"].external);
     assert!(targets["external-pkg"].external);

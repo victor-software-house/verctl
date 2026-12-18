@@ -329,10 +329,22 @@ pub const DEFAULT_ZIP: &str = "{bin}_{version}_{os}_{arch}.zip";
 /// target sets none.
 pub const DEFAULT_MUSL_ZIP: &str = "{bin}_{version}_{os}_{arch}_musl.zip";
 
+/// Default zip archive name template for `-windows-gnu` targets when unset.
+pub const DEFAULT_WINDOWS_GNU_ZIP: &str = "{bin}_{version}_{os}_{arch}_gnu.zip";
+
+/// Default tarball name template for `-windows-gnu` targets when unset.
+pub const DEFAULT_WINDOWS_GNU_TARBALL: &str = "{bin}_{version}_{os}_{arch}_gnu.tar.gz";
+
 /// Whether `triple` targets musl libc.
 #[must_use]
 pub fn is_musl_triple(triple: &str) -> bool {
     triple.ends_with("-musl")
+}
+
+/// Whether `triple` targets Windows MinGW/GNU.
+#[must_use]
+pub fn is_windows_gnu_triple(triple: &str) -> bool {
+    triple.ends_with("-windows-gnu")
 }
 
 /// Whether a target builds a Windows executable.
@@ -413,6 +425,20 @@ pub const KNOWN: &[DeclaredTargets] = &[
     },
     DeclaredTargets {
         id: "windows-x64",
+        labels: &["windows-2025"],
+        os: "windows",
+        arch: "x64",
+        triple: "x86_64-pc-windows-msvc",
+    },
+    DeclaredTargets {
+        id: "windows-arm64",
+        labels: &["windows-11-arm"],
+        os: "windows",
+        arch: "arm64",
+        triple: "aarch64-pc-windows-msvc",
+    },
+    DeclaredTargets {
+        id: "windows-x64-gnu",
         labels: &["ubuntu-26.04"],
         os: "windows",
         arch: "x64",
@@ -585,12 +611,19 @@ pub fn asset_name(
                 && KNOWN
                     .iter()
                     .any(|known| known.id == id && is_musl_triple(known.triple));
-            let default_template = match (spec.format, musl) {
-                (AssetFormat::Zip, true) => DEFAULT_MUSL_ZIP,
-                (AssetFormat::Zip, false) => DEFAULT_ZIP,
-                (AssetFormat::TarGz, true) => DEFAULT_MUSL_TARBALL,
-                (AssetFormat::TarGz, false) => DEFAULT_TARBALL,
-                (AssetFormat::Raw, _) => return None,
+            let win_gnu = triple.is_some_and(is_windows_gnu_triple)
+                && spec.triple.is_none()
+                && KNOWN
+                    .iter()
+                    .any(|known| known.id == id && is_windows_gnu_triple(known.triple));
+            let default_template = match (spec.format, musl, win_gnu) {
+                (AssetFormat::Zip, true, _) => DEFAULT_MUSL_ZIP,
+                (AssetFormat::Zip, false, true) => DEFAULT_WINDOWS_GNU_ZIP,
+                (AssetFormat::Zip, false, false) => DEFAULT_ZIP,
+                (AssetFormat::TarGz, true, _) => DEFAULT_MUSL_TARBALL,
+                (AssetFormat::TarGz, false, true) => DEFAULT_WINDOWS_GNU_TARBALL,
+                (AssetFormat::TarGz, false, false) => DEFAULT_TARBALL,
+                (AssetFormat::Raw, _, _) => return None,
             };
             Some(
                 default_template

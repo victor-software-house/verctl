@@ -24,6 +24,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 
@@ -102,9 +103,12 @@ pub fn write(
         }
         fs::write(&path, &served.body)
             .with_context(|| format!("write {}", served.target.display()))?;
-        let mode = if served.executable { 0o755 } else { 0o644 };
-        fs::set_permissions(&path, fs::Permissions::from_mode(mode))
-            .with_context(|| format!("chmod {}", served.target.display()))?;
+        #[cfg(unix)]
+        {
+            let mode = if served.executable { 0o755 } else { 0o644 };
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode))
+                .with_context(|| format!("chmod {}", served.target.display()))?;
+        }
     }
     Ok(rendered
         .into_iter()

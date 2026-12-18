@@ -1,6 +1,7 @@
 //! Tier 2 (`bundle`) macOS `.app` bundle assembly and signing.
 
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -220,8 +221,10 @@ fn embed_provisioning_profile(bundle: &MacosBundle, contents: &Path) -> Result<(
 
 pub(super) fn create_dir_0755(dir: &Path) -> Result<()> {
     fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+    #[cfg(unix)]
     fs::set_permissions(dir, fs::Permissions::from_mode(0o755))
-        .with_context(|| format!("chmod 0755 {}", dir.display()))
+        .with_context(|| format!("chmod 0755 {}", dir.display()))?;
+    Ok(())
 }
 
 pub(super) fn copy_with_mode(src: &Path, dest: &Path, mode: u32) -> Result<()> {
@@ -229,6 +232,10 @@ pub(super) fn copy_with_mode(src: &Path, dest: &Path, mode: u32) -> Result<()> {
         create_dir_0755(parent)?;
     }
     fs::copy(src, dest).with_context(|| format!("copy {} to {}", src.display(), dest.display()))?;
+    #[cfg(unix)]
     fs::set_permissions(dest, fs::Permissions::from_mode(mode))
-        .with_context(|| format!("chmod {mode:o} {}", dest.display()))
+        .with_context(|| format!("chmod {mode:o} {}", dest.display()))?;
+    #[cfg(not(unix))]
+    let _ = mode;
+    Ok(())
 }

@@ -335,7 +335,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Set up mise
-        uses: victor-software-house/actions/mise@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
+        uses: victor-software-house/actions/mise@6051c5534f0e25fb31cfc50ed74d9cfb8dd99c59 # main, 2026-12-17
         with:
           mirror-url: ${{ secrets.release-mirror-url }}
           mirror-key: ${{ secrets.release-mirror-ci-key }}
@@ -399,7 +399,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Set up mise
-        uses: victor-software-house/actions/mise@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
+        uses: victor-software-house/actions/mise@6051c5534f0e25fb31cfc50ed74d9cfb8dd99c59 # main, 2026-12-17
         with:
           mirror-url: ${{ secrets.release-mirror-url }}
           mirror-key: ${{ secrets.release-mirror-ci-key }}
@@ -415,15 +415,21 @@ jobs:
       # A zipped artifact loses its mode bits. Putting BUILD_DIR on GITHUB_PATH
       # lets every subsequent step run the uploaded `ver` binary directly.
       - name: Make this run's ver build executable
-        if: inputs.verctl-artifact != ''
+        if: inputs.verctl-artifact != '' && runner.os != 'Windows'
         env:
           BUILD_DIR: ${{ runner.temp }}/verctl-build
         run: chmod +x "${BUILD_DIR}/ver"
       - name: Add this run's ver build to PATH
-        if: inputs.verctl-artifact != ''
+        if: inputs.verctl-artifact != '' && runner.os != 'Windows'
         env:
           BUILD_DIR: ${{ runner.temp }}/verctl-build
         run: echo "${BUILD_DIR}" >> "$GITHUB_PATH"
+      - name: Add this run's ver build to PATH (Windows)
+        if: inputs.verctl-artifact != '' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          BUILD_DIR: ${{ runner.temp }}\verctl-build
+        run: Add-Content -Path $env:GITHUB_PATH -Value $env:BUILD_DIR
       # With verctl-artifact, the tarball reuses this run's build. Every
       # consumer without verctl-artifact compiles its binary from the run's
       # tree, so mbx keeps the compiled objects between
@@ -433,7 +439,7 @@ jobs:
       # on the same runner type as a native one: linux-arm64 builds on an
       # x64 runner, and two jobs that save one key race, failing the loser.
       - name: Cache builds with mbx
-        if: hashFiles('**/Cargo.toml') != ''
+        if: hashFiles('**/Cargo.toml') != '' && runner.os != 'Windows'
         uses: victor-software-house/mr-boxington-action@535e3459742146fa60f90ac2752e9e524c92e0f7 # v1.7.4-vsh.1
         with:
           github-cache-mode: objects
@@ -532,7 +538,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Set up mise
-        uses: victor-software-house/actions/mise@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
+        uses: victor-software-house/actions/mise@6051c5534f0e25fb31cfc50ed74d9cfb8dd99c59 # main, 2026-12-17
         with:
           mirror-url: ${{ secrets.release-mirror-url }}
           mirror-key: ${{ secrets.release-mirror-ci-key }}
@@ -682,7 +688,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
       - name: Set up mise
-        uses: victor-software-house/actions/mise@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
+        uses: victor-software-house/actions/mise@6051c5534f0e25fb31cfc50ed74d9cfb8dd99c59 # main, 2026-12-17
         with:
           mirror-url: ${{ secrets.release-mirror-url }}
           mirror-key: ${{ secrets.release-mirror-ci-key }}

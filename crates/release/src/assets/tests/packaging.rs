@@ -190,7 +190,7 @@ fn built_in_windows_x64_packs_exe_into_default_zip() {
     let suite = Suite::new("assets-windows-x64-zip");
     let root = suite.scenario("win");
     write_cargo(&root, "1.2.3");
-    root.file("target/x86_64-pc-windows-gnu/release/verctl.exe", b"MZ");
+    root.file("target/x86_64-pc-windows-msvc/release/verctl.exe", b"MZ");
 
     let planned = plan(&config, root.path()).unwrap();
     let archive = build(&planned, "windows-x64", root.path(), None).unwrap();
