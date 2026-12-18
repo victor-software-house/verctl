@@ -202,12 +202,12 @@ fn built_in_windows_x64_packs_exe_into_default_zip() {
 
 #[test]
 fn built_in_windows_x64_prebuilt_self_preserves_exe_in_zip() {
-    let config = with(indoc::indoc! {r#"
+    let config = with(indoc::indoc! {"
         assets:
           windows-x64: {}
           windows-x64-gnu:
             format: tar.gz
-    "#})
+    "})
     .unwrap();
     let suite = Suite::new("assets-windows-x64-prebuilt");
     let root = suite.scenario("win");
@@ -216,11 +216,12 @@ fn built_in_windows_x64_prebuilt_self_preserves_exe_in_zip() {
 
     let planned = plan(&config, root.path()).unwrap();
     let gnu = planned
-        .targets
+        .matrix
+        .include
         .iter()
-        .find(|target| target.id == "windows-x64-gnu")
+        .find(|row| row.id == "windows-x64-gnu")
         .unwrap();
-    assert_eq!(gnu.tarball, "verctl_1.2.3_windows_x64_gnu.tar.gz");
+    assert_eq!(gnu.asset, "verctl_1.2.3_windows_x64_gnu.tar.gz");
 
     let archive = build(&planned, "windows-x64", root.path(), Some(&prebuilt)).unwrap();
     assert_eq!(archive, root.path().join("verctl_1.2.3_windows_x64.zip"));
