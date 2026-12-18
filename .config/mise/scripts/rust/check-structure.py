@@ -29,6 +29,7 @@ CARGO_COMMENT_MAX_PERCENT = 50
 CARGO_COMMENT_MIN_LINES = 20
 GENERATED_PATHS = []
 FIXTURE_PATHS = ["tests/fixtures/**", "crates/*/tests/fixtures/**"]
+PERF_MANIFEST = "bench/Cargo.toml"
 CHECK_FIXTURE_SUFFIX = True
 BASELINE_FILE = Path("structure-baseline.toml")
 
@@ -363,7 +364,7 @@ def evaluate_test_files(
                 )
             elif count > limit:
                 errors.append(f"✘ {name}: {count} test lines grew past baseline {limit}")
-        elif TEST_WARN_LIMIT > 0 and count > TEST_WARN_LIMIT:
+        elif 0 < TEST_WARN_LIMIT < count:
             warnings.append(
                 f"▲ {name}: {count} test lines "
                 f"(warns over {TEST_WARN_LIMIT}, fails over {TEST_FAIL_LIMIT})"
@@ -436,7 +437,7 @@ def evaluate_directories(
                 )
             elif count > limit:
                 errors.append(f"✘ {name}: {count} source files grew past baseline {limit}")
-        elif WARN_DIR_FILES > 0 and count > WARN_DIR_FILES:
+        elif 0 < WARN_DIR_FILES < count:
             warnings.append(
                 f"▲ {name}: {count} source files "
                 f"(warns over {WARN_DIR_FILES}, fails over {MAX_DIR_FILES})"
@@ -655,12 +656,12 @@ def evaluate_cargo_manifest_comments(manifest: Path) -> tuple[list[str], list[st
             while end + 1 < len(comment_rows) and comment_rows[end + 1] == comment_rows[end] + 1:
                 end += 1
             block_len = comment_rows[end] - start_line + 1
-            if CARGO_COMMENT_MAX_BLOCK > 0 and block_len > CARGO_COMMENT_MAX_BLOCK:
+            if 0 < CARGO_COMMENT_MAX_BLOCK < block_len:
                 errors.append(
                     f"✘ {label}:{start_line}: comment block is {block_len} lines "
                     f"(max {CARGO_COMMENT_MAX_BLOCK}; keep notes concise and move history to Git or docs)"
                 )
-            elif CARGO_COMMENT_WARN_BLOCK > 0 and block_len > CARGO_COMMENT_WARN_BLOCK:
+            elif 0 < CARGO_COMMENT_WARN_BLOCK < block_len:
                 warnings.append(
                     f"▲ {label}:{start_line}: comment block is {block_len} lines "
                     f"(warns over {CARGO_COMMENT_WARN_BLOCK}, fails over {CARGO_COMMENT_MAX_BLOCK})"
@@ -714,17 +715,116 @@ def evaluate_cargo_comments() -> tuple[list[str], list[str]]:
     return warnings, errors
 
 
+def is_asset_file(path: Path) -> bool:
+    parts = path.parts
+    return any(
+        parts[idx] == "src" and idx + 1 < len(parts) and parts[idx + 1] == "assets"
+        for idx in range(len(parts) - 1)
+    )
+
+
+CONVENTIONAL_TXT_NAMES = frozenset(
+    {
+        "CMakeLists.txt",
+        "humans.txt",
+        "requirements.txt",
+        "robots.txt",
+        "security.txt",
+    }
+)
+
+
+def is_legal_notice(name: str) -> bool:
+    upper = name.upper()
+    return upper.startswith(("LICENSE", "LICENCE", "NOTICE", "COPYING"))
+
+
 def evaluate_fixture_suffixes() -> list[str]:
-    if not CHECK_FIXTURE_SUFFIX or not FIXTURE_REGEXES:
+    if not CHECK_FIXTURE_SUFFIX:
         return []
     errors: list[str] = []
     for path in git_ls_files():
-        if is_fixture(path) and path.name.endswith(".fixture"):
-            real_name = path.name.removesuffix(".fixture")
+        in_fixture = is_fixture(path)
+        in_assets = is_asset_file(path)
+        if not in_fixture and not in_assets:
+            continue
+        name = path.name
+        if name.endswith(".fixture"):
+            real_name = name.removesuffix(".fixture")
             errors.append(
                 f"✘ {path.as_posix()}: rename to {real_name} "
                 "(fixture directories already skip linters; do not add a .fixture suffix)"
             )
+        elif name.endswith(".txt") and not is_legal_notice(name) and name not in CONVENTIONAL_TXT_NAMES:
+            stem = name.removesuffix(".txt")
+            if "." in stem:
+                errors.append(
+                    f"✘ {path.as_posix()}: rename to {stem} "
+                    "(use the real language extension instead of a .txt suffix)"
+                )
+            else:
+                errors.append(
+                    f"✘ {path.as_posix()}: replace .txt with a real language or format extension "
+                    "(do not use .txt for fixtures or embedded assets)"
+                )
+    return errors
+
+
+def iter_manifest_dep_tables(data: dict[str, object]) -> list[dict[str, object]]:
+    tables: list[dict[str, object]] = []
+    for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+        table = data.get(key)
+        if isinstance(table, dict):
+            tables.append(table)
+    workspace = data.get("workspace")
+    if isinstance(workspace, dict):
+        ws_deps = workspace.get("dependencies")
+        if isinstance(ws_deps, dict):
+            tables.append(ws_deps)
+    targets = data.get("target")
+    if isinstance(targets, dict):
+        for cfg_table in targets.values():
+            if not isinstance(cfg_table, dict):
+                continue
+            for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+                table = cfg_table.get(key)
+                if isinstance(table, dict):
+                    tables.append(table)
+    patch = data.get("patch")
+    if isinstance(patch, dict):
+        for source_table in patch.values():
+            if isinstance(source_table, dict):
+                tables.append(source_table)
+    return tables
+
+
+def is_parent_path(raw: str) -> bool:
+    return ".." in Path(raw.replace("\\", "/")).parts
+
+
+def evaluate_cargo_parent_paths() -> list[str]:
+    perf_path = Path(PERF_MANIFEST).as_posix()
+    errors: list[str] = []
+    for manifest in git_ls_files("Cargo.toml", "**/Cargo.toml"):
+        if is_generated(manifest) or is_fixture(manifest):
+            continue
+        posix = manifest.as_posix()
+        if posix == perf_path or "fuzz" in manifest.parts:
+            continue
+        try:
+            data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            continue
+        for dep_table in iter_manifest_dep_tables(data):
+            for name, spec in dep_table.items():
+                if not isinstance(spec, dict):
+                    continue
+                raw_path = spec.get("path")
+                if isinstance(raw_path, str) and is_parent_path(raw_path):
+                    errors.append(
+                        f"✘ {posix}: dependency '{name}' climbs with '..' ({raw_path}); "
+                        "join the root Cargo workspace and inherit with workspace = true"
+                    )
     return errors
 
 
@@ -1030,6 +1130,7 @@ def main() -> int:
     errors.extend(cargo_errors)
     errors.extend(evaluate_integration_binaries(all_rs))
     errors.extend(evaluate_fixture_suffixes())
+    errors.extend(evaluate_cargo_parent_paths())
     errors.extend(evaluate_musl_allocator(all_rs))
     for line in warnings:
         print(line, file=sys.stderr)
