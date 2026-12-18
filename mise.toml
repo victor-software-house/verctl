@@ -40,6 +40,10 @@ rust = [
   { version = "nightly-2026-11-01", profile = "minimal", components = "rustfmt" },
 ]
 mr-boxington = "2.2.1-vsh.1"
+# verify:test and verify:coverage run tests that invoke cargo semver-checks under MISE_ENV=ci.
+"github:obi1kenobi/cargo-semver-checks" = "0.51.0"
+# consumers:* tasks run under MISE_ENV=ci via install_args: nushell.
+nushell = "0.117.0"
 
 # The shared Rust tasks read their toolchains from here and name none.
 [env]
