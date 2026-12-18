@@ -453,6 +453,11 @@ jobs:
         uses: victor-software-house/actions/musl-tools@40a798119f9c9545d4ec0f0d9d07facf6e3cffa5 # main, 2026-12-04
         with:
           triple: ${{ matrix.triple }}
+      - name: Set up Windows cross toolchain
+        if: runner.os == 'Linux' && endsWith(matrix.triple, '-windows-gnu')
+        uses: victor-software-house/actions/windows-tools@5d336a4db94a75710582b6a20ee18e3c50cf85c9 # main, 2026-12-17
+        with:
+          triple: ${{ matrix.triple }}
       - name: Build the tarball
         env:
           VERCTL_TARGET: ${{ matrix.id }}

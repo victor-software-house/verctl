@@ -180,6 +180,27 @@ fn zip_target_packs_zip_archive_with_executable_bits() {
 }
 
 #[test]
+fn built_in_windows_x64_packs_exe_into_default_zip() {
+    let config = with(indoc::indoc! {r#"
+        assets:
+          build: ["true"]
+          windows-x64: {}
+    "#})
+    .unwrap();
+    let suite = Suite::new("assets-windows-x64-zip");
+    let root = suite.scenario("win");
+    write_cargo(&root, "1.2.3");
+    root.file("target/x86_64-pc-windows-gnu/release/verctl.exe", b"MZ");
+
+    let planned = plan(&config, root.path()).unwrap();
+    let archive = build(&planned, "windows-x64", root.path(), None).unwrap();
+    assert_eq!(archive, root.path().join("verctl_1.2.3_windows_x64.zip"));
+    let bytes = fs::read(&archive).unwrap();
+    assert_eq!(&bytes[..4], b"PK\x03\x04");
+    assert!(bytes.windows(10).any(|chunk| chunk == b"verctl.exe"));
+}
+
+#[test]
 fn external_target_omits_matrix_row_and_refuses_release_asset_build() {
     let config = with(indoc::indoc! {"
         assets:

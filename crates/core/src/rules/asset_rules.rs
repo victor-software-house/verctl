@@ -329,6 +329,25 @@ pub fn is_musl_triple(triple: &str) -> bool {
     triple.ends_with("-musl")
 }
 
+/// Whether a target builds a Windows executable.
+#[must_use]
+pub fn is_windows_target(os: Option<&str>, triple: Option<&str>) -> bool {
+    os == Some("windows") || triple.is_some_and(|value| value.contains("-windows-"))
+}
+
+/// Default archive format for target `id` when `format` is omitted.
+#[must_use]
+pub fn default_format(id: &str, os: Option<&str>, triple: Option<&str>) -> AssetFormat {
+    let known = KNOWN.iter().find(|known| known.id == id);
+    let resolved_os = os.or(known.map(|known| known.os));
+    let resolved_triple = triple.or(known.map(|known| known.triple));
+    if is_windows_target(resolved_os, resolved_triple) {
+        AssetFormat::Zip
+    } else {
+        AssetFormat::TarGz
+    }
+}
+
 /// The placeholders an `assets.generated` path may use.
 pub const GENERATED_PLACEHOLDERS: [&str; 5] = ["{bin}", "{id}", "{os}", "{arch}", "{triple}"];
 
@@ -384,6 +403,13 @@ pub const KNOWN: &[DeclaredTargets] = &[
         os: "linux",
         arch: "arm64",
         triple: "aarch64-unknown-linux-musl",
+    },
+    DeclaredTargets {
+        id: "windows-x64",
+        labels: &["ubuntu-26.04"],
+        os: "windows",
+        arch: "x64",
+        triple: "x86_64-pc-windows-gnu",
     },
 ];
 
@@ -670,6 +696,8 @@ pub fn generated_problem(assets: &Assets, bin: &str) -> Option<String> {
                 .iter()
                 .map(|file| expand_one(&file.display().to_string(), &ctx))
                 .collect()
+        } else if is_windows_target(Some(os), Some(triple)) {
+            vec![format!("{bin}.exe")]
         } else {
             vec![bin.to_owned()]
         };

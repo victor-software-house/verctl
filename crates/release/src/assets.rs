@@ -17,7 +17,7 @@ use std::{env, fs};
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
-use verctl_core::asset_rules::{components, expand_one};
+use verctl_core::asset_rules::{components, expand_one, is_windows_target, target_os, triple};
 use verctl_core::config::{
     AssetFormat, AssetTarget, Assets, Attest, Config, Generated, MacosPackage, MacosSigning,
     StepTimeout,
@@ -292,6 +292,7 @@ const STOCK_BUILD: &[&str] = &[
     "{triple}",
 ];
 const STOCK_BINARY: &str = "target/{triple}/release/{bin}";
+const STOCK_WINDOWS_BINARY: &str = "target/{triple}/release/{bin}.exe";
 
 /// Resolves the declared targets, the first package's version, and its release
 /// tag.
@@ -477,12 +478,14 @@ fn pack(assets: &Assets, id: &str, spec: &AssetTarget, resolved_outputs: &[Strin
         };
     }
     let Some(dir) = &assets.dir else {
-        return Pack::Binary(
-            assets
-                .binary
-                .clone()
-                .unwrap_or_else(|| STOCK_BINARY.to_owned()),
-        );
+        let binary = assets.binary.clone().unwrap_or_else(|| {
+            if is_windows_target(target_os(id, spec), triple(id, spec)) {
+                STOCK_WINDOWS_BINARY.to_owned()
+            } else {
+                STOCK_BINARY.to_owned()
+            }
+        });
+        return Pack::Binary(binary);
     };
     let (files, list) = spec.files.as_ref().map_or_else(
         || (&assets.files, "assets.files".to_owned()),
@@ -715,7 +718,12 @@ fn compile(
                 binary.display()
             );
             let dir = binary.parent().context("binary parent")?.to_path_buf();
-            Ok((dir, vec![plan.bin.clone()], binary))
+            let entry = binary
+                .file_name()
+                .and_then(|name| name.to_str())
+                .context("binary file name")?
+                .to_owned();
+            Ok((dir, vec![entry], binary))
         }
         Pack::Files { dir, files, list } => {
             let dir = root.join(expand_one(dir, &ctx));

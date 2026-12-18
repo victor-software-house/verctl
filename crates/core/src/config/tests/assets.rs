@@ -193,6 +193,7 @@ fn asset_formats_and_names_load_and_validate() {
           linux-x64: {{}}
           darwin-arm64:
             format: zip
+          windows-x64: {{}}
           macos-pkg:
             format: raw
             file: build/App.pkg
@@ -205,6 +206,7 @@ fn asset_formats_and_names_load_and_validate() {
     let targets = &config.assets.as_ref().unwrap().targets;
     assert_eq!(targets["linux-x64"].format, AssetFormat::TarGz);
     assert_eq!(targets["darwin-arm64"].format, AssetFormat::Zip);
+    assert_eq!(targets["windows-x64"].format, AssetFormat::Zip);
     assert_eq!(targets["macos-pkg"].format, AssetFormat::Raw);
     assert!(!targets["macos-pkg"].external);
     assert!(targets["external-pkg"].external);
