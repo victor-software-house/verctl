@@ -8,11 +8,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use tempfile::NamedTempFile;
-use verctl_core::asset_rules::{DeclaredTargets, KNOWN, asset_name, asset_names, known_ids};
+use verctl_core::asset_rules::{
+    DeclaredTargets, KNOWN, asset_name, asset_names, components, expand_one, known_ids,
+};
 use verctl_core::config::{AssetFormat, AssetTarget, Config};
 use verctl_core::{process, runners};
 
-use super::{AssetsPlan, MatrixTarget, Pack, expand, macos_signing, strings};
+use super::{AssetsPlan, MatrixTarget, Pack, expand, macos_signing, strings, target_ctx};
 
 /// Writes `content` to `relative`, a path of plain components, under `dir` as
 /// a new regular file, making the directories on the way, and refuses a path
@@ -389,4 +391,38 @@ pub(super) fn run_recipe(
         process::run_inherit(&build, timeout).context("assets.build")?;
     }
     Ok(())
+}
+
+/// Writes each `generated` file under `dir` from the output of its command,
+/// and returns `files` with their paths added, so the archive packs them
+/// beside what the build made. `{binary}` is `binary`.
+pub(super) fn generate(
+    plan: &AssetsPlan,
+    target: &MatrixTarget,
+    dir: &Path,
+    binary: &Path,
+    mut files: Vec<String>,
+) -> Result<Vec<String>> {
+    let mut ctx = target_ctx(plan, target);
+    ctx.insert("binary", binary.to_str().context("binary path")?.to_owned());
+    for entry in &plan.generated {
+        let relative = components(&expand_one(&entry.path, &ctx)).join("/");
+        if entry.run.iter().any(|part| part.contains("{binary}")) {
+            anyhow::ensure!(
+                binary.is_file(),
+                "assets.generated {relative}: {} is not a file, and its `run` uses it as {{binary}}",
+                binary.display()
+            );
+        }
+        let content = process::run_limited(
+            &expand(&entry.run, &ctx),
+            &[],
+            plan.step_limit_of(&target.id),
+        )
+        .with_context(|| format!("assets.generated {relative}"))?;
+        write_new_file(dir, &relative, &content)
+            .with_context(|| format!("assets.generated {relative}"))?;
+        files.push(relative);
+    }
+    Ok(files)
 }

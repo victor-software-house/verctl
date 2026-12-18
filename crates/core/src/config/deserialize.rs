@@ -210,9 +210,9 @@ struct RawAssetTarget {
 
 impl RawAssetTarget {
     fn into_target(self, id: &str) -> AssetTarget {
-        let format = self.format.unwrap_or_else(|| {
-            asset_rules::default_format(id, self.os.as_deref(), self.triple.as_deref())
-        });
+        let format = self
+            .format
+            .unwrap_or_else(|| asset_rules::default_format(id, self.tarball.is_some()));
         AssetTarget {
             runner: self.runner,
             os: self.os,
