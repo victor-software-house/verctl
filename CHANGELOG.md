@@ -1,5 +1,11 @@
 # Changelog
 
+## verctl [0.10.0-rc.13](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.12...v0.10.0-rc.13) - 2026-12-18
+
+- Port `ver` to compile and run natively on Windows with zero new dependencies.
+  Add built-in `windows-x64` (`windows-2025`, MSVC), `windows-arm64` (`windows-11-arm`, MSVC), and opt-in `windows-x64-gnu` (`ubuntu-26.04`, MinGW-w64) asset targets with `.zip` and `{bin}.exe` defaults.
+  Use native `pwsh` on Windows legs in `release.yml` and `self-release.yml`, and provision Linux `-windows-gnu` cross builds via `actions/windows-tools` ([#638](https://github.com/victor-software-house/verctl/pull/638)).
+
 ## verctl [0.10.0-rc.12](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.11...v0.10.0-rc.12) - 2026-12-16
 
 - Check crates added after a tagged `0.0.0` release in the gate ([#636](https://github.com/victor-software-house/verctl/pull/636)).
