@@ -190,10 +190,40 @@ fn built_in_windows_x64_packs_exe_into_default_zip() {
     let suite = Suite::new("assets-windows-x64-zip");
     let root = suite.scenario("win");
     write_cargo(&root, "1.2.3");
-    root.file("target/x86_64-pc-windows-gnu/release/verctl.exe", b"MZ");
+    root.file("target/x86_64-pc-windows-msvc/release/verctl.exe", b"MZ");
 
     let planned = plan(&config, root.path()).unwrap();
     let archive = build(&planned, "windows-x64", root.path(), None).unwrap();
+    assert_eq!(archive, root.path().join("verctl_1.2.3_windows_x64.zip"));
+    let bytes = fs::read(&archive).unwrap();
+    assert_eq!(&bytes[..4], b"PK\x03\x04");
+    assert!(bytes.windows(10).any(|chunk| chunk == b"verctl.exe"));
+}
+
+#[test]
+fn built_in_windows_x64_prebuilt_self_preserves_exe_in_zip() {
+    let config = with(indoc::indoc! {"
+        assets:
+          windows-x64: {}
+          windows-x64-gnu:
+            format: tar.gz
+    "})
+    .unwrap();
+    let suite = Suite::new("assets-windows-x64-prebuilt");
+    let root = suite.scenario("win");
+    write_cargo(&root, "1.2.3");
+    let prebuilt = root.file("prebuilt/verctl.exe", b"MZ");
+
+    let planned = plan(&config, root.path()).unwrap();
+    let gnu = planned
+        .matrix
+        .include
+        .iter()
+        .find(|row| row.id == "windows-x64-gnu")
+        .unwrap();
+    assert_eq!(gnu.asset, "verctl_1.2.3_windows_x64_gnu.tar.gz");
+
+    let archive = build(&planned, "windows-x64", root.path(), Some(&prebuilt)).unwrap();
     assert_eq!(archive, root.path().join("verctl_1.2.3_windows_x64.zip"));
     let bytes = fs::read(&archive).unwrap();
     assert_eq!(&bytes[..4], b"PK\x03\x04");

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -133,7 +134,11 @@ fn collect_from_path(path: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
         }
         return Ok(());
     }
-    if meta.is_file() && (meta.permissions().mode() & 0o111 != 0) && is_mach_o(path)? {
+    #[cfg(unix)]
+    let executable = (meta.permissions().mode() & 0o111) != 0;
+    #[cfg(not(unix))]
+    let executable = false;
+    if meta.is_file() && executable && is_mach_o(path)? {
         found.push(path.to_path_buf());
     }
     Ok(())

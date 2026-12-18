@@ -78,6 +78,9 @@ patterns = [
 manifest = ".config/packslip.toml"
 attest = true
 
+[runners.windows]
+labels = ["windows-2025"]
+
 # One key per host binary; the name is the job, the tarball, and the platform.
 # Omit for a library. darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, and
 # linux-arm64-musl are built-in records, so `runner`, `os`, `arch`, `triple`,
@@ -117,6 +120,14 @@ requires = { glibc_min = "2.39" }
 [assets.linux-x64-musl]
 
 [assets.linux-arm64-musl]
+
+# Explicit fields kept until .config/mise/conf.d/rust.toml moves past 0.10.0-rc.7.
+[assets.windows-x64]
+runner = "windows"
+os = "windows"
+arch = "x64"
+triple = "x86_64-pc-windows-msvc"
+format = "zip"
 
 # Maintainers and Apps a changelog never credits (verctl 0.4.0).
 [changelog]

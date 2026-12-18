@@ -641,9 +641,9 @@ fn build_target(
     }
     let (dir, files, binary) = match prebuilt {
         Some(binary) => {
-            let dir = staging::stage_prebuilt(plan, id, pack, binary, root)?;
-            let staged = dir.join(&plan.bin);
-            (dir, vec![plan.bin.clone()], staged)
+            let (dir, entry) = staging::stage_prebuilt(plan, id, pack, binary, root)?;
+            let staged = dir.join(&entry);
+            (dir, vec![entry], staged)
         }
         None => compile(plan, target, pack, root)?,
     };

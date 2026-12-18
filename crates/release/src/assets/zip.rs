@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -107,7 +108,7 @@ fn write_local_entry(
         .with_context(|| format!("zip entry name {name:?} exceeds 64 KiB"))?;
     let local_offset =
         u32::try_from(offset).with_context(|| format!("zip archive exceeds 4 GiB at {name}"))?;
-    let mode = if (meta.permissions().mode() & 0o111) != 0 {
+    let mode = if is_executable_file(path, &meta) {
         UNIX_REGULAR_EXEC
     } else {
         UNIX_REGULAR_PLAIN
@@ -218,3 +219,19 @@ fn collect_files(path: &Path, archive_name: &str, out: &mut Vec<(String, PathBuf
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(unix)]
+fn is_executable_file(_path: &Path, meta: &fs::Metadata) -> bool {
+    (meta.permissions().mode() & 0o111) != 0
+}
+
+#[cfg(not(unix))]
+fn is_executable_file(path: &Path, _meta: &fs::Metadata) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("exe")
+                || ext.eq_ignore_ascii_case("cmd")
+                || ext.eq_ignore_ascii_case("bat")
+        })
+}

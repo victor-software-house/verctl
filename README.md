@@ -84,7 +84,7 @@ Entries link their pull request (from trailing `(#N)` in the first-parent commit
 Repositories release through a thin caller of `.github/workflows/release.yml` (see [`examples/workflows/release.yml`](examples/workflows/release.yml)), or compose individual steps with [`actions/version-pr`](actions/version-pr/action.yml), [`actions/asset`](actions/asset/action.yml), [`actions/packslip`](actions/packslip/action.yml), and [`actions/publish`](actions/publish/action.yml).
 
 1. `plan` runs `ver status --github-output` to plan incomplete releases at `HEAD`.
-2. `assets` runs `ver release asset` per target (`darwin-arm64`, `linux-x64`, `linux-arm64`, `linux-x64-musl`, `linux-arm64-musl`, `windows-x64`, custom archives, `zip`, `raw`, or macOS signed bundles/installers) and packs `[[assets.generated]]` files such as `share/usage/ver.kdl` and `share/skills/verctl/SKILL.md`.
+2. `assets` runs `ver release asset` per target (`darwin-arm64`, `linux-x64`, `linux-arm64`, `linux-x64-musl`, `linux-arm64-musl`, `windows-x64`, `windows-arm64`, `windows-x64-gnu`, custom archives, `zip`, `raw`, or macOS signed bundles/installers) and packs `[[assets.generated]]` files such as `share/usage/ver.kdl` and `share/skills/verctl/SKILL.md`.
 3. `publish` signs `packslip.sigstore.json` (`ver release packslip`), uploads tarballs to a mutable draft Release at `HEAD`, publishes packages in dependency order, and publishes the draft last so the Git tag only appears after every upload succeeds.
 4. `propose` runs `ver bump --pr`, authoring GitHub-Verified commits via GraphQL `createCommitOnBranch` (falling back to native Rust Smart HTTP `git-receive-pack` for symlinks or mode changes) without calling `git` or `gh`.
 
