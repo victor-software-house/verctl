@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::process::Output;
 
 use indoc::indoc;
 use serde_json::json;
@@ -212,7 +213,7 @@ async fn run_bump(
     server_uri: &str,
     args: Vec<&'static str>,
     extra_env: Vec<(&'static str, &'static str)>,
-) -> std::process::Output {
+) -> Output {
     let dir = dir.to_path_buf();
     let uri = server_uri.to_owned();
     task::spawn_blocking(move || {
@@ -339,9 +340,9 @@ async fn auto_merge_prerelease_skips_with_notice_without_required_checks() {
 }
 
 #[tokio::test]
-async fn bump_without_auto_merge_flag_leaves_existing_auto_merge_untouched() {
+async fn bump_without_auto_merge_flag_leaves_existing_rc_auto_merge_untouched() {
     let suite = Suite::new("release-auto-merge-leave");
-    let repo = stable_update_repo(&suite, "leave");
+    let repo = rc_repo(&suite, "leave");
     let server = MockServer::start().await;
     mount_commit_mocks(&server).await;
     Mock::given(method("GET"))
@@ -382,7 +383,7 @@ async fn bump_without_auto_merge_flag_leaves_existing_auto_merge_untouched() {
     let output = run_bump(
         repo.path(),
         &server.uri(),
-        vec!["bump", "--pr", "--promote", "--format", "json"],
+        vec!["bump", "--pr", "--format", "json"],
         vec![],
     )
     .await;
@@ -394,6 +395,79 @@ async fn bump_without_auto_merge_flag_leaves_existing_auto_merge_untouched() {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
     assert_eq!(value["pr"], PR_URL);
     assert!(value.get("auto_merge").is_none(), "{value}");
+}
+
+#[tokio::test]
+async fn bump_without_auto_merge_flag_disarms_stable_update() {
+    let suite = Suite::new("release-auto-merge-disarm-default");
+    let repo = stable_update_repo(&suite, "disarm-default");
+    let server = MockServer::start().await;
+    mount_commit_mocks(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/pulls"))
+        .and(query_param("state", "open"))
+        .and(query_param("head", "acme:verctl/release/main"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+            "number": 42,
+            "html_url": PR_URL,
+            "base": { "sha": COMMIT_OID },
+            "body": "old rc notes",
+            "auto_merge": { "merge_method": "merge" }
+        }])))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path("/repos/acme/demo/pulls/42"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": 1,
+            "number": 42,
+            "url": "https://api.github.com/repos/acme/demo/pulls/42",
+            "html_url": PR_URL,
+            "locked": false,
+            "head": { "ref": "verctl/release/main", "sha": COMMIT_OID },
+            "base": { "ref": "main", "sha": COMMIT_OID }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/repos/acme/demo/pulls/42"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "node_id": "PR_node_42",
+            "auto_merge": { "merge_method": "merge" }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/graphql"))
+        .and(body_string_contains("disablePullRequestAutoMerge"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "disablePullRequestAutoMerge": {
+                    "pullRequest": { "id": "PR_node_42" }
+                }
+            }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let output = run_bump(
+        repo.path(),
+        &server.uri(),
+        vec!["bump", "--pr", "--promote", "--format", "json"],
+        vec![],
+    )
+    .await;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(value["pr"], PR_URL);
+    assert_eq!(value["auto_merge"], "disabled");
 }
 
 #[tokio::test]

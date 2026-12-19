@@ -391,6 +391,16 @@ impl AutoMergePlan {
             notice: None,
         }
     }
+
+    /// Disarms auto-merge when an open Version PR has it enabled, with no
+    /// notice.
+    #[must_use]
+    pub const fn disable_if_enabled() -> Self {
+        Self {
+            action: PrAutoMerge::DisableIfEnabled,
+            notice: None,
+        }
+    }
 }
 
 /// Auto-merge transition applied to a Version PR.

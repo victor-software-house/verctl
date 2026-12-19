@@ -51,8 +51,8 @@ With `merge_queue`, auto-merge SHALL omit squash fields; otherwise it SHALL use 
 ### Requirement: Stable, promotion, and mixed Version PRs stay human-merged
 
 `verctl bump --pr --auto-merge-prerelease` SHALL NOT enable auto-merge when the plan is empty or includes any non-prerelease target version.
-When `--auto-merge-prerelease` is set and an open Version PR with auto-merge armed is updated to a non-prerelease or mixed plan, verctl SHALL call `disablePullRequestAutoMerge` and report `auto_merge: disabled`.
-When `--auto-merge-prerelease` is not set, verctl SHALL leave any existing auto-merge state untouched.
+When an open Version PR with auto-merge armed is updated to a non-prerelease or mixed plan, verctl SHALL call `disablePullRequestAutoMerge` and report `auto_merge: disabled` even when `--auto-merge-prerelease` is not set.
+When `--auto-merge-prerelease` is not set on a prerelease-only plan, verctl SHALL leave any existing auto-merge state untouched.
 
 #### Scenario: Updating an armed prerelease PR to stable disarms auto-merge
 

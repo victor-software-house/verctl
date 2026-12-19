@@ -141,6 +141,9 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
         Some((token, version_pr)) if args.auto_merge_prerelease() => {
             release::plan_prerelease_auto_merge(root, token, &version_pr.base, &plan)?
         }
+        Some(_) if !release::is_prerelease_only(&plan) => {
+            release::AutoMergePlan::disable_if_enabled()
+        }
         Some(_) | None => release::AutoMergePlan::leave(),
     };
     let origins = release::origins_with(root, token, &config.changelog, &fragments, &recovered)?;
@@ -215,7 +218,7 @@ fn open_version_pr(
     let auto_merge_outcome = match outcome.auto_merge {
         release::AutoMergeChange::Enabled => Some(AutoMergeOutcome::Enabled),
         release::AutoMergeChange::Disabled => Some(AutoMergeOutcome::Disabled),
-        release::AutoMergeChange::Unchanged => None,
+        _ => None,
     };
     Ok((Some(outcome.pr.url), auto_merge_outcome))
 }
