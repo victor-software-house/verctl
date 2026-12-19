@@ -7,44 +7,63 @@ Usage: ver bump [OPTIONS]
 Apply fragment bumps. `--pr` opens the Version PR. `--dry-run` previews
 
 Options
-┌────┬──────────────────┬─────────┬────────────────────────────────────────────┐
-│ -d ┆ --dir            ┆ DIR     ┆ Directory of fragments. Defaults to        │
-│    ┆                  ┆         ┆ .changeset [default: .changeset] [env:     │
-│    ┆                  ┆         ┆ VERCTL_DIR]                                │
-│ -c ┆ --config         ┆ CONFIG  ┆ Package map. Discovers                     │
-│    ┆                  ┆         ┆ .config/ver.{toml,yaml,yml,jsonc,json}     │
-│    ┆                  ┆         ┆ when omitted [env: VERCTL_CONFIG]          │
-│ -p ┆ --pr             ┆         ┆ Open or update the Version PR. Uses        │
-│    ┆                  ┆         ┆ `GITHUB_TOKEN` / `GH_TOKEN` (not `gh`)     │
-│    ┆                  ┆         ┆ [env: VERCTL_PR]                           │
-│ -P ┆ --no-pr          ┆         ┆ Write files only. This is the default.     │
-│    ┆                  ┆         ┆ Opposite of --pr                           │
-│    ┆ --prerelease     ┆ TAG     ┆ Start or switch targeted packages to this  │
-│    ┆                  ┆         ┆ prerelease tag (lowercase ASCII letters,   │
-│    ┆                  ┆         ┆ such as `rc`). Cannot be combined with     │
-│    ┆                  ┆         ┆ `--promote` [env: VERCTL_PRERELEASE]       │
-│    ┆ --promote        ┆         ┆ Promote targeted prerelease packages back  │
-│    ┆                  ┆         ┆ to their stable versions. Cannot be        │
-│    ┆                  ┆         ┆ combined with `--prerelease` [env:         │
-│    ┆                  ┆         ┆ VERCTL_PROMOTE]                            │
-│    ┆ --package        ┆ NAME    ┆ Scope `--prerelease` or `--promote` to     │
-│    ┆                  ┆         ┆ named packages (repeatable or              │
-│    ┆                  ┆         ┆ comma-separated). Applies to all declared  │
-│    ┆                  ┆         ┆ packages when omitted [env:                │
-│    ┆                  ┆         ┆ VERCTL_PACKAGE]                            │
-│    ┆ --min-version    ┆ VERSION ┆ Fail before any command runs when this     │
-│    ┆                  ┆         ┆ verctl is older than `<VERSION>`, in       │
-│    ┆                  ┆         ┆ semver order, where a candidate such as    │
-│    ┆                  ┆         ┆ `0.8.6-rc.14` orders below `0.8.6`. A      │
-│    ┆                  ┆         ┆ release workflow passes it as a flag: a    │
-│    ┆                  ┆         ┆ verctl that predates the option fails on   │
-│    ┆                  ┆         ┆ the unknown flag, where it would ignore an │
-│    ┆                  ┆         ┆ unknown variable [env: VERCTL_MIN_VERSION] │
-│    ┆ --no-mise-notice ┆         ┆ Suppress the notice emitted when           │
-│    ┆                  ┆         ┆ tool-invoking commands run outside a       │
-│    ┆                  ┆         ┆ `mise` environment [env:                   │
-│    ┆                  ┆         ┆ VERCTL_NO_MISE_NOTICE]                     │
-└────┴──────────────────┴─────────┴────────────────────────────────────────────┘
+┌────┬────────────────────────────┬─────────┬──────────────────────────────────┐
+│ -d ┆ --dir                      ┆ DIR     ┆ Directory of fragments. Defaults │
+│    ┆                            ┆         ┆ to .changeset [default:          │
+│    ┆                            ┆         ┆ .changeset] [env: VERCTL_DIR]    │
+│ -c ┆ --config                   ┆ CONFIG  ┆ Package map. Discovers           │
+│    ┆                            ┆         ┆ .config/ver.{toml,yaml,yml,jsonc │
+│    ┆                            ┆         ┆ ,json} when omitted [env:        │
+│    ┆                            ┆         ┆ VERCTL_CONFIG]                   │
+│ -p ┆ --pr                       ┆         ┆ Open or update the Version PR.   │
+│    ┆                            ┆         ┆ Uses `GITHUB_TOKEN` / `GH_TOKEN` │
+│    ┆                            ┆         ┆ (not `gh`) [env: VERCTL_PR]      │
+│ -P ┆ --no-pr                    ┆         ┆ Write files only. This is the    │
+│    ┆                            ┆         ┆ default. Opposite of --pr        │
+│    ┆ --auto-merge-prerelease    ┆         ┆ Enable GitHub auto-merge on the  │
+│    ┆                            ┆         ┆ Version PR when every bumped     │
+│    ┆                            ┆         ┆ package targets a prerelease     │
+│    ┆                            ┆         ┆ version. Refuses the Actions job │
+│    ┆                            ┆         ┆ token; skips without a           │
+│    ┆                            ┆         ┆ `required_status_checks` ruleset │
+│    ┆                            ┆         ┆ [env:                            │
+│    ┆                            ┆         ┆ VERCTL_AUTO_MERGE_PRERELEASE]    │
+│    ┆ --no-auto-merge-prerelease ┆         ┆ Leave prerelease-only Version    │
+│    ┆                            ┆         ┆ PRs for manual merge. Opposite   │
+│    ┆                            ┆         ┆ of `--auto-merge-prerelease`     │
+│    ┆ --prerelease               ┆ TAG     ┆ Start or switch targeted         │
+│    ┆                            ┆         ┆ packages to this prerelease tag  │
+│    ┆                            ┆         ┆ (lowercase ASCII letters, such   │
+│    ┆                            ┆         ┆ as `rc`). Cannot be combined     │
+│    ┆                            ┆         ┆ with `--promote` [env:           │
+│    ┆                            ┆         ┆ VERCTL_PRERELEASE]               │
+│    ┆ --promote                  ┆         ┆ Promote targeted prerelease      │
+│    ┆                            ┆         ┆ packages back to their stable    │
+│    ┆                            ┆         ┆ versions. Cannot be combined     │
+│    ┆                            ┆         ┆ with `--prerelease` [env:        │
+│    ┆                            ┆         ┆ VERCTL_PROMOTE]                  │
+│    ┆ --package                  ┆ NAME    ┆ Scope `--prerelease` or          │
+│    ┆                            ┆         ┆ `--promote` to named packages    │
+│    ┆                            ┆         ┆ (repeatable or comma-separated). │
+│    ┆                            ┆         ┆ Applies to all declared packages │
+│    ┆                            ┆         ┆ when omitted [env:               │
+│    ┆                            ┆         ┆ VERCTL_PACKAGE]                  │
+│    ┆ --min-version              ┆ VERSION ┆ Fail before any command runs     │
+│    ┆                            ┆         ┆ when this verctl is older than   │
+│    ┆                            ┆         ┆ `<VERSION>`, in semver order,    │
+│    ┆                            ┆         ┆ where a candidate such as        │
+│    ┆                            ┆         ┆ `0.8.6-rc.14` orders below       │
+│    ┆                            ┆         ┆ `0.8.6`. A release workflow      │
+│    ┆                            ┆         ┆ passes it as a flag: a verctl    │
+│    ┆                            ┆         ┆ that predates the option fails   │
+│    ┆                            ┆         ┆ on the unknown flag, where it    │
+│    ┆                            ┆         ┆ would ignore an unknown variable │
+│    ┆                            ┆         ┆ [env: VERCTL_MIN_VERSION]        │
+│    ┆ --no-mise-notice           ┆         ┆ Suppress the notice emitted when │
+│    ┆                            ┆         ┆ tool-invoking commands run       │
+│    ┆                            ┆         ┆ outside a `mise` environment     │
+│    ┆                            ┆         ┆ [env: VERCTL_NO_MISE_NOTICE]     │
+└────┴────────────────────────────┴─────────┴──────────────────────────────────┘
 
 Execution
 ┌────┬───────────┬──┬──────────────────────────────────────────────────┐

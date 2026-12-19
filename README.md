@@ -88,7 +88,8 @@ Repositories release through a thin caller of `.github/workflows/release.yml` (s
 3. `publish` signs `packslip.sigstore.json` (`ver release packslip`), uploads tarballs to a mutable draft Release at `HEAD`, publishes packages in dependency order, and publishes the draft last so the Git tag only appears after every upload succeeds.
 4. `propose` runs `ver bump --pr`, authoring GitHub-Verified commits via GraphQL `createCommitOnBranch` (falling back to native Rust Smart HTTP `git-receive-pack` for symlinks or mode changes) without calling `git` or `gh`.
 
-`verctl` never merges or enables auto-merge on a Version PR.
+When `propose` runs with an App token, prerelease-only Version PRs enable GitHub auto-merge by default (`auto-merge-prerelease = true` in `release.yml`, `ver bump --pr --auto-merge-prerelease`, or `VERCTL_AUTO_MERGE_PRERELEASE`).
+Stable and promotion Version PRs stay human-merged, and updating an armed prerelease PR to a stable or mixed bump disarms auto-merge.
 
 - **crates.io:** CI uses OIDC trusted publishing automatically (`crates-io-trusted-publishing = true`) and refuses static registry tokens.
   Missing crates are staged into the draft Release (`VERCTL_STAGE_MISSING=true`) until `ver release bootstrap` creates them locally, registers trusted publishing, and enforces `trustpub_only = true`.

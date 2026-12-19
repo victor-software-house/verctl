@@ -31,6 +31,10 @@ inputs:
     description: Optional comma-separated package names scoping `prerelease` or `promote`.
     required: false
     default: ""
+  auto-merge-prerelease:
+    description: Enable GitHub auto-merge when every bumped package targets a prerelease version.
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -44,4 +48,6 @@ runs:
         VERCTL_PRERELEASE: ${{ inputs.prerelease }}
         VERCTL_PROMOTE: ${{ inputs.promote }}
         VERCTL_PACKAGE: ${{ inputs.packages }}
+        VERCTL_JOB_TOKEN: ${{ github.token }}
+        VERCTL_AUTO_MERGE_PRERELEASE: ${{ inputs.auto-merge-prerelease }}
       run: exec ver bump --pr

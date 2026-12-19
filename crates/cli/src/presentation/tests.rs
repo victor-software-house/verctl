@@ -1,11 +1,12 @@
 use ctl_core::format;
 use ctl_core::prelude::{ColorMode, Destination, Outcome, Present, View};
 use indoc::formatdoc;
+use rstest::rstest;
 use verctl::{gate, publish, registry_check, stop, versions};
 
 use super::{
-    BumpReport, CheckReport, CheckResult, PartialRow, ReleaseReport, ReleaseRow, Report,
-    StatusFragment, StatusPackage, StatusReport, Unchecked, VersionCheckReport,
+    AutoMergeOutcome, BumpReport, CheckReport, CheckResult, PartialRow, ReleaseReport, ReleaseRow,
+    Report, StatusFragment, StatusPackage, StatusReport, Unchecked, VersionCheckReport,
 };
 
 fn release_report(outcome: publish::Outcome) -> Report {
@@ -253,6 +254,7 @@ fn empty_version_dry_run_reports_both_states() {
         consume: Vec::new(),
         pins: Vec::new(),
         pr: None,
+        auto_merge: None,
         closed_pr: None,
         after: Vec::new(),
         dry_run: true,
@@ -277,6 +279,7 @@ fn closed_stale_version_pr_renders_closed_row() {
         consume: Vec::new(),
         pins: Vec::new(),
         pr: None,
+        auto_merge: None,
         closed_pr: Some(url.to_owned()),
         after: Vec::new(),
         dry_run: false,
@@ -290,6 +293,36 @@ fn closed_stale_version_pr_renders_closed_row() {
         pretty.text(),
         formatdoc! {"
             closed  {url}
+        "}
+    );
+}
+
+#[rstest]
+#[case::enabled(AutoMergeOutcome::Enabled, "enabled")]
+#[case::disabled(AutoMergeOutcome::Disabled, "disabled")]
+fn version_pr_auto_merge_renders_row(#[case] outcome: AutoMergeOutcome, #[case] label: &str) {
+    let url = "https://github.com/acme/demo/pull/42";
+    let report = Report::Bump(BumpReport {
+        bumps: Vec::new(),
+        changelog: String::new(),
+        consume: Vec::new(),
+        pins: Vec::new(),
+        pr: Some(url.to_owned()),
+        auto_merge: Some(outcome),
+        closed_pr: None,
+        after: Vec::new(),
+        dry_run: false,
+        notices: Vec::new(),
+    });
+    let pretty = View::new(&format::PRETTY, ColorMode::Never)
+        .width(80)
+        .capture(&report)
+        .expect("version report");
+    assert_eq!(
+        pretty.text(),
+        formatdoc! {"
+                    pr  {url}
+            auto-merge  {label}
         "}
     );
 }

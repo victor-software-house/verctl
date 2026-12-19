@@ -292,6 +292,7 @@ fn bump_prerelease_promote_and_package_flags() {
 #[case::prerelease("prerelease", "VERCTL_PRERELEASE")]
 #[case::promote("promote", "VERCTL_PROMOTE")]
 #[case::package("package", "VERCTL_PACKAGE")]
+#[case::auto_merge_prerelease("auto-merge-prerelease", "VERCTL_AUTO_MERGE_PRERELEASE")]
 fn bump_flags_read_their_variables(#[case] long_name: &str, #[case] env_name: &str) {
     let root = Cli::command();
     let bump = root.find_subcommand("bump").expect("bump");
@@ -300,4 +301,33 @@ fn bump_flags_read_their_variables(#[case] long_name: &str, #[case] env_name: &s
         .find(|arg| arg.get_long() == Some(long_name))
         .unwrap_or_else(|| panic!("missing --{long_name}"));
     assert_eq!(arg.get_env(), Some(OsString::from(env_name).as_os_str()));
+}
+
+#[test]
+fn bump_auto_merge_prerelease_flags_and_no_env_on_negative() {
+    assert!(!bump_from(&["--pr"]).auto_merge_prerelease());
+    assert!(bump_from(&["--pr", "--auto-merge-prerelease"]).auto_merge_prerelease());
+    assert!(
+        !bump_from(&[
+            "--pr",
+            "--auto-merge-prerelease",
+            "--no-auto-merge-prerelease"
+        ])
+        .auto_merge_prerelease()
+    );
+    assert!(
+        bump_from(&[
+            "--pr",
+            "--no-auto-merge-prerelease",
+            "--auto-merge-prerelease"
+        ])
+        .auto_merge_prerelease()
+    );
+    let root = Cli::command();
+    let bump = root.find_subcommand("bump").expect("bump");
+    let arg = bump
+        .get_arguments()
+        .find(|arg| arg.get_long() == Some("no-auto-merge-prerelease"))
+        .expect("missing --no-auto-merge-prerelease");
+    assert_eq!(arg.get_env(), None);
 }

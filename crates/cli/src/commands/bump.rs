@@ -13,7 +13,7 @@ use verctl::release::SectionOptions;
 use verctl::steps::{self, StepPlan, StepPlanPackage, StepTarget, WritePolicy};
 use verctl::{Writes, forge, fragment, git, github, pins, prepare, release, templates};
 
-use crate::presentation::{BumpReport, VersionBump};
+use crate::presentation::{AutoMergeOutcome, BumpReport, VersionBump};
 
 /// The versions templates render from.
 ///
@@ -69,6 +69,7 @@ fn empty_bump_report(
         consume: Vec::new(),
         pins: Vec::new(),
         pr: (args.open_pr() && closed_pr.is_none()).then(|| "no-op".to_owned()),
+        auto_merge: None,
         closed_pr,
         after: Vec::new(),
         dry_run: mode.is_dry_run(),
@@ -76,21 +77,51 @@ fn empty_bump_report(
     })
 }
 
-pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
+fn resolve_auto_merge_plan(
+    args: &BumpArgs,
+    target: Option<&(String, release::VersionPr)>,
+    root: &Path,
+    plan: &[prepare::PlanEntry],
+) -> Result<release::AutoMergePlan> {
+    match target {
+        Some((token, version_pr)) if args.auto_merge_prerelease() => {
+            release::plan_prerelease_auto_merge(root, token, &version_pr.base, plan)
+        }
+        Some(_) if !release::is_prerelease_only(plan) => {
+            Ok(release::AutoMergePlan::disable_if_enabled())
+        }
+        Some(_) | None => Ok(release::AutoMergePlan::leave()),
+    }
+}
+
+fn validate_bump_args(args: &BumpArgs) -> Result<()> {
     ensure!(
         args.prerelease.is_none() || !args.promote,
         "--prerelease and --promote cannot be used together"
     );
-    let dry_run = args.dry_run();
-    let mode = args.writes();
-    let config_path = config::resolve(args.config.as_deref())?;
-    let config = forge::load_config(&config_path)?;
+    ensure!(
+        !args.auto_merge_prerelease() || args.open_pr(),
+        "--auto-merge-prerelease requires --pr"
+    );
+    Ok(())
+}
+
+fn bump_overrides(args: &BumpArgs, config: &Config) -> Result<Overrides> {
     let action = args
         .prerelease
         .clone()
         .map(VersionAction::Prerelease)
         .or_else(|| args.promote.then_some(VersionAction::Promote));
-    let overrides = Overrides::for_action(&config, action, &args.packages)?;
+    Overrides::for_action(config, action, &args.packages)
+}
+
+pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
+    validate_bump_args(args)?;
+    let dry_run = args.dry_run();
+    let mode = args.writes();
+    let config_path = config::resolve(args.config.as_deref())?;
+    let config = forge::load_config(&config_path)?;
+    let overrides = bump_overrides(args, &config)?;
     let fragments = fragment::load_dir(&args.dir)?;
     let root = &config::root_of(&config_path);
     let (plan, dep_rewrites) = prepare::plan_with_overrides(&config, &fragments, root, &overrides)?;
@@ -132,6 +163,7 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
         };
         return preview_report(root, &plan, &fragments, &recovered, &dep_entries, preview);
     }
+    let auto_merge_plan = resolve_auto_merge_plan(args, target.as_ref(), root, &plan)?;
     let origins = release::origins_with(root, token, &config.changelog, &fragments, &recovered)?;
     let shown = shown_fragments(&recovered, &fragments);
     let section_options = note_assets.section_options();
@@ -158,24 +190,26 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
         fs::remove_file(header_path)
             .with_context(|| format!("delete {}", header_path.display()))?;
     }
-    let pr = open_version_pr(
+    let (pr, auto_merge) = open_version_pr(
         target.as_ref(),
         root,
         &rendered,
         &plan,
         &applied.paths,
         note_assets.proposal_template.as_deref(),
+        auto_merge_plan.action,
     )?;
     Ok(BumpReport {
         changelog: rendered.changelog,
         consume: applied.consume,
         pins: display_paths(applied.pinned),
         pr,
+        auto_merge,
         closed_pr: None,
         after: applied.after,
         dry_run: false,
         bumps,
-        notices: Vec::new(),
+        notices: auto_merge_plan.notice.into_iter().collect(),
     })
 }
 
@@ -186,16 +220,25 @@ fn open_version_pr(
     plan: &[prepare::PlanEntry],
     paths: &[PathBuf],
     proposal_template: Option<&str>,
-) -> Result<Option<String>> {
+    auto_merge: release::PrAutoMerge,
+) -> Result<(Option<String>, Option<AutoMergeOutcome>)> {
     let Some((token, version_pr)) = target else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let promoted = promoted_names(plan);
     let body = release::structured_pr_body(rendered, plan, &promoted, proposal_template)?;
-    Ok(
-        release::open_or_update_pr_with_body(root, token, version_pr, paths, &body)?
-            .map(|opened| opened.url),
-    )
+    let Some(outcome) = release::open_or_update_pr_with_auto_merge(
+        root, token, version_pr, paths, &body, auto_merge,
+    )?
+    else {
+        return Ok((None, None));
+    };
+    let auto_merge_outcome = match outcome.auto_merge {
+        release::AutoMergeChange::Enabled => Some(AutoMergeOutcome::Enabled),
+        release::AutoMergeChange::Disabled => Some(AutoMergeOutcome::Disabled),
+        release::AutoMergeChange::Unchanged => None,
+    };
+    Ok((Some(outcome.pr.url), auto_merge_outcome))
 }
 
 struct ReleaseNoteAssets {
@@ -652,6 +695,7 @@ fn preview_report(
         consume,
         pins: display_paths(pinned),
         pr,
+        auto_merge: None,
         closed_pr: None,
         after,
         dry_run: true,

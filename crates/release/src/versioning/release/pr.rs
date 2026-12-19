@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
+use std::env;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use verctl_core::changelog::{Commit, PullRequest};
 use verctl_core::config::{Changelog, Config, Proposal};
 use verctl_core::env::{github_server_url, version_branch};
@@ -359,6 +360,135 @@ pub struct PrAction {
     pub url: String,
 }
 
+/// Auto-merge decision computed before opening or updating a Version PR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PrAutoMerge {
+    /// Arm auto-merge using the resolved GitHub merge method.
+    Enable(github::AutoMergeMethod),
+    /// Do not arm auto-merge, and disarm it if an open Version PR has it on.
+    DisableIfEnabled,
+    /// Leave any existing auto-merge state untouched.
+    Leave,
+}
+
+/// Auto-merge action plus an optional notice to surface in the bump report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AutoMergePlan {
+    /// Decision passed to [`open_or_update_pr_with_auto_merge`].
+    pub action: PrAutoMerge,
+    /// Optional operator notice, for example when auto-merge is skipped.
+    pub notice: Option<String>,
+}
+
+impl AutoMergePlan {
+    /// Leaves any existing auto-merge state untouched with no notice.
+    #[must_use]
+    pub const fn leave() -> Self {
+        Self {
+            action: PrAutoMerge::Leave,
+            notice: None,
+        }
+    }
+
+    /// Disarms auto-merge when an open Version PR has it enabled, with no
+    /// notice.
+    #[must_use]
+    pub const fn disable_if_enabled() -> Self {
+        Self {
+            action: PrAutoMerge::DisableIfEnabled,
+            notice: None,
+        }
+    }
+}
+
+/// Auto-merge transition applied to a Version PR.
+///
+/// Not `#[non_exhaustive]`: the binary renders every state, so a new one
+/// fails compilation at the match instead of silently falling through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoMergeChange {
+    /// Auto-merge state was left as it was.
+    Unchanged,
+    /// Auto-merge was armed on the Version PR.
+    Enabled,
+    /// Auto-merge was disarmed on an open Version PR that became
+    /// non-prerelease.
+    Disabled,
+}
+
+/// Result of opening or updating a Version PR with an auto-merge decision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PrOutcome {
+    /// The opened or updated pull request.
+    pub pr: PrAction,
+    /// Whether auto-merge was enabled, disabled, or left unchanged.
+    pub auto_merge: AutoMergeChange,
+}
+
+/// Whether `plan` is non-empty and every target version carries a semver
+/// prerelease identifier.
+#[must_use]
+pub fn is_prerelease_only(plan: &[PlanEntry]) -> bool {
+    !plan.is_empty() && plan.iter().all(|entry| prerelease(&entry.to))
+}
+
+/// Computes the auto-merge decision for `plan` on `base` before any write.
+///
+/// Non-prerelease and mixed plans return [`PrAutoMerge::DisableIfEnabled`]
+/// without contacting GitHub. Prerelease-only plans require a token other
+/// than `VERCTL_JOB_TOKEN`. When `base` has no `required_status_checks`
+/// ruleset, returns [`PrAutoMerge::Leave`] with a notice instead of failing.
+///
+/// # Errors
+///
+/// Returns an error when a prerelease-only plan uses `VERCTL_JOB_TOKEN`, or
+/// cannot resolve the repository or branch ruleset.
+pub fn plan_prerelease_auto_merge(
+    root: &Path,
+    token: &str,
+    base: &str,
+    plan: &[PlanEntry],
+) -> Result<AutoMergePlan> {
+    if !is_prerelease_only(plan) {
+        return Ok(AutoMergePlan {
+            action: PrAutoMerge::DisableIfEnabled,
+            notice: None,
+        });
+    }
+    if env::var("VERCTL_JOB_TOKEN")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .as_deref()
+        == Some(token)
+    {
+        bail!(
+            "--auto-merge-prerelease requires a GitHub App token, not the Actions job token (GITHUB_TOKEN does not trigger pull request checks)"
+        );
+    }
+    let repo = forge::repo(root)?;
+    let rules = github::branch_rule_types(token, &repo, base)?;
+    if !rules.iter().any(|rule| rule == "required_status_checks") {
+        return Ok(AutoMergePlan {
+            action: PrAutoMerge::Leave,
+            notice: Some(format!(
+                "skipped prerelease auto-merge: `{base}` has no required_status_checks ruleset"
+            )),
+        });
+    }
+    let method = if rules.iter().any(|rule| rule == "merge_queue") {
+        github::AutoMergeMethod::MergeQueue
+    } else {
+        github::AutoMergeMethod::Squash
+    };
+    Ok(AutoMergePlan {
+        action: PrAutoMerge::Enable(method),
+        notice: None,
+    })
+}
+
 /// Push the Version PR branch and open the PR, or update the open one. `None`
 /// when nothing changed.
 ///
@@ -420,6 +550,27 @@ pub fn open_or_update_pr_with_body(
     paths: &[PathBuf],
     body: &str,
 ) -> Result<Option<PrAction>> {
+    Ok(
+        open_or_update_pr_with_auto_merge(root, token, pr, paths, body, PrAutoMerge::Leave)?
+            .map(|outcome| outcome.pr),
+    )
+}
+
+/// Like [`open_or_update_pr_with_body`], applying `auto_merge` to the opened
+/// or updated pull request.
+///
+/// # Errors
+///
+/// Returns an error under the conditions of [`open_or_update_pr`], or when
+/// enabling or disabling GitHub auto-merge fails.
+pub fn open_or_update_pr_with_auto_merge(
+    root: &Path,
+    token: &str,
+    pr: &VersionPr,
+    paths: &[PathBuf],
+    body: &str,
+    auto_merge: PrAutoMerge,
+) -> Result<Option<PrOutcome>> {
     let repo = forge::repo(root)?;
     let branch = version_branch(&pr.base);
     let Some(prepared) = git::prepare_branch_changes(root, paths)? else {
@@ -434,17 +585,43 @@ pub fn open_or_update_pr_with_body(
             git::PushOutcome::Pushed => {}
         }
     }
-    if let Some(existing) = github::existing_pr(token, &repo, &branch)? {
+    if let Some(existing) = github::open_pr(token, &repo, &branch)? {
         let url = github::update_pr(token, &repo, existing.number, &pr.title, body)?;
-        return Ok(Some(PrAction {
-            number: existing.number,
-            url,
+        let change = match auto_merge {
+            PrAutoMerge::Enable(method) => {
+                github::enable_auto_merge(token, &repo, existing.number, method)?;
+                AutoMergeChange::Enabled
+            }
+            PrAutoMerge::DisableIfEnabled
+                if existing.auto_merge_enabled
+                    && github::disable_auto_merge(token, &repo, existing.number)? =>
+            {
+                AutoMergeChange::Disabled
+            }
+            PrAutoMerge::DisableIfEnabled | PrAutoMerge::Leave => AutoMergeChange::Unchanged,
+        };
+        return Ok(Some(PrOutcome {
+            pr: PrAction {
+                number: existing.number,
+                url,
+            },
+            auto_merge: change,
         }));
     }
     let created = github::create_pr(token, &repo, &pr.title, &branch, &pr.base, body)?;
-    Ok(Some(PrAction {
-        number: created.number,
-        url: created.url,
+    let change = match auto_merge {
+        PrAutoMerge::Enable(method) => {
+            github::enable_auto_merge(token, &repo, created.number, method)?;
+            AutoMergeChange::Enabled
+        }
+        PrAutoMerge::DisableIfEnabled | PrAutoMerge::Leave => AutoMergeChange::Unchanged,
+    };
+    Ok(Some(PrOutcome {
+        pr: PrAction {
+            number: created.number,
+            url: created.url,
+        },
+        auto_merge: change,
     }))
 }
 
