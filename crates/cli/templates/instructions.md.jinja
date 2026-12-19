@@ -44,7 +44,7 @@ dir: other/.changeset
 
 1. Each pull request shipping user-visible behaviour adds a `.changeset/<slug>.md` fragment.
 2. Each push to the default branch runs `.github/workflows/release.yml`, releasing every incomplete version at `HEAD` and then opening or updating `verctl/release/<base>` via `ver bump --pr`.
-3. A human merges the Version PR (`verctl` never merges or enables auto-merge on it).
+3. With an App token and `required_status_checks`, prerelease-only Version PRs enable GitHub auto-merge by default (`ver bump --pr --auto-merge-prerelease`, `VERCTL_AUTO_MERGE_PRERELEASE`, or `release.yml`'s `auto-merge-prerelease: true`). Stable, promotion, and mixed Version PRs stay human-merged, and updating an armed PR to non-prerelease disarms auto-merge.
 4. Merging the Version PR triggers the default-branch push that builds assets, publishes registries, signs packslips, and publishes the GitHub Release and tag.
 
 ## Configuration

@@ -218,6 +218,12 @@ on:
           promote. Empty applies to all declared packages.
         type: string
         default: ""
+      auto-merge-prerelease:
+        description: >-
+          Enable GitHub auto-merge on prerelease-only Version PRs when an App
+          token is minted and the base branch requires status checks.
+        type: boolean
+        default: true
     secrets:
       app-client-id:
         description: >-
@@ -730,4 +736,6 @@ jobs:
           VERCTL_PRERELEASE: ${{ inputs.prerelease }}
           VERCTL_PROMOTE: ${{ inputs.promote }}
           VERCTL_PACKAGE: ${{ inputs.packages }}
+          VERCTL_JOB_TOKEN: ${{ github.token }}
+          VERCTL_AUTO_MERGE_PRERELEASE: ${{ inputs.auto-merge-prerelease && env.HAS_APP == 'true' }}
         run: ver bump

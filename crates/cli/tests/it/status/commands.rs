@@ -23,7 +23,7 @@ fn check_ok_when_dir_missing() {
     assert!(stdout.contains("fragments  ok, 0 fragment(s)"), "{stdout}");
 }
 
-/// verctl never arms a Version PR's merge: a person merges it, so the
+/// Unconditional Version PR auto-merge stays removed, so the
 /// removed `--auto-merge` is an unknown argument, refused before any write.
 #[test]
 fn prepare_refuses_auto_merge() {

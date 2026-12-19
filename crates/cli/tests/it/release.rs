@@ -1,6 +1,7 @@
 //! Fragment consumption, changelog writing, and Version PR notes, including
 //! pull request and commit links.
 
+mod auto_merge;
 mod changelogs;
 mod groups;
 mod links;

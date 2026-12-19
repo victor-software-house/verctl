@@ -257,6 +257,21 @@ impl Check {
     pub const DEFAULT: [Self; 2] = [Self::Fragments, Self::Served];
 }
 
+/// Opt-out auto-merge flags for prerelease-only Version PRs.
+#[derive(Debug, Default, Args)]
+#[non_exhaustive]
+pub struct AutoMergeArgs {
+    /// Enable GitHub auto-merge on the Version PR when every bumped package
+    /// targets a prerelease version. Refuses the Actions job token and
+    /// branches without a `required_status_checks` ruleset.
+    #[arg(long, overrides_with = "no_auto_merge_prerelease")]
+    pub auto_merge_prerelease: bool,
+    /// Leave prerelease-only Version PRs for manual merge. Opposite of
+    /// `--auto-merge-prerelease`.
+    #[arg(long, overrides_with = "auto_merge_prerelease")]
+    pub no_auto_merge_prerelease: bool,
+}
+
 /// Arguments of `bump`.
 #[derive(Debug, Args)]
 #[non_exhaustive]
@@ -278,6 +293,9 @@ pub struct BumpArgs {
     /// Write files only. This is the default. Opposite of --pr.
     #[arg(short = 'P', long, overrides_with = "pr")]
     pub no_pr: bool,
+    /// Auto-merge flags for prerelease-only Version PRs.
+    #[command(flatten)]
+    pub auto_merge: AutoMergeArgs,
     /// Start or switch targeted packages to this prerelease tag (lowercase
     /// ASCII letters, such as `rc`). Cannot be combined with `--promote`.
     #[arg(long, value_name = "TAG", value_parser = parse_prerelease_tag)]
@@ -301,6 +319,13 @@ impl BumpArgs {
     #[must_use]
     pub fn open_pr(&self) -> bool {
         self.pr
+    }
+
+    /// `true` when the operator asked to auto-merge prerelease-only Version
+    /// PRs.
+    #[must_use]
+    pub const fn auto_merge_prerelease(&self) -> bool {
+        self.auto_merge.auto_merge_prerelease
     }
 
     /// Whether `--dry-run` was given.

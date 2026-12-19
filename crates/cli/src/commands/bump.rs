@@ -13,7 +13,7 @@ use verctl::release::SectionOptions;
 use verctl::steps::{self, StepPlan, StepPlanPackage, StepTarget, WritePolicy};
 use verctl::{Writes, forge, fragment, git, github, pins, prepare, release, templates};
 
-use crate::presentation::{BumpReport, VersionBump};
+use crate::presentation::{AutoMergeOutcome, BumpReport, VersionBump};
 
 /// The versions templates render from.
 ///
@@ -69,6 +69,7 @@ fn empty_bump_report(
         consume: Vec::new(),
         pins: Vec::new(),
         pr: (args.open_pr() && closed_pr.is_none()).then(|| "no-op".to_owned()),
+        auto_merge: None,
         closed_pr,
         after: Vec::new(),
         dry_run: mode.is_dry_run(),
@@ -80,6 +81,10 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
     ensure!(
         args.prerelease.is_none() || !args.promote,
         "--prerelease and --promote cannot be used together"
+    );
+    ensure!(
+        !args.auto_merge_prerelease() || args.open_pr(),
+        "--auto-merge-prerelease requires --pr"
     );
     let dry_run = args.dry_run();
     let mode = args.writes();
@@ -132,6 +137,12 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
         };
         return preview_report(root, &plan, &fragments, &recovered, &dep_entries, preview);
     }
+    let auto_merge_plan = match target.as_ref() {
+        Some((token, version_pr)) if args.auto_merge_prerelease() => {
+            release::plan_prerelease_auto_merge(root, token, &version_pr.base, &plan)?
+        }
+        Some(_) | None => release::PrAutoMerge::DisableIfEnabled,
+    };
     let origins = release::origins_with(root, token, &config.changelog, &fragments, &recovered)?;
     let shown = shown_fragments(&recovered, &fragments);
     let section_options = note_assets.section_options();
@@ -158,19 +169,21 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
         fs::remove_file(header_path)
             .with_context(|| format!("delete {}", header_path.display()))?;
     }
-    let pr = open_version_pr(
+    let (pr, auto_merge) = open_version_pr(
         target.as_ref(),
         root,
         &rendered,
         &plan,
         &applied.paths,
         note_assets.proposal_template.as_deref(),
+        auto_merge_plan,
     )?;
     Ok(BumpReport {
         changelog: rendered.changelog,
         consume: applied.consume,
         pins: display_paths(applied.pinned),
         pr,
+        auto_merge,
         closed_pr: None,
         after: applied.after,
         dry_run: false,
@@ -186,16 +199,25 @@ fn open_version_pr(
     plan: &[prepare::PlanEntry],
     paths: &[PathBuf],
     proposal_template: Option<&str>,
-) -> Result<Option<String>> {
+    auto_merge: release::PrAutoMerge,
+) -> Result<(Option<String>, Option<AutoMergeOutcome>)> {
     let Some((token, version_pr)) = target else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let promoted = promoted_names(plan);
     let body = release::structured_pr_body(rendered, plan, &promoted, proposal_template)?;
-    Ok(
-        release::open_or_update_pr_with_body(root, token, version_pr, paths, &body)?
-            .map(|opened| opened.url),
-    )
+    let Some(outcome) = release::open_or_update_pr_with_auto_merge(
+        root, token, version_pr, paths, &body, auto_merge,
+    )?
+    else {
+        return Ok((None, None));
+    };
+    let auto_merge_outcome = match outcome.auto_merge {
+        release::AutoMergeChange::Enabled => Some(AutoMergeOutcome::Enabled),
+        release::AutoMergeChange::Disabled => Some(AutoMergeOutcome::Disabled),
+        release::AutoMergeChange::Unchanged => None,
+    };
+    Ok((Some(outcome.pr.url), auto_merge_outcome))
 }
 
 struct ReleaseNoteAssets {
@@ -652,6 +674,7 @@ fn preview_report(
         consume,
         pins: display_paths(pinned),
         pr,
+        auto_merge: None,
         closed_pr: None,
         after,
         dry_run: true,

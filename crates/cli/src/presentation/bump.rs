@@ -38,6 +38,13 @@ impl Present for SkillReport {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum AutoMergeOutcome {
+    Enabled,
+    Disabled,
+}
+
 #[derive(Clone, Serialize)]
 pub(crate) struct BumpReport {
     pub(crate) bumps: Vec<VersionBump>,
@@ -45,6 +52,8 @@ pub(crate) struct BumpReport {
     pub(crate) consume: Vec<String>,
     pub(crate) pins: Vec<String>,
     pub(crate) pr: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) auto_merge: Option<AutoMergeOutcome>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) closed_pr: Option<String>,
     pub(crate) after: Vec<String>,
@@ -104,6 +113,15 @@ impl Present for BumpReport {
         }
         if let Some(pr) = &self.pr {
             fields = fields.row("pr", pr.clone());
+        }
+        if let Some(outcome) = self.auto_merge {
+            fields = fields.row(
+                "auto-merge",
+                match outcome {
+                    AutoMergeOutcome::Enabled => "enabled",
+                    AutoMergeOutcome::Disabled => "disabled",
+                },
+            );
         }
         if let Some(closed) = &self.closed_pr {
             fields = fields.row("closed", closed.clone());

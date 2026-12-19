@@ -29,11 +29,14 @@ pub use commits::{BranchCommitRequest, FileAddition, commit_on_branch};
 #[cfg(test)]
 use drafts::{open_draft_with, publish_draft_with};
 pub use pulls::{
-    ExistingPr, PullAuthor, close_pr, create_pr, existing_pr, pull_author, pull_labels,
-    pull_request_is_version_pr, update_pr,
+    AutoMergeMethod, ExistingPr, OpenPr, PullAuthor, close_pr, create_pr, disable_auto_merge,
+    enable_auto_merge, existing_pr, open_pr, pull_author, pull_labels, pull_request_is_version_pr,
+    update_pr,
 };
 #[cfg(test)]
-use pulls::{close_pr_with, pull_author_with};
+use pulls::{
+    close_pr_with, disable_auto_merge_with, enable_auto_merge_with, open_pr_with, pull_author_with,
+};
 pub use release_assets::{
     AssetFile, asset_sha256, download_release_assets, upload_release_asset, upload_to_release,
     uploaded_assets,

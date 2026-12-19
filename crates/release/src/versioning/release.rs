@@ -32,9 +32,11 @@ pub use notes::{
 };
 use pr::Origin;
 pub use pr::{
-    FragmentOrigin, PrAction, RecoveredFragment, VersionPr, close_stale_pr, close_stale_pr_for,
-    credits, open_or_update_pr, open_or_update_pr_with_body, open_or_update_pr_with_promoted,
-    origins, origins_from, origins_with, recovered_fragments, recovered_fragments_from,
+    AutoMergeChange, FragmentOrigin, PrAction, PrAutoMerge, PrOutcome, RecoveredFragment,
+    VersionPr, close_stale_pr, close_stale_pr_for, credits, is_prerelease_only, open_or_update_pr,
+    open_or_update_pr_with_auto_merge, open_or_update_pr_with_body,
+    open_or_update_pr_with_promoted, origins, origins_from, origins_with,
+    plan_prerelease_auto_merge, recovered_fragments, recovered_fragments_from,
 };
 pub use rollup::validate_supersedes_graph;
 

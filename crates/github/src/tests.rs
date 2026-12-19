@@ -1,3 +1,4 @@
+mod auto_merge;
 mod drafts;
 mod releases;
 mod tags;
