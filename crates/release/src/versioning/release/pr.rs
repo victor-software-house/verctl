@@ -404,8 +404,10 @@ impl AutoMergePlan {
 }
 
 /// Auto-merge transition applied to a Version PR.
+///
+/// Not `#[non_exhaustive]`: the binary renders every state, so a new one
+/// fails compilation at the match instead of silently falling through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum AutoMergeChange {
     /// Auto-merge state was left as it was.
     Unchanged,

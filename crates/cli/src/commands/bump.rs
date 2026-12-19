@@ -77,6 +77,23 @@ fn empty_bump_report(
     })
 }
 
+fn resolve_auto_merge_plan(
+    args: &BumpArgs,
+    target: Option<&(String, release::VersionPr)>,
+    root: &Path,
+    plan: &[prepare::PlanEntry],
+) -> Result<release::AutoMergePlan> {
+    match target {
+        Some((token, version_pr)) if args.auto_merge_prerelease() => {
+            release::plan_prerelease_auto_merge(root, token, &version_pr.base, plan)
+        }
+        Some(_) if !release::is_prerelease_only(plan) => {
+            Ok(release::AutoMergePlan::disable_if_enabled())
+        }
+        Some(_) | None => Ok(release::AutoMergePlan::leave()),
+    }
+}
+
 pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
     ensure!(
         args.prerelease.is_none() || !args.promote,
@@ -137,15 +154,7 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
         };
         return preview_report(root, &plan, &fragments, &recovered, &dep_entries, preview);
     }
-    let auto_merge_plan = match target.as_ref() {
-        Some((token, version_pr)) if args.auto_merge_prerelease() => {
-            release::plan_prerelease_auto_merge(root, token, &version_pr.base, &plan)?
-        }
-        Some(_) if !release::is_prerelease_only(&plan) => {
-            release::AutoMergePlan::disable_if_enabled()
-        }
-        Some(_) | None => release::AutoMergePlan::leave(),
-    };
+    let auto_merge_plan = resolve_auto_merge_plan(args, target.as_ref(), root, &plan)?;
     let origins = release::origins_with(root, token, &config.changelog, &fragments, &recovered)?;
     let shown = shown_fragments(&recovered, &fragments);
     let section_options = note_assets.section_options();
@@ -218,7 +227,7 @@ fn open_version_pr(
     let auto_merge_outcome = match outcome.auto_merge {
         release::AutoMergeChange::Enabled => Some(AutoMergeOutcome::Enabled),
         release::AutoMergeChange::Disabled => Some(AutoMergeOutcome::Disabled),
-        _ => None,
+        release::AutoMergeChange::Unchanged => None,
     };
     Ok((Some(outcome.pr.url), auto_merge_outcome))
 }

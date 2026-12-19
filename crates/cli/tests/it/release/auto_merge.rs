@@ -124,6 +124,16 @@ fn stable_update_repo<'a>(suite: &'a Suite, name: &str) -> TestRepo<'a> {
             version = "0.2.0-rc.1"
         "#},
     );
+    root.file(
+        ".changeset/ready.md",
+        indoc! {"
+            ---
+            demo: promote
+            ---
+
+            Ready for stable.
+        "},
+    );
     let repo = TestRepo::init(root);
     repo.git(&[
         "remote",
@@ -456,7 +466,7 @@ async fn bump_without_auto_merge_flag_disarms_stable_update() {
     let output = run_bump(
         repo.path(),
         &server.uri(),
-        vec!["bump", "--pr", "--promote", "--format", "json"],
+        vec!["bump", "--pr", "--format", "json"],
         vec![],
     )
     .await;
@@ -643,7 +653,6 @@ async fn auto_merge_prerelease_disarms_armed_pr_when_updated_to_stable() {
         vec![
             "bump",
             "--pr",
-            "--promote",
             "--auto-merge-prerelease",
             "--format",
             "json",

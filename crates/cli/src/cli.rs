@@ -262,8 +262,8 @@ impl Check {
 #[non_exhaustive]
 pub struct AutoMergeArgs {
     /// Enable GitHub auto-merge on the Version PR when every bumped package
-    /// targets a prerelease version. Refuses the Actions job token and
-    /// branches without a `required_status_checks` ruleset.
+    /// targets a prerelease version. Refuses the Actions job token; skips
+    /// without a `required_status_checks` ruleset.
     #[arg(long, overrides_with = "no_auto_merge_prerelease")]
     pub auto_merge_prerelease: bool,
     /// Leave prerelease-only Version PRs for manual merge. Opposite of
