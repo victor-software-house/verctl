@@ -368,6 +368,29 @@ pub enum PrAutoMerge {
     Enable(github::AutoMergeMethod),
     /// Do not arm auto-merge, and disarm it if an open Version PR has it on.
     DisableIfEnabled,
+    /// Leave any existing auto-merge state untouched.
+    Leave,
+}
+
+/// Auto-merge action plus an optional notice to surface in the bump report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AutoMergePlan {
+    /// Decision passed to [`open_or_update_pr_with_auto_merge`].
+    pub action: PrAutoMerge,
+    /// Optional operator notice, for example when auto-merge is skipped.
+    pub notice: Option<String>,
+}
+
+impl AutoMergePlan {
+    /// Leaves any existing auto-merge state untouched with no notice.
+    #[must_use]
+    pub const fn leave() -> Self {
+        Self {
+            action: PrAutoMerge::Leave,
+            notice: None,
+        }
+    }
 }
 
 /// Auto-merge transition applied to a Version PR.
@@ -404,21 +427,24 @@ pub fn is_prerelease_only(plan: &[PlanEntry]) -> bool {
 ///
 /// Non-prerelease and mixed plans return [`PrAutoMerge::DisableIfEnabled`]
 /// without contacting GitHub. Prerelease-only plans require a token other
-/// than `VERCTL_JOB_TOKEN` and a `required_status_checks` ruleset on `base`.
+/// than `VERCTL_JOB_TOKEN`. When `base` has no `required_status_checks`
+/// ruleset, returns [`PrAutoMerge::Leave`] with a notice instead of failing.
 ///
 /// # Errors
 ///
-/// Returns an error when a prerelease-only plan uses `VERCTL_JOB_TOKEN`,
-/// cannot resolve the repository or branch ruleset, or targets a branch
-/// without a `required_status_checks` ruleset.
+/// Returns an error when a prerelease-only plan uses `VERCTL_JOB_TOKEN`, or
+/// cannot resolve the repository or branch ruleset.
 pub fn plan_prerelease_auto_merge(
     root: &Path,
     token: &str,
     base: &str,
     plan: &[PlanEntry],
-) -> Result<PrAutoMerge> {
+) -> Result<AutoMergePlan> {
     if !is_prerelease_only(plan) {
-        return Ok(PrAutoMerge::DisableIfEnabled);
+        return Ok(AutoMergePlan {
+            action: PrAutoMerge::DisableIfEnabled,
+            notice: None,
+        });
     }
     if env::var("VERCTL_JOB_TOKEN")
         .ok()
@@ -433,14 +459,22 @@ pub fn plan_prerelease_auto_merge(
     let repo = forge::repo(root)?;
     let rules = github::branch_rule_types(token, &repo, base)?;
     if !rules.iter().any(|rule| rule == "required_status_checks") {
-        bail!("--auto-merge-prerelease requires a required_status_checks ruleset on `{base}`");
+        return Ok(AutoMergePlan {
+            action: PrAutoMerge::Leave,
+            notice: Some(format!(
+                "skipped prerelease auto-merge: `{base}` has no required_status_checks ruleset"
+            )),
+        });
     }
     let method = if rules.iter().any(|rule| rule == "merge_queue") {
         github::AutoMergeMethod::MergeQueue
     } else {
         github::AutoMergeMethod::Squash
     };
-    Ok(PrAutoMerge::Enable(method))
+    Ok(AutoMergePlan {
+        action: PrAutoMerge::Enable(method),
+        notice: None,
+    })
 }
 
 /// Push the Version PR branch and open the PR, or update the open one. `None`
@@ -504,15 +538,10 @@ pub fn open_or_update_pr_with_body(
     paths: &[PathBuf],
     body: &str,
 ) -> Result<Option<PrAction>> {
-    Ok(open_or_update_pr_with_auto_merge(
-        root,
-        token,
-        pr,
-        paths,
-        body,
-        PrAutoMerge::DisableIfEnabled,
-    )?
-    .map(|outcome| outcome.pr))
+    Ok(
+        open_or_update_pr_with_auto_merge(root, token, pr, paths, body, PrAutoMerge::Leave)?
+            .map(|outcome| outcome.pr),
+    )
 }
 
 /// Like [`open_or_update_pr_with_body`], applying `auto_merge` to the opened
@@ -557,7 +586,7 @@ pub fn open_or_update_pr_with_auto_merge(
             {
                 AutoMergeChange::Disabled
             }
-            PrAutoMerge::DisableIfEnabled => AutoMergeChange::Unchanged,
+            PrAutoMerge::DisableIfEnabled | PrAutoMerge::Leave => AutoMergeChange::Unchanged,
         };
         return Ok(Some(PrOutcome {
             pr: PrAction {
@@ -573,7 +602,7 @@ pub fn open_or_update_pr_with_auto_merge(
             github::enable_auto_merge(token, &repo, created.number, method)?;
             AutoMergeChange::Enabled
         }
-        PrAutoMerge::DisableIfEnabled => AutoMergeChange::Unchanged,
+        PrAutoMerge::DisableIfEnabled | PrAutoMerge::Leave => AutoMergeChange::Unchanged,
     };
     Ok(Some(PrOutcome {
         pr: PrAction {

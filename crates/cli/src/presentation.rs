@@ -10,7 +10,8 @@ mod status;
 mod summary;
 
 pub(crate) use bump::{
-    BumpReport, CiReport, InstructionsReport, RenderReport, SkillReport, VersionBump,
+    AutoMergeOutcome, BumpReport, CiReport, InstructionsReport, RenderReport, SkillReport,
+    VersionBump,
 };
 pub(crate) use check::{CheckReport, CheckResult, SemverReport, VersionCheckReport};
 pub(crate) use release::{

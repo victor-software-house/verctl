@@ -221,7 +221,8 @@ on:
       auto-merge-prerelease:
         description: >-
           Enable GitHub auto-merge on prerelease-only Version PRs when an App
-          token is minted and the base branch requires status checks.
+          token is minted; skips with a notice when the base branch has no
+          required_status_checks ruleset.
         type: boolean
         default: true
     secrets:

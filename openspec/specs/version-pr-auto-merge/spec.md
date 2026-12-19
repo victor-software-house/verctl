@@ -34,7 +34,8 @@ The reusable release workflow SHALL default `auto-merge-prerelease` to `true` wh
 
 ### Requirement: Prerelease auto-merge checks token and branch rules before writing
 
-Before writing any file or pushing, a prerelease-only plan SHALL refuse `--auto-merge-prerelease` without `--pr`, a token equal to `VERCTL_JOB_TOKEN`, and a base branch without `required_status_checks`.
+Before writing any file or pushing, a prerelease-only plan SHALL refuse `--auto-merge-prerelease` without `--pr` and refuse a token equal to `VERCTL_JOB_TOKEN`.
+When the base branch lacks a `required_status_checks` ruleset, verctl SHALL skip auto-merge with a notice and leave the Version PR for manual merge.
 With `merge_queue`, auto-merge SHALL omit squash fields; otherwise it SHALL use `SQUASH` with `<title> (#<number>)` and the pull request body.
 
 #### Scenario: Job token refused before any write
@@ -42,10 +43,16 @@ With `merge_queue`, auto-merge SHALL omit squash fields; otherwise it SHALL use 
 - **WHEN** `verctl bump --pr --auto-merge-prerelease` runs on a prerelease-only plan with `VERCTL_JOB_TOKEN` equal to `GITHUB_TOKEN`
 - **THEN** verctl exits non-zero before modifying any manifest, changelog, or fragment
 
+#### Scenario: Missing ruleset skips auto-merge with a notice
+
+- **WHEN** `verctl bump --pr --auto-merge-prerelease` runs with an App token on a prerelease-only plan and `main` has no `required_status_checks` ruleset
+- **THEN** verctl opens or updates the Version PR without enabling auto-merge and reports a notice naming `required_status_checks`
+
 ### Requirement: Stable, promotion, and mixed Version PRs stay human-merged
 
 `verctl bump --pr --auto-merge-prerelease` SHALL NOT enable auto-merge when the plan is empty or includes any non-prerelease target version.
-When updating an open Version PR whose auto-merge is already armed for a non-prerelease or mixed plan, verctl SHALL call `disablePullRequestAutoMerge` and report `auto_merge: disabled`.
+When `--auto-merge-prerelease` is set and an open Version PR with auto-merge armed is updated to a non-prerelease or mixed plan, verctl SHALL call `disablePullRequestAutoMerge` and report `auto_merge: disabled`.
+When `--auto-merge-prerelease` is not set, verctl SHALL leave any existing auto-merge state untouched.
 
 #### Scenario: Updating an armed prerelease PR to stable disarms auto-merge
 

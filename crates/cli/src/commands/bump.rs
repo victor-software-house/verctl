@@ -141,7 +141,7 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
         Some((token, version_pr)) if args.auto_merge_prerelease() => {
             release::plan_prerelease_auto_merge(root, token, &version_pr.base, &plan)?
         }
-        Some(_) | None => release::PrAutoMerge::DisableIfEnabled,
+        Some(_) | None => release::AutoMergePlan::leave(),
     };
     let origins = release::origins_with(root, token, &config.changelog, &fragments, &recovered)?;
     let shown = shown_fragments(&recovered, &fragments);
@@ -176,7 +176,7 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
         &plan,
         &applied.paths,
         note_assets.proposal_template.as_deref(),
-        auto_merge_plan,
+        auto_merge_plan.action,
     )?;
     Ok(BumpReport {
         changelog: rendered.changelog,
@@ -188,7 +188,7 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
         after: applied.after,
         dry_run: false,
         bumps,
-        notices: Vec::new(),
+        notices: auto_merge_plan.notice.into_iter().collect(),
     })
 }
 
