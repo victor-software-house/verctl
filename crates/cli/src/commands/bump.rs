@@ -94,7 +94,7 @@ fn resolve_auto_merge_plan(
     }
 }
 
-pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
+fn validate_bump_args(args: &BumpArgs) -> Result<()> {
     ensure!(
         args.prerelease.is_none() || !args.promote,
         "--prerelease and --promote cannot be used together"
@@ -103,16 +103,25 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
         !args.auto_merge_prerelease() || args.open_pr(),
         "--auto-merge-prerelease requires --pr"
     );
-    let dry_run = args.dry_run();
-    let mode = args.writes();
-    let config_path = config::resolve(args.config.as_deref())?;
-    let config = forge::load_config(&config_path)?;
+    Ok(())
+}
+
+fn bump_overrides(args: &BumpArgs, config: &Config) -> Result<Overrides> {
     let action = args
         .prerelease
         .clone()
         .map(VersionAction::Prerelease)
         .or_else(|| args.promote.then_some(VersionAction::Promote));
-    let overrides = Overrides::for_action(&config, action, &args.packages)?;
+    Overrides::for_action(config, action, &args.packages)
+}
+
+pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
+    validate_bump_args(args)?;
+    let dry_run = args.dry_run();
+    let mode = args.writes();
+    let config_path = config::resolve(args.config.as_deref())?;
+    let config = forge::load_config(&config_path)?;
+    let overrides = bump_overrides(args, &config)?;
     let fragments = fragment::load_dir(&args.dir)?;
     let root = &config::root_of(&config_path);
     let (plan, dep_rewrites) = prepare::plan_with_overrides(&config, &fragments, root, &overrides)?;
