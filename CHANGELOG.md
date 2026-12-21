@@ -1,5 +1,17 @@
 # Changelog
 
+## verctl [0.10.0-rc.15](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.14...v0.10.0-rc.15) - 2026-12-21
+
+- Build on ctl-core and ctl-fixture 0.9.0-rc.7.
+  Report output, JSON keys, exit codes, flags, and `$GITHUB_OUTPUT` lines stay the same ([#647](https://github.com/victor-software-house/verctl/pull/647)).
+
+  With `GITHUB_ACTIONS=true`, a failing `ver` command also writes one `::error title=ver::` line to stderr after the error text, so the failure shows as an annotation on the run.
+  A failure under `--format json`, or any other machine format the command line names, adds no such line.
+
+  Error text written to a pipe or a file is not wrapped to a terminal width.
+  A pretty usage error now prints the same `Usage:` line as the help, such as `Usage: ver bump [OPTIONS]`, without the flags the user typed.
+  `ver completion` without a shell still exits 2, and its error now suggests the command for the running or login shell, under `parse.suggestions` in JSON.
+
 ## verctl [0.10.0-rc.14](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.13...v0.10.0-rc.14) - 2026-12-19
 
 - Enable opt-out GitHub auto-merge for prerelease-only Version PRs (`ver bump --pr --auto-merge-prerelease`, `VERCTL_AUTO_MERGE_PRERELEASE`, and `release.yml`'s `auto-merge-prerelease` input).
