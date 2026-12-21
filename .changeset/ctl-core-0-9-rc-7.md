@@ -9,4 +9,5 @@ With `GITHUB_ACTIONS=true`, a failing `ver` command also writes one `::error tit
 A failure under `--format json`, or any other machine format the command line names, adds no such line.
 
 Error text written to a pipe or a file is not wrapped to a terminal width.
+A pretty usage error now prints the same `Usage:` line as the help, such as `Usage: ver bump [OPTIONS]`, without the flags the user typed.
 `ver completion` without a shell still exits 2, and its error now suggests the command for the running or login shell, under `parse.suggestions` in JSON.

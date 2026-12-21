@@ -211,7 +211,7 @@ fn a_failure_on_actions_is_annotated_unless_json() {
     let dir = root.path().join(".changeset");
     let check = |format: &[&str]| {
         common::verctl()
-            .current_dir(root.path())
+            .current_dir(common::repo_root())
             .env("GITHUB_ACTIONS", "true")
             .args(["check", "-d"])
             .arg(&dir)
