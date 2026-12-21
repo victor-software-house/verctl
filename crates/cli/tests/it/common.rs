@@ -36,7 +36,8 @@ const COLOUR: [&str; 5] = [
 const TOKENS: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
 
 /// Whether no child verctl may inherit `key`: an agent-shell colour variable,
-/// a GitHub token, or any `VERCTL_*` flag binding.
+/// a GitHub token, any `VERCTL_*` flag binding, or `GITHUB_ACTIONS`, under
+/// which a failure also writes an `::error` annotation to stderr.
 ///
 /// Stripping them lets the suite pass in any shell or CI job. Every flag and
 /// token then comes from argv or the test, unless a test sets its variable
@@ -45,6 +46,7 @@ pub(crate) fn is_cleared(key: &OsStr) -> bool {
     key.to_str().is_some_and(|key| {
         key.starts_with("VERCTL_")
             || key == "COLUMNS"
+            || key == "GITHUB_ACTIONS"
             || COLOUR.contains(&key)
             || TOKENS.contains(&key)
     })

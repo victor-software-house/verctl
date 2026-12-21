@@ -18,7 +18,7 @@ The workspace has six published crates plus internal `crates/test-support`, shar
 
 ## CLI instructions and skill
 
-`ver instructions` and `ver skill` compile into the binary from Askama templates under `crates/cli/templates/` using `ctl-core`'s `Surface` (`surface-model`).
+`ver instructions` and `ver skill` compile into the binary from Askama templates under `crates/cli/templates/` using `ctl-core`'s `CommandCatalog`.
 Release tarballs generate `share/skills/verctl/SKILL.md` from `ver skill` via `[[assets.generated]]` in `.config/ver.toml` and expose it through `.config/packslip.toml`.
 Keep no committed generated `instructions.md` or `SKILL.md`, no repo-local `.agents/skills/`, and no duplicate operator command reference in this file.
 

@@ -201,6 +201,42 @@ fn check_fails_closed_on_bad_fragment() {
     ");
 }
 
+/// On GitHub Actions a failure adds one `::error` annotation after its text.
+/// A JSON failure stays one envelope, so a workflow step can still parse it.
+#[test]
+fn a_failure_on_actions_is_annotated_unless_json() {
+    let suite = Suite::new("status-actions-annotation");
+    let root = suite.scenario("bad");
+    root.file(".changeset/bad.md", "nope");
+    let dir = root.path().join(".changeset");
+    let check = |format: &[&str]| {
+        common::verctl()
+            .current_dir(root.path())
+            .env("GITHUB_ACTIONS", "true")
+            .args(["check", "-d"])
+            .arg(&dir)
+            .args(format)
+            .output()
+            .expect("spawn")
+    };
+
+    let plain = check(&[]);
+    assert_eq!(plain.status.code(), Some(1));
+    assert_eq!(plain.stdout, Vec::<u8>::new());
+    let _guard = SnapshotScope::new().path(&dir, "<dir>").bind_to_scope();
+    insta::assert_snapshot!(String::from_utf8_lossy(&plain.stderr), @"
+    ver: <dir>/bad.md
+    changeset must start with ---
+    ::error title=ver::<dir>/bad.md: changeset must start with ---
+    ");
+
+    let json = check(&["--format", "json"]);
+    assert_eq!(json.status.code(), Some(1));
+    assert_eq!(json.stdout, Vec::<u8>::new());
+    let value: serde_json::Value = serde_json::from_slice(&json.stderr).expect("JSON");
+    assert_eq!(value["status"], "err");
+}
+
 #[test]
 fn prepare_cli_writes_cargo() {
     let suite = Suite::new("status-version-writes-cargo");

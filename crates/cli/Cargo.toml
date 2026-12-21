@@ -22,7 +22,6 @@ ctl-core = { workspace = true, features = [
   "completion",
   "input",
   "input-document",
-  "surface-model",
   "usage",
 ] }
 semver.workspace = true
