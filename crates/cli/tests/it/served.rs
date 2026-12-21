@@ -82,8 +82,7 @@ fn render_reverts_a_hand_edited_served_file() {
     let output = verctl(&repo, &["check"]);
     assert!(!output.status.success());
     insta::assert_snapshot!(stderr(&output), @"
-    ver: 1 served file(s) differ from the versions on HEAD; run `verctl render` to
-    write them:
+    ver: 1 served file(s) differ from the versions on HEAD; run `verctl render` to write them:
     notes.md: differs from what .config/templates/notes.md.jinja renders
     ");
 
@@ -131,8 +130,7 @@ fn check_names_a_stale_pin() {
     let output = verctl(&repo, &["check"]);
     assert!(!output.status.success());
     insta::assert_snapshot!(stderr(&output), @"
-    ver: 1 served file(s) differ from the versions on HEAD; run `verctl render` to
-    write them:
+    ver: 1 served file(s) differ from the versions on HEAD; run `verctl render` to write them:
     tools.toml: names a version other than demo 0.1.0
     ");
 

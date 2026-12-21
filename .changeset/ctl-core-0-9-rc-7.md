@@ -8,5 +8,5 @@ Report output, JSON keys, exit codes, flags, and `$GITHUB_OUTPUT` lines stay the
 With `GITHUB_ACTIONS=true`, a failing `ver` command also writes one `::error title=ver::` line to stderr after the error text, so the failure shows as an annotation on the run.
 A failure under `--format json`, or any other machine format the command line names, adds no such line.
 
-Error text written to a pipe or a file is no longer wrapped to a terminal width.
+Error text written to a pipe or a file is not wrapped to a terminal width.
 `ver completion` without a shell still exits 2, and its error now suggests the command for the running or login shell, under `parse.suggestions` in JSON.

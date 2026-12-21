@@ -261,8 +261,7 @@ fn a_pin_naming_no_configured_package_is_refused() {
         "an undeclared pin package must fail config validation"
     );
     insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"
-    ver: .config/ver.yaml:7:14: pins[0].package: "ghost" is not a declared package;
-    name one listed under packages
+    ver: .config/ver.yaml:7:14: pins[0].package: "ghost" is not a declared package; name one listed under packages
     "#);
     assert_eq!(
         repo.root().read("pinned.toml"),

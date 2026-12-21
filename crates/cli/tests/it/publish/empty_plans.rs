@@ -132,8 +132,7 @@ fn dry_run_names_the_package_whose_version_it_cannot_read() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     insta::assert_snapshot!(stderr, @r#"
-    ver: package templates: ./VERSION: contains "1.2.3\nnotes\n", not one version
-    and a newline
+    ver: package templates: ./VERSION: contains "1.2.3\nnotes\n", not one version and a newline
     "#);
 }
 

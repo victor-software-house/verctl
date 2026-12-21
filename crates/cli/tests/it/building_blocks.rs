@@ -41,9 +41,7 @@ fn package_json_with_pnpm_lock_and_no_ecosystem_fails_status() {
         "expected non-bun lockfile refusal"
     );
     insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"
-    ver: package "web" at package.json has tracked pnpm-lock.yaml with no bun.lock
-    and no ecosystem; declare an entry under ecosystems and set ecosystem on this
-    package
+    ver: package "web" at package.json has tracked pnpm-lock.yaml with no bun.lock and no ecosystem; declare an entry under ecosystems and set ecosystem on this package
     "#);
 }
 
@@ -108,8 +106,7 @@ fn published_crate_depending_on_non_publishing_tool_crate_fails_status() {
         .unwrap();
     assert!(!output.status.success(), "expected refusal");
     insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"
-    ver: package "demo" publishes, so it cannot depend on workspace package "xtask",
-    which does not publish
+    ver: package "demo" publishes, so it cannot depend on workspace package "xtask", which does not publish
     "#);
 }
 
@@ -143,8 +140,7 @@ fn versioned_dev_dep_on_non_publishing_tool_crate_fails_status() {
         .unwrap();
     assert!(!output.status.success(), "expected refusal");
     insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"
-    ver: package "demo" publishes, so it cannot depend on workspace package "xtask",
-    which does not publish
+    ver: package "demo" publishes, so it cannot depend on workspace package "xtask", which does not publish
     "#);
 }
 
@@ -240,8 +236,7 @@ fn cargo_versioned_dev_dep_cycle_fails_naming_cycle_and_remedy() {
         .unwrap();
     assert!(!output.status.success(), "cargo cycle must be refused");
     insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-    ver: cargo packages depend on each other in a cycle, which cargo cannot publish:
-    a -> b -> a; a path-only development dependency breaks it
+    ver: cargo packages depend on each other in a cycle, which cargo cannot publish: a -> b -> a; a path-only development dependency breaks it
     ");
 }
 

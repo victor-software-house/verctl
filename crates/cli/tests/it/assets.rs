@@ -465,7 +465,6 @@ fn a_target_file_missing_after_the_build_names_its_list() {
         .path(root.path(), "<root>")
         .bind_to_scope();
     insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-    ver: assets.linux-x64.files: ./out/x86_64-unknown-linux-gnu/LICENSE is missing
-    after the build
+    ver: assets.linux-x64.files: ./out/x86_64-unknown-linux-gnu/LICENSE is missing after the build
     ");
 }

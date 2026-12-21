@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use askama::Template;
 use clap::CommandFactory;
-use ctl_core::CommandCatalog;
+use ctl_core::catalog::CommandCatalog;
 use ctl_core::format::Formats;
 
 use crate::cli::Cli;

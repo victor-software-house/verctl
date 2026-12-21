@@ -82,8 +82,7 @@ fn publish_with_matching_changelog_asks_for_token() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     insta::assert_snapshot!(stderr, @"
-    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN;
-    locally export the same token, since verctl does not read `gh` logins)
+    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN; locally export the same token, since verctl does not read `gh` logins)
     ");
 }
 
@@ -104,9 +103,7 @@ fn both_registry_tokens_fail_before_any_work() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     insta::assert_snapshot!(stderr, @"
-    ver: VERCTL_REGISTRY_TOKEN and VERCTL_TRUSTED_PUBLISHING_TOKEN are both set: use
-    OIDC trusted publishing for crates.io in CI, or set only VERCTL_REGISTRY_TOKEN
-    locally or for a non-crates.io registry
+    ver: VERCTL_REGISTRY_TOKEN and VERCTL_TRUSTED_PUBLISHING_TOKEN are both set: use OIDC trusted publishing for crates.io in CI, or set only VERCTL_REGISTRY_TOKEN locally or for a non-crates.io registry
     ");
 }
 
@@ -239,8 +236,7 @@ fn publish_asks_no_changelog_of_a_package_at_0_0_0() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     insta::assert_snapshot!(stderr, @"
-    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN;
-    locally export the same token, since verctl does not read `gh` logins)
+    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN; locally export the same token, since verctl does not read `gh` logins)
     ");
 }
 
@@ -315,16 +311,12 @@ fn a_changed_workflow_refuses_before_any_publish() {
         .bind_to_scope();
     let stderr = publish_without_token(repo.path(), &[]);
     insta::assert_snapshot!(stderr, @"
-    ver: release refuses this commit: .github/workflows/ at HEAD
-    <release> differs from the default branch at
-    <tip>; pass --allow-workflow-change to
-    release anyway
+    ver: release refuses this commit: .github/workflows/ at HEAD <release> differs from the default branch at <tip>; pass --allow-workflow-change to release anyway
     ");
 
     let stderr = publish_without_token(repo.path(), &[("VERCTL_ALLOW_WORKFLOW_CHANGE", "true")]);
     insta::assert_snapshot!(stderr, @"
-    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN;
-    locally export the same token, since verctl does not read `gh` logins)
+    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN; locally export the same token, since verctl does not read `gh` logins)
     ");
 }
 
@@ -346,16 +338,12 @@ fn a_commit_off_the_default_branch_refuses_before_any_publish() {
         .bind_to_scope();
     let stderr = publish_without_token(repo.path(), &[]);
     insta::assert_snapshot!(stderr, @"
-    ver: release refuses this commit: HEAD <head>
-    is not an ancestor of the default branch at
-    <main>; pass --allow-off-default-branch to
-    release anyway
+    ver: release refuses this commit: HEAD <head> is not an ancestor of the default branch at <main>; pass --allow-off-default-branch to release anyway
     ");
 
     let stderr = publish_without_token(repo.path(), &[("VERCTL_ALLOW_OFF_DEFAULT_BRANCH", "true")]);
     insta::assert_snapshot!(stderr, @"
-    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN;
-    locally export the same token, since verctl does not read `gh` logins)
+    ver: this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN; locally export the same token, since verctl does not read `gh` logins)
     ");
 }
 

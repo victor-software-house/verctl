@@ -336,9 +336,7 @@ async fn a_missing_tarball_fails_before_any_write() {
         .path(dir.path(), "<assets-dir>")
         .bind(|| {
             insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-            ver: --assets-dir <assets-dir> lacks
-            core_0.4.0_linux_x64.tar.gz, which the release declares; build them with release
-            asset, or pass --skip-assets to release without them
+            ver: --assets-dir <assets-dir> lacks core_0.4.0_linux_x64.tar.gz, which the release declares; build them with release asset, or pass --skip-assets to release without them
             ");
         });
     let seen = requests(&server).await;

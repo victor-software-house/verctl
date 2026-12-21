@@ -130,8 +130,7 @@ fn version_step_writing_undeclared_file_fails_naming_file_and_step() {
         .unwrap();
     assert!(!output.status.success(), "undeclared write must fail");
     insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @r#"
-    ver: step "version-file" changed undeclared paths (allowed writes:
-    src/version.rs): README.md
+    ver: step "version-file" changed undeclared paths (allowed writes: src/version.rs): README.md
     "#);
 }
 

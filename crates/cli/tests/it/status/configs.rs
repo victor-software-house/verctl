@@ -141,8 +141,7 @@ fn cli_refuses_duplicate_config_stems() {
         .path(dup.path(), "<root>")
         .bind_to_scope();
     insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-    ver: .config/ver: multiple config files found: .config/ver.toml,
-    .config/ver.yaml; keep only one
+    ver: .config/ver: multiple config files found: .config/ver.toml, .config/ver.yaml; keep only one
     ");
 }
 
@@ -258,7 +257,6 @@ fn an_unknown_key_in_an_input_document_names_its_file_and_line() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(output.stdout, Vec::<u8>::new());
     insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-    ver: doc.yaml:1:1: dirr: unknown key `dirr`; `status` takes no argument of that
-    name
+    ver: doc.yaml:1:1: dirr: unknown key `dirr`; `status` takes no argument of that name
     ");
 }
