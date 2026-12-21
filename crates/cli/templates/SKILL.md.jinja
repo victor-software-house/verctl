@@ -33,6 +33,7 @@ Workflows and actions set `VERCTL_*` in `env:` and call the bare verb without bu
 
 Every command returns one typed report rendered to pretty terminal tables, colourless text, `tsv` (default when piped), `csv`, `markdown`, or `--format json` (`--json`, never containing ANSI escapes regardless of `CLICOLOR_FORCE` or `FORCE_COLOR`).
 Errors write to stderr and leave stdout empty (one JSON object under `--format json`), and `--quiet` hides only successful human output.
+With `GITHUB_ACTIONS=true`, a failure without a requested machine format also adds one `::error` annotation line to stderr.
 
 Every command accepts `--input FILE` (`-` for stdin) and `--input-format NAME` (`VERCTL_INPUT` / `VERCTL_INPUT_FORMAT`) to pass option keys from YAML or JSON.
 Precedence is CLI flag, then environment variable, then input document, then default; unknown keys fail with exit code 2.

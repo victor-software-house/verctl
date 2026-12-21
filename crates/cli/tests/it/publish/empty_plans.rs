@@ -131,10 +131,7 @@ fn dry_run_names_the_package_whose_version_it_cannot_read() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    insta::assert_snapshot!(stderr, @r#"
-    ver: package templates: ./VERSION: contains "1.2.3\nnotes\n", not one version
-    and a newline
-    "#);
+    insta::assert_snapshot!(stderr, @r#"ver: package templates: ./VERSION: contains "1.2.3\nnotes\n", not one version and a newline"#);
 }
 
 #[test]
@@ -174,8 +171,5 @@ fn dry_run_refuses_differing_versions_without_name() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    insta::assert_snapshot!(stderr, @r#"
-    ver: tags.template "v{version}" has no {name}, so it can only name one tag, but
-    this release has more than one version: demo@0.0.1, @org/pkg@0.0.2
-    "#);
+    insta::assert_snapshot!(stderr, @r#"ver: tags.template "v{version}" has no {name}, so it can only name one tag, but this release has more than one version: demo@0.0.1, @org/pkg@0.0.2"#);
 }

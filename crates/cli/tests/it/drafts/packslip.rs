@@ -313,11 +313,7 @@ async fn a_digest_mismatch_fails_before_packslip_runs() {
     let server = github_with_the_linux_tarball(&"0".repeat(64)).await;
     let output = release_packslip(repo.path(), &server);
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-    ver: demo_1.2.0_linux_x64.tar.gz from the draft v1.2.0 hashes to
-    3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d, not the
-    0000000000000000000000000000000000000000000000000000000000000000 GitHub reports
-    ");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"ver: demo_1.2.0_linux_x64.tar.gz from the draft v1.2.0 hashes to 3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d, not the 0000000000000000000000000000000000000000000000000000000000000000 GitHub reports");
     assert!(!repo.path().join("bin/record").exists());
     assert!(!repo.path().join("assets").join(LINUX).exists());
     assert_eq!(
@@ -340,11 +336,7 @@ async fn a_tarball_on_neither_side_fails_by_name() {
     let _guard = SnapshotScope::new()
         .path(repo.path(), "<repo>")
         .bind_to_scope();
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"
-    ver: demo_1.2.0_macos_arm64.tar.gz are neither in
-    <repo>/assets nor on the draft
-    v1.2.0
-    ");
+    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"ver: demo_1.2.0_macos_arm64.tar.gz are neither in <repo>/assets nor on the draft v1.2.0");
     assert!(!repo.path().join("bin/record").exists());
 }
 

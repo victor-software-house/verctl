@@ -462,9 +462,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-core"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24354ad875526821980fa2878d0d2a2f712146472329e4ded012cadec8d7ab69"
+checksum = "032a2c774757d19abee8bb65c8b4fa5ea129e41b79cac3d39a40b1cf39d85a8b"
 dependencies = [
  "anyhow",
  "clap",
@@ -483,21 +483,22 @@ dependencies = [
 
 [[package]]
 name = "ctl-fixture"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e599c5fad2e703a56beab6eb431e3b3cf0e9ce296584d6a51c7d63db0cb6321"
+checksum = "3d6ab330e6606226c8477a127cd7a268b4c2138bbc5d136a3dfc70e70062d845"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "ctl-input"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5eca7657bb40c444ed8b414ce1081cc7737fe9c9fe5cd1e4081d0157d1381406"
+checksum = "c9b09dc2987aa159146cba4ae80634a5332cf41831f0d5bbc3c8c1897479f151"
 dependencies = [
  "document-features",
  "garde",
+ "rustix",
  "serde",
  "toml",
  "vsh-serde-saphyr",
@@ -505,18 +506,18 @@ dependencies = [
 
 [[package]]
 name = "ctl-layout"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7223fa08e4e5217bbda553a007e774e008543e8580aa80126efbaf63eb8718a5"
+checksum = "1b1e4be4a0140802eccb3ad1389aaff279a7f609a7a8b51f8f5baac77087dad9"
 dependencies = [
  "ctl-text",
 ]
 
 [[package]]
 name = "ctl-term"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "11227ea3506607d955a77c647e095c9e5fa7a3ad963a7ad93c582b13c6ce996b"
+checksum = "4ce6a77edd15431085f90ef77eda8146f83ef5c74fa7474fd9280cd0f54089f2"
 dependencies = [
  "anstyle",
  "ctl-text",
@@ -525,9 +526,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-text"
-version = "0.9.0-rc.1"
+version = "0.9.0-rc.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00b98639fca003b7eae1c043d8f4e90537038644b0a68fd9d80bd93eb5b852a4"
+checksum = "0e05dccc7986d11f2cac8813270bf4ca01420e0d46ccf4e213db77b9592483c4"
 dependencies = [
  "anstyle",
  "unicode-bidi",

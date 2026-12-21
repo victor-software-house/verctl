@@ -29,6 +29,7 @@ Tool-invoking commands (`release`, `release asset`, `release packslip`, `bump`, 
 Every command returns one typed report rendered to pretty terminal tables, colourless text, `tsv` (default when piped), `csv`, `markdown`, or `--format json` (`--json`, never containing ANSI escapes regardless of `CLICOLOR_FORCE` or `FORCE_COLOR`).
 Pass `--stream` to emit records as they are produced.
 Failures write to stderr and leave stdout empty (one JSON object with `message` and `causes` under `--format json`), and `--quiet` hides only successful human output.
+With `GITHUB_ACTIONS=true`, a failure without a requested machine format also adds one `::error` annotation line to stderr.
 
 Every command accepts `--input FILE` (`-` for stdin) and `--input-format NAME` (`VERCTL_INPUT`, `VERCTL_INPUT_FORMAT`) to supply option keys and positional IDs from YAML or JSON.
 Precedence is CLI flag, then environment variable, then input document, then default; unknown keys exit 2 naming file, line, and key.
