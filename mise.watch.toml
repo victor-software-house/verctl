@@ -3,7 +3,7 @@
 # local task listings.
 
 [tools]
-gh = "2.106.1"
+gh = "2.108.0"
 nushell = "0.117.0"
 
 [tasks."watch:select-contracts"]
