@@ -1,5 +1,11 @@
 # Changelog
 
+## verctl [0.10.0-rc.16](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.15...v0.10.0-rc.16) - 2026-12-22
+
+### Added
+
+- **cli**: Add `ver init` for interactive and scripted onboarding into existing repositories (`mise x packslip:victor-software-house/verctl@latest -- ver init`), with brownfield manifest inspection, surgical `mise.toml` pinning, self-validated `.config/ver.{toml,yaml,jsonc}` generation, reusable release workflow setup, optional packslip scaffolding, and tailored next steps ([#623](https://github.com/victor-software-house/verctl/pull/623)).
+
 ## verctl [0.10.0-rc.15](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.14...v0.10.0-rc.15) - 2026-12-21
 
 - Build on ctl-core and ctl-fixture 0.9.0-rc.7.
