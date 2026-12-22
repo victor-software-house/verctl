@@ -1,6 +1,8 @@
 //! The `ver` binary (from crate `verctl`): parses the command line and runs
 //! the chosen command.
 
+use std::io::{self, IsTerminal};
+
 use anyhow::{Context, Result, bail};
 use ctl_core::prelude::*;
 use ctl_core::shell;
@@ -12,8 +14,9 @@ mod commands;
 mod presentation;
 
 use commands::{
-    asset_report, bootstrap_report, bump_report, check_report, ci_report, packslip_report,
-    release_report, render_report, semver_report, status_report, trust_report, vendored_report,
+    InitSession, asset_report, bootstrap_report, bump_report, check_report, ci_report, init_report,
+    packslip_report, release_report, render_report, semver_report, status_report, trust_report,
+    vendored_report,
 };
 use presentation::{InstructionsReport, Report, SkillReport};
 
@@ -41,11 +44,25 @@ fn execute(cli: Cli) -> Result<Report> {
     require_version(env!("CARGO_PKG_VERSION"), cli.min_version.as_ref())?;
     let warn_outside_mise =
         !cli.no_mise_notice && invokes_external_tools(&cli.command) && !ver_env::is_in_mise();
+    let format = cli.format.format;
+    let color = cli.color.color();
     let mut report = match cli.command {
         Command::Instructions => Ok(Report::Instructions(InstructionsReport::new(
             docs::render_instructions()?,
         ))),
         Command::Skill => Ok(Report::Skill(SkillReport::new(docs::render_skill()?))),
+        Command::Init(args) => {
+            let pretty = format.is_none_or(|name| name == FormatName::PRETTY);
+            let interactive_tty = io::stdin().is_terminal()
+                && io::stdout().is_terminal()
+                && io::stderr().is_terminal();
+            let session = if pretty && !args.is_non_interactive() && interactive_tty {
+                InitSession::Interactive(color)
+            } else {
+                InitSession::NonInteractive
+            };
+            init_report(&args, session).map(Report::Init)
+        }
         Command::Status(args) => status_report(&args).map(Report::Status),
         Command::Check(args) => check_report(&args).map(Report::Check),
         Command::Bump(args) => bump_report(&args).map(Report::Bump),
@@ -78,6 +95,7 @@ const fn invokes_external_tools(command: &Command) -> bool {
         Command::Release(args) => !matches!(args.step, Some(ReleaseStep::Trust(_))),
         Command::Instructions
         | Command::Skill
+        | Command::Init(_)
         | Command::Status(_)
         | Command::Check(_)
         | Command::Render(_)

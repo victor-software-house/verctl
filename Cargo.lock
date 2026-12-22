@@ -521,6 +521,7 @@ checksum = "4ce6a77edd15431085f90ef77eda8146f83ef5c74fa7474fd9280cd0f54089f2"
 dependencies = [
  "anstyle",
  "ctl-text",
+ "rustix",
  "terminal_size",
 ]
 

@@ -6,9 +6,10 @@ use super::{render_instructions, render_skill};
 use crate::{forge, git, release, templates};
 
 const EXAMPLE_MISE: &str = "examples/mise.toml";
-const EXPECTED_COMMANDS: [&str; 10] = [
+const EXPECTED_COMMANDS: [&str; 11] = [
     "instructions",
     "skill",
+    "init",
     "status",
     "check",
     "bump",
