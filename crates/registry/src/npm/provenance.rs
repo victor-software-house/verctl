@@ -193,7 +193,7 @@ pub fn build_github_slsa_statement(
     tarball_bytes: &[u8],
     ctx: &GithubProvenanceContext,
 ) -> Value {
-    let sha512_hex = hex_lower(&Sha512::digest(tarball_bytes));
+    let sha512_hex = verctl_core::hex_lower(&Sha512::digest(tarball_bytes));
     let server = ctx.server_url.trim_end_matches('/');
     let repo_url = format!("{server}/{}", ctx.repository);
     let invocation_id = format!(
@@ -385,18 +385,6 @@ fn wrap_pem(label: &str, b64: &str) -> String {
         }
     }
     let _ = writeln!(out, "-----END {label}-----");
-    out
-}
-
-fn hex_lower(bytes: &[u8]) -> String {
-    const HEX: [char; 16] = [
-        '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
-    ];
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &b in bytes {
-        out.push(HEX[usize::from(b >> 4)]);
-        out.push(HEX[usize::from(b & 0x0f)]);
-    }
     out
 }
 

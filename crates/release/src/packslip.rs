@@ -42,7 +42,7 @@
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::{env, fmt};
 
@@ -510,8 +510,19 @@ fn private_file(path: &Path) -> io::Result<File> {
 fn sha256(path: &Path) -> Result<String> {
     let mut file = File::open(path).with_context(|| path.display().to_string())?;
     let mut hasher = Sha256::new();
-    io::copy(&mut file, &mut hasher).with_context(|| path.display().to_string())?;
-    Ok(format!("{:x}", hasher.finalize()))
+    let mut buf = [0_u8; 8192];
+    loop {
+        let read = file
+            .read(&mut buf)
+            .with_context(|| path.display().to_string())?;
+        if read == 0 {
+            break;
+        }
+        if let Some(chunk) = buf.get(..read) {
+            hasher.update(chunk);
+        }
+    }
+    Ok(verctl_core::hex_lower(&hasher.finalize()))
 }
 
 /// `path` as UTF-8, which every argv verctl runs is.

@@ -46,6 +46,10 @@ deny = [
 ]
 skip = [
     { crate = "base64@0.22", reason = "octocrab 0.55.0, the latest release, requires base64 0.22, and reqwest 0.13.5 requires 0.23" },
+    { crate = "block-buffer@0.10", reason = "octocrab 0.55.0, the latest release, requires digest 0.10 and block-buffer 0.10 while sha2 0.11 requires 0.12" },
+    { crate = "cpufeatures@0.2", reason = "octocrab 0.55.0, the latest release, requires sha2 0.10 and cpufeatures 0.2 while sha2 0.11 requires 0.3" },
+    { crate = "crypto-common@0.1", reason = "octocrab 0.55.0, the latest release, requires digest 0.10 and crypto-common 0.1 while sha2 0.11 requires 0.2" },
+    { crate = "digest@0.10", reason = "octocrab 0.55.0, the latest release, requires digest 0.10 while sha2 0.11 requires 0.11" },
     { crate = "getrandom@0.2", reason = "octocrab 0.55.0, the latest release, requires getrandom 0.2" },
     { crate = "hashbrown@0.14", reason = "dashmap 6.2.1, the latest release, which gix-tempfile takes, requires hashbrown 0.14" },
     { crate = "hashbrown@0.16", reason = "clru 0.6.3 and gix-status 0.38.0, the latest releases, require hashbrown 0.16" },
@@ -53,6 +57,7 @@ skip = [
     { crate = "parking_lot@0.12", reason = "prodash 31.0.1 requires parking_lot 0.12 while gix 0.91.0 requires 0.13" },
     { crate = "parking_lot_core@0.9", reason = "dashmap 6.2.1 and parking_lot 0.12 require parking_lot_core 0.9 while parking_lot 0.13 requires 0.10" },
     { crate = "redox_syscall@0.5", reason = "parking_lot_core 0.9 requires redox_syscall 0.5 while parking_lot_core 0.10 requires 0.9" },
+    { crate = "sha2@0.10", reason = "octocrab 0.55.0, the latest release, requires sha2 0.10 while verctl uses sha2 0.11 for Apple Silicon hardware SHA acceleration" },
     { crate = "syn@2", reason = "garde_derive 0.23.0, the latest release, and other derive crates require syn 2" },
 ]
 
