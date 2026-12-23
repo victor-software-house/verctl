@@ -3,13 +3,16 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
-use octocrab::Octocrab;
+use bytes::Bytes;
+use ctl_core::forge::github::GitHubClient;
+use ctl_core::forge::github::generated::client::ReposGetReleaseParams;
 use reqwest::redirect::Policy;
+use reqwest::{Client as HttpClient, Error as HttpError};
 use tokio::time;
 use verctl_core::repo::Repo;
 
 use crate::release_state::{ReleaseList, ReleaseRecord, find_release};
-use crate::{asset_upload, block, client};
+use crate::{asset_upload, block, client, map_rest_error};
 
 /// The hex SHA-256 that GitHub stores for asset `name` in the `tag` Release.
 /// It comes from the `digest` of the asset (`sha256:<hex>`, see
@@ -28,18 +31,18 @@ use crate::{asset_upload, block, client};
 /// [release assets]: https://docs.github.com/en/rest/releases/assets
 pub fn asset_sha256(token: &str, repo: &Repo, tag: &str, name: &str) -> Result<String> {
     block(async {
-        let crab = client(token)?;
-        asset_sha256_with(&crab, repo, tag, name).await
+        let gh = client(token)?;
+        asset_sha256_with(&gh, repo, tag, name).await
     })
 }
 
 pub(crate) async fn asset_sha256_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     tag: &str,
     name: &str,
 ) -> Result<String> {
-    let release = upload_target(crab, repo, Target::Tag(tag)).await?;
+    let release = upload_target(gh, repo, Target::Tag(tag)).await?;
     let asset = release
         .assets
         .iter()
@@ -62,8 +65,8 @@ pub(crate) async fn asset_sha256_with(
 /// Release exists for `tag`.
 pub fn uploaded_assets(token: &str, repo: &Repo, tag: &str) -> Result<Vec<String>> {
     block(async {
-        let crab = client(token)?;
-        let release = upload_target(&crab, repo, Target::Tag(tag)).await?;
+        let gh = client(token)?;
+        let release = upload_target(&gh, repo, Target::Tag(tag)).await?;
         Ok(release.uploaded().into_iter().map(str::to_owned).collect())
     })
 }
@@ -106,21 +109,21 @@ pub fn download_release_assets(
     dir: &Path,
 ) -> Result<Vec<AssetFile>> {
     block(async {
-        let crab = client(token)?;
-        download_release_assets_with(&crab, token, repo, tag, names, dir).await
+        let gh = client(token)?;
+        download_release_assets_with(&gh, token, repo, tag, names, dir).await
     })
 }
 
 pub(crate) async fn download_release_assets_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     token: &str,
     repo: &Repo,
     tag: &str,
     names: &[&str],
     dir: &Path,
 ) -> Result<Vec<AssetFile>> {
-    let release = upload_target(crab, repo, Target::Tag(tag)).await?;
-    let http = reqwest::Client::builder()
+    let release = upload_target(gh, repo, Target::Tag(tag)).await?;
+    let http = HttpClient::builder()
         .redirect(Policy::none())
         .user_agent(format!("verctl/{}", env!("CARGO_PKG_VERSION")))
         .timeout(DOWNLOAD_TIMEOUT)
@@ -162,7 +165,7 @@ pub(crate) async fn download_release_assets_with(
 /// The bytes of the asset at `url`: its API URL with the token, then the
 /// storage URL GitHub redirects to, without it. An error names `url` and
 /// never the storage URL, whose query string signs the download.
-async fn download_asset(http: &reqwest::Client, token: &str, url: &str) -> Result<bytes::Bytes> {
+async fn download_asset(http: &HttpClient, token: &str, url: &str) -> Result<Bytes> {
     use reqwest::header::{ACCEPT, LOCATION};
     let response = http
         .get(url)
@@ -181,14 +184,14 @@ async fn download_asset(http: &reqwest::Client, token: &str, url: &str) -> Resul
         http.get(location)
             .send()
             .await
-            .map_err(reqwest::Error::without_url)
+            .map_err(HttpError::without_url)
             .with_context(|| format!("GET the storage URL {url} redirects to"))?
     } else {
         response
     };
     let response = response
         .error_for_status()
-        .map_err(reqwest::Error::without_url)
+        .map_err(HttpError::without_url)
         .with_context(|| format!("GET {url}"))?;
     ensure!(
         response.status().is_success(),
@@ -198,7 +201,7 @@ async fn download_asset(http: &reqwest::Client, token: &str, url: &str) -> Resul
     response
         .bytes()
         .await
-        .map_err(reqwest::Error::without_url)
+        .map_err(HttpError::without_url)
         .with_context(|| format!("read {url}"))
 }
 
@@ -247,11 +250,10 @@ fn upload(token: &str, repo: &Repo, target: Target<'_>, tarball: &Path) -> Resul
         .and_then(|name| name.to_str())
         .context("asset name")?
         .to_owned();
-    let body =
-        bytes::Bytes::from(fs::read(tarball).with_context(|| tarball.display().to_string())?);
+    let body = Bytes::from(fs::read(tarball).with_context(|| tarball.display().to_string())?);
     block(async {
-        let crab = client(token)?;
-        upload_release_asset_with(&crab, repo, target, &name, body, &UPLOAD_SETTLE_DELAYS).await
+        let gh = client(token)?;
+        upload_release_asset_with(&gh, repo, target, &name, body, &UPLOAD_SETTLE_DELAYS).await
     })
 }
 
@@ -276,45 +278,51 @@ pub(crate) enum Target<'a> {
 }
 
 /// The Release `target` names.
-async fn upload_target(crab: &Octocrab, repo: &Repo, target: Target<'_>) -> Result<ReleaseRecord> {
+async fn upload_target(
+    gh: &GitHubClient,
+    repo: &Repo,
+    target: Target<'_>,
+) -> Result<ReleaseRecord> {
     match target {
-        Target::Tag(tag) => find_release(crab, repo, tag, &ReleaseList::default())
+        Target::Tag(tag) => find_release(gh, repo, tag, &ReleaseList::default())
             .await?
             .with_context(|| format!("release {tag} does not exist")),
-        Target::Id { id, tag } => crab
-            .get(
-                format!(
-                    "/repos/{owner}/{name}/releases/{id}",
-                    owner = repo.owner,
-                    name = repo.name
-                ),
-                None::<&()>,
-            )
-            .await
-            .with_context(|| format!("read release {tag} (id {id})")),
+        Target::Id { id, tag } => {
+            let release_id = i64::try_from(id).context("release id out of range")?;
+            let params = ReposGetReleaseParams {
+                owner: repo.owner.clone(),
+                repo: repo.name.clone(),
+                release_id,
+            };
+            match gh.rest().repos_get_release(params).send().await {
+                Ok(resp) => Ok(ReleaseRecord::from_api(resp.into_value())),
+                Err(error) => Err(map_rest_error(gh, "repos_get_release", error).await)
+                    .with_context(|| format!("read release {tag} (id {id})")),
+            }
+        }
     }
 }
 
 pub(crate) async fn upload_release_asset_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     target: Target<'_>,
     name: &str,
-    body: bytes::Bytes,
+    body: Bytes,
     settle: &[Duration],
 ) -> Result<String> {
     let tag = match target {
         Target::Tag(tag) | Target::Id { tag, id: _ } => tag,
     };
-    let release = upload_target(crab, repo, target).await?;
+    let release = upload_target(gh, repo, target).await?;
     if release.uploaded().contains(&name) {
         return Ok(format!("already {name}"));
     }
     let uploaded =
-        asset_upload::post_release_asset(crab, repo, release.id, &release.upload_url, name, body)
+        asset_upload::post_release_asset(gh, repo, release.id, &release.upload_url, name, body)
             .await?;
     match uploaded {
-        Ok(asset) => Ok(asset.browser_download_url.to_string()),
+        Ok(asset) => Ok(asset.browser_download_url),
         // Two runs can release the same commit, and both build every asset.
         // The tarballs differ in bytes (tar records file times), so a digest
         // cannot separate a duplicate from a mismatch. The name carries the
@@ -323,7 +331,7 @@ pub(crate) async fn upload_release_asset_with(
         Err(error) if asset_upload::is_already_exists(&error) => {
             let mut delays = settle.iter();
             loop {
-                let release = upload_target(crab, repo, target).await?;
+                let release = upload_target(gh, repo, target).await?;
                 let asset = release
                     .assets
                     .iter()

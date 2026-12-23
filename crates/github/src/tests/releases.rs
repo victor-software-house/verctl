@@ -270,10 +270,10 @@ async fn a_forbidden_release_names_the_workflows_permission() {
     .await
     .unwrap_err();
     let message = format!("{error:#}");
-    insta::assert_snapshot!(message, @"
-    GitHub refused to create v1.0.0 at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. When that commit's .github/workflows differ from the default branch, the Releases API also needs workflows: write, which GITHUB_TOKEN lacks; rerun verctl release at that commit with a token that has it: create GitHub release: GitHub: Resource not accessible by integration
-    Documentation URL: https://docs.github.com/rest/releases/releases#create-a-release
-    ");
+    insta::assert_snapshot!(
+        message,
+        @r#"GitHub refused to create v1.0.0 at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. When that commit's .github/workflows differ from the default branch, the Releases API also needs workflows: write, which GITHUB_TOKEN lacks; rerun verctl release at that commit with a token that has it: create GitHub release: GitHub API `repos_create_release` failed with HTTP 403: {"documentation_url":"https://docs.github.com/rest/releases/releases#create-a-release","message":"Resource not accessible by integration"}"#
+    );
     assert!(
         error.downcast_ref::<crate::ReleaseRefused>().is_some(),
         "{message}"

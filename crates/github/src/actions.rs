@@ -1,9 +1,16 @@
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use ctl_core::forge::github::generated::client::{
+    ActionsListWorkflowRunsParams, ReposGetBranchRulesParams,
+};
+use ctl_core::forge::github::generated::types::PageDeploymentId;
+use ctl_core::forge::github::generated::types::read::RepositoryRuleDetailed as BranchRule;
+use reqwest::{Client as HttpClient, Error as HttpError, Response as HttpResponse};
+use serde_json::Value;
 use verctl_core::repo::Repo;
 
-use crate::{block, client, lookup_failed};
+use crate::{block, client, lookup_failed, map_rest_error};
 
 /// A workflow run that has not ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,36 +43,42 @@ pub fn active_run(
     workflow: &str,
     sha: &str,
 ) -> Result<Option<ActiveRun>> {
-    #[derive(serde::Deserialize)]
-    struct Run {
-        html_url: String,
-        head_sha: String,
-        status: Option<String>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Runs {
-        workflow_runs: Vec<Run>,
-    }
     block(async {
-        let crab = client(token)?;
-        let runs: Runs = crab
-            .get(
-                format!(
-                    "/repos/{owner}/{name}/actions/workflows/{workflow}/runs?head_sha={sha}&per_page=100",
-                    owner = repo.owner,
-                    name = repo.name
-                ),
-                None::<&()>,
-            )
-            .await
-            .map_err(|error| lookup_failed(error, format!("list the runs of {workflow}")))?;
+        let gh = client(token)?;
+        let params = ActionsListWorkflowRunsParams {
+            owner: repo.owner.clone(),
+            repo: repo.name.clone(),
+            workflow_id: PageDeploymentId::Text(Box::new(workflow.to_owned())),
+            head_sha: Some(sha.to_owned()),
+            per_page: Some(100),
+            actor: None,
+            branch: None,
+            check_suite_id: None,
+            created: None,
+            event: None,
+            exclude_pull_requests: None,
+            page: None,
+            status: None,
+        };
+        let runs = match gh.rest().actions_list_workflow_runs(params).send().await {
+            Ok(resp) => resp.into_value().body,
+            Err(error) => {
+                let err = map_rest_error(&gh, "actions_list_workflow_runs", error).await;
+                return Err(lookup_failed(err, format!("list the runs of {workflow}")));
+            }
+        };
         Ok(runs
             .workflow_runs
+            .unwrap_or_default()
             .into_iter()
             .find(|run| {
-                run.head_sha.eq_ignore_ascii_case(sha) && run.status.as_deref() != Some("completed")
+                run.head_sha
+                    .as_deref()
+                    .is_some_and(|head| head.eq_ignore_ascii_case(sha))
+                    && run.status.as_deref() != Some("completed")
             })
-            .map(|run| ActiveRun { url: run.html_url }))
+            .and_then(|run| run.html_url)
+            .map(|url| ActiveRun { url }))
     })
 }
 
@@ -81,26 +94,58 @@ pub fn active_run(
 ///
 /// [get rules for a branch]: https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch
 pub fn branch_rule_types(token: &str, repo: &Repo, branch: &str) -> Result<Vec<String>> {
-    #[derive(serde::Deserialize)]
-    struct Rule {
-        #[serde(rename = "type")]
-        rule_name: String,
-    }
     block(async {
-        let crab = client(token)?;
-        let rules: Vec<Rule> = crab
-            .get(
-                format!(
-                    "/repos/{owner}/{name}/rules/branches/{branch}",
-                    owner = repo.owner,
-                    name = repo.name
-                ),
-                None::<&()>,
-            )
-            .await
-            .with_context(|| format!("read the rules of {branch}"))?;
-        Ok(rules.into_iter().map(|rule| rule.rule_name).collect())
+        let gh = client(token)?;
+        let params = ReposGetBranchRulesParams {
+            owner: repo.owner.clone(),
+            repo: repo.name.clone(),
+            branch: branch.to_owned(),
+            page: None,
+            per_page: None,
+        };
+        let rules = match gh.rest().repos_get_branch_rules(params).send().await {
+            Ok(resp) => resp.into_value(),
+            Err(error) => {
+                return Err(map_rest_error(&gh, "repos_get_branch_rules", error).await)
+                    .with_context(|| format!("read the rules of {branch}"));
+            }
+        };
+        Ok(rules.iter().filter_map(rule_type_name).collect())
     })
+}
+
+fn rule_type_name(rule: &BranchRule) -> Option<String> {
+    let known = match rule {
+        BranchRule::Creation(_) => "creation",
+        BranchRule::Update(_) => "update",
+        BranchRule::Deletion(_) => "deletion",
+        BranchRule::RequiredLinearHistory(_) => "required_linear_history",
+        BranchRule::MergeQueue(_) => "merge_queue",
+        BranchRule::RequiredDeployments(_) => "required_deployments",
+        BranchRule::RequiredSignatures(_) => "required_signatures",
+        BranchRule::PullRequest(_) => "pull_request",
+        BranchRule::RequiredStatusChecks(_) => "required_status_checks",
+        BranchRule::NonFastForward(_) => "non_fast_forward",
+        BranchRule::CommitMessagePattern(_) => "commit_message_pattern",
+        BranchRule::CommitAuthorEmailPattern(_) => "commit_author_email_pattern",
+        BranchRule::CommitterEmailPattern(_) => "committer_email_pattern",
+        BranchRule::BranchNamePattern(_) => "branch_name_pattern",
+        BranchRule::TagNamePattern(_) => "tag_name_pattern",
+        BranchRule::Workflows(_) => "workflows",
+        BranchRule::CodeScanning(_) => "code_scanning",
+        BranchRule::CodeQuality(_) => "code_quality",
+        BranchRule::CodeCoverage(_) => "code_coverage",
+        BranchRule::CopilotCodeReview(_) => "copilot_code_review",
+        BranchRule::LicenseComplianceScanning(_) => "license_compliance_scanning",
+        BranchRule::FilePathRestriction(_) => "file_path_restriction",
+        BranchRule::MaxFilePathLength(_) => "max_file_path_length",
+        BranchRule::FileExtensionRestriction(_) => "file_extension_restriction",
+        BranchRule::MaxFileSize(_) => "max_file_size",
+        BranchRule::Unknown(raw) => {
+            return raw.get("type").and_then(Value::as_str).map(str::to_owned);
+        }
+    };
+    Some(known.to_owned())
 }
 
 /// Request a GitHub Actions OIDC JWT from `request_url` for `audience`, using
@@ -124,7 +169,7 @@ pub fn fetch_oidc_token(
         jwt: String,
     }
     block(async {
-        let http = reqwest::Client::builder()
+        let http = HttpClient::builder()
             .user_agent(format!("verctl/{}", env!("CARGO_PKG_VERSION")))
             .timeout(timeout)
             .build()
@@ -135,13 +180,13 @@ pub fn fetch_oidc_token(
             .bearer_auth(request_token)
             .send()
             .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(reqwest::Error::without_url)
+            .and_then(HttpResponse::error_for_status)
+            .map_err(HttpError::without_url)
             .with_context(|| format!("request the OIDC token from {url_env_name}"))?;
         let body = response
             .bytes()
             .await
-            .map_err(reqwest::Error::without_url)
+            .map_err(HttpError::without_url)
             .with_context(|| format!("read the OIDC token from {url_env_name}"))?;
         let issued: Issued = serde_json::from_slice(&body)
             .ok()

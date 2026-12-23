@@ -377,7 +377,7 @@ async fn a_release_tag_on_a_tree_fails_status() {
         status_with_tag_lookup(tag_ref("tree", "2222222222222222222222222222222222222222")).await;
     assert!(!output.status.success(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("tag v1.0.0 names Tree"), "{stderr}");
+    assert!(stderr.contains("tag v1.0.0 names tree"), "{stderr}");
 }
 
 /// A 401 is GitHub's answer to a bad token, and a 403 without a spent rate

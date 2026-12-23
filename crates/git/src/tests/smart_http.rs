@@ -1,13 +1,86 @@
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+use std::path::Path;
+
+use anyhow::{Context, Result};
 use tokio::task;
 use verctl_test_support::{GitScenario, Suite};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
-use super::super::{Sideband, parse_receive_status, push_branch};
-use super::{commit_cargo_change, info_refs_body, pkt, push_via_blocking, sideband_response};
-use crate::commit::{absolute_workdir, write_commit_on_branch};
+use crate::commit::{absolute_workdir, push_branch, write_commit_on_branch};
 use crate::discover;
+
+fn pkt(line: &[u8]) -> Vec<u8> {
+    let total = line.len() + 4;
+    let mut out = format!("{total:04x}").into_bytes();
+    out.extend_from_slice(line);
+    out
+}
+
+fn info_refs_body(refs: &[(&str, &str)], caps: &str) -> Vec<u8> {
+    let mut body = Vec::new();
+    body.extend_from_slice(&pkt(b"# service=git-receive-pack\n"));
+    body.extend_from_slice(b"0000");
+    for (index, (oid, name)) in refs.iter().enumerate() {
+        let line = if index == 0 {
+            format!("{oid} {name}\0{caps}\n")
+        } else {
+            format!("{oid} {name}\n")
+        };
+        body.extend_from_slice(&pkt(line.as_bytes()));
+    }
+    body.extend_from_slice(b"0000");
+    body
+}
+
+fn sideband_response(band2_msg: Option<&str>, status_lines: &[&str]) -> Vec<u8> {
+    let mut body = Vec::new();
+    if let Some(msg) = band2_msg {
+        let mut payload = vec![2_u8];
+        payload.extend_from_slice(msg.as_bytes());
+        body.extend_from_slice(&pkt(&payload));
+    }
+    let mut inner = Vec::new();
+    for line in status_lines {
+        inner.extend_from_slice(&pkt(format!("{line}\n").as_bytes()));
+    }
+    inner.extend_from_slice(b"0000");
+    let mut band1 = vec![1_u8];
+    band1.extend_from_slice(&inner);
+    body.extend_from_slice(&pkt(&band1));
+    body.extend_from_slice(b"0000");
+    body
+}
+
+fn commit_cargo_change(repo_dir: &Path, message: &str) -> Result<gix::ObjectId> {
+    let repo = discover(repo_dir)?;
+    let workdir = absolute_workdir(&repo)?;
+    let parent = repo.head_commit()?;
+    write_commit_on_branch(
+        &repo,
+        &workdir,
+        &parent,
+        "verctl/release/main",
+        message,
+        &[repo_dir.join("Cargo.toml")],
+    )?
+    .context("expected Cargo.toml commit")
+}
+
+async fn push_via_blocking(
+    repo_path: &Path,
+    server: &MockServer,
+    new_oid: gix::ObjectId,
+    token: &str,
+) -> Result<()> {
+    let repo_path = repo_path.to_path_buf();
+    let url = format!("{}/owner/repo.git", server.uri());
+    let token = token.to_owned();
+    task::spawn_blocking(move || {
+        let repo = discover(&repo_path)?;
+        push_branch(&repo, &url, "verctl/release/main", new_oid, &token)
+    })
+    .await
+    .context("join push task")?
+}
 
 #[tokio::test]
 async fn smart_http_push_discovers_refs_and_posts_pack_v2() {
@@ -20,32 +93,17 @@ async fn smart_http_push_discovers_refs_and_posts_pack_v2() {
     let base_sha = built.sha("base").to_owned();
     built.root().file("Cargo.toml", "version = \"0.1.1\"\n");
 
-    let repo = discover(built.path()).unwrap();
-    let workdir = absolute_workdir(&repo).unwrap();
-    let parent = repo.head_commit().unwrap();
-    let new_oid = write_commit_on_branch(
-        &repo,
-        &workdir,
-        &parent,
-        "verctl/release/main",
-        "chore(release): version packages",
-        &[built.path().join("Cargo.toml")],
-    )
-    .unwrap()
-    .expect("commit oid");
+    let new_oid = commit_cargo_change(built.path(), "chore(release): version packages").unwrap();
     let new_hex = new_oid.to_string();
 
     let token = "ghs_secret_smart_http_token_99";
-    let expected_auth = format!(
-        "Basic {}",
-        STANDARD.encode(format!("x-access-token:{token}"))
-    );
+    let expected_auth = "Basic eC1hY2Nlc3MtdG9rZW46Z2hzX3NlY3JldF9zbWFydF9odHRwX3Rva2VuXzk5";
     let server = MockServer::start().await;
 
     Mock::given(matchers::method("GET"))
         .and(matchers::path("/owner/repo.git/info/refs"))
         .and(matchers::query_param("service", "git-receive-pack"))
-        .and(matchers::header("authorization", expected_auth.as_str()))
+        .and(matchers::header("authorization", expected_auth))
         .respond_with(ResponseTemplate::new(200).set_body_bytes(info_refs_body(
             &[(&base_sha, "refs/heads/main")],
             "report-status side-band-64k",
@@ -55,7 +113,7 @@ async fn smart_http_push_discovers_refs_and_posts_pack_v2() {
 
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/owner/repo.git/git-receive-pack"))
-        .and(matchers::header("authorization", expected_auth.as_str()))
+        .and(matchers::header("authorization", expected_auth))
         .and(matchers::header(
             "content-type",
             "application/x-git-receive-pack-request",
@@ -67,16 +125,9 @@ async fn smart_http_push_discovers_refs_and_posts_pack_v2() {
         .mount(&server)
         .await;
 
-    let repo_path = built.path().to_path_buf();
-    let url = format!("{}/owner/repo.git", server.uri());
-    let push_url = url.clone();
-    task::spawn_blocking(move || {
-        let repo = discover(&repo_path)?;
-        push_branch(&repo, &push_url, "verctl/release/main", new_oid, token)
-    })
-    .await
-    .unwrap()
-    .expect("smart HTTP push succeeded");
+    push_via_blocking(built.path(), &server, new_oid, token)
+        .await
+        .expect("smart HTTP push succeeded");
 
     let requests = server.received_requests().await.unwrap();
     let post = requests
@@ -95,45 +146,6 @@ async fn smart_http_push_discovers_refs_and_posts_pack_v2() {
     assert!(
         post.body.windows(4).any(|window| window == b"PACK"),
         "missing PACK v2 payload"
-    );
-}
-
-#[test]
-fn receive_status_reports_rejections_and_redacts_token() {
-    let token = "ghs_secret_smart_http_token_99";
-    let rejected = sideband_response(
-        Some("protected branch"),
-        &[
-            "unpack ok",
-            "ng refs/heads/verctl/release/main pre-receive hook declined",
-        ],
-    );
-    let err = parse_receive_status(
-        &rejected,
-        "refs/heads/verctl/release/main",
-        Sideband::Enabled,
-        token,
-    )
-    .unwrap_err();
-    assert_eq!(
-        format!("{err:#}"),
-        "git push rejected refs/heads/verctl/release/main pre-receive hook declined (remote: protected branch)"
-    );
-
-    let mut band3 = vec![3_u8];
-    band3.extend_from_slice(format!("fatal: denied {token}").as_bytes());
-    let mut fatal_body = pkt(&band3);
-    fatal_body.extend_from_slice(b"0000");
-    let err = parse_receive_status(
-        &fatal_body,
-        "refs/heads/verctl/release/main",
-        Sideband::Enabled,
-        token,
-    )
-    .unwrap_err();
-    assert_eq!(
-        format!("{err:#}"),
-        "git push remote error: fatal: denied <redacted>"
     );
 }
 
@@ -262,9 +274,9 @@ async fn smart_http_push_handles_non_sideband_and_http_errors_with_redaction() {
     let err = push_via_blocking(built.path(), &unauthorized_server, new_oid, token)
         .await
         .unwrap_err();
-    assert_eq!(
+    insta::assert_snapshot!(
         format!("{err:#}"),
-        "git push ref discovery failed (HTTP 401): unauthorized for <redacted>"
+        @"git push GET info/refs failed with HTTP 401: unauthorized for <redacted>"
     );
 
     let failed_receive_server = MockServer::start().await;
@@ -287,8 +299,8 @@ async fn smart_http_push_handles_non_sideband_and_http_errors_with_redaction() {
     let err = push_via_blocking(built.path(), &failed_receive_server, new_oid, token)
         .await
         .unwrap_err();
-    assert_eq!(
+    insta::assert_snapshot!(
         format!("{err:#}"),
-        "git push rejected by server (HTTP 500): server rejected <redacted>"
+        @"git push POST git-receive-pack failed with HTTP 500: server rejected <redacted>"
     );
 }

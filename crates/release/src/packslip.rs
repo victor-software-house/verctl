@@ -209,7 +209,7 @@ impl Context {
             repo: forge::repo(root)?,
             server: github_server_url(),
             api: env_or("GITHUB_API_URL", "https://api.github.com"),
-            token: release::env_token(),
+            token: release::try_env_token()?,
             oidc,
         })
     }

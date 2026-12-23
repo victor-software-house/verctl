@@ -10,7 +10,6 @@ mod branches;
 mod commit;
 mod history;
 mod merge_base;
-mod push;
 mod remote;
 mod signing;
 mod status;

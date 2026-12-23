@@ -1,12 +1,17 @@
-//! GitHub REST client for `verctl` pull requests, Releases, drafts, tags,
-//! branch rules, and workflow runs.
+//! GitHub REST (`2026-03-10`) and GraphQL client for `verctl` pull requests,
+//! Releases, drafts, tags, branch rules, and workflow runs, backed by
+//! `ctl-core`'s `ctl-forge` crate.
 
-use std::{env, io};
+use std::{env, fmt};
 
-use anyhow::{Context, Result};
-use http::HeaderValue;
-use octocrab::Octocrab;
-use tokio::runtime::Builder;
+use anyhow::{Context, Error, Result};
+use bytes::Bytes;
+use ctl_core::forge::github::generated::client::Error as RestError;
+use ctl_core::forge::github::{GitHubClient, GitHubConfig, GitHubError};
+use ctl_core::forge::{AllowedHosts, BlockingRunner, TokenResolver};
+use ctl_core::git::normalize_host;
+use reqwest::header::{HeaderMap, RETRY_AFTER};
+use verctl_core::env::github_server_url;
 pub use verctl_core::env::{
     default_branch_of, event_default_branch, event_is_merge_group, is_merge_group,
     pull_request_number, write_github_output as write_output,
@@ -109,94 +114,286 @@ pub fn base_branch_with(
 }
 
 /// `error` under `context`, marked as a [`lookup::Unavailable`] when GitHub
-/// gave no answer.
-/// That covers two cases.
-/// The request failed in transport (DNS, connect, a timeout, a connection
-/// dropped while the body was read).
-/// Or GitHub answered with a 5xx or a rate limit after the retries of
-/// octocrab.
-/// [`lookup::no_answer`] separates those statuses from the rest.
+/// gave no answer: transport failure, 5xx HTTP status, or rate-limit refusal.
 ///
-/// Any other answer, such as a 401 or a plain 403, stays an error.
-///
-/// octocrab 0.54.5 turns every non-2xx answer into `GitHub` with its status
-/// and headers, whatever the body contains.
-/// Its `map_github_error` falls back to the body text when the body is not
-/// GitHub JSON.
-/// An HTML 502 from a proxy therefore keeps its status.
-///
-/// A transport failure reaches octocrab as `Service` from the HTTP client.
-/// It also arrives as `Hyper` while octocrab reads a body, alone or inside
-/// `Service`.
-/// `Service` also carries a request that the client blocks before sending.
-/// It counts only when an I/O or body error caused it.
-pub(crate) fn lookup_failed(error: octocrab::Error, context: String) -> anyhow::Error {
-    let refused = matches!(&error, octocrab::Error::GitHub { source, backtrace: _ }
-    if lookup::no_answer(
-        source.status_code.as_u16(),
-        source
-            .headers
-            .as_ref()
-            .and_then(|headers| headers.get("x-ratelimit-remaining"))
-            .map(HeaderValue::as_bytes),
-    ));
-    let body = matches!(
-        &error,
-        octocrab::Error::Hyper {
-            source: _,
-            backtrace: _
-        }
-    );
-    let service = matches!(
-        &error,
-        octocrab::Error::Service {
-            source: _,
-            backtrace: _
-        }
-    );
-    let error = anyhow::Error::new(error);
-    let transport = service
-        && error.chain().any(|cause| {
-            cause.is::<io::Error>()
-                || matches!(
-                    cause.downcast_ref::<octocrab::Error>(),
-                    Some(octocrab::Error::Hyper {
-                        source: _,
-                        backtrace: _
-                    })
-                )
-        });
-    let error = error.context(context);
-    if refused || body || transport { lookup::unavailable(error) } else { error }
+/// Any other answer, such as a 401 or a plain 403, stays an unmarked error.
+pub(crate) fn lookup_failed(error: GitHubError, context: String) -> Error {
+    let unavailable = error.is_rate_limited()
+        || matches!(
+            &error,
+            GitHubError::Transport {
+                operation: _,
+                source: _,
+            } | GitHubError::HttpStatus {
+                operation: _,
+                status: 500..=599,
+                rate_limit_remaining: _,
+                retry_after: _,
+                body: _,
+            }
+        );
+    let error = Error::new(error).context(context);
+    if unavailable { lookup::unavailable(error) } else { error }
 }
 
-pub(crate) fn is_not_found(error: &octocrab::Error) -> bool {
-    matches!(error, octocrab::Error::GitHub { source, backtrace: _ } if source.status_code.as_u16() == 404)
+pub(crate) const fn is_not_found(error: &GitHubError) -> bool {
+    matches!(
+        error,
+        GitHubError::HttpStatus {
+            operation: _,
+            status: 404,
+            rate_limit_remaining: _,
+            retry_after: _,
+            body: _,
+        }
+    )
 }
 
-/// A GitHub client for `token`.
-/// It uses the API from `GITHUB_API_URL` when that is set, as on a GitHub
-/// Enterprise Server or a test's mock server.
-/// Otherwise it uses api.github.com.
-pub(crate) fn client(token: &str) -> Result<Octocrab> {
-    let mut builder = Octocrab::builder().personal_token(token.to_owned());
-    if let Ok(base) = env::var("GITHUB_API_URL")
-        && !base.is_empty()
-    {
-        builder = builder.base_uri(base).context("GITHUB_API_URL")?;
+/// Converts a `progeny`-generated REST error into [`GitHubError`], redacting
+/// credentials from every response body and preserving rate-limit headers.
+pub(crate) async fn map_rest_error<E: fmt::Debug>(
+    client: &GitHubClient,
+    operation: &'static str,
+    error: RestError<E>,
+) -> GitHubError {
+    match error {
+        RestError::Request(source) => GitHubError::Transport {
+            operation,
+            source: source.without_url(),
+        },
+        RestError::Declared(resp) => {
+            let status = resp.status().as_u16();
+            let rate_limit_remaining = parse_rate_limit_remaining(resp.headers());
+            let retry_after = parse_retry_after(resp.headers());
+            let raw = resp
+                .raw_body()
+                .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
+            let detail = raw.unwrap_or_else(|| format!("{:?}", resp.into_value()));
+            GitHubError::HttpStatus {
+                operation,
+                status,
+                rate_limit_remaining,
+                retry_after,
+                body: client.token().redact(detail.trim()),
+            }
+        }
+        RestError::UnexpectedStatus(resp) => {
+            let status = resp.status().as_u16();
+            let rate_limit_remaining = parse_rate_limit_remaining(resp.headers());
+            let retry_after = parse_retry_after(resp.headers());
+            let body = match resp.bytes().await {
+                Ok(bytes) => {
+                    let raw = String::from_utf8_lossy(&bytes);
+                    client.token().redact(raw.trim())
+                }
+                Err(read_err) => client.token().redact(&read_err.without_url().to_string()),
+            };
+            GitHubError::HttpStatus {
+                operation,
+                status,
+                rate_limit_remaining,
+                retry_after,
+                body,
+            }
+        }
+        RestError::Decode(err) if !err.status().is_success() => GitHubError::HttpStatus {
+            operation,
+            status: err.status().as_u16(),
+            rate_limit_remaining: None,
+            retry_after: None,
+            body: client.token().redact(&err.to_string()),
+        },
+        other @ (RestError::BodyRead(_)
+        | RestError::Decode(_)
+        | RestError::HeaderDecode(_)
+        | RestError::BodyTooLarge(_)
+        | RestError::DegradedPage(_)
+        | RestError::UnsendablePath {
+            parameter: _,
+            rendered: _,
+        }) => GitHubError::Decode {
+            operation,
+            message: client.token().redact(&other.to_string()),
+        },
     }
-    builder.build().context("GitHub client")
+}
+
+pub(crate) fn parse_rate_limit_remaining(headers: &HeaderMap) -> Option<u64> {
+    headers
+        .get("x-ratelimit-remaining")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse().ok())
+}
+
+pub(crate) fn parse_retry_after(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+/// Percent-encodes a single URL path segment per RFC 3986 unreserved bytes.
+pub(crate) fn percent_encode_segment(segment: &str) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::with_capacity(segment.len());
+    for byte in segment.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+/// Percent-encodes a multi-segment Git ref path (such as `tags/v1.0.0` or
+/// `heads/verctl/release/main`), preserving literal `/` separators between
+/// segments while encoding special characters inside each segment.
+pub(crate) fn encode_ref_path(ref_path: &str) -> String {
+    ref_path
+        .split('/')
+        .map(percent_encode_segment)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Reads a raw `reqwest::Response` and converts non-success HTTP status codes
+/// into [`GitHubError::HttpStatus`] with rate-limit headers and redacted body.
+pub(crate) async fn read_http_bytes(
+    gh: &GitHubClient,
+    operation: &'static str,
+    response: reqwest::Response,
+) -> Result<Bytes, GitHubError> {
+    let status = response.status();
+    let rate_limit_remaining = parse_rate_limit_remaining(response.headers());
+    let retry_after = parse_retry_after(response.headers());
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|source| GitHubError::Transport {
+            operation,
+            source: source.without_url(),
+        })?;
+    if !status.is_success() {
+        let raw = String::from_utf8_lossy(&bytes);
+        return Err(GitHubError::HttpStatus {
+            operation,
+            status: status.as_u16(),
+            rate_limit_remaining,
+            retry_after,
+            body: gh.token().redact(raw.trim()),
+        });
+    }
+    Ok(bytes)
+}
+
+/// A GitHub client for `token` pinned to `X-GitHub-Api-Version: 2026-03-10`.
+///
+/// Honors `GITHUB_API_URL` (and `GITHUB_GRAPHQL_URL`) when set, as on a GitHub
+/// Enterprise Server or a loopback mock server in tests; otherwise uses
+/// `https://api.github.com`.
+pub(crate) fn client(token: &str) -> Result<GitHubClient> {
+    let mut allowed_hosts = AllowedHosts::github_default();
+    if let Some(host) = extract_https_host(&github_server_url()) {
+        allowed_hosts = allowed_hosts.with_extra(&host);
+    }
+
+    let api_base_url = env::var("GITHUB_API_URL")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    if let Some(base) = api_base_url.as_deref() {
+        if let Some(loopback) = parse_loopback_http_host(base) {
+            allowed_hosts = allowed_hosts
+                .with_extra(&loopback)
+                .allow_insecure_loopback_http();
+        } else if let Some(host) = extract_https_host(base) {
+            allowed_hosts = allowed_hosts.with_extra(&host);
+        }
+    }
+
+    let api_is_loopback = api_base_url
+        .as_deref()
+        .is_some_and(|base| parse_loopback_http_host(base).is_some());
+    let env_graphql_url = env::var("GITHUB_GRAPHQL_URL")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let graphql_url = if api_is_loopback {
+        match env_graphql_url {
+            Some(url) if parse_loopback_http_host(&url).is_some() => Some(url),
+            _ => api_base_url
+                .as_deref()
+                .map(|base| format!("{}/graphql", base.trim_end_matches('/'))),
+        }
+    } else {
+        env_graphql_url
+    };
+    if let Some(url) = graphql_url.as_deref() {
+        if let Some(loopback) = parse_loopback_http_host(url) {
+            allowed_hosts = allowed_hosts
+                .with_extra(&loopback)
+                .allow_insecure_loopback_http();
+        } else if let Some(host) = extract_https_host(url) {
+            allowed_hosts = allowed_hosts.with_extra(&host);
+        }
+    }
+
+    let config = GitHubConfig::builder()
+        .maybe_api_base_url(api_base_url)
+        .maybe_graphql_url(graphql_url)
+        .allowed_hosts(allowed_hosts)
+        .token_resolver(TokenResolver::fixed(token))
+        .user_agent(format!("verctl/{}", env!("CARGO_PKG_VERSION")))
+        .build();
+    GitHubClient::new(&config).context("GitHub client")
+}
+
+#[cfg(test)]
+pub(crate) fn client_with_base(token: &str, base_uri: &str) -> GitHubClient {
+    let mut allowed_hosts = AllowedHosts::github_default();
+    if let Some(loopback) = parse_loopback_http_host(base_uri) {
+        allowed_hosts = allowed_hosts
+            .with_extra(&loopback)
+            .allow_insecure_loopback_http();
+    } else if let Some(host) = extract_https_host(base_uri) {
+        allowed_hosts = allowed_hosts.with_extra(&host);
+    }
+    let graphql_url = format!("{}/graphql", base_uri.trim_end_matches('/'));
+    let config = GitHubConfig::builder()
+        .api_base_url(base_uri)
+        .graphql_url(graphql_url)
+        .allowed_hosts(allowed_hosts)
+        .token_resolver(TokenResolver::fixed(token))
+        .user_agent(format!("verctl/{}", env!("CARGO_PKG_VERSION")))
+        .build();
+    GitHubClient::new(&config).expect("GitHub test client")
+}
+
+fn parse_loopback_http_host(raw: &str) -> Option<String> {
+    let rest = raw.trim().strip_prefix("http://")?;
+    let authority = rest.split('/').next()?;
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = normalize_host(host_port);
+    matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1").then_some(host)
+}
+
+fn extract_https_host(raw: &str) -> Option<String> {
+    let rest = raw.trim().strip_prefix("https://")?;
+    let authority = rest.split('/').next()?;
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = normalize_host(host_port);
+    (!host.is_empty()).then_some(host)
 }
 
 pub(crate) fn block<F, T>(fut: F) -> Result<T>
 where
     F: Future<Output = Result<T>>,
 {
-    Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .context("tokio")?
-        .block_on(fut)
+    BlockingRunner::new().context("tokio")?.block_on(fut)
 }
 
 #[cfg(test)]

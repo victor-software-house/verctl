@@ -1,6 +1,6 @@
 use super::{
     EventPayload, MISE_ENV_MARKERS, github_server_url_from, in_ci_from, is_in_mise_from,
-    queued_pull_request,
+    queued_pull_request, try_env_token_with,
 };
 
 #[test]
@@ -76,4 +76,33 @@ fn event_payload_parses_pull_request_merge_group_and_default_branch() {
         Some(42)
     );
     assert_eq!(queued_pull_request("refs/heads/main"), None);
+}
+
+#[test]
+fn try_env_token_propagates_command_failure_and_caches_successful_command() {
+    assert_eq!(try_env_token_with(None, None, None).unwrap(), None);
+    assert_eq!(
+        try_env_token_with(Some("ghp_primary"), Some("ghp_secondary"), Some("false")).unwrap(),
+        Some("ghp_primary".to_owned())
+    );
+    assert_eq!(
+        try_env_token_with(Some(""), Some("ghp_secondary"), Some("false")).unwrap(),
+        Some("ghp_secondary".to_owned())
+    );
+
+    let err = try_env_token_with(None, None, Some("sh -c 'exit 1'")).unwrap_err();
+    insta::assert_snapshot!(
+        format!("{err:#}"),
+        @"token command `sh` failed with status 1"
+    );
+
+    let cmd = r#"sh -c 'printf ghp_pid_%s "$$"'"#;
+    let first = try_env_token_with(None, None, Some(cmd))
+        .unwrap()
+        .expect("token from command");
+    assert!(first.starts_with("ghp_pid_"), "{first}");
+    let second = try_env_token_with(None, None, Some(cmd))
+        .unwrap()
+        .expect("cached token");
+    assert_eq!(first, second, "cached command must not re-spawn");
 }

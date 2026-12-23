@@ -10,17 +10,20 @@ ignore = []
 [licenses]
 allow = [
     "MIT",
+    "MIT-0",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
     "Unicode-3.0",
-    # subtle, curve25519-dalek, ed25519-dalek (octocrab's JWT signing), encoding_rs, and simple_asn1
+    # subtle, aws-lc-sys, encoding_rs, and simple_asn1
     "BSD-3-Clause",
     # aws-lc-rs and rustls-webpki (TLS and keyless Sigstore signing)
     "ISC",
-    # foldhash, through gix's object cache
+    # foldhash and zlib-rs (gix)
     "Zlib",
-    # webpki-root-certs, the CA roots gix's HTTPS transport verifies against
+    # webpki-root-certs, the CA roots gix/reqwest HTTPS verifies against
     "CDLA-Permissive-2.0",
+    # cynic 3.14 (ctl-forge github-graphql); file-level weak copyleft leaves verctl MIT
+    "MPL-2.0",
 ]
 confidence-threshold = 0.93
 
@@ -38,27 +41,29 @@ highlight = "all"
 deny = [
     { crate = "openssl", reason = "TLS is rustls" },
     { crate = "native-tls", reason = "TLS is rustls" },
-    { crate = "gix", wrappers = ["verctl-git"], reason = "git access stays isolated in verctl-git" },
-    { crate = "octocrab", wrappers = ["verctl-github"], reason = "GitHub API access stays isolated in verctl-github" },
+    { crate = "gix", wrappers = ["verctl-git", "ctl-git"], reason = "git access stays isolated in verctl-git and ctl-git" },
+    { crate = "octocrab", reason = "GitHub API access uses ctl-forge" },
     { crate = "clap", wrappers = ["verctl", "ctl-core", "clap_complete"], reason = "CLI parsing stays isolated in verctl" },
     { crate = "crates-io", wrappers = ["verctl-registry"], reason = "crates.io upload protocol stays isolated in verctl-registry" },
-    { crate = "reqwest", wrappers = ["verctl-git", "verctl-github", "verctl-registry", "gix-transport"], reason = "HTTP requests stay isolated in verctl-git, verctl-github, and verctl-registry" },
+    { crate = "reqwest", wrappers = ["verctl-github", "verctl-registry", "gix-transport", "ctl-git", "ctl-forge"], reason = "HTTP requests stay isolated in verctl-github, verctl-registry, ctl-git, and ctl-forge" },
 ]
 skip = [
-    { crate = "base64@0.22", reason = "octocrab 0.55.0, the latest release, requires base64 0.22, and reqwest 0.13.5 requires 0.23" },
-    { crate = "block-buffer@0.10", reason = "octocrab 0.55.0, the latest release, requires digest 0.10 and block-buffer 0.10 while sha2 0.11 requires 0.12" },
-    { crate = "cpufeatures@0.2", reason = "octocrab 0.55.0, the latest release, requires sha2 0.10 and cpufeatures 0.2 while sha2 0.11 requires 0.3" },
-    { crate = "crypto-common@0.1", reason = "octocrab 0.55.0, the latest release, requires digest 0.10 and crypto-common 0.1 while sha2 0.11 requires 0.2" },
-    { crate = "digest@0.10", reason = "octocrab 0.55.0, the latest release, requires digest 0.10 while sha2 0.11 requires 0.11" },
-    { crate = "getrandom@0.2", reason = "octocrab 0.55.0, the latest release, requires getrandom 0.2" },
+    { crate = "darling@0.20", reason = "cynic-codegen 3.14.0 requires darling 0.20 while bon-macros 3.10.3 requires 0.24" },
+    { crate = "darling_core@0.20", reason = "cynic-codegen 3.14.0 requires darling_core 0.20 while bon-macros 3.10.3 requires 0.24" },
+    { crate = "darling_macro@0.20", reason = "cynic-codegen 3.14.0 requires darling_macro 0.20 while bon-macros 3.10.3 requires 0.24" },
     { crate = "hashbrown@0.14", reason = "dashmap 6.2.1, the latest release, which gix-tempfile takes, requires hashbrown 0.14" },
     { crate = "hashbrown@0.16", reason = "clru 0.6.3 and gix-status 0.38.0, the latest releases, require hashbrown 0.16" },
+    { crate = "heck@0.4", reason = "cynic-codegen 3.14.0 requires heck 0.4 while clap_derive requires 0.5" },
     { crate = "lock_api@0.4", reason = "dashmap 6.2.1 and parking_lot 0.12 require lock_api 0.4 while parking_lot 0.13 requires 0.5" },
     { crate = "parking_lot@0.12", reason = "prodash 31.0.1 requires parking_lot 0.12 while gix 0.91.0 requires 0.13" },
     { crate = "parking_lot_core@0.9", reason = "dashmap 6.2.1 and parking_lot 0.12 require parking_lot_core 0.9 while parking_lot 0.13 requires 0.10" },
     { crate = "redox_syscall@0.5", reason = "parking_lot_core 0.9 requires redox_syscall 0.5 while parking_lot_core 0.10 requires 0.9" },
-    { crate = "sha2@0.10", reason = "octocrab 0.55.0, the latest release, requires sha2 0.10 while verctl uses sha2 0.11 for Apple Silicon hardware SHA acceleration" },
-    { crate = "syn@2", reason = "garde_derive 0.23.0, the latest release, and other derive crates require syn 2" },
+    { crate = "strsim@0.10", reason = "darling_core 0.20 (via cynic-codegen 3.14.0) requires strsim 0.10 while darling_core 0.24 requires 0.11" },
+    { crate = "syn@2", reason = "garde_derive 0.23.0, cynic-codegen 3.14.0, and other derive crates require syn 2" },
+    { crate = "thiserror@1", reason = "cynic-codegen 3.14.0 (via ctl-forge github-graphql) requires thiserror 1 while verctl uses thiserror 2" },
+    { crate = "thiserror-impl@1", reason = "cynic-codegen 3.14.0 (via ctl-forge github-graphql) requires thiserror-impl 1 while verctl uses thiserror-impl 2" },
+    { crate = "windows-link@0.2", reason = "windows-sys requires windows-link 0.2 while newer Windows crates require 0.100/0.101" },
+    { crate = "windows-link@0.100", reason = "jni 0.22.5 (via rustls-platform-verifier) requires windows-link 0.100 while newer Windows crates require 0.101" },
 ]
 
 # Declarations repeated outside [workspace.dependencies], and unused entries.

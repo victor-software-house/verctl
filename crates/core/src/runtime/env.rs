@@ -4,9 +4,12 @@
 use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 use std::{env, fs};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Error, Result, anyhow};
+use ctl_core::forge::{AuthError, TokenResolver};
+use ctl_core::git::normalize_host;
 use serde::Deserialize;
 
 /// The environment variable that supplies a private signing key for
@@ -33,29 +36,108 @@ pub fn is_version_branch(branch: &str) -> bool {
         .is_some_and(|base| !base.is_empty())
 }
 
+/// Process-scoped cache for `VERCTL_GITHUB_TOKEN_CMD` output keyed by the
+/// command string so repeated token lookups never re-spawn the command while
+/// tests changing the command still observe the updated value.
+static TOKEN_CMD_CACHE: OnceLock<Mutex<Option<(String, String)>>> = OnceLock::new();
+
 /// Auth for the commands that call the GitHub API.
+///
+/// Resolves `GITHUB_TOKEN`, else `GH_TOKEN`, else `VERCTL_GITHUB_TOKEN_CMD`
+/// through `ctl_core::forge::TokenResolver`.
 ///
 /// # Errors
 ///
 /// Returns an error when neither `GITHUB_TOKEN` nor `GH_TOKEN` is set to a
-/// non-empty value.
+/// non-empty value and `VERCTL_GITHUB_TOKEN_CMD` is unset or fails.
 pub fn resolve_token() -> Result<String> {
-    env_token().context(
-        "this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN; locally export the same token, since verctl does not read `gh` logins)",
+    try_env_token()?.ok_or_else(|| {
+        anyhow!(
+            "this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN; locally export the same token, since verctl does not read `gh` logins)"
+        )
+    })
+}
+
+/// Resolves `GITHUB_TOKEN`, else `GH_TOKEN`, else `VERCTL_GITHUB_TOKEN_CMD`.
+///
+/// Returns `Ok(None)` only when no credential source is configured. Errors
+/// from executing `VERCTL_GITHUB_TOKEN_CMD` are propagated instead of being
+/// treated as a missing token, and a successful command result is cached per
+/// command string for the lifetime of the process.
+///
+/// # Errors
+///
+/// Returns an error when `VERCTL_GITHUB_TOKEN_CMD` is configured but fails to
+/// execute, exits non-zero, or emits an empty token.
+pub fn try_env_token() -> Result<Option<String>> {
+    try_env_token_with(
+        env::var("GITHUB_TOKEN").ok().as_deref(),
+        env::var("GH_TOKEN").ok().as_deref(),
+        env::var("VERCTL_GITHUB_TOKEN_CMD").ok().as_deref(),
     )
 }
 
-/// `GITHUB_TOKEN`, else `GH_TOKEN`, when set to a non-empty value.
-#[must_use]
-pub fn env_token() -> Option<String> {
-    for key in ["GITHUB_TOKEN", "GH_TOKEN"] {
-        if let Ok(value) = env::var(key)
-            && !value.is_empty()
-        {
-            return Some(value);
+pub(crate) fn try_env_token_with(
+    github_token: Option<&str>,
+    gh_token: Option<&str>,
+    token_cmd: Option<&str>,
+) -> Result<Option<String>> {
+    for raw in [github_token, gh_token] {
+        if let Some(value) = raw.map(str::trim).filter(|value| !value.is_empty()) {
+            return Ok(Some(value.to_owned()));
         }
     }
-    None
+    let Some(command) = token_cmd.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let cache = TOKEN_CMD_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock()
+        && let Some((cached_cmd, cached_token)) = guard.as_ref()
+        && cached_cmd == command
+    {
+        return Ok(Some(cached_token.clone()));
+    }
+    let resolved = resolve_token_command(command)?;
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((command.to_owned(), resolved.clone()));
+    }
+    Ok(Some(resolved))
+}
+
+fn resolve_token_command(command: &str) -> Result<String> {
+    let server = github_server_url();
+    let host = server
+        .strip_prefix("https://")
+        .or_else(|| server.strip_prefix("http://"))
+        .and_then(|rest| rest.split('/').next())
+        .map(normalize_host)
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "github.com".to_owned());
+    let resolver = TokenResolver::builder()
+        .env_vars(Vec::<String>::new())
+        .command(command.to_owned())
+        .token_url_host(host)
+        .token_url_scopes(vec!["repo".to_owned()])
+        .token_url_description("verctl".to_owned())
+        .build();
+    match resolver.resolve() {
+        Ok(token) => Ok(token.expose().to_owned()),
+        Err(AuthError::MissingToken {
+            message: _,
+            creation_url: _,
+        }) => Err(anyhow!("VERCTL_GITHUB_TOKEN_CMD produced no token")),
+        Err(other) => Err(Error::new(other)),
+    }
+}
+
+/// `GITHUB_TOKEN`, else `GH_TOKEN`, else `VERCTL_GITHUB_TOKEN_CMD`, when set
+/// to a non-empty value.
+///
+/// Prefer [`try_env_token`] so failures from `VERCTL_GITHUB_TOKEN_CMD` are
+/// surfaced instead of collapsed into `None`.
+#[must_use]
+pub fn env_token() -> Option<String> {
+    try_env_token().ok().flatten()
 }
 
 /// Append to `$GITHUB_OUTPUT`.

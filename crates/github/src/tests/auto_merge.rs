@@ -1,9 +1,13 @@
 use serde_json::json;
-use wiremock::matchers::{body_json, method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::matchers::{header, method, path, query_param};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::{NAME, OWNER, crab, repo};
 use crate::{AutoMergeMethod, disable_auto_merge_with, enable_auto_merge_with, open_pr_with};
+
+fn graphql_body(request: &Request) -> serde_json::Value {
+    serde_json::from_slice(&request.body).expect("valid GraphQL JSON payload")
+}
 
 #[tokio::test]
 async fn open_pr_reports_auto_merge_state() {
@@ -37,6 +41,7 @@ async fn enable_auto_merge_queue_omits_squash_fields() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path(format!("/repos/{OWNER}/{NAME}/pulls/42")))
+        .and(header("x-github-api-version", "2026-03-10"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "node_id": "PR_node_42",
             "title": "chore(release): version packages",
@@ -48,10 +53,16 @@ async fn enable_auto_merge_queue_omits_squash_fields() {
         .await;
     Mock::given(method("POST"))
         .and(path("/graphql"))
-        .and(body_json(json!({
-            "query": "mutation($pullRequestId: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) { pullRequest { autoMergeRequest { enabledAt } } } }",
-            "variables": { "pullRequestId": "PR_node_42" }
-        })))
+        .and(|request: &Request| {
+            let body = graphql_body(request);
+            let query = body["query"].as_str().unwrap_or_default();
+            let input = &body["variables"]["input"];
+            query.contains("enablePullRequestAutoMerge")
+                && input["pullRequestId"] == "PR_node_42"
+                && input.get("mergeMethod").is_none()
+                && input.get("commitHeadline").is_none()
+                && input.get("commitBody").is_none()
+        })
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "data": {
                 "enablePullRequestAutoMerge": {
@@ -122,14 +133,16 @@ async fn enable_auto_merge_squash_uses_pr_title_and_body() {
         .await;
     Mock::given(method("POST"))
         .and(path("/graphql"))
-        .and(body_json(json!({
-            "query": "mutation($pullRequestId: ID!, $commitHeadline: String!, $commitBody: String!) { enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId, mergeMethod: SQUASH, commitHeadline: $commitHeadline, commitBody: $commitBody }) { pullRequest { autoMergeRequest { enabledAt } } } }",
-            "variables": {
-                "pullRequestId": "PR_node_42",
-                "commitHeadline": "chore(release): version packages (#42)",
-                "commitBody": "Release body"
-            }
-        })))
+        .and(|request: &Request| {
+            let body = graphql_body(request);
+            let query = body["query"].as_str().unwrap_or_default();
+            let input = &body["variables"]["input"];
+            query.contains("enablePullRequestAutoMerge")
+                && input["pullRequestId"] == "PR_node_42"
+                && input["mergeMethod"] == "SQUASH"
+                && input["commitHeadline"] == "chore(release): version packages (#42)"
+                && input["commitBody"] == "Release body"
+        })
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "data": {
                 "enablePullRequestAutoMerge": {
@@ -216,10 +229,12 @@ async fn disable_auto_merge_disarms_armed_pr() {
         .await;
     Mock::given(method("POST"))
         .and(path("/graphql"))
-        .and(body_json(json!({
-            "query": "mutation($pullRequestId: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) { pullRequest { id } } }",
-            "variables": { "pullRequestId": "PR_node_42" }
-        })))
+        .and(|request: &Request| {
+            let body = graphql_body(request);
+            let query = body["query"].as_str().unwrap_or_default();
+            let input = &body["variables"]["input"];
+            query.contains("disablePullRequestAutoMerge") && input["pullRequestId"] == "PR_node_42"
+        })
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "data": {
                 "disablePullRequestAutoMerge": {

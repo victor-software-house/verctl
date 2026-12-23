@@ -59,6 +59,12 @@ pub(super) fn invocation() -> SkillTopic {
                     code("ver completion <zsh|bash|fish|powershell|pwsh|elvish>") "."
                 }
                 li {
+                    "GitHub API commands pin " code("X-GitHub-Api-Version: 2026-03-10")
+                    " and resolve credentials from " code("GITHUB_TOKEN") ", else "
+                    code("GH_TOKEN") ", else " code("VERCTL_GITHUB_TOKEN_CMD")
+                    " (executed only when both env vars are unset)."
+                }
+                li {
                     "Tool-invoking commands ("
                     code(["release", "release asset", "release packslip", "bump", "semver"])
                     ") emit one notice outside " code("mise") " unless "
@@ -68,6 +74,12 @@ pub(super) fn invocation() -> SkillTopic {
                 }
             }
         }
+        (output_and_input_section())
+    }
+}
+
+fn output_and_input_section() -> Document {
+    doc! {
         section("Output and input documents") {
             ul {
                 li {

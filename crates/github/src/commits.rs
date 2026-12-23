@@ -1,5 +1,6 @@
-//! GitHub-Verified commit creation on a branch via GraphQL
-//! `createCommitOnBranch`.
+//! GitHub-Verified commit creation on a branch via `ctl-forge`'s
+//! `cynic`-checked GraphQL `createCommitOnBranch` mutation and generated REST
+//! git refs API.
 //!
 //! Each commit is authored on a throwaway `verctl-staging/` ref before the
 //! target branch is created or force-updated, so an open Version PR is never
@@ -14,19 +15,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, ensure};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use octocrab::Octocrab;
-use octocrab::params::repos::Reference;
-use serde::{Deserialize, Serialize};
+use ctl_core::forge::github::generated::types::GitUpdateRefBody;
+use ctl_core::forge::github::graphql::{CreateCommitOnBranchRequest, GraphQlFileAddition};
+use ctl_core::forge::github::{GitHubClient, GitHubError};
 use verctl_core::repo::Repo;
 
-use crate::{block, client};
+use crate::{block, client, encode_ref_path, percent_encode_segment, read_http_bytes};
 
 /// Monotonic counter so concurrent or same-nanosecond staging refs stay unique.
 static STAGING_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// GraphQL mutation that creates a GitHub-Verified GPG-signed commit directly
-/// on `branch` for GitHub Apps, `GITHUB_TOKEN`, and personal access tokens.
-const CREATE_COMMIT_MUTATION: &str = "mutation CreateVersionCommit($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }";
 
 /// One file addition or update for GitHub GraphQL `createCommitOnBranch`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,13 +68,13 @@ pub struct BranchCommitRequest {
 /// or when GraphQL `createCommitOnBranch` returns errors.
 pub fn commit_on_branch(token: &str, repo: &Repo, request: &BranchCommitRequest) -> Result<String> {
     block(async {
-        let crab = client(token)?;
-        commit_on_branch_with(&crab, repo, request).await
+        let gh = client(token)?;
+        commit_on_branch_with(&gh, repo, request).await
     })
 }
 
 pub(crate) async fn commit_on_branch_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     request: &BranchCommitRequest,
 ) -> Result<String> {
@@ -104,17 +101,17 @@ pub(crate) async fn commit_on_branch_with(
     }
 
     let staging = staging_branch_name(&request.branch, &request.base_sha);
-    create_ref(crab, repo, &staging, &request.base_sha)
+    create_ref(gh, repo, &staging, &request.base_sha)
         .await
         .with_context(|| format!("create staging branch refs/heads/{staging}"))?;
     let outcome = async {
-        let oid = create_verified_commit(crab, repo, &staging, request).await?;
-        publish_ref(crab, repo, &request.branch, &oid).await?;
+        let oid = create_verified_commit(gh, repo, &staging, request).await?;
+        publish_ref(gh, repo, &request.branch, &oid).await?;
         Ok(oid)
     }
     .await;
-    if delete_ref(crab, repo, &staging).await.is_err() {
-        let _ = delete_ref(crab, repo, &staging).await;
+    if delete_ref(gh, repo, &staging).await.is_err() {
+        let _ = delete_ref(gh, repo, &staging).await;
     }
     outcome
 }
@@ -131,185 +128,126 @@ fn staging_branch_name(branch: &str, base_sha: &str) -> String {
     )
 }
 
-#[derive(Serialize)]
-struct CreateRefBody<'a> {
-    #[serde(rename = "ref")]
-    reference: String,
-    sha: &'a str,
-}
-
-async fn create_ref(crab: &Octocrab, repo: &Repo, branch: &str, sha: &str) -> octocrab::Result<()> {
-    let route = format!("/repos/{}/{}/git/refs", repo.owner, repo.name);
-    let body = CreateRefBody {
-        reference: format!("refs/heads/{branch}"),
+async fn create_ref(
+    gh: &GitHubClient,
+    repo: &Repo,
+    branch: &str,
+    sha: &str,
+) -> Result<(), GitHubError> {
+    gh.create_ref(
+        &repo.owner,
+        &repo.name,
+        &format!("refs/heads/{branch}"),
         sha,
-    };
-    let _: serde_json::Value = crab.post(route, Some(&body)).await?;
-    Ok(())
+    )
+    .await
+    .map(|_| ())
 }
 
-async fn publish_ref(crab: &Octocrab, repo: &Repo, branch: &str, sha: &str) -> Result<()> {
-    match create_ref(crab, repo, branch, sha).await {
+async fn publish_ref(gh: &GitHubClient, repo: &Repo, branch: &str, sha: &str) -> Result<()> {
+    match create_ref(gh, repo, branch, sha).await {
         Ok(()) => Ok(()),
         Err(error) if is_ref_already_exists(&error) => {
-            force_update_ref(crab, repo, branch, sha).await
+            force_update_ref(gh, repo, branch, sha).await
         }
         Err(error) => Err(error).with_context(|| format!("create branch refs/heads/{branch}")),
     }
 }
 
-fn is_ref_already_exists(error: &octocrab::Error) -> bool {
+fn is_ref_already_exists(error: &GitHubError) -> bool {
     matches!(
         error,
-        octocrab::Error::GitHub { source, backtrace: _ }
-            if source.status_code.as_u16() == 422
-                && source.message.contains("Reference already exists")
+        GitHubError::HttpStatus {
+            operation: _,
+            status: 422,
+            rate_limit_remaining: _,
+            retry_after: _,
+            body,
+        } if body.contains("Reference already exists")
     )
 }
 
-#[derive(Serialize)]
-struct UpdateRefBody<'a> {
-    sha: &'a str,
-    force: bool,
-}
-
-async fn force_update_ref(crab: &Octocrab, repo: &Repo, branch: &str, sha: &str) -> Result<()> {
-    let route = format!(
-        "/repos/{}/{}/git/refs/heads/{branch}",
-        repo.owner, repo.name
+async fn force_update_ref(gh: &GitHubClient, repo: &Repo, branch: &str, sha: &str) -> Result<()> {
+    let url = format!(
+        "{}/repos/{}/{}/git/refs/{}",
+        gh.api_base_url(),
+        percent_encode_segment(&repo.owner),
+        percent_encode_segment(&repo.name),
+        encode_ref_path(&format!("heads/{branch}")),
     );
-    let body = UpdateRefBody { sha, force: true };
-    let _: serde_json::Value = crab
-        .patch(route, Some(&body))
+    let body = GitUpdateRefBody {
+        sha: sha.to_owned(),
+        force: Some(true),
+    };
+    let response = gh
+        .http_client()
+        .patch(&url)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|source| GitHubError::Transport {
+            operation: "git_update_ref",
+            source: source.without_url(),
+        })
+        .with_context(|| format!("force-update branch refs/heads/{branch}"))?;
+    read_http_bytes(gh, "git_update_ref", response)
         .await
         .with_context(|| format!("force-update branch refs/heads/{branch}"))?;
     Ok(())
 }
 
-async fn delete_ref(crab: &Octocrab, repo: &Repo, branch: &str) -> Result<()> {
-    crab.git(&repo.owner, &repo.name)
-        .delete_ref(&Reference::Branch(branch.to_owned()))
+async fn delete_ref(gh: &GitHubClient, repo: &Repo, branch: &str) -> Result<()> {
+    let url = format!(
+        "{}/repos/{}/{}/git/refs/{}",
+        gh.api_base_url(),
+        percent_encode_segment(&repo.owner),
+        percent_encode_segment(&repo.name),
+        encode_ref_path(&format!("heads/{branch}")),
+    );
+    let response = gh
+        .http_client()
+        .delete(&url)
+        .send()
         .await
-        .with_context(|| format!("delete branch refs/heads/{branch}"))
-}
-
-#[derive(Serialize)]
-struct GraphqlRequest<'a> {
-    query: &'a str,
-    variables: CommitVariables<'a>,
-}
-
-#[derive(Serialize)]
-struct CommitVariables<'a> {
-    input: CreateCommitOnBranchInput<'a>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CreateCommitOnBranchInput<'a> {
-    branch: CommittableBranch<'a>,
-    expected_head_oid: &'a str,
-    message: CommitMessage<'a>,
-    file_changes: FileChanges<'a>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CommittableBranch<'a> {
-    repository_name_with_owner: String,
-    branch_name: &'a str,
-}
-
-#[derive(Serialize)]
-struct CommitMessage<'a> {
-    headline: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    body: Option<&'a str>,
-}
-
-#[derive(Serialize)]
-struct FileChanges<'a> {
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    additions: Vec<GraphqlAddition<'a>>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    deletions: Vec<GraphqlDeletion<'a>>,
-}
-
-#[derive(Serialize)]
-struct GraphqlAddition<'a> {
-    path: &'a str,
-    contents: String,
-}
-
-#[derive(Serialize)]
-struct GraphqlDeletion<'a> {
-    path: &'a str,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CreateCommitBody {
-    create_commit_on_branch: Option<CreateCommitPayload>,
-}
-
-#[derive(Deserialize)]
-struct CreateCommitPayload {
-    commit: Option<CreatedCommit>,
-}
-
-#[derive(Deserialize)]
-struct CreatedCommit {
-    oid: String,
+        .map_err(|source| GitHubError::Transport {
+            operation: "git_delete_ref",
+            source: source.without_url(),
+        })
+        .with_context(|| format!("delete branch refs/heads/{branch}"))?;
+    read_http_bytes(gh, "git_delete_ref", response)
+        .await
+        .with_context(|| format!("delete branch refs/heads/{branch}"))?;
+    Ok(())
 }
 
 async fn create_verified_commit(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     branch: &str,
     request: &BranchCommitRequest,
 ) -> Result<String> {
     let (headline, body) = split_commit_message(&request.message);
-    let additions = request
+    let additions: Vec<GraphQlFileAddition> = request
         .additions
         .iter()
-        .map(|entry| GraphqlAddition {
-            path: &entry.path,
-            contents: STANDARD.encode(&entry.contents),
+        .map(|entry| GraphQlFileAddition {
+            path: entry.path.clone(),
+            contents_base64: STANDARD.encode(&entry.contents),
         })
         .collect();
-    let deletions = request
-        .deletions
-        .iter()
-        .map(|path| GraphqlDeletion { path })
-        .collect();
-
-    let payload = GraphqlRequest {
-        query: CREATE_COMMIT_MUTATION,
-        variables: CommitVariables {
-            input: CreateCommitOnBranchInput {
-                branch: CommittableBranch {
-                    repository_name_with_owner: format!("{}/{}", repo.owner, repo.name),
-                    branch_name: branch,
-                },
-                expected_head_oid: &request.base_sha,
-                message: CommitMessage { headline, body },
-                file_changes: FileChanges {
-                    additions,
-                    deletions,
-                },
-            },
-        },
-    };
-
-    let response: CreateCommitBody = crab
-        .graphql(&payload)
+    let slug = format!("{}/{}", repo.owner, repo.name);
+    let gql_request = CreateCommitOnBranchRequest::builder()
+        .repository_name_with_owner(&slug)
+        .branch_name(branch)
+        .expected_head_oid(&request.base_sha)
+        .headline(headline)
+        .maybe_body(body)
+        .additions(&additions)
+        .deletions(&request.deletions)
+        .build();
+    gh.create_commit_on_branch(&gql_request)
         .await
-        .with_context(|| format!("createCommitOnBranch on {branch}"))?;
-    response
-        .create_commit_on_branch
-        .and_then(|payload| payload.commit)
-        .map(|commit| commit.oid)
-        .context("GitHub createCommitOnBranch returned no commit oid")
+        .with_context(|| format!("createCommitOnBranch on {branch}"))
 }
 
 /// Splits a Git commit message into `(headline, optional body)`.

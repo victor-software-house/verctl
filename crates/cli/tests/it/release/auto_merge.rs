@@ -548,8 +548,10 @@ async fn auto_merge_prerelease_enables_squash_without_merge_queue() {
         .and(path("/graphql"))
         .and(body_partial_json(json!({
             "variables": {
-                "pullRequestId": "PR_node_42",
-                "commitHeadline": "chore(release): version packages (#42)"
+                "input": {
+                    "pullRequestId": "PR_node_42",
+                    "commitHeadline": "chore(release): version packages (#42)"
+                }
             }
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({

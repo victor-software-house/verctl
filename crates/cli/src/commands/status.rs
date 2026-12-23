@@ -169,7 +169,7 @@ fn unreleased_state(
             publish::full_history(root)?;
             Some(release::resolve_token()?)
         }
-        None => release::env_token(),
+        None => release::try_env_token()?,
     };
     let new_crates = if args.new_crates { NewCrates::Every } else { NewCrates::Off };
     let assets = if args.skip_assets { pending::Assets::Skip } else { pending::Assets::Include };
