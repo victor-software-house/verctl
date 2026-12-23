@@ -36,7 +36,7 @@ None.
 
 1. Code: `crates/release/src/setup/init/` (`inspect`, `render`, `plan`), `crates/cli/src/cli/init.rs`, `crates/cli/src/commands/init.rs`, `crates/cli/src/presentation/init.rs`, and `crates/cli/build.rs`.
 2. Dependencies: zero new third-party Cargo crates; enables `ctl-core`'s `prompt` feature and reuses workspace `toml_edit`, `ctl-core`, `verctl-core`, and `verctl-git`.
-3. Docs and surfaces: [crates/cli/templates/instructions.md.jinja][tpl-instructions], [crates/cli/templates/SKILL.md.jinja][tpl-skill], [README.md][readme], and [AGENTS.md][agents].
+3. Docs and surfaces: `crates/cli/templates/instructions.md.jinja`, `crates/cli/templates/SKILL.md.jinja`, [README.md][readme], and [AGENTS.md][agents].
 
 [examples-ver]: ../../../examples/ver.yaml
 [examples-mise]: ../../../examples/mise.toml
@@ -44,5 +44,3 @@ None.
 [ver-182]: ../../../tasks.yaml
 [readme]: ../../../README.md
 [agents]: ../../../AGENTS.md
-[tpl-instructions]: ../../../crates/cli/templates/instructions.md.jinja
-[tpl-skill]: ../../../crates/cli/templates/SKILL.md.jinja

@@ -1,4 +1,4 @@
-use ctl_core::prelude::{Document, Fields, Present, Table};
+use ctl_core::prelude::{Column, Document, Fields, Present, Table};
 use serde::Serialize;
 
 use super::with_warnings;
@@ -66,7 +66,11 @@ impl Present for InitReport {
 
         if !self.packages.is_empty() {
             let packages = self.packages.iter().fold(
-                Table::new(["name", "version", "via"]).id_column(0),
+                Table::new([
+                    Column::id("name"),
+                    Column::text("version"),
+                    Column::text("via"),
+                ]),
                 |table, pkg| table.row([pkg.name.clone(), pkg.version.clone(), pkg.via.clone()]),
             );
             document = document.table(packages);
@@ -74,7 +78,11 @@ impl Present for InitReport {
 
         if !self.files.is_empty() {
             let files = self.files.iter().fold(
-                Table::new(["action", "path", "detail"]).token_column(0),
+                Table::new([
+                    Column::code("action"),
+                    Column::text("path"),
+                    Column::text("detail"),
+                ]),
                 |table, file| {
                     table.row([file.action.clone(), file.path.clone(), file.detail.clone()])
                 },

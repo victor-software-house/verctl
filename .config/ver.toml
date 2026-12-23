@@ -2,9 +2,10 @@
 # `ver bump --pr` opens the Version PR.
 
 # examples/mise.toml is served from .config/templates/, so it needs no pin.
-# `ver instructions` and `ver skill` compile directly from
-# crates/cli/templates/ via Askama, and [[assets.generated]] packs
-# share/skills/verctl/SKILL.md into each release tarball for packslip.
+# `ver skill` and `ver describe` are served by ctl-core from
+# crates/cli/src/skill.rs and crates/cli/src/skill/topics.rs, and
+# [[assets.generated]] packs the Tier 1 stub share/skills/verctl/SKILL.md into
+# each release tarball for packslip.
 # mise.release.toml pins no verctl either: verctl's own release runs the build
 # its run compiled, from RUNNER_TEMP/verctl-build, so it has no version to move.
 #
@@ -103,7 +104,7 @@ run = ["{binary}", "--usage-spec"]
 
 [[assets.generated]]
 path = "share/skills/verctl/SKILL.md"
-run = ["{binary}", "skill"]
+run = ["{binary}", "skill", "--stub"]
 
 # Host minimums, read from the binaries CI built for v0.8.6-rc.16: macOS
 # minos from otool -l, and the highest GLIBC_ symbol version from objdump -T.

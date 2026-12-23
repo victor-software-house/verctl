@@ -2,7 +2,7 @@ use std::env;
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result, bail};
-use ctl_core::prelude::{ColorMode, Document, Fields, Notice, NoticeLevel, Table};
+use ctl_core::prelude::{ColorMode, Column, Document, Fields, Notice, NoticeLevel, Table};
 use ctl_core::prompt::{
     Choice, Confirm, Form, Input, MultiSelect, PromptError, PromptOptions, PromptSession, Select,
 };
@@ -463,7 +463,11 @@ fn detected_document(inspection: &RepoInspection) -> Document {
     }
 
     let packages = inspection.packages.iter().fold(
-        Table::new(["name", "version", "via"]).id_column(0),
+        Table::new([
+            Column::id("name"),
+            Column::text("version"),
+            Column::text("via"),
+        ]),
         |table, pkg| {
             table.row([
                 pkg.name.clone(),
@@ -485,7 +489,11 @@ fn detected_document(inspection: &RepoInspection) -> Document {
 
 fn plan_document(plan: &InitPlan) -> Document {
     let table = plan.files.iter().fold(
-        Table::new(["action", "path", "detail"]).token_column(0),
+        Table::new([
+            Column::code("action"),
+            Column::text("path"),
+            Column::text("detail"),
+        ]),
         |table, file| {
             table.row([
                 file.action.as_str().to_owned(),

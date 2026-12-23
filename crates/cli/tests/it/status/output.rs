@@ -1,6 +1,5 @@
 use indoc::indoc;
 use rstest::rstest;
-use verctl::docs;
 
 use crate::common;
 use crate::common::{SnapshotScope, Suite, demo_root};
@@ -156,24 +155,72 @@ fn json_output_holds_no_escape_byte_under_forced_colour(
 }
 
 #[test]
-fn instructions_preserve_the_installed_markdown() {
-    let output = common::verctl()
-        .arg("instructions")
+fn skill_stub_topics_and_describe_work() {
+    let stub = common::verctl()
+        .args(["skill", "--stub"])
         .output()
         .expect("spawn");
-    assert!(output.status.success());
-    assert_eq!(output.stderr, Vec::<u8>::new());
-    let expected = docs::render_instructions().expect("render instructions");
-    assert_eq!(String::from_utf8(output.stdout).expect("utf-8"), expected);
-}
+    assert!(
+        stub.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stub.stderr)
+    );
+    assert_eq!(stub.stderr, Vec::<u8>::new());
+    let stub_text = String::from_utf8(stub.stdout).expect("utf-8");
+    let frontmatter: Vec<&str> = stub_text
+        .lines()
+        .skip(1)
+        .take_while(|line| *line != "---")
+        .collect();
+    assert_eq!(stub_text.lines().next(), Some("---"), "{stub_text}");
+    assert_eq!(
+        frontmatter.first().copied(),
+        Some("name: verctl"),
+        "{stub_text}"
+    );
+    assert!(
+        frontmatter
+            .iter()
+            .all(|line| !line.starts_with("version:") && !line.starts_with("stub-version:")),
+        "stub frontmatter must omit version keys: {stub_text}"
+    );
 
-#[test]
-fn skill_prints_the_installed_agent_skill() {
-    let output = common::verctl().arg("skill").output().expect("spawn");
-    assert!(output.status.success());
-    assert_eq!(output.stderr, Vec::<u8>::new());
-    let expected = docs::render_skill().expect("render skill");
-    assert_eq!(String::from_utf8(output.stdout).expect("utf-8"), expected);
+    let tier2 = common::verctl().arg("skill").output().expect("spawn");
+    assert!(
+        tier2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&tier2.stderr)
+    );
+    let tier2_text = String::from_utf8(tier2.stdout).expect("utf-8");
+    assert_eq!(tier2_text.lines().next(), Some("# verctl"), "{tier2_text}");
+
+    let topic = common::verctl()
+        .args(["skill", "config"])
+        .output()
+        .expect("spawn");
+    assert!(
+        topic.status.success(),
+        "{}",
+        String::from_utf8_lossy(&topic.stderr)
+    );
+    let topic_text = String::from_utf8(topic.stdout).expect("utf-8");
+    assert_eq!(
+        topic_text.lines().next(),
+        Some("# ver skill: config"),
+        "{topic_text}"
+    );
+
+    let describe = common::verctl()
+        .args(["describe", "--json"])
+        .output()
+        .expect("spawn");
+    assert!(
+        describe.status.success(),
+        "{}",
+        String::from_utf8_lossy(&describe.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&describe.stdout).expect("JSON");
+    assert_eq!(value["name"], "ver");
 }
 
 #[test]

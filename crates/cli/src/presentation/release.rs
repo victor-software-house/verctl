@@ -1,4 +1,4 @@
-use ctl_core::prelude::{Document, Fields, Outcome, Present, Table};
+use ctl_core::prelude::{Column, Document, Fields, Outcome, Present, Table};
 use serde::Serialize;
 use verctl::{assets, first_publish, packslip, publish, registry_check, steps};
 
@@ -184,21 +184,41 @@ impl Present for ReleaseReport {
 /// The packages table for `ReleaseReport`, adding the `note` column only when
 /// at least one row has a note.
 fn packages_table(packages: &[publish::Row]) -> Table {
-    let with_notes = packages.iter().any(|entry| entry.note.is_some());
-    let headers = if with_notes {
-        vec!["name", "version", "via", "note"]
+    if packages.iter().any(|entry| entry.note.is_some()) {
+        packages
+            .iter()
+            .fold(
+                Table::new([
+                    Column::id("name"),
+                    Column::text("version"),
+                    Column::text("via"),
+                    Column::text("note"),
+                ]),
+                |table, entry| {
+                    table.row([
+                        entry.name.clone(),
+                        entry.version.clone(),
+                        entry.via.clone(),
+                        entry.note.clone().unwrap_or_default(),
+                    ])
+                },
+            )
+            .build()
     } else {
-        vec!["name", "version", "via"]
-    };
-    packages
-        .iter()
-        .fold(Table::new(headers).id_column(0), |table, entry| {
-            let mut row = vec![entry.name.clone(), entry.version.clone(), entry.via.clone()];
-            if with_notes {
-                row.push(entry.note.clone().unwrap_or_default());
-            }
-            table.row(row)
-        })
+        packages
+            .iter()
+            .fold(
+                Table::new([
+                    Column::id("name"),
+                    Column::text("version"),
+                    Column::text("via"),
+                ]),
+                |table, entry| {
+                    table.row([entry.name.clone(), entry.version.clone(), entry.via.clone()])
+                },
+            )
+            .build()
+    }
 }
 
 /// What `release trust` did: one row per crate.
@@ -209,10 +229,12 @@ pub(crate) struct CratesReport {
 
 /// The table of trusted publisher rows, one per crate.
 fn trust_table(rows: &[first_publish::Row]) -> Table {
-    rows.iter().fold(
-        Table::new(vec!["name", "state"]).id_column(0),
-        |table, row| table.row(vec![row.name.clone(), row.state.label().to_owned()]),
-    )
+    rows.iter()
+        .fold(
+            Table::new([Column::id("name"), Column::text("state")]),
+            |table, row| table.row([row.name.clone(), row.state.label().to_owned()]),
+        )
+        .build()
 }
 
 /// One error per failed row.
@@ -267,7 +289,11 @@ impl Present for AssetsReport {
             );
         }
         let table = self.plan.matrix.include.iter().fold(
-            Table::new(["target", "runs-on", "asset"]).token_column(0),
+            Table::new([
+                Column::code("target"),
+                Column::text("runs-on"),
+                Column::text("asset"),
+            ]),
             |table, row| {
                 let outputs = self.plan.outputs_of(&row.id);
                 let display_asset =
@@ -298,7 +324,11 @@ impl Present for PackslipReport {
     /// The tarballs the packslip lists, then the bundle written.
     fn present(&self) -> Document {
         let table = self.signed.artifacts.iter().fold(
-            Table::new(["tarball", "from", "sha256"]).token_column(0),
+            Table::new([
+                Column::code("tarball"),
+                Column::text("from"),
+                Column::text("sha256"),
+            ]),
             |table, artifact| {
                 table.row([
                     artifact.name.clone(),
@@ -329,7 +359,11 @@ pub(crate) struct VendoredReport {
 impl Present for VendoredReport {
     fn present(&self) -> Document {
         let table = self.plan.targets.iter().fold(
-            Table::new(["target", "runs-on", "asset"]).token_column(0),
+            Table::new([
+                Column::code("target"),
+                Column::text("runs-on"),
+                Column::text("asset"),
+            ]),
             |table, target| {
                 table.row([
                     target.id.clone(),

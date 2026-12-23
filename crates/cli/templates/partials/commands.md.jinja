@@ -1,7 +1,0 @@
-## Commands
-
-| Command | Aliases | Purpose |
-|:--|:--|:--|
-{%- for command in catalog.top_level() %}{% if !command.hidden %}
-| `{{ command.name }}` | {% if command.visible_aliases.is_empty() %}—{% else %}`{{ command.visible_aliases.join("`, `") }}`{% endif %} | {{ command.about.unwrap_or_default().replace('|', "\\|").replace('\n', " ") }} |
-{%- endif %}{% endfor %}

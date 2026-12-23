@@ -62,10 +62,6 @@ pub struct Cli {
 /// The verctl commands.
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Print the installed-version operator contract.
-    Instructions,
-    /// Print the installed-version Agent Skill (`SKILL.md`).
-    Skill,
     /// Inspect an existing repository and configure `verctl`.
     Init(InitArgs),
     /// List pending fragments, the asset plan, and HEAD's incomplete

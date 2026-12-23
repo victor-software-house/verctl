@@ -4,12 +4,13 @@ use rstest::rstest;
 use semver::Version;
 use verctl::cli::Cli;
 
-use super::require_version;
+use super::{app, require_version};
 
 #[test]
 fn cli_debug_assert() {
     parser::verify::<Cli>();
     let _ = Cli::command();
+    app().verify_skill().unwrap();
 }
 
 /// A verctl at or past the minimum runs, and without a minimum any version
