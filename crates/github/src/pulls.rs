@@ -301,7 +301,7 @@ pub fn pull_request_is_version_pr() -> Result<bool> {
     else {
         return Ok(false);
     };
-    let token = release_env::env_token().context(
+    let token = release_env::try_env_token()?.context(
         "the version check reads the pull request and needs GITHUB_TOKEN with pull-requests: read",
     )?;
     let slug = env::var("GITHUB_REPOSITORY").unwrap_or_default();

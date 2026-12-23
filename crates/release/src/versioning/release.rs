@@ -12,7 +12,8 @@ use verctl_core::changelog::{
 };
 use verctl_core::config::Config;
 pub use verctl_core::env::{
-    VERSION_BRANCH_PREFIX, env_token, is_version_branch, resolve_token, version_branch,
+    VERSION_BRANCH_PREFIX, env_token, is_version_branch, resolve_token, try_env_token,
+    version_branch,
 };
 use verctl_core::fragment::{Bump, Fragment, Group};
 

@@ -55,7 +55,7 @@ fn empty_bump_report(
 ) -> Result<BumpReport> {
     let closed_pr = if args.open_pr()
         && !mode.is_dry_run()
-        && let Some(token) = release::env_token()
+        && let Some(token) = release::try_env_token()?
         && forge::repo(root).is_ok()
         && let Ok(version_pr) = release::VersionPr::new(&config.proposal, root)
     {

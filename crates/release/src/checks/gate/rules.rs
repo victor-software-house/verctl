@@ -156,10 +156,18 @@ impl Enforcement {
     /// [`Enforcement::Unknown`] with the reason.
     #[must_use]
     pub fn read(root: &Path) -> Self {
-        let Some(token) = release::env_token() else {
-            return Self::Unknown {
-                reason: "no GITHUB_TOKEN or GH_TOKEN".to_owned(),
-            };
+        let token = match release::try_env_token() {
+            Ok(Some(token)) => token,
+            Ok(None) => {
+                return Self::Unknown {
+                    reason: "no GITHUB_TOKEN or GH_TOKEN".to_owned(),
+                };
+            }
+            Err(error) => {
+                return Self::Unknown {
+                    reason: format!("{error:#}"),
+                };
+            }
         };
         Self::of_branch(root, &token).unwrap_or_else(|error| Self::Unknown {
             reason: format!("{error:#}"),

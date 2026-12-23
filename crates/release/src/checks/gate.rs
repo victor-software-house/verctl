@@ -313,7 +313,7 @@ pub(crate) fn check_for_registry(
         return Ok((Gate::Open, BTreeSet::new()));
     }
     let event = Event::from_env()?;
-    let Some(token) = release::env_token() else {
+    let Some(token) = release::try_env_token()? else {
         ensure!(
             event.is_none(),
             "the release gate reads the default branch's releases and workflow runs, and needs GITHUB_TOKEN"
