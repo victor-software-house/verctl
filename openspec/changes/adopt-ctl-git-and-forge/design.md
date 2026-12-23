@@ -40,11 +40,13 @@ Preserve partial-response error checks (`data` null or non-empty `errors` array 
 
 ### 4. Share `TokenResolver` and remote URL parsing without changing `verctl` CLI contracts
 
-Delegate `GITHUB_TOKEN`/`GH_TOKEN` lookup to `ctl_forge::TokenResolver` (keeping `VERCTL_GITHUB_TOKEN_CMD` optional and unset by default) and delegate `Repo`/`parse_remote`/`parse_slug`/`redact_userinfo` to `ctl-git`.
-Preserve `verctl`'s `GITHUB_REPOSITORY` and `GITHUB_SERVER_URL` precedence rules in `verctl-github::repo_with`.
+Delegate `GITHUB_TOKEN`/`GH_TOKEN` lookup to `ctl_forge::TokenResolver` and introduce the new optional `VERCTL_GITHUB_TOKEN_CMD` (unset by default, parsed via `shell-words` and executed directly without a shell, output redacted in errors, and stripped from child process environments alongside other credential variables).
+Delegate `Repo`/`parse_remote`/`parse_slug`/`redact_userinfo` to `ctl-git`, preserving `verctl`'s `GITHUB_REPOSITORY` and `GITHUB_SERVER_URL` precedence rules in `verctl-github::repo_with`.
 
-- **Alternative considered:** Keeping `verctl-core/src/runtime/repo.rs` beside `ctl-git`. That duplicates URL parsing and redaction bug fixes across two repositories.
-- **Override and disable path:** `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, and `GITHUB_SERVER_URL` keep their existing precedence; leaving `VERCTL_GITHUB_TOKEN_CMD` unset disables command execution.
+- **Alternative considered:** Keeping `verctl-core/src/runtime/repo.rs` beside `ctl-git`.
+  That duplicates URL parsing and redaction bug fixes across two repositories.
+- **Override and disable path:** `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, and `GITHUB_SERVER_URL` keep their existing precedence.
+  Leaving `VERCTL_GITHUB_TOKEN_CMD` unset disables token-command execution.
 
 ## Risks and Trade-offs
 

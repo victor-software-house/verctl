@@ -26,3 +26,18 @@ Every GraphQL mutation (`createCommitOnBranch`, `enablePullRequestAutoMerge`, `d
 
 - **WHEN** `GITHUB_TOKEN`, `GH_TOKEN`, and `VERCTL_GITHUB_TOKEN_CMD` are unset during a GitHub operation
 - **THEN** `verctl` fails closed with an error naming the env vars and containing a pre-filled `https://<host>/settings/tokens/new?` URL
+
+### Requirement: Optional `VERCTL_GITHUB_TOKEN_CMD` runs safely and stays out of child processes
+
+When `GITHUB_TOKEN` and `GH_TOKEN` are unset and `VERCTL_GITHUB_TOKEN_CMD` is set, `verctl` SHALL parse it via `shell-words` and run it directly without a shell.
+`verctl` SHALL redact stdout and stderr of the token command in any error message and SHALL strip `VERCTL_GITHUB_TOKEN_CMD` from child process environments alongside `GITHUB_TOKEN` and `GH_TOKEN`.
+
+#### Scenario: Child step cannot inherit `VERCTL_GITHUB_TOKEN_CMD`
+
+- **WHEN** `VERCTL_GITHUB_TOKEN_CMD` is set in the environment and `verctl` spawns a configured step or asset command
+- **THEN** the child process environment does not contain `VERCTL_GITHUB_TOKEN_CMD`
+
+#### Scenario: Failing token command redacts secret output
+
+- **WHEN** `VERCTL_GITHUB_TOKEN_CMD` exits non-zero after printing a token-bearing message on stderr
+- **THEN** `verctl` returns an error without running a shell and with stdout and stderr redacted
