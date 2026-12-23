@@ -5,6 +5,7 @@
 use std::{env, fmt};
 
 use anyhow::{Context, Error, Result};
+use bytes::Bytes;
 use ctl_core::forge::github::generated::client::Error as RestError;
 use ctl_core::forge::github::{GitHubClient, GitHubConfig, GitHubError};
 use ctl_core::forge::{AllowedHosts, BlockingRunner, TokenResolver};
@@ -265,7 +266,7 @@ pub(crate) async fn read_http_bytes(
     gh: &GitHubClient,
     operation: &'static str,
     response: reqwest::Response,
-) -> Result<bytes::Bytes, GitHubError> {
+) -> Result<Bytes, GitHubError> {
     let status = response.status();
     let rate_limit_remaining = parse_rate_limit_remaining(response.headers());
     let retry_after = parse_retry_after(response.headers());
@@ -314,10 +315,23 @@ pub(crate) fn client(token: &str) -> Result<GitHubClient> {
         }
     }
 
-    let graphql_url = env::var("GITHUB_GRAPHQL_URL")
+    let api_is_loopback = api_base_url
+        .as_deref()
+        .is_some_and(|base| parse_loopback_http_host(base).is_some());
+    let env_graphql_url = env::var("GITHUB_GRAPHQL_URL")
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty());
+    let graphql_url = if api_is_loopback {
+        match env_graphql_url {
+            Some(url) if parse_loopback_http_host(&url).is_some() => Some(url),
+            _ => api_base_url
+                .as_deref()
+                .map(|base| format!("{}/graphql", base.trim_end_matches('/'))),
+        }
+    } else {
+        env_graphql_url
+    };
     if let Some(url) = graphql_url.as_deref() {
         if let Some(loopback) = parse_loopback_http_host(url) {
             allowed_hosts = allowed_hosts
@@ -348,8 +362,10 @@ pub(crate) fn client_with_base(token: &str, base_uri: &str) -> GitHubClient {
     } else if let Some(host) = extract_https_host(base_uri) {
         allowed_hosts = allowed_hosts.with_extra(&host);
     }
+    let graphql_url = format!("{}/graphql", base_uri.trim_end_matches('/'));
     let config = GitHubConfig::builder()
         .api_base_url(base_uri)
+        .graphql_url(graphql_url)
         .allowed_hosts(allowed_hosts)
         .token_resolver(TokenResolver::fixed(token))
         .user_agent(format!("verctl/{}", env!("CARGO_PKG_VERSION")))
