@@ -1,10 +1,8 @@
 use std::time::Duration;
 
-use octocrab::service::middleware::retry::RetryConfig;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::super::Octocrab;
 use super::{
     NAME, OTHER, OWNER, PUBLISHED, TAG, annotated_tag, crab, existing_release, lightweight_tag,
     missing_tag, peeled_tag_object, repo, stable,
@@ -38,8 +36,7 @@ async fn the_tag_proof_fails_after_five_404s() {
     assert_eq!(reads_of_the_tag(&server).await, 5);
 }
 
-/// Any error but a 404 fails at once. octocrab retries a 5xx itself, so
-/// the client here makes one request per read.
+/// Any error but a 404 fails at once with one request per read.
 #[tokio::test]
 async fn the_tag_proof_fails_at_once_on_any_other_error() {
     let server = MockServer::start().await;
@@ -48,14 +45,7 @@ async fn the_tag_proof_fails_at_once_on_any_other_error() {
         .respond_with(ResponseTemplate::new(500))
         .mount(&server)
         .await;
-    let once = Octocrab::builder()
-        .personal_token("token".to_owned())
-        .base_uri(server.uri())
-        .unwrap()
-        .add_retry_config(RetryConfig::None)
-        .build()
-        .unwrap();
-    let error = crate::prove_tag_with(&once, &repo(), TAG, PUBLISHED, &NO_WAIT)
+    let error = crate::prove_tag_with(&crab(&server.uri()), &repo(), TAG, PUBLISHED, &NO_WAIT)
         .await
         .unwrap_err();
     assert!(

@@ -1,14 +1,37 @@
-use std::fs;
-use std::fs::Permissions;
+use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
 use std::process::Command;
 
+use anyhow::{Context, Result};
 use indoc::indoc;
 use verctl_test_support::{GitScenario, Suite, git};
 
-use super::{commit_cargo_change, gpgsig_header_lines};
 use crate::commit::{absolute_workdir, write_commit_on_branch};
 use crate::discover;
+
+fn commit_cargo_change(repo_dir: &Path, message: &str) -> Result<gix::ObjectId> {
+    let repo = discover(repo_dir)?;
+    let workdir = absolute_workdir(&repo)?;
+    let parent = repo.head_commit()?;
+    write_commit_on_branch(
+        &repo,
+        &workdir,
+        &parent,
+        "verctl/release/main",
+        message,
+        &[repo_dir.join("Cargo.toml")],
+    )?
+    .context("expected Cargo.toml commit")
+}
+
+fn gpgsig_header_lines(raw_commit: &str) -> Vec<&str> {
+    raw_commit
+        .lines()
+        .take_while(|line| !line.is_empty())
+        .filter(|line| line.starts_with("gpgsig ") || line.starts_with(' '))
+        .collect()
+}
 
 #[test]
 fn ssh_commit_signing_produces_git_verified_signature_and_validates_config() {

@@ -1,6 +1,9 @@
 //! GitHub repository slug and remote URL parsing.
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
+use ctl_core::git::{
+    normalize_host, parse_remote as parse_git_remote, parse_slug as parse_git_slug,
+};
 
 use super::env::github_server_url;
 
@@ -20,16 +23,11 @@ pub struct Repo {
 /// Returns an error when `slug` has no `/`, an empty owner or name, or more
 /// than one `/`.
 pub fn parse_slug(slug: &str) -> Result<Repo> {
-    let (owner, name) = slug
-        .split_once('/')
-        .context("GITHUB_REPOSITORY must be owner/name")?;
-    ensure!(
-        !owner.is_empty() && !name.is_empty() && !name.contains('/'),
-        "GITHUB_REPOSITORY must be owner/name"
-    );
+    let parsed = parse_git_slug(slug)
+        .map_err(|_err| anyhow::anyhow!("GITHUB_REPOSITORY must be owner/name"))?;
     Ok(Repo {
-        owner: owner.to_owned(),
-        name: name.trim_end_matches(".git").to_owned(),
+        owner: parsed.owner,
+        name: parsed.name,
     })
 }
 
@@ -54,31 +52,20 @@ pub fn parse_remote(url: &str) -> Result<Repo> {
 /// when its host does not match GitHub or `server_url`, or when the path is
 /// not `owner/name`.
 pub fn parse_remote_on(url: &str, server_url: &str) -> Result<Repo> {
-    let url = url.trim();
-    if let Some(rest) = url.strip_prefix("git@") {
-        let (host, path) = rest
-            .split_once(':')
-            .context("ssh remote must be git@host:owner/name")?;
-        ensure!(
-            is_github_host(host, server_url),
-            "origin is not GitHub ({host})"
-        );
-        return parse_slug(path);
-    }
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .or_else(|| url.strip_prefix("ssh://git@"))
-        .context("origin URL is not ssh or https")?;
-    let (host, path) = rest.split_once('/').context("origin URL has no path")?;
+    let parsed = parse_git_remote(url).map_err(|error| anyhow::anyhow!("{error}"))?;
     ensure!(
-        is_github_host(host, server_url),
-        "origin is not GitHub ({host})"
+        is_github_host(&parsed.host, server_url),
+        "origin is not GitHub ({})",
+        parsed.host
     );
-    parse_slug(path)
+    Ok(Repo {
+        owner: parsed.owner,
+        name: parsed.name,
+    })
 }
 
 fn is_github_host(host: &str, server_url: &str) -> bool {
+    let host = normalize_host(host);
     if host == "github.com" || host.ends_with(".github.com") {
         return true;
     }
@@ -87,13 +74,9 @@ fn is_github_host(host: &str, server_url: &str) -> bool {
         .strip_prefix("https://")
         .or_else(|| server_url.trim().strip_prefix("http://"))
         .and_then(|rest| rest.split('/').next())
+        .map(normalize_host)
         .filter(|value| !value.is_empty());
-    configured.is_some_and(|server_host| {
-        host == server_host
-            || server_host
-                .split_once(':')
-                .is_some_and(|(only_host, _)| host == only_host)
-    })
+    configured.is_some_and(|server_host| host == server_host)
 }
 
 #[cfg(test)]

@@ -1,12 +1,13 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use ctl_core::forge::github::GitHubClient;
 use indoc::indoc;
-use octocrab::Octocrab;
 use serde_json::json;
 use verctl_core::repo::Repo;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use super::{BranchCommitRequest, FileAddition, commit_on_branch_with, split_commit_message};
+use crate::client_with_base;
 
 const RELEASE_BRANCH: &str = "verctl/release/main";
 const RELEASE_REF: &str = "refs/heads/verctl/release/main";
@@ -19,13 +20,8 @@ fn repo() -> Repo {
     }
 }
 
-fn crab(base_uri: &str) -> Octocrab {
-    Octocrab::builder()
-        .base_uri(base_uri)
-        .expect("base uri")
-        .personal_token("ghs_test_token".to_owned())
-        .build()
-        .expect("octocrab")
+fn crab(base_uri: &str) -> GitHubClient {
+    client_with_base("ghs_test_token", base_uri)
 }
 
 fn sample_request(base_sha: &str) -> BranchCommitRequest {

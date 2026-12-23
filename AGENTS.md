@@ -8,9 +8,9 @@ The repository backlog is [`tasks.yaml`](tasks.yaml) (`VER-###`), and behaviour 
 
 The workspace has six published crates plus internal `crates/test-support`, sharing `[workspace.package]` and `[workspace.lints]`:
 
-- `crates/core`: pure domain models, `.config/ver.{toml,yaml,yml,jsonc,json}` schema, manifest drivers, fragments, Askama release-note templates, lockfiles, pins, and subprocess runner (no git, GitHub, HTTP, or CLI dependencies).
-- `crates/git`: all `gix` repository queries, history, tree reads, fetch, and native Smart HTTP push (`deny.toml` wrapper `verctl-git`).
-- `crates/github`: all `octocrab` and `tokio` GitHub REST and GraphQL API calls (`deny.toml` wrapper `verctl-github`).
+- `crates/core`: pure domain models, `.config/ver.{toml,yaml,yml,jsonc,json}` schema, manifest drivers, fragments, Askama release-note templates, lockfiles, pins, GitHub remote/token helpers via `ctl-core` (`ctl-git` / `ctl-forge`), and subprocess runner (no direct HTTP or CLI dependencies).
+- `crates/git`: all `gix` repository queries, history, tree reads, fetch, commit signing, and Smart HTTP push via `ctl-core`'s `ctl-git` (`deny.toml` wrapper `verctl-git`).
+- `crates/github`: all GitHub REST (`2026-03-10`) and `cynic`-checked GraphQL API calls via `ctl-core`'s `ctl-forge`, plus streaming asset upload/download (`deny.toml` wrapper `verctl-github`).
 - `crates/registry`: crates.io and npm registry clients, sparse-index lookups, and OIDC provenance (`reqwest`, `crates-io`).
 - `crates/release`: orchestration for versioning, content checks, release gate, pending plan, publishing, bootstrap, trust, assets, packslip, semver checks, served templates, and brownfield `init` reconciliation.
 - `crates/test-support`: unpublished workspace-only git repository fixture helpers shared across unit and integration tests.

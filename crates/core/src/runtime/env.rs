@@ -6,7 +6,9 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::{env, fs};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Error, Result, anyhow};
+use ctl_core::forge::{AuthError, TokenResolver};
+use ctl_core::git::normalize_host;
 use serde::Deserialize;
 
 /// The environment variable that supplies a private signing key for
@@ -35,27 +37,56 @@ pub fn is_version_branch(branch: &str) -> bool {
 
 /// Auth for the commands that call the GitHub API.
 ///
+/// Resolves `GITHUB_TOKEN`, else `GH_TOKEN`, else `VERCTL_GITHUB_TOKEN_CMD`
+/// through `ctl_core::forge::TokenResolver`.
+///
 /// # Errors
 ///
 /// Returns an error when neither `GITHUB_TOKEN` nor `GH_TOKEN` is set to a
-/// non-empty value.
+/// non-empty value and `VERCTL_GITHUB_TOKEN_CMD` is unset or fails.
 pub fn resolve_token() -> Result<String> {
-    env_token().context(
-        "this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN; locally export the same token, since verctl does not read `gh` logins)",
-    )
+    match github_token_resolver().resolve() {
+        Ok(token) => Ok(token.expose().to_owned()),
+        Err(AuthError::MissingToken {
+            message: _,
+            creation_url: _,
+        }) => Err(anyhow!(
+            "this command needs GITHUB_TOKEN or GH_TOKEN (Actions sets GITHUB_TOKEN; locally export the same token, since verctl does not read `gh` logins)"
+        )),
+        Err(other) => Err(Error::new(other)),
+    }
 }
 
-/// `GITHUB_TOKEN`, else `GH_TOKEN`, when set to a non-empty value.
+/// `GITHUB_TOKEN`, else `GH_TOKEN`, else `VERCTL_GITHUB_TOKEN_CMD`, when set
+/// to a non-empty value.
 #[must_use]
 pub fn env_token() -> Option<String> {
-    for key in ["GITHUB_TOKEN", "GH_TOKEN"] {
-        if let Ok(value) = env::var(key)
-            && !value.is_empty()
-        {
-            return Some(value);
-        }
-    }
-    None
+    github_token_resolver()
+        .resolve()
+        .ok()
+        .map(|token| token.expose().to_owned())
+}
+
+fn github_token_resolver() -> TokenResolver {
+    let command = env::var("VERCTL_GITHUB_TOKEN_CMD")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let server = github_server_url();
+    let host = server
+        .strip_prefix("https://")
+        .or_else(|| server.strip_prefix("http://"))
+        .and_then(|rest| rest.split('/').next())
+        .map(normalize_host)
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "github.com".to_owned());
+    TokenResolver::builder()
+        .env_vars(vec!["GITHUB_TOKEN".to_owned(), "GH_TOKEN".to_owned()])
+        .maybe_command(command)
+        .token_url_host(host)
+        .token_url_scopes(vec!["repo".to_owned()])
+        .token_url_description("verctl".to_owned())
+        .build()
 }
 
 /// Append to `$GITHUB_OUTPUT`.

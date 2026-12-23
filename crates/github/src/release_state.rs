@@ -1,21 +1,28 @@
 use std::cell::OnceCell;
 
 use anyhow::{Context, Result, bail, ensure};
-use octocrab::Octocrab;
-use octocrab::models::repos::Object;
-use octocrab::params::repos::Reference;
+use ctl_core::forge::github::generated::client::{
+    GitGetTagParams, ReposGetReleaseByTagParams, ReposListReleasesParams,
+};
+use ctl_core::forge::github::generated::types::read::{
+    GitRef as ApiGitRef, Release as ApiRelease, ReleaseAsset as ApiReleaseAsset, ReleaseAssetState,
+};
+use ctl_core::forge::github::{GitHubClient, GitHubError};
 use verctl_core::repo::Repo;
 use verctl_core::stop;
 
-use crate::{block, client, drafts, is_not_found, lookup_failed};
+use crate::{
+    block, client, drafts, encode_ref_path, is_not_found, lookup_failed, map_rest_error,
+    percent_encode_segment, read_http_bytes,
+};
 
 pub(crate) async fn require_tag_at(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     tag: &str,
     sha: &str,
 ) -> Result<()> {
-    let named = read_tag(crab, repo, tag)
+    let named = read_tag(gh, repo, tag)
         .await?
         .with_context(|| format!("tag {tag} does not exist"))?;
     ensure!(
@@ -27,53 +34,71 @@ pub(crate) async fn require_tag_at(
 
 /// The commit `tag` names, peeled through an annotated tag, or `None` when
 /// GitHub answers 404 for it.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "octocrab's ref Object is non_exhaustive, so a catch-all arm is required"
-)]
-pub(crate) async fn read_tag(crab: &Octocrab, repo: &Repo, tag: &str) -> Result<Option<String>> {
-    let git_ref = match crab
-        .repos(&repo.owner, &repo.name)
-        .get_ref(&Reference::Tag(tag.to_owned()))
-        .await
-    {
-        Ok(git_ref) => git_ref,
-        Err(error) if is_not_found(&error) => return Ok(None),
-        Err(error) => return Err(lookup_failed(error, format!("read tag {tag}"))),
+pub(crate) async fn read_tag(gh: &GitHubClient, repo: &Repo, tag: &str) -> Result<Option<String>> {
+    let url = format!(
+        "{}/repos/{}/{}/git/ref/{}",
+        gh.api_base_url(),
+        percent_encode_segment(&repo.owner),
+        percent_encode_segment(&repo.name),
+        encode_ref_path(&format!("tags/{tag}")),
+    );
+    let response = match gh.http_client().get(&url).send().await {
+        Ok(response) => response,
+        Err(source) => {
+            let err = GitHubError::Transport {
+                operation: "git_get_ref",
+                source: source.without_url(),
+            };
+            return Err(lookup_failed(err, format!("read tag {tag}")));
+        }
     };
-    match git_ref.object {
-        Object::Commit { sha, url: _ } => Ok(Some(sha)),
-        Object::Tag {
-            sha: tag_sha,
-            url: _,
-        } => peel_tag(crab, repo, tag, &tag_sha).await.map(Some),
-        other => bail!("tag {tag} names {other:?}, not a commit"),
+    let bytes = match read_http_bytes(gh, "git_get_ref", response).await {
+        Ok(bytes) => bytes,
+        Err(err) if is_not_found(&err) => return Ok(None),
+        Err(err) => return Err(lookup_failed(err, format!("read tag {tag}"))),
+    };
+    let git_ref: ApiGitRef = serde_json::from_slice(&bytes).map_err(|error| {
+        lookup_failed(
+            GitHubError::Decode {
+                operation: "git_get_ref",
+                message: gh.token().redact(&error.to_string()),
+            },
+            format!("read tag {tag}"),
+        )
+    })?;
+    let object = git_ref
+        .object
+        .with_context(|| format!("tag {tag} response missing object"))?;
+    let sha = object
+        .sha
+        .with_context(|| format!("tag {tag} response missing object sha"))?;
+    match object.type_.as_deref() {
+        Some("commit") => Ok(Some(sha)),
+        Some("tag") => peel_tag(gh, repo, tag, &sha).await.map(Some),
+        other => bail!(
+            "tag {tag} names {}, not a commit",
+            other.unwrap_or("unknown")
+        ),
     }
 }
 
-#[derive(serde::Deserialize)]
-struct TagTarget {
-    object: PeeledTarget,
-}
-
-#[derive(serde::Deserialize)]
-struct PeeledTarget {
-    sha: String,
-}
-
-async fn peel_tag(crab: &Octocrab, repo: &Repo, tag: &str, tag_sha: &str) -> Result<String> {
-    let peeled: TagTarget = crab
-        .get(
-            format!(
-                "/repos/{owner}/{name}/git/tags/{tag_sha}",
-                owner = repo.owner,
-                name = repo.name
-            ),
-            None::<&()>,
-        )
-        .await
-        .map_err(|error| lookup_failed(error, format!("peel tag {tag}")))?;
-    Ok(peeled.object.sha)
+async fn peel_tag(gh: &GitHubClient, repo: &Repo, tag: &str, tag_sha: &str) -> Result<String> {
+    let params = GitGetTagParams {
+        owner: repo.owner.clone(),
+        repo: repo.name.clone(),
+        tag_sha: tag_sha.to_owned(),
+    };
+    let peeled = match gh.rest().git_get_tag(params).send().await {
+        Ok(resp) => resp.into_value(),
+        Err(error) => {
+            let err = map_rest_error(gh, "git_get_tag", error).await;
+            return Err(lookup_failed(err, format!("peel tag {tag}")));
+        }
+    };
+    peeled
+        .object
+        .and_then(|object| object.sha)
+        .with_context(|| format!("peel tag {tag}: missing target commit sha"))
 }
 
 /// What GitHub has for one release tag.
@@ -126,8 +151,8 @@ pub fn release_state(
     list: &ReleaseList,
 ) -> Result<ReleaseState> {
     block(async {
-        let crab = client(token)?;
-        release_state_for_with(&crab, repo, tag, None, None, list).await
+        let gh = client(token)?;
+        release_state_for_with(&gh, repo, tag, None, None, list).await
     })
 }
 
@@ -146,31 +171,31 @@ pub fn release_state_for(
     list: &ReleaseList,
 ) -> Result<ReleaseState> {
     block(async {
-        let crab = client(token)?;
-        release_state_for_with(&crab, repo, tag, Some(name), Some(head), list).await
+        let gh = client(token)?;
+        release_state_for_with(&gh, repo, tag, Some(name), Some(head), list).await
     })
 }
 
 #[cfg(test)]
 pub(crate) async fn release_state_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     tag: &str,
     list: &ReleaseList,
 ) -> Result<ReleaseState> {
-    release_state_for_with(crab, repo, tag, None, None, list).await
+    release_state_for_with(gh, repo, tag, None, None, list).await
 }
 
 pub(crate) async fn release_state_for_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     tag: &str,
     title: Option<&str>,
     head: Option<&str>,
     list: &ReleaseList,
 ) -> Result<ReleaseState> {
-    let tag_sha = read_tag(crab, repo, tag).await?;
-    let release = find_release_for(crab, repo, tag, title, head, list).await?;
+    let tag_sha = read_tag(gh, repo, tag).await?;
+    let release = find_release_for(gh, repo, tag, title, head, list).await?;
     Ok(ReleaseState {
         tag: tag_sha,
         release: release.is_some(),
@@ -213,6 +238,31 @@ pub struct ReleaseRecord {
 }
 
 impl ReleaseRecord {
+    pub(crate) fn from_api(release: ApiRelease) -> Self {
+        let id = release
+            .id
+            .and_then(|value| u64::try_from(value).ok())
+            .unwrap_or_default();
+        let assets = release
+            .assets
+            .unwrap_or_default()
+            .into_iter()
+            .map(ForgeAsset::from_api)
+            .collect();
+        Self {
+            id,
+            html_url: release.html_url.unwrap_or_default(),
+            tag_name: release.tag_name.unwrap_or_default(),
+            name: release.name,
+            target_commitish: release.target_commitish.unwrap_or_default(),
+            draft: release.draft.unwrap_or(false),
+            immutable: release.immutable.unwrap_or(false),
+            body: release.body,
+            upload_url: release.upload_url.unwrap_or_default(),
+            assets,
+        }
+    }
+
     /// The Release's id.
     #[must_use]
     pub const fn id(&self) -> u64 {
@@ -252,6 +302,23 @@ pub(crate) struct ForgeAsset {
     pub(crate) digest: Option<String>,
 }
 
+impl ForgeAsset {
+    fn from_api(asset: ApiReleaseAsset) -> Self {
+        let state = match asset.state {
+            Some(ReleaseAssetState::Uploaded) => "uploaded".to_owned(),
+            Some(ReleaseAssetState::Open) => "open".to_owned(),
+            Some(ReleaseAssetState::Unknown(other)) => other,
+            None => String::new(),
+        };
+        Self {
+            name: asset.name.unwrap_or_default(),
+            url: asset.url.unwrap_or_default(),
+            state,
+            digest: asset.digest,
+        }
+    }
+}
+
 /// Releases read per page; GitHub's maximum.
 const RELEASES_PER_PAGE: usize = 100;
 
@@ -276,7 +343,7 @@ pub struct ReleaseList {
 impl ReleaseList {
     async fn find_for(
         &self,
-        crab: &Octocrab,
+        gh: &GitHubClient,
         repo: &Repo,
         tag: &str,
         title: Option<&str>,
@@ -285,7 +352,7 @@ impl ReleaseList {
         let listed = if let Some(listed) = self.listed.get() {
             listed
         } else {
-            let read = list_releases(crab, repo).await?;
+            let read = list_releases(gh, repo).await?;
             self.listed.get_or_init(|| read)
         };
         Ok(drafts::select_release(listed, tag, title, head))
@@ -299,22 +366,25 @@ impl ReleaseList {
 /// a draft older than the newest 1000 Releases is not found.
 ///
 /// [list releases]: https://docs.github.com/en/rest/releases/releases#list-releases
-async fn list_releases(crab: &Octocrab, repo: &Repo) -> Result<Vec<ReleaseRecord>> {
+async fn list_releases(gh: &GitHubClient, repo: &Repo) -> Result<Vec<ReleaseRecord>> {
     let mut listed = Vec::new();
+    let per_page = i64::try_from(RELEASES_PER_PAGE).unwrap_or(100);
     for page in 1..=MAX_RELEASE_PAGES {
-        let releases: Vec<ReleaseRecord> = crab
-            .get(
-                format!(
-                    "/repos/{owner}/{name}/releases?per_page={RELEASES_PER_PAGE}&page={page}",
-                    owner = repo.owner,
-                    name = repo.name
-                ),
-                None::<&()>,
-            )
-            .await
-            .map_err(|error| lookup_failed(error, "list releases".to_owned()))?;
-        let last = releases.len() < RELEASES_PER_PAGE;
-        listed.extend(releases);
+        let params = ReposListReleasesParams {
+            owner: repo.owner.clone(),
+            repo: repo.name.clone(),
+            per_page: Some(per_page),
+            page: Some(i64::from(page)),
+        };
+        let page_items = match gh.rest().repos_list_releases(params).send().await {
+            Ok(resp) => resp.into_value().body,
+            Err(error) => {
+                let err = map_rest_error(gh, "repos_list_releases", error).await;
+                return Err(lookup_failed(err, "list releases".to_owned()));
+            }
+        };
+        let last = page_items.len() < RELEASES_PER_PAGE;
+        listed.extend(page_items.into_iter().map(ReleaseRecord::from_api));
         if last {
             break;
         }
@@ -332,36 +402,35 @@ async fn list_releases(crab: &Octocrab, repo: &Repo) -> Result<Vec<ReleaseRecord
 ///
 /// [get a release by tag name]: https://docs.github.com/en/rest/releases/releases#get-a-release-by-tag-name
 pub(crate) async fn find_release(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     tag: &str,
     list: &ReleaseList,
 ) -> Result<Option<ReleaseRecord>> {
-    find_release_for(crab, repo, tag, None, None, list).await
+    find_release_for(gh, repo, tag, None, None, list).await
 }
 
 pub(crate) async fn find_release_for(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     tag: &str,
     title: Option<&str>,
     head: Option<&str>,
     list: &ReleaseList,
 ) -> Result<Option<ReleaseRecord>> {
-    let published: Result<ReleaseRecord, _> = crab
-        .get(
-            format!(
-                "/repos/{owner}/{name}/releases/tags/{tag}",
-                owner = repo.owner,
-                name = repo.name
-            ),
-            None::<&()>,
-        )
-        .await;
-    match published {
-        Ok(found) => return Ok(Some(found)),
-        Err(error) if is_not_found(&error) => {}
-        Err(error) => return Err(lookup_failed(error, format!("get release {tag}"))),
+    let params = ReposGetReleaseByTagParams {
+        owner: repo.owner.clone(),
+        repo: repo.name.clone(),
+        tag: tag.to_owned(),
+    };
+    match gh.rest().repos_get_release_by_tag(params).send().await {
+        Ok(resp) => return Ok(Some(ReleaseRecord::from_api(resp.into_value()))),
+        Err(error) => {
+            let err = map_rest_error(gh, "repos_get_release_by_tag", error).await;
+            if !is_not_found(&err) {
+                return Err(lookup_failed(err, format!("get release {tag}")));
+            }
+        }
     }
-    list.find_for(crab, repo, tag, title, head).await
+    list.find_for(gh, repo, tag, title, head).await
 }

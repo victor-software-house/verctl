@@ -5,10 +5,11 @@ mod tags;
 mod uploads;
 mod vendored;
 
-use wiremock::matchers::{body_partial_json, method, path};
+use ctl_core::forge::github::GitHubClient;
+use wiremock::matchers::{body_partial_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::{Octocrab, ReleaseList, parse_remote, parse_slug};
+use super::{ReleaseList, client_with_base, parse_remote, parse_slug};
 
 #[test]
 fn slug_and_remotes() {
@@ -78,6 +79,7 @@ async fn pull_author_from(head: serde_json::Value) -> super::PullAuthor {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path(format!("/repos/{OWNER}/{NAME}/pulls/12")))
+        .and(header("x-github-api-version", "2026-03-10"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "number": 12,
             "user": { "login": "octo", "type": "User" },
@@ -176,13 +178,8 @@ fn repo() -> super::Repo {
     }
 }
 
-fn crab(uri: &str) -> Octocrab {
-    Octocrab::builder()
-        .personal_token("token".to_owned())
-        .base_uri(uri)
-        .unwrap()
-        .build()
-        .unwrap()
+fn crab(uri: &str) -> GitHubClient {
+    client_with_base("token", uri)
 }
 
 fn missing_release() -> Mock {

@@ -4,7 +4,10 @@ use std::fs::{self, File, Metadata};
 use std::io::Read;
 use std::path::{self, Component, Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Error, Result};
+use ctl_core::forge::Token;
+use ctl_core::forge::github::git_http_credentials;
+use ctl_core::git::{AllowedHosts, HttpAuth, Lease, PushRequest, normalize_host, push_ref};
 use gix::actor::Signature;
 use gix::date::Time;
 use gix::filter::Pipeline;
@@ -12,9 +15,10 @@ use gix::index::State;
 use gix::objs::Commit;
 use gix::objs::tree::EntryKind;
 use gix::refs::transaction::PreviousValue;
+use verctl_core::env::github_server_url;
 use verctl_core::repo::Repo;
 
-use crate::{discover, push as smart_http, signing};
+use crate::{discover, signing};
 
 /// What [`commit_branch_and_push`] did: `Empty` when the tree was unchanged.
 ///
@@ -235,8 +239,61 @@ pub fn commit_branch_and_push(
         return Ok(PushOutcome::Empty);
     };
     let url = crate::github_https_url(&format!("{}/{}", github.owner, github.name));
-    smart_http::push_branch(&repo, &url, branch, oid, token)?;
+    push_branch(&repo, &url, branch, oid, token)?;
     Ok(PushOutcome::Pushed)
+}
+
+/// Force-pushes `new_oid` to `refs/heads/{branch}` at `url` over Git Smart HTTP
+/// v1 (`git-receive-pack`) through `ctl-git` with GitHub `x-access-token` Basic
+/// authentication.
+pub(crate) fn push_branch(
+    repo: &gix::Repository,
+    url: &str,
+    branch: &str,
+    new_oid: gix::ObjectId,
+    token: &str,
+) -> Result<()> {
+    let mut allowed_hosts = AllowedHosts::new(["github.com"]);
+    if let Some(host) = extract_url_host(&github_server_url()) {
+        allowed_hosts = allowed_hosts.with_host(&host);
+    }
+    if let Some(loopback) = parse_loopback_http_host(url) {
+        allowed_hosts = allowed_hosts
+            .with_host(&loopback)
+            .allow_insecure_loopback_http();
+    }
+
+    let secret_token = Token::new(token);
+    let (username, secret) = git_http_credentials(&secret_token);
+    let auth = HttpAuth::basic(username, secret);
+    let ref_name = format!("refs/heads/{branch}");
+    let request = PushRequest::builder()
+        .repo(repo)
+        .remote_url(url)
+        .ref_name(&ref_name)
+        .new_oid(new_oid)
+        .lease(Lease::Unconditional)
+        .auth(&auth)
+        .allowed_hosts(&allowed_hosts)
+        .user_agent(format!("verctl/{}", env!("CARGO_PKG_VERSION")))
+        .build();
+    push_ref(&request).map(|_| ()).map_err(Error::new)
+}
+
+fn extract_url_host(raw: &str) -> Option<String> {
+    let (_, rest) = raw.trim().split_once("://")?;
+    let authority = rest.split('/').next()?;
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = normalize_host(host_port);
+    (!host.is_empty()).then_some(host)
+}
+
+fn parse_loopback_http_host(raw: &str) -> Option<String> {
+    let rest = raw.trim().strip_prefix("http://")?;
+    let authority = rest.split('/').next()?;
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = normalize_host(host_port);
+    matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1").then_some(host)
 }
 
 /// The working tree as an absolute path. gix reports it as it was discovered,
@@ -258,7 +315,7 @@ pub(crate) fn push(repo_dir: &Path, url: &str, branch: &str, token: &str) -> Res
     let commit = reference
         .peel_to_commit()
         .with_context(|| format!("peel refs/heads/{branch} to commit"))?;
-    smart_http::push_branch(&repo, url, branch, commit.id().detach(), token)
+    push_branch(&repo, url, branch, commit.id().detach(), token)
 }
 
 /// Writes a commit that starts from `parent`'s tree and takes `paths` from the

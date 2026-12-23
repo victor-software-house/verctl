@@ -1,6 +1,9 @@
+mod changes;
 mod commit;
 mod default_branch;
 mod fetch;
+mod signing;
+mod smart_http;
 mod staging;
 mod tags;
 

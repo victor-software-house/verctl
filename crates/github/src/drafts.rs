@@ -1,10 +1,16 @@
 //! Draft Release lookup, creation, stop-record updates, and publishing.
 
 use anyhow::{Context, Result, ensure};
-use octocrab::Octocrab;
-use octocrab::repos::releases::MakeLatest;
+use ctl_core::forge::github::GitHubClient;
+use ctl_core::forge::github::generated::client::{
+    ReposCreateReleaseParams, ReposDeleteReleaseParams, ReposGetReleaseParams,
+    ReposUpdateReleaseParams,
+};
+use ctl_core::forge::github::generated::types::{
+    ReposCreateReleaseBody, ReposCreateReleaseBodyMakeLatest as MakeLatest, ReposUpdateReleaseBody,
+};
 
-use crate::{DraftState, NewRelease, ReleaseRecord, Repo, Stage, release_error};
+use crate::{DraftState, NewRelease, ReleaseRecord, Repo, Stage, map_rest_error, release_error};
 
 /// Selects the best matching Release in `listed` for `tag`.
 ///
@@ -51,7 +57,7 @@ fn pick_by_head<'a>(
 }
 
 pub(crate) async fn open_draft_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     release: &NewRelease<'_>,
     found: &DraftState,
@@ -64,53 +70,87 @@ pub(crate) async fn open_draft_with(
         stage,
         assets: _,
     } = *release;
-    let repos = crab.repos(&repo.owner, &repo.name);
-    let releases = repos.releases();
     match found {
         DraftState::AtHead(draft) => return Ok(draft.id()),
-        DraftState::Stale(draft) => releases.delete(draft.id()).await.with_context(|| {
-            format!(
-                "delete the draft release {tag} at {target}",
-                target = draft.target_commitish
-            )
-        })?,
+        DraftState::Stale(draft) => {
+            let release_id = i64::try_from(draft.id()).context("release id out of range")?;
+            let params = ReposDeleteReleaseParams {
+                owner: repo.owner.clone(),
+                repo: repo.name.clone(),
+                release_id,
+            };
+            if let Err(error) = gh.rest().repos_delete_release(params).send().await {
+                return Err(map_rest_error(gh, "repos_delete_release", error).await).with_context(
+                    || {
+                        format!(
+                            "delete the draft release {tag} at {target}",
+                            target = draft.target_commitish
+                        )
+                    },
+                );
+            }
+        }
         DraftState::Missing => {}
     }
-    let create = releases
-        .create(tag)
-        .name(name)
-        .body(body)
-        .draft(true)
-        .target_commitish(sha);
-    let create = match stage {
-        Stage::Stable => create,
-        Stage::Candidate => create.prerelease(true).make_latest(MakeLatest::False),
+
+    let (prerelease, make_latest) = match stage {
+        Stage::Stable => (None, None),
+        Stage::Candidate => (Some(true), Some(MakeLatest::False)),
     };
-    let created = create
+    let params = ReposCreateReleaseParams {
+        owner: repo.owner.clone(),
+        repo: repo.name.clone(),
+        body: ReposCreateReleaseBody {
+            tag_name: tag.to_owned(),
+            target_commitish: Some(sha.to_owned()),
+            name: Some(name.to_owned()),
+            body: Some(body.to_owned()),
+            draft: Some(true),
+            prerelease,
+            discussion_category_name: None,
+            generate_release_notes: None,
+            make_latest,
+        },
+    };
+    let created = match gh
+        .rest()
+        .repos_create_release(params)
+        .keep_raw_body()
         .send()
         .await
-        .map_err(|error| release_error(error, tag, sha))?;
-    Ok(created.id.into_inner())
+    {
+        Ok(resp) => resp.into_value().body,
+        Err(error) => {
+            let err = map_rest_error(gh, "repos_create_release", error).await;
+            return Err(release_error(err, tag, sha));
+        }
+    };
+    created
+        .id
+        .and_then(|id| u64::try_from(id).ok())
+        .context("created draft release has no id")
 }
 
 pub(crate) async fn publish_draft_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     release: &NewRelease<'_>,
     id: u64,
 ) -> Result<String> {
-    let draft: ReleaseRecord = crab
-        .get(
-            format!(
-                "/repos/{owner}/{name}/releases/{id}",
-                owner = repo.owner,
-                name = repo.name
-            ),
-            None::<&()>,
-        )
-        .await
-        .with_context(|| format!("read the draft release {}", release.tag))?;
-    finalize(crab, repo, release, &draft).await
+    let release_id = i64::try_from(id).context("release id out of range")?;
+    let params = ReposGetReleaseParams {
+        owner: repo.owner.clone(),
+        repo: repo.name.clone(),
+        release_id,
+    };
+    let draft = match gh.rest().repos_get_release(params).send().await {
+        Ok(resp) => ReleaseRecord::from_api(resp.into_value()),
+        Err(error) => {
+            return Err(map_rest_error(gh, "repos_get_release", error).await)
+                .with_context(|| format!("read the draft release {}", release.tag));
+        }
+    };
+    finalize(gh, repo, release, &draft).await
 }
 
 /// Sends `PATCH /repos/{owner}/{name}/releases/{id}` with both `tag_name` and
@@ -120,20 +160,32 @@ pub(crate) async fn publish_draft_with(
 /// omits `tag_name`, which would hide the draft from subsequent `tag_name`
 /// lookups and cause reruns to create duplicate drafts.
 pub(crate) async fn write_draft_body_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     tag: &str,
     id: u64,
     body: &str,
 ) -> Result<()> {
-    crab.repos(&repo.owner, &repo.name)
-        .releases()
-        .update(id)
-        .tag_name(tag)
-        .body(body)
-        .send()
-        .await
-        .with_context(|| format!("write the stop record into the draft release {tag}"))?;
+    let release_id = i64::try_from(id).context("release id out of range")?;
+    let params = ReposUpdateReleaseParams {
+        owner: repo.owner.clone(),
+        repo: repo.name.clone(),
+        release_id,
+        body: Some(ReposUpdateReleaseBody {
+            tag_name: Some(tag.to_owned()),
+            body: Some(body.to_owned()),
+            discussion_category_name: None,
+            draft: None,
+            make_latest: None,
+            name: None,
+            prerelease: None,
+            target_commitish: None,
+        }),
+    };
+    if let Err(error) = gh.rest().repos_update_release(params).send().await {
+        return Err(map_rest_error(gh, "repos_update_release", error).await)
+            .with_context(|| format!("write the stop record into the draft release {tag}"));
+    }
     Ok(())
 }
 
@@ -149,7 +201,7 @@ pub(crate) async fn write_draft_body_with(
 ///
 /// [update a release]: https://docs.github.com/en/rest/releases/releases#update-a-release
 pub(crate) async fn finalize(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     release: &NewRelease<'_>,
     draft: &ReleaseRecord,
@@ -167,24 +219,36 @@ pub(crate) async fn finalize(
         tag = draft.tag_name,
         missing = missing.join(", ")
     );
-    let repos = crab.repos(&repo.owner, &repo.name);
-    let releases = repos.releases();
-    let update = releases
-        .update(draft.id())
-        .tag_name(release.tag)
-        .name(release.name)
-        .body(release.body)
-        .target_commitish(release.sha)
-        .draft(false);
-    let update = match release.stage {
-        Stage::Stable => update.make_latest(MakeLatest::Legacy),
-        Stage::Candidate => update.prerelease(true).make_latest(MakeLatest::False),
+    let release_id = i64::try_from(draft.id()).context("release id out of range")?;
+    let (prerelease, make_latest) = match release.stage {
+        Stage::Stable => (None, Some(MakeLatest::Legacy)),
+        Stage::Candidate => (Some(true), Some(MakeLatest::False)),
     };
-    let published = update
-        .send()
-        .await
-        .with_context(|| format!("publish the draft release {}", draft.tag_name))?;
-    Ok(published.html_url.to_string())
+    let params = ReposUpdateReleaseParams {
+        owner: repo.owner.clone(),
+        repo: repo.name.clone(),
+        release_id,
+        body: Some(ReposUpdateReleaseBody {
+            tag_name: Some(release.tag.to_owned()),
+            name: Some(release.name.to_owned()),
+            body: Some(release.body.to_owned()),
+            target_commitish: Some(release.sha.to_owned()),
+            draft: Some(false),
+            prerelease,
+            make_latest,
+            discussion_category_name: None,
+        }),
+    };
+    let published = match gh.rest().repos_update_release(params).send().await {
+        Ok(resp) => resp.into_value(),
+        Err(error) => {
+            return Err(map_rest_error(gh, "repos_update_release", error).await)
+                .with_context(|| format!("publish the draft release {}", draft.tag_name));
+        }
+    };
+    published
+        .html_url
+        .with_context(|| format!("published release {} has no html_url", draft.tag_name))
 }
 
 #[cfg(test)]

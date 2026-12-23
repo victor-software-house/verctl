@@ -1,9 +1,9 @@
-use octocrab::Octocrab;
-use wiremock::matchers::{body_partial_json, method, path};
+use ctl_core::forge::github::GitHubClient;
+use wiremock::matchers::{body_partial_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{select_release, write_draft_body_with};
-use crate::{ReleaseRecord, Repo};
+use crate::{ReleaseRecord, Repo, client_with_base};
 
 const OWNER: &str = "acme";
 const NAME: &str = "demo";
@@ -19,13 +19,8 @@ fn repo() -> Repo {
     }
 }
 
-fn crab(uri: &str) -> Octocrab {
-    Octocrab::builder()
-        .base_uri(uri)
-        .unwrap()
-        .personal_token("t".to_owned())
-        .build()
-        .unwrap()
+fn crab(uri: &str) -> GitHubClient {
+    client_with_base("t", uri)
 }
 
 fn draft_record(id: u64, tag_name: &str, name: Option<&str>, target: &str) -> ReleaseRecord {
@@ -84,6 +79,7 @@ async fn write_draft_body_preserves_tag_name_and_leaves_draft_unset() {
     let server = MockServer::start().await;
     Mock::given(method("PATCH"))
         .and(path(format!("/repos/{OWNER}/{NAME}/releases/7")))
+        .and(header("x-github-api-version", "2026-03-10"))
         .and(body_partial_json(serde_json::json!({
             "tag_name": TAG,
             "body": "notes with stop record",

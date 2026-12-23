@@ -1,9 +1,14 @@
 use std::fmt;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail, ensure};
-use octocrab::Octocrab;
-use octocrab::repos::releases::MakeLatest;
+use anyhow::{Context, Error, Result, bail, ensure};
+use ctl_core::forge::github::generated::client::{
+    ReposCreateReleaseParams, ReposGetReleaseByTagParams, ReposGetReleaseParams,
+};
+use ctl_core::forge::github::generated::types::{
+    ReposCreateReleaseBody, ReposCreateReleaseBodyMakeLatest as MakeLatest,
+};
+use ctl_core::forge::github::{GitHubClient, GitHubError};
 use tokio::time;
 use verctl_core::repo::Repo;
 
@@ -11,7 +16,7 @@ use crate::drafts::{self, finalize, open_draft_with, publish_draft_with};
 use crate::release_state::{
     ReleaseList, ReleaseRecord, find_release, find_release_for, read_tag, require_tag_at,
 };
-use crate::{asset_upload, block, client, is_not_found};
+use crate::{asset_upload, block, client, is_not_found, map_rest_error};
 
 /// Where a Release stands: the stable one, or a candidate before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,8 +106,8 @@ pub fn ensure_release(
         assets: &[],
     };
     block(async {
-        let crab = client(token)?;
-        ensure_release_with(&crab, repo, &release, upload).await
+        let gh = client(token)?;
+        ensure_release_with(&gh, repo, &release, upload).await
     })
 }
 
@@ -111,7 +116,7 @@ pub fn ensure_release(
 /// to the run that did, and its tag may name that earlier commit. A draft's
 /// tag is always checked.
 pub(crate) async fn ensure_release_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     release: &NewRelease<'_>,
     upload: PackageUpload,
@@ -124,38 +129,61 @@ pub(crate) async fn ensure_release_with(
         stage,
         assets: _,
     } = *release;
-    let existing = if read_tag(crab, repo, tag).await?.is_some() {
-        find_release(crab, repo, tag, &ReleaseList::default()).await?
+    let existing = if read_tag(gh, repo, tag).await?.is_some() {
+        find_release(gh, repo, tag, &ReleaseList::default()).await?
     } else {
         None
     };
     match existing {
         Some(found) if !found.draft => {
             if matches!(upload, PackageUpload::Shipped) {
-                require_tag_at(crab, repo, tag, sha).await?;
+                require_tag_at(gh, repo, tag, sha).await?;
             }
             return Ok(found.html_url);
         }
         Some(draft) => {
-            require_tag_at(crab, repo, tag, sha).await?;
-            return finalize(crab, repo, release, &draft).await;
+            require_tag_at(gh, repo, tag, sha).await?;
+            return finalize(gh, repo, release, &draft).await;
         }
         None => {}
     }
-    let repos = crab.repos(&repo.owner, &repo.name);
-    let releases = repos.releases();
-    let create = releases.create(tag).name(name).body(body);
-    let create = match stage {
-        Stage::Stable => create,
-        Stage::Candidate => create.prerelease(true).make_latest(MakeLatest::False),
+
+    let (prerelease, make_latest) = match stage {
+        Stage::Stable => (None, None),
+        Stage::Candidate => (Some(true), Some(MakeLatest::False)),
     };
-    let created = create
-        .target_commitish(sha)
+    let params = ReposCreateReleaseParams {
+        owner: repo.owner.clone(),
+        repo: repo.name.clone(),
+        body: ReposCreateReleaseBody {
+            tag_name: tag.to_owned(),
+            target_commitish: Some(sha.to_owned()),
+            name: Some(name.to_owned()),
+            body: Some(body.to_owned()),
+            draft: None,
+            prerelease,
+            discussion_category_name: None,
+            generate_release_notes: None,
+            make_latest,
+        },
+    };
+    let created = match gh
+        .rest()
+        .repos_create_release(params)
+        .keep_raw_body()
         .send()
         .await
-        .map_err(|error| release_error(error, tag, sha))?;
-    require_tag_at(crab, repo, tag, sha).await?;
-    Ok(created.html_url.to_string())
+    {
+        Ok(resp) => resp.into_value().body,
+        Err(error) => {
+            let err = map_rest_error(gh, "repos_create_release", error).await;
+            return Err(release_error(err, tag, sha));
+        }
+    };
+    require_tag_at(gh, repo, tag, sha).await?;
+    created
+        .html_url
+        .with_context(|| format!("created release {tag} has no html_url"))
 }
 
 /// How long the tag proof waits before each read after the first, while
@@ -248,8 +276,8 @@ pub fn read_release(
     list: &ReleaseList,
 ) -> Result<ExistingRelease> {
     block(async {
-        let crab = client(token)?;
-        read_release_with(&crab, repo, tag, None, head, list).await
+        let gh = client(token)?;
+        read_release_with(&gh, repo, tag, None, head, list).await
     })
 }
 
@@ -269,27 +297,27 @@ pub fn read_release_for(
     list: &ReleaseList,
 ) -> Result<ExistingRelease> {
     block(async {
-        let crab = client(token)?;
-        read_release_with(&crab, repo, tag, Some(name), head, list).await
+        let gh = client(token)?;
+        read_release_with(&gh, repo, tag, Some(name), head, list).await
     })
 }
 
 pub(crate) async fn read_release_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     tag: &str,
     title: Option<&str>,
     head: &str,
     list: &ReleaseList,
 ) -> Result<ExistingRelease> {
-    let named = read_tag(crab, repo, tag).await?;
+    let named = read_tag(gh, repo, tag).await?;
     if let Some(named) = &named {
         ensure!(
             named.eq_ignore_ascii_case(head),
             "tag {tag} names {named}, not HEAD {head}"
         );
     }
-    let Some(release) = find_release_for(crab, repo, tag, title, Some(head), list).await? else {
+    let Some(release) = find_release_for(gh, repo, tag, title, Some(head), list).await? else {
         return Ok(ExistingRelease::DraftState(DraftState::Missing));
     };
     let untagged = release.tag_name != tag;
@@ -333,8 +361,8 @@ pub fn open_draft(
     found: &DraftState,
 ) -> Result<u64> {
     block(async {
-        let crab = client(token)?;
-        open_draft_with(&crab, repo, release, found).await
+        let gh = client(token)?;
+        open_draft_with(&gh, repo, release, found).await
     })
 }
 
@@ -347,18 +375,20 @@ pub fn open_draft(
 /// cannot be read.
 pub fn release_url(token: &str, repo: &Repo, id: u64) -> Result<String> {
     block(async {
-        let crab = client(token)?;
-        let release: ReleaseRecord = crab
-            .get(
-                format!(
-                    "/repos/{owner}/{name}/releases/{id}",
-                    owner = repo.owner,
-                    name = repo.name
-                ),
-                None::<&()>,
-            )
-            .await
-            .with_context(|| format!("read the release {id}"))?;
+        let gh = client(token)?;
+        let release_id = i64::try_from(id).context("release id out of range")?;
+        let params = ReposGetReleaseParams {
+            owner: repo.owner.clone(),
+            repo: repo.name.clone(),
+            release_id,
+        };
+        let release = match gh.rest().repos_get_release(params).send().await {
+            Ok(resp) => ReleaseRecord::from_api(resp.into_value()),
+            Err(error) => {
+                return Err(map_rest_error(&gh, "repos_get_release", error).await)
+                    .with_context(|| format!("read the release {id}"));
+            }
+        };
         Ok(release.url().to_owned())
     })
 }
@@ -380,8 +410,8 @@ pub fn publish_draft(
     id: u64,
 ) -> Result<String> {
     block(async {
-        let crab = client(token)?;
-        publish_draft_with(&crab, repo, release, id).await
+        let gh = client(token)?;
+        publish_draft_with(&gh, repo, release, id).await
     })
 }
 
@@ -394,8 +424,8 @@ pub fn publish_draft(
 /// fails.
 pub fn write_draft_body(token: &str, repo: &Repo, tag: &str, id: u64, body: &str) -> Result<()> {
     block(async {
-        let crab = client(token)?;
-        drafts::write_draft_body_with(&crab, repo, tag, id, body).await
+        let gh = client(token)?;
+        drafts::write_draft_body_with(&gh, repo, tag, id, body).await
     })
 }
 
@@ -419,13 +449,13 @@ pub fn prove_tag(
     delays: &[Duration],
 ) -> Result<()> {
     block(async {
-        let crab = client(token)?;
-        prove_tag_with(&crab, repo, tag, head, delays).await
+        let gh = client(token)?;
+        prove_tag_with(&gh, repo, tag, head, delays).await
     })
 }
 
 pub(crate) async fn prove_tag_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     tag: &str,
     head: &str,
@@ -435,7 +465,7 @@ pub(crate) async fn prove_tag_with(
     let mut reads = 0_usize;
     loop {
         reads += 1;
-        if let Some(named) = read_tag(crab, repo, tag).await? {
+        if let Some(named) = read_tag(gh, repo, tag).await? {
             ensure!(
                 named.eq_ignore_ascii_case(head),
                 "tag {tag} names {named}, not HEAD {head}"
@@ -479,8 +509,8 @@ pub fn ensure_vendored_release(
     sha: &str,
 ) -> Result<String> {
     block(async {
-        let crab = client(token)?;
-        ensure_vendored_release_with(&crab, repo, tag, body, sha).await
+        let gh = client(token)?;
+        ensure_vendored_release_with(&gh, repo, tag, body, sha).await
     })
 }
 
@@ -488,37 +518,87 @@ pub fn ensure_vendored_release(
 /// GitHub refuses one of them with `already_exists`, and that job reads the
 /// Release the other created.
 pub(crate) async fn ensure_vendored_release_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     tag: &str,
     body: &str,
     sha: &str,
 ) -> Result<String> {
-    let repos = crab.repos(&repo.owner, &repo.name);
-    let releases = repos.releases();
-    match releases.get_by_tag(tag).await {
-        Ok(release) => return Ok(release.html_url.to_string()),
-        Err(error) if is_not_found(&error) => {}
-        Err(error) => return Err(error).with_context(|| format!("read release {tag}")),
-    }
-    let created = releases
-        .create(tag)
-        .name(tag)
-        .body(body)
-        .target_commitish(sha)
-        .make_latest(MakeLatest::False)
-        .send()
-        .await;
-    match created {
-        Ok(release) => Ok(release.html_url.to_string()),
-        Err(error) if asset_upload::is_already_exists(&error) => {
-            let release = releases
-                .get_by_tag(tag)
-                .await
-                .with_context(|| format!("read release {tag}, which another job created"))?;
-            Ok(release.html_url.to_string())
+    let get_params = ReposGetReleaseByTagParams {
+        owner: repo.owner.clone(),
+        repo: repo.name.clone(),
+        tag: tag.to_owned(),
+    };
+    match gh.rest().repos_get_release_by_tag(get_params).send().await {
+        Ok(resp) => {
+            return resp
+                .into_value()
+                .html_url
+                .with_context(|| format!("release {tag} has no html_url"));
         }
-        Err(error) => Err(release_error(error, tag, sha)),
+        Err(error) => {
+            let err = map_rest_error(gh, "repos_get_release_by_tag", error).await;
+            if !is_not_found(&err) {
+                return Err(err).with_context(|| format!("read release {tag}"));
+            }
+        }
+    }
+
+    let create_params = ReposCreateReleaseParams {
+        owner: repo.owner.clone(),
+        repo: repo.name.clone(),
+        body: ReposCreateReleaseBody {
+            tag_name: tag.to_owned(),
+            name: Some(tag.to_owned()),
+            body: Some(body.to_owned()),
+            target_commitish: Some(sha.to_owned()),
+            make_latest: Some(MakeLatest::False),
+            draft: None,
+            prerelease: None,
+            discussion_category_name: None,
+            generate_release_notes: None,
+        },
+    };
+    match gh
+        .rest()
+        .repos_create_release(create_params)
+        .keep_raw_body()
+        .send()
+        .await
+    {
+        Ok(resp) => resp
+            .into_value()
+            .body
+            .html_url
+            .with_context(|| format!("created release {tag} has no html_url")),
+        Err(error) => {
+            let err = map_rest_error(gh, "repos_create_release", error).await;
+            if asset_upload::is_already_exists(&err) {
+                let retry_params = ReposGetReleaseByTagParams {
+                    owner: repo.owner.clone(),
+                    repo: repo.name.clone(),
+                    tag: tag.to_owned(),
+                };
+                let release = match gh
+                    .rest()
+                    .repos_get_release_by_tag(retry_params)
+                    .send()
+                    .await
+                {
+                    Ok(resp) => resp.into_value(),
+                    Err(retry_err) => {
+                        return Err(map_rest_error(gh, "repos_get_release_by_tag", retry_err).await)
+                            .with_context(|| {
+                                format!("read release {tag}, which another job created")
+                            });
+                    }
+                };
+                return release
+                    .html_url
+                    .with_context(|| format!("release {tag} has no html_url"));
+            }
+            Err(release_error(err, tag, sha))
+        }
     }
 }
 
@@ -530,12 +610,18 @@ pub(crate) async fn ensure_vendored_release_with(
 ///
 /// An Actions `GITHUB_TOKEN` can never carry `workflows`, so releasing an
 /// older version commit fails once a later commit changes a workflow.
-pub(crate) fn release_error(error: octocrab::Error, tag: &str, sha: &str) -> anyhow::Error {
+pub(crate) fn release_error(error: GitHubError, tag: &str, sha: &str) -> Error {
     let forbidden = matches!(
         &error,
-        octocrab::Error::GitHub { source, backtrace: _ } if source.status_code.as_u16() == 403
+        GitHubError::HttpStatus {
+            operation: _,
+            status: 403,
+            rate_limit_remaining: _,
+            retry_after: _,
+            body: _,
+        }
     );
-    let error = anyhow::Error::new(error).context("create GitHub release");
+    let error = Error::new(error).context("create GitHub release");
     if forbidden {
         error.context(ReleaseRefused {
             tag: tag.to_owned(),

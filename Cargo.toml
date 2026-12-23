@@ -43,8 +43,8 @@ clap = { version = "4.6.10", default-features = false, features = [
 cargo-config2 = "0.1.45"
 cargo_toml = "1.0.1"
 crates-io = "0.41.3"
-ctl-core = { version = "=0.9.0-rc.11", default-features = false }
-ctl-fixture = { version = "=0.9.0-rc.11", default-features = false, features = [
+ctl-core = { version = "=0.9.0-rc.12", default-features = false }
+ctl-fixture = { version = "=0.9.0-rc.12", default-features = false, features = [
   "git",
 ] }
 flate2 = { version = "1.1.11", default-features = false, features = [
@@ -81,15 +81,6 @@ minijinja = { version = "2.24.0", default-features = false, features = [
   "macros",
   "multi_template",
   "serde",
-] }
-# Personal token only (no JWT); `rustls-aws-lc-rs` shares reqwest/gix's crypto backend.
-octocrab = { version = "0.55.0", default-features = false, features = [
-  "default-client",
-  "follow-redirect",
-  "retry",
-  "rustls",
-  "rustls-aws-lc-rs",
-  "timeout",
 ] }
 # Dev-only (`verctl-test-support`); production `ver` compiles without `regex`.
 regex = { version = "1.13.2", default-features = false, features = [

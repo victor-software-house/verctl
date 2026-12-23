@@ -1,12 +1,22 @@
 use std::env;
 
-use anyhow::{Context, Result};
-use octocrab::Octocrab;
-use octocrab::params::State;
+use anyhow::{Context, Error, Result};
+use ctl_core::forge::github::generated::client::{
+    IssuesCreateCommentParams, PullsCreateParams, PullsGetParams, PullsListParams,
+    PullsUpdateParams,
+};
+use ctl_core::forge::github::generated::types::read::PullRequest as ApiPullRequest;
+use ctl_core::forge::github::generated::types::{
+    CampaignState, IssuesListState, PullsCreateBody, PullsUpdateBody, ReposUpdateCommitCommentBody,
+};
+use ctl_core::forge::github::graphql::{
+    AutoMergeMethod as ForgeAutoMergeMethod, EnablePullRequestAutoMergeRequest,
+};
+use ctl_core::forge::github::{GitHubClient, GitHubError};
 use verctl_core::env as release_env;
 use verctl_core::repo::{Repo, parse_slug};
 
-use crate::{block, client};
+use crate::{block, client, map_rest_error};
 
 /// An open pull request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,44 +68,42 @@ pub enum AutoMergeMethod {
 /// lists pull requests fails.
 pub fn open_pr(token: &str, repo: &Repo, head: &str) -> Result<Option<OpenPr>> {
     block(async {
-        let crab = client(token)?;
-        open_pr_with(&crab, repo, head).await
+        let gh = client(token)?;
+        open_pr_with(&gh, repo, head).await
     })
 }
 
 pub(crate) async fn open_pr_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     head: &str,
 ) -> Result<Option<OpenPr>> {
-    #[derive(serde::Deserialize)]
-    struct ListedBase {
-        sha: String,
-    }
-    #[derive(serde::Deserialize)]
-    struct ListedPull {
-        html_url: Option<String>,
-        number: u64,
-        base: ListedBase,
-        body: Option<String>,
-        #[serde(default)]
-        auto_merge: Option<serde_json::Value>,
-    }
-    let route = format!(
-        "/repos/{owner}/{name}/pulls?state=open&head={owner}:{head}&per_page=1",
-        owner = repo.owner,
-        name = repo.name,
-    );
-    let pulls: Vec<ListedPull> = crab
-        .get(route, None::<&()>)
-        .await
-        .context("list pull requests")?;
+    let params = PullsListParams {
+        owner: repo.owner.clone(),
+        repo: repo.name.clone(),
+        state: Some(IssuesListState::Open),
+        head: Some(format!("{}:{head}", repo.owner)),
+        per_page: Some(1),
+        base: None,
+        direction: None,
+        page: None,
+        sort: None,
+    };
+    let pulls = match gh.rest().pulls_list(params).send().await {
+        Ok(resp) => resp.into_value().body,
+        Err(error) => {
+            return Err(map_rest_error(gh, "pulls_list", error).await)
+                .context("list pull requests");
+        }
+    };
     Ok(pulls.into_iter().next().and_then(|pull| {
         let url = pull.html_url?;
+        let number = pull.number.and_then(|n| u64::try_from(n).ok())?;
+        let base_sha = pull.base.and_then(|base| base.sha)?;
         Some(OpenPr {
             url,
-            number: pull.number,
-            base_sha: pull.base.sha,
+            number,
+            base_sha,
             body: pull.body,
             auto_merge_enabled: pull.auto_merge.is_some(),
         })
@@ -110,24 +118,13 @@ pub(crate) async fn open_pr_with(
 /// lists pull requests fails.
 pub fn existing_pr(token: &str, repo: &Repo, head: &str) -> Result<Option<ExistingPr>> {
     block(async {
-        let crab = client(token)?;
-        let page = crab
-            .pulls(&repo.owner, &repo.name)
-            .list()
-            .state(State::Open)
-            .head(format!("{}:{head}", repo.owner))
-            .per_page(1)
-            .send()
-            .await
-            .context("list pull requests")?;
-        Ok(page.items.into_iter().next().and_then(|pr| {
-            let url = pr.html_url?.to_string();
-            Some(ExistingPr {
-                url,
-                number: pr.number,
-                base_sha: pr.base.sha,
-                body: pr.body,
-            })
+        let gh = client(token)?;
+        let open = open_pr_with(&gh, repo, head).await?;
+        Ok(open.map(|pr| ExistingPr {
+            url: pr.url,
+            number: pr.number,
+            base_sha: pr.base_sha,
+            body: pr.body,
         }))
     })
 }
@@ -140,18 +137,28 @@ pub fn existing_pr(token: &str, repo: &Repo, head: &str) -> Result<Option<Existi
 /// request fails, or the response carries no URL.
 pub fn update_pr(token: &str, repo: &Repo, number: u64, title: &str, body: &str) -> Result<String> {
     block(async {
-        let crab = client(token)?;
-        let pr = crab
-            .pulls(&repo.owner, &repo.name)
-            .update(number)
-            .title(title)
-            .body(body)
-            .send()
-            .await
-            .context("update pull request")?;
-        pr.html_url
-            .map(|url| url.to_string())
-            .context("updated PR has no html_url")
+        let gh = client(token)?;
+        let pull_number = i64::try_from(number).context("pull request number out of range")?;
+        let params = PullsUpdateParams {
+            owner: repo.owner.clone(),
+            repo: repo.name.clone(),
+            pull_number,
+            body: Some(PullsUpdateBody {
+                base: None,
+                body: Some(body.to_owned()),
+                maintainer_can_modify: None,
+                state: None,
+                title: Some(title.to_owned()),
+            }),
+        };
+        let pr = match gh.rest().pulls_update(params).send().await {
+            Ok(resp) => resp.into_value(),
+            Err(error) => {
+                return Err(map_rest_error(&gh, "pulls_update", error).await)
+                    .context("update pull request");
+            }
+        };
+        pr.html_url.context("updated PR has no html_url")
     })
 }
 
@@ -171,22 +178,41 @@ pub fn create_pr(
     body: &str,
 ) -> Result<ExistingPr> {
     block(async {
-        let crab = client(token)?;
-        let pr = crab
-            .pulls(&repo.owner, &repo.name)
-            .create(title, head, base)
-            .body(body)
-            .send()
-            .await
-            .context("create pull request")?;
-        let url = pr
-            .html_url
-            .map(|url| url.to_string())
-            .context("created PR has no html_url")?;
+        let gh = client(token)?;
+        let params = PullsCreateParams {
+            owner: repo.owner.clone(),
+            repo: repo.name.clone(),
+            body: PullsCreateBody {
+                base: base.to_owned(),
+                body: Some(body.to_owned()),
+                draft: None,
+                head: head.to_owned(),
+                head_repo: None,
+                issue: None,
+                maintainer_can_modify: None,
+                title: Some(title.to_owned()),
+            },
+        };
+        let pr = match gh.rest().pulls_create(params).send().await {
+            Ok(resp) => resp.into_value().body,
+            Err(error) => {
+                return Err(map_rest_error(&gh, "pulls_create", error).await)
+                    .context("create pull request");
+            }
+        };
+        let url = pr.html_url.context("created PR has no html_url")?;
+        let number = pr
+            .number
+            .and_then(|n| u64::try_from(n).ok())
+            .context("created PR has no number")?;
+        let base_sha = pr
+            .base
+            .and_then(|base| base.sha)
+            .context("created PR has no base sha")?;
         Ok(ExistingPr {
             url,
-            number: pr.number,
-            base_sha: pr.base.sha,
+            number,
+            base_sha,
             body: pr.body,
         })
     })
@@ -200,47 +226,50 @@ pub fn create_pr(
 /// close request fails, or the closed pull request response carries no URL.
 pub fn close_pr(token: &str, repo: &Repo, number: u64, comment: &str) -> Result<String> {
     block(async {
-        let crab = client(token)?;
-        close_pr_with(&crab, repo, number, comment).await
+        let gh = client(token)?;
+        close_pr_with(&gh, repo, number, comment).await
     })
 }
 
 pub(crate) async fn close_pr_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     number: u64,
     comment: &str,
 ) -> Result<String> {
-    #[derive(serde::Serialize)]
-    struct CommentBody<'a> {
-        body: &'a str,
+    let issue_number = i64::try_from(number).context("pull request number out of range")?;
+    let comment_params = IssuesCreateCommentParams {
+        owner: repo.owner.clone(),
+        repo: repo.name.clone(),
+        issue_number,
+        body: ReposUpdateCommitCommentBody {
+            body: comment.to_owned(),
+        },
+    };
+    if let Err(error) = gh.rest().issues_create_comment(comment_params).send().await {
+        return Err(map_rest_error(gh, "issues_create_comment", error).await)
+            .with_context(|| format!("comment on pull request #{number}"));
     }
-    #[derive(serde::Serialize)]
-    struct CloseState {
-        state: &'static str,
-    }
-    #[derive(serde::Deserialize)]
-    struct ClosedPull {
-        html_url: Option<String>,
-    }
-    let comment_route = format!(
-        "/repos/{owner}/{name}/issues/{number}/comments",
-        owner = repo.owner,
-        name = repo.name,
-    );
-    let _: serde_json::Value = crab
-        .post(comment_route, Some(&CommentBody { body: comment }))
-        .await
-        .with_context(|| format!("comment on pull request #{number}"))?;
-    let pull_route = format!(
-        "/repos/{owner}/{name}/pulls/{number}",
-        owner = repo.owner,
-        name = repo.name,
-    );
-    let closed: ClosedPull = crab
-        .patch(pull_route, Some(&CloseState { state: "closed" }))
-        .await
-        .with_context(|| format!("close pull request #{number}"))?;
+
+    let update_params = PullsUpdateParams {
+        owner: repo.owner.clone(),
+        repo: repo.name.clone(),
+        pull_number: issue_number,
+        body: Some(PullsUpdateBody {
+            base: None,
+            body: None,
+            maintainer_can_modify: None,
+            state: Some(CampaignState::Closed),
+            title: None,
+        }),
+    };
+    let closed = match gh.rest().pulls_update(update_params).send().await {
+        Ok(resp) => resp.into_value(),
+        Err(error) => {
+            return Err(map_rest_error(gh, "pulls_update", error).await)
+                .with_context(|| format!("close pull request #{number}"));
+        }
+    };
     closed.html_url.context("closed PR has no html_url")
 }
 
@@ -278,19 +307,25 @@ pub fn pull_request_is_version_pr() -> Result<bool> {
     let slug = env::var("GITHUB_REPOSITORY").unwrap_or_default();
     let repo = parse_slug(&slug)?;
     block(async move {
-        let crab = client(&token)?;
-        let pr = crab
-            .pulls(&repo.owner, &repo.name)
-            .get(number)
-            .await
-            .with_context(|| format!("read pull request #{number}"))?;
+        let gh = client(&token)?;
+        let pr = get_pull(&gh, &repo, number).await?;
         let same_repo = pr
             .head
-            .repo
             .as_ref()
-            .and_then(|head| head.full_name.as_deref())
+            .and_then(|head| head.repo.as_ref())
+            .and_then(|head_repo| head_repo.full_name.as_deref())
             .is_some_and(|name| name.eq_ignore_ascii_case(&slug));
-        Ok(same_repo && pr.head.ref_field == release_env::version_branch(&pr.base.ref_field))
+        let head_ref = pr
+            .head
+            .as_ref()
+            .and_then(|head| head.ref_.as_deref())
+            .unwrap_or_default();
+        let base_ref = pr
+            .base
+            .as_ref()
+            .and_then(|base| base.ref_.as_deref())
+            .unwrap_or_default();
+        Ok(same_repo && head_ref == release_env::version_branch(base_ref))
     })
 }
 
@@ -317,48 +352,36 @@ pub struct PullAuthor {
 /// [get a pull request]: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
 pub fn pull_author(token: &str, repo: &Repo, number: u64) -> Result<PullAuthor> {
     block(async {
-        let crab = client(token)?;
-        pull_author_with(&crab, repo, number).await
+        let gh = client(token)?;
+        pull_author_with(&gh, repo, number).await
     })
 }
 
 pub(crate) async fn pull_author_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     number: u64,
 ) -> Result<PullAuthor> {
-    #[derive(serde::Deserialize)]
-    struct User {
-        login: String,
-        #[serde(rename = "type")]
-        account_class: String,
-    }
-    #[derive(serde::Deserialize)]
-    struct HeadRepo {
-        full_name: String,
-    }
-    #[derive(serde::Deserialize)]
-    struct Head {
-        repo: Option<HeadRepo>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Pull {
-        user: User,
-        head: Head,
-    }
-    let route = format!("/repos/{}/{}/pulls/{number}", repo.owner, repo.name);
-    let pull: Pull = crab
-        .get(route, None::<&()>)
-        .await
-        .with_context(|| format!("read pull request #{number}"))?;
+    let pull = get_pull(gh, repo, number).await?;
+    let user = pull
+        .user
+        .with_context(|| format!("pull request #{number} has no user"))?;
+    let login = user
+        .login
+        .with_context(|| format!("pull request #{number} user has no login"))?;
+    let kind = user
+        .type_
+        .with_context(|| format!("pull request #{number} user has no type"))?;
     let own = format!("{}/{}", repo.owner, repo.name);
+    let from_fork = pull
+        .head
+        .and_then(|head| head.repo)
+        .and_then(|head_repo| head_repo.full_name)
+        .is_none_or(|full_name| !full_name.eq_ignore_ascii_case(&own));
     Ok(PullAuthor {
-        login: pull.user.login,
-        kind: pull.user.account_class,
-        from_fork: pull
-            .head
-            .repo
-            .is_none_or(|head| !head.full_name.eq_ignore_ascii_case(&own)),
+        login,
+        kind,
+        from_fork,
     })
 }
 
@@ -372,34 +395,17 @@ pub(crate) async fn pull_author_with(
 ///
 /// [get a pull request]: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
 pub fn pull_labels(token: &str, repo: &Repo, number: u64) -> Result<Vec<String>> {
-    #[derive(serde::Deserialize)]
-    struct Label {
-        name: String,
-    }
-    #[derive(serde::Deserialize)]
-    struct Pull {
-        labels: Vec<Label>,
-    }
     block(async {
-        let crab = client(token)?;
-        let pull: Pull = crab
-            .get(
-                format!(
-                    "/repos/{owner}/{name}/pulls/{number}",
-                    owner = repo.owner,
-                    name = repo.name
-                ),
-                None::<&()>,
-            )
-            .await
-            .with_context(|| format!("read pull request #{number}"))?;
-        Ok(pull.labels.into_iter().map(|label| label.name).collect())
+        let gh = client(token)?;
+        let pull = get_pull(&gh, repo, number).await?;
+        Ok(pull
+            .labels
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|label| label.name)
+            .collect())
     })
 }
-
-const ENABLE_AUTO_MERGE_QUEUE: &str = "mutation($pullRequestId: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) { pullRequest { autoMergeRequest { enabledAt } } } }";
-const ENABLE_AUTO_MERGE_SQUASH: &str = "mutation($pullRequestId: ID!, $commitHeadline: String!, $commitBody: String!) { enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId, mergeMethod: SQUASH, commitHeadline: $commitHeadline, commitBody: $commitBody }) { pullRequest { autoMergeRequest { enabledAt } } } }";
-const DISABLE_AUTO_MERGE: &str = "mutation($pullRequestId: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) { pullRequest { id } } }";
 
 /// Enables GitHub auto-merge on pull request `number` using `method`.
 ///
@@ -418,81 +424,57 @@ pub fn enable_auto_merge(
     method: AutoMergeMethod,
 ) -> Result<()> {
     block(async {
-        let crab = client(token)?;
-        enable_auto_merge_with(&crab, repo, number, method).await
+        let gh = client(token)?;
+        enable_auto_merge_with(&gh, repo, number, method).await
     })
 }
 
 pub(crate) async fn enable_auto_merge_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     number: u64,
     method: AutoMergeMethod,
 ) -> Result<()> {
-    #[derive(serde::Deserialize)]
-    struct PullAutoMerge {
-        node_id: String,
-        title: String,
-        body: Option<String>,
-        #[serde(default)]
-        auto_merge: Option<serde_json::Value>,
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct AutoMergeRequest {
-        enabled_at: Option<String>,
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct PullAutoMergeNode {
-        auto_merge_request: Option<AutoMergeRequest>,
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct EnableAutoMergePayload {
-        pull_request: Option<PullAutoMergeNode>,
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct EnableAutoMergeBody {
-        enable_pull_request_auto_merge: Option<EnableAutoMergePayload>,
-    }
-    let route = format!("/repos/{}/{}/pulls/{number}", repo.owner, repo.name);
-    let pull: PullAutoMerge = crab
-        .get(route, None::<&()>)
-        .await
-        .with_context(|| format!("read pull request #{number}"))?;
+    let pull = get_pull(gh, repo, number).await?;
     if matches!(method, AutoMergeMethod::MergeQueue) && pull.auto_merge.is_some() {
         return Ok(());
     }
+    let node_id = pull
+        .node_id
+        .with_context(|| format!("pull request #{number} has no node_id"))?;
+    let headline = format!("{} (#{number})", pull.title.unwrap_or_default());
+    let body = pull.body.unwrap_or_default();
     let request = match method {
-        AutoMergeMethod::MergeQueue => serde_json::json!({
-            "query": ENABLE_AUTO_MERGE_QUEUE,
-            "variables": {
-                "pullRequestId": pull.node_id,
-            }
-        }),
-        AutoMergeMethod::Squash => serde_json::json!({
-            "query": ENABLE_AUTO_MERGE_SQUASH,
-            "variables": {
-                "pullRequestId": pull.node_id,
-                "commitHeadline": format!("{} (#{number})", pull.title),
-                "commitBody": pull.body.unwrap_or_default(),
-            }
-        }),
+        AutoMergeMethod::MergeQueue => EnablePullRequestAutoMergeRequest::builder()
+            .pull_request_id(&node_id)
+            .build(),
+        AutoMergeMethod::Squash => EnablePullRequestAutoMergeRequest::builder()
+            .pull_request_id(&node_id)
+            .merge_method(ForgeAutoMergeMethod::Squash)
+            .commit_headline(&headline)
+            .commit_body(&body)
+            .build(),
     };
-    let response: EnableAutoMergeBody = crab
-        .graphql(&request)
+    gh.enable_pull_request_auto_merge(&request)
         .await
-        .with_context(|| format!("enable auto-merge on pull request #{number}"))?;
-    let armed = response
-        .enable_pull_request_auto_merge
-        .and_then(|payload| payload.pull_request)
-        .and_then(|node| node.auto_merge_request)
-        .and_then(|auto| auto.enabled_at);
-    armed
         .map(|_| ())
-        .with_context(|| format!("GitHub enablePullRequestAutoMerge returned incomplete response for pull request #{number}"))
+        .map_err(|error| {
+            let is_incomplete = matches!(
+                &error,
+                GitHubError::Decode {
+                    operation: _,
+                    message: _,
+                }
+            );
+            let context = if is_incomplete {
+                format!(
+                    "GitHub enablePullRequestAutoMerge returned incomplete response for pull request #{number}"
+                )
+            } else {
+                format!("enable auto-merge on pull request #{number}")
+            };
+            Error::new(error).context(context)
+        })
 }
 
 /// Disables GitHub auto-merge on pull request `number` when it is currently
@@ -506,59 +488,55 @@ pub(crate) async fn enable_auto_merge_with(
 /// `disablePullRequestAutoMerge`.
 pub fn disable_auto_merge(token: &str, repo: &Repo, number: u64) -> Result<bool> {
     block(async {
-        let crab = client(token)?;
-        disable_auto_merge_with(&crab, repo, number).await
+        let gh = client(token)?;
+        disable_auto_merge_with(&gh, repo, number).await
     })
 }
 
 pub(crate) async fn disable_auto_merge_with(
-    crab: &Octocrab,
+    gh: &GitHubClient,
     repo: &Repo,
     number: u64,
 ) -> Result<bool> {
-    #[derive(serde::Deserialize)]
-    struct PullNode {
-        node_id: String,
-        #[serde(default)]
-        auto_merge: Option<serde_json::Value>,
-    }
-    #[derive(serde::Deserialize)]
-    struct PullIdNode {
-        id: Option<String>,
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct DisableAutoMergePayload {
-        pull_request: Option<PullIdNode>,
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct DisableAutoMergeBody {
-        disable_pull_request_auto_merge: Option<DisableAutoMergePayload>,
-    }
-    let route = format!("/repos/{}/{}/pulls/{number}", repo.owner, repo.name);
-    let pull: PullNode = crab
-        .get(route, None::<&()>)
-        .await
-        .with_context(|| format!("read pull request #{number}"))?;
+    let pull = get_pull(gh, repo, number).await?;
     if pull.auto_merge.is_none() {
         return Ok(false);
     }
-    let request = serde_json::json!({
-        "query": DISABLE_AUTO_MERGE,
-        "variables": {
-            "pullRequestId": pull.node_id,
-        }
-    });
-    let response: DisableAutoMergeBody = crab
-        .graphql(&request)
+    let node_id = pull
+        .node_id
+        .with_context(|| format!("pull request #{number} has no node_id"))?;
+    gh.disable_pull_request_auto_merge(&node_id)
         .await
-        .with_context(|| format!("disable auto-merge on pull request #{number}"))?;
-    let disarmed = response
-        .disable_pull_request_auto_merge
-        .and_then(|payload| payload.pull_request)
-        .and_then(|node| node.id);
-    disarmed
         .map(|_| true)
-        .with_context(|| format!("GitHub disablePullRequestAutoMerge returned incomplete response for pull request #{number}"))
+        .map_err(|error| {
+            let is_incomplete = matches!(
+                &error,
+                GitHubError::Decode {
+                    operation: _,
+                    message: _,
+                }
+            );
+            let context = if is_incomplete {
+                format!(
+                    "GitHub disablePullRequestAutoMerge returned incomplete response for pull request #{number}"
+                )
+            } else {
+                format!("disable auto-merge on pull request #{number}")
+            };
+            Error::new(error).context(context)
+        })
+}
+
+async fn get_pull(gh: &GitHubClient, repo: &Repo, number: u64) -> Result<ApiPullRequest> {
+    let pull_number = i64::try_from(number).context("pull request number out of range")?;
+    let params = PullsGetParams {
+        owner: repo.owner.clone(),
+        repo: repo.name.clone(),
+        pull_number,
+    };
+    match gh.rest().pulls_get(params).send().await {
+        Ok(resp) => Ok(resp.into_value()),
+        Err(error) => Err(map_rest_error(gh, "pulls_get", error).await)
+            .with_context(|| format!("read pull request #{number}")),
+    }
 }
