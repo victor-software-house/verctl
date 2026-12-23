@@ -1,0 +1,7 @@
+{"run_id":"1798038105-945544476","line":82,"new":{"module_name":"it__first_publish__bootstrap","snapshot_name":"bootstrap_creates_a_crate_and_trusts_it","metadata":{"source":"crates/cli/tests/it/first_publish/bootstrap.rs","assertion_line":82,"expression":"notices.join(\"\\n\")"},"snapshot":"left draft Release unpublished because demo-core enforce trustpub_only on crates.io and require OIDC trusted publishing; rerun the release workflow in CI to publish them and finalize the tag\nrunning outside mise; external tool versions on PATH are not guaranteed (pass --no-mise-notice or set VERCTL_NO_MISE_NOTICE=true to hide)"},"old":{"module_name":"it__first_publish__bootstrap","metadata":{},"snapshot":"left draft Release unpublished because demo-core enforce trustpub_only on crates.io and require OIDC trusted publishing; rerun the release workflow in CI to publish them and finalize the tag"}}
+{"run_id":"1798038158-208265890","line":162,"new":null,"old":null}
+{"run_id":"1798038158-208265890","line":138,"new":null,"old":null}
+{"run_id":"1798038158-208265890","line":82,"new":null,"old":null}
+{"run_id":"1798038214-893107840","line":162,"new":null,"old":null}
+{"run_id":"1798038214-893107840","line":138,"new":null,"old":null}
+{"run_id":"1798038214-893107840","line":82,"new":null,"old":null}
