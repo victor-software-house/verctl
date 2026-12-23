@@ -1,5 +1,13 @@
 # Changelog
 
+## verctl [0.10.0-rc.17](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.16...v0.10.0-rc.17) - 2026-12-23
+
+### Breaking
+
+- Replace `ver instructions` and Askama skill templates with `ctl-core` 0.9.0-rc.9 native `ver skill` and `ver describe`.
+  Drop `askama` from the CLI crate and ship the short `SKILL.md` stub in release tarballs via packslip.
+  Help output adapts for coding agents, and bad flags suggest close matches ([#650](https://github.com/victor-software-house/verctl/pull/650)).
+
 ## verctl [0.10.0-rc.16](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.15...v0.10.0-rc.16) - 2026-12-22
 
 ### Added
