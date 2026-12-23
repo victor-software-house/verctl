@@ -161,6 +161,22 @@ queue:
       - ver instructions and ver skill describe both keys, and a changeset ships them.
     plan: openspec/changes/asset-target-commands/proposal.md
 
+  - id: VER-201
+    title: Adopt ctl-git and ctl-forge from ctl-core and retire octocrab
+    scope: Cargo.toml, crates/core, crates/git, crates/github, deny.toml
+    outcome: >-
+      verctl drops its duplicate Smart HTTP push, remote parser, token lookup,
+      and octocrab dependency by adopting ctl-git and ctl-forge (progeny GitHub
+      2026-03-10 REST and cynic GraphQL) from ctl-core.
+    blocked_by: []
+    acceptance:
+      - verctl-git/src/push.rs and pack.rs are deleted and commit_branch_and_push delegates to ctl_git::push_ref.
+      - verctl-github uses ctl-forge progeny GitHub 2026-03-10 REST and cynic GraphQL with octocrab absent from cargo tree.
+      - All verctl-git, verctl-github, and verctl-release integration tests pass with lookup::Unavailable semantics preserved.
+    plan: openspec/changes/adopt-ctl-git-and-forge/proposal.md
+    notes:
+      - Depends on ctl-core CTC-096 releasing ctl-git and ctl-forge.
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
