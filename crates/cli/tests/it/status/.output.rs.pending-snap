@@ -1,7 +1,0 @@
-{"run_id":"1798038105-945544476","line":373,"new":{"module_name":"it__status__output","snapshot_name":"prepare_pr_noops_without_fragments","metadata":{"source":"crates/cli/tests/it/status/output.rs","assertion_line":373,"expression":"String::from_utf8_lossy(&output.stdout)"},"snapshot":"no-op\tno version-changing fragments\n\nwarning\trunning outside mise; external tool versions on PATH are not guaranteed (pass --no-mise-notice or set VERCTL_NO_MISE_NOTICE=true to hide)"},"old":{"module_name":"it__status__output","metadata":{},"snapshot":"no-op\tno version-changing fragments"}}
-{"run_id":"1798038158-208265890","line":245,"new":null,"old":null}
-{"run_id":"1798038158-208265890","line":271,"new":null,"old":null}
-{"run_id":"1798038158-208265890","line":373,"new":null,"old":null}
-{"run_id":"1798038214-893107840","line":245,"new":null,"old":null}
-{"run_id":"1798038214-893107840","line":271,"new":null,"old":null}
-{"run_id":"1798038214-893107840","line":373,"new":null,"old":null}
