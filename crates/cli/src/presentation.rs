@@ -10,10 +10,7 @@ mod release;
 mod status;
 mod summary;
 
-pub(crate) use bump::{
-    AutoMergeOutcome, BumpReport, CiReport, InstructionsReport, RenderReport, SkillReport,
-    VersionBump,
-};
+pub(crate) use bump::{AutoMergeOutcome, BumpReport, CiReport, RenderReport, VersionBump};
 pub(crate) use check::{CheckReport, CheckResult, SemverReport, VersionCheckReport};
 pub(crate) use init::{InitFileRow, InitNextStepRow, InitPackageRow, InitReport};
 pub(crate) use release::{
@@ -27,8 +24,6 @@ pub(crate) use summary::write_release_summary;
 #[derive(Serialize)]
 #[serde(untagged)]
 pub(crate) enum Report {
-    Instructions(InstructionsReport),
-    Skill(SkillReport),
     Init(InitReport),
     Check(CheckReport),
     Status(StatusReport),
@@ -53,9 +48,7 @@ impl Report {
             Self::Vendored(report) => report.notices.push(notice),
             Self::Packslip(report) => report.notices.push(notice),
             Self::Semver(report) => report.notices.push(notice),
-            Self::Instructions(_)
-            | Self::Skill(_)
-            | Self::Init(_)
+            Self::Init(_)
             | Self::Check(_)
             | Self::Status(_)
             | Self::Crates(_)
@@ -69,8 +62,6 @@ impl Report {
 impl Present for Report {
     fn present(&self) -> Document {
         match self {
-            Self::Instructions(report) => report.present(),
-            Self::Skill(report) => report.present(),
             Self::Init(report) => report.present(),
             Self::Check(report) => report.present(),
             Self::Status(report) => report.present(),
@@ -92,9 +83,7 @@ impl Present for Report {
             Self::Check(report) => report.outcome(),
             Self::Release(report) => report.outcome(),
             Self::Crates(report) => report.outcome(),
-            Self::Instructions(_)
-            | Self::Skill(_)
-            | Self::Init(_)
+            Self::Init(_)
             | Self::Status(_)
             | Self::Bump(_)
             | Self::Render(_)

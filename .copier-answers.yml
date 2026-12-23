@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier; edit with `copier update --data`.
-_commit: v0.0.239
+_commit: v0.0.245
 _src_path: https://github.com/victor-software-house/templates.git
 build_os: linux
 cargo_min_publish_age: 3 days
@@ -50,7 +50,8 @@ deny_licenses:
 -   license: CDLA-Permissive-2.0
     reason: webpki-root-certs, the CA roots gix's HTTPS transport verifies against
 feature_sets: []
-generated_paths: []
+generated_paths:
+- skills/verctl/SKILL.md
 github_owner: victor-software-house
 layer: whole
 layout: workspace
@@ -140,7 +141,7 @@ rust_structure_test_max_lines: 800
 rust_structure_test_warn_lines: 500
 rust_structure_warn_dir_files: 8
 rust_structure_warn_lines: 500
-rust_version: 1.100.0
+rust_version: 1.100.1
 test_profiles: []
 tokio: true
 verify_tasks:

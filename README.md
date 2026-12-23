@@ -42,7 +42,7 @@ Install signed release binaries through mise's `packslip:` backend (which also w
 ```
 
 Or install from crates.io with `cargo install verctl`.
-Run `ver instructions` for the full installed contract and `ver skill` for the installed `SKILL.md`.
+Run `ver skill` for the installed progressive Agent Skill, `ver skill <topic>` for topic deep dives, `ver skill --stub` for the portable `SKILL.md` stub, and `ver describe --json` for the machine-readable CLI schema.
 
 ## Output and input
 
@@ -88,7 +88,7 @@ Static `prerelease = "<tag>"` in `.config/ver.toml` remains supported for perman
 Built-in Markdown surfaces compile into the binary with [Askama](https://crates.io/crates/askama):
 
 - Changelogs, Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY` live in [`crates/core/templates/`](crates/core/templates/) and support custom repository overrides via [minijinja](https://crates.io/crates/minijinja) (`changelog.template`, `proposal.template`, `release_notes.template`).
-- `ver instructions` and `ver skill` compile directly from [`crates/cli/templates/`](crates/cli/templates/) using `ctl-core`'s `CommandCatalog` Clap introspection, with zero committed generated Markdown files.
+- `ver skill` and `ver describe` are served natively by `ctl-core` from [`crates/cli/src/skill.rs`](crates/cli/src/skill.rs) and Clap introspection, with zero Askama templates in the CLI crate; release tarballs pack the Tier 1 stub at `share/skills/verctl/SKILL.md` via `[[assets.generated]]` and `.config/packslip.toml`.
 - Served repository templates live under `.config/templates/` and render via `ver render` / `ver bump` (checked by `ver check served`).
 
 Entries link their pull request (from trailing `(#N)` in the first-parent commit subject) or commit SHA and credit external fork contributors outside `changelog.internal_authors`.

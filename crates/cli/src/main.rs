@@ -8,7 +8,7 @@ use ctl_core::prelude::*;
 use ctl_core::shell;
 use semver::Version;
 use verctl::cli::{Cli, Command, ReleaseStep};
-use verctl::{docs, env as ver_env};
+use verctl::{env as ver_env, skill};
 
 mod commands;
 mod presentation;
@@ -18,7 +18,7 @@ use commands::{
     packslip_report, release_report, render_report, semver_report, status_report, trust_report,
     vendored_report,
 };
-use presentation::{InstructionsReport, Report, SkillReport};
+use presentation::Report;
 
 /// musl's default allocator (`mallocng`) contends on a global lock under
 /// parallel work, so static musl release builds allocate with mimalloc.
@@ -26,18 +26,24 @@ use presentation::{InstructionsReport, Report, SkillReport};
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+fn app() -> App<Cli> {
+    skill::configure_meta(
+        App::<Cli>::new("ver")
+            .completion()
+            .mounted_as("ver")
+            .skill(skill::doc())
+            .view(|cli| {
+                if matches!(cli.command, Command::Completion(_)) {
+                    shell::view(cli.format.format)
+                } else {
+                    cli.format.view(cli.color.color())
+                }
+            }),
+    )
+}
+
 fn main() -> ExitCode {
-    App::<Cli>::new("ver")
-        .completion()
-        .mounted_as("ver")
-        .view(|cli| {
-            if matches!(cli.command, Command::Completion(_)) {
-                shell::view(cli.format.format)
-            } else {
-                cli.format.view(cli.color.color())
-            }
-        })
-        .run(execute)
+    app().run(execute)
 }
 
 fn execute(cli: Cli) -> Result<Report> {
@@ -47,10 +53,6 @@ fn execute(cli: Cli) -> Result<Report> {
     let format = cli.format.format;
     let color = cli.color.color();
     let mut report = match cli.command {
-        Command::Instructions => Ok(Report::Instructions(InstructionsReport::new(
-            docs::render_instructions()?,
-        ))),
-        Command::Skill => Ok(Report::Skill(SkillReport::new(docs::render_skill()?))),
         Command::Init(args) => {
             let pretty = format.is_none_or(|name| name == FormatName::PRETTY);
             let interactive_tty = io::stdin().is_terminal()
@@ -93,9 +95,7 @@ const fn invokes_external_tools(command: &Command) -> bool {
     match command {
         Command::Bump(_) | Command::Semver(_) => true,
         Command::Release(args) => !matches!(args.step, Some(ReleaseStep::Trust(_))),
-        Command::Instructions
-        | Command::Skill
-        | Command::Init(_)
+        Command::Init(_)
         | Command::Status(_)
         | Command::Check(_)
         | Command::Render(_)

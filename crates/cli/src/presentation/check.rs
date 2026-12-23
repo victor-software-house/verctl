@@ -1,4 +1,4 @@
-use ctl_core::prelude::{Document, Fields, Notice, NoticeLevel, Outcome, Present, Table};
+use ctl_core::prelude::{Column, Document, Fields, Notice, NoticeLevel, Outcome, Present, Table};
 use serde::Serialize;
 use verctl::{registry_check, semver_check, trust_check, versions};
 
@@ -21,7 +21,12 @@ impl Present for SemverReport {
             );
         }
         let table = self.crates.iter().fold(
-            Table::new(vec!["name", "version", "baseline", "semver"]).id_column(0),
+            Table::new([
+                Column::id("name"),
+                Column::text("version"),
+                Column::text("baseline"),
+                Column::text("semver"),
+            ]),
             |table, line| {
                 let decision = match line.decision {
                     semver_check::Decision::Passed => "passed",
@@ -31,7 +36,7 @@ impl Present for SemverReport {
                     semver_check::Decision::VersionMoved => "skipped: minor moved",
                     semver_check::Decision::Unpublished => "skipped: unpublished",
                 };
-                table.row(vec![
+                table.row([
                     line.name.clone(),
                     line.version.clone(),
                     line.baseline.clone().unwrap_or_else(|| "-".into()),
@@ -163,7 +168,11 @@ impl VersionCheckReport {
             return self.with_notices(document);
         }
         let table = drifted.iter().fold(
-            Table::new(["name", "default", "local"]).id_column(0),
+            Table::new([
+                Column::id("name"),
+                Column::text("default"),
+                Column::text("local"),
+            ]),
             |table, row| {
                 table.row([
                     row.name.clone(),

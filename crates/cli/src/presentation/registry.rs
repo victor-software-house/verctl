@@ -1,6 +1,6 @@
 //! Presentation of `check registry` and `check trust` reports.
 
-use ctl_core::prelude::{Document, Table};
+use ctl_core::prelude::{Column, Document, Table};
 use verctl::registry_check::{self, TrustpubOnly};
 use verctl::trust_check;
 
@@ -53,7 +53,12 @@ pub(super) fn registry_details(report: &registry_check::Report, document: Docume
         return with_findings(document, &report.notices(), &report.failures());
     }
     let table = report.crates.iter().fold(
-        Table::new(["crate", "state", "owners", "trusted"]).id_column(0),
+        Table::new([
+            Column::id("crate"),
+            Column::text("state"),
+            Column::text("owners"),
+            Column::text("trusted"),
+        ]),
         |table, row| {
             let (state, owners, trusted) = match &row.state {
                 registry_check::State::Missing => ("missing", "-".to_owned(), "-".to_owned()),
@@ -95,7 +100,11 @@ pub(super) fn trust_details(report: &trust_check::Report, document: Document) ->
             repository: _,
             workflow: _,
         } if !crates.is_empty() => document.table(crates.iter().fold(
-            Table::new(["crate", "state", "entries"]).id_column(0),
+            Table::new([
+                Column::id("crate"),
+                Column::text("state"),
+                Column::text("entries"),
+            ]),
             |table, row| {
                 let (state, entries) = match &row.state {
                     trust_check::State::Trusted => ("trusted", "-".to_owned()),

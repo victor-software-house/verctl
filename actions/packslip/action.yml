@@ -65,7 +65,7 @@ runs:
       env:
         ASSETS_DIR: ${{ inputs.assets-dir }}
       run: |
-        if find "${ASSETS_DIR}" -maxdepth 1 -type f ! -name 'packslip.sigstore.json' -print -quit | grep -q .
+        if [ -n "$(find "${ASSETS_DIR}" -maxdepth 1 -type f ! -name 'packslip.sigstore.json' -print -quit)" ]
         then
           echo found=true >> "$GITHUB_OUTPUT"
         else

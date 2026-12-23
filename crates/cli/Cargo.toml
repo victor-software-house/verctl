@@ -16,15 +16,17 @@ rustdoc-args = ["--cap-lints", "warn"]
 
 [dependencies]
 anyhow.workspace = true
-askama.workspace = true
 clap.workspace = true
 ctl-core = { workspace = true, features = [
   "completion",
+  "describe",
   "input",
   "input-document",
   "prompt",
+  "skill",
   "usage",
 ] }
+indoc.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -39,7 +41,6 @@ mimalloc.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
-indoc.workspace = true
 insta.workspace = true
 rstest.workspace = true
 tokio = { workspace = true, features = ["macros"] }

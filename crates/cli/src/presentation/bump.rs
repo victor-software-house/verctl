@@ -1,42 +1,8 @@
-use ctl_core::prelude::{Document, Fields, Present, Table};
+use ctl_core::prelude::{Column, Document, Fields, Present, Table};
 use serde::Serialize;
 use verctl::ci;
 
 use super::with_warnings;
-
-#[derive(Serialize)]
-pub(crate) struct InstructionsReport {
-    instructions: String,
-}
-
-impl InstructionsReport {
-    pub(crate) fn new(instructions: String) -> Self {
-        Self { instructions }
-    }
-}
-
-impl Present for InstructionsReport {
-    fn present(&self) -> Document {
-        Document::new().verbatim(self.instructions.clone())
-    }
-}
-
-#[derive(Serialize)]
-pub(crate) struct SkillReport {
-    skill: String,
-}
-
-impl SkillReport {
-    pub(crate) fn new(skill: String) -> Self {
-        Self { skill }
-    }
-}
-
-impl Present for SkillReport {
-    fn present(&self) -> Document {
-        Document::new().verbatim(self.skill.clone())
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -89,7 +55,12 @@ impl Present for BumpReport {
         let mut document = Document::new();
         if !self.bumps.is_empty() {
             let table = self.bumps.iter().fold(
-                Table::new(["name", "from", "to", "bump"]).id_column(0),
+                Table::new([
+                    Column::id("name"),
+                    Column::text("from"),
+                    Column::text("to"),
+                    Column::text("bump"),
+                ]),
                 |table, bump| {
                     table.row([
                         bump.name.clone(),
@@ -163,7 +134,7 @@ pub(crate) struct CiReport {
 impl Present for CiReport {
     fn present(&self) -> Document {
         let table = self.plan.matrix.include.iter().fold(
-            Table::new(["check", "runs-on"]).token_column(0),
+            Table::new([Column::code("check"), Column::text("runs-on")]),
             |table, job| table.row([job.name.clone(), job.labels.join(", ")]),
         );
         Document::new().table(table)

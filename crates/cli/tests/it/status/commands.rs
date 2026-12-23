@@ -39,7 +39,7 @@ fn prepare_refuses_auto_merge() {
     insta::assert_snapshot!(stderr, @"
     ver: unexpected argument '--auto-merge' found
 
-      tip: a similar argument exists: '--auto-merge-prerelease'
+      tip: did you mean '--auto-merge-prerelease' or '--no-auto-merge-prerelease'?
 
     Usage: ver bump [OPTIONS]
 

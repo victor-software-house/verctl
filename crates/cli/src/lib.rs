@@ -57,8 +57,8 @@
 
 /// The command line.
 pub mod cli;
-/// Compile-time Askama templates for `ver instructions` and `ver skill`.
-pub mod docs;
+/// Progressive Agent Skill declaration and command metadata for `ver`.
+pub mod skill;
 
 pub use verctl_core::{
     bump, changelog, ci, config, detect, driver, env, fragment, graph, lockfile, lookup, members,

@@ -58,7 +58,7 @@ jobs:
         with:
           mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
           mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
-          version: 2026.12.11
+          version: 2026.12.15
           cache: true
 
       - name: Install nushell
@@ -105,7 +105,7 @@ jobs:
         with:
           mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
           mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
-          version: 2026.12.11
+          version: 2026.12.15
           cache: true
 
       - name: Install toolchain

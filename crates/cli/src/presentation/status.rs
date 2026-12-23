@@ -1,4 +1,4 @@
-use ctl_core::prelude::{Document, Fields, Present, Table};
+use ctl_core::prelude::{Column, Document, Fields, Present, Table, TableBuilder};
 use serde::Serialize;
 use verctl::{assets, gate, stop};
 
@@ -169,10 +169,16 @@ impl StatusAssets {
                 })
                 .collect(),
         };
-        rows.into_iter().fold(
-            Table::new(["target", "runs-on", "asset"]).token_column(0),
-            Table::row,
-        )
+        rows.into_iter()
+            .fold(
+                Table::new([
+                    Column::code("target"),
+                    Column::text("runs-on"),
+                    Column::text("asset"),
+                ]),
+                TableBuilder::row,
+            )
+            .build()
     }
 
     fn fields(&self, fields: Fields) -> Fields {
@@ -204,7 +210,11 @@ impl Present for StatusReport {
         let mut document = Document::new();
         if self.pending > 0 {
             document = document.table(self.fragments.iter().fold(
-                Table::new(["file", "package", "bump"]).id_column(1),
+                Table::new([
+                    Column::text("file"),
+                    Column::id("package"),
+                    Column::text("bump"),
+                ]),
                 |table, fragment| {
                     fragment.packages.iter().fold(table, |table, package| {
                         table.row([
@@ -264,14 +274,14 @@ pub(crate) struct ReleaseRow {
 }
 
 fn release_rows(rows: &[ReleaseRow]) -> Table {
-    rows.iter().fold(
-        Table::new(vec!["name", "version", "commit"]).id_column(0),
-        |table, row| {
-            table.row(vec![
-                row.name.clone(),
-                row.version.clone(),
-                row.commit.clone(),
-            ])
-        },
-    )
+    rows.iter()
+        .fold(
+            Table::new([
+                Column::id("name"),
+                Column::text("version"),
+                Column::text("commit"),
+            ]),
+            |table, row| table.row([row.name.clone(), row.version.clone(), row.commit.clone()]),
+        )
+        .build()
 }

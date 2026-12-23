@@ -9,9 +9,9 @@ kind = "completion"
 exec = ["ver", "completion", "{shell}"]
 shells = ["bash", "zsh", "fish", "powershell", "elvish"]
 
-# The skill every tarball contains, which [[assets.generated]] in
-# .config/ver.toml writes from `ver skill`. Linking it into an agent's skill
-# directory is each consumer's choice.
+# The Tier 1 skill stub every tarball contains, which [[assets.generated]] in
+# .config/ver.toml writes from `ver skill --stub`. Linking it into an agent's
+# skill directory is each consumer's choice.
 [[resource]]
 kind = "skill"
 name = "verctl"
