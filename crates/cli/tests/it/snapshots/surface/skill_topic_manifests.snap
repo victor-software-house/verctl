@@ -1,0 +1,23 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 6
+expression: __ctl_rendered
+---
+# ver skill: manifests
+
+Built-in manifest drivers, pins, served templates, extension steps, hooks, and CI matrix planning
+
+## Drivers, pins, templates, and lifecycle steps
+
+- Built-in drivers cover `Cargo.toml`, `package.json`, `pyproject.toml` (requires explicit publisher or none; rejects dynamic versions), `go.mod` (`// vX.Y.Z` on module line), `VERSION`, and `marker: true` (`# version: X.Y.Z`).
+- For other files, keep the canonical version in `VERSION` and generate them from `.config/templates/` (tracked in git, top-level `{%- set ... -%}` exports, never overlapping `[[pins]]`) or rewrite with bounded `[[pins]]` patterns. Run `ver render` to apply all pins and templates at `HEAD`.
+- Declare machines under `runners` for `ci` or `assets`. `ver semver` runs offline `cargo semver-checks --release-type minor` against the baseline git tag without waiting for docs.rs.
+- Declare custom lifecycle steps under `steps` (`task` or `run`, optional `writes` and `check`) attached at `version`, `verify`, or `released` under `at` or `packages[].at`; each step receives `VERCTL_PLAN` JSON with credentials stripped.
+
+## Stop conditions
+
+- A `0.x` package receives a `major` fragment.
+- `ver` refuses a `0.0.0` package bump.
+- A fragment names a package absent from `packages`.
+
+[ver:skill:manifests] end of topic v<VERSION>

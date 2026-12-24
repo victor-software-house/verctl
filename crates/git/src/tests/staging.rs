@@ -6,6 +6,7 @@ use verctl_test_support::{Suite, TestRepo};
 
 use super::commit::write_commit;
 use super::tree_names;
+use crate::IgnoredFiles;
 
 pub(super) const SIMPLE_CARGO: &str = indoc! {r#"
     [package]
@@ -20,16 +21,12 @@ fn unexpected_dirty_fails_unless_globbed() {
     repo.commit("init");
     repo.file("secret.env", "TOKEN=leak\n");
     let allowed = [repo.path().join("Cargo.toml")];
-    let err = crate::assert_only_allowed(repo.path(), &allowed, &[], crate::IgnoredFiles::Skip)
-        .unwrap_err();
+    let err =
+        crate::assert_only_allowed(repo.path(), &allowed, &[], IgnoredFiles::Skip).unwrap_err();
     assert!(format!("{err:#}").contains("secret.env"), "{err:#}");
-    let staged = crate::assert_only_allowed(
-        repo.path(),
-        &allowed,
-        &["*.env".into()],
-        crate::IgnoredFiles::Skip,
-    )
-    .unwrap();
+    let staged =
+        crate::assert_only_allowed(repo.path(), &allowed, &["*.env".into()], IgnoredFiles::Skip)
+            .unwrap();
     assert_eq!(staged.len(), 1);
     assert!(staged[0].ends_with("secret.env"), "{staged:?}");
 }
@@ -46,7 +43,7 @@ fn stage_glob_collects_a_deleted_file() {
         repo.path(),
         &[repo.path().join("Cargo.toml")],
         &["Cargo.lock".into()],
-        crate::IgnoredFiles::Skip,
+        IgnoredFiles::Skip,
     )
     .unwrap();
     assert_eq!(staged.len(), 1);
@@ -65,7 +62,7 @@ fn stage_glob_collects_files_under_a_tree_not_the_directory() {
         repo.path(),
         &[repo.path().join("Cargo.toml")],
         &["src/**".into()],
-        crate::IgnoredFiles::Skip,
+        IgnoredFiles::Skip,
     )
     .unwrap();
     assert_eq!(staged.len(), 1);
@@ -85,7 +82,7 @@ fn ignored_workdir_paths_are_not_unexpected() {
         repo.path(),
         &[repo.path().join("Cargo.toml")],
         &[],
-        crate::IgnoredFiles::Skip,
+        IgnoredFiles::Skip,
     )
     .unwrap();
 }
@@ -103,7 +100,7 @@ fn stage_ignored_opt_in_collects_gitignored_files() {
         repo.path(),
         &allowed,
         &["generated.rs".into()],
-        crate::IgnoredFiles::Skip,
+        IgnoredFiles::Skip,
     )
     .unwrap();
     assert!(off.is_empty(), "{off:?}");
@@ -111,7 +108,7 @@ fn stage_ignored_opt_in_collects_gitignored_files() {
         repo.path(),
         &allowed,
         &["generated.rs".into()],
-        crate::IgnoredFiles::Include,
+        IgnoredFiles::Include,
     )
     .unwrap();
     assert_eq!(on.len(), 1);
@@ -131,7 +128,7 @@ fn stage_ignored_recurses_a_gitignored_directory() {
         repo.path(),
         &allowed,
         &["dist/**".into()],
-        crate::IgnoredFiles::Include,
+        IgnoredFiles::Include,
     )
     .unwrap();
     assert_eq!(staged.len(), 1);
@@ -158,7 +155,7 @@ fn stage_ignored_pathspec_does_not_collect_other_ignored_trees() {
         repo.path(),
         &[repo.path().join("Cargo.toml")],
         &["dist/**".into()],
-        crate::IgnoredFiles::Include,
+        IgnoredFiles::Include,
     )
     .unwrap();
     assert_eq!(staged.len(), 1, "{staged:?}");

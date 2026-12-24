@@ -5,6 +5,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use gix::bstr::ByteSlice;
 use gix::objs::tree::EntryKind;
 use gix::shallow::Commits;
+use gix::{Id, ObjectId};
 use semver::Version;
 use verctl_core::lookup;
 
@@ -76,8 +77,7 @@ pub fn added_by_from(root: &Path, path: &Path, start: &str) -> Result<Option<Add
     let Ok(repo) = discover(root) else {
         return Ok(None);
     };
-    let id =
-        gix::ObjectId::from_hex(start.as_bytes()).with_context(|| format!("commit {start}"))?;
+    let id = ObjectId::from_hex(start.as_bytes()).with_context(|| format!("commit {start}"))?;
     let commit = repo
         .find_commit(id)
         .with_context(|| format!("commit {start} is not in the repository"))?;
@@ -100,12 +100,12 @@ fn added_from(
     let mut commit = head;
     let mut named_merge = None;
     loop {
-        let parents: Vec<gix::ObjectId> =
-            if is_shallow_boundary(boundary.as_ref(), commit.id().detach()) {
-                Vec::new()
-            } else {
-                commit.parent_ids().map(gix::Id::detach).collect()
-            };
+        let parents: Vec<ObjectId> = if is_shallow_boundary(boundary.as_ref(), commit.id().detach())
+        {
+            Vec::new()
+        } else {
+            commit.parent_ids().map(Id::detach).collect()
+        };
         if parents.is_empty() && boundary.is_some() {
             return Ok(None);
         }
@@ -197,8 +197,7 @@ pub fn candidate_deletions_from(
     dir: &Path,
 ) -> Result<Vec<Deleted>> {
     let repo = discover(root).context("reading earlier candidates needs a git repository")?;
-    let id =
-        gix::ObjectId::from_hex(start.as_bytes()).with_context(|| format!("commit {start}"))?;
+    let id = ObjectId::from_hex(start.as_bytes()).with_context(|| format!("commit {start}"))?;
     let commit = repo
         .find_commit(id)
         .with_context(|| format!("commit {start} is not in the repository"))?;
@@ -425,8 +424,7 @@ pub fn tagged_commit_from(
     read: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Option<VersionCommit>> {
     let repo = discover(root).context("reading a tagged commit needs a git repository")?;
-    let id =
-        gix::ObjectId::from_hex(start.as_bytes()).with_context(|| format!("commit {start}"))?;
+    let id = ObjectId::from_hex(start.as_bytes()).with_context(|| format!("commit {start}"))?;
     let commit = repo
         .find_commit(id)
         .with_context(|| format!("commit {start} is not in the repository"))?;
@@ -492,12 +490,12 @@ fn tagged_commit_from_commit<'a>(
 /// version and counts as `wanted`.
 fn merged_release(
     repo: &gix::Repository,
-    line: &[gix::ObjectId],
+    line: &[ObjectId],
     sha: &str,
     wanted: &str,
     version_at: &dyn Fn(&gix::Commit<'_>) -> Result<PackageFile>,
 ) -> Result<Option<VersionCommit>> {
-    let Ok(tagged) = gix::ObjectId::from_hex(sha.as_bytes()) else {
+    let Ok(tagged) = ObjectId::from_hex(sha.as_bytes()) else {
         return Ok(None);
     };
     let Ok(commit) = repo.find_commit(tagged) else {
@@ -509,7 +507,7 @@ fn merged_release(
     let shallow = repo.is_shallow().context("read the shallow boundary")?;
     let cache = repo.commit_graph_if_enabled()?;
     let mut graph = repo.revision_graph(cache.as_ref());
-    let mut contains = |at: gix::ObjectId| -> Result<bool> {
+    let mut contains = |at: ObjectId| -> Result<bool> {
         let found = repo
             .is_ancestor_with_graph(tagged, at, &mut graph)
             .with_context(|| {
@@ -534,8 +532,8 @@ fn merged_release(
     let mut inside = 0;
     let mut outside = line.len();
     let mut probe = 1;
-    while probe < line.len() {
-        if !contains(line[probe])? {
+    while let Some(&candidate) = line.get(probe) {
+        if !contains(candidate)? {
             outside = probe;
             break;
         }
@@ -544,7 +542,10 @@ fn merged_release(
     }
     while outside - inside > 1 {
         let mid = inside + (outside - inside) / 2;
-        if contains(line[mid])? {
+        let Some(&candidate) = line.get(mid) else {
+            break;
+        };
+        if contains(candidate)? {
             inside = mid;
         } else {
             outside = mid;
@@ -556,7 +557,7 @@ fn merged_release(
     }))
 }
 
-fn is_shallow_boundary(boundary: Option<&Commits>, id: gix::ObjectId) -> bool {
+fn is_shallow_boundary(boundary: Option<&Commits>, id: ObjectId) -> bool {
     boundary.is_some_and(|commits| commits.iter().any(|&commit| commit == id))
 }
 

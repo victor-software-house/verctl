@@ -8,6 +8,7 @@ use std::time::Duration;
 use std::{env, fs, thread};
 
 use anyhow::{Context as _, Result};
+use reqwest::Client;
 use serde::Serialize;
 use toml_edit::{Array, DocumentMut, Item, Value};
 
@@ -165,12 +166,12 @@ fn replace_host_array(
 /// Returns an error if local TLS client initialization fails.
 pub fn probe_host_pq(host: &str, timeout: Duration) -> Result<HostPqProbe> {
     let url = format!("https://{host}/");
-    let strict_client = reqwest::Client::builder()
+    let strict_client = Client::builder()
         .user_agent(user_agent())
         .timeout(timeout)
         .use_preconfigured_tls(strict_pq_tls_config()?)
         .build()?;
-    let hybrid_client = reqwest::Client::builder()
+    let hybrid_client = Client::builder()
         .user_agent(user_agent())
         .timeout(timeout)
         .use_preconfigured_tls(hybrid_pq_tls_config()?)
@@ -180,8 +181,8 @@ pub fn probe_host_pq(host: &str, timeout: Duration) -> Result<HostPqProbe> {
 
 pub(crate) fn probe_url_with(
     url: &str,
-    strict_client: &reqwest::Client,
-    hybrid_client: &reqwest::Client,
+    strict_client: &Client,
+    hybrid_client: &Client,
 ) -> Result<HostPqProbe> {
     let url = url.to_owned();
     let strict = strict_client.clone();

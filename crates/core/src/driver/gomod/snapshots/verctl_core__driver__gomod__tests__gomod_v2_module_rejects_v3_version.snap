@@ -1,0 +1,6 @@
+---
+source: crates/core/src/driver/gomod/tests.rs
+assertion_line: 126
+expression: "format!(\"{error:#}\")"
+---
+go.mod declares module example.com/demo/v2, but version 3.0.0 needs module example.com/demo/v3: Go resolves a module from v2 on only at a path ending in /v<major>; change the module path in the same pull request

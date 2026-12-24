@@ -10,7 +10,7 @@ use super::{Entry, already_published, tags_for};
 
 mod head {
     use super::super::at_head;
-    use crate::pending;
+    use crate::pending::{self, Plan};
 
     fn commit(sha: &str, name: &str, version: &str) -> pending::Commit {
         pending::Commit {
@@ -28,9 +28,9 @@ mod head {
     /// set the versions in it.
     #[test]
     fn the_plan_at_head_is_released() {
-        let pending = pending::Plan {
+        let pending = Plan {
             commits: vec![commit("ccc", "app", "0.2.1")],
-            ..pending::Plan::default()
+            ..Plan::default()
         };
         let here = at_head(&pending, "ccc").unwrap();
         assert_eq!(here.packages[0].name, "app");
@@ -40,9 +40,9 @@ mod head {
     /// names both.
     #[test]
     fn a_plan_that_names_another_commit_fails_loudly() {
-        let pending = pending::Plan {
+        let pending = Plan {
             commits: vec![commit("aaa", "core", "0.3.1")],
-            ..pending::Plan::default()
+            ..Plan::default()
         };
         let error = at_head(&pending, "bbb").unwrap_err();
         let message = format!("{error:#}");

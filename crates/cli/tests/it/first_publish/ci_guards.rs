@@ -197,16 +197,10 @@ async fn ci_allows_static_registry_token_for_non_crates_io_registry() {
         &["--registry-token-env", "REGISTRY_TOKEN"],
     );
     assert!(!refused.status.success(), "{}", printed(&refused));
-    insta::assert_snapshot!(raw_output(&refused), @r#"
-    {
-      "status": "err",
-      "schema_version": 1,
-      "error": {
-        "bin": "ver",
-        "message": "VERCTL_REGISTRY_TOKEN in CI requires explicit opt-in (--allow-static-registry-token or VERCTL_ALLOW_STATIC_REGISTRY_TOKEN=true) for non-crates.io registries without OIDC trusted publishing"
-      }
-    }
-    "#);
+    insta::assert_snapshot!(
+        "ci_guard_static_token_requires_opt_in",
+        raw_output(&refused)
+    );
 
     let output = release(
         &world,

@@ -143,7 +143,7 @@ pub fn is_supported_signed_raw_extension(name: &str) -> bool {
 #[must_use]
 pub fn target_os<'a>(id: &str, spec: &'a AssetTarget) -> Option<&'a str> {
     let known = KNOWN.iter().find(|known| known.id == id);
-    spec.os.as_deref().or(known.map(|known| known.os))
+    spec.os.as_deref().or_else(|| known.map(|known| known.os))
 }
 
 /// The placeholders an `assets.<id>.file` path may use.
@@ -456,6 +456,32 @@ pub fn known_ids() -> String {
         .join(", ")
 }
 
+/// Replace `{key}` placeholders in `template` with their values in order.
+fn replace_placeholders(template: &str, bindings: &[(&str, &str)]) -> String {
+    bindings
+        .iter()
+        .fold(template.to_owned(), |acc, &(key, value)| {
+            acc.replace(&format!("{{{key}}}"), value)
+        })
+}
+
+/// Expand `{key}` placeholders in `template` using `bindings`, returning
+/// `None` when `template` uses a placeholder whose value is `None`.
+fn expand_placeholders(template: &str, bindings: &[(&str, Option<&str>)]) -> Option<String> {
+    for &(key, value) in bindings {
+        if value.is_none() && template.contains(&format!("{{{key}}}")) {
+            return None;
+        }
+    }
+    let mut expanded = template.to_owned();
+    for &(key, value) in bindings {
+        if let Some(replacement) = value {
+            expanded = expanded.replace(&format!("{{{key}}}"), replacement);
+        }
+    }
+    Some(expanded)
+}
+
 /// The file name of the tarball for a target at `version`: `template`, or
 /// `{bin}_{version}_{os}_{arch}.tar.gz` when the target sets none, with
 /// `macos` for `darwin`.
@@ -468,12 +494,15 @@ pub fn tarball_name(
     arch: &str,
 ) -> String {
     let os = if os == "darwin" { "macos" } else { os };
-    template
-        .unwrap_or(DEFAULT_TARBALL)
-        .replace("{bin}", bin)
-        .replace("{version}", version)
-        .replace("{os}", os)
-        .replace("{arch}", arch)
+    replace_placeholders(
+        template.unwrap_or(DEFAULT_TARBALL),
+        &[
+            ("bin", bin),
+            ("version", version),
+            ("os", os),
+            ("arch", arch),
+        ],
+    )
 }
 
 fn raw_file_asset_name(
@@ -485,19 +514,17 @@ fn raw_file_asset_name(
     arch: Option<&str>,
     triple: Option<&str>,
 ) -> Option<String> {
-    if (raw_file.contains("{os}") && os.is_none())
-        || (raw_file.contains("{arch}") && arch.is_none())
-        || (raw_file.contains("{triple}") && triple.is_none())
-    {
-        return None;
-    }
-    let expanded = raw_file
-        .replace("{bin}", bin)
-        .replace("{version}", version)
-        .replace("{id}", id)
-        .replace("{os}", os.unwrap_or(""))
-        .replace("{arch}", arch.unwrap_or(""))
-        .replace("{triple}", triple.unwrap_or(""));
+    let expanded = expand_placeholders(
+        raw_file,
+        &[
+            ("bin", Some(bin)),
+            ("version", Some(version)),
+            ("id", Some(id)),
+            ("os", os),
+            ("arch", arch),
+            ("triple", triple),
+        ],
+    )?;
     Path::new(&expanded)
         .file_name()
         .and_then(|name| name.to_str())
@@ -514,18 +541,15 @@ fn expand_name_template(
     mapped_os: Option<&str>,
     arch: Option<&str>,
 ) -> Option<String> {
-    if (template.contains("{os}") && mapped_os.is_none())
-        || (template.contains("{arch}") && arch.is_none())
-    {
-        return None;
-    }
-    Some(
-        template
-            .replace("{bin}", bin)
-            .replace("{version}", version)
-            .replace("{id}", id)
-            .replace("{os}", mapped_os.unwrap_or(""))
-            .replace("{arch}", arch.unwrap_or("")),
+    expand_placeholders(
+        template,
+        &[
+            ("bin", Some(bin)),
+            ("version", Some(version)),
+            ("id", Some(id)),
+            ("os", mapped_os),
+            ("arch", arch),
+        ],
     )
 }
 
@@ -625,13 +649,15 @@ pub fn asset_name(
                 (AssetFormat::TarGz, false, false) => DEFAULT_TARBALL,
                 (AssetFormat::Raw, _, _) => return None,
             };
-            Some(
-                default_template
-                    .replace("{bin}", bin)
-                    .replace("{version}", version)
-                    .replace("{os}", os)
-                    .replace("{arch}", arch),
-            )
+            Some(replace_placeholders(
+                default_template,
+                &[
+                    ("bin", bin),
+                    ("version", version),
+                    ("os", os),
+                    ("arch", arch),
+                ],
+            ))
         }
         AssetFormat::Raw => {
             let raw_file = spec.file.as_ref()?.to_str()?;
@@ -645,8 +671,11 @@ pub fn asset_name(
 #[must_use]
 pub fn platform<'a>(id: &str, spec: &'a AssetTarget) -> Option<(&'a str, &'a str)> {
     let known = KNOWN.iter().find(|known| known.id == id);
-    let os = spec.os.as_deref().or(known.map(|known| known.os))?;
-    let arch = spec.arch.as_deref().or(known.map(|known| known.arch))?;
+    let os = spec.os.as_deref().or_else(|| known.map(|known| known.os))?;
+    let arch = spec
+        .arch
+        .as_deref()
+        .or_else(|| known.map(|known| known.arch))?;
     Some((os, arch))
 }
 
@@ -654,7 +683,9 @@ pub fn platform<'a>(id: &str, spec: &'a AssetTarget) -> Option<(&'a str, &'a str
 #[must_use]
 pub fn triple<'a>(id: &str, spec: &'a AssetTarget) -> Option<&'a str> {
     let known = KNOWN.iter().find(|known| known.id == id);
-    spec.triple.as_deref().or(known.map(|known| known.triple))
+    spec.triple
+        .as_deref()
+        .or_else(|| known.map(|known| known.triple))
 }
 
 /// The ids of two targets (or one target twice) that render one asset name,
@@ -664,9 +695,15 @@ pub fn asset_name_clash(assets: &Assets, bin: &str) -> Option<(String, String, S
     let mut seen: BTreeMap<String, &str> = BTreeMap::new();
     for (id, spec) in &assets.targets {
         let known = KNOWN.iter().find(|known| known.id == id);
-        let os = spec.os.as_deref().or(known.map(|known| known.os));
-        let arch = spec.arch.as_deref().or(known.map(|known| known.arch));
-        let triple = spec.triple.as_deref().or(known.map(|known| known.triple));
+        let os = spec.os.as_deref().or_else(|| known.map(|known| known.os));
+        let arch = spec
+            .arch
+            .as_deref()
+            .or_else(|| known.map(|known| known.arch));
+        let triple = spec
+            .triple
+            .as_deref()
+            .or_else(|| known.map(|known| known.triple));
         let Some(resolved) = asset_names(id, spec, bin, "{version}", os, arch, triple) else {
             continue;
         };

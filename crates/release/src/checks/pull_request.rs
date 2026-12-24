@@ -19,7 +19,7 @@ use verctl_core::fragment::{self, Bump};
 use verctl_git::{self as git, MergeBase};
 
 use crate::content::{self, Inputs, Scratch};
-use crate::publisher::{self, Publisher};
+use crate::publisher::{self, Publisher, publisher_name};
 use crate::{forge, release};
 
 /// Each change against `base` that only the Version PR may make. One is a
@@ -435,7 +435,7 @@ fn publishes(
     root: &Path,
     tree: &Path,
 ) -> Result<Option<Publishes>> {
-    if publisher::publisher_name(config, spec) == publisher::RELEASE_ONLY {
+    if publisher_name(config, spec) == publisher::RELEASE_ONLY {
         return Ok(Some(Publishes::No));
     }
     if git::read_optional(&root.join(&spec.path))?.is_none() {

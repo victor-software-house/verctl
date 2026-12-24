@@ -47,6 +47,7 @@ pub use index::{
 };
 /// Automated contract check against npm's official `OpenAPI` 3.1 YAML specs.
 pub use npm::contract as npm_contract;
+use npm::{NpmVersionLifecycle, npm_version_ready, npm_version_status};
 pub use openapi::{ContractReport, ContractStatus};
 #[cfg(test)]
 use trusted::MAX_RETRIES;
@@ -217,7 +218,7 @@ impl Check {
                 let effective = token
                     .filter(|val| !val.is_empty())
                     .or_else(|| npm_token_from_env(env));
-                npm::npm_version_ready(registry, name, version, effective)
+                npm_version_ready(registry, name, version, effective)
             }
             Self::Query { argv, dir } => query_lists(argv, dir, version, env),
             Self::Unchecked => Ok(false),
@@ -337,19 +338,17 @@ fn check_npm_lifecycle_terminal(
     else {
         return Ok(());
     };
-    match npm::npm_version_status(registry, name, version, effective) {
-        Ok(Some(npm::NpmVersionLifecycle::Blocked)) => {
+    match npm_version_status(registry, name, version, effective) {
+        Ok(Some(NpmVersionLifecycle::Blocked)) => {
             bail!("{coord}: npm registry blocked version {version} during validation")
         }
-        Ok(Some(npm::NpmVersionLifecycle::Deleted)) => {
+        Ok(Some(NpmVersionLifecycle::Deleted)) => {
             bail!("{coord}: npm registry reports version {version} was deleted")
         }
-        Ok(Some(npm::NpmVersionLifecycle::Staged)) => bail!(
+        Ok(Some(NpmVersionLifecycle::Staged)) => bail!(
             "{coord}: npm registry staged version {version} for manual approval; approve it before finalizing the release"
         ),
-        Ok(
-            Some(npm::NpmVersionLifecycle::Published | npm::NpmVersionLifecycle::Validating) | None,
-        )
+        Ok(Some(NpmVersionLifecycle::Published | NpmVersionLifecycle::Validating) | None)
         | Err(_) => Ok(()),
     }
 }

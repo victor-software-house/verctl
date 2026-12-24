@@ -11,7 +11,7 @@ use indoc::indoc;
 use verctl_core::config::Config;
 use verctl_test_support::{Root, Suite};
 
-use super::{plan, strings};
+use super::{Pack, plan, strings};
 
 /// `text` with every line indented by `spaces`, so a block written at the
 /// left margin can sit under a key.
@@ -26,7 +26,7 @@ fn load(yaml: &str) -> Result<Config> {
     Config::parse(yaml)
 }
 
-const REGISTRY: &str = indoc::indoc! {"
+const REGISTRY: &str = indoc! {"
     packages:
       - name: verctl
         path: Cargo.toml
@@ -72,7 +72,7 @@ fn a_checksum_line_is_what_sha256sum_reads() {
 
 #[test]
 fn omitted_assets_means_no_native_jobs() {
-    let config = load(indoc::indoc! {"
+    let config = load(indoc! {"
         packages:
           - name: ctl-core
             path: Cargo.toml
@@ -86,7 +86,7 @@ fn omitted_assets_means_no_native_jobs() {
 
 #[test]
 fn assets_tag_follows_the_declared_template() {
-    let config = load(indoc::indoc! {r#"
+    let config = load(indoc! {r#"
         packages:
           - name: ctl-core
             path: Cargo.toml
@@ -120,7 +120,7 @@ fn a_built_in_target_needs_only_its_name() {
 
 #[test]
 fn a_declared_machine_beats_the_built_in_one() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           darwin-arm64:
             runner: macos15
@@ -134,7 +134,7 @@ fn a_declared_machine_beats_the_built_in_one() {
 
 #[test]
 fn a_multi_label_machine_reaches_the_matrix_whole() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           linux-x64:
             runner: big
@@ -149,7 +149,7 @@ fn a_multi_label_machine_reaches_the_matrix_whole() {
 
 #[test]
 fn a_user_defined_target_needs_the_whole_record() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           linux-arm64:
             runner: arm
@@ -169,7 +169,7 @@ fn a_user_defined_target_needs_the_whole_record() {
 
 #[test]
 fn a_partial_unknown_target_no_longer_builds_an_empty_triple() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           freebsd-x64:
             runner: arm
@@ -192,7 +192,7 @@ fn an_unknown_target_alone_names_the_built_ins() {
 
 #[test]
 fn built_in_linux_arm64_and_musl_targets_need_no_extra_fields() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           bin: verctl
           darwin-arm64: {}
@@ -276,7 +276,7 @@ fn built_in_linux_arm64_and_musl_targets_need_no_extra_fields() {
 
 #[test]
 fn built_in_musl_zip_uses_musl_zip_default() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           bin: verctl
           linux-x64-musl:
@@ -292,7 +292,7 @@ fn built_in_musl_zip_uses_musl_zip_default() {
 
 #[test]
 fn explicit_triple_musl_target_keeps_non_musl_default_archive_name() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           bin: verctl
           linux-x64-musl:
@@ -311,7 +311,7 @@ fn explicit_triple_musl_target_keeps_non_musl_default_archive_name() {
 
 #[test]
 fn an_undeclared_machine_is_rejected() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           linux-x64:
             runner: nope
@@ -325,7 +325,7 @@ fn an_undeclared_machine_is_rejected() {
 fn a_target_takes_no_runners_list() {
     let err = Config::parse(&format!(
         "{REGISTRY}{}",
-        indoc::indoc! {"
+        indoc! {"
             assets:
               linux-x64:
                 runners: [big]
@@ -337,7 +337,7 @@ fn a_target_takes_no_runners_list() {
 
 #[test]
 fn two_targets_and_the_shared_recipe() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           bin: verctl
           darwin-arm64: {}
@@ -363,7 +363,7 @@ fn two_targets_and_the_shared_recipe() {
 /// A target's own `files` replace the shared list for that target alone.
 #[test]
 fn a_target_packs_its_own_files() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           dir: out/{triple}
           files: [bench, proof]
@@ -373,7 +373,7 @@ fn a_target_packs_its_own_files() {
     "})
     .unwrap();
     let plan = planned(&config, "0.0.1").unwrap();
-    let files = |dir: &str, files: &[&str], list: &str| super::Pack::Files {
+    let files = |dir: &str, files: &[&str], list: &str| Pack::Files {
         dir: dir.to_owned(),
         files: strings(files),
         list: list.to_owned(),
@@ -395,7 +395,7 @@ fn a_target_packs_its_own_files() {
 
 #[test]
 fn github_matrix_is_only_id_and_labels() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           linux-x64: {}
           darwin-arm64: {}
@@ -425,7 +425,7 @@ fn github_matrix_is_only_id_and_labels() {
 
 #[test]
 fn github_output_is_one_assignment_per_line() {
-    let config = load(indoc::indoc! {"
+    let config = load(indoc! {"
         packages:
           - name: verctl
             path: Cargo.toml

@@ -1,6 +1,6 @@
 use std::thread;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use reqwest::StatusCode;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER};
 use verctl_core::repo::Repo;
@@ -229,7 +229,7 @@ async fn post(url: &str, token: &str, body: &str) -> Result<HttpOutcome> {
             .get("x-ratelimit-remaining")
             .map(HeaderValue::as_bytes),
     ) {
-        return Err(lookup::unavailable(anyhow::anyhow!("POST {url}: {status}")));
+        return Err(lookup::unavailable(anyhow!("POST {url}: {status}")));
     }
     let outcome = match status {
         StatusCode::OK => return Ok(HttpOutcome::Answered(CreateOutcome::Created)),

@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail, ensure};
 use ctl_core::formatdoc;
 use serde::Serialize;
 use verctl_core::config::Config;
-use verctl_git as git;
+use verctl_git::{self as git, FetchDefault, MergeBase};
 use verctl_github as github;
 
 use crate::{content, pull_request, release};
@@ -173,13 +173,13 @@ fn on_version_branch(root: &Path) -> bool {
 /// Returns an error when:
 ///
 /// - that fetch fails,
-/// - [`report_with`], [`git::MergeBase::read`], [`pull_request::problems`], or
+/// - [`report_with`], [`MergeBase::read`], [`pull_request::problems`], or
 ///   [`content::removes_fragment`] would return an error,
 /// - [`Skip::from_env`] cannot read the pull request,
 /// - the Version PR fails [`content::check`], or
 /// - another pull request has a problem.
 pub fn report(root: &Path, config: &Config, inputs: &content::Inputs) -> Result<Report> {
-    let fetch = git::FetchDefault::from_env();
+    let fetch = FetchDefault::from_env();
     for branch in git::comparison_branches() {
         git::ensure_comparable(root, &branch, &fetch)?;
     }
@@ -191,7 +191,7 @@ pub fn report(root: &Path, config: &Config, inputs: &content::Inputs) -> Result<
     }
     let release_candidates = git::release_branch_candidates();
     let report = report_with(root, config, Skip::None, &candidates, &release_candidates)?;
-    let Some(base) = git::MergeBase::read(root, &candidates)? else {
+    let Some(base) = MergeBase::read(root, &candidates)? else {
         return Ok(report);
     };
     let found = pull_request::problems(root, config, inputs, &base, &release_candidates)?;

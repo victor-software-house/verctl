@@ -8,7 +8,7 @@ use verctl_registry::GithubConfig;
 
 use super::{Evidence, Origin, TrustpubOnly, trustpub_only_fix};
 use crate::gate::Gate;
-use crate::trust_check;
+use crate::trust_check::{Report as TrustReport, State as TrustState};
 
 /// What the release proof found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,7 +17,7 @@ pub struct Proof {
     /// The `registry` report, or `None` when `release_checks` leaves it out.
     pub registry: Option<Report>,
     /// The `trust` report, or `None` when it did not run.
-    pub trust: Option<trust_check::Report>,
+    pub trust: Option<TrustReport>,
     /// Whether `release_checks` names `trust` and no owner's token was set,
     /// so it did not run.
     pub trust_skipped: bool,
@@ -49,14 +49,14 @@ impl Proof {
                 }
             }
         }
-        if let Some(trust_check::Report::Set {
+        if let Some(TrustReport::Set {
             crates,
             repository: _,
             workflow: _,
         }) = &self.trust
         {
             for row in crates {
-                if row.state == trust_check::State::Missing {
+                if row.state == TrustState::Missing {
                     names.insert(row.name.clone());
                 }
             }
@@ -79,19 +79,19 @@ impl Proof {
                     .all(|row| row.state == State::Missing || row.failure().is_none())
         });
         let trust_clean = self.trust.as_ref().is_none_or(|report| match report {
-            trust_check::Report::Unset { variable: _ } => false,
-            trust_check::Report::Set {
+            TrustReport::Unset { variable: _ } => false,
+            TrustReport::Set {
                 crates,
                 repository: _,
                 workflow: _,
             } => crates.iter().all(|row| match row.state {
-                trust_check::State::Missing
-                | trust_check::State::New
-                | trust_check::State::Creates
-                | trust_check::State::Trusted => true,
-                trust_check::State::AllowsTokens
-                | trust_check::State::Untrusted { entries: _ }
-                | trust_check::State::Refused { detail: _ } => false,
+                TrustState::Missing
+                | TrustState::New
+                | TrustState::Creates
+                | TrustState::Trusted => true,
+                TrustState::AllowsTokens
+                | TrustState::Untrusted { entries: _ }
+                | TrustState::Refused { detail: _ } => false,
             }),
         });
         registry_clean && trust_clean
@@ -130,7 +130,7 @@ impl Proof {
         if let Some(report) = &mut resolved.registry {
             report.crates.retain(|row| !created.contains(&row.name));
         }
-        if let Some(trust_check::Report::Set {
+        if let Some(TrustReport::Set {
             crates,
             repository: _,
             workflow: _,

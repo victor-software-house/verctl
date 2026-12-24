@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, bail};
+use jsonc_parser::ParseOptions;
 use serde_json::{Map, Value};
+use toml_edit::{Item, Value as TomlValue};
 
 use super::{Entry, Lockfile};
 
@@ -136,7 +138,7 @@ fn drop_member_versions(value: &mut Value, members: &BTreeSet<String>) {
 /// `packages` entry is a resolved package, whose first element is
 /// `name@version` or `name@workspace:path`.
 pub(super) fn parse_bun(text: &str) -> Result<Lockfile> {
-    let value = jsonc_parser::parse_to_value(text, &jsonc_parser::ParseOptions::default())
+    let value = jsonc_parser::parse_to_value(text, &ParseOptions::default())
         .context("parse bun.lock")?
         .context("bun.lock is empty")?;
     let Value::Object(mut top) = from_jsonc(value) else {
@@ -324,12 +326,12 @@ fn to_json_table(table: &toml_edit::Table) -> Map<String, Value> {
         .collect()
 }
 
-fn item_as_json(item: &toml_edit::Item) -> Option<Value> {
+fn item_as_json(item: &Item) -> Option<Value> {
     match item {
-        toml_edit::Item::None => None,
-        toml_edit::Item::Value(value) => Some(scalar_as_json(value)),
-        toml_edit::Item::Table(table) => Some(Value::Object(to_json_table(table))),
-        toml_edit::Item::ArrayOfTables(tables) => Some(Value::Array(
+        Item::None => None,
+        Item::Value(value) => Some(scalar_as_json(value)),
+        Item::Table(table) => Some(Value::Object(to_json_table(table))),
+        Item::ArrayOfTables(tables) => Some(Value::Array(
             tables
                 .iter()
                 .map(|table| Value::Object(to_json_table(table)))
@@ -338,15 +340,15 @@ fn item_as_json(item: &toml_edit::Item) -> Option<Value> {
     }
 }
 
-fn scalar_as_json(value: &toml_edit::Value) -> Value {
+fn scalar_as_json(value: &TomlValue) -> Value {
     match value {
-        toml_edit::Value::String(text) => Value::String(text.value().clone()),
-        toml_edit::Value::Integer(number) => Value::from(*number.value()),
-        toml_edit::Value::Float(number) => Value::from(*number.value()),
-        toml_edit::Value::Boolean(flag) => Value::Bool(*flag.value()),
-        toml_edit::Value::Datetime(when) => Value::String(when.value().to_string()),
-        toml_edit::Value::Array(items) => Value::Array(items.iter().map(scalar_as_json).collect()),
-        toml_edit::Value::InlineTable(table) => Value::Object(
+        TomlValue::String(text) => Value::String(text.value().clone()),
+        TomlValue::Integer(number) => Value::from(*number.value()),
+        TomlValue::Float(number) => Value::from(*number.value()),
+        TomlValue::Boolean(flag) => Value::Bool(*flag.value()),
+        TomlValue::Datetime(when) => Value::String(when.value().to_string()),
+        TomlValue::Array(items) => Value::Array(items.iter().map(scalar_as_json).collect()),
+        TomlValue::InlineTable(table) => Value::Object(
             table
                 .iter()
                 .map(|(key, value)| (key.to_owned(), scalar_as_json(value)))

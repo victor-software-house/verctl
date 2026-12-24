@@ -1,0 +1,6 @@
+---
+source: crates/cli/tests/it/publish/guards.rs
+assertion_line: 100
+expression: stderr
+---
+ver: VERCTL_REGISTRY_TOKEN and VERCTL_TRUSTED_PUBLISHING_TOKEN are both set: use OIDC trusted publishing for crates.io in CI, or set only VERCTL_REGISTRY_TOKEN locally or for a non-crates.io registry

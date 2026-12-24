@@ -1,0 +1,26 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 6
+expression: __ctl_rendered
+---
+# ver skill: release
+
+First publish bootstrap, crates.io and npm OIDC trusted publishing, draft releases, and security boundaries
+
+## Releasing and security boundaries
+
+- `ver release` publishes every incomplete version in `HEAD`'s manifests after proving `HEAD` sits on the default branch, `.github/workflows/` matches default tip (overridable via `--allow-off-default-branch` / `--allow-workflow-change`), and `release_checks` (default `[registry, trust]`) pass.
+- It creates a draft GitHub Release, uploads assets, runs `publish.before`, publishes packages in workspace dependency order (checking the registry before and after each upload), runs `publish.after`, and publishes the draft last to create the tag. Every step is safe to rerun; `--dry-run` proves reads without writing.
+- In CI, crates.io uploads require OIDC (`VERCTL_REGISTRY_TOKEN` is refused), static non-crates.io tokens require `--allow-static-registry-token`, only the active publisher receives the registry token, and no child process receives `GITHUB_TOKEN` or `GH_TOKEN`. Set `publisher = "none"` (or `publish = false`) for GitHub-only releases.
+
+## Bootstrapping new crates and npm packages
+
+- Because crates.io OIDC cannot create brand-new crates, `.github/workflows/release.yml` sets `VERCTL_STAGE_MISSING=true`: CI publishes eligible existing crates, stages built assets into the draft Release, writes `staged=true`, and exits zero (`awaiting-bootstrap`).
+- Run `ver release bootstrap [CRATE]...` locally with `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN` to create missing crates, register OIDC trusted publishers, and enable `trustpub_only` (deferring existing OIDC crates and draft finalization back to CI).
+- For public npm packages (`bun`, `pnpm`, `npm`, `yarn`), `ver release bootstrap` and `ver release trust` run interactive npm browser login, handle 2FA, wait for packument visibility, and register GitHub Actions OIDC trusted publishers.
+
+## Reusable release workflow
+
+Call `victor-software-house/verctl/.github/workflows/release.yml@<sha>` with `contents: write`, `pull-requests: write`, `id-token: write`, and `attestations: write`, passing App and workflow secrets. Jobs invoke bare `ver` directly from locked `mise.toml` tools.
+
+[ver:skill:release] end of topic v<VERSION>

@@ -15,6 +15,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
+use libc::pid_t;
+
 /// Whether a child inherits the caller's process group (for interactive
 /// commands that need terminal `SIGINT`) or runs in its own isolated group
 /// (for non-interactive commands whose descendants must be killed on timeout).
@@ -39,7 +42,7 @@ pub(super) fn configure_process_group(cmd: &mut Command, group: ProcessGroup) {
 pub(super) fn kill_and_reap(child: &mut Child, group: ProcessGroup) {
     #[cfg(unix)]
     if group == ProcessGroup::Isolated
-        && let Ok(pid) = libc::pid_t::try_from(child.id())
+        && let Ok(pid) = pid_t::try_from(child.id())
         && pid > 0
     {
         #[expect(
@@ -127,7 +130,10 @@ fn wait_os(
     abort: &AbortSignal,
     abort_reader: &PipeReader,
 ) -> io::Result<WaitOutcome> {
+    use std::io::Error;
     use std::ptr;
+
+    use libc::{c_long, time_t};
 
     let kq_raw = {
         #[expect(
@@ -140,7 +146,7 @@ fn wait_os(
         }
     };
     if kq_raw < 0 {
-        return Err(io::Error::last_os_error());
+        return Err(Error::last_os_error());
     }
     let kq = {
         #[expect(
@@ -153,10 +159,10 @@ fn wait_os(
         }
     };
 
-    let pid_ident = usize::try_from(child.id())
-        .map_err(|error| io::Error::new(ErrorKind::InvalidInput, error))?;
+    let pid_ident =
+        usize::try_from(child.id()).map_err(|error| Error::new(ErrorKind::InvalidInput, error))?;
     let abort_ident = usize::try_from(abort_reader.as_raw_fd())
-        .map_err(|error| io::Error::new(ErrorKind::InvalidInput, error))?;
+        .map_err(|error| Error::new(ErrorKind::InvalidInput, error))?;
 
     let changes = [
         libc::kevent {
@@ -199,8 +205,8 @@ fn wait_os(
             return Ok(WaitOutcome::TimedOut);
         }
         let ts = libc::timespec {
-            tv_sec: libc::time_t::try_from(remaining.as_secs()).unwrap_or(libc::time_t::MAX),
-            tv_nsec: libc::c_long::from(remaining.subsec_nanos()),
+            tv_sec: time_t::try_from(remaining.as_secs()).unwrap_or(time_t::MAX),
+            tv_nsec: c_long::from(remaining.subsec_nanos()),
         };
         let (changelist, nchanges) =
             if registered { (ptr::null(), 0) } else { (changes.as_ptr(), 2) };
@@ -224,7 +230,7 @@ fn wait_os(
         };
         registered = true;
         if count < 0 {
-            let err = io::Error::last_os_error();
+            let err = Error::last_os_error();
             if err.kind() == ErrorKind::Interrupted {
                 continue;
             }
@@ -240,8 +246,9 @@ fn wait_os(
             return Ok(WaitOutcome::Exceeded);
         }
         let ready = usize::try_from(count).unwrap_or(0).min(events.len());
-        if events[..ready]
+        if events
             .iter()
+            .take(ready)
             .any(|event| event.filter == libc::EVFILT_PROC)
         {
             return Ok(WaitOutcome::Exited(child.wait()?));
@@ -256,8 +263,10 @@ fn wait_os(
     abort: &AbortSignal,
     abort_reader: &PipeReader,
 ) -> io::Result<WaitOutcome> {
-    let pid = libc::pid_t::try_from(child.id())
-        .map_err(|error| io::Error::new(ErrorKind::InvalidInput, error))?;
+    use std::io::Error;
+
+    let pid =
+        pid_t::try_from(child.id()).map_err(|error| Error::new(ErrorKind::InvalidInput, error))?;
     let raw_pidfd = {
         #[expect(
             unsafe_code,
@@ -269,7 +278,7 @@ fn wait_os(
         }
     };
     if raw_pidfd < 0 {
-        let err = io::Error::last_os_error();
+        let err = Error::last_os_error();
         if err.raw_os_error() == Some(libc::ESRCH) {
             return Ok(WaitOutcome::Exited(child.wait()?));
         }
@@ -278,7 +287,7 @@ fn wait_os(
         }
         return Err(err);
     }
-    let pidfd_raw = RawFd::try_from(raw_pidfd).map_err(io::Error::other)?;
+    let pidfd_raw = RawFd::try_from(raw_pidfd).map_err(Error::other)?;
     let pidfd = {
         #[expect(
             unsafe_code,
@@ -327,7 +336,7 @@ fn wait_os(
             }
         };
         if count < 0 {
-            let err = io::Error::last_os_error();
+            let err = Error::last_os_error();
             if err.kind() == ErrorKind::Interrupted {
                 continue;
             }

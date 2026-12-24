@@ -1,6 +1,7 @@
 use std::slice;
 
 use ctl_core::input::Input;
+use indoc::indoc;
 
 use super::{Machine, check_name, declared, of, one};
 use crate::config::Config;
@@ -15,7 +16,7 @@ fn raw(yaml: &str) -> Config {
     Input::new(".config/ver.yaml", yaml).parse().expect("parse")
 }
 
-const REGISTRY: &str = indoc::indoc! {"
+const REGISTRY: &str = indoc! {"
     packages:
       - name: verctl
         path: Cargo.toml
@@ -101,7 +102,7 @@ fn an_undeclared_machine_names_the_declared_ones() {
 
 #[test]
 fn an_empty_registry_says_so_rather_than_listing_nothing() {
-    let config = load(indoc::indoc! {"
+    let config = load(indoc! {"
         packages:
           - name: verctl
             path: Cargo.toml
@@ -143,7 +144,7 @@ fn naming_one_machine_twice_is_rejected() {
 
 #[test]
 fn a_machine_without_labels_is_rejected_even_when_unused() {
-    let config = raw(indoc::indoc! {"
+    let config = raw(indoc! {"
         packages:
           - name: verctl
             path: Cargo.toml
@@ -157,7 +158,7 @@ fn a_machine_without_labels_is_rejected_even_when_unused() {
 
 #[test]
 fn a_blank_label_is_rejected() {
-    let config = load(indoc::indoc! {r#"
+    let config = load(indoc! {r#"
         packages:
           - name: verctl
             path: Cargo.toml
@@ -171,7 +172,7 @@ fn a_blank_label_is_rejected() {
 
 #[test]
 fn a_repeated_label_inside_one_machine_is_rejected() {
-    let config = load(indoc::indoc! {"
+    let config = load(indoc! {"
         packages:
           - name: verctl
             path: Cargo.toml
@@ -185,7 +186,7 @@ fn a_repeated_label_inside_one_machine_is_rejected() {
 
 #[test]
 fn a_bare_label_list_is_not_a_machine() {
-    let err = Config::parse(indoc::indoc! {"
+    let err = Config::parse(indoc! {"
         packages:
           - name: verctl
             path: Cargo.toml

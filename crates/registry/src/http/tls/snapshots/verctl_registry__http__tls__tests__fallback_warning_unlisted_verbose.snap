@@ -1,0 +1,6 @@
+---
+source: crates/registry/src/http/tls/tests.rs
+assertion_line: 194
+expression: unlisted_msg
+---
+verctl: warning: custom.registry.example may negotiate non-post-quantum TLS fallback (not in the verified post-quantum host list (add via VERCTL_PQC_STRICT_HOSTS to require X25519MLKEM768)); set VERCTL_PQC_REQUIRED=yes to block or VERCTL_PQC_WARNINGS=silence to hide

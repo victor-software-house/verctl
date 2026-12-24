@@ -1,12 +1,15 @@
 use ctl_core::prelude::{Column, Document, Fields, Outcome, Present, Table};
 use serde::Serialize;
-use verctl::{assets, first_publish, packslip, publish, registry_check, steps};
+use verctl::assets::{self, AssetsPlan};
+use verctl::publish::{self, Outcome as PublishOutcome};
+use verctl::registry_check::ProofRow;
+use verctl::{first_publish, packslip, steps};
 
 use super::{with_findings, with_warnings};
 
 #[derive(Serialize)]
 pub(crate) struct ReleaseReport {
-    pub(crate) outcome: publish::Outcome,
+    pub(crate) outcome: PublishOutcome,
     pub(crate) packages: Vec<publish::Row>,
     pub(crate) releases: Vec<String>,
     /// The proofs the operator allowed this run to go past.
@@ -18,7 +21,7 @@ pub(crate) struct ReleaseReport {
     pub(crate) notices: Vec<String>,
     /// What the release proof found beyond a pass.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) proof: Vec<registry_check::ProofRow>,
+    pub(crate) proof: Vec<ProofRow>,
     /// The trusted publisher entries `release bootstrap` added to the crates
     /// the release created.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -36,14 +39,14 @@ impl ReleaseReport {
     /// One `skipped` row per check of the release proof that did not run.
     fn skipped_rows(&self, fields: Fields) -> Fields {
         self.proof.iter().fold(fields, |fields, row| match row {
-            registry_check::ProofRow::Skipped { check, variable } => {
+            ProofRow::Skipped { check, variable } => {
                 fields.row("skipped", format!("{}, {variable} is unset", check.name()))
             }
-            registry_check::ProofRow::Failed {
+            ProofRow::Failed {
                 check: _,
                 message: _,
             }
-            | registry_check::ProofRow::Notice {
+            | ProofRow::Notice {
                 check: _,
                 message: _,
             } => fields,
@@ -57,13 +60,13 @@ impl ReleaseReport {
         let mut failures = trust_failures(&self.trust);
         for row in &self.proof {
             match row {
-                registry_check::ProofRow::Failed { check, message } => {
+                ProofRow::Failed { check, message } => {
                     failures.push(format!("{}: {message}", check.name()));
                 }
-                registry_check::ProofRow::Notice { check, message } => {
+                ProofRow::Notice { check, message } => {
                     notices.push(format!("{}: {message}", check.name()));
                 }
-                registry_check::ProofRow::Skipped {
+                ProofRow::Skipped {
                     check: _,
                     variable: _,
                 } => {}
@@ -97,7 +100,7 @@ impl ReleaseReport {
 impl Present for ReleaseReport {
     fn present(&self) -> Document {
         match self.outcome {
-            publish::Outcome::NothingToRelease => {
+            PublishOutcome::NothingToRelease => {
                 return with_warnings(
                     Document::new().fields(self.step_rows(
                         self.allowed_rows(Fields::new().row("outcome", "nothing to release")),
@@ -105,7 +108,7 @@ impl Present for ReleaseReport {
                     &self.notices,
                 );
             }
-            publish::Outcome::AwaitingBootstrap => {
+            PublishOutcome::AwaitingBootstrap => {
                 let mut fields = Fields::new().row("outcome", "awaiting bootstrap");
                 for release in &self.releases {
                     fields = fields.row("draft", release.clone());
@@ -124,7 +127,7 @@ impl Present for ReleaseReport {
                 }
                 return self.with_proof(document.fields(fields));
             }
-            publish::Outcome::Released | publish::Outcome::DeferredToOidc => {}
+            PublishOutcome::Released | PublishOutcome::DeferredToOidc => {}
         }
         if self.packages.is_empty() && self.releases.is_empty() {
             return with_warnings(
@@ -134,7 +137,7 @@ impl Present for ReleaseReport {
         }
         let table = packages_table(&self.packages);
         let mut fields = Fields::new();
-        let release_label = if self.outcome == publish::Outcome::DeferredToOidc {
+        let release_label = if self.outcome == PublishOutcome::DeferredToOidc {
             fields = fields.row("outcome", "deferred to OIDC");
             "draft"
         } else {
@@ -167,7 +170,7 @@ impl Present for ReleaseReport {
         if self.proof.iter().any(|row| {
             matches!(
                 row,
-                registry_check::ProofRow::Failed {
+                ProofRow::Failed {
                     check: _,
                     message: _
                 }
@@ -270,7 +273,7 @@ impl Present for CratesReport {
 #[derive(Serialize)]
 pub(crate) struct AssetsReport {
     #[serde(flatten)]
-    pub(crate) plan: assets::AssetsPlan,
+    pub(crate) plan: AssetsPlan,
     pub(crate) tarball: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) prebuilt: Option<String>,

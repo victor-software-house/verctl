@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
-use verctl_core::config;
+use verctl_core::config::Assets;
 
 use super::state::target_outputs;
 use crate::assets::MatrixTarget;
@@ -113,7 +113,7 @@ pub(super) struct DeclaredTargets {
 
 /// The `assets` mapping of an old config, reduced to its target ids, in file
 /// order. A target sits directly under `assets`, beside the settings
-/// ([`config::Assets::SETTINGS`]), so every key that is not a setting is a
+/// ([`Assets::SETTINGS`]), so every key that is not a setting is a
 /// target. The fields of a target are not read.
 pub(super) struct TargetIds(pub(super) Vec<String>);
 
@@ -122,7 +122,7 @@ impl<'de> Deserialize<'de> for TargetIds {
         let keys = mapping_keys(deserializer)?;
         Ok(Self(
             keys.into_iter()
-                .filter(|key| !config::Assets::is_setting(key.as_str()))
+                .filter(|key| !Assets::is_setting(key.as_str()))
                 .collect(),
         ))
     }

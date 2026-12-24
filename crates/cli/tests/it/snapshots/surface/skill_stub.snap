@@ -1,0 +1,33 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 6
+expression: __ctl_rendered
+---
+---
+name: verctl
+description: Operate verctl version PRs and releases from Changesets-format fragments. Use when the user mentions verctl, ver bump, Version Packages, .changeset fragments, or stack-agnostic changelogs. Not @changesets/cli and not a forkctl verb.
+license: MIT
+compatibility: Requires `ver` on PATH (installed via mise packslip or `cargo install verctl`).
+allowed-tools: Bash(ver:*)
+---
+
+# verctl
+
+Operate verctl version PRs and releases from Changesets-format fragments. Use when the user mentions verctl, ver bump, Version Packages, .changeset fragments, or stack-agnostic changelogs. Not @changesets/cli and not a forkctl verb.
+
+## Live guide
+
+Run `ver skill` directly without piping to load the current CLI guide.
+
+Confirm that output ends with `[ver:skill] end of guide` so you know nothing was truncated.
+
+If tool output is truncated, write it to a temporary file and read it in chunks:
+
+```sh
+ver skill > "${TMPDIR:-/tmp}/ver-skill.md"
+```
+
+## Deep dives and exact schemas
+
+- Run `ver skill <topic>` (or `ver skill --topics`) for deep-dive reference guides.
+- Run `ver describe <command> --json` or `ver <command> --help` for exact flags, defaults, and input schemas.

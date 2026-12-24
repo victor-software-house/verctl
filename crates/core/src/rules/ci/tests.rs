@@ -1,3 +1,4 @@
+use indoc::indoc;
 use verctl_test_support::Suite;
 
 use super::plan;
@@ -7,13 +8,13 @@ fn load(yaml: &str) -> Config {
     Config::parse(yaml).expect("parse")
 }
 
-const PACKAGE: &str = indoc::indoc! {"
+const PACKAGE: &str = indoc! {"
     packages:
       - name: verctl
         path: Cargo.toml
 "};
 
-const REGISTRY: &str = indoc::indoc! {"
+const REGISTRY: &str = indoc! {"
     packages:
       - name: verctl
         path: Cargo.toml
@@ -42,7 +43,7 @@ fn no_ci_section_is_one_verify_on_ubuntu_latest() {
 
 #[test]
 fn a_job_with_no_runners_takes_the_default_machine() {
-    let planned = plan(&with(indoc::indoc! {"
+    let planned = plan(&with(indoc! {"
         ci:
           verify: {}
     "}))
@@ -53,7 +54,7 @@ fn a_job_with_no_runners_takes_the_default_machine() {
 
 #[test]
 fn one_machine_with_three_labels_is_one_check() {
-    let planned = plan(&with(indoc::indoc! {"
+    let planned = plan(&with(indoc! {"
         ci:
           verify:
             runners: [big]
@@ -69,7 +70,7 @@ fn one_machine_with_three_labels_is_one_check() {
 
 #[test]
 fn two_machines_fan_one_job_into_two_named_checks() {
-    let planned = plan(&with(indoc::indoc! {"
+    let planned = plan(&with(indoc! {"
         ci:
           verify:
             runners: [linux, macos]
@@ -90,7 +91,7 @@ fn two_machines_fan_one_job_into_two_named_checks() {
 
 #[test]
 fn separate_jobs_stay_separate_checks() {
-    let planned = plan(&with(indoc::indoc! {"
+    let planned = plan(&with(indoc! {"
         ci:
           audit:
             runners: [linux]
@@ -111,7 +112,7 @@ fn separate_jobs_stay_separate_checks() {
 
 #[test]
 fn an_undeclared_machine_is_rejected() {
-    let err = plan(&with(indoc::indoc! {"
+    let err = plan(&with(indoc! {"
         ci:
           verify:
             runners: [windows]
@@ -122,7 +123,7 @@ fn an_undeclared_machine_is_rejected() {
 
 #[test]
 fn an_empty_runners_list_is_rejected() {
-    let err = plan(&with(indoc::indoc! {"
+    let err = plan(&with(indoc! {"
         ci:
           verify:
             runners: []
@@ -138,7 +139,7 @@ fn an_empty_runners_list_is_rejected() {
 fn a_build_field_is_not_a_ci_field() {
     let err = Config::parse(&format!(
         "{REGISTRY}{}",
-        indoc::indoc! {"
+        indoc! {"
             ci:
               verify:
                 triple: x86_64-unknown-linux-gnu
@@ -150,7 +151,7 @@ fn a_build_field_is_not_a_ci_field() {
 
 #[test]
 fn a_label_is_not_a_machine_name() {
-    let err = plan(&with(indoc::indoc! {"
+    let err = plan(&with(indoc! {"
         ci:
           verify:
             runners: [ubuntu-26.04]

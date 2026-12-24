@@ -135,16 +135,7 @@ async fn bootstrap_creates_only_the_crates_it_names() {
         &["demo-cli"],
     );
     assert!(!output.status.success(), "{}", printed(&output));
-    insta::assert_snapshot!(raw_output(&output), @r#"
-    {
-      "status": "err",
-      "schema_version": 1,
-      "error": {
-        "bin": "ver",
-        "message": "the release proof failed, and nothing was published:\ndemo-core: missing from crates.io, though the default branch has it; run `verctl release bootstrap demo-core` at the default branch's tip\ndemo-core: missing from crates.io, though the default branch has it; run `verctl release bootstrap demo-core` at the default branch's tip"
-      }
-    }
-    "#);
+    insta::assert_snapshot!("bootstrap_missing_unnamed_crate_error", raw_output(&output));
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(count(&world.github, "POST").await, 0);
 }

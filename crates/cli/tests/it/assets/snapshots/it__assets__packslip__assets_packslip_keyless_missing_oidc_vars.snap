@@ -1,0 +1,6 @@
+---
+source: crates/cli/tests/it/assets/packslip.rs
+assertion_line: 101
+expression: "String::from_utf8_lossy(&output.stderr)"
+---
+ver: keyless signing needs the job's OIDC token, and ACTIONS_ID_TOKEN_REQUEST_URL or ACTIONS_ID_TOKEN_REQUEST_TOKEN is unset: run on GitHub Actions with `id-token: write`, or sign with VERCTL_PACKSLIP_KEY

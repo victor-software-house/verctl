@@ -17,8 +17,10 @@ use std::io::{BufReader, Read};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use anyhow::{Context, Result, bail};
-use crates_io::{HttpClient, NewCrate, NewCrateDependency, Registry, Warnings};
+use anyhow::{Context, Error as AnyhowError, Result, bail};
+use crates_io::{
+    Error as CratesIoError, HttpClient, NewCrate, NewCrateDependency, Registry, Warnings,
+};
 use flate2::read::GzDecoder;
 use http::{Request, Response, StatusCode};
 use reqwest::header::HeaderValue;
@@ -233,12 +235,12 @@ pub fn crates_io_publish(
         Ok(warnings) => Ok(PublishOutcome::Published {
             warnings: PublishWarnings::from(warnings),
         }),
-        Err(crates_io::Error::Api {
+        Err(CratesIoError::Api {
             code,
             headers,
             errors,
         }) => classify_api_error(&url, code, &headers, &errors),
-        Err(crates_io::Error::Code {
+        Err(CratesIoError::Code {
             code,
             headers,
             body,
@@ -250,7 +252,7 @@ pub fn crates_io_publish(
                 detail: (!body.trim().is_empty()).then(|| body.trim().to_owned()),
             })
         }
-        Err(other) => Err(anyhow::Error::new(other).context(format!("PUT {url}"))),
+        Err(other) => Err(AnyhowError::new(other).context(format!("PUT {url}"))),
     }
 }
 
@@ -294,7 +296,8 @@ fn retry_from_headers(headers: &[String], detail: &str) -> (Option<String>, Opti
     let lower = detail.to_ascii_lowercase();
     let marker = "try again after ";
     if let Some(at) = lower.find(marker)
-        && let Some((instant, matched)) = http_date::parse_prefix(&detail[at + marker.len()..])
+        && let Some(rest) = detail.get(at + marker.len()..)
+        && let Some((instant, matched)) = http_date::parse_prefix(rest)
     {
         return (Some(matched.to_owned()), Some(instant));
     }
@@ -319,7 +322,7 @@ struct ReqwestTransport {
 }
 
 #[derive(Debug)]
-struct TransportError(anyhow::Error);
+struct TransportError(AnyhowError);
 
 impl fmt::Display for TransportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -350,7 +353,7 @@ impl HttpClient for ReqwestTransport {
         let mut builder = self.client.request(parts.method, &url).body(body);
         for (name, value) in &parts.headers {
             let mut header_value = HeaderValue::from_bytes(value.as_bytes())
-                .map_err(|err| TransportError(anyhow::Error::new(err)))?;
+                .map_err(|err| TransportError(AnyhowError::new(err)))?;
             if name.as_str().eq_ignore_ascii_case("authorization") {
                 header_value.set_sensitive(true);
             }

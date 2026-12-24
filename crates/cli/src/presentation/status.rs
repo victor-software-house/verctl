@@ -1,6 +1,8 @@
 use ctl_core::prelude::{Column, Document, Fields, Present, Table, TableBuilder};
 use serde::Serialize;
-use verctl::{assets, gate, stop};
+use verctl::assets::{self, AssetsPlan};
+use verctl::gate;
+use verctl::stop::Record;
 
 use super::with_warnings;
 
@@ -41,7 +43,7 @@ pub(crate) struct PartialRow {
     pub(crate) noun: String,
     /// The draft's stop record: `absent`, `read` with its fields, or
     /// `unreadable`.
-    pub(crate) stop: stop::Record,
+    pub(crate) stop: Record,
 }
 
 impl PartialRow {
@@ -69,8 +71,8 @@ impl PartialRow {
             format!("{tag}: partially published: {count}", tag = self.tag),
         );
         match &self.stop {
-            stop::Record::Absent => fields,
-            stop::Record::Read(stopped) => {
+            Record::Absent => fields,
+            Record::Read(stopped) => {
                 let resume = stopped
                     .retry_after
                     .as_ref()
@@ -85,7 +87,7 @@ impl PartialRow {
                     ),
                 )
             }
-            stop::Record::Unreadable => fields.row("stopped", "stop record unreadable"),
+            Record::Unreadable => fields.row("stopped", "stop record unreadable"),
         }
     }
 }
@@ -139,7 +141,7 @@ impl From<Unchecked> for String {
 #[derive(Serialize)]
 #[serde(untagged)]
 pub(crate) enum StatusAssets {
-    Packages(assets::AssetsPlan),
+    Packages(AssetsPlan),
     Vendored(assets::VendoredPlan),
 }
 

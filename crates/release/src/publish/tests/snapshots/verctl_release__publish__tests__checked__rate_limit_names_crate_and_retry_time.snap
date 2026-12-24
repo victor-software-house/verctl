@@ -1,0 +1,6 @@
+---
+source: crates/release/src/publish/tests/checked.rs
+assertion_line: 205
+expression: "format!(\"{error:#}\")"
+---
+demo@0.4.6: the registry's rate limit stopped the upload (try again after Sat, 19 Oct 2026 01:23:45 GMT). No tag exists until the draft Release is published, after the last upload. Rerun release then: it skips every crate the registry already lists.

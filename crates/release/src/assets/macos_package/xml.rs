@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 
 use anyhow::{Context, Result, bail, ensure};
 use ctl_core::formatdoc;
+use minijinja::Environment;
 use verctl_core::config::IcloudEnvironment;
 
 use crate::assets::SERVICEMANAGEMENT_TEMPLATE;
@@ -164,7 +165,7 @@ pub(super) fn render_servicemanagement_mobileconfig(
     let title = display_name.unwrap_or(app_name);
     let profile_id = format!("{bundle_id}.servicemanagement");
     let rule_id = format!("{bundle_id}.servicemanagement.rule");
-    let mut env = minijinja::Environment::new();
+    let mut env = Environment::new();
     env.set_keep_trailing_newline(true);
     env.render_str(
         SERVICEMANAGEMENT_TEMPLATE,

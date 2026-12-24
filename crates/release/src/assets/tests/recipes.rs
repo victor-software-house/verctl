@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use indoc::formatdoc;
+use indoc::{formatdoc, indoc};
 use rstest::rstest;
 use verctl_core::config::Config;
 use verctl_test_support::{SnapshotScope, Suite};
@@ -17,7 +17,7 @@ fn recipe_of(config: &Config, id: &str) -> (Vec<String>, Vec<String>) {
 
 #[test]
 fn two_targets_with_one_tarball_name_fail_the_load_naming_both() {
-    let error = with(indoc::indoc! {r"
+    let error = with(indoc! {r"
         assets:
           linux-x64: {}
           linux-x64-alt:
@@ -38,7 +38,7 @@ fn two_targets_with_one_tarball_name_fail_the_load_naming_both() {
 
 #[test]
 fn a_tarball_template_gives_each_target_its_own_name() {
-    let config = with(indoc::indoc! {r#"
+    let config = with(indoc! {r#"
         assets:
           darwin-arm64: {}
           linux-x64: {}
@@ -90,7 +90,7 @@ fn a_packslip_adds_its_manifest_to_the_github_output() {
     let suite = Suite::new("assets-packslip-output");
     let root = suite.scenario("packslip");
     write_cargo(&root, "1.2.3");
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           linux-x64: {}
         packslip: { manifest: .config/packslip.toml }
@@ -124,7 +124,7 @@ fn a_packslip_adds_its_manifest_to_the_github_output() {
         "#
     );
     let none = self::planned(
-        &with(indoc::indoc! {"
+        &with(indoc! {"
             assets:
               linux-x64: {}
         "})
@@ -150,7 +150,7 @@ fn a_packslip_path_starts_at_the_checkout_root() {
 
 #[test]
 fn a_packslip_without_a_target_fails_the_load() {
-    let error = with(indoc::indoc! {"
+    let error = with(indoc! {"
         packslip: { manifest: .config/packslip.toml }
     "})
     .expect_err("no target");
@@ -159,7 +159,7 @@ fn a_packslip_without_a_target_fails_the_load() {
 
 #[test]
 fn a_target_prepare_and_build_beat_the_shared_ones() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           prepare: [shared-prepare]
           build: [shared-build]
@@ -184,7 +184,7 @@ fn a_target_prepare_and_build_beat_the_shared_ones() {
 
 #[test]
 fn a_target_without_a_recipe_takes_the_shared_one_or_the_stock_one() {
-    let shared = with(indoc::indoc! {"
+    let shared = with(indoc! {"
         assets:
           build: [shared-build]
           linux-x64: {}
@@ -194,7 +194,7 @@ fn a_target_without_a_recipe_takes_the_shared_one_or_the_stock_one() {
         recipe_of(&shared, "linux-x64"),
         (Vec::new(), strings(&["shared-build"]))
     );
-    let stock = with(indoc::indoc! {"
+    let stock = with(indoc! {"
         assets:
           linux-x64: {}
     "})
@@ -207,7 +207,7 @@ fn a_target_without_a_recipe_takes_the_shared_one_or_the_stock_one() {
 
 #[test]
 fn a_target_build_drops_the_stock_prepare() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           linux-x64:
             build: [own-build]
@@ -221,7 +221,7 @@ fn a_target_build_drops_the_stock_prepare() {
 
 #[test]
 fn an_unknown_target_key_is_still_refused() {
-    let error = with(indoc::indoc! {"
+    let error = with(indoc! {"
         assets:
           linux-x64:
             compile: [cargo]
@@ -234,7 +234,7 @@ fn an_unknown_target_key_is_still_refused() {
 /// empty manifest.
 #[test]
 fn a_packslip_without_a_manifest_still_names_its_mode() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           linux-x64: {}
         packslip: { attest: link }

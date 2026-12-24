@@ -7,11 +7,13 @@ use ctl_core::formatdoc;
 use semver::Version;
 use verctl::changelog::{self, Dependency};
 use verctl::cli::BumpArgs;
-use verctl::config::{self, Config};
-use verctl::prepare::{Overrides, VersionAction};
-use verctl::release::SectionOptions;
+use verctl::config::{self, Changelog, Config};
+use verctl::fragment::{self, Fragment};
+use verctl::git::{self, IgnoredFiles};
+use verctl::prepare::{self, Overrides, Step, VersionAction};
+use verctl::release::{self, AutoMergeChange, AutoMergePlan, SectionOptions, VersionPr};
 use verctl::steps::{self, StepPlan, StepPlanPackage, StepTarget, WritePolicy};
-use verctl::{Writes, forge, fragment, git, github, pins, prepare, release, templates};
+use verctl::{Writes, forge, github, pins, templates};
 
 use crate::presentation::{AutoMergeOutcome, BumpReport, VersionBump};
 
@@ -38,12 +40,12 @@ fn version_pr_target(
     args: &BumpArgs,
     config: &Config,
     root: &Path,
-) -> Result<Option<(String, release::VersionPr)>> {
+) -> Result<Option<(String, VersionPr)>> {
     if !args.open_pr() || args.dry_run() {
         return Ok(None);
     }
     let token = release::resolve_token()?;
-    let version_pr = release::VersionPr::new(&config.proposal, root)?;
+    let version_pr = VersionPr::new(&config.proposal, root)?;
     Ok(Some((token, version_pr)))
 }
 
@@ -57,7 +59,7 @@ fn empty_bump_report(
         && !mode.is_dry_run()
         && let Some(token) = release::try_env_token()?
         && forge::repo(root).is_ok()
-        && let Ok(version_pr) = release::VersionPr::new(&config.proposal, root)
+        && let Ok(version_pr) = VersionPr::new(&config.proposal, root)
     {
         release::close_stale_pr_for(root, &token, &version_pr, config)?.map(|closed| closed.url)
     } else {
@@ -79,18 +81,16 @@ fn empty_bump_report(
 
 fn resolve_auto_merge_plan(
     args: &BumpArgs,
-    target: Option<&(String, release::VersionPr)>,
+    target: Option<&(String, VersionPr)>,
     root: &Path,
     plan: &[prepare::PlanEntry],
-) -> Result<release::AutoMergePlan> {
+) -> Result<AutoMergePlan> {
     match target {
         Some((token, version_pr)) if args.auto_merge_prerelease() => {
             release::plan_prerelease_auto_merge(root, token, &version_pr.base, plan)
         }
-        Some(_) if !release::is_prerelease_only(plan) => {
-            Ok(release::AutoMergePlan::disable_if_enabled())
-        }
-        Some(_) | None => Ok(release::AutoMergePlan::leave()),
+        Some(_) if !release::is_prerelease_only(plan) => Ok(AutoMergePlan::disable_if_enabled()),
+        Some(_) | None => Ok(AutoMergePlan::leave()),
     }
 }
 
@@ -214,7 +214,7 @@ pub(crate) fn bump_report(args: &BumpArgs) -> Result<BumpReport> {
 }
 
 fn open_version_pr(
-    target: Option<&(String, release::VersionPr)>,
+    target: Option<&(String, VersionPr)>,
     root: &Path,
     rendered: &release::RenderedRelease,
     plan: &[prepare::PlanEntry],
@@ -234,9 +234,9 @@ fn open_version_pr(
         return Ok((None, None));
     };
     let auto_merge_outcome = match outcome.auto_merge {
-        release::AutoMergeChange::Enabled => Some(AutoMergeOutcome::Enabled),
-        release::AutoMergeChange::Disabled => Some(AutoMergeOutcome::Disabled),
-        release::AutoMergeChange::Unchanged => None,
+        AutoMergeChange::Enabled => Some(AutoMergeOutcome::Enabled),
+        AutoMergeChange::Disabled => Some(AutoMergeOutcome::Disabled),
+        AutoMergeChange::Unchanged => None,
     };
     Ok((Some(outcome.pr.url), auto_merge_outcome))
 }
@@ -308,14 +308,14 @@ struct VersionWriteInput<'a> {
     plan: &'a [prepare::PlanEntry],
     planned: &'a [(String, String)],
     served: &'a [(String, String)],
-    shown: &'a [fragment::Fragment],
+    shown: &'a [Fragment],
     origins: &'a release::FragmentOrigin,
     dep_entries: &'a BTreeMap<String, Vec<Dependency>>,
     section_options: &'a SectionOptions<'a>,
     header_path: Option<&'a Path>,
-    steps: Vec<prepare::Step>,
+    steps: Vec<Step>,
     declared_commands: Vec<String>,
-    consumed: &'a [&'a fragment::Fragment],
+    consumed: &'a [&'a Fragment],
 }
 
 struct AppliedVersion {
@@ -356,7 +356,7 @@ fn apply_version_writes(input: VersionWriteInput<'_>) -> Result<AppliedVersion> 
         .cloned()
         .collect();
     prepare::append_owner_steps(&mut steps, &non_overridden_dependents);
-    let (owner_steps, legacy_after): (Vec<prepare::Step>, Vec<prepare::Step>) =
+    let (owner_steps, legacy_after): (Vec<Step>, Vec<Step>) =
         steps.into_iter().partition(|step| step.lockfile.is_some());
     let mut after = step_commands(&owner_steps);
     after.extend(declared_commands);
@@ -393,9 +393,9 @@ fn apply_version_writes(input: VersionWriteInput<'_>) -> Result<AppliedVersion> 
     paths.extend(owner_steps.iter().filter_map(|step| step.lockfile.clone()));
     paths.extend(step_written);
     let ignored = if config.prepare.stage_ignored {
-        git::IgnoredFiles::Include
+        IgnoredFiles::Include
     } else {
-        git::IgnoredFiles::Skip
+        IgnoredFiles::Skip
     };
     let staged = git::assert_only_allowed(root, &paths, &config.prepare.stage, ignored)?;
     paths.extend(staged);
@@ -604,16 +604,16 @@ fn plan_pairs(plan: &[prepare::PlanEntry]) -> Vec<(String, String)> {
         .collect()
 }
 
-fn step_commands(steps: &[prepare::Step]) -> Vec<String> {
-    steps.iter().map(prepare::Step::command).collect()
+fn step_commands(steps: &[Step]) -> Vec<String> {
+    steps.iter().map(Step::command).collect()
 }
 
 /// What a section renders from: the fragments earlier candidates consumed,
 /// oldest first, then the pending ones. Only the pending ones are consumed.
 fn shown_fragments(
     recovered: &[release::RecoveredFragment],
-    pending: &[fragment::Fragment],
-) -> Vec<fragment::Fragment> {
+    pending: &[Fragment],
+) -> Vec<Fragment> {
     recovered
         .iter()
         .map(|recovered| recovered.fragment.clone())
@@ -622,7 +622,7 @@ fn shown_fragments(
 }
 
 /// The file name of each consumed fragment, as the report lists it.
-fn file_names(fragments: &[&fragment::Fragment]) -> Vec<String> {
+fn file_names(fragments: &[&Fragment]) -> Vec<String> {
     fragments
         .iter()
         .map(|fragment| {
@@ -655,7 +655,7 @@ struct Preview<'a> {
 fn preview_report(
     root: &Path,
     plan: &[prepare::PlanEntry],
-    fragments: &[fragment::Fragment],
+    fragments: &[Fragment],
     recovered: &[release::RecoveredFragment],
     dep_entries: &BTreeMap<String, Vec<Dependency>>,
     preview: Preview<'_>,
@@ -667,13 +667,7 @@ fn preview_report(
         open_pr,
         options,
     } = preview;
-    let origins = release::origins_with(
-        root,
-        None,
-        &config::Changelog::default(),
-        fragments,
-        recovered,
-    )?;
+    let origins = release::origins_with(root, None, &Changelog::default(), fragments, recovered)?;
     let changelog = release::render_release_notes(
         plan,
         &shown_fragments(recovered, fragments),
@@ -683,7 +677,7 @@ fn preview_report(
     )?
     .changelog;
     let consume = if open_pr {
-        let refs: Vec<&fragment::Fragment> = fragments.iter().collect();
+        let refs: Vec<&Fragment> = fragments.iter().collect();
         file_names(&refs)
     } else {
         Vec::new()

@@ -13,12 +13,13 @@ use verctl_core::config::Config;
 use verctl_core::registry_token::{self, NewCrates, RegistryToken};
 use verctl_core::{bump, graph};
 use verctl_git as git;
-use verctl_github as github;
+use verctl_github::ReleaseList;
 use verctl_registry::{self as registry, CratesIo};
 
+use crate::pending::{self, Assets, pending};
 use crate::registry_check::{Proof, ProofRow};
 use crate::steps::StepRow;
-use crate::{Writes, pending, publisher, release};
+use crate::{Writes, publisher, release};
 
 mod assets;
 mod bootstrap_defer;
@@ -130,7 +131,9 @@ pub fn plan(config: &Config, root: &Path) -> Result<Plan> {
     let order = graph::publish_order(config, root)?;
     let mut packages = Vec::with_capacity(order.len());
     for index in order {
-        let spec = &config.packages[index];
+        let Some(spec) = config.packages.get(index) else {
+            continue;
+        };
         let current = spec.current(config, root)?;
         let version = current.version;
         let (label, noun, argv) = publisher::resolve_for_version(config, spec, root, &version)?;
@@ -502,9 +505,9 @@ pub(crate) fn run_pending_with_burst(
     full_history(root)?;
     let allowed = prove_version_commit(config, root, &planned, allow)?;
     let token = release::resolve_token()?;
-    let release_list = github::ReleaseList::default();
-    let assets = if scope.skip_assets { pending::Assets::Skip } else { pending::Assets::Include };
-    let pending = pending::pending(
+    let release_list = ReleaseList::default();
+    let assets = if scope.skip_assets { Assets::Skip } else { Assets::Include };
+    let pending = pending(
         config,
         config_path,
         root,

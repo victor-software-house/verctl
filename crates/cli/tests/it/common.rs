@@ -6,11 +6,12 @@
 
 pub(crate) mod mocks;
 
+use std::env;
 use std::ffi::OsStr;
+use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::{env, fs};
 
 use indoc::formatdoc;
 pub(crate) use verctl_test_support::{
@@ -113,7 +114,7 @@ pub(crate) fn printed(output: &Output) -> String {
 /// Write an executable script (`0755`) at `rel` inside `root`.
 pub(crate) fn write_exec(root: &Root<'_>, rel: &str, body: &str) -> PathBuf {
     let path = root.file(rel, body);
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod script");
+    fs::set_permissions(&path, Permissions::from_mode(0o755)).expect("chmod script");
     path
 }
 

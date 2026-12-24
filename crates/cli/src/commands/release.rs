@@ -5,10 +5,12 @@ use verctl::cli::{
     AssetArgs, BootstrapArgs, PackslipArgs, ReleaseArgs, ReleaseOptions, SubcommandOverrides,
     TrustArgs,
 };
+use verctl::packslip::{self, Context as PackslipContext};
 use verctl::registry_token::{NewCrates, RegistryToken};
+use verctl::trust::{self, Request as TrustRequest};
 use verctl::{
-    Writes, assets, bootstrap, config, first_publish, forge, github, packslip, publish, registry,
-    registry_token, trust,
+    Writes, assets, bootstrap, config, first_publish, forge, github, publish, registry,
+    registry_token,
 };
 
 use crate::presentation::{
@@ -190,7 +192,7 @@ pub(crate) fn trust_report(args: &TrustArgs, release: &ReleaseArgs) -> Result<Cr
         api: &args.crates_io_api,
         owner_token: owner_token.as_deref(),
     };
-    let request = trust::Request::new(&args.crates, args.writes_under(release), crates_io)
+    let request = TrustRequest::new(&args.crates, args.writes_under(release), crates_io)
         .with_policy(args.trustpub_policy());
     Ok(CratesReport {
         crates: trust::run_at(&config, &path, root, &request)?,
@@ -239,7 +241,7 @@ pub(crate) fn packslip_report(
         .context("the config sets no `packslip`: there is no packslip to sign")?;
     let planned = assets::plan(&config, root)?;
     let tarballs = packslip::declared(&config, &planned);
-    let context = packslip::Context::from_env(root, declared.pubkey.as_deref())?;
+    let context = PackslipContext::from_env(root, declared.pubkey.as_deref())?;
     let from_config = declared.manifest.as_ref().map(|path| root.join(path));
     let request = packslip::Request {
         manifest: args.manifest.as_deref().or(from_config.as_deref()),

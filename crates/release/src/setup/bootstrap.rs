@@ -25,7 +25,7 @@ use verctl_registry::CratesIo;
 
 use crate::first_publish::{Row, State, TrustpubPolicy, select};
 use crate::publish::{
-    self, Allow, BootstrapWait, BurstHandling, Outcome, PendingRun, Scope, Summary,
+    self, Allow, BootstrapWait, BurstHandling, HookPackage, Outcome, PendingRun, Scope, Summary,
     run_pending_with_burst,
 };
 use crate::rate_limit::Bucket;
@@ -282,10 +282,10 @@ pub(crate) fn run_npm_before_hook(
     let Some(before) = config.publish.before.as_deref() else {
         return Ok(());
     };
-    let hook_packages: Vec<publish::HookPackage> = selected_npm
+    let hook_packages: Vec<HookPackage> = selected_npm
         .iter()
         .map(|pkg| {
-            publish::HookPackage::new(
+            HookPackage::new(
                 pkg.name.clone(),
                 pkg.version.clone(),
                 &pkg.config_path,

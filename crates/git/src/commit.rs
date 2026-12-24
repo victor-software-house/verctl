@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
-use std::env;
 use std::fs::{self, File, Metadata};
 use std::io::Read;
 use std::path::{self, Component, Path, PathBuf};
+use std::{env, iter};
 
 use anyhow::{Context, Error, Result};
 use ctl_core::forge::Token;
@@ -368,7 +368,7 @@ pub(crate) fn write_commit_on_branch(
     let signature = signature(repo);
     let mut commit = Commit {
         tree,
-        parents: [parent.id().detach()].into_iter().collect(),
+        parents: iter::once(parent.id().detach()).collect(),
         author: signature.clone(),
         committer: signature,
         encoding: None,

@@ -10,6 +10,7 @@ pub use ctl_fixture::{
     suite,
 };
 use indoc::{formatdoc, indoc};
+use insta::Settings;
 use insta::internals::SettingsBindDropGuard;
 
 /// Default YAML configuration file path written by [`write_config`].
@@ -23,7 +24,7 @@ pub const TEST_CONFIG_FILE: &str = ".config/ver.yaml";
 /// (`description`, `snapshot_suffix`, `omit_expression`) so tests do not chain
 /// manual `.replace(...)` calls that leak into snapshot headers.
 pub struct SnapshotScope {
-    settings: insta::Settings,
+    settings: Settings,
 }
 
 impl fmt::Debug for SnapshotScope {
@@ -43,7 +44,7 @@ impl SnapshotScope {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            settings: insta::Settings::clone_current(),
+            settings: Settings::clone_current(),
         }
     }
 

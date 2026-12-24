@@ -38,14 +38,15 @@ use toml_edit::DocumentMut;
 use verctl_core::bump;
 use verctl_core::config::{Config, ReleaseCheck};
 use verctl_core::registry_token::NewCrates;
-use verctl_git as git;
+use verctl_git::{self as git, FetchDefault};
 use verctl_github::Repo;
 use verctl_registry::{self as registry, Check, PublishAccess};
 
 use crate::first_publish::TrustpubPolicy;
 use crate::gate::{self, Gate};
 use crate::publisher::Upload;
-use crate::{forge, pending, publish, publisher, trust_check};
+use crate::trust_check::{self, Report as TrustReport};
+use crate::{forge, pending, publish, publisher};
 
 mod proof;
 mod trustpub;
@@ -282,7 +283,7 @@ pub(crate) fn crates_from_env(
     config_path: &Path,
     root: &Path,
 ) -> Result<(Vec<Crate>, Option<Repo>)> {
-    let fetch = git::FetchDefault::from_env();
+    let fetch = FetchDefault::from_env();
     for branch in git::comparison_branches() {
         git::ensure_comparable(root, &branch, &fetch)?;
     }
@@ -533,7 +534,7 @@ pub(crate) fn prove_at(
             &config.release_workflow,
             new_crates,
         )?),
-        (None, Some(_)) => Some(trust_check::Report::Set {
+        (None, Some(_)) => Some(TrustReport::Set {
             repository: None,
             workflow: config.release_workflow.clone(),
             crates: Vec::new(),

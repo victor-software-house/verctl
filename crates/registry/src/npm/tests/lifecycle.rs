@@ -1,8 +1,9 @@
 use std::time::Duration;
 
+use rstest::rstest;
 use serde_json::json;
 use tokio::task::spawn_blocking;
-use verctl_test_support::{SnapshotScope, Suite};
+use verctl_test_support::Suite;
 use wiremock::matchers::{header, header_exists, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -70,64 +71,65 @@ async fn mock_publish_scopes_web_auth_header_to_interactive_sessions() {
     );
 }
 
+#[rstest]
+#[case::blocked(
+    "blocked",
+    "@acme/blocked@0.0.1: npm registry blocked version 0.0.1 during validation"
+)]
+#[case::deleted(
+    "deleted",
+    "@acme/deleted@0.0.1: npm registry reports version 0.0.1 was deleted"
+)]
+#[case::staged(
+    "staged",
+    "@acme/staged@0.0.1: npm registry staged version 0.0.1 for manual approval; approve it before finalizing the release"
+)]
 #[tokio::test]
-async fn mock_wait_listed_fails_fast_on_terminal_npm_lifecycle_states() {
+async fn mock_wait_listed_fails_fast_on_terminal_npm_lifecycle_states(
+    #[case] lifecycle: &'static str,
+    #[case] expected: &str,
+) {
     let server = MockServer::start().await;
     let uri = server.uri();
 
-    for lifecycle in ["blocked", "deleted", "staged"] {
-        Mock::given(method("GET"))
-            .and(path(format!("/@acme%2f{lifecycle}")))
-            .respond_with(ResponseTemplate::new(404))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/-/package/@acme%2f{lifecycle}/version/0.0.1/status"
-            )))
-            .and(header_exists("authorization"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": lifecycle })))
-            .mount(&server)
-            .await;
-    }
+    Mock::given(method("GET"))
+        .and(path(format!("/@acme%2f{lifecycle}")))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/-/package/@acme%2f{lifecycle}/version/0.0.1/status"
+        )))
+        .and(header_exists("authorization"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": lifecycle })))
+        .mount(&server)
+        .await;
 
-    let req_uri = uri.clone();
-    let summary = spawn_blocking(move || {
+    let message = spawn_blocking(move || {
         let delays = [Duration::ZERO, Duration::from_secs(60)];
-        ["blocked", "deleted", "staged"]
-            .into_iter()
-            .map(|lifecycle| {
-                let name = format!("@acme/{lifecycle}");
-                let coord = format!("{name}@0.0.1");
-                let check = Check::Npm {
-                    registry: req_uri.clone(),
-                    name,
-                };
-                let err = wait_listed_with_token(
-                    &check,
-                    CRATES_IO_INDEX,
-                    &coord,
-                    "0.0.1",
-                    &[],
-                    Some("tok"),
-                    &delays,
-                )
-                .unwrap_err();
-                format!("{err:#}")
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        let name = format!("@acme/{lifecycle}");
+        let coord = format!("{name}@0.0.1");
+        let check = Check::Npm {
+            registry: uri,
+            name,
+        };
+        let err = wait_listed_with_token(
+            &check,
+            CRATES_IO_INDEX,
+            &coord,
+            "0.0.1",
+            &[],
+            Some("tok"),
+            &delays,
+        )
+        .unwrap_err();
+        format!("{err:#}")
     })
     .await
     .expect("join");
 
-    SnapshotScope::new().omit_expression().bind(|| {
-        insta::assert_snapshot!(summary, @r#"
-        @acme/blocked@0.0.1: npm registry blocked version 0.0.1 during validation
-        @acme/deleted@0.0.1: npm registry reports version 0.0.1 was deleted
-        @acme/staged@0.0.1: npm registry staged version 0.0.1 for manual approval; approve it before finalizing the release
-        "#);
-    });
+    assert_eq!(message, expected);
 }
 
 #[tokio::test]

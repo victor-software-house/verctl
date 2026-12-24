@@ -1,7 +1,7 @@
 use anyhow::{Result, bail};
 use ctl_core::formatdoc;
 use verctl_core::registry_token::RegistryToken;
-use verctl_github as github;
+use verctl_github::ExistingRelease;
 
 use super::assets::{DeclaredAssets, assets_of};
 use super::bootstrap_defer::eligible_stage_uploads;
@@ -110,13 +110,13 @@ pub(super) fn dry_run_of(reads: ReleaseContext<'_>, declared: &DeclaredAssets) -
         .iter()
         .map(
             |tag| match (&tag.found, assets_of(declared, &tag.plan.tag)) {
-                (github::ExistingRelease::Published(_), _) => {
+                (ExistingRelease::Published(_), _) => {
                     formatdoc!("would complete {tag}", tag = tag.plan.tag)
                 }
-                (github::ExistingRelease::DraftState(_), []) => {
+                (ExistingRelease::DraftState(_), []) => {
                     formatdoc!("would create {tag}", tag = tag.plan.tag)
                 }
-                (github::ExistingRelease::DraftState(_), _) => {
+                (ExistingRelease::DraftState(_), _) => {
                     formatdoc!("would create draft {tag}", tag = tag.plan.tag)
                 }
             },
@@ -161,10 +161,10 @@ pub(super) fn stage_dry_run(
         .tags
         .iter()
         .map(|tag| match &tag.found {
-            github::ExistingRelease::Published(_) => {
+            ExistingRelease::Published(_) => {
                 formatdoc!("would complete {tag}", tag = tag.plan.tag)
             }
-            github::ExistingRelease::DraftState(_) => {
+            ExistingRelease::DraftState(_) => {
                 formatdoc!("would create draft {tag}", tag = tag.plan.tag)
             }
         })

@@ -414,13 +414,18 @@ const fn civil_from_days(days_since_epoch: i64) -> (i64, u64, u64) {
 #[must_use]
 pub fn is_valid_iso_date(text: &str) -> bool {
     let bytes = text.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+    if bytes.len() != 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
         return false;
     }
+    let (Some(year_str), Some(month_str), Some(day_str)) =
+        (text.get(..4), text.get(5..7), text.get(8..10))
+    else {
+        return false;
+    };
     let (Ok(year), Ok(month), Ok(day)) = (
-        text[0..4].parse::<u32>(),
-        text[5..7].parse::<u32>(),
-        text[8..10].parse::<u32>(),
+        year_str.parse::<u32>(),
+        month_str.parse::<u32>(),
+        day_str.parse::<u32>(),
     ) else {
         return false;
     };
@@ -452,16 +457,23 @@ pub fn neutralize_closing_keywords(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut index = 0;
-    while index < bytes.len() {
-        let prev_is_word =
-            index > 0 && (bytes[index - 1].is_ascii_alphanumeric() || bytes[index - 1] == b'_');
-        if !prev_is_word && let Some((keyword_len, issue_end)) = match_closing_ref(text, index) {
+    while let Some(tail) = text.get(index..) {
+        let Some(ch) = tail.chars().next() else {
+            break;
+        };
+        let prev_is_word = index
+            .checked_sub(1)
+            .and_then(|prev| bytes.get(prev))
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_');
+        if !prev_is_word
+            && let Some((keyword_len, issue_end)) = match_closing_ref(text, index)
+            && let Some(suffix) = text.get(index + keyword_len..issue_end)
+        {
             out.push_str("refs");
-            out.push_str(&text[index + keyword_len..issue_end]);
+            out.push_str(suffix);
             index = issue_end;
             continue;
         }
-        let ch = text[index..].chars().next().unwrap_or('\0');
         out.push(ch);
         index += ch.len_utf8();
     }
@@ -469,7 +481,7 @@ pub fn neutralize_closing_keywords(text: &str) -> String {
 }
 
 fn match_closing_ref(text: &str, start: usize) -> Option<(usize, usize)> {
-    let tail = &text[start..];
+    let tail = text.get(start..)?;
     let keyword_len = CLOSING_KEYWORDS.iter().find_map(|keyword| {
         let len = keyword.len();
         tail.get(..len)
@@ -478,11 +490,11 @@ fn match_closing_ref(text: &str, start: usize) -> Option<(usize, usize)> {
     })?;
     let mut pos = start + keyword_len;
     let bytes = text.as_bytes();
-    if pos < bytes.len() && bytes[pos] == b':' {
+    if bytes.get(pos) == Some(&b':') {
         pos += 1;
     }
     let ws_start = pos;
-    while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t') {
+    while matches!(bytes.get(pos), Some(b' ' | b'\t')) {
         pos += 1;
     }
     if pos == ws_start {
@@ -492,21 +504,21 @@ fn match_closing_ref(text: &str, start: usize) -> Option<(usize, usize)> {
     Some((keyword_len, issue_ref_end))
 }
 
+const fn is_repo_ident_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+}
+
 fn match_issue_token(bytes: &[u8], start: usize) -> Option<usize> {
     let mut pos = start;
     if bytes.get(pos) != Some(&b'#') {
-        while pos < bytes.len()
-            && (bytes[pos].is_ascii_alphanumeric() || matches!(bytes[pos], b'-' | b'_' | b'.'))
-        {
+        while bytes.get(pos).copied().is_some_and(is_repo_ident_byte) {
             pos += 1;
         }
         if bytes.get(pos) != Some(&b'/') {
             return None;
         }
         pos += 1;
-        while pos < bytes.len()
-            && (bytes[pos].is_ascii_alphanumeric() || matches!(bytes[pos], b'-' | b'_' | b'.'))
-        {
+        while bytes.get(pos).copied().is_some_and(is_repo_ident_byte) {
             pos += 1;
         }
         if bytes.get(pos) != Some(&b'#') {
@@ -515,7 +527,7 @@ fn match_issue_token(bytes: &[u8], start: usize) -> Option<usize> {
     }
     pos += 1;
     let digits_start = pos;
-    while pos < bytes.len() && bytes[pos].is_ascii_digit() {
+    while bytes.get(pos).is_some_and(u8::is_ascii_digit) {
         pos += 1;
     }
     if pos == digits_start {

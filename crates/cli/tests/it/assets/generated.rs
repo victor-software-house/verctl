@@ -1,4 +1,4 @@
-use std::fs;
+use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 use indoc::{formatdoc, indoc};
@@ -50,7 +50,7 @@ fn generated_root<'suite>(suite: &'suite Suite, name: &str, generated: &str) -> 
             echo spec of demo
         "},
     );
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).expect("chmod");
+    fs::set_permissions(&binary, Permissions::from_mode(0o755)).expect("chmod");
     root
 }
 
@@ -389,7 +389,7 @@ fn release_asset_stages_raw_file_rejects_symlinks_builds_zip_and_refuses_externa
             echo ok
         "},
     );
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).expect("chmod");
+    fs::set_permissions(&binary, Permissions::from_mode(0o755)).expect("chmod");
     root.file("build/App.pkg", b"raw-installer");
 
     let raw_out = run(root.path(), &["release", "asset", "macos-pkg"]);

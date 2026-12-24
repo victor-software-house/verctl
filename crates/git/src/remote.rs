@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 use std::{env, fmt, fs};
 
 use anyhow::{Context, Result, bail, ensure};
+use gix::ObjectId;
 use gix::bstr::ByteSlice;
 use gix::credentials::helper::Action;
 use gix::credentials::protocol::Outcome;
@@ -11,8 +12,9 @@ use gix::objs::tree::EntryKind;
 use gix::progress::Discard;
 use gix::refs::transaction::{PreviousValue, RefEdit};
 use gix::refs::{FullName, Target};
+use gix::remote::Direction;
 use gix::remote::fetch::{Shallow, Tags};
-use gix::remote::{Direction, ref_map};
+use gix::remote::ref_map::Options;
 use gix::sec::identity::Credentials;
 use verctl_core::env::{github_server_url, github_server_url_from};
 
@@ -135,7 +137,7 @@ pub(crate) fn workflows_differ_at(root: &Path, run_sha: Option<&str>) -> Result<
     let upstream = default_upstream_commit(&repo, &candidate_names(env_base_ref().as_deref()))?
         .context("release cannot compare workflows: there is no `origin` remote")?;
     let upstream = repo.find_commit(upstream)?;
-    let workflows = |commit: &gix::Commit<'_>| -> Result<Option<gix::ObjectId>> {
+    let workflows = |commit: &gix::Commit<'_>| -> Result<Option<ObjectId>> {
         Ok(commit
             .tree()?
             .lookup_entry_by_path(WORKFLOWS)?
@@ -157,7 +159,7 @@ fn find_commit_by_hex<'repo>(
     repo: &'repo gix::Repository,
     sha: &str,
 ) -> Option<gix::Commit<'repo>> {
-    let id = gix::ObjectId::from_hex(sha.as_bytes()).ok()?;
+    let id = ObjectId::from_hex(sha.as_bytes()).ok()?;
     repo.find_commit(id).ok()
 }
 
@@ -400,6 +402,8 @@ pub fn extract_tag_tree(
     fetch: &FetchDefault,
 ) -> Result<PathBuf> {
     #[cfg(unix)]
+    use std::fs::Permissions;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
 
     ensure!(!tag.is_empty(), "baseline tag name must not be empty");
@@ -442,7 +446,7 @@ pub fn extract_tag_tree(
             .with_context(|| format!("read blob {rel} at tag {tag}"))?;
         fs::write(&path, &blob.data).with_context(|| format!("write {}", path.display()))?;
         #[cfg(unix)]
-        fs::set_permissions(&path, fs::Permissions::from_mode(mode))
+        fs::set_permissions(&path, Permissions::from_mode(mode))
             .with_context(|| format!("chmod {}", path.display()))?;
         #[cfg(not(unix))]
         let _ = mode;
@@ -451,7 +455,7 @@ pub fn extract_tag_tree(
     Ok(if prefix.as_os_str().is_empty() { dir.to_path_buf() } else { dir.join(prefix) })
 }
 
-fn peel_tag_commit(repo: &gix::Repository, tag: &str) -> Result<Option<gix::ObjectId>> {
+fn peel_tag_commit(repo: &gix::Repository, tag: &str) -> Result<Option<ObjectId>> {
     let full = format!("refs/tags/{tag}");
     let Some(mut reference) = repo
         .try_find_reference(&full)
@@ -505,7 +509,7 @@ fn fetch_one_ref(
     let interrupt = AtomicBool::new(false);
     match fetch {
         FetchDefault::Origin => connection
-            .prepare_fetch(Discard, ref_map::Options::default())
+            .prepare_fetch(Discard, Options::default())
             .with_context(|| format!("git fetch {spec}"))?
             .with_shallow(shallow)
             .receive(Discard, &interrupt),
@@ -514,7 +518,7 @@ fn fetch_one_ref(
             repository: _,
         } => connection
             .with_credentials(github_credentials(token))
-            .prepare_fetch(Discard, ref_map::Options::default())
+            .prepare_fetch(Discard, Options::default())
             .with_context(|| format!("git fetch {spec}"))?
             .with_shallow(shallow)
             .receive(Discard, &interrupt),

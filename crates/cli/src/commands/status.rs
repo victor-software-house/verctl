@@ -4,9 +4,12 @@ use anyhow::Result;
 use ctl_core::formatdoc;
 use verctl::cli::StatusArgs;
 use verctl::config::{self, Config};
-use verctl::fragment::{self, Bump};
+use verctl::fragment::{self, Bump, Fragment};
+use verctl::gate::Enforcement;
+use verctl::github::{self, ReleaseList};
+use verctl::pending::{self, Assets, pending};
 use verctl::registry_token::NewCrates;
-use verctl::{assets, forge, gate, github, lookup, pending, publish, release};
+use verctl::{assets, forge, lookup, publish, release};
 
 use crate::presentation::{
     PartialRow, ReleaseRow, StatusAssets, StatusFragment, StatusPackage, StatusReport, Unchecked,
@@ -31,7 +34,7 @@ use crate::presentation::{
 /// with the reason. It never lists them as none.
 ///
 /// `status` also names the enforcement level of the default branch's rules
-/// ([`gate::Enforcement`]). Reading it never fails `status`: a missing token
+/// ([`Enforcement`]). Reading it never fails `status`: a missing token
 /// or a refused read shows the level as unknown, with the reason.
 ///
 /// Any other error, such as a release tag on the wrong commit, fails
@@ -75,15 +78,15 @@ pub(crate) fn status_report(args: &StatusArgs) -> Result<StatusReport> {
         write_workflow_metadata(path, &config, root)?;
     }
     let enforcement = if args.vendored.is_some() {
-        gate::Enforcement::Unknown {
+        Enforcement::Unknown {
             reason: "a vendored plan reads no rules".to_owned(),
         }
     } else {
-        gate::Enforcement::read(root)
+        Enforcement::read(root)
     };
     let overall = fragments
         .iter()
-        .map(fragment::Fragment::max_bump)
+        .map(Fragment::max_bump)
         .max()
         .unwrap_or(Bump::None);
     Ok(StatusReport {
@@ -172,10 +175,10 @@ fn unreleased_state(
         None => release::try_env_token()?,
     };
     let new_crates = if args.new_crates { NewCrates::Every } else { NewCrates::Off };
-    let assets = if args.skip_assets { pending::Assets::Skip } else { pending::Assets::Include };
+    let assets = if args.skip_assets { Assets::Skip } else { Assets::Include };
     Ok(match token {
         Some(token) => {
-            match pending::pending(
+            match pending(
                 config,
                 config_path,
                 root,
@@ -185,7 +188,7 @@ fn unreleased_state(
                 None,
                 &args.crates_io_index,
                 &new_crates,
-                &github::ReleaseList::default(),
+                &ReleaseList::default(),
             ) {
                 Ok(planned) => {
                     if let Some(path) = &args.github_output {

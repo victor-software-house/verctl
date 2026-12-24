@@ -80,9 +80,11 @@ async fn real_packers_pack_and_publish_to_mock_registry(
     .unwrap_or_else(|err| panic!("{label} real packer E2E failed: {err:#}"));
     assert_eq!(outcome, NpmPublishOutcome::Published, "{label} publish");
 
-    let docs = captured.lock().expect("lock");
-    assert_eq!(docs.len(), 1, "{label} uploaded one document");
-    let doc = &docs[0];
+    let doc = {
+        let docs = captured.lock().expect("lock");
+        assert_eq!(docs.len(), 1, "{label} uploaded one document");
+        docs[0].clone()
+    };
     assert_eq!(doc["name"], "@verctl-e2e/demo");
     assert_eq!(doc["access"], "public");
     assert_eq!(doc["readme"], expected_readme);

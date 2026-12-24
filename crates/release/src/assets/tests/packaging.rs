@@ -1,4 +1,4 @@
-use std::fs;
+use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use crate::packslip;
 
 #[test]
 fn raw_target_stages_file_without_tar_and_keeps_in_place_file_intact() {
-    let config = with(indoc::indoc! {r#"
+    let config = with(indoc! {r#"
         assets:
           macos-pkg:
             runner: big
@@ -31,7 +31,7 @@ fn raw_target_stages_file_without_tar_and_keeps_in_place_file_intact() {
     assert_eq!(staged, root.path().join("App.pkg"));
     assert_eq!(fs::read(&staged).unwrap(), b"pkg-payload");
 
-    let in_place = with(indoc::indoc! {r#"
+    let in_place = with(indoc! {r#"
         assets:
           macos-pkg:
             runner: big
@@ -92,7 +92,7 @@ fn a_raw_target_env_reaches_only_its_own_commands() {
 
 #[test]
 fn raw_target_rejects_missing_file() {
-    let config = with(indoc::indoc! {r#"
+    let config = with(indoc! {r#"
         assets:
           macos-pkg:
             runner: big
@@ -115,7 +115,7 @@ fn raw_target_rejects_missing_file() {
 
 #[test]
 fn raw_target_rejects_source_or_destination_symlinks() {
-    let config = with(indoc::indoc! {r#"
+    let config = with(indoc! {r#"
         assets:
           macos-pkg:
             runner: big
@@ -152,25 +152,25 @@ fn raw_target_rejects_source_or_destination_symlinks() {
 
 #[test]
 fn zip_target_packs_zip_archive_with_executable_bits() {
-    let config = with(indoc::indoc! {r#"
+    const CONFIG_YAML: &str = indoc! {r#"
         assets:
           build: ["true"]
           binary: out/{bin}
           darwin-arm64:
             format: zip
-    "#})
-    .unwrap();
+    "#};
+    let config = with(CONFIG_YAML).unwrap();
     let suite = Suite::new("assets-zip-target");
     let root = suite.scenario("zip");
     write_cargo(&root, "1.2.3");
     let bin = root.file(
         "out/verctl",
-        indoc::indoc! {"
+        indoc! {"
             #!/bin/sh
             echo zip
         "},
     );
-    fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&bin, Permissions::from_mode(0o755)).unwrap();
 
     let planned = plan(&config, root.path()).unwrap();
     let archive = build(&planned, "darwin-arm64", root.path(), None).unwrap();
@@ -181,7 +181,7 @@ fn zip_target_packs_zip_archive_with_executable_bits() {
 
 #[test]
 fn built_in_windows_x64_packs_exe_into_default_zip() {
-    let config = with(indoc::indoc! {r#"
+    let config = with(indoc! {r#"
         assets:
           build: ["true"]
           windows-x64: {}
@@ -202,7 +202,7 @@ fn built_in_windows_x64_packs_exe_into_default_zip() {
 
 #[test]
 fn built_in_windows_x64_prebuilt_self_preserves_exe_in_zip() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           windows-x64: {}
           windows-x64-gnu:
@@ -232,7 +232,7 @@ fn built_in_windows_x64_prebuilt_self_preserves_exe_in_zip() {
 
 #[test]
 fn external_target_omits_matrix_row_and_refuses_release_asset_build() {
-    let config = with(indoc::indoc! {"
+    let config = with(indoc! {"
         assets:
           linux-x64: {}
           macos-pkg:
@@ -263,7 +263,7 @@ fn external_target_omits_matrix_row_and_refuses_release_asset_build() {
         "#
     );
 
-    let external_only = with(indoc::indoc! {"
+    let external_only = with(indoc! {"
         assets:
           macos-pkg:
             format: raw
@@ -293,7 +293,7 @@ fn external_target_omits_matrix_row_and_refuses_release_asset_build() {
 
 #[test]
 fn macos_signing_archive_aborts_before_packing_when_notary_env_is_missing() {
-    let config = with(indoc::indoc! {r#"
+    let config = with(indoc! {r#"
         assets:
           darwin-arm64:
             macos_signing: app
@@ -305,7 +305,7 @@ fn macos_signing_archive_aborts_before_packing_when_notary_env_is_missing() {
     let root = suite.scenario("missing-notary");
     write_cargo(&root, "1.2.3");
     let bin = root.file("target/aarch64-apple-darwin/release/verctl", "binary");
-    fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&bin, Permissions::from_mode(0o755)).unwrap();
 
     let planned = plan(&config, root.path()).unwrap();
     assert_eq!(planned.macos_signing_of("darwin-arm64"), MacosSigning::App);
@@ -333,7 +333,7 @@ fn multi_file_raw_target_runs_build_once_and_stages_every_output() {
             printf 'cfg' > "{root}/build/demo.mobileconfig"
         "#, counter = counter.display(), root = root.path().display()},
     );
-    fs::set_permissions(&build_script, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&build_script, Permissions::from_mode(0o755)).unwrap();
 
     let config = with(&indoc::formatdoc! {r#"
         assets:

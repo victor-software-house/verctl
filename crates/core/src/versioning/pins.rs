@@ -20,31 +20,30 @@ use crate::config::{Config, PLACEHOLDER, Pin, PinPattern};
 fn parse_version_len(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut idx = 0;
-    while idx < bytes.len() && bytes[idx].is_ascii_digit() {
+    while bytes.get(idx).is_some_and(u8::is_ascii_digit) {
         idx += 1;
     }
     if idx == 0 {
         return None;
     }
-    while idx + 1 < bytes.len() && bytes[idx] == b'.' && bytes[idx + 1].is_ascii_digit() {
+    while bytes.get(idx) == Some(&b'.') && bytes.get(idx + 1).is_some_and(u8::is_ascii_digit) {
         idx += 1;
-        while idx < bytes.len() && bytes[idx].is_ascii_digit() {
+        while bytes.get(idx).is_some_and(u8::is_ascii_digit) {
             idx += 1;
         }
     }
-    if idx < bytes.len() && bytes[idx] == b'-' {
+    if bytes.get(idx) == Some(&b'-') {
         let mut pre = idx + 1;
         let tag_start = pre;
-        while pre < bytes.len() && bytes[pre].is_ascii_lowercase() {
+        while bytes.get(pre).is_some_and(u8::is_ascii_lowercase) {
             pre += 1;
         }
         if pre > tag_start
-            && pre + 1 < bytes.len()
-            && bytes[pre] == b'.'
-            && bytes[pre + 1].is_ascii_digit()
+            && bytes.get(pre) == Some(&b'.')
+            && bytes.get(pre + 1).is_some_and(u8::is_ascii_digit)
         {
             pre += 1;
-            while pre < bytes.len() && bytes[pre].is_ascii_digit() {
+            while bytes.get(pre).is_some_and(u8::is_ascii_digit) {
                 pre += 1;
             }
             idx = pre;
@@ -64,7 +63,10 @@ fn is_whole_version(text: &str) -> bool {
 fn match_version_followed_by(text: &str, after: &str) -> Option<usize> {
     let max_len = parse_version_len(text)?;
     for len in (1..=max_len).rev() {
-        if is_whole_version(&text[..len]) && text[len..].starts_with(after) {
+        if let Some((head, tail)) = text.split_at_checked(len)
+            && is_whole_version(head)
+            && tail.starts_with(after)
+        {
             return Some(len + after.len());
         }
     }
@@ -302,24 +304,15 @@ fn rewrite_pattern(body: &str, pattern: &PinPattern, version: &str) -> Result<St
 fn rewrite_whole_lines(body: &str, before: &str, after: &str, version: &str) -> (usize, String) {
     let mut found = 0;
     let mut out = String::with_capacity(body.len());
-    let bytes = body.as_bytes();
-    let mut start = 0;
-    while start < bytes.len() {
-        let mut end = start;
-        while end < bytes.len() && bytes[end] != b'\n' && bytes[end] != b'\r' {
-            end += 1;
-        }
-        let line = &body[start..end];
-        let next = if end + 1 < bytes.len() && bytes[end] == b'\r' && bytes[end + 1] == b'\n' {
-            end + 2
-        } else if end < bytes.len() {
-            end + 1
-        } else {
-            end
-        };
+    let mut rest = body;
+    while !rest.is_empty() {
+        let end = rest.find(['\n', '\r']).unwrap_or(rest.len());
+        let (line, tail) = rest.split_at_checked(end).unwrap_or((rest, ""));
+        let ending_len = if tail.starts_with("\r\n") { 2 } else { usize::from(!tail.is_empty()) };
+        let (ending, next_rest) = tail.split_at_checked(ending_len).unwrap_or((tail, ""));
         if line
             .strip_prefix(before)
-            .and_then(|rest| rest.strip_suffix(after))
+            .and_then(|inner| inner.strip_suffix(after))
             .is_some_and(is_whole_version)
         {
             found += 1;
@@ -329,8 +322,8 @@ fn rewrite_whole_lines(body: &str, before: &str, after: &str, version: &str) -> 
         } else {
             out.push_str(line);
         }
-        out.push_str(&body[end..next]);
-        start = next;
+        out.push_str(ending);
+        rest = next_rest;
     }
     (found, out)
 }
@@ -341,30 +334,36 @@ fn rewrite_inline(body: &str, before: &str, after: &str, version: &str) -> (usiz
     let mut out = String::with_capacity(body.len());
     let mut copied = 0;
     let mut cursor = 0;
-    while cursor <= body.len() {
+    while let Some(remaining) = body.get(cursor..) {
         let start = if before.is_empty() {
             cursor
-        } else if let Some(offset) = body[cursor..].find(before) {
+        } else if let Some(offset) = remaining.find(before) {
             cursor + offset
         } else {
             break;
         };
         let ver_start = start + before.len();
-        if let Some(span_len) = match_version_followed_by(&body[ver_start..], after) {
+        if let Some(ver_tail) = body.get(ver_start..)
+            && let Some(span_len) = match_version_followed_by(ver_tail, after)
+        {
             found += 1;
-            out.push_str(&body[copied..start]);
+            if let Some(prefix) = body.get(copied..start) {
+                out.push_str(prefix);
+            }
             out.push_str(before);
             out.push_str(version);
             out.push_str(after);
             cursor = ver_start + span_len;
             copied = cursor;
-        } else if let Some(ch) = body[start..].chars().next() {
+        } else if let Some(ch) = body.get(start..).and_then(|tail| tail.chars().next()) {
             cursor = start + ch.len_utf8();
         } else {
             break;
         }
     }
-    out.push_str(&body[copied..]);
+    if let Some(tail) = body.get(copied..) {
+        out.push_str(tail);
+    }
     (found, out)
 }
 
@@ -384,27 +383,30 @@ fn rewrite_own_refs(body: &str, tool: &str, version: &str) -> Result<String> {
     let mut out = String::with_capacity(body.len());
     let mut copied = 0;
     let mut cursor = 0;
-    while let Some(offset) = body[cursor..].find(&needle) {
+    while let Some(offset) = body.get(cursor..).and_then(|tail| tail.find(&needle)) {
         let start = cursor + offset;
         let mut idx = start + needle.len();
-        if body[idx..].starts_with(".git") {
+        let Some(mut after_needle) = body.get(idx..) else {
+            break;
+        };
+        if let Some(stripped) = after_needle.strip_prefix(".git") {
             idx += 4;
+            after_needle = stripped;
         }
-        if !body[idx..].starts_with("//") {
+        let Some(after_slashes) = after_needle.strip_prefix("//") else {
             cursor = start + 1;
             continue;
-        }
+        };
         idx += 2;
-        let token_end = idx
-            + body[idx..]
-                .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ']'))
-                .unwrap_or(body.len() - idx);
-        let token = &body[idx..token_end];
+        let token_len = after_slashes
+            .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ']'))
+            .unwrap_or(after_slashes.len());
+        let token = after_slashes.get(..token_len).unwrap_or(after_slashes);
         let matched = token
             .rmatch_indices("?ref=v")
             .find_map(|(rel_pos, marker)| {
                 let ref_rel = rel_pos + marker.len();
-                let ref_tail = &token[ref_rel..];
+                let ref_tail = token.get(ref_rel..)?;
                 if !ref_tail.as_bytes().first().is_some_and(u8::is_ascii_digit) {
                     return None;
                 }
@@ -415,20 +417,23 @@ fn rewrite_own_refs(body: &str, tool: &str, version: &str) -> Result<String> {
             cursor = start + 1;
             continue;
         };
-        let reference = &body[ref_start..ref_end];
+        let reference = body.get(ref_start..ref_end).unwrap_or_default();
         if !is_whole_version(reference) {
             bail!(
-                "{:?} pins v{}, which is not a version this rewrites",
-                &body[start..ref_end],
-                reference
+                "{:?} pins v{reference}, which is not a version this rewrites",
+                body.get(start..ref_end).unwrap_or_default(),
             );
         }
-        out.push_str(&body[copied..ref_start]);
+        if let Some(prefix) = body.get(copied..ref_start) {
+            out.push_str(prefix);
+        }
         out.push_str(version);
         copied = ref_end;
         cursor = ref_end;
     }
-    out.push_str(&body[copied..]);
+    if let Some(tail) = body.get(copied..) {
+        out.push_str(tail);
+    }
     Ok(out)
 }
 

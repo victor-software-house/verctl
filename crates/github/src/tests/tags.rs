@@ -7,6 +7,7 @@ use super::{
     NAME, OTHER, OWNER, PUBLISHED, TAG, annotated_tag, crab, existing_release, lightweight_tag,
     missing_tag, peeled_tag_object, repo, stable,
 };
+use crate::PackageUpload;
 
 const NO_WAIT: [Duration; 4] = [Duration::ZERO; 4];
 
@@ -75,7 +76,7 @@ async fn annotated_tag_peels_to_the_commit() {
         &crab(&server.uri()),
         &repo(),
         &stable(),
-        crate::PackageUpload::Shipped,
+        PackageUpload::Shipped,
     )
     .await
     .unwrap();

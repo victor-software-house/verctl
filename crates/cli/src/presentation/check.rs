@@ -1,6 +1,7 @@
 use ctl_core::prelude::{Column, Document, Fields, Notice, NoticeLevel, Outcome, Present, Table};
 use serde::Serialize;
-use verctl::{registry_check, semver_check, trust_check, versions};
+use verctl::semver_check::{self, Decision};
+use verctl::{registry_check, trust_check, versions};
 
 use super::registry::{registry_details, registry_summary, trust_details, trust_summary};
 use super::with_warnings;
@@ -29,12 +30,12 @@ impl Present for SemverReport {
             ]),
             |table, line| {
                 let decision = match line.decision {
-                    semver_check::Decision::Passed => "passed",
-                    semver_check::Decision::Failed => "failed",
-                    semver_check::Decision::MinorPending => "skipped: minor fragment",
-                    semver_check::Decision::BreakingPatch => "skipped: patch! fragment",
-                    semver_check::Decision::VersionMoved => "skipped: minor moved",
-                    semver_check::Decision::Unpublished => "skipped: unpublished",
+                    Decision::Passed => "passed",
+                    Decision::Failed => "failed",
+                    Decision::MinorPending => "skipped: minor fragment",
+                    Decision::BreakingPatch => "skipped: patch! fragment",
+                    Decision::VersionMoved => "skipped: minor moved",
+                    Decision::Unpublished => "skipped: unpublished",
                 };
                 table.row([
                     line.name.clone(),

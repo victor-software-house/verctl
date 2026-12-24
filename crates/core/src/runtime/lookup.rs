@@ -4,6 +4,8 @@
 use std::error::Error;
 use std::fmt;
 
+use anyhow::Error as AnyhowError;
+
 /// A lookup that could not run. Three cases qualify:
 ///
 /// - The walk reached a shallow clone's boundary.
@@ -20,7 +22,7 @@ use std::fmt;
 /// It displays as the error it wraps and continues that error's chain, so
 /// marking an error changes no message.
 #[derive(Debug)]
-pub struct Unavailable(anyhow::Error);
+pub struct Unavailable(AnyhowError);
 
 impl fmt::Display for Unavailable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -36,8 +38,8 @@ impl Error for Unavailable {
 
 /// Mark `error` as a lookup that could not run.
 #[must_use]
-pub fn unavailable(error: anyhow::Error) -> anyhow::Error {
-    anyhow::Error::new(Unavailable(error))
+pub fn unavailable(error: AnyhowError) -> AnyhowError {
+    AnyhowError::new(Unavailable(error))
 }
 
 /// Whether an HTTP answer with `status` shows only that the server cannot
@@ -56,7 +58,7 @@ pub fn no_answer(status: u16, rate_limit_remaining: Option<&[u8]>) -> bool {
 /// Whether `error`, or a cause under its context, is a lookup that could not
 /// run.
 #[must_use]
-pub fn is_unavailable(error: &anyhow::Error) -> bool {
+pub fn is_unavailable(error: &AnyhowError) -> bool {
     error.chain().any(<dyn Error>::is::<Unavailable>)
 }
 

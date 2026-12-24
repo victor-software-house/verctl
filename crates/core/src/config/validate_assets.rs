@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ctl_core::validate;
+use garde::Error;
 
 use super::{
     ArtifactTable, AssetFormat, AssetTarget, Assets, Attest, Config, Generated, PackageSpec,
@@ -14,12 +15,12 @@ use crate::{asset_rules as assets, process};
 pub(super) fn one_archive_per_target(archive: &str, config: &Config) -> garde::Result {
     validate::one_file_name(archive, config)?;
     if !archive.contains("{id}") {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "must contain {id}, or every target writes the same archive",
         ));
     }
     if !archive.ends_with(".tar.gz") {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "must end in .tar.gz, the only archive verctl writes",
         ));
     }
@@ -33,15 +34,14 @@ pub(super) fn only_placeholders(
     allowed: &'static [&'static str],
 ) -> impl Fn(&str, &Config) -> garde::Result {
     move |template, _| {
-        let rest = allowed
-            .iter()
-            .fold(template.to_owned(), |rest, placeholder| {
-                rest.replace(placeholder, "")
-            });
+        let rest = allowed.iter().fold(template.to_owned(), |rest, name| {
+            rest.replace(&format!("{{{name}}}"), "")
+        });
         if rest.contains(['{', '}']) {
-            return Err(garde::Error::new(format!(
+            let formatted: Vec<String> = allowed.iter().map(|name| format!("{{{name}}}")).collect();
+            return Err(Error::new(format!(
                 "has a '{{' or '}}' that is not {}",
-                allowed.join(", ")
+                formatted.join(", ")
             )));
         }
         Ok(())
@@ -54,7 +54,7 @@ pub(super) fn only_placeholders(
 /// directory outside the repository.
 pub(super) fn one_plain_name(value: &str, _: &Config) -> garde::Result {
     if value.is_empty() || value == "." || value == ".." || value.contains(['/', '\\']) {
-        return Err(garde::Error::new(format!(
+        return Err(Error::new(format!(
             "{value:?} must be one plain name, with no / or \\ and not . or .."
         )));
     }
@@ -78,12 +78,12 @@ pub(super) fn env_names_are_sound(env: &BTreeMap<String, String>, _: &Config) ->
             .next()
             .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
         if !starts_well || !chars.all(|rest| rest.is_ascii_alphanumeric() || rest == '_') {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "{name:?} must be letters, digits and _, not starting with a digit"
             )));
         }
         if process::is_credential(name) {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "{name:?} is a credential that verctl removes from every command, so a target cannot set it"
             )));
         }
@@ -96,7 +96,7 @@ pub(super) fn at_least_one_target(
     _: &Config,
 ) -> garde::Result {
     if targets.is_empty() {
-        return Err(garde::Error::new("must declare at least one target"));
+        return Err(Error::new("must declare at least one target"));
     }
     Ok(())
 }
@@ -105,7 +105,7 @@ pub(super) fn at_least_one_target(
 /// `{id}` in one plain file name.
 pub(super) fn an_asset_name(template: &str, config: &Config) -> garde::Result {
     validate::one_file_name(template, config)?;
-    only_placeholders(&["{bin}", "{version}", "{os}", "{arch}", "{id}"])(template, config)
+    only_placeholders(&["bin", "version", "os", "arch", "id"])(template, config)
 }
 
 /// Cross-field rules on each declared asset target.
@@ -113,17 +113,16 @@ pub(super) fn asset_targets_are_sound(
     targets: &BTreeMap<String, AssetTarget>,
     _: &Config,
 ) -> garde::Result {
-    assets::targets_problem(targets)
-        .map_or_else(|| Ok(()), |problem| Err(garde::Error::new(problem)))
+    assets::targets_problem(targets).map_or_else(|| Ok(()), |problem| Err(Error::new(problem)))
 }
 
 /// A target's tarball name is `{bin}`, `{version}`, `{os}`, and `{arch}` in a
 /// plain `.tar.gz` file name, for `format: tar.gz`.
 pub(super) fn a_tarball_name(template: &str, config: &Config) -> garde::Result {
     validate::one_file_name(template, config)?;
-    only_placeholders(&["{bin}", "{version}", "{os}", "{arch}"])(template, config)?;
+    only_placeholders(&["bin", "version", "os", "arch"])(template, config)?;
     if !template.ends_with(".tar.gz") {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "must end in .tar.gz, the only archive verctl writes for tarball",
         ));
     }
@@ -147,11 +146,11 @@ pub(super) fn every_tarball_is_its_own(assets: &Option<Assets>, config: &Config)
     let bin = assets.bin.as_deref().unwrap_or(&package.name);
     if let Some((first, second, name)) = assets::asset_name_clash(assets, bin) {
         if first == second {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "assets.{first} writes {name} more than once: set distinct `name` values on its outputs"
             )));
         }
-        return Err(garde::Error::new(format!(
+        return Err(Error::new(format!(
             "assets.{first} and assets.{second} both write {name}: set `name` on one of them"
         )));
     }
@@ -174,14 +173,12 @@ pub(super) fn assets_attest_is_sound(attest: &Option<Attest>, config: &Config) -
         .as_ref()
         .is_some_and(|assets| !assets.targets.is_empty());
     if !has_targets {
-        return Err(garde::Error::new(
-            "needs at least one assets target to attest",
-        ));
+        return Err(Error::new("needs at least one assets target to attest"));
     }
     if let Some(packslip) = &config.packslip
         && packslip.attest != *mode
     {
-        return Err(garde::Error::new(format!(
+        return Err(Error::new(format!(
             "conflicts with packslip.attest ({}): set the same mode or omit one",
             packslip.attest
         )));
@@ -201,7 +198,7 @@ pub(super) fn packslip_needs_assets(packslip: &Option<Packslip>, config: &Config
         .as_ref()
         .is_some_and(|assets| !assets.targets.is_empty());
     if packslip.is_some() && !has_targets {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "needs at least one assets target: the bundle is an asset of the Release that carries the tarballs",
         ));
     }
@@ -213,7 +210,7 @@ pub(super) fn packslip_needs_assets(packslip: &Option<Packslip>, config: &Config
 /// TOML cannot express.
 pub(super) fn a_packslip_table(table: &ArtifactTable, _: &Config) -> garde::Result {
     if table.contains_key("path") {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "sets `packslip.path`, the tarball's own path, which verctl writes: delete it",
         ));
     }
@@ -231,7 +228,7 @@ pub(super) fn generated_paths_are_sound(_: &[Generated], config: &Config) -> gar
     };
     let bin = assets.bin.as_deref().unwrap_or(&package.name);
     assets::generated_problem(assets, bin)
-        .map_or_else(|| Ok(()), |problem| Err(garde::Error::new(problem)))
+        .map_or_else(|| Ok(()), |problem| Err(Error::new(problem)))
 }
 
 #[expect(
@@ -251,7 +248,7 @@ pub(super) fn dir_comes_with_files(dir: &Option<PathBuf>, config: &Config) -> ga
         archive_targets.peek().is_some() && archive_targets.all(|target| target.files.is_some())
     });
     if dir.is_some() && !packs_files {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "must come with files, the paths packed from it, or a files list on every target",
         ));
     }
@@ -271,7 +268,7 @@ pub(super) fn target_files_come_with_dir(
         .as_ref()
         .is_some_and(|assets| assets.dir.is_some());
     if files.is_some() && !has_dir {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "must come with assets.dir, the directory they are packed from",
         ));
     }
@@ -284,7 +281,7 @@ pub(super) fn files_come_with_dir(files: &[PathBuf], config: &Config) -> garde::
         .as_ref()
         .is_some_and(|assets| assets.dir.is_some());
     if !files.is_empty() && !has_dir {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "must come with dir, the directory they are packed from",
         ));
     }
@@ -307,12 +304,12 @@ pub(super) fn binary_is_not_beside_files(
         .iter()
         .find_map(|(id, target)| target.files.is_some().then_some(id))
     {
-        return Err(garde::Error::new(format!(
+        return Err(Error::new(format!(
             "must be omitted when assets.{id}.files lists what the tarball contains; list the binary in files",
         )));
     }
     if assets.dir.is_some() || !assets.files.is_empty() {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "must be omitted when dir and files list what the tarball contains; list the binary in files",
         ));
     }
@@ -324,7 +321,7 @@ pub(super) fn runner_is_declared(runner: &str, config: &Config) -> garde::Result
         return Ok(());
     }
     let declared = config.runners.keys().cloned().collect::<Vec<_>>();
-    Err(garde::Error::new(format!(
+    Err(Error::new(format!(
         "{runner:?} is not declared in runners ({})",
         if declared.is_empty() {
             "none declared".to_owned()
@@ -337,7 +334,7 @@ pub(super) fn runner_is_declared(runner: &str, config: &Config) -> garde::Result
 /// A config that releases no package and vendors nothing has nothing to do.
 pub(super) fn something_to_release(packages: &[PackageSpec], config: &Config) -> garde::Result {
     if packages.is_empty() && config.vendored.is_empty() {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "must declare at least one package, or a vendored set",
         ));
     }

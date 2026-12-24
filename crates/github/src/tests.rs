@@ -9,7 +9,7 @@ use ctl_core::forge::github::GitHubClient;
 use wiremock::matchers::{body_partial_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::{ReleaseList, client_with_base, parse_remote, parse_slug};
+use super::{ReleaseList, Stage, client_with_base, parse_remote, parse_slug};
 
 #[test]
 fn slug_and_remotes() {
@@ -292,7 +292,7 @@ fn stable() -> super::NewRelease<'static> {
         name: TAG,
         body: "notes",
         sha: PUBLISHED,
-        stage: super::Stage::Stable,
+        stage: Stage::Stable,
         assets: &[],
     }
 }

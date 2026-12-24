@@ -16,9 +16,10 @@ use indoc::{formatdoc, indoc};
 use verctl::changelog::VersionPrSection;
 use verctl::config::Config;
 use verctl::driver::{Driver, Format};
+use verctl::fragment;
 use verctl::fragment::Bump;
 use verctl::prepare::PlanEntry;
-use verctl::{fragment, release};
+use verctl::release::{self, FragmentOrigin, ReleaseArtifacts};
 
 use crate::common;
 use crate::common::{SnapshotScope, Suite, TestRepo};
@@ -103,7 +104,7 @@ fn structured_pr_body_renders_table_callouts_details_and_neutralizes_closes() {
     let rendered = release::render_release_notes(
         &plan,
         &[frag_a, frag_b],
-        &release::FragmentOrigin::default(),
+        &FragmentOrigin::default(),
         &BTreeMap::new(),
         &options,
     )
@@ -153,7 +154,7 @@ fn github_release_notes_shifts_headings_adds_verification_and_compare_url() {
         &config,
         root.path(),
         &[("demo", "0.10.0")],
-        release::ReleaseArtifacts::Packslip,
+        ReleaseArtifacts::Packslip,
     )
     .expect("github release notes");
     let _guard = SnapshotScope::new()
@@ -281,7 +282,7 @@ fn structured_pr_body_single_package_omits_duplicate_breaking_callout() {
     let rendered = release::render_release_notes(
         &plan,
         &[feat, breaking],
-        &release::FragmentOrigin::default(),
+        &FragmentOrigin::default(),
         &BTreeMap::new(),
         &options,
     )
@@ -361,7 +362,7 @@ fn structured_pr_body_renders_collapsible_rollup_audit_when_filtered() {
     let rendered = release::render_release_notes(
         &plan,
         &[add_foo, debug_rc, rename_foo],
-        &release::FragmentOrigin::default(),
+        &FragmentOrigin::default(),
         &BTreeMap::new(),
         &options,
     )

@@ -1,6 +1,6 @@
 use ctl_core::prelude::{Column, Document, Fields, Present, Table};
 use serde::Serialize;
-use verctl::ci;
+use verctl::ci::CiPlan;
 
 use super::with_warnings;
 
@@ -128,7 +128,7 @@ impl Present for RenderReport {
 #[derive(Serialize)]
 pub(crate) struct CiReport {
     #[serde(flatten)]
-    pub(crate) plan: ci::CiPlan,
+    pub(crate) plan: CiPlan,
 }
 
 impl Present for CiReport {

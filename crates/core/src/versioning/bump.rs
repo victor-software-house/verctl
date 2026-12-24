@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
-use semver::Version;
+use semver::{Prerelease as SemverPrerelease, Version};
 
 use crate::config::Prerelease;
 use crate::fragment::Bump;
@@ -136,7 +136,7 @@ pub fn apply_with(
         Some(counted) if counted.same_tag && same_base => counted.count + 1,
         Some(_) | None => 1,
     };
-    next.pre = semver::Prerelease::new(&format!("{}.{count}", tag.as_str()))
+    next.pre = SemverPrerelease::new(&format!("{}.{count}", tag.as_str()))
         .with_context(|| format!("prerelease {:?}", tag.as_str()))?;
     ensure!(
         next > version,

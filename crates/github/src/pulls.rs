@@ -13,7 +13,7 @@ use ctl_core::forge::github::graphql::{
     AutoMergeMethod as ForgeAutoMergeMethod, EnablePullRequestAutoMergeRequest,
 };
 use ctl_core::forge::github::{GitHubClient, GitHubError};
-use verctl_core::env as release_env;
+use verctl_core::env::{self as release_env, EventPayload};
 use verctl_core::repo::{Repo, parse_slug};
 
 use crate::{block, client, map_rest_error};
@@ -294,7 +294,7 @@ pub(crate) async fn close_pr_with(
 /// It also returns one when `GITHUB_REPOSITORY` is not `owner/name` or GitHub
 /// cannot read the pull request.
 pub fn pull_request_is_version_pr() -> Result<bool> {
-    let Some(number) = release_env::EventPayload::from_env()
+    let Some(number) = EventPayload::from_env()
         .ok()
         .flatten()
         .and_then(|event| event.pull_request_number())

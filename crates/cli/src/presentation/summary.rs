@@ -11,7 +11,7 @@ use verctl::changelog::{
     StepSummaryInput, StepSummaryOutcome, StepSummaryPackage, StepSummaryPrereq,
     render_step_summary,
 };
-use verctl::publish;
+use verctl::publish::{self, Outcome};
 
 /// Append the Markdown job summary for `run` to `$GITHUB_STEP_SUMMARY` when
 /// set.
@@ -35,10 +35,10 @@ pub(crate) fn write_release_summary(run: &publish::Run) -> Result<()> {
 /// nothing was staged or released.
 fn release_summary_markdown(run: &publish::Run) -> Result<Option<String>> {
     let outcome = match run.outcome {
-        publish::Outcome::NothingToRelease => return Ok(None),
-        publish::Outcome::AwaitingBootstrap => StepSummaryOutcome::AwaitingBootstrap,
-        publish::Outcome::DeferredToOidc => StepSummaryOutcome::DeferredToOidc,
-        publish::Outcome::Released => {
+        Outcome::NothingToRelease => return Ok(None),
+        Outcome::AwaitingBootstrap => StepSummaryOutcome::AwaitingBootstrap,
+        Outcome::DeferredToOidc => StepSummaryOutcome::DeferredToOidc,
+        Outcome::Released => {
             if run.published.packages.is_empty() && run.published.releases.is_empty() {
                 return Ok(None);
             }

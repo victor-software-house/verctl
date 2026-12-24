@@ -5,10 +5,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde_json::Value;
+use toml_edit::Item;
 use verctl_core::config::{Config, PackageSpec};
 use verctl_core::members;
 pub use verctl_core::publisher_spec::*;
-use verctl_registry::{self as registry, CargoEnv, CargoTarget, Check, npm};
+use verctl_registry::npm::NPM_REGISTRY;
+use verctl_registry::{self as registry, CargoEnv, CargoTarget, Check};
 
 use crate::publish;
 
@@ -279,7 +281,7 @@ fn resolve_npm_registry(
         return Ok(url);
     }
     let (manifest_registry, _) = read_publish_config(manifest)?;
-    Ok(manifest_registry.unwrap_or_else(|| npm::NPM_REGISTRY.to_owned()))
+    Ok(manifest_registry.unwrap_or_else(|| NPM_REGISTRY.to_owned()))
 }
 
 fn resolve_npm_access(
@@ -294,7 +296,7 @@ fn resolve_npm_access(
     if let Some(access) = manifest_access {
         return Ok(access);
     }
-    let default = if registry_url.trim_end_matches('/') == npm::NPM_REGISTRY {
+    let default = if registry_url.trim_end_matches('/') == NPM_REGISTRY {
         NpmAccess::Public
     } else {
         NpmAccess::Restricted
@@ -376,7 +378,7 @@ fn manifest_name(manifest: &Path) -> Result<String> {
             .with_context(|| manifest.display().to_string())?
             .get("package")
             .and_then(|package| package.get("name"))
-            .and_then(toml_edit::Item::as_str)
+            .and_then(Item::as_str)
             .map(str::to_owned)
     };
     name.with_context(|| format!("{} names no package", manifest.display()))

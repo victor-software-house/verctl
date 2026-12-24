@@ -2,9 +2,10 @@ use std::time::Duration;
 
 use indoc::indoc;
 use reqwest::header::{HeaderMap, HeaderValue, WWW_AUTHENTICATE};
+use rstest::rstest;
 use serde_json::json;
 use tokio::task::spawn_blocking;
-use verctl_test_support::{SnapshotScope, Suite};
+use verctl_test_support::Suite;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -345,7 +346,7 @@ async fn mock_trust_checked_handles_otp_rate_limit_and_session_login() {
 }
 
 #[tokio::test]
-async fn mock_poll_web_token_retry_after_and_trust_create_error_details() {
+async fn mock_poll_web_token_retries_202_and_empty_200() {
     let server = MockServer::start().await;
     let uri = server.uri();
 
@@ -366,20 +367,54 @@ async fn mock_poll_web_token_retry_after_and_trust_create_error_details() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "token": "web_tok" })))
         .mount(&server)
         .await;
+
+    let token = spawn_blocking(move || {
+        let done_url = format!("{uri}/done-202");
+        poll_web_token(&done_url, Duration::from_millis(10), Duration::from_secs(5))
+            .expect("poll after 202 + empty 200")
+    })
+    .await
+    .expect("join");
+
+    assert_eq!(token, "web_tok");
+}
+
+#[rstest]
+#[case::missing_challenge_url(
+    "@acme/no-url",
+    "/-/package/@acme%2fno-url/trust",
+    401,
+    Some(("www-authenticate", "OTP")),
+    "otp required",
+    "npm trust create for @acme/no-url requires 2FA OTP without challenge URL: otp required"
+)]
+#[case::forbidden_bypass(
+    "@acme/bypass",
+    "/-/package/@acme%2fbypass/trust",
+    403,
+    None,
+    "token bypasses 2FA",
+    "npm trust create for @acme/bypass failed: 403 Forbidden: token bypasses 2FA"
+)]
+#[tokio::test]
+async fn mock_trust_create_error_details(
+    #[case] pkg: &'static str,
+    #[case] route: &'static str,
+    #[case] status: u16,
+    #[case] extra_header: Option<(&'static str, &'static str)>,
+    #[case] error_body: &'static str,
+    #[case] expected: &str,
+) {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+
+    let mut response = ResponseTemplate::new(status).set_body_json(json!({ "error": error_body }));
+    if let Some((name, value)) = extra_header {
+        response = response.insert_header(name, value);
+    }
     Mock::given(method("POST"))
-        .and(path("/-/package/@acme%2fno-url/trust"))
-        .respond_with(
-            ResponseTemplate::new(401)
-                .insert_header("www-authenticate", "OTP")
-                .set_body_json(json!({ "error": "otp required" })),
-        )
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/-/package/@acme%2fbypass/trust"))
-        .respond_with(
-            ResponseTemplate::new(403).set_body_json(json!({ "error": "token bypasses 2FA" })),
-        )
+        .and(path(route))
+        .respond_with(response)
         .mount(&server)
         .await;
 
@@ -388,32 +423,12 @@ async fn mock_poll_web_token_retry_after_and_trust_create_error_details() {
         workflow: "release.yml".to_owned(),
         environment: None,
     };
-    let req_uri = uri.clone();
-    let (token, summary) = spawn_blocking(move || {
-        let done_url = format!("{req_uri}/done-202");
-        let token = poll_web_token(&done_url, Duration::from_millis(10), Duration::from_secs(5))
-            .expect("poll after 202 + empty 200");
-        let missing_url =
-            npm_create_github_trust_checked(&req_uri, "@acme/no-url", "tok", &target, None)
-                .unwrap_err();
-        let forbidden =
-            npm_create_github_trust_checked(&req_uri, "@acme/bypass", "tok", &target, None)
-                .unwrap_err();
-        let summary = [missing_url, forbidden]
-            .iter()
-            .map(|err| format!("{err:#}"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        (token, summary)
+    let message = spawn_blocking(move || {
+        let err = npm_create_github_trust_checked(&uri, pkg, "tok", &target, None).unwrap_err();
+        format!("{err:#}")
     })
     .await
     .expect("join");
 
-    assert_eq!(token, "web_tok");
-    SnapshotScope::new().omit_expression().bind(|| {
-        insta::assert_snapshot!(summary, @r#"
-        npm trust create for @acme/no-url requires 2FA OTP without challenge URL: otp required
-        npm trust create for @acme/bypass failed: 403 Forbidden: token bypasses 2FA
-        "#);
-    });
+    assert_eq!(message, expected);
 }

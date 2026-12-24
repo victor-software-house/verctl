@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
+use reqwest::Url;
 use reqwest::header::AUTHORIZATION;
 use serde::Deserialize;
 
@@ -22,8 +23,8 @@ const OIDC_EXCHANGE_TIMEOUT: Duration = Duration::from_secs(30);
 ///
 /// Returns an error when `registry` is not a valid URL with a host.
 pub fn npm_oidc_audience(registry: &str) -> Result<String> {
-    let parsed = reqwest::Url::parse(registry)
-        .with_context(|| format!("invalid npm registry URL: {registry:?}"))?;
+    let parsed =
+        Url::parse(registry).with_context(|| format!("invalid npm registry URL: {registry:?}"))?;
     let host = parsed
         .host_str()
         .ok_or_else(|| anyhow!("npm registry URL {registry:?} has no host"))?;

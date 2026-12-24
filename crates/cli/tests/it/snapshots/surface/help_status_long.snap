@@ -1,0 +1,100 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 6
+expression: __ctl_rendered
+---
+Usage: ver status [OPTIONS]
+
+List pending fragments, the asset plan, and HEAD's incomplete releases.
+`--github-output` writes the release workflow's plan
+
+Options
+┌────┬───────────────────┬───────────────┬─────────────────────────────────────┐
+│ -d ┆ --dir             ┆ DIR           ┆ Directory of fragments. Defaults to │
+│    ┆                   ┆               ┆ .changeset [default: .changeset]    │
+│    ┆                   ┆               ┆ [env: VERCTL_DIR]                   │
+│ -c ┆ --config          ┆ CONFIG        ┆ Package map. Discovers              │
+│    ┆                   ┆               ┆ .config/ver.{toml,yaml,yml,jsonc,js │
+│    ┆                   ┆               ┆ on} when omitted [env:              │
+│    ┆                   ┆               ┆ VERCTL_CONFIG]                      │
+│ -v ┆ --vendored        ┆ VENDORED      ┆ Plan this set under `vendored`      │
+│    ┆                   ┆               ┆ instead of the packages' `assets`   │
+│    ┆                   ┆               ┆ [env: VERCTL_VENDORED]              │
+│ -s ┆ --skip-assets     ┆               ┆ Leave declared assets out of the    │
+│    ┆                   ┆               ┆ completeness check, for a workflow  │
+│    ┆                   ┆               ┆ that builds none [env:              │
+│    ┆                   ┆               ┆ VERCTL_SKIP_ASSETS]                 │
+│    ┆ --github-output   ┆ GITHUB_OUTPUT ┆ Fetch the full history and write    │
+│    ┆                   ┆               ┆ the release workflow's plan to this │
+│    ┆                   ┆               ┆ file: `has_assets`, `tag`,          │
+│    ┆                   ┆               ┆ `matrix`, `commits`, `pending`, and │
+│    ┆                   ┆               ┆ `assets`. Needs `GITHUB_TOKEN` or   │
+│    ┆                   ┆               ┆ `GH_TOKEN`. With `--vendored` it    │
+│    ┆                   ┆               ┆ writes only `has_assets`, `tag`,    │
+│    ┆                   ┆               ┆ and `matrix`, and needs no token    │
+│    ┆                   ┆               ┆ [env: VERCTL_GITHUB_OUTPUT]         │
+│    ┆ --crates-io-index ┆ URL           ┆ The crates.io sparse index root     │
+│    ┆                   ┆               ┆ that `status` reads to learn        │
+│    ┆                   ┆               ┆ whether a crate version is already  │
+│    ┆                   ┆               ┆ published. Point it at crates.io's  │
+│    ┆                   ┆               ┆ staging index,                      │
+│    ┆                   ┆               ┆ `https://index.staging.crates.io`,  │
+│    ┆                   ┆               ┆ for a staging release [default:     │
+│    ┆                   ┆               ┆ https://index.crates.io] [env:      │
+│    ┆                   ┆               ┆ VERCTL_CRATES_IO_INDEX]             │
+│ -N ┆ --new             ┆               ┆ Plan a standalone package at        │
+│    ┆                   ┆               ┆ `0.0.0` that crates.io lacks, as    │
+│    ┆                   ┆               ┆ `release --new` creates it [env:    │
+│    ┆                   ┆               ┆ VERCTL_NEW]                         │
+│    ┆ --min-version     ┆ VERSION       ┆ Fail before any command runs when   │
+│    ┆                   ┆               ┆ this verctl is older than           │
+│    ┆                   ┆               ┆ `<VERSION>`, in semver order, where │
+│    ┆                   ┆               ┆ a candidate such as `0.8.6-rc.14`   │
+│    ┆                   ┆               ┆ orders below `0.8.6`. A release     │
+│    ┆                   ┆               ┆ workflow passes it as a flag: a     │
+│    ┆                   ┆               ┆ verctl that predates the option     │
+│    ┆                   ┆               ┆ fails on the unknown flag, where it │
+│    ┆                   ┆               ┆ would ignore an unknown variable    │
+│    ┆                   ┆               ┆ [env: VERCTL_MIN_VERSION]           │
+│    ┆ --no-mise-notice  ┆               ┆ Suppress the notice emitted when    │
+│    ┆                   ┆               ┆ tool-invoking commands run outside  │
+│    ┆                   ┆               ┆ a `mise` environment [env:          │
+│    ┆                   ┆               ┆ VERCTL_NO_MISE_NOTICE]              │
+└────┴───────────────────┴───────────────┴─────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────────────┬───────────────────────────┐
+│ -f ┆ --format   ┆ [pretty|json|tsv|csv|markdown] ┆ Output representation     │
+│    ┆            ┆                                ┆ [env: VERCTL_FORMAT]      │
+│ -q ┆ --quiet    ┆                                ┆ Suppress successful       │
+│    ┆            ┆                                ┆ pretty output [env:       │
+│    ┆            ┆                                ┆ VERCTL_QUIET]             │
+│    ┆ --stream   ┆                                ┆ Write each record when    │
+│    ┆            ┆                                ┆ the command produces it   │
+│    ┆            ┆                                ┆ [env: VERCTL_STREAM]      │
+│    ┆ --json     ┆                                ┆ Shorthand for `--format   │
+│    ┆            ┆                                ┆ json` [env: VERCTL_JSON]  │
+│    ┆ --color    ┆ [auto|always|never]            ┆ Pretty-output colour      │
+│    ┆            ┆                                ┆ policy. JSON never        │
+│    ┆            ┆                                ┆ contains ANSI [default:   │
+│    ┆            ┆                                ┆ auto] [env: VERCTL_COLOR] │
+│    ┆ --no-color ┆                                ┆ Force colourless pretty   │
+│    ┆            ┆                                ┆ output. Wins over         │
+│    ┆            ┆                                ┆ `--color`                 │
+└────┴────────────┴────────────────────────────────┴───────────────────────────┘
+
+Input
+┌──┬────────────────┬────────────────────────┬─────────────────────────────────┐
+│  ┆ --input        ┆ FILE                   ┆ Fill this command's arguments   │
+│  ┆                ┆                        ┆ from a document; `-` reads      │
+│  ┆                ┆                        ┆ stdin [env: VERCTL_INPUT]       │
+│  ┆ --input-format ┆ [toml|yaml|jsonc|json] ┆ The document's format, which    │
+│  ┆                ┆                        ┆ stdin needs; a file's extension │
+│  ┆                ┆                        ┆ names it otherwise [env:        │
+│  ┆                ┆                        ┆ VERCTL_INPUT_FORMAT]            │
+└──┴────────────────┴────────────────────────┴─────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

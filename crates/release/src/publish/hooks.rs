@@ -6,7 +6,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::Serialize;
 use verctl_core::config::PackageSpec;
-use verctl_core::{process, stop};
+use verctl_core::process;
+use verctl_core::stop::{self, Stop};
 use verctl_github as github;
 
 use super::assets::ReleaseHandle;
@@ -172,7 +173,7 @@ fn record_after_failure(
             .iter()
             .find(|listed| listed.name == package.name)
             .map_or(package.version.as_str(), |listed| listed.version.as_str());
-        let record = stop::Stop::new(&package.name, version, summary, None);
+        let record = Stop::new(&package.name, version, summary, None);
         if let Err(failed) = stop::write(&tag.notes, &record).and_then(|body| {
             github::write_draft_body(session.token, session.repo, &tag.plan.tag, *id, &body)
         }) {

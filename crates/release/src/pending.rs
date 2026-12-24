@@ -28,7 +28,7 @@ use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_core::{bump, stop};
 use verctl_git::{self as git, VersionCommit};
 use verctl_github::{self as github, ReleaseList, ReleaseState};
-use verctl_registry::{self as registry, Check};
+use verctl_registry::{self as registry, Check, IndexStatus};
 
 use crate::assets::MatrixTarget;
 use crate::publisher::Upload;
@@ -517,9 +517,9 @@ pub(crate) fn zero_planned(
             return Ok(false);
         };
         match registry::crates_io_listing(index, name, &upload.version)? {
-            registry::IndexStatus::Listed => {}
-            registry::IndexStatus::NoCrate if new_crates.allows(name) => {}
-            registry::IndexStatus::NoCrate | registry::IndexStatus::Unlisted => return Ok(false),
+            IndexStatus::Listed => {}
+            IndexStatus::NoCrate if new_crates.allows(name) => {}
+            IndexStatus::NoCrate | IndexStatus::Unlisted => return Ok(false),
         }
     }
     Ok(true)

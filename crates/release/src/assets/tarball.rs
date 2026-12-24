@@ -7,7 +7,7 @@
 //! handling, and atomic file replacement via [`NamedTempFile`].
 
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, ErrorKind, Write};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path};
@@ -113,7 +113,7 @@ fn append_symlink<W: Write>(
             }
             let resolved = match fs::canonicalize(path) {
                 Ok(resolved) => resolved,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => bail!(
+                Err(error) if error.kind() == ErrorKind::NotFound => bail!(
                     "tar refuses dangling symlink {} -> {}: target is missing or excluded",
                     path.display(),
                     target.display()

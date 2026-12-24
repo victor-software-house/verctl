@@ -49,7 +49,7 @@ use std::{env, fmt};
 use anyhow::{Context as _, Result, ensure};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use tempfile::TempDir;
+use tempfile::{Builder, TempDir};
 use verctl_core::config::{ArtifactTable, Attest, Config};
 use verctl_core::env::{PACKSLIP_KEY, github_server_url};
 use verctl_core::process;
@@ -318,7 +318,7 @@ pub struct Signed {
 /// - `packslip verify` rejects the bundle, or the signed statement lacks a key
 ///   that a target's `packslip.requires` sets.
 pub fn run(request: &Request<'_>, context: &Context) -> Result<Signed> {
-    let work = tempfile::Builder::new()
+    let work = Builder::new()
         .prefix("verctl-packslip-")
         .tempdir_in(&context.temp)
         .with_context(|| format!("create a temporary directory in {}", context.temp.display()))?;
@@ -420,7 +420,7 @@ fn fetch(request: &Request<'_>, context: &Context, lacking: &[&str]) -> Result<(
     );
     fs::create_dir_all(request.assets_dir)
         .with_context(|| request.assets_dir.display().to_string())?;
-    let staging = tempfile::Builder::new()
+    let staging = Builder::new()
         .prefix(DOWNLOAD_DIR_PREFIX)
         .tempdir_in(request.assets_dir)
         .with_context(|| format!("create a folder in {}", request.assets_dir.display()))?;

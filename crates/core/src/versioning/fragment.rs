@@ -5,7 +5,8 @@ use std::{fmt, fs};
 
 use anyhow::{Context, Result, bail, ensure};
 use ctl_core::input::Input;
-use serde::de::{self, MapAccess, Visitor};
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{Error, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 use crate::config::Prerelease;
@@ -215,7 +216,7 @@ impl<'de> Deserialize<'de> for Group {
         D: Deserializer<'de>,
     {
         let raw = String::deserialize(deserializer)?;
-        Self::parse(&raw).map_err(de::Error::custom)
+        Self::parse(&raw).map_err(Error::custom)
     }
 }
 
@@ -423,14 +424,14 @@ impl<'de> Deserialize<'de> for FrontmatterEntry {
 
             fn visit_str<E>(self, v: &str) -> StdResult<Self::Value, E>
             where
-                E: de::Error,
+                E: Error,
             {
                 Ok(FrontmatterEntry::Text(v.to_owned()))
             }
 
             fn visit_string<E>(self, v: String) -> StdResult<Self::Value, E>
             where
-                E: de::Error,
+                E: Error,
             {
                 Ok(FrontmatterEntry::Text(v))
             }
@@ -439,7 +440,7 @@ impl<'de> Deserialize<'de> for FrontmatterEntry {
             where
                 M: MapAccess<'de>,
             {
-                let meta = FragmentMeta::deserialize(de::value::MapAccessDeserializer::new(map))?;
+                let meta = FragmentMeta::deserialize(MapAccessDeserializer::new(map))?;
                 Ok(FrontmatterEntry::Meta(meta))
             }
         }

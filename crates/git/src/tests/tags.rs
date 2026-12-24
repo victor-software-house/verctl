@@ -1,7 +1,7 @@
 use indoc::formatdoc;
 use verctl_test_support::{BuiltRepo, GitScenario, Suite, TestRepo, git};
 
-use super::super::{VersionCommit, tagged_commit};
+use super::super::{FetchDefault, VersionCommit, tagged_commit};
 use super::{fixture, version_file, version_line, write_version};
 
 #[test]
@@ -332,13 +332,9 @@ fn extract_tag_tree_reads_local_annotated_tag_and_preserves_files() {
         .build();
 
     let dest = suite.scenario("dest");
-    let extracted = crate::extract_tag_tree(
-        built.path(),
-        "v0.1.0",
-        dest.path(),
-        &crate::FetchDefault::Origin,
-    )
-    .unwrap();
+    let extracted =
+        crate::extract_tag_tree(built.path(), "v0.1.0", dest.path(), &FetchDefault::Origin)
+            .unwrap();
     assert_eq!(extracted, dest.path());
     assert_eq!(dest.read("Cargo.toml"), "version = \"0.1.0\"\n");
 }
@@ -365,8 +361,7 @@ fn extract_tag_tree_fetches_missing_tag_in_shallow_clone() {
     let work = parent.path().join("work");
     let dest = suite.scenario("dest");
     let extracted =
-        crate::extract_tag_tree(&work, "v0.1.0", dest.path(), &crate::FetchDefault::Origin)
-            .unwrap();
+        crate::extract_tag_tree(&work, "v0.1.0", dest.path(), &FetchDefault::Origin).unwrap();
     assert_eq!(extracted, dest.path());
     assert_eq!(dest.read("Cargo.toml"), "version = \"0.1.0\"\n");
 }
@@ -376,13 +371,8 @@ fn extract_tag_tree_fails_naming_missing_tag() {
     let suite = Suite::new("git-extract");
     let (repo, _) = fixture(&suite, "missing-tag");
     let dest = suite.scenario("dest");
-    let error = crate::extract_tag_tree(
-        repo.path(),
-        "v9.9.9",
-        dest.path(),
-        &crate::FetchDefault::Origin,
-    )
-    .unwrap_err();
+    let error = crate::extract_tag_tree(repo.path(), "v9.9.9", dest.path(), &FetchDefault::Origin)
+        .unwrap_err();
     let message = format!("{error:#}");
     assert!(message.contains("v9.9.9"), "{message}");
 }

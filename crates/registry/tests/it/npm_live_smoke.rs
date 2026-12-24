@@ -14,6 +14,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::runtime::Builder;
@@ -80,7 +81,7 @@ fn fetch_actions_oidc_jwt(url: &str, token: &str, audience: &str) -> Result<Stri
         .build()
         .context("build tokio runtime")?
         .block_on(async {
-            let client = reqwest::Client::builder()
+            let client = Client::builder()
                 .timeout(Duration::from_secs(30))
                 .build()
                 .context("HTTP client")?;

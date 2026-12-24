@@ -5,9 +5,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use glob::{Pattern, glob};
 use serde_json::Value;
 use toml_edit::{DocumentMut, Item};
-use verctl_core::{config, detect, members, opt_out, repo};
+use verctl_core::opt_out::opt_out;
+use verctl_core::{config, detect, members, repo};
 
 use super::{
     DetectedPackage, ExistingFiles, MiseState, PACKSLIP_TOOL_KEY, PackageEcosystem, RepoInspection,
@@ -114,12 +116,10 @@ fn collect_cargo_packages(root: &Path, out: &mut Vec<DetectedPackage>, notices: 
             .and_then(Item::as_str)
             .map(str::to_owned);
         let all_opt_out = !metadata.packages.is_empty()
-            && metadata.packages.iter().all(|pkg| {
-                opt_out::opt_out(&pkg.manifest_path, root)
-                    .ok()
-                    .flatten()
-                    .is_some()
-            });
+            && metadata
+                .packages
+                .iter()
+                .all(|pkg| opt_out(&pkg.manifest_path, root).ok().flatten().is_some());
         let internal_pins = detect_workspace_internal_pins(&doc);
         out.push(DetectedPackage {
             name,
@@ -139,10 +139,7 @@ fn collect_cargo_packages(root: &Path, out: &mut Vec<DetectedPackage>, notices: 
 
     for pkg in &metadata.packages {
         let rel = rel_posix(root, &pkg.manifest_path).unwrap_or_else(|| "Cargo.toml".to_owned());
-        let opts_out = opt_out::opt_out(&pkg.manifest_path, root)
-            .ok()
-            .flatten()
-            .is_some();
+        let opts_out = opt_out(&pkg.manifest_path, root).ok().flatten().is_some();
         let binaries = pkg
             .targets
             .iter()
@@ -325,7 +322,7 @@ fn resolve_workspace_manifests(root: &Path, patterns: &[String], filename: &str)
     for pattern in patterns {
         let trimmed = pattern.trim().trim_end_matches('/');
         if let Some(neg) = trimmed.strip_prefix('!') {
-            if let Ok(compiled) = glob::Pattern::new(neg.trim_end_matches('/')) {
+            if let Ok(compiled) = Pattern::new(neg.trim_end_matches('/')) {
                 excludes.push(compiled);
             }
         } else if !trimmed.is_empty() {
@@ -335,11 +332,11 @@ fn resolve_workspace_manifests(root: &Path, patterns: &[String], filename: &str)
     let Some(root_str) = root.to_str() else {
         return Vec::new();
     };
-    let escaped = glob::Pattern::escape(root_str);
+    let escaped = Pattern::escape(root_str);
     let mut found = BTreeSet::new();
     for pattern in includes {
         let full = format!("{escaped}/{pattern}/{filename}");
-        let Ok(paths) = glob::glob(&full) else {
+        let Ok(paths) = glob(&full) else {
             continue;
         };
         for candidate in paths.flatten() {

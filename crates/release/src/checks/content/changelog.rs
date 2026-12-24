@@ -171,14 +171,16 @@ fn strip_pr_external_credits(
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find("[#") {
-        out.push_str(&rest[..start]);
-        let candidate = &rest[start..];
+        let Some((before, candidate)) = rest.split_at_checked(start) else {
+            break;
+        };
+        out.push_str(before);
         if let Some((clean, consumed)) = parse_credited_pr(candidate, pr_base, server, changelog) {
             out.push_str(&clean);
-            rest = &candidate[consumed..];
+            rest = candidate.get(consumed..).unwrap_or_default();
         } else {
             out.push_str("[#");
-            rest = &candidate[2..];
+            rest = candidate.strip_prefix("[#").unwrap_or_default();
         }
     }
     out.push_str(rest);

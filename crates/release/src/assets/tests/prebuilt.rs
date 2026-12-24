@@ -2,6 +2,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use indoc::indoc;
 use verctl_test_support::{Root, SnapshotScope, Suite};
 
 use super::super::{AssetsPlan, BUILD_TARGET, build, own_build, plan, prebuilt_for};
@@ -45,7 +46,7 @@ fn a_prebuilt_binary_is_packed_without_a_build() {
     let suite = Suite::new("assets-prebuilt-pack");
     let (root, planned, prebuilt) = prebuilt_root(
         &suite,
-        indoc::indoc! {r#"
+        indoc! {r#"
             assets:
               build: ["false"]
               binary: out/{bin}
@@ -66,7 +67,7 @@ fn a_prebuilt_binary_replaces_only_the_one_binary_pack() {
     let suite = Suite::new("assets-prebuilt-files");
     let (root, planned, prebuilt) = prebuilt_root(
         &suite,
-        indoc::indoc! {r#"
+        indoc! {r#"
             assets:
               build: ["false"]
               dir: out/{triple}
@@ -84,7 +85,7 @@ fn a_missing_prebuilt_path_is_rejected() {
     let suite = Suite::new("assets-prebuilt-missing");
     let (root, planned, _) = prebuilt_root(
         &suite,
-        indoc::indoc! {r#"
+        indoc! {r#"
             assets:
               build: ["false"]
               binary: out/{bin}
@@ -148,7 +149,7 @@ fn no_prebuilt_compiles_and_an_unknown_target_fails() {
     let suite = Suite::new("assets-prebuilt-unknown");
     let (_root, planned, prebuilt) = prebuilt_root(
         &suite,
-        indoc::indoc! {r"
+        indoc! {r"
             assets:
               binary: out/{bin}
               linux-x64: {}
@@ -170,7 +171,7 @@ fn no_prebuilt_compiles_and_an_unknown_target_fails() {
 /// so an earlier release's verctl never ships as the new tarball.
 #[test]
 fn own_build_packs_only_at_its_own_version() {
-    let config = with(indoc::indoc! {r"
+    let config = with(indoc! {r"
         assets:
           linux-x64: {}
     "})

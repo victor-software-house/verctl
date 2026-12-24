@@ -26,12 +26,24 @@ pub(crate) fn sha1_hex(data: &[u8]) -> String {
     for block in blocks {
         let mut words = [0_u32; 80];
         let (chunks, _) = block.as_chunks::<4>();
-        for (idx, &chunk) in chunks.iter().enumerate() {
-            words[idx] = u32::from_be_bytes(chunk);
+        for (slot, &chunk) in words.iter_mut().zip(chunks) {
+            *slot = u32::from_be_bytes(chunk);
         }
         for idx in 16..80 {
-            words[idx] = (words[idx - 3] ^ words[idx - 8] ^ words[idx - 14] ^ words[idx - 16])
-                .rotate_left(1);
+            let next = match (
+                words.get(idx - 3),
+                words.get(idx - 8),
+                words.get(idx - 14),
+                words.get(idx - 16),
+            ) {
+                (Some(&w3), Some(&w8), Some(&w14), Some(&w16)) => {
+                    (w3 ^ w8 ^ w14 ^ w16).rotate_left(1)
+                }
+                _ => continue,
+            };
+            if let Some(slot) = words.get_mut(idx) {
+                *slot = next;
+            }
         }
 
         let (mut st_a, mut st_b, mut st_c, mut st_d, mut st_e) = (h0, h1, h2, h3, h4);

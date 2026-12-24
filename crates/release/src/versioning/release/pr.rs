@@ -3,12 +3,13 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use semver::Version;
 use verctl_core::changelog::{Commit, PullRequest};
 use verctl_core::config::{Changelog, Config, Proposal};
 use verctl_core::env::{github_server_url, version_branch};
 use verctl_core::fragment::{self, Fragment};
-use verctl_git::{self as git, pull_request_number};
-use verctl_github as github;
+use verctl_git::{self as git, BranchChange, PushOutcome, pull_request_number};
+use verctl_github::{self as github, AutoMergeMethod};
 
 use super::{pr_body_with_promoted, promoted_packages_in_body};
 use crate::forge;
@@ -308,7 +309,7 @@ fn recovered_fragments_at(
 
 /// Whether `version` is semver with a prerelease.
 fn prerelease(version: &str) -> bool {
-    semver::Version::parse(version).is_ok_and(|version| !version.pre.is_empty())
+    Version::parse(version).is_ok_and(|version| !version.pre.is_empty())
 }
 
 /// Release notes credit no maintainer: a byline needs a login outside
@@ -365,7 +366,7 @@ pub struct PrAction {
 #[non_exhaustive]
 pub enum PrAutoMerge {
     /// Arm auto-merge using the resolved GitHub merge method.
-    Enable(github::AutoMergeMethod),
+    Enable(AutoMergeMethod),
     /// Do not arm auto-merge, and disarm it if an open Version PR has it on.
     DisableIfEnabled,
     /// Leave any existing auto-merge state untouched.
@@ -479,9 +480,9 @@ pub fn plan_prerelease_auto_merge(
         });
     }
     let method = if rules.iter().any(|rule| rule == "merge_queue") {
-        github::AutoMergeMethod::MergeQueue
+        AutoMergeMethod::MergeQueue
     } else {
-        github::AutoMergeMethod::Squash
+        AutoMergeMethod::Squash
     };
     Ok(AutoMergePlan {
         action: PrAutoMerge::Enable(method),
@@ -581,8 +582,8 @@ pub fn open_or_update_pr_with_auto_merge(
         github::commit_on_branch(token, &repo, &request)?;
     } else {
         match git::commit_branch_and_push(root, &branch, &pr.message, token, &repo, paths)? {
-            git::PushOutcome::Empty => return Ok(None),
-            git::PushOutcome::Pushed => {}
+            PushOutcome::Empty => return Ok(None),
+            PushOutcome::Pushed => {}
         }
     }
     if let Some(existing) = github::open_pr(token, &repo, &branch)? {
@@ -700,13 +701,13 @@ fn build_graphql_commit_request(
     let mut deletions = Vec::new();
     for change in prepared.changes {
         match change {
-            git::BranchChange::AddOrUpdate {
+            BranchChange::AddOrUpdate {
                 path,
                 contents,
                 mode: _,
                 previous_mode: _,
             } => additions.push(github::FileAddition { path, contents }),
-            git::BranchChange::Delete { path } => deletions.push(path),
+            BranchChange::Delete { path } => deletions.push(path),
         }
     }
     github::BranchCommitRequest {

@@ -109,7 +109,7 @@ pub(crate) async fn answer(url: &str, token: Option<&str>) -> Result<QueryReply>
                     .map(HeaderValue::as_bytes),
             ) =>
         {
-            Err(lookup::unavailable(anyhow::anyhow!("GET {url}: {status}")))
+            Err(lookup::unavailable(anyhow!("GET {url}: {status}")))
         }
         status => bail!("GET {url}: {status}"),
     }

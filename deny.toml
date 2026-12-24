@@ -63,7 +63,6 @@ skip = [
     { crate = "thiserror@1", reason = "cynic-codegen 3.14.0 (via ctl-forge github-graphql) requires thiserror 1 while verctl uses thiserror 2" },
     { crate = "thiserror-impl@1", reason = "cynic-codegen 3.14.0 (via ctl-forge github-graphql) requires thiserror-impl 1 while verctl uses thiserror-impl 2" },
     { crate = "windows-link@0.2", reason = "windows-sys requires windows-link 0.2 while newer Windows crates require 0.100/0.101" },
-    { crate = "windows-link@0.100", reason = "jni 0.22.5 (via rustls-platform-verifier) requires windows-link 0.100 while newer Windows crates require 0.101" },
 ]
 
 # Declarations repeated outside [workspace.dependencies], and unused entries.

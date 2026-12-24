@@ -11,7 +11,7 @@
 //!
 //! [go.mod reference]: https://go.dev/ref/mod#go-mod-file-module-deprecation
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, bail};
 use semver::Version;
 
 /// The version a module with no comment has: a new package's.
@@ -21,10 +21,10 @@ const UNRELEASED: &str = "0.0.0";
 struct ModuleLine<'a> {
     /// The module path, without quotes.
     path: &'a str,
-    /// Byte offset after the path, where the comment goes.
-    path_end: usize,
-    /// Byte offset of the line ending, or of the end of the file.
-    line_end: usize,
+    /// Everything in the file up through the module path, before the comment.
+    prefix: &'a str,
+    /// The line ending and everything in the file after the `module` line.
+    suffix: &'a str,
     /// The comment's text after `//`, trimmed.
     comment: Option<&'a str>,
     /// Whether a `Deprecated:` notice sits in the comment lines directly above.
@@ -56,11 +56,7 @@ pub(crate) fn write(raw: &str, new_version: &str) -> Result<String> {
     if let Some(comment) = line.comment {
         version_in(comment)?;
     }
-    Ok(format!(
-        "{} // v{new_version}{}",
-        &raw[..line.path_end],
-        &raw[line.line_end..]
-    ))
+    Ok(format!("{} // v{new_version}{}", line.prefix, line.suffix))
 }
 
 /// Refuse a version whose major the module path does not carry.
@@ -180,13 +176,11 @@ fn module_line(raw: &str) -> Result<ModuleLine<'_>> {
     for line in raw.split_inclusive('\n') {
         let content = line.trim_end_matches(['\n', '\r']);
         let line_end = start + content.len();
-        let indent = content.len() - content.trim_start().len();
         if let Some(rest) = content.trim_start().strip_prefix("module")
             && rest.starts_with([' ', '\t', '"', '`', '('])
         {
-            let rest_start = start + indent + "module".len();
-            let mut module = parse_module(raw, rest_start, line_end)?;
-            module.deprecated = deprecated_above(&raw[..start]);
+            let mut module = parse_module(raw, rest, line_end)?;
+            module.deprecated = deprecated_above(raw.get(..start).unwrap_or_default());
             return Ok(module);
         }
         start += line.len();
@@ -194,29 +188,28 @@ fn module_line(raw: &str) -> Result<ModuleLine<'_>> {
     bail!("go.mod has no module line")
 }
 
-fn parse_module(raw: &str, rest_start: usize, line_end: usize) -> Result<ModuleLine<'_>> {
-    let rest = &raw[rest_start..line_end];
-    let lead = rest.len() - rest.trim_start().len();
-    let token = &rest[lead..];
-    let (path, token_len) = match token.chars().next() {
-        Some('(') => bail!("go.mod declares its module in a block; declare a driver"),
-        Some(quote @ ('"' | '`')) => {
-            let close = token[1..]
-                .find(quote)
-                .map(|at| at + 1)
-                .ok_or_else(|| anyhow!("go.mod module path has no closing quote"))?;
-            (&token[1..close], close + 1)
-        }
-        Some(_) | None => {
-            let len = path_len(token);
-            (&token[..len], len)
-        }
+fn parse_module<'a>(raw: &'a str, rest: &'a str, line_end: usize) -> Result<ModuleLine<'a>> {
+    let token = rest.trim_start();
+    let (path, after_path) = if token.starts_with('(') {
+        bail!("go.mod declares its module in a block; declare a driver");
+    } else if let Some((quote, quoted)) = token
+        .strip_prefix('"')
+        .map(|after| ('"', after))
+        .or_else(|| token.strip_prefix('`').map(|after| ('`', after)))
+    {
+        let Some((path, after)) = quoted.split_once(quote) else {
+            bail!("go.mod module path has no closing quote");
+        };
+        (path, after)
+    } else {
+        let len = path_len(token);
+        token.split_at_checked(len).unwrap_or((token, ""))
     };
     if path.is_empty() {
         bail!("go.mod module line names no path");
     }
-    let path_end = rest_start + lead + token_len;
-    let tail = raw[path_end..line_end].trim();
+    let path_end = line_end - after_path.len();
+    let tail = after_path.trim();
     let comment = match tail.strip_prefix("//") {
         Some(comment) => Some(comment.trim()),
         None if tail.is_empty() => None,
@@ -224,8 +217,8 @@ fn parse_module(raw: &str, rest_start: usize, line_end: usize) -> Result<ModuleL
     };
     Ok(ModuleLine {
         path,
-        path_end,
-        line_end,
+        prefix: raw.get(..path_end).unwrap_or_default(),
+        suffix: raw.get(line_end..).unwrap_or_default(),
         comment,
         deprecated: false,
     })

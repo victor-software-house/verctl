@@ -23,6 +23,8 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+#[cfg(unix)]
+use std::fs::Permissions;
 use std::io::ErrorKind;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -106,7 +108,7 @@ pub fn write(
         #[cfg(unix)]
         {
             let mode = if served.executable { 0o755 } else { 0o644 };
-            fs::set_permissions(&path, fs::Permissions::from_mode(mode))
+            fs::set_permissions(&path, Permissions::from_mode(mode))
                 .with_context(|| format!("chmod {}", served.target.display()))?;
         }
     }

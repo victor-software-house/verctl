@@ -6,7 +6,8 @@ use std::{env, thread};
 use anyhow::{Context, Result, bail};
 use verctl_core::cooldown::COOLDOWN_OFF;
 use verctl_core::registry_token::{NewCrates, RegistryToken, refuse_ci_static_npm_token};
-use verctl_core::{members, process, stop};
+use verctl_core::stop::{self, Stop};
+use verctl_core::{members, process};
 use verctl_github as github;
 use verctl_registry::npm::{
     NpmPublishOutcome, PackedNpmPackage, npm_publish, pack_publish_document_with,
@@ -14,7 +15,7 @@ use verctl_registry::npm::{
 use verctl_registry::publish::{
     PackageMetadata, PublishOutcome, crates_io_publish, read_new_crate,
 };
-use verctl_registry::{self as registry, CratesIo};
+use verctl_registry::{self as registry, Check, CratesIo};
 
 use super::assets::{ReleaseHandle, TagRelease};
 use super::bootstrap_defer::{DEFERRED_OIDC, UploadAction, UploadPolicy, upload_action};
@@ -33,7 +34,7 @@ use crate::steps;
 pub(super) struct UploadFailure {
     /// The package under whose tag the draft is.
     package: String,
-    stop: Box<stop::Stop>,
+    stop: Box<Stop>,
     error: anyhow::Error,
 }
 
@@ -170,7 +171,7 @@ impl UploadRunner<'_, '_> {
             );
         let mut query_env: Vec<(&str, &str)> = env.into_iter().collect();
         query_env.extend_from_slice(extra_env);
-        let is_crates_io = matches!(&upload.check, registry::Check::CratesIo { name: _ });
+        let is_crates_io = matches!(&upload.check, Check::CratesIo { name: _ });
         let coord = format!("{}@{}", upload.name, upload.version);
         let action = upload_action(upload, &coord, slot, &query_env, policy, &self.deferred)
             .map_err(|error| {
@@ -201,9 +202,7 @@ impl UploadRunner<'_, '_> {
                 uploaded
             }
         };
-        if !was_deferred
-            && let (true, registry::Check::CratesIo { name }) = (creating, &upload.check)
-        {
+        if !was_deferred && let (true, Check::CratesIo { name }) = (creating, &upload.check) {
             self.created.push(name.clone());
             self.pending_trust.push(name.clone());
         }
@@ -464,7 +463,7 @@ struct PackagedCrate {
 /// Token to use for direct HTTP upload when `upload` is a stock Cargo upload
 /// targeting crates.io with an environment token.
 fn direct_upload_token<'a>(upload: &Upload, env: Option<(&str, &'a str)>) -> Option<&'a str> {
-    if !matches!(&upload.check, registry::Check::CratesIo { name: _ }) {
+    if !matches!(&upload.check, Check::CratesIo { name: _ }) {
         return None;
     }
     if upload.argv.first().map(String::as_str) != Some("cargo")
@@ -514,16 +513,16 @@ const CREATED: &str = "created with the registry token";
 /// to crates.io, and crates.io has none of that name.
 fn creates(upload: &Upload, new_crates: &NewCrates, api: &str) -> Result<bool> {
     match &upload.check {
-        registry::Check::CratesIo { name } if new_crates.allows(name) => {
+        Check::CratesIo { name } if new_crates.allows(name) => {
             Ok(registry::crates_io_user_owners(api, name)?.is_none())
         }
-        registry::Check::CratesIo { name: _ }
-        | registry::Check::Npm {
+        Check::CratesIo { name: _ }
+        | Check::Npm {
             registry: _,
             name: _,
         }
-        | registry::Check::Query { argv: _, dir: _ }
-        | registry::Check::Unchecked => Ok(false),
+        | Check::Query { argv: _, dir: _ }
+        | Check::Unchecked => Ok(false),
     }
 }
 
@@ -533,10 +532,10 @@ fn stopped(entry: &Entry, upload: &Upload, error: anyhow::Error) -> UploadFailur
         || {
             let message = format!("{error:#}");
             let cause = message.lines().next().unwrap_or_default();
-            stop::Stop::new(&upload.name, &upload.version, cause, None)
+            Stop::new(&upload.name, &upload.version, cause, None)
         },
         |limited| {
-            stop::Stop::new(
+            Stop::new(
                 &upload.name,
                 &upload.version,
                 RATE_LIMIT,
@@ -644,7 +643,7 @@ fn publish_checked_with_listing(
     let mut query_env: Vec<(&str, &str)> = upload_env.token.into_iter().collect();
     query_env.extend_from_slice(upload_env.extra);
     if listing == ListingCheck::CheckFirst
-        && !matches!(check, registry::Check::Unchecked)
+        && !matches!(check, Check::Unchecked)
         && check
             .lists_with_token(index, &upload.version, &query_env, token)
             .with_context(|| coord.clone())?
@@ -658,7 +657,7 @@ fn publish_checked_with_listing(
     let published =
         process::run_inherit_in_env(&upload.argv, upload_env.dir, &publish_env, PUBLISH_TIMEOUT);
     let wait = || {
-        if matches!(check, registry::Check::Unchecked) {
+        if matches!(check, Check::Unchecked) {
             return Ok(());
         }
         registry::wait_listed_with_token(

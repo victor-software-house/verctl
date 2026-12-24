@@ -9,7 +9,7 @@ use verctl::bump::{FirstRelease, apply};
 use verctl::config::Config;
 use verctl::driver::Driver;
 use verctl::fragment::{Bump, parse_str};
-use verctl::prepare;
+use verctl::prepare::{self, Step};
 
 use crate::common;
 use crate::common::Suite;
@@ -271,6 +271,6 @@ fn declared_toml_keys_are_the_same_as_cargo() {
     assert_eq!(plan[0].to, "1.0.1");
     prepare::apply_plan(&plan).expect("apply");
     let steps = prepare::steps(&plan, None, root.path());
-    let commands: Vec<String> = steps.iter().map(prepare::Step::command).collect();
+    let commands: Vec<String> = steps.iter().map(Step::command).collect();
     assert_eq!(commands, ["echo locked"]);
 }

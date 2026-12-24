@@ -1,0 +1,108 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 6
+expression: __ctl_rendered
+---
+Usage: ver check [OPTIONS] [CHECK]...
+
+Run the named checks, or `fragments` and `served` when none is named
+
+Arguments
+┌──┬────────────────────────────────────────────┬──┬───────────────────────────┐
+│  ┆ [fragments|served|versions|registry|trust] ┆  ┆ The checks to run. With   │
+│  ┆                                            ┆  ┆ none, `check` runs        │
+│  ┆                                            ┆  ┆ `fragments` and `served`, │
+│  ┆                                            ┆  ┆ which need only the       │
+│  ┆                                            ┆  ┆ checkout                  │
+└──┴────────────────────────────────────────────┴──┴───────────────────────────┘
+
+Options
+┌────┬───────────────────┬─────────┬───────────────────────────────────────────┐
+│ -d ┆ --dir             ┆ DIR     ┆ Directory of fragments. Defaults to       │
+│    ┆                   ┆         ┆ .changeset [default: .changeset] [env:    │
+│    ┆                   ┆         ┆ VERCTL_DIR]                               │
+│ -c ┆ --config          ┆ CONFIG  ┆ Package map. Discovers                    │
+│    ┆                   ┆         ┆ .config/ver.{toml,yaml,yml,jsonc,json}    │
+│    ┆                   ┆         ┆ when omitted. The fragments are planned   │
+│    ┆                   ┆         ┆ against it as `bump` would [env:          │
+│    ┆                   ┆         ┆ VERCTL_CONFIG]                            │
+│ -a ┆ --all             ┆         ┆ Run every check. Any check named beside   │
+│    ┆                   ┆         ┆ it runs once, with the rest [env:         │
+│    ┆                   ┆         ┆ VERCTL_ALL]                               │
+│    ┆ --crates-io-api   ┆ URL     ┆ The crates.io API root that `registry`    │
+│    ┆                   ┆         ┆ and `trust` reads owners and trusted      │
+│    ┆                   ┆         ┆ publishers from. Point it at crates.io's  │
+│    ┆                   ┆         ┆ staging instance,                         │
+│    ┆                   ┆         ┆ `https://staging.crates.io/api/v1`, to    │
+│    ┆                   ┆         ┆ prove a staging release [default:         │
+│    ┆                   ┆         ┆ https://crates.io/api/v1] [env:           │
+│    ┆                   ┆         ┆ VERCTL_CRATES_IO_API]                     │
+│    ┆ --crates-io-index ┆ URL     ┆ The crates.io sparse index root that the  │
+│    ┆                   ┆         ┆ release gate of `registry` reads to learn │
+│    ┆                   ┆         ┆ whether a crate version is already        │
+│    ┆                   ┆         ┆ published. Point it at crates.io's        │
+│    ┆                   ┆         ┆ staging index,                            │
+│    ┆                   ┆         ┆ `https://index.staging.crates.io`, for a  │
+│    ┆                   ┆         ┆ staging release [default:                 │
+│    ┆                   ┆         ┆ https://index.crates.io] [env:            │
+│    ┆                   ┆         ┆ VERCTL_CRATES_IO_INDEX]                   │
+│    ┆ --release-wait    ┆ SECONDS ┆ How many seconds `registry` waits for a   │
+│    ┆                   ┆         ┆ running release workflow run at the       │
+│    ┆                   ┆         ┆ default branch's tip to end, before it    │
+│    ┆                   ┆         ┆ decides the gate. Past it the check       │
+│    ┆                   ┆         ┆ fails, naming the run and this limit. It  │
+│    ┆                   ┆         ┆ counts only on a `pull_request`,          │
+│    ┆                   ┆         ┆ `pull_request_target` or `merge_group`    │
+│    ┆                   ┆         ┆ event [default: 1800] [env:               │
+│    ┆                   ┆         ┆ VERCTL_RELEASE_WAIT]                      │
+│    ┆ --min-version     ┆ VERSION ┆ Fail before any command runs when this    │
+│    ┆                   ┆         ┆ verctl is older than `<VERSION>`, in      │
+│    ┆                   ┆         ┆ semver order, where a candidate such as   │
+│    ┆                   ┆         ┆ `0.8.6-rc.14` orders below `0.8.6`. A     │
+│    ┆                   ┆         ┆ release workflow passes it as a flag: a   │
+│    ┆                   ┆         ┆ verctl that predates the option fails on  │
+│    ┆                   ┆         ┆ the unknown flag, where it would ignore   │
+│    ┆                   ┆         ┆ an unknown variable [env:                 │
+│    ┆                   ┆         ┆ VERCTL_MIN_VERSION]                       │
+│    ┆ --no-mise-notice  ┆         ┆ Suppress the notice emitted when          │
+│    ┆                   ┆         ┆ tool-invoking commands run outside a      │
+│    ┆                   ┆         ┆ `mise` environment [env:                  │
+│    ┆                   ┆         ┆ VERCTL_NO_MISE_NOTICE]                    │
+└────┴───────────────────┴─────────┴───────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────────────┬───────────────────────────┐
+│ -f ┆ --format   ┆ [pretty|json|tsv|csv|markdown] ┆ Output representation     │
+│    ┆            ┆                                ┆ [env: VERCTL_FORMAT]      │
+│ -q ┆ --quiet    ┆                                ┆ Suppress successful       │
+│    ┆            ┆                                ┆ pretty output [env:       │
+│    ┆            ┆                                ┆ VERCTL_QUIET]             │
+│    ┆ --stream   ┆                                ┆ Write each record when    │
+│    ┆            ┆                                ┆ the command produces it   │
+│    ┆            ┆                                ┆ [env: VERCTL_STREAM]      │
+│    ┆ --json     ┆                                ┆ Shorthand for `--format   │
+│    ┆            ┆                                ┆ json` [env: VERCTL_JSON]  │
+│    ┆ --color    ┆ [auto|always|never]            ┆ Pretty-output colour      │
+│    ┆            ┆                                ┆ policy. JSON never        │
+│    ┆            ┆                                ┆ contains ANSI [default:   │
+│    ┆            ┆                                ┆ auto] [env: VERCTL_COLOR] │
+│    ┆ --no-color ┆                                ┆ Force colourless pretty   │
+│    ┆            ┆                                ┆ output. Wins over         │
+│    ┆            ┆                                ┆ `--color`                 │
+└────┴────────────┴────────────────────────────────┴───────────────────────────┘
+
+Input
+┌──┬────────────────┬────────────────────────┬─────────────────────────────────┐
+│  ┆ --input        ┆ FILE                   ┆ Fill this command's arguments   │
+│  ┆                ┆                        ┆ from a document; `-` reads      │
+│  ┆                ┆                        ┆ stdin [env: VERCTL_INPUT]       │
+│  ┆ --input-format ┆ [toml|yaml|jsonc|json] ┆ The document's format, which    │
+│  ┆                ┆                        ┆ stdin needs; a file's extension │
+│  ┆                ┆                        ┆ names it otherwise [env:        │
+│  ┆                ┆                        ┆ VERCTL_INPUT_FORMAT]            │
+└──┴────────────────┴────────────────────────┴─────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

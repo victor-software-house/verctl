@@ -179,16 +179,16 @@ pub(super) fn parse_entitlements_xml(xml: &str) -> Result<BTreeMap<String, Entit
         .rfind("</dict>")
         .context("entitlements XML does not contain </dict>")?;
     ensure!(end >= start, "malformed <dict> in entitlements XML");
-    let mut cursor = &xml[start..end];
+    let mut cursor = xml
+        .get(start..end)
+        .context("malformed <dict> in entitlements XML")?;
     let mut map = BTreeMap::new();
-    while let Some(key_pos) = cursor.find("<key>") {
-        let after_key = &cursor[key_pos + "<key>".len()..];
-        let key_end = after_key
-            .find("</key>")
+    while let Some((_, after_key)) = cursor.split_once("<key>") {
+        let (raw_key, after_close) = after_key
+            .split_once("</key>")
             .context("unterminated <key> in entitlements XML")?;
-        let key = unescape_xml(after_key[..key_end].trim());
-        let rest = after_key[key_end + "</key>".len()..].trim_start();
-        let (value, remaining) = parse_plist_entry(rest)?;
+        let key = unescape_xml(raw_key.trim());
+        let (value, remaining) = parse_plist_entry(after_close.trim_start())?;
         map.insert(key, value);
         cursor = remaining;
     }
@@ -203,50 +203,36 @@ fn parse_plist_entry(input: &str) -> Result<(EntitlementEntry, &str)> {
         return Ok((EntitlementEntry::Bool(false), rest));
     }
     if let Some(after) = input.strip_prefix("<string>") {
-        let end = after
-            .find("</string>")
+        let (inner, rest) = after
+            .split_once("</string>")
             .context("unterminated <string> in entitlements XML")?;
-        return Ok((
-            EntitlementEntry::Scalar(unescape_xml(&after[..end])),
-            &after[end + "</string>".len()..],
-        ));
+        return Ok((EntitlementEntry::Scalar(unescape_xml(inner)), rest));
     }
     if let Some(after) = input.strip_prefix("<integer>") {
-        let end = after
-            .find("</integer>")
+        let (inner, rest) = after
+            .split_once("</integer>")
             .context("unterminated <integer> in entitlements XML")?;
-        return Ok((
-            EntitlementEntry::Scalar(after[..end].trim().to_owned()),
-            &after[end + "</integer>".len()..],
-        ));
+        return Ok((EntitlementEntry::Scalar(inner.trim().to_owned()), rest));
     }
     if let Some(rest) = input.strip_prefix("<array/>") {
         return Ok((EntitlementEntry::Array(Vec::new()), rest));
     }
     if let Some(after) = input.strip_prefix("<array>") {
-        let end = after
-            .find("</array>")
+        let (mut slice, rest) = after
+            .split_once("</array>")
             .context("unterminated <array> in entitlements XML")?;
-        let body = &after[..end];
         let mut items = Vec::new();
-        let mut slice = body;
-        while let Some(pos) = slice.find("<string>") {
-            let item_start = &slice[pos + "<string>".len()..];
-            let item_end = item_start
-                .find("</string>")
+        while let Some((_, item_start)) = slice.split_once("<string>") {
+            let (item, next_slice) = item_start
+                .split_once("</string>")
                 .context("unterminated <string> inside <array>")?;
-            items.push(unescape_xml(&item_start[..item_end]));
-            slice = &item_start[item_end + "</string>".len()..];
+            items.push(unescape_xml(item));
+            slice = next_slice;
         }
-        return Ok((
-            EntitlementEntry::Array(items),
-            &after[end + "</array>".len()..],
-        ));
+        return Ok((EntitlementEntry::Array(items), rest));
     }
-    bail!(
-        "unsupported entitlement plist value starting with {:?}",
-        &input[..input.len().min(32)]
-    )
+    let preview: String = input.chars().take(32).collect();
+    bail!("unsupported entitlement plist value starting with {preview:?}")
 }
 
 fn unescape_xml(text: &str) -> String {
@@ -308,7 +294,7 @@ pub(super) fn verify_entitlements(
             },
             EntitlementMatcher::ExactSingleList(expected) => match value {
                 EntitlementEntry::Array(items) => ensure!(
-                    items.len() == 1 && items[0] == expected,
+                    matches!(items.as_slice(), [single] if single == expected),
                     "entitlement {:?} is {items:?}, expected single-element list [{expected:?}]",
                     check.key
                 ),

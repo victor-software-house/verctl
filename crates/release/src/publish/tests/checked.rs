@@ -5,7 +5,7 @@ use std::time::Duration;
 use indoc::{formatdoc, indoc};
 use verctl_core::config::Config;
 use verctl_core::registry_token::RegistryToken;
-use verctl_registry::{self as registry, CRATES_IO_INDEX, CratesIo};
+use verctl_registry::{CRATES_IO_INDEX, Check, CratesIo};
 use verctl_test_support::{Root, Suite};
 
 use crate::Writes;
@@ -38,7 +38,7 @@ fn script(dir: &Root<'_>, name: &str, body: &str) -> Vec<String> {
 
 /// An upload under `check` whose publisher records that it ran,
 /// prints `stderr`, then exits with `code`.
-fn upload(dir: &Root<'_>, code: u8, stderr: &str, check: registry::Check) -> Upload {
+fn upload(dir: &Root<'_>, code: u8, stderr: &str, check: Check) -> Upload {
     let ran = dir.path().join("published");
     let said = dir.file("stderr", stderr);
     let argv = script(
@@ -64,7 +64,7 @@ fn upload(dir: &Root<'_>, code: u8, stderr: &str, check: registry::Check) -> Upl
 
 /// A query that prints the version from its `listed_after`-th call on.
 /// It counts calls in a file and exits non-zero before that.
-fn query(dir: &Root<'_>, listed_after: u32) -> registry::Check {
+fn query(dir: &Root<'_>, listed_after: u32) -> Check {
     let calls = dir.path().join("calls");
     let argv = script(
         dir,
@@ -80,7 +80,7 @@ fn query(dir: &Root<'_>, listed_after: u32) -> registry::Check {
             exit 1
         "#, calls = calls.display()},
     );
-    registry::Check::Query {
+    Check::Query {
         argv,
         dir: dir.path().to_path_buf(),
     }
@@ -137,7 +137,7 @@ fn a_failed_publisher_fails_without_waiting() {
 fn without_a_check_a_zero_exit_publishes() {
     let suite = Suite::new("publish-checked-unchecked");
     let dir = suite.scenario("unchecked");
-    let upload = upload(&dir, 0, "", registry::Check::Unchecked);
+    let upload = upload(&dir, 0, "", Check::Unchecked);
     let note = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap();
     assert_eq!(note, None);
     assert!(ran(dir.path()));
@@ -159,7 +159,7 @@ fn the_publisher_and_its_query_run_with_the_registry_token() {
             printf '%s' "$CARGO_REGISTRIES_DEMO_TOKEN" > "{seen}"
         "#, seen = seen.display()},
     );
-    let check = registry::Check::Query {
+    let check = Check::Query {
         argv: script(
             &dir,
             "query",
@@ -203,8 +203,8 @@ fn a_rate_limit_names_the_crate_and_the_retry_time() {
     let upload = upload(&dir, 101, RATE_LIMITED, check);
     let error = publish_checked(&upload, None, CRATES_IO_INDEX, &NO_WAIT).unwrap_err();
     insta::assert_snapshot!(
-        format!("{error:#}"),
-        @"demo@0.4.6: the registry's rate limit stopped the upload (try again after Sat, 19 Oct 2026 01:23:45 GMT). No tag exists until the draft Release is published, after the last upload. Rerun release then: it skips every crate the registry already lists."
+        "rate_limit_names_crate_and_retry_time",
+        format!("{error:#}")
     );
 }
 
@@ -246,7 +246,7 @@ fn cooldown_script(
         version: "0.8.0-rc.2".into(),
         manifest: dir.path().join("Cargo.toml"),
         argv,
-        check: registry::Check::Unchecked,
+        check: Check::Unchecked,
         workspace_deps: workspace_deps.iter().map(|dep| (*dep).to_owned()).collect(),
         npm: None,
     }
@@ -319,7 +319,7 @@ fn an_entry_disables_cooldown_only_for_members_with_workspace_deps() {
         version: "0.8.0-rc.2".into(),
         manifest: dir.path().join("Cargo.toml"),
         argv: text_argv,
-        check: registry::Check::Unchecked,
+        check: Check::Unchecked,
         workspace_deps: Vec::new(),
         npm: None,
     };

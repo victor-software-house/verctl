@@ -3,7 +3,7 @@ use std::path::Path;
 use anyhow::{Result, bail};
 use verctl_test_support::{GitScenario, SnapshotScope, Suite, TestRepo, git};
 
-use super::super::{VersionCommit, tagged_commit};
+use super::super::{FetchDefault, VersionCommit, tagged_commit};
 use super::default_branch::{stock, track};
 use super::{add_origin, fixture, version_line, write_version};
 
@@ -21,7 +21,7 @@ fn ensure_origin_head_skips_fetch_when_the_ref_exists() {
     let (repo, sha) = fixture(&suite, "skip-fetch");
     repo.git(&["remote", "add", "origin", "https://127.0.0.1:1/nope.git"]);
     track(&repo, "main", &sha);
-    crate::ensure_origin_head(repo.path(), "main", &crate::FetchDefault::Origin).unwrap();
+    crate::ensure_origin_head(repo.path(), "main", &FetchDefault::Origin).unwrap();
     assert_eq!(
         repo.git(&["symbolic-ref", "refs/remotes/origin/HEAD"]),
         "refs/remotes/origin/main"
@@ -37,7 +37,7 @@ fn ensure_origin_head_fetches_a_missing_ref_from_origin() {
     let url = format!("file://{}", upstream.path().display());
     work.git(&["remote", "add", "origin", &url]);
 
-    crate::ensure_origin_head(work.path(), "main", &crate::FetchDefault::Origin).unwrap();
+    crate::ensure_origin_head(work.path(), "main", &FetchDefault::Origin).unwrap();
     work.git(&["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"]);
     assert_eq!(
         work.git(&["symbolic-ref", "refs/remotes/origin/HEAD"]),
@@ -72,7 +72,7 @@ fn a_shallow_clone_gets_the_history_that_holds_the_tagged_commit() {
     let error = tagged_commit(&work, &manifest, set, &version_line).unwrap_err();
     assert!(format!("{error:#}").contains("shallow"), "{error:#}");
 
-    crate::ensure_full_history(&work, "main", &crate::FetchDefault::Origin).unwrap();
+    crate::ensure_full_history(&work, "main", &FetchDefault::Origin).unwrap();
     let found = tagged_commit(&work, &manifest, set, &version_line).unwrap();
     assert_eq!(
         found,
@@ -89,7 +89,7 @@ fn a_full_clone_is_not_fetched_again() {
     let (repo, _) = fixture(&suite, "full-clone");
     // An origin that does not exist: a fetch would fail.
     repo.git(&["remote", "add", "origin", "file:///nonexistent/verctl"]);
-    crate::ensure_full_history(repo.path(), "main", &crate::FetchDefault::Origin).unwrap();
+    crate::ensure_full_history(repo.path(), "main", &FetchDefault::Origin).unwrap();
 }
 
 /// The `actions/checkout` pull request case: a depth-1 fetch of
@@ -135,7 +135,7 @@ fn a_pull_request_merge_checkout_compares_against_its_merge_base() {
         "{error:#}"
     );
 
-    crate::ensure_comparable(work.path(), "main", &crate::FetchDefault::Origin).unwrap();
+    crate::ensure_comparable(work.path(), "main", &FetchDefault::Origin).unwrap();
     let files = crate::files_on_merge_base(work.path(), &manifest, &candidates).unwrap();
     let base = files[0].as_deref().expect("Cargo.toml at the merge-base");
     assert_eq!(version_line(base).as_deref(), Some("0.0.2"));
@@ -148,7 +148,7 @@ fn a_full_clone_with_the_branch_is_not_fetched_for_a_comparison() {
     // An origin that does not exist: a fetch would fail.
     repo.git(&["remote", "add", "origin", "file:///nonexistent/verctl"]);
     track(&repo, "main", &sha);
-    crate::ensure_comparable(repo.path(), "main", &crate::FetchDefault::Origin).unwrap();
+    crate::ensure_comparable(repo.path(), "main", &FetchDefault::Origin).unwrap();
 }
 
 #[test]
@@ -160,7 +160,7 @@ fn a_full_clone_without_the_branch_fetches_it_for_a_comparison() {
     let url = format!("file://{}", upstream.path().display());
     work.git(&["remote", "add", "origin", &url]);
 
-    crate::ensure_comparable(work.path(), "main", &crate::FetchDefault::Origin).unwrap();
+    crate::ensure_comparable(work.path(), "main", &FetchDefault::Origin).unwrap();
     assert_eq!(work.git(&["rev-parse", "refs/remotes/origin/main"]), tip);
 }
 
@@ -173,7 +173,7 @@ fn fetched_default_branch_keeps_parents_for_ancestry() {
     let work = TestRepo::init(suite.scenario("work"));
     let url = format!("file://{}", upstream.path().display());
     work.git(&["remote", "add", "origin", &url]);
-    crate::ensure_origin_head(work.path(), "main", &crate::FetchDefault::Origin).unwrap();
+    crate::ensure_origin_head(work.path(), "main", &FetchDefault::Origin).unwrap();
     let first = work.git(&["rev-parse", "refs/remotes/origin/main"]);
     work.git(&["update-ref", "--no-deref", "HEAD", &first]);
 
@@ -184,7 +184,7 @@ fn fetched_default_branch_keeps_parents_for_ancestry() {
 
     work.git(&["update-ref", "-d", "refs/remotes/origin/main"]);
     work.git(&["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"]);
-    crate::ensure_origin_head(work.path(), "main", &crate::FetchDefault::Origin).unwrap();
+    crate::ensure_origin_head(work.path(), "main", &FetchDefault::Origin).unwrap();
     prove(work.path(), &stock()).unwrap();
 }
 

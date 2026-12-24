@@ -70,7 +70,7 @@ fn dfs_supersedes<'a>(
                 .iter()
                 .position(|&seen| seen == node)
                 .unwrap_or_default();
-            let mut cycle = stack[start..].to_vec();
+            let mut cycle = stack.get(start..).unwrap_or_default().to_vec();
             cycle.push(node);
             return Err(cycle);
         }
@@ -132,7 +132,12 @@ pub(super) fn resolve_promotion<'a>(fragments: &[&'a Fragment]) -> Result<Rollup
             && winner_idx != idx
         {
             superseded_indices.insert(idx);
-            let by_stem = active[winner_idx].stem().unwrap_or("?").to_owned();
+            let by_stem = active
+                .get(winner_idx)
+                .copied()
+                .and_then(Fragment::stem)
+                .unwrap_or("?")
+                .to_owned();
             superseded_fragments.push(SupersededEntry {
                 stem: stem.to_owned(),
                 by_stem,

@@ -13,8 +13,15 @@ pub(crate) fn index_path(name: &str) -> String {
     match name.len() {
         1 => format!("1/{name}"),
         2 => format!("2/{name}"),
-        3 => format!("3/{}/{name}", &name[..1]),
-        _ => format!("{}/{}/{name}", &name[..2], &name[2..4]),
+        3 => {
+            let first = name.get(..1).unwrap_or_default();
+            format!("3/{first}/{name}")
+        }
+        _ => {
+            let first = name.get(..2).unwrap_or_default();
+            let second = name.get(2..4).unwrap_or_default();
+            format!("{first}/{second}/{name}")
+        }
     }
 }
 
@@ -119,7 +126,9 @@ pub fn crates_io_baseline(base: &str, name: &str, current: &Version) -> Result<O
         .iter()
         .rev()
         .find(|(vers, yanked)| vers.pre.is_empty() && !yanked);
-    Ok(stable.or(released.last()).map(|(vers, _)| vers.clone()))
+    Ok(stable
+        .or_else(|| released.last())
+        .map(|(vers, _)| vers.clone()))
 }
 
 /// The logins of the user owners of `name`, from the crates.io API under

@@ -145,9 +145,10 @@ const STUB: &str = indoc! {r#"
 
 #[cfg(unix)]
 fn stub(root: &Root<'_>) -> PathBuf {
+    use std::fs::Permissions;
     use std::os::unix::fs::PermissionsExt;
     let path = root.file("bin/packslip", STUB);
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod");
+    fs::set_permissions(&path, Permissions::from_mode(0o755)).expect("chmod");
     path
 }
 

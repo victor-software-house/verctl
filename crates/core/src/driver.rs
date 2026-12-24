@@ -5,6 +5,7 @@ use std::path::Path;
 use anyhow::{Context, Result, anyhow, bail};
 use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::{CstInputValue, CstObject, CstRootNode};
+use semver::Version;
 use toml_edit::{DocumentMut, Item, value};
 
 use crate::{config, process};
@@ -73,7 +74,7 @@ fn read_version_file(raw: &str) -> Result<String> {
     if line.is_empty() {
         return Ok("0.0.0".to_owned());
     }
-    if semver::Version::parse(line).is_ok() {
+    if Version::parse(line).is_ok() {
         return Ok(line.to_owned());
     }
     bail!("contains {raw:?}, not one version and a newline")

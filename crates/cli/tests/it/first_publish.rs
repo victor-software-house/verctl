@@ -8,12 +8,12 @@ mod stage_missing;
 mod trust;
 mod zero_workspace;
 
-use std::fs::OpenOptions;
+use std::env;
+use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::{env, fs};
 
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
@@ -73,7 +73,7 @@ impl PublishResponder {
             .open(self.tools.join("tokens.log"))
             .unwrap();
         writeln!(log, "{name} {token}").unwrap();
-        fs::File::create(self.tools.join(format!("{name}.up"))).unwrap();
+        File::create(self.tools.join(format!("{name}.up"))).unwrap();
         ResponseTemplate::new(200).set_body_json(json!({
             "warnings": {
                 "invalid_categories": [],
@@ -168,7 +168,7 @@ impl<'suite> World<'suite> {
             .replace("__REAL__", &real)
             .replace("__TOOLS__", &tools);
         let cargo = self.tools.file("bin/cargo", script);
-        fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&cargo, Permissions::from_mode(0o755)).unwrap();
     }
 }
 

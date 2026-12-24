@@ -4,6 +4,7 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
+use gix::ObjectId;
 use gix::bstr::ByteSlice;
 use gix::objs::tree::EntryKind;
 
@@ -101,7 +102,7 @@ pub struct MergeBase {
     repo: gix::Repository,
     workdir: PathBuf,
     base_sha: String,
-    files: BTreeMap<String, (gix::ObjectId, EntryKind)>,
+    files: BTreeMap<String, (ObjectId, EntryKind)>,
     changed: BTreeSet<String>,
 }
 
@@ -177,9 +178,9 @@ impl MergeBase {
     /// uncommitted edit counts. A submodule compares by its commit on HEAD:
     /// an uncommitted submodule move is out of scope, since CI checks out a
     /// commit.
-    fn differs(&self, rel: &str, head: Option<&(gix::ObjectId, EntryKind)>) -> Result<bool> {
+    fn differs(&self, rel: &str, head: Option<&(ObjectId, EntryKind)>) -> Result<bool> {
         let base = self.files.get(rel);
-        let gitlink = |entry: Option<&(gix::ObjectId, EntryKind)>| {
+        let gitlink = |entry: Option<&(ObjectId, EntryKind)>| {
             entry.is_some_and(|(_, kind)| *kind == EntryKind::Commit)
         };
         if gitlink(base) || gitlink(head) {
@@ -252,6 +253,8 @@ impl MergeBase {
     /// written.
     pub fn write_to(&self, dir: &Path) -> Result<()> {
         #[cfg(unix)]
+        use std::fs::Permissions;
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt as _;
         for (rel, (_, kind)) in &self.files {
             let mode = match kind {
@@ -267,7 +270,7 @@ impl MergeBase {
             let bytes = self.base_bytes(rel)?.unwrap_or_default();
             fs::write(&path, bytes).with_context(|| format!("write {}", path.display()))?;
             #[cfg(unix)]
-            fs::set_permissions(&path, fs::Permissions::from_mode(mode))
+            fs::set_permissions(&path, Permissions::from_mode(mode))
                 .with_context(|| format!("chmod {}", path.display()))?;
             #[cfg(not(unix))]
             let _ = mode;
@@ -319,9 +322,7 @@ pub fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
 /// Every entry in `tree` other than a directory, by path, with its object and
 /// kind. A symlink or a submodule contains no bytes the version step writes, so
 /// the content check never replays one. It still lists one that changed.
-pub(crate) fn files_of(
-    tree: &gix::Tree<'_>,
-) -> Result<BTreeMap<String, (gix::ObjectId, EntryKind)>> {
+pub(crate) fn files_of(tree: &gix::Tree<'_>) -> Result<BTreeMap<String, (ObjectId, EntryKind)>> {
     Ok(tree
         .traverse()
         .breadthfirst
@@ -348,7 +349,7 @@ pub fn file_at(root: &Path, sha: &str, path: &Path) -> Result<Option<String>> {
     let repo = discover(root).context("reading a file at a commit needs a git repository")?;
     let rel = git_path(root, path, repo.workdir())
         .with_context(|| format!("{} is not in the repository", path.display()))?;
-    let id = gix::ObjectId::from_hex(sha.as_bytes()).with_context(|| format!("commit {sha}"))?;
+    let id = ObjectId::from_hex(sha.as_bytes()).with_context(|| format!("commit {sha}"))?;
     let commit = repo
         .find_commit(id)
         .with_context(|| format!("commit {sha} is not in the repository"))?;
@@ -380,7 +381,7 @@ pub fn files_named_at(
         .with_context(|| format!("resolve {}", dir.display()))?;
     let dir_rel = git_path(root, &dir, repo.workdir())
         .with_context(|| format!("{} is not in the repository", dir.display()))?;
-    let id = gix::ObjectId::from_hex(sha.as_bytes()).with_context(|| format!("commit {sha}"))?;
+    let id = ObjectId::from_hex(sha.as_bytes()).with_context(|| format!("commit {sha}"))?;
     let commit = repo
         .find_commit(id)
         .with_context(|| format!("commit {sha} is not in the repository"))?;

@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use indoc::{formatdoc, indoc};
 use serde_json::{Value, json};
-use verctl::members::{self, WorkspaceMetadata};
+use verctl::members::{self, WorkspaceMetadata, members};
 use verctl::registry::publish::read_new_crate;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
@@ -499,7 +499,7 @@ fn verctl_members_matches_pinned_cargo_metadata_on_fixture_and_self() {
         ))
     );
 
-    let ordered = members::members(&root_manifest).unwrap();
+    let ordered = members(&root_manifest).unwrap();
     let names: Vec<&str> = ordered.iter().map(|member| member.name.as_str()).collect();
     let core_pos = names.iter().position(|&name| name == "demo-core").unwrap();
     let app_pos = names.iter().position(|&name| name == "demo-app").unwrap();

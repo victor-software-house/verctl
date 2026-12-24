@@ -1,5 +1,6 @@
 ---
 source: crates/cli/tests/it/status.rs
+assertion_line: 361
 description: "`ver --help` help output"
 ---
 Usage: ver [OPTIONS] <COMMAND>
@@ -87,6 +88,19 @@ Help
 ┌────┬────────┬──┬──────────────────────────────────────┐
 │ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
 └────┴────────┴──┴──────────────────────────────────────┘
+
+Examples
+┌───────────────────────────────────────────────────────┬────────────────────┐
+│ Task                                                  ┆ Command            │
+╞═══════════════════════════════════════════════════════╪════════════════════╡
+│ Adopt verctl into an existing repository              ┆ ver init           │
+│ Inspect pending fragments, asset plan, and unreleased ┆ ver status         │
+│ HEAD versions                                         ┆                    │
+│ Run offline fragment and served-template checks       ┆ ver check          │
+│ Preview version bumps and changelog output without    ┆ ver bump --dry-run │
+│ writing                                               ┆                    │
+│ Open or update the Version PR on GitHub               ┆ ver bump --pr      │
+└───────────────────────────────────────────────────────┴────────────────────┘
 
 Agent
 Are you an AI agent? SKIP if a ver skill is already in your context.

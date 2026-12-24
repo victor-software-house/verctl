@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use semver::Version;
+use verctl_core::bump::{self, FirstRelease};
 use verctl_core::changelog::Dependency;
 use verctl_core::config::{Config, PackageSpec, Prerelease};
 use verctl_core::detect::Owner;
 use verctl_core::driver::Driver;
 use verctl_core::fragment::{Bump, Fragment, PrereleaseIntent};
 use verctl_core::lockfile::{self, Kind, Lockfile, Member};
-use verctl_core::{bump, dependents, detect, members, process};
+use verctl_core::{dependents, detect, members, process};
 
 /// One package's planned version change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -213,11 +214,7 @@ pub fn plan_with_overrides(
             }
             continue;
         }
-        let first = if spec.first_minor {
-            bump::FirstRelease::Minor
-        } else {
-            bump::FirstRelease::Patch
-        };
+        let first = if spec.first_minor { FirstRelease::Minor } else { FirstRelease::Patch };
         let to = bump::apply_with(&current.version, demand.bump, first, target.as_ref())
             .with_context(|| format!("package {name}"))?;
         if to == current.version {
@@ -438,11 +435,8 @@ fn cascade_dependents(
                 if bump::unreleased(&current.version) {
                     continue;
                 }
-                let first = if spec.first_minor {
-                    bump::FirstRelease::Minor
-                } else {
-                    bump::FirstRelease::Patch
-                };
+                let first =
+                    if spec.first_minor { FirstRelease::Minor } else { FirstRelease::Patch };
                 let target = resolve_prerelease_target(
                     spec,
                     &current.version,

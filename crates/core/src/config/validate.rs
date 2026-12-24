@@ -3,12 +3,13 @@ use std::ffi::OsStr;
 use std::path::Path;
 
 use ctl_core::validate;
+use garde::Error;
 
 use super::{
     Config, NAME_PLACEHOLDER, PLACEHOLDER, PackageSpec, PinPattern, Prepare, Prerelease,
     ReleaseCheck,
 };
-use crate::publisher_spec::{self as publisher, PublisherSpec, RELEASE_ONLY};
+use crate::publisher_spec::{self as publisher, PublisherSpec, RELEASE_ONLY, publisher_name};
 
 /// Where the version goes, said once: no placeholder is a spelling that tracks
 /// nothing, two is a spelling with no single version to put anywhere.
@@ -19,7 +20,7 @@ pub(super) fn every_pattern_says_where_the_version_goes(
     for (id, pattern) in patterns {
         let found = pattern.r#match.matches(PLACEHOLDER).count();
         if found != 1 {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "{id}: match says {PLACEHOLDER} {found} times, and must say it once"
             )));
         }
@@ -49,7 +50,7 @@ pub(super) fn every_pattern_bounds_the_version(
             continue;
         }
         if let Some(problem) = unbounded(before, after, pattern) {
-            return Err(garde::Error::new(format!("{id}: {problem}")));
+            return Err(Error::new(format!("{id}: {problem}")));
         }
     }
     Ok(())
@@ -119,7 +120,7 @@ pub(super) fn every_pattern_is_listed(
         .collect();
     for id in patterns.keys() {
         if !listed.contains(id.as_str()) {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "{id:?} is declared and no pin lists it"
             )));
         }
@@ -135,7 +136,7 @@ pub(super) fn none_is_not_a_publisher(
     _: &Config,
 ) -> garde::Result {
     if publishers.contains_key(RELEASE_ONLY) {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "publishers.none is reserved for release-only packages; rename that publisher",
         ));
     }
@@ -149,7 +150,7 @@ pub(super) fn no_unknown_package_keys(packages: &[PackageSpec], _: &Config) -> g
     for package in packages {
         if !package.unknown.is_empty() {
             let keys: Vec<&str> = package.unknown.iter().map(String::as_str).collect();
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "package {:?} has {} verctl does not read: {}; check the spelling",
                 package.name,
                 if keys.len() == 1 { "a key" } else { "keys" },
@@ -177,7 +178,7 @@ fn owners_problem(owners: &[String]) -> Option<String> {
 
 /// The top-level `owners`, when set.
 pub(super) fn owners_are_logins(owners: &[String], _: &Config) -> garde::Result {
-    owners_problem(owners).map_or_else(|| Ok(()), |problem| Err(garde::Error::new(problem)))
+    owners_problem(owners).map_or_else(|| Ok(()), |problem| Err(Error::new(problem)))
 }
 
 /// Each package's own `owners`, named as `packages[<name>].owners`, because
@@ -185,7 +186,7 @@ pub(super) fn owners_are_logins(owners: &[String], _: &Config) -> garde::Result 
 pub(super) fn package_owners_are_logins(packages: &[PackageSpec], _: &Config) -> garde::Result {
     for package in packages {
         if let Some(problem) = package.owners.as_deref().and_then(owners_problem) {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "packages[{name}].owners {problem}",
                 name = package.name
             )));
@@ -204,7 +205,7 @@ pub(super) fn each_release_check_once(checks: &[ReleaseCheck], _: &Config) -> ga
         .map_or_else(
             || Ok(()),
             |check| {
-                Err(garde::Error::new(format!(
+                Err(Error::new(format!(
                     "lists {:?} twice; remove one",
                     check.name()
                 )))
@@ -216,7 +217,7 @@ pub(super) fn each_release_check_once(checks: &[ReleaseCheck], _: &Config) -> ga
 /// file that is not a workflow could never match an entry.
 pub(super) fn a_workflow_file_name(name: &str, config: &Config) -> garde::Result {
     if validate::one_file_name(name, config).is_err() {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "must be a file name under .github/workflows/, such as release.yml, with no directory",
         ));
     }
@@ -224,7 +225,7 @@ pub(super) fn a_workflow_file_name(name: &str, config: &Config) -> garde::Result
         .extension()
         .is_some_and(|extension| extension == "yml" || extension == "yaml")
     {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "must name a workflow file, ending in .yml or .yaml",
         ));
     }
@@ -240,7 +241,7 @@ pub(super) fn a_prerelease_is_lowercase_letters(
 ) -> garde::Result {
     for package in packages {
         if let Some(tag) = package.prerelease.as_ref().filter(|tag| !tag.is_valid()) {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "package {:?} has prerelease {:?}, which is not a tag; {}",
                 package.name,
                 tag.as_str(),
@@ -259,10 +260,10 @@ pub(super) fn release_only_names_no_registry(
     config: &Config,
 ) -> garde::Result {
     for package in packages {
-        if publisher::publisher_name(config, package) == RELEASE_ONLY
+        if publisher_name(config, package) == RELEASE_ONLY
             && (package.registry.is_some() || package.publish.is_some())
         {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "package {:?} has publisher: none, which uploads to no registry; remove its registry and publish",
                 package.name
             )));
@@ -280,7 +281,7 @@ pub(super) fn publish_options_fit_the_publisher(
 ) -> garde::Result {
     for package in packages {
         if let Err(problem) = publisher::check_options(config, package) {
-            return Err(garde::Error::new(problem));
+            return Err(Error::new(problem));
         }
     }
     Ok(())
@@ -299,7 +300,7 @@ pub(super) fn a_marker_names_no_driver(packages: &[PackageSpec], _: &Config) -> 
                 || spec.read.is_some()
                 || spec.write.is_some())
         {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "package {:?} has marker: true, which reads the version from its marker line; remove its driver, format, keys, read, and write",
                 package.name
             )));
@@ -324,7 +325,7 @@ pub(super) fn python_names_its_publisher(
             && package.effective_publish_step(config).is_none()
             && !config.publishers.contains_key(&package.name)
         {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "package {:?} needs a publisher: verctl has no stock Python publisher; set publisher to a publishers entry, an ecosystem with publish, or none to release on GitHub only",
                 package.name
             )));
@@ -336,7 +337,7 @@ pub(super) fn python_names_its_publisher(
 pub(super) fn each_id_is_declared(ids: &[String], config: &Config) -> garde::Result {
     for id in ids {
         if !config.patterns.contains_key(id) {
-            return Err(garde::Error::new(format!("no patterns.{id}")));
+            return Err(Error::new(format!("no patterns.{id}")));
         }
     }
     Ok(())
@@ -347,7 +348,7 @@ pub(super) fn no_id_is_listed_twice(ids: &[String], _: &Config) -> garde::Result
     let mut seen = BTreeSet::new();
     for id in ids {
         if !seen.insert(id.as_str()) {
-            return Err(garde::Error::new(format!("lists {id:?} twice")));
+            return Err(Error::new(format!("lists {id:?} twice")));
         }
     }
     Ok(())
@@ -360,7 +361,7 @@ pub(super) fn pin_package_is_declared(package: &str, config: &Config) -> garde::
     if config.packages.iter().any(|entry| entry.name == package) {
         return Ok(());
     }
-    Err(garde::Error::new(format!(
+    Err(Error::new(format!(
         "{package:?} is not a declared package; name one listed under packages"
     )))
 }
@@ -373,7 +374,7 @@ pub(super) fn something_to_rewrite(
         if tool.is_some() || !ids.is_empty() {
             return Ok(());
         }
-        Err(garde::Error::new("needs a tool or a pattern to rewrite"))
+        Err(Error::new("needs a tool or a pattern to rewrite"))
     }
 }
 
@@ -384,30 +385,28 @@ pub(super) fn tag_template_placeholders(template: &str, _: &Config) -> garde::Re
     let mut saw_version = false;
     let mut saw_name = false;
     let mut rest = template;
-    while let Some(start) = rest.find('{') {
-        let after = &rest[start + 1..];
-        let Some(end) = after.find('}') else {
-            return Err(garde::Error::new("has an opening '{' with no closing '}'"));
+    while let Some((_, after)) = rest.split_once('{') {
+        let Some((name, tail)) = after.split_once('}') else {
+            return Err(Error::new("has an opening '{' with no closing '}'"));
         };
-        let name = &after[..end];
         match name {
             "version" => saw_version = true,
             "name" => saw_name = true,
             _ => {
-                return Err(garde::Error::new(format!(
+                return Err(Error::new(format!(
                     "names {{{name}}}, and the only placeholders are {PLACEHOLDER} and {NAME_PLACEHOLDER}"
                 )));
             }
         }
-        rest = &after[end + 1..];
+        rest = tail;
     }
     if !saw_version && !saw_name {
-        return Err(garde::Error::new(format!(
+        return Err(Error::new(format!(
             "has no placeholder — put {PLACEHOLDER} where the version goes"
         )));
     }
     if !saw_version {
-        return Err(garde::Error::new(format!(
+        return Err(Error::new(format!(
             "must say {PLACEHOLDER} — a tag with only {NAME_PLACEHOLDER} cannot date a release"
         )));
     }
@@ -415,7 +414,7 @@ pub(super) fn tag_template_placeholders(template: &str, _: &Config) -> garde::Re
         .replace(PLACEHOLDER, "")
         .replace(NAME_PLACEHOLDER, "");
     if leftover.contains('{') || leftover.contains('}') {
-        return Err(garde::Error::new(format!(
+        return Err(Error::new(format!(
             "has a '{{' or '}}' that is not {PLACEHOLDER} or {NAME_PLACEHOLDER}"
         )));
     }
@@ -427,7 +426,7 @@ pub(super) fn tag_template_placeholders(template: &str, _: &Config) -> garde::Re
 /// label; a file that still sets it is told to delete it.
 pub(super) fn no_version_label(prepare: &Prepare, _: &Config) -> garde::Result {
     if prepare.version_label {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "prepare.version_label is removed: the Version PR is no longer labeled; delete this key",
         ));
     }
@@ -436,8 +435,8 @@ pub(super) fn no_version_label(prepare: &Prepare, _: &Config) -> garde::Result {
 
 /// A declared hook argv must name at least a non-empty program.
 pub(super) fn non_empty_hook_argv(argv: &[String], _: &Config) -> garde::Result {
-    if argv.is_empty() || argv[0].trim().is_empty() {
-        return Err(garde::Error::new(
+    if argv.first().is_none_or(|program| program.trim().is_empty()) {
+        return Err(Error::new(
             "must name a program (at least one non-empty argument), or be omitted",
         ));
     }

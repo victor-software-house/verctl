@@ -1,8 +1,9 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::{env, fs, io, process, str};
+use std::{env, fs, process, str};
 
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -307,8 +308,7 @@ impl Scratch {
             match fs::create_dir(&dir) {
                 Ok(()) => break dir,
                 Err(error)
-                    if error.kind() == io::ErrorKind::AlreadyExists
-                        && attempts < SCRATCH_ATTEMPTS => {}
+                    if error.kind() == ErrorKind::AlreadyExists && attempts < SCRATCH_ATTEMPTS => {}
                 Err(error) => {
                     return Err(error).with_context(|| format!("create {}", dir.display()));
                 }

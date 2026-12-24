@@ -336,7 +336,12 @@ pub(super) fn rate_limited(message: &str) -> Option<RateLimit> {
             retry_at: None,
         });
     };
-    let rest = &message[at + marker.len()..];
+    let Some(rest) = message.get(at + marker.len()..) else {
+        return Some(RateLimit {
+            retry_after: None,
+            retry_at: None,
+        });
+    };
     if let Some((instant, matched)) = http_date::parse_prefix(rest) {
         return Some(RateLimit {
             retry_after: Some(matched.to_owned()),
@@ -349,7 +354,13 @@ pub(super) fn rate_limited(message: &str) -> Option<RateLimit> {
         .min()
         .unwrap_or(rest.len());
     Some(RateLimit {
-        retry_after: Some(rest[..end].trim().trim_end_matches('.').to_owned()),
+        retry_after: Some(
+            rest.get(..end)
+                .unwrap_or(rest)
+                .trim()
+                .trim_end_matches('.')
+                .to_owned(),
+        ),
         retry_at: None,
     })
 }

@@ -56,12 +56,13 @@ pub fn parse_heading_version(line: &str) -> Option<Version> {
         .and_then(|trimmed| trimmed.rsplit_once("]("))
         && let Some(open) = before_url.rfind('[')
         && (open == 0
-            || before_url[..open]
-                .chars()
-                .next_back()
+            || before_url
+                .get(..open)
+                .and_then(|prefix| prefix.chars().next_back())
                 .is_some_and(char::is_whitespace))
+        && let Some(linked) = without_date.get(open..)
     {
-        &without_date[open..]
+        linked
     } else {
         without_date.split_whitespace().last()?
     };
@@ -286,7 +287,9 @@ fn fallback_compare_url(
     let versions = changelog_versions(changelog, name);
     let pos = versions.iter().position(|&listed| listed == version)?;
     let is_stable = Version::parse(version).is_ok_and(|ver| ver.pre.is_empty());
-    let previous = versions[pos + 1..]
+    let previous = versions
+        .get(pos + 1..)
+        .unwrap_or_default()
         .iter()
         .copied()
         .find(|listed| !is_stable || Version::parse(listed).is_ok_and(|ver| ver.pre.is_empty()))

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use anyhow::{Context, Result};
 use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_github as github;
-use verctl_registry::{self as registry, PublishAccess};
+use verctl_registry::{self as registry, Check, PublishAccess};
 
 use super::assets::{Completion, DeclaredAssets, ReleaseHandle, TagRelease, finish_releases};
 use super::burst::CrateSlot;
@@ -30,7 +30,7 @@ fn deferred_trustpub_only_crate(
     if !new_crates.is_on() || registry_token.is_none_or(RegistryToken::has_trusted_publishing) {
         return Ok(None);
     }
-    let registry::Check::CratesIo { name } = &upload.check else {
+    let Check::CratesIo { name } = &upload.check else {
         return Ok(None);
     };
     if registry::crates_io_trustpub_only(api, name)? == Some(PublishAccess::TrustedOnly) {
@@ -57,12 +57,8 @@ pub(super) struct UploadPolicy<'a> {
 
 fn crate_or_package_name(upload: &Upload) -> String {
     match &upload.check {
-        registry::Check::CratesIo { name } | registry::Check::Npm { registry: _, name } => {
-            name.clone()
-        }
-        registry::Check::Query { argv: _, dir: _ } | registry::Check::Unchecked => {
-            upload.name.clone()
-        }
+        Check::CratesIo { name } | Check::Npm { registry: _, name } => name.clone(),
+        Check::Query { argv: _, dir: _ } | Check::Unchecked => upload.name.clone(),
     }
 }
 
@@ -79,7 +75,7 @@ pub(super) fn upload_action(
     deferred: &[String],
 ) -> Result<UploadAction> {
     let token = policy.registry_token.map(|tok| tok.env().1);
-    let already_listed = !matches!(&upload.check, registry::Check::Unchecked)
+    let already_listed = !matches!(&upload.check, Check::Unchecked)
         && upload
             .check
             .lists_with_token(policy.crates_io.index, &upload.version, query_env, token)
@@ -135,19 +131,19 @@ pub(super) fn eligible_stage_uploads<'a>(
         let mut kept = Vec::new();
         for upload in runs {
             let is_eligible = match &upload.check {
-                registry::Check::CratesIo { name } => {
+                Check::CratesIo { name } => {
                     !blocked.contains(name)
                         && !upload
                             .workspace_deps
                             .iter()
                             .any(|dep| blocked.contains(dep))
                 }
-                registry::Check::Npm {
+                Check::Npm {
                     registry: _,
                     name: _,
                 }
-                | registry::Check::Query { argv: _, dir: _ }
-                | registry::Check::Unchecked => false,
+                | Check::Query { argv: _, dir: _ }
+                | Check::Unchecked => false,
             };
             if is_eligible {
                 kept.push(upload.clone());

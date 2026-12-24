@@ -127,8 +127,8 @@ fn run_interactive_step_template_driver_chains_429_and_401_cleanly() {
         SessionRetryConfig::default(),
         &mut failing_otp,
         |_| anyhow::bail!("500 registry error"),
-        |_op, _urls| unreachable!("error path does not prompt"),
-        |_| unreachable!("error path does not sleep"),
+        |_op, _urls| panic!("error path does not prompt"),
+        |_| panic!("error path does not sleep"),
     )
     .expect_err("propagates call error");
     assert_snapshot!(err.to_string(), @"500 registry error");
