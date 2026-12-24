@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use bytes::Bytes;
 use ctl_core::forge::github::generated::client::ReposGetReleaseParams;
 use ctl_core::forge::github::{GitHubClient, GitHubError};
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
@@ -72,7 +73,7 @@ pub(crate) async fn post_release_asset(
     release_id: u64,
     upload_url: &str,
     name: &str,
-    body: bytes::Bytes,
+    body: Bytes,
 ) -> Result<Result<UploadedAsset, GitHubError>> {
     let fetched;
     let template = if upload_url.is_empty() {

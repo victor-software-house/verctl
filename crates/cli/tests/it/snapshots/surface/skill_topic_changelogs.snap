@@ -1,0 +1,27 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 6
+expression: __ctl_rendered
+---
+# ver skill: changelogs
+
+Askama/MiniJinja changelog surfaces, Version PR branch targeting, ver check modes, and release gate labels
+
+## Changelogs and release notes
+
+- Built-in Markdown templates (`CHANGELOG.md`, Version PR bodies, GitHub Releases, and `$GITHUB_STEP_SUMMARY`) compile in via Askama; optional repository overrides (`changelog.template`, `proposal.template`, `release_notes.template`) render through MiniJinja, and `release_notes.headline` sets a GitHub Release headline.
+- Each section includes an ISO `YYYY-MM-DD` date (`changelog.dates = false` disables), a GitHub compare link, period-terminated entries linked to PR or commit, and fork contributor bylines outside `changelog.internal_authors`.
+
+## Version PRs and ver check modes
+
+`ver bump` writes bumps locally (`--dry-run` previews). `ver bump --pr` targets `GITHUB_REF_NAME`, else `VERCTL_DEFAULT_BRANCH`, else `origin/HEAD` (never guessing `main`), rewrites out-of-range workspace dependents, refreshes lockfiles, applies pins and templates, prepends changelogs, deletes consumed fragments, creates GitHub-Verified commits via GraphQL (falling back to Smart HTTP on mode/symlink edits), and closes stale Version PRs when no fragments remain.
+
+`ver check [CHECK]...` runs selected checks from `fragments`, `served`, `versions`, `registry`, and `trust` (bare runs `fragments` and `served`; `-a` runs all):
+
+- `fragments`: validates pending fragments and bump plans.
+- `served`: fails when `[[pins]]` or `.config/templates/` outputs drift from `HEAD` (fix with `ver render`).
+- `versions`: outside `verctl/release/<base>`, fails hand-edited versions, changelogs, or publish-setting diffs; on the Version PR branch, replays `ver bump` from merge-base and fails unexplained drift.
+- `registry`: verifies crates.io existence, `owners`, and `trustpub_only`, and on PR/merge_group enforces the release gate (waiting up to `--release-wait` seconds, default 1800). Label `verctl: repair-release` passes the gate for CI/release plumbing repairs; `verctl: bypass-gate` bypasses only the gate.
+- `trust`: requires `VERCTL_OWNER_TOKEN` and verifies GitHub trusted publisher entries (`release_workflow`, default `release.yml`) and `trustpub_only`.
+
+[ver:skill:changelogs] end of topic v<VERSION>

@@ -6,8 +6,9 @@
 //! ecosystems) shares one tested state machine and one error vocabulary while
 //! keeping transport and wire-format details isolated per provider.
 
+use std::error::Error;
+use std::fmt;
 use std::time::Duration;
-use std::{error, fmt};
 
 use crate::npm::WebAuthUrls;
 
@@ -146,7 +147,7 @@ impl fmt::Display for RegistryError {
     }
 }
 
-impl error::Error for RegistryError {}
+impl Error for RegistryError {}
 
 /// Retry bounds and fallback delay for interactive registry sessions (publish
 /// and trust API calls that may encounter `401` 2FA OTP challenges or `429`

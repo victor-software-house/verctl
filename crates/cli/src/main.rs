@@ -5,10 +5,11 @@ use std::io::{self, IsTerminal};
 
 use anyhow::{Context, Result, bail};
 use ctl_core::prelude::*;
-use ctl_core::shell;
+#[cfg(target_env = "musl")]
+use mimalloc::MiMalloc;
 use semver::Version;
 use verctl::cli::{Cli, Command, ReleaseStep};
-use verctl::{env as ver_env, skill};
+use verctl::{app, env as ver_env};
 
 mod commands;
 mod presentation;
@@ -24,23 +25,7 @@ use presentation::Report;
 /// parallel work, so static musl release builds allocate with mimalloc.
 #[cfg(target_env = "musl")]
 #[global_allocator]
-static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
-fn app() -> App<Cli> {
-    skill::configure_meta(
-        App::<Cli>::new("ver")
-            .completion()
-            .mounted_as("ver")
-            .skill(skill::doc())
-            .view(|cli| {
-                if matches!(cli.command, Command::Completion(_)) {
-                    shell::view(cli.format.format)
-                } else {
-                    cli.format.view(cli.color.color())
-                }
-            }),
-    )
-}
+static ALLOCATOR: MiMalloc = MiMalloc;
 
 fn main() -> ExitCode {
     app().run(execute)

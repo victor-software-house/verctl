@@ -1,4 +1,4 @@
-use std::cell::OnceCell;
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail, ensure};
 use ctl_core::forge::github::generated::client::{
@@ -337,7 +337,7 @@ const MAX_RELEASE_PAGES: u32 = 10;
 /// is not in it.
 #[derive(Debug, Default)]
 pub struct ReleaseList {
-    listed: OnceCell<Vec<ReleaseRecord>>,
+    listed: OnceLock<Vec<ReleaseRecord>>,
 }
 
 impl ReleaseList {

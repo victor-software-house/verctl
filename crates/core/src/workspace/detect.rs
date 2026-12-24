@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use glob::Pattern;
+use glob::{Pattern, glob};
 use toml_edit::DocumentMut;
 
 use super::lockfile::{Format, Lockfile};
@@ -159,7 +159,7 @@ fn expand_exclude_pattern(ws_root: &Path, pattern: &str) -> Vec<PathBuf> {
             return Vec::new();
         };
         let escaped = format!("{}/{trimmed}", Pattern::escape(root_str));
-        let Ok(paths) = glob::glob(&escaped) else {
+        let Ok(paths) = glob(&escaped) else {
             return Vec::new();
         };
         paths.flatten().collect()

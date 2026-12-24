@@ -10,6 +10,7 @@ use gix::progress::Discard;
 use gix::status::tree_index::TrackRenames;
 use gix::status::{self, UntrackedFiles, index_worktree};
 use gix::worktree::stack::state::ignore::Source;
+use glob::Pattern;
 
 use crate::{discover, repo_covering};
 
@@ -112,7 +113,7 @@ pub(crate) fn project_prefix(repo: &gix::Repository, root: &Path) -> PathBuf {
 /// with a leading `./`).
 #[must_use]
 pub fn matches_stage(pattern: &str, rel: &str) -> bool {
-    glob::Pattern::new(pattern)
+    Pattern::new(pattern)
         .is_ok_and(|compiled| compiled.matches(rel) || compiled.matches(&format!("./{rel}")))
 }
 

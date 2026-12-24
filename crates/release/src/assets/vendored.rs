@@ -10,6 +10,7 @@ use verctl_core::{process, runners};
 use verctl_git as git;
 use verctl_github as github;
 
+use super::tarball::SymlinkPolicy;
 use super::{BUILD_TIMEOUT, GithubRow, MatrixOutput, expand, tarball, write_matrix_output};
 use crate::{forge, release};
 
@@ -181,7 +182,7 @@ pub fn build_vendored(plan: &VendoredPlan, id: &str, root: &Path) -> Result<Path
         &archive,
         &dir,
         &files,
-        tarball::SymlinkPolicy::PreserveRelativeInRoot,
+        SymlinkPolicy::PreserveRelativeInRoot,
     )?;
     Ok(archive)
 }

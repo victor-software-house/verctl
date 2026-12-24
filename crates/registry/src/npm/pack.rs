@@ -495,9 +495,10 @@ struct PackedContents {
 /// case-insensitive).
 fn is_readme_filename(name: &str) -> bool {
     let bytes = name.as_bytes();
-    bytes.len() >= 6
-        && bytes[..6].eq_ignore_ascii_case(b"readme")
-        && (bytes.len() == 6 || bytes[6] == b'.')
+    bytes
+        .get(..6)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"readme"))
+        && matches!(bytes.get(6), None | Some(b'.'))
 }
 
 fn read_packed_contents(tarball_path: &Path) -> Result<PackedContents> {

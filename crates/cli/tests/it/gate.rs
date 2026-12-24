@@ -323,16 +323,7 @@ async fn a_pull_request_blocks_on_a_partial_release() {
     let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
     let output = check(&suite, &repo, &github, &registry, &pull_request(&[]), &[]);
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!(raw_output(&output), @"
-    registry	failed, blocked by 1 incomplete release(s)
-
-    crate	state	owners	trusted
-    demo	ok	any-victor	not trusted
-
-    warning	demo: owner proof skipped; set owners in .config/ver.toml to prove them
-
-    error	`demo@0.4.0` is not fully released on the default branch; finish or repair that release first, label a release-plumbing repair PR `verctl: repair-release`, or label this pull request `verctl: bypass-gate` for a release that can never complete
-    ");
+    insta::assert_snapshot!("gate_blocks_on_partial_release", raw_output(&output));
 
     let json_output = check(
         &suite,
@@ -414,7 +405,7 @@ async fn the_wait_runs_out() {
         &["--release-wait", "1"],
     );
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!(raw_output(&output), @"ver: the release run https://github.com/acme/demo/actions/runs/1 was still running when the 1-second limit of --release-wait (VERCTL_RELEASE_WAIT) ran out; rerun this check once it ends, or raise the limit");
+    insta::assert_snapshot!("gate_release_wait_timeout", raw_output(&output));
 }
 
 /// The label bypasses the release gate with a notice that names it and the
@@ -651,7 +642,10 @@ async fn a_repair_label_is_refused_when_package_source_or_fragment_changed() {
         &[],
     );
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!(raw_output(&output), @"ver: label `verctl: repair-release` only applies to release-plumbing changes, not: src/lib.rs; move those edits to another pull request, or label this pull request `verctl: bypass-gate` for a release that can never complete");
+    insta::assert_snapshot!(
+        "gate_repair_label_refused_non_plumbing",
+        raw_output(&output)
+    );
 }
 
 #[tokio::test]

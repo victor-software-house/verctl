@@ -101,6 +101,8 @@ fn should_write_publisher(pkg: &DetectedPackage, publisher: &str) -> bool {
     }
 }
 
+const CARGO_LOCK_PREPARE_CMD: &[&str] = &["cargo", "update", "--workspace"];
+
 fn cargo_lock_prepare(
     selected: &[&DetectedPackage],
 ) -> Option<(&'static [&'static str], &'static str)> {
@@ -108,60 +110,67 @@ fn cargo_lock_prepare(
         pkg.ecosystem == PackageEcosystem::Cargo
             && pkg.lockfile_path.as_deref() == Some("Cargo.lock")
     });
-    has_cargo_lock.then_some((&["cargo", "update", "--workspace"][..], "Cargo.lock"))
+    has_cargo_lock.then_some((CARGO_LOCK_PREPARE_CMD, "Cargo.lock"))
 }
 
 fn render_ver_toml(selected: &[&DetectedPackage], options: &InitOptions) -> String {
     let mut doc = DocumentMut::new();
 
     if !options.owners.is_empty() {
-        doc["owners"] = value(string_array(&options.owners));
+        doc.insert("owners", value(string_array(&options.owners)));
     }
 
     if let Some((after, stage)) = cargo_lock_prepare(selected) {
-        let mut prepare = Table::new();
-        prepare["after"] = value(str_array(after));
-        prepare["stage"] = value(str_array(&[stage]));
-        doc["prepare"] = Item::Table(prepare);
+        doc.insert(
+            "prepare",
+            Item::Table(Table::from_iter([
+                ("after", value(str_array(after))),
+                ("stage", value(str_array(&[stage]))),
+            ])),
+        );
     }
 
     let mut packages = ArrayOfTables::new();
     for pkg in selected {
         let publisher = resolved_publisher(pkg, options);
-        let mut table = Table::new();
-        table["name"] = value(pkg.name.as_str());
-        table["path"] = value(pkg.path.as_str());
+        let mut table = Table::from_iter([
+            ("name", value(pkg.name.as_str())),
+            ("path", value(pkg.path.as_str())),
+        ]);
         if should_write_publisher(pkg, publisher) {
-            table["publisher"] = value(publisher);
+            table.insert("publisher", value(publisher));
         }
         if let Some(registry) = resolved_registry(pkg, publisher, options) {
-            table["registry"] = value(registry);
+            table.insert("registry", value(registry));
         }
         if let Some(pre) = &options.prerelease {
-            table["prerelease"] = value(pre.as_str());
+            table.insert("prerelease", value(pre.as_str()));
         }
         packages.push(table);
     }
-    doc["packages"] = Item::ArrayOfTables(packages);
+    doc.insert("packages", Item::ArrayOfTables(packages));
 
     append_internal_pins_toml(&mut doc, selected);
 
     if options.packslip == PackslipMode::Enabled && !options.targets.is_empty() {
-        let mut packslip = Table::new();
-        packslip["manifest"] = value(".config/packslip.toml");
-        packslip["attest"] = value(true);
-        doc["packslip"] = Item::Table(packslip);
+        doc.insert(
+            "packslip",
+            Item::Table(Table::from_iter([
+                ("manifest", value(".config/packslip.toml")),
+                ("attest", value(true)),
+            ])),
+        );
     }
 
     if !options.targets.is_empty() {
         let mut assets = Table::new();
         if let Some(bin) = &options.asset_bin {
-            assets["bin"] = value(bin.as_str());
+            assets.insert("bin", value(bin.as_str()));
         }
         for target in &options.targets {
-            assets[target.as_str()] = Item::Table(Table::new());
+            assets.insert(target.as_str(), Item::Table(Table::new()));
         }
-        doc["assets"] = Item::Table(assets);
+        doc.insert("assets", Item::Table(assets));
     }
 
     ensure_trailing_newline(doc.to_string())
@@ -184,22 +193,23 @@ fn append_internal_pins_toml(doc: &mut DocumentMut, selected: &[&DetectedPackage
             name = pin.crate_name,
             path = pin.member_path
         );
-        let mut entry = Table::new();
-        entry["match"] = value(pattern_match);
-        entry["occurrences"] = value("once");
-        entry["whole_line"] = value(true);
-        patterns[&id] = Item::Table(entry);
+        let entry = Table::from_iter([
+            ("match", value(pattern_match)),
+            ("occurrences", value("once")),
+            ("whole_line", value(true)),
+        ]);
+        patterns.insert(&id, Item::Table(entry));
         ids.push(id);
     }
-    doc["patterns"] = Item::Table(patterns);
+    doc.insert("patterns", Item::Table(patterns));
 
     let mut pins = ArrayOfTables::new();
-    let mut pin_table = Table::new();
-    pin_table["file"] = value("Cargo.toml");
-    pin_table["package"] = value(cargo_ws.name.as_str());
-    pin_table["patterns"] = value(string_array(&ids));
-    pins.push(pin_table);
-    doc["pins"] = Item::ArrayOfTables(pins);
+    pins.push(Table::from_iter([
+        ("file", value("Cargo.toml")),
+        ("package", value(cargo_ws.name.as_str())),
+        ("patterns", value(string_array(&ids))),
+    ]));
+    doc.insert("pins", Item::ArrayOfTables(pins));
 }
 
 fn render_ver_yaml(selected: &[&DetectedPackage], options: &InitOptions) -> String {
@@ -430,18 +440,23 @@ pub fn render_mise_toml(
             .context("parse existing mise.toml")?
     } else {
         let mut starter = DocumentMut::new();
-        starter["min_version"] = value(DEFAULT_MISE_MIN_VERSION);
-        let mut settings = Table::new();
-        settings["lockfile"] = value(true);
-        settings["locked"] = value(true);
-        starter["settings"] = Item::Table(settings);
+        starter.extend([
+            ("min_version", value(DEFAULT_MISE_MIN_VERSION)),
+            (
+                "settings",
+                Item::Table(Table::from_iter([
+                    ("lockfile", value(true)),
+                    ("locked", value(true)),
+                ])),
+            ),
+        ]);
         starter
     };
 
     if !doc.contains_key("tools") {
-        doc["tools"] = Item::Table(Table::new());
+        doc.insert("tools", Item::Table(Table::new()));
     }
-    let Some(tools) = doc["tools"].as_table_like_mut() else {
+    let Some(tools) = doc.get_mut("tools").and_then(Item::as_table_like_mut) else {
         bail!("existing mise.toml has a non-table [tools] entry");
     };
 
@@ -475,10 +490,11 @@ fn tool_version_of(item: &Item) -> Option<&str> {
 }
 
 fn lazy_tool_table(version: &str, bin: &str) -> InlineTable {
-    let mut table = InlineTable::new();
-    table.insert("version", Value::from(version));
-    table.insert("lazy", Value::from(true));
-    table.insert("lazy_bins", Value::Array(str_array(&[bin])));
+    let mut table = InlineTable::from_iter([
+        ("version", Value::from(version)),
+        ("lazy", Value::from(true)),
+        ("lazy_bins", Value::Array(str_array(&[bin]))),
+    ]);
     table.fmt();
     table
 }
@@ -535,7 +551,7 @@ pub fn render_release_workflow(inspection: &RepoInspection, options: &InitOption
 #[must_use]
 pub fn render_packslip_manifest(bin: &str) -> String {
     let mut doc = DocumentMut::new();
-    doc["bin"] = value(str_array(&[bin]));
+    doc.insert("bin", value(str_array(&[bin])));
     ensure_trailing_newline(doc.to_string())
 }
 

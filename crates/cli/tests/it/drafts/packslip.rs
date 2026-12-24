@@ -1,7 +1,8 @@
+use std::env;
+use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
-use std::{env, fs};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -137,7 +138,7 @@ fn two_target_packslip<'suite>(suite: &'suite Suite, name: &str) -> TestRepo<'su
         "#},
     );
     let stub = repo.root().file("bin/packslip", PACKSLIP_STUB);
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&stub, Permissions::from_mode(0o755)).unwrap();
     repo.file("Cargo.toml", manifest("1.2.0"))
         .file("packslip.toml", "bin = [\"demo\"]\n")
         .file(
@@ -313,7 +314,10 @@ async fn a_digest_mismatch_fails_before_packslip_runs() {
     let server = github_with_the_linux_tarball(&"0".repeat(64)).await;
     let output = release_packslip(repo.path(), &server);
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"ver: demo_1.2.0_linux_x64.tar.gz from the draft v1.2.0 hashes to 3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d, not the 0000000000000000000000000000000000000000000000000000000000000000 GitHub reports");
+    insta::assert_snapshot!(
+        "drafts_packslip_digest_mismatch",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(!repo.path().join("bin/record").exists());
     assert!(!repo.path().join("assets").join(LINUX).exists());
     assert_eq!(

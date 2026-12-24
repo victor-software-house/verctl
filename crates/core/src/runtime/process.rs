@@ -8,7 +8,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use std::{fmt, mem};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail};
 
 use crate::{env, registry_token};
 
@@ -187,20 +187,21 @@ fn apply_env(cmd: &mut Command, env: &[(&str, &str)]) {
     }
 }
 
-/// Builds a [`Command`] for `argv` in optional `dir` with credentials stripped
-/// and `env` applied.
+/// Builds a [`Command`] for `program` and `args` in optional `dir` with
+/// credentials stripped and `env` applied.
 ///
 /// Only non-interactive capture commands isolate their child in a fresh process
 /// group (`isolated = true`); inherited commands stay in the foreground group
 /// so terminal `SIGINT` (Ctrl-C) reaches them directly.
 fn build_command(
-    argv: &[String],
+    program: &str,
+    args: &[String],
     dir: Option<&Path>,
     env: &[(&str, &str)],
     group: ProcessGroup,
 ) -> Command {
-    let mut cmd = Command::new(&argv[0]);
-    cmd.args(&argv[1..]);
+    let mut cmd = Command::new(program);
+    cmd.args(args);
     if let Some(dir) = dir {
         cmd.current_dir(dir);
     }
@@ -215,11 +216,13 @@ fn inherit(
     env: &[(&str, &str)],
     timeout: Duration,
 ) -> Result<()> {
-    ensure!(!argv.is_empty(), "driver argv is empty");
+    let Some((program, rest)) = argv.split_first() else {
+        bail!("driver argv is empty");
+    };
     let (stderr_r, stderr_w) = io::pipe().context("command stderr pipe")?;
     let stdout_w = stderr_w.try_clone().context("clone command stderr pipe")?;
     let (abort, abort_reader) = AbortSignal::new().context("command abort pipe")?;
-    let mut cmd = build_command(argv, dir, env, ProcessGroup::Inherited);
+    let mut cmd = build_command(program, rest, dir, env, ProcessGroup::Inherited);
     cmd.stdin(Stdio::inherit())
         .stdout(Stdio::from(stdout_w))
         .stderr(Stdio::from(stderr_w));
@@ -260,9 +263,7 @@ fn inherit(
         clippy::map_err_ignore,
         reason = "a thread join error is a panic payload (`Box<dyn Any>`), not an `Error`, so it cannot be a source"
     )]
-    let stderr = tail
-        .join()
-        .map_err(|_| anyhow::anyhow!("stderr reader panicked"))?;
+    let stderr = tail.join().map_err(|_| anyhow!("stderr reader panicked"))?;
     if !status.success() {
         bail!(
             "command failed: {}: {}",
@@ -283,8 +284,10 @@ fn stream_tail(mut reader: impl Read) -> Vec<u8> {
         match reader.read(&mut chunk) {
             Ok(0) | Err(_) => return tail,
             Ok(read) => {
-                let _ = stderr.write_all(&chunk[..read]);
-                tail.extend_from_slice(&chunk[..read]);
+                if let Some(bytes) = chunk.get(..read) {
+                    let _ = stderr.write_all(bytes);
+                    tail.extend_from_slice(bytes);
+                }
                 if tail.len() > STDERR_TAIL {
                     tail.drain(..tail.len() - STDERR_TAIL);
                 }
@@ -413,11 +416,13 @@ fn capture_streams(
     timeout: Duration,
     output_limit: usize,
 ) -> Result<CapturedOutput> {
-    ensure!(!argv.is_empty(), "driver argv is empty");
+    let Some((program, rest)) = argv.split_first() else {
+        bail!("driver argv is empty");
+    };
     let (stdout_r, stdout_w) = io::pipe().context("driver stdout pipe")?;
     let (stderr_r, stderr_w) = io::pipe().context("driver stderr pipe")?;
     let (abort, abort_reader) = AbortSignal::new().context("driver abort pipe")?;
-    let mut cmd = build_command(argv, dir, env, ProcessGroup::Isolated);
+    let mut cmd = build_command(program, rest, dir, env, ProcessGroup::Isolated);
     cmd.stdin(if stdin.is_empty() { Stdio::null() } else { Stdio::piped() })
         .stdout(Stdio::from(stdout_w))
         .stderr(Stdio::from(stderr_w));
@@ -540,7 +545,9 @@ fn read_capped(mut reader: PipeReader, limit: usize) -> io::Result<CapRead> {
             drop(reader);
             return Ok(CapRead::Exceeded);
         }
-        buf.extend_from_slice(&chunk[..n]);
+        if let Some(bytes) = chunk.get(..n) {
+            buf.extend_from_slice(bytes);
+        }
     }
 }
 

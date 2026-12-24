@@ -1,11 +1,13 @@
 use std::time::Duration;
 
+use bytes::Bytes;
 use rstest::rstest;
 use verctl_test_support::Suite;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{NAME, OWNER, PUBLISHED, TAG, crab, draft_json, listed_releases, release_json, repo};
+use crate::Target;
 
 /// An upload goes to the Release id the run has, and never looks the
 /// tag up again, so a second draft with the same tag name is left alone.
@@ -64,9 +66,9 @@ async fn an_upload_goes_to_the_drafts_id_when_two_drafts_share_the_tag() {
     let url = crate::upload_release_asset_with(
         &crab(&uri),
         &repo(),
-        crate::Target::Id { id: 2, tag: TAG },
+        Target::Id { id: 2, tag: TAG },
         "app.tar.gz",
-        bytes::Bytes::from_static(b"tarball"),
+        Bytes::from_static(b"tarball"),
         &[Duration::ZERO; 2],
     )
     .await
@@ -96,9 +98,9 @@ async fn asset_uploads_send_content_type_by_extension(
     let url = crate::upload_release_asset_with(
         &crab(&uri),
         &repo(),
-        crate::Target::Id { id: 2, tag: TAG },
+        Target::Id { id: 2, tag: TAG },
         name,
-        bytes::Bytes::from_static(b"bytes"),
+        Bytes::from_static(b"bytes"),
         &[Duration::ZERO; 2],
     )
     .await
@@ -136,9 +138,9 @@ async fn upload(server: &MockServer) -> anyhow::Result<String> {
     crate::upload_release_asset_with(
         &crab(&server.uri()),
         &repo(),
-        crate::Target::Tag(TAG),
+        Target::Tag(TAG),
         "app_1.0.0_linux_x64.tar.gz",
-        bytes::Bytes::from_static(b"tarball"),
+        Bytes::from_static(b"tarball"),
         &[Duration::ZERO; 2],
     )
     .await

@@ -83,7 +83,10 @@ pub fn pr_body_with_promoted(changelog: &str, promoted: &[String]) -> Result<Str
         .char_indices()
         .nth(cut_budget)
         .map_or(body.len(), |(index, _)| index);
-    let kept = body[..cut_point(body, budget_end)].trim_end();
+    let kept = body
+        .get(..cut_point(body, budget_end))
+        .unwrap_or(body)
+        .trim_end();
     render_version_pr_body(&VersionPrBodyInput {
         changelog: kept,
         truncated: true,
@@ -221,15 +224,13 @@ fn normalized_promoted(promoted: &[String]) -> Vec<String> {
 /// from a pull request body.
 #[must_use]
 pub fn promoted_packages_in_body(body: &str) -> Vec<String> {
-    let Some(start) = body.rfind(PROMOTE_MARKER_PREFIX) else {
+    let Some((_, rest)) = body.rsplit_once(PROMOTE_MARKER_PREFIX) else {
         return Vec::new();
     };
-    let rest = &body[start + PROMOTE_MARKER_PREFIX.len()..];
-    let Some(end) = rest.find(PROMOTE_MARKER_SUFFIX) else {
+    let Some((list, _)) = rest.split_once(PROMOTE_MARKER_SUFFIX) else {
         return Vec::new();
     };
-    rest[..end]
-        .split(',')
+    list.split(',')
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
@@ -252,11 +253,13 @@ fn cut_point(body: &str, budget_end: usize) -> usize {
         fence = fence_after(fence, line);
         start += line.len();
     }
-    while let Some(last) = body[..cut].trim_end().lines().next_back() {
+    while let Some(trimmed) = body.get(..cut).map(str::trim_end)
+        && let Some(last) = trimmed.lines().next_back()
+    {
         if !is_heading(last) {
             break;
         }
-        cut = body[..cut].trim_end().len() - last.len();
+        cut = trimmed.len() - last.len();
     }
     cut
 }
@@ -269,12 +272,9 @@ fn is_heading(line: &str) -> bool {
     if line.len() - text.len() > 3 {
         return false;
     }
-    let hashes = text.chars().take_while(|&c| c == '#').count();
-    (1..=6).contains(&hashes)
-        && text[hashes..]
-            .chars()
-            .next()
-            .is_none_or(char::is_whitespace)
+    let after_hashes = text.trim_start_matches('#');
+    let hashes = text.len() - after_hashes.len();
+    (1..=6).contains(&hashes) && after_hashes.chars().next().is_none_or(char::is_whitespace)
 }
 
 /// An open fenced code block: its fence character and the fence's length.
@@ -287,8 +287,8 @@ fn fence_after(open: Option<Fence>, line: &str) -> Option<Fence> {
     let Some(marker) = text.chars().next().filter(|&c| c == '`' || c == '~') else {
         return open;
     };
-    let run = text.chars().take_while(|&c| c == marker).count();
-    let after = &text[run..];
+    let after = text.trim_start_matches(marker);
+    let run = text.len() - after.len();
     match open {
         None => (run >= 3 && !(marker == '`' && after.contains('`'))).then_some((marker, run)),
         Some((open_marker, open_run)) => {

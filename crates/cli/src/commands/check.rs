@@ -6,9 +6,10 @@ use ctl_core::formatdoc;
 use verctl::cli::{Check, CheckArgs, CiArgs, RenderArgs, SemverArgs};
 use verctl::config::{self, Config};
 use verctl::content::Inputs;
+use verctl::gate::Settings;
 use verctl::{
-    ci, forge, fragment, gate, pins, prepare, registry_check, registry_token, release,
-    semver_check, templates, trust_check, versions,
+    ci, forge, fragment, pins, prepare, registry_check, registry_token, release, semver_check,
+    templates, trust_check, versions,
 };
 
 use super::bump::{display_paths, versions_for_templates};
@@ -66,7 +67,7 @@ fn check_registry(
     config_path: &Path,
     root: &Path,
 ) -> Result<registry_check::Report> {
-    let settings = gate::Settings::new(
+    let settings = Settings::new(
         &args.crates_io_index,
         Duration::from_secs(args.release_wait),
     );

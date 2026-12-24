@@ -8,6 +8,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use super::staging::SIMPLE_CARGO;
 use super::{fixture, tree_names};
+use crate::IgnoredFiles;
 
 #[test]
 fn empty_paths_do_not_switch_head() {
@@ -44,7 +45,7 @@ fn write_commit_on_branch_removes_a_deleted_staged_path() {
         repo.path(),
         &[repo.path().join("Cargo.toml")],
         &["Cargo.lock".into()],
-        crate::IgnoredFiles::Skip,
+        IgnoredFiles::Skip,
     )
     .unwrap();
     let oid = write_commit(repo.path(), &staged).expect("deletion should commit");
@@ -121,7 +122,7 @@ fn base64(text: &str) -> String {
             chunk.get(1).copied().unwrap_or(0),
             chunk.get(2).copied().unwrap_or(0),
         ];
-        let joined = u32::from(bytes[0]) << 16 | u32::from(bytes[1]) << 8 | u32::from(bytes[2]);
+        let joined = (u32::from(bytes[0]) << 16) | (u32::from(bytes[1]) << 8) | u32::from(bytes[2]);
         for index in 0..4 {
             if index <= chunk.len() {
                 let sextet = (joined >> (18 - 6 * index)) & 0x3f;

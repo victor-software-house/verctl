@@ -1,4 +1,4 @@
-use std::fs;
+use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 
 use indoc::indoc;
@@ -214,7 +214,7 @@ fn a_template_that_says_nothing_about_mode_serves_0644() {
         "default-mode",
         &[(TEMPLATE_PATH, TEMPLATE), (SERVED, BEFORE)],
     );
-    fs::set_permissions(root.path().join(SERVED), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(root.path().join(SERVED), Permissions::from_mode(0o755)).unwrap();
     write(
         root.path(),
         &Templates::default(),

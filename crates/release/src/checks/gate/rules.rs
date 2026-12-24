@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use verctl_core::config::Config;
-use verctl_git as git;
+use verctl_git::{self as git, MergeBase};
 use verctl_github as github;
 
 use super::REPAIR_LABEL;
@@ -13,7 +13,7 @@ use crate::{forge, release};
 /// Changed paths relative to the default-branch merge-base that a
 /// [`REPAIR_LABEL`] pull request may not touch.
 pub(super) fn repair_disallowed_paths(root: &Path, config: &Config) -> Result<Vec<String>> {
-    let Some(base) = git::MergeBase::read(root, &git::release_branch_candidates())? else {
+    let Some(base) = MergeBase::read(root, &git::release_branch_candidates())? else {
         bail!(
             "label `{REPAIR_LABEL}` requires a merge-base with the default branch to verify only release-plumbing files changed"
         );

@@ -1,0 +1,6 @@
+---
+source: crates/cli/tests/it/content.rs
+assertion_line: 374
+expression: "redact_temp(&found.notices[0])"
+---
+the publish-setting rule is skipped: the config at the merge-base does not load: <temp>/.config/ver.yaml:2:3: prepare: prepare.version_label is removed: the Version PR is no longer labeled; delete this key

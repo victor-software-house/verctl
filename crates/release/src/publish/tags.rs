@@ -134,12 +134,13 @@ fn one_shared_tag(config: &Config, packages: &[Entry], prefix: Option<&str>) -> 
             "tags.template {template:?} has no {NAME_PLACEHOLDER}, so it can only name one tag, but this release has more than one version: {detail}"
         );
     }
-    let version = packages[0].version.as_str();
-    let tag = config.tags.render_with_prefix(version, None, prefix)?;
-    let title = packages.first().map_or_else(
-        || tag.clone(),
-        |entry| format!("{} {}", entry.name, entry.version),
-    );
+    let Some(first) = packages.first() else {
+        bail!("cannot plan a shared tag without packages");
+    };
+    let tag = config
+        .tags
+        .render_with_prefix(&first.version, None, prefix)?;
+    let title = format!("{} {}", first.name, first.version);
     Ok(TagPlan {
         tag,
         title,

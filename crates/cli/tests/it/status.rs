@@ -99,22 +99,20 @@ pub(super) fn row(name: &str, version: &str, commit: &str) -> serde_json::Value 
 /// both release from `C`.
 #[tokio::test]
 async fn packages_bumped_at_different_commits_are_planned_at_head() {
+    const CONFIG: &str = indoc! {r#"
+        packages:
+          - name: core
+            path: core/Cargo.toml
+            publisher: none
+          - name: app
+            path: app/Cargo.toml
+            publisher: none
+        tags:
+          template: "{name}@{version}"
+    "#};
     let suite = Suite::new("status-packages-different-commits");
     let repo = TestRepo::init(suite.scenario("multi"));
-    let _ = common::write_config(
-        repo.root(),
-        indoc! {r#"
-            packages:
-              - name: core
-                path: core/Cargo.toml
-                publisher: none
-              - name: app
-                path: app/Cargo.toml
-                publisher: none
-            tags:
-              template: "{name}@{version}"
-        "#},
-    );
+    let _ = common::write_config(repo.root(), CONFIG);
     for (package, version) in [("core", "0.3.0"), ("app", "0.2.0")] {
         repo.file(format!("{package}/Cargo.toml"), manifest(package, version));
     }

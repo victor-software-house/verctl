@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use indoc::indoc;
+use rstest::rstest;
 use verctl_core::config::{Config, IcloudEnvironment, MacosAppSource};
 use verctl_test_support::{SnapshotScope, Suite, fixtures};
 
@@ -24,7 +25,7 @@ fn fixture(name: &str) -> String {
 }
 
 #[test]
-fn export_options_plist_matches_fixture_and_rejects_bad_team_id() {
+fn export_options_plist_matches_fixture() {
     let extra = BTreeMap::from([(
         "com.example.demo.ext".to_owned(),
         "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee".to_owned(),
@@ -38,23 +39,44 @@ fn export_options_plist_matches_fixture_and_rejects_bad_team_id() {
     )
     .unwrap();
     assert_eq!(rendered, fixture("export-options-expected.plist"));
-
     assert_eq!(validate_team_id("TEAM123456").unwrap(), "TEAM123456");
-    let invalid_team_errors = [
-        validate_team_id("team123456").unwrap_err(),
-        validate_team_id("SHORT").unwrap_err(),
-        render_export_options_plist("bad", "com.example.demo", "uuid", &BTreeMap::new(), None)
-            .unwrap_err(),
-    ]
-    .iter()
-    .map(|err| format!("{err:#}"))
-    .collect::<Vec<_>>()
-    .join("\n");
-    insta::assert_snapshot!(invalid_team_errors, @r#"
-    invalid Apple Team ID "team123456": expected exactly 10 uppercase ASCII letters or digits
-    invalid Apple Team ID "SHORT": expected exactly 10 uppercase ASCII letters or digits
-    invalid Apple Team ID "bad": expected exactly 10 uppercase ASCII letters or digits
-    "#);
+}
+
+#[derive(Clone, Copy)]
+enum TeamIdCheck {
+    Validate,
+    RenderExportOptions,
+}
+
+#[rstest]
+#[case::lowercase(
+    TeamIdCheck::Validate,
+    "team123456",
+    r#"invalid Apple Team ID "team123456": expected exactly 10 uppercase ASCII letters or digits"#
+)]
+#[case::too_short(
+    TeamIdCheck::Validate,
+    "SHORT",
+    r#"invalid Apple Team ID "SHORT": expected exactly 10 uppercase ASCII letters or digits"#
+)]
+#[case::export_options_bad_team(
+    TeamIdCheck::RenderExportOptions,
+    "bad",
+    r#"invalid Apple Team ID "bad": expected exactly 10 uppercase ASCII letters or digits"#
+)]
+fn invalid_apple_team_id_is_rejected(
+    #[case] check: TeamIdCheck,
+    #[case] team_id: &str,
+    #[case] expected: &str,
+) {
+    let err = match check {
+        TeamIdCheck::Validate => validate_team_id(team_id).unwrap_err(),
+        TeamIdCheck::RenderExportOptions => {
+            render_export_options_plist(team_id, "com.example.demo", "uuid", &BTreeMap::new(), None)
+                .unwrap_err()
+        }
+    };
+    assert_eq!(format!("{err:#}"), expected);
 }
 
 #[test]
@@ -393,15 +415,11 @@ fn pkg_and_mobileconfig_argvs_match_contract() {
 }
 
 #[test]
-fn verify_icon_entitlements_distribution_and_payload_owners_pass_and_fail() {
+fn verify_icon_entitlements_distribution_and_payload_owners_pass() {
     verify_info_plist_icon_json(r#"{"CFBundleIconName": "AppIcon"}"#, "AppIcon").unwrap();
-    let plist_err =
-        verify_info_plist_icon_json(r#"{"CFBundleIconName": "Wrong"}"#, "AppIcon").unwrap_err();
-
     verify_assetutil_icon_json(r#"[{"Name": "AppIcon"}]"#, "AppIcon").unwrap();
-    let car_err = verify_assetutil_icon_json(r#"[{"Name": "Other"}]"#, "AppIcon").unwrap_err();
 
-    let mut ents = parse_entitlements_xml(&fixture("entitlements-sample.xml")).unwrap();
+    let ents = parse_entitlements_xml(&fixture("entitlements-sample.xml")).unwrap();
     assert_eq!(
         ents.get("com.apple.security.app-sandbox"),
         Some(&EntitlementEntry::Bool(true))
@@ -418,28 +436,8 @@ fn verify_icon_entitlements_distribution_and_payload_owners_pass_and_fail() {
         .clone();
 
     verify_entitlements(&ents, &verify.entitlements).unwrap();
-    ents.remove("com.apple.security.app-sandbox");
-    let ent_err = verify_entitlements(&ents, &verify.entitlements).unwrap_err();
-
     let dist_xml = fixture("distribution-expected.xml");
     verify_distribution_xml(&dist_xml, verify.distribution.as_ref().unwrap()).unwrap();
-    let dist_err = verify_distribution_xml(
-        &dist_xml.replace("arm64", "x86_64"),
-        verify.distribution.as_ref().unwrap(),
-    )
-    .unwrap_err();
-
-    let rendered = [plist_err, car_err, ent_err, dist_err]
-        .iter()
-        .map(|err| format!("{err:#}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    insta::assert_snapshot!(rendered, @r#"
-    Info.plist CFBundleIconName is "Wrong", expected "AppIcon"
-    Assets.car does not contain icon asset "AppIcon"
-    missing required entitlement "com.apple.security.app-sandbox"
-    Distribution XML is missing hostArchitectures="arm64"
-    "#);
 
     let payload_files = indoc! {"
         ./Applications/Demo.app
@@ -456,4 +454,75 @@ fn verify_icon_entitlements_distribution_and_payload_owners_pass_and_fail() {
         format!("{err:#}").contains("./Library/LaunchDaemons/com.example.demo.plist"),
         "{err:#}"
     );
+}
+
+#[derive(Clone, Copy)]
+enum MacosVerifyFailureCase {
+    WrongInfoPlistIcon,
+    MissingAssetutilIcon,
+    MissingEntitlement,
+    WrongDistributionArch,
+}
+
+#[rstest]
+#[case::wrong_info_plist_icon(
+    MacosVerifyFailureCase::WrongInfoPlistIcon,
+    r#"Info.plist CFBundleIconName is "Wrong", expected "AppIcon""#
+)]
+#[case::missing_assetutil_icon(
+    MacosVerifyFailureCase::MissingAssetutilIcon,
+    r#"Assets.car does not contain icon asset "AppIcon""#
+)]
+#[case::missing_entitlement(
+    MacosVerifyFailureCase::MissingEntitlement,
+    r#"missing required entitlement "com.apple.security.app-sandbox""#
+)]
+#[case::wrong_distribution_arch(
+    MacosVerifyFailureCase::WrongDistributionArch,
+    r#"Distribution XML is missing hostArchitectures="arm64""#
+)]
+fn macos_package_verification_reports_each_failure(
+    #[case] case: MacosVerifyFailureCase,
+    #[case] expected: &str,
+) {
+    let err = match case {
+        MacosVerifyFailureCase::WrongInfoPlistIcon => {
+            verify_info_plist_icon_json(r#"{"CFBundleIconName": "Wrong"}"#, "AppIcon").unwrap_err()
+        }
+        MacosVerifyFailureCase::MissingAssetutilIcon => {
+            verify_assetutil_icon_json(r#"[{"Name": "Other"}]"#, "AppIcon").unwrap_err()
+        }
+        MacosVerifyFailureCase::MissingEntitlement => {
+            let mut ents = parse_entitlements_xml(&fixture("entitlements-sample.xml")).unwrap();
+            let config = Config::parse(&fixture("verify-config.yaml")).unwrap();
+            let verify = config.assets.unwrap().targets["darwin-arm64"]
+                .macos
+                .as_ref()
+                .unwrap()
+                .verify
+                .as_ref()
+                .unwrap()
+                .clone();
+            ents.remove("com.apple.security.app-sandbox");
+            verify_entitlements(&ents, &verify.entitlements).unwrap_err()
+        }
+        MacosVerifyFailureCase::WrongDistributionArch => {
+            let config = Config::parse(&fixture("verify-config.yaml")).unwrap();
+            let verify = config.assets.unwrap().targets["darwin-arm64"]
+                .macos
+                .as_ref()
+                .unwrap()
+                .verify
+                .as_ref()
+                .unwrap()
+                .clone();
+            let dist_xml = fixture("distribution-expected.xml");
+            verify_distribution_xml(
+                &dist_xml.replace("arm64", "x86_64"),
+                verify.distribution.as_ref().unwrap(),
+            )
+            .unwrap_err()
+        }
+    };
+    assert_eq!(format!("{err:#}"), expected);
 }

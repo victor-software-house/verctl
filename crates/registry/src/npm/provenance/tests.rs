@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1, UnparsedPublicKey};
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 use serde_json::json;
 use tokio::task::spawn_blocking;
 use wiremock::matchers::{method, path};
@@ -226,37 +227,66 @@ async fn mock_sigstore_provenance_signs_verifiable_bundle_v03() {
         .expect("DSSE P-256 signature must cryptographically verify");
 }
 
-#[tokio::test]
-async fn provenance_error_paths_cover_fulcio_rekor_and_context_validation() {
-    let empty_jwt = format!("h.{}.s", URL_SAFE_NO_PAD.encode("{}"));
-    let bad_wf = BTreeMap::from([
-        ("GITHUB_REPOSITORY", "acme/web"),
-        ("GITHUB_REPOSITORY_ID", "1"),
-        ("GITHUB_REPOSITORY_OWNER_ID", "2"),
-        ("GITHUB_SHA", "abc"),
-        ("GITHUB_REF", "refs/heads/main"),
-        ("GITHUB_WORKFLOW_REF", "no-slash"),
-        ("GITHUB_RUN_ID", "3"),
-        ("GITHUB_EVENT_NAME", "push"),
-    ]);
-    let validation_errors = [
-        extract_jwt_identity(&empty_jwt).unwrap_err(),
-        encode_p256_spki_pem(&[0x04_u8; 10]).unwrap_err(),
-        GithubProvenanceContext::from_lookup(|_| None).unwrap_err(),
-        GithubProvenanceContext::from_lookup(|k| bad_wf.get(k).map(|v| (*v).to_owned()))
-            .unwrap_err(),
-    ]
-    .iter()
-    .map(|err| format!("{err:#}"))
-    .collect::<Vec<_>>()
-    .join("\n");
-    insta::assert_snapshot!(validation_errors, @r#"
-    OIDC JWT claims contain neither `email` nor `sub`
-    unexpected P-256 public key length (10 bytes)
-    missing GITHUB_REPOSITORY required for npm provenance attestation
-    cannot extract workflow path from GITHUB_WORKFLOW_REF="no-slash"
-    "#);
+#[derive(Clone, Copy)]
+enum ProvenanceValidationCase {
+    EmptyJwtClaims,
+    ShortPublicKey,
+    MissingRepositoryEnv,
+    MalformedWorkflowRef,
+}
 
+#[rstest]
+#[case::empty_jwt_claims(
+    ProvenanceValidationCase::EmptyJwtClaims,
+    "OIDC JWT claims contain neither `email` nor `sub`"
+)]
+#[case::short_public_key(
+    ProvenanceValidationCase::ShortPublicKey,
+    "unexpected P-256 public key length (10 bytes)"
+)]
+#[case::missing_repository_env(
+    ProvenanceValidationCase::MissingRepositoryEnv,
+    "missing GITHUB_REPOSITORY required for npm provenance attestation"
+)]
+#[case::malformed_workflow_ref(
+    ProvenanceValidationCase::MalformedWorkflowRef,
+    r#"cannot extract workflow path from GITHUB_WORKFLOW_REF="no-slash""#
+)]
+fn provenance_validation_rejects_invalid_inputs(
+    #[case] case: ProvenanceValidationCase,
+    #[case] expected: &str,
+) {
+    let err = match case {
+        ProvenanceValidationCase::EmptyJwtClaims => {
+            let empty_jwt = format!("h.{}.s", URL_SAFE_NO_PAD.encode("{}"));
+            extract_jwt_identity(&empty_jwt).unwrap_err()
+        }
+        ProvenanceValidationCase::ShortPublicKey => {
+            encode_p256_spki_pem(&[0x04_u8; 10]).unwrap_err()
+        }
+        ProvenanceValidationCase::MissingRepositoryEnv => {
+            GithubProvenanceContext::from_lookup(|_| None).unwrap_err()
+        }
+        ProvenanceValidationCase::MalformedWorkflowRef => {
+            let bad_wf = BTreeMap::from([
+                ("GITHUB_REPOSITORY", "acme/web"),
+                ("GITHUB_REPOSITORY_ID", "1"),
+                ("GITHUB_REPOSITORY_OWNER_ID", "2"),
+                ("GITHUB_SHA", "abc"),
+                ("GITHUB_REF", "refs/heads/main"),
+                ("GITHUB_WORKFLOW_REF", "no-slash"),
+                ("GITHUB_RUN_ID", "3"),
+                ("GITHUB_EVENT_NAME", "push"),
+            ]);
+            GithubProvenanceContext::from_lookup(|k| bad_wf.get(k).map(|v| (*v).to_owned()))
+                .unwrap_err()
+        }
+    };
+    assert_eq!(format!("{err:#}"), expected);
+}
+
+#[tokio::test]
+async fn provenance_error_paths_cover_fulcio_and_rekor_failures() {
     let server = MockServer::start().await;
     let uri = server.uri();
     Mock::given(method("POST"))

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
 
-use serde::de::{self, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 use super::macos::MacosPackage;
@@ -25,11 +25,11 @@ impl<'de> Visitor<'de> for CommandFieldVisitor {
         formatter.write_str("a mise task name string or a command argv sequence")
     }
 
-    fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+    fn visit_str<E: Error>(self, v: &str) -> Result<Self::Value, E> {
         Ok(CommandField::Mise(v.to_owned()))
     }
 
-    fn visit_string<E: de::Error>(self, v: String) -> Result<Self::Value, E> {
+    fn visit_string<E: Error>(self, v: String) -> Result<Self::Value, E> {
         Ok(CommandField::Mise(v))
     }
 
@@ -51,11 +51,7 @@ impl<'de> Deserialize<'de> for CommandField {
     }
 }
 
-fn assign_once<T, E: de::Error>(
-    slot: &mut Option<T>,
-    field: &'static str,
-    value: T,
-) -> Result<(), E> {
+fn assign_once<T, E: Error>(slot: &mut Option<T>, field: &'static str, value: T) -> Result<(), E> {
     if slot.is_some() {
         return Err(E::duplicate_field(field));
     }
@@ -133,8 +129,8 @@ impl<'de> Visitor<'de> for PackageSpecVisitor {
         }
 
         Ok(PackageSpec {
-            name: name.ok_or_else(|| de::Error::missing_field("name"))?,
-            path: path.ok_or_else(|| de::Error::missing_field("path"))?,
+            name: name.ok_or_else(|| Error::missing_field("name"))?,
+            path: path.ok_or_else(|| Error::missing_field("path"))?,
             driver: driver.flatten(),
             publisher: publisher.flatten(),
             noun: noun.flatten(),
@@ -272,7 +268,7 @@ impl<'de> Visitor<'de> for AssetsVisitor {
                     let raw: RawAssetTarget = map.next_value()?;
                     let target = raw.into_target(&key);
                     if targets.insert(key.clone(), target).is_some() {
-                        return Err(de::Error::custom(format!("duplicate asset target {key:?}")));
+                        return Err(Error::custom(format!("duplicate asset target {key:?}")));
                     }
                 }
             }

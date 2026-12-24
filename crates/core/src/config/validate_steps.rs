@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use ctl_core::validate;
+use garde::Error;
 
 use super::{AttachPoints, Config, EcosystemSpec, PackageSpec, StepSpec};
 
@@ -14,7 +15,7 @@ pub(super) const BUILTIN_ECOSYSTEMS: [&str; 2] = ["cargo", "bun"];
 /// A `writes` path must be non-empty and stay inside the repository root.
 pub(super) fn inside_the_repo_str(path: &str, config: &Config) -> garde::Result {
     if path.trim().is_empty() {
-        return Err(garde::Error::new(
+        return Err(Error::new(
             "must name a path relative to the repository root",
         ));
     }
@@ -30,25 +31,21 @@ pub(super) fn steps_are_well_formed(
     for (name, step) in steps {
         match (&step.task, &step.run) {
             (Some(_), Some(_)) => {
-                return Err(garde::Error::new(format!(
+                return Err(Error::new(format!(
                     "{name}: set either task or run, not both"
                 )));
             }
             (None, None) => {
-                return Err(garde::Error::new(format!(
-                    "{name}: must set either task or run"
-                )));
+                return Err(Error::new(format!("{name}: must set either task or run")));
             }
             (Some(task), None) => {
                 if task.trim().is_empty() {
-                    return Err(garde::Error::new(format!(
-                        "{name}.task: must name a mise task"
-                    )));
+                    return Err(Error::new(format!("{name}.task: must name a mise task")));
                 }
             }
             (None, Some(argv)) => {
-                if argv.is_empty() || argv[0].trim().is_empty() {
-                    return Err(garde::Error::new(format!(
+                if argv.first().is_none_or(|program| program.trim().is_empty()) {
+                    return Err(Error::new(format!(
                         "{name}.run: must name a program (at least one non-empty argument)"
                     )));
                 }
@@ -79,7 +76,7 @@ pub(super) fn every_step_is_referenced(
     }
     for id in steps.keys() {
         if !referenced.contains(id.as_str()) {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "{id:?} is declared and nothing references it; attach it under at, a package block, or ecosystems, or remove it"
             )));
         }
@@ -100,7 +97,7 @@ pub(super) fn ecosystems_are_valid(
         .collect();
     for (name, ecosystem) in ecosystems {
         if BUILTIN_ECOSYSTEMS.contains(&name.as_str()) {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "{name:?} is a built-in ecosystem; choose another name or override individual blocks on the package"
             )));
         }
@@ -117,18 +114,18 @@ pub(super) fn ecosystems_are_valid(
             };
             count += 1;
             if !config.steps.contains_key(step_name) {
-                return Err(garde::Error::new(format!(
+                return Err(Error::new(format!(
                     "{name}.{block} names {step_name:?}, which is not declared under steps"
                 )));
             }
         }
         if count == 0 {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "{name}: must declare at least one block (manifest, lockfile, artifact, publish, or registry)"
             )));
         }
         if !used.contains(name.as_str()) {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "{name:?} is declared and no package selects it; set ecosystem: {name} on a package or remove it"
             )));
         }
@@ -149,7 +146,7 @@ pub(super) fn package_blocks_are_valid(packages: &[PackageSpec], config: &Config
             && !BUILTIN_ECOSYSTEMS.contains(&ecosystem)
             && !config.ecosystems.contains_key(ecosystem)
         {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "packages[{}].ecosystem names {ecosystem:?}, which is neither a built-in (cargo, bun) nor declared under ecosystems",
                 package.name
             )));
@@ -157,7 +154,7 @@ pub(super) fn package_blocks_are_valid(packages: &[PackageSpec], config: &Config
         if let Some(lockfile_step) = package.lockfile.as_deref()
             && !config.steps.contains_key(lockfile_step)
         {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "packages[{}].lockfile names {lockfile_step:?}, which is not declared under steps",
                 package.name
             )));
@@ -165,7 +162,7 @@ pub(super) fn package_blocks_are_valid(packages: &[PackageSpec], config: &Config
         if let Some(publish_step) = package.publish_step()
             && !config.steps.contains_key(publish_step)
         {
-            return Err(garde::Error::new(format!(
+            return Err(Error::new(format!(
                 "packages[{}].publish names {publish_step:?}, which is not declared under steps",
                 package.name
             )));
@@ -189,22 +186,22 @@ fn validate_attach_points(prefix: &str, at: &AttachPoints, config: &Config) -> g
         let mut seen = BTreeSet::new();
         for name in names {
             if !seen.insert(name.as_str()) {
-                return Err(garde::Error::new(format!(
+                return Err(Error::new(format!(
                     "{prefix}.{point} lists {name:?} twice; remove one"
                 )));
             }
             let Some(step) = config.steps.get(name) else {
-                return Err(garde::Error::new(format!(
+                return Err(Error::new(format!(
                     "{prefix}.{point} names {name:?}, which is not declared under steps"
                 )));
             };
             if point == "verify" && !step.writes.is_empty() {
-                return Err(garde::Error::new(format!(
+                return Err(Error::new(format!(
                     "{prefix}.verify names {name:?}, which declares writes; verify steps may change nothing, so remove its writes or attach it to version"
                 )));
             }
             if point == "released" && step.check.is_none() {
-                return Err(garde::Error::new(format!(
+                return Err(Error::new(format!(
                     "{prefix}.released names {name:?}, which declares no check; add a check command so a rerun skips work already done"
                 )));
             }

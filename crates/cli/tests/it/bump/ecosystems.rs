@@ -98,10 +98,7 @@ fn a_dynamic_python_version_fails_the_plan() {
         .path(root.path(), "<root>")
         .omit_expression()
         .bind(|| {
-            insta::assert_snapshot!(
-                format!("{error:#}"),
-                @"package demo: <root>/pyproject.toml: project.dynamic lists version, so the build backend sets it and verctl cannot; write a static project.version, keep the version in a VERSION file, or declare a driver"
-            );
+            insta::assert_snapshot!("pyproject_dynamic_version_error", format!("{error:#}"));
         });
 }
 

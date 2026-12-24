@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use indoc::indoc;
 use rstest::rstest;
+use semver::Version;
 use tokio::task;
 use verctl_core::lookup;
 use verctl_test_support::{Root, Suite};
@@ -125,7 +126,7 @@ async fn baseline(body: Option<&str>, current: &str) -> Option<String> {
         .mount(&server)
         .await;
     let base = server.uri();
-    let current = semver::Version::parse(current).unwrap();
+    let current = Version::parse(current).unwrap();
     task::spawn_blocking(move || crates_io_baseline(&base, "demo", &current))
         .await
         .expect("join blocking baseline lookup")

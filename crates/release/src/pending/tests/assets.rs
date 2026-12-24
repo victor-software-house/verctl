@@ -271,19 +271,21 @@ fn asset_settings_are_not_read_as_targets(#[case] yaml: &str) {
 /// fixtures above.
 #[test]
 fn the_asset_settings_match_the_schema() {
-    let mut seen: Vec<&str> = [PACKED_SETTINGS_YAML, SINGLE_BINARY_SETTINGS_YAML]
-        .into_iter()
-        .flat_map(|yaml| {
-            Assets::SETTINGS
-                .iter()
-                .copied()
-                .filter(move |key| yaml.contains(&format!("  {key}:")))
+    let uncovered: Vec<&str> = Assets::SETTINGS
+        .iter()
+        .copied()
+        .filter(|key| {
+            let needle = format!("  {key}:");
+            PACKED_SETTINGS_YAML.matches(&needle).count()
+                + SINGLE_BINARY_SETTINGS_YAML.matches(&needle).count()
+                != 1
         })
         .collect();
-    seen.sort_unstable();
-    let mut settings = Assets::SETTINGS.to_vec();
-    settings.sort_unstable();
-    assert_eq!(seen, settings, "each setting is exercised once");
+    assert_eq!(
+        uncovered,
+        Vec::<&str>::new(),
+        "each setting is exercised once"
+    );
 }
 
 #[test]

@@ -5,8 +5,6 @@ mod topics;
 use ctl_core::catalog::{CommandHints, CommandMeta};
 use ctl_core::prelude::*;
 
-use crate::cli::Cli;
-
 /// Builds the three-tier progressive skill document served by `ver skill`.
 pub fn doc() -> SkillDoc {
     skill! {
@@ -15,6 +13,7 @@ pub fn doc() -> SkillDoc {
         license: "MIT",
         compatibility: "Requires `ver` on PATH (installed via mise packslip or `cargo install verctl`).",
         allowed_tools: ["Bash(ver:*)"],
+        align_tables;
 
         section("Overview") {
             p {
@@ -98,18 +97,19 @@ pub fn doc() -> SkillDoc {
     }
 }
 
-/// Registers machine-readable safety hints on `ver` commands for `ver
-/// describe`.
+/// Returns machine-readable safety hints on `ver` commands for `ver describe`.
 #[must_use]
-pub fn configure_meta(app: App<Cli>) -> App<Cli> {
+pub fn command_meta() -> Vec<CommandMeta> {
     let read_only = CommandHints::new().read_only().idempotent();
     let local_write = CommandHints::new().idempotent();
-    app.command_meta(CommandMeta::new(["status"]).hints(read_only))
-        .command_meta(CommandMeta::new(["check"]).hints(read_only))
-        .command_meta(CommandMeta::new(["ci"]).hints(read_only))
-        .command_meta(CommandMeta::new(["semver"]).hints(read_only))
-        .command_meta(CommandMeta::new(["render"]).hints(local_write))
-        .command_meta(CommandMeta::new(["init"]).hints(CommandHints::new()))
-        .command_meta(CommandMeta::new(["bump"]).hints(CommandHints::new()))
-        .command_meta(CommandMeta::new(["release"]).hints(CommandHints::new().open_world()))
+    vec![
+        CommandMeta::new(["status"]).hints(read_only),
+        CommandMeta::new(["check"]).hints(read_only),
+        CommandMeta::new(["ci"]).hints(read_only),
+        CommandMeta::new(["semver"]).hints(read_only),
+        CommandMeta::new(["render"]).hints(local_write),
+        CommandMeta::new(["init"]).hints(CommandHints::new()),
+        CommandMeta::new(["bump"]).hints(CommandHints::new()),
+        CommandMeta::new(["release"]).hints(CommandHints::new().open_world()),
+    ]
 }

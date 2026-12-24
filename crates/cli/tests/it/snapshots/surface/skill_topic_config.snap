@@ -1,0 +1,49 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 6
+expression: __ctl_rendered
+---
+# ver skill: config
+
+.config/ver.toml layout, .changeset fragments, bump kinds, metadata, prerelease trains, and promotion
+
+## Configuration
+
+Declare release config in `.config/ver.toml` (or `.config/ver.{yaml,yml,jsonc,json}`, discovered automatically when `-c` is omitted; two formats fail the load). Every `path` resolves relative to the directory containing `.config/`, and `verctl.toml` is not read.
+
+| Key                                                                 | Purpose                                                                                    |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `packages, drivers`                                                 | Declared packages, manifest drivers, `first_minor`, `prerelease`, and `publish` options.   |
+| `changelog, release_notes`                                          | Changelog dates, internal author exclusions, and optional MiniJinja overrides.             |
+| `prepare, proposal`                                                 | Legacy `prepare.after`/`stage` hooks and Version PR title/commit message.                  |
+| `steps, at, ecosystems`                                             | Declarative lifecycle steps (`version`, `verify`, `released`) and custom ecosystems.       |
+| `publishers, publish`                                               | Custom publisher recipes and top-level `publish.before`/`publish.after` hooks.             |
+| `tags`                                                              | Release tag template (`v{version}` by default).                                            |
+| `assets, packslip, vendored`                                        | Release tarballs, macOS signing, generated files, Sigstore packslips, and vendored builds. |
+| `patterns, pins, templates`                                         | Version rewrite patterns, pinned files, and served `.config/templates/`.                   |
+| `runners, ci`                                                       | Reusable runner label definitions and CI matrix jobs.                                      |
+| `owners, release_workflow, trusted_publishing_only, release_checks` | Registry ownership, OIDC trust enforcement, and pre-release checks.                        |
+
+## Fragments, metadata, first releases, and prereleases
+
+Fragments live at `.changeset/<slug>.md` with YAML frontmatter mapping package names to bump levels (`major`, `minor`, `patch`, `patch!`, `none`, `promote`) followed by the Markdown summary body:
+
+```md
+---
+demo: minor
+"@scope/pkg": patch
+_:
+  kind: added
+  scope: cli
+  highlight: true
+---
+
+Add structured release notes across changelogs and Version PRs.
+```
+
+- Classify entries with `verctl:group` or `_:` under eight canonical headings (`Added`, `Changed`, `Performance`, `Fixed`, `Deprecated`, `Removed`, `Security`, `Breaking`). `_:` also supports `scope`, `highlight`, `prerelease_only`, `supersedes`, `stable_summary`, and `migration`. Optional `.changeset/RELEASE_HEADER.md` prepends an editorial summary paragraph.
+- `patch!` marks an intentional API break on a patch release: `ver semver` skips the package while pending and changelogs file it under `### Breaking`.
+- New packages start at `0.0.0` (first `patch` releases `0.0.1`); `minor` or `major` on `0.0.0` requires `first_minor = true`. `ver release` and `ver status` ignore `0.0.0` packages until listed on crates.io or created with `ver release --new`.
+- Start a prerelease train by suffixing a bump with `-<tag>` (such as `minor-rc` or `patch!-rc`) or passing `--prerelease <tag>` (`VERCTL_PRERELEASE`). Promote to stable with `ver bump --promote --pr` (`VERCTL_PROMOTE=true`) or a `<package>: promote` fragment; static `prerelease = "<tag>"` in config must be removed before promoting.
+
+[ver:skill:config] end of topic v<VERSION>

@@ -21,7 +21,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use glob::Pattern;
+use glob::{Pattern, glob};
 use serde_json::Value;
 
 use super::members;
@@ -131,23 +131,23 @@ pub fn publish_order(config: &Config, root: &Path) -> Result<Vec<usize>> {
         }
         pkg_nodes.push(node);
     }
-    let mut deps: Vec<Vec<usize>> = vec![Vec::new(); count];
+    let mut deps: Vec<Vec<usize>> = Vec::with_capacity(count);
     for (index, node) in pkg_nodes.into_iter().enumerate() {
-        let Some(node) = node else {
-            continue;
-        };
-        if !node.publishes {
-            continue;
-        }
-        let mut seen = BTreeSet::new();
-        for dep_name in &node.counting_deps {
-            if let Some(&target) = index_by_key.get(&(node.kind, dep_name.as_str()))
-                && target != index
-                && seen.insert(target)
-            {
-                deps[index].push(target);
+        let mut node_deps = Vec::new();
+        if let Some(node) = node
+            && node.publishes
+        {
+            let mut seen = BTreeSet::new();
+            for dep_name in &node.counting_deps {
+                if let Some(&target) = index_by_key.get(&(node.kind, dep_name.as_str()))
+                    && target != index
+                    && seen.insert(target)
+                {
+                    node_deps.push(target);
+                }
             }
         }
+        deps.push(node_deps);
     }
     Ok(topo_order_with_cycles(&deps))
 }
@@ -351,13 +351,14 @@ fn read_package_json(path: &Path, fallback_name: Option<&str>) -> Result<ParsedP
 fn npm_alias_target(spec: &str) -> Option<&str> {
     let rest = spec.strip_prefix("npm:")?;
     if let Some(after_at) = rest.strip_prefix('@') {
-        let slash = after_at.find('/')?;
-        let after_scope = &after_at[slash + 1..];
-        let name_end = after_scope.find('@').unwrap_or(after_scope.len());
-        Some(&rest[..1 + slash + 1 + name_end])
+        let (scope, after_scope) = after_at.split_once('/')?;
+        let name = after_scope
+            .split_once('@')
+            .map_or(after_scope, |(name, _)| name);
+        rest.get(..1 + scope.len() + 1 + name.len())
     } else {
-        let name_end = rest.find('@').unwrap_or(rest.len());
-        (!rest[..name_end].is_empty()).then_some(&rest[..name_end])
+        let name = rest.split_once('@').map_or(rest, |(name, _)| name);
+        (!name.is_empty()).then_some(name)
     }
 }
 
@@ -388,7 +389,7 @@ fn js_workspace_manifests(root: &Path, root_pkg: &Path) -> Result<Vec<PathBuf>> 
             continue;
         }
         let full = format!("{escaped_root}/{trimmed}/package.json");
-        let Ok(entries) = glob::glob(&full) else {
+        let Ok(entries) = glob(&full) else {
             continue;
         };
         for entry in entries.flatten() {
@@ -456,7 +457,7 @@ fn check_cargo_cycles(nodes: &[Node]) -> Result<()> {
         if let Err(cycle) = dfs_cycle(start, &edges, &mut marks, &mut stack) {
             let names: Vec<&str> = cycle
                 .iter()
-                .map(|&at| cargo_pub[at].name.as_str())
+                .filter_map(|&at| cargo_pub.get(at).map(|node| node.name.as_str()))
                 .collect();
             bail!(
                 "cargo packages depend on each other in a cycle, which cargo cannot publish: {}; a path-only development dependency breaks it",
@@ -473,23 +474,29 @@ fn dfs_cycle(
     marks: &mut [Option<VisitMark>],
     stack: &mut Vec<usize>,
 ) -> Result<(), Vec<usize>> {
-    match marks[at] {
+    match marks.get(at).copied().flatten() {
         Some(VisitMark::Done) => return Ok(()),
         Some(VisitMark::Visiting) => {
             let from = stack.iter().position(|&on| on == at).unwrap_or_default();
-            let mut cycle = stack[from..].to_vec();
+            let mut cycle = stack.get(from..).unwrap_or_default().to_vec();
             cycle.push(at);
             return Err(cycle);
         }
         None => {}
     }
-    marks[at] = Some(VisitMark::Visiting);
+    if let Some(mark) = marks.get_mut(at) {
+        *mark = Some(VisitMark::Visiting);
+    }
     stack.push(at);
-    for &next in &edges[at] {
-        dfs_cycle(next, edges, marks, stack)?;
+    if let Some(neighbors) = edges.get(at) {
+        for &next in neighbors {
+            dfs_cycle(next, edges, marks, stack)?;
+        }
     }
     stack.pop();
-    marks[at] = Some(VisitMark::Done);
+    if let Some(mark) = marks.get_mut(at) {
+        *mark = Some(VisitMark::Done);
+    }
     Ok(())
 }
 
@@ -504,34 +511,57 @@ fn topo_order_with_cycles(deps: &[Vec<usize>]) -> Vec<usize> {
     for (comp_id, mut members) in sccs.into_iter().enumerate() {
         members.sort_unstable();
         for &node in &members {
-            comp_of[node] = comp_id;
+            if let Some(slot) = comp_of.get_mut(node) {
+                *slot = comp_id;
+            }
         }
         members_of.push(members);
     }
     let mut in_degree = vec![0usize; comp_count];
     let mut dependents: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); comp_count];
     for (node, node_deps) in deps.iter().enumerate() {
-        let node_comp = comp_of[node];
+        let Some(&node_comp) = comp_of.get(node) else {
+            continue;
+        };
         for &dep in node_deps {
-            let dep_comp = comp_of[dep];
-            if dep_comp != node_comp && dependents[dep_comp].insert(node_comp) {
-                in_degree[node_comp] += 1;
+            let Some(&dep_comp) = comp_of.get(dep) else {
+                continue;
+            };
+            if dep_comp != node_comp
+                && dependents
+                    .get_mut(dep_comp)
+                    .is_some_and(|set| set.insert(node_comp))
+                && let Some(degree) = in_degree.get_mut(node_comp)
+            {
+                *degree += 1;
             }
         }
     }
     let mut ready: BinaryHeap<Reverse<(usize, usize)>> = BinaryHeap::new();
-    for (comp_id, &degree) in in_degree.iter().enumerate() {
-        if degree == 0 {
-            ready.push(Reverse((members_of[comp_id][0], comp_id)));
+    for (comp_id, (&degree, members)) in in_degree.iter().zip(&members_of).enumerate() {
+        if degree == 0
+            && let Some(&first_member) = members.first()
+        {
+            ready.push(Reverse((first_member, comp_id)));
         }
     }
     let mut order = Vec::with_capacity(deps.len());
     while let Some(Reverse((_, comp_id))) = ready.pop() {
-        order.extend_from_slice(&members_of[comp_id]);
-        for &next in &dependents[comp_id] {
-            in_degree[next] -= 1;
-            if in_degree[next] == 0 {
-                ready.push(Reverse((members_of[next][0], next)));
+        if let Some(members) = members_of.get(comp_id) {
+            order.extend_from_slice(members);
+        }
+        let Some(next_comps) = dependents.get(comp_id) else {
+            continue;
+        };
+        for &next in next_comps {
+            if let Some(degree) = in_degree.get_mut(next) {
+                *degree -= 1;
+                if *degree == 0
+                    && let Some(&first_member) =
+                        members_of.get(next).and_then(|members| members.first())
+                {
+                    ready.push(Reverse((first_member, next)));
+                }
             }
         }
     }
@@ -542,32 +572,44 @@ struct Tarjan<'a> {
     deps: &'a [Vec<usize>],
     next_index: usize,
     indices: Vec<Option<usize>>,
-    lowlink: Vec<usize>,
     on_stack: Vec<bool>,
     stack: Vec<usize>,
     sccs: Vec<Vec<usize>>,
 }
 
 impl Tarjan<'_> {
-    fn visit(&mut self, node: usize) {
+    fn visit(&mut self, node: usize) -> usize {
         let current = self.next_index;
         self.next_index += 1;
-        self.indices[node] = Some(current);
-        self.lowlink[node] = current;
+        if let Some(slot) = self.indices.get_mut(node) {
+            *slot = Some(current);
+        }
         self.stack.push(node);
-        self.on_stack[node] = true;
-        for &next in &self.deps[node] {
-            if self.indices[next].is_none() {
-                self.visit(next);
-                self.lowlink[node] = self.lowlink[node].min(self.lowlink[next]);
-            } else if self.on_stack[next] {
-                self.lowlink[node] = self.lowlink[node].min(self.indices[next].unwrap_or(current));
+        if let Some(slot) = self.on_stack.get_mut(node) {
+            *slot = true;
+        }
+        let mut low = current;
+        let deps = self.deps;
+        if let Some(neighbors) = deps.get(node) {
+            for &next in neighbors {
+                match self.indices.get(next).copied().flatten() {
+                    None => {
+                        let child_low = self.visit(next);
+                        low = low.min(child_low);
+                    }
+                    Some(next_index) if self.on_stack.get(next) == Some(&true) => {
+                        low = low.min(next_index);
+                    }
+                    Some(_) => {}
+                }
             }
         }
-        if self.lowlink[node] == current {
+        if low == current {
             let mut component = Vec::new();
             while let Some(popped) = self.stack.pop() {
-                self.on_stack[popped] = false;
+                if let Some(slot) = self.on_stack.get_mut(popped) {
+                    *slot = false;
+                }
                 component.push(popped);
                 if popped == node {
                     break;
@@ -575,6 +617,7 @@ impl Tarjan<'_> {
             }
             self.sccs.push(component);
         }
+        low
     }
 }
 
@@ -584,13 +627,12 @@ fn tarjan_sccs(deps: &[Vec<usize>]) -> Vec<Vec<usize>> {
         deps,
         next_index: 0,
         indices: vec![None; count],
-        lowlink: vec![0; count],
         on_stack: vec![false; count],
         stack: Vec::new(),
         sccs: Vec::new(),
     };
     for node in 0..count {
-        if state.indices[node].is_none() {
+        if state.indices.get(node).copied().flatten().is_none() {
             state.visit(node);
         }
     }

@@ -150,9 +150,12 @@ pub(super) fn is_mach_o(path: &Path) -> Result<bool> {
     let mut file = File::open(path).with_context(|| format!("open {}", path.display()))?;
     let mut header = [0_u8; 4];
     let mut read = 0;
-    while read < header.len() {
+    while let Some(buf) = header.get_mut(read..) {
+        if buf.is_empty() {
+            break;
+        }
         let chunk = file
-            .read(&mut header[read..])
+            .read(buf)
             .with_context(|| format!("read header of {}", path.display()))?;
         if chunk == 0 {
             return Ok(false);

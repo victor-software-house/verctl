@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use serde::Deserialize;
 use toml_edit::DocumentMut;
 
@@ -342,9 +342,9 @@ fn in_publish_order(metadata: &Metadata) -> Result<Vec<Member>> {
         visit(start, &edges, &mut marks, &mut path, &mut order).map_err(|cycle| {
             let names: Vec<&str> = cycle
                 .iter()
-                .map(|&at| published[at].name.as_str())
+                .filter_map(|&at| published.get(at).map(|package| package.name.as_str()))
                 .collect();
-            anyhow::anyhow!(
+            anyhow!(
                 "workspace members depend on each other in a cycle, which cargo cannot publish: {}; a path-only development dependency breaks it",
                 names.join(" -> ")
             )
@@ -352,21 +352,23 @@ fn in_publish_order(metadata: &Metadata) -> Result<Vec<Member>> {
     }
     Ok(order
         .into_iter()
-        .map(|at| {
-            let package = published[at];
-            let workspace_deps: Vec<String> = edges[at]
-                .iter()
-                .map(|&dep| published[dep].name.clone())
+        .filter_map(|at| {
+            let package = published.get(at)?;
+            let workspace_deps: Vec<String> = edges
+                .get(at)
+                .into_iter()
+                .flatten()
+                .filter_map(|&dep| published.get(dep).map(|dep_pkg| dep_pkg.name.clone()))
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect();
-            Member {
+            Some(Member {
                 name: package.name.clone(),
                 version: package.version.clone(),
                 manifest: package.manifest_path.clone(),
                 publish: package.publish.clone(),
                 workspace_deps,
-            }
+            })
         })
         .collect())
 }
@@ -380,23 +382,29 @@ fn visit(
     path: &mut Vec<usize>,
     order: &mut Vec<usize>,
 ) -> Result<(), Vec<usize>> {
-    match marks[at] {
+    match marks.get(at).copied().flatten() {
         Some(Mark::Done) => return Ok(()),
         Some(Mark::Visiting) => {
             let from = path.iter().position(|&on| on == at).unwrap_or_default();
-            let mut cycle = path[from..].to_vec();
+            let mut cycle = path.get(from..).unwrap_or_default().to_vec();
             cycle.push(at);
             return Err(cycle);
         }
         None => {}
     }
-    marks[at] = Some(Mark::Visiting);
+    if let Some(mark) = marks.get_mut(at) {
+        *mark = Some(Mark::Visiting);
+    }
     path.push(at);
-    for &next in &edges[at] {
-        visit(next, edges, marks, path, order)?;
+    if let Some(neighbors) = edges.get(at) {
+        for &next in neighbors {
+            visit(next, edges, marks, path, order)?;
+        }
     }
     path.pop();
-    marks[at] = Some(Mark::Done);
+    if let Some(mark) = marks.get_mut(at) {
+        *mark = Some(Mark::Done);
+    }
     order.push(at);
     Ok(())
 }

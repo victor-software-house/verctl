@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 use cargo_config2::Config as CargoConfig;
 use cargo_toml::{Dependency as TomlDependency, Manifest, Package as TomlPackage, Publish};
-use glob::Pattern;
+use glob::{Pattern, glob};
 use toml_edit::{DocumentMut, Item};
 
 use super::{Dependency, DependencyScope, Metadata, Package, Target};
@@ -127,9 +127,7 @@ fn load_workspace_members(
                 .with_context(|| format!("non-UTF-8 workspace root {}", ws_root.display()))?;
             let pattern_str = format!("{}/{trimmed}", Pattern::escape(root_str));
             let mut matched = Vec::new();
-            for entry in
-                glob::glob(&pattern_str).with_context(|| format!("glob {pattern_str:?}"))?
-            {
+            for entry in glob(&pattern_str).with_context(|| format!("glob {pattern_str:?}"))? {
                 let path = entry.with_context(|| format!("expand glob {pattern_str:?}"))?;
                 if path.join("Cargo.toml").is_file() {
                     let canonical = path.canonicalize().unwrap_or(path);

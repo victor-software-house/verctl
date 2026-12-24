@@ -141,7 +141,7 @@ fn resolve_npm_token_with_covers_github_packages_and_auto_oidc() {
         "@acme/web",
         None,
         |k| (k == "GITHUB_TOKEN").then(|| "ghp_tok".into()),
-        |_, _| unreachable!(),
+        |_, _| panic!("OIDC exchange should not run for GITHUB_TOKEN"),
     )
     .expect("gh packages auto uses GITHUB_TOKEN");
     assert_eq!(gh_tok.token, "ghp_tok");
@@ -155,14 +155,20 @@ fn resolve_npm_token_with_covers_github_packages_and_auto_oidc() {
             "@acme/web",
             None,
             |k| (k == "GITHUB_TOKEN").then(|| "ghp_tok".into()),
-            |_, _| unreachable!(),
+            |_, _| panic!("OIDC exchange should not run in token mode"),
         )
         .expect("token mode uses GITHUB_TOKEN")
         .token,
         "ghp_tok"
     );
-    let err = resolve_npm_token_with(&gh_pkg, "@acme/web", None, |_| None, |_, _| unreachable!())
-        .expect_err("auto without creds fails");
+    let err = resolve_npm_token_with(
+        &gh_pkg,
+        "@acme/web",
+        None,
+        |_| None,
+        |_, _| panic!("OIDC exchange should not run without OIDC credentials"),
+    )
+    .expect_err("auto without creds fails");
     insta::assert_snapshot!(
         format!("{err:#}"),
         @"npm publish for @acme/web to https://npm.pkg.github.com needs id-token: write (OIDC) or VERCTL_REGISTRY_TOKEN"
@@ -403,8 +409,8 @@ async fn upload_packed_npm_covers_published_already_rate_limit_and_otp() {
         .omit_expression()
         .bind(|| {
             insta::assert_snapshot!(
-                format!("{:#}", r4.expect_err("401 otp")),
-                @"npm publish @acme/web@1.0.0 to <registry> requires interactive 2FA OTP; run `verctl release bootstrap` locally for initial publish or configure npm OIDC trusted publishing with `verctl release trust`"
+                "npm_publish_401_otp_error",
+                format!("{:#}", r4.expect_err("401 otp"))
             );
         });
 }

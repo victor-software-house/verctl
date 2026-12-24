@@ -296,10 +296,8 @@ pub fn expand(parts: &[String], ctx: &BTreeMap<&str, String>) -> Result<Vec<Stri
 /// underscore, then letters, digits, or underscores.
 fn placeholder_in(text: &str) -> Option<&str> {
     let mut rest = text;
-    while let Some(open) = rest.find('{') {
-        let after = &rest[open + 1..];
-        let close = after.find('}')?;
-        let name = &after[..close];
+    while let Some((_, after)) = rest.split_once('{') {
+        let (name, _) = after.split_once('}')?;
         let mut chars = name.chars();
         if chars
             .next()

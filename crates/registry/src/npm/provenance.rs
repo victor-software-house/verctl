@@ -352,7 +352,7 @@ pub(crate) fn extract_jwt_identity(jwt: &str) -> Result<String> {
 /// PEM (`-----BEGIN PUBLIC KEY-----`).
 pub(crate) fn encode_p256_spki_pem(uncompressed_point: &[u8]) -> Result<String> {
     ensure!(
-        uncompressed_point.len() == 65 && uncompressed_point[0] == 0x04,
+        uncompressed_point.len() == 65 && uncompressed_point.first() == Some(&0x04),
         "unexpected P-256 public key length ({} bytes)",
         uncompressed_point.len()
     );

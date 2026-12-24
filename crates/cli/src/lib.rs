@@ -60,6 +60,8 @@ pub mod cli;
 /// Progressive Agent Skill declaration and command metadata for `ver`.
 pub mod skill;
 
+use cli::Cli;
+use ctl_core::{App, shell};
 pub use verctl_core::{
     bump, changelog, ci, config, detect, driver, env, fragment, graph, lockfile, lookup, members,
     pins, process, registry_token, runners, stop,
@@ -76,4 +78,21 @@ pub use verctl_release::{
 pub mod github {
     pub use verctl_github::*;
     pub use verctl_release::forge::{base_branch, repo};
+}
+
+/// Builds the configured [`App`] for `ver`.
+#[must_use]
+pub fn app() -> App<Cli> {
+    App::<Cli>::new("ver")
+        .completion()
+        .mounted_as("ver")
+        .command_metas(skill::command_meta())
+        .skill(skill::doc())
+        .view(|cli| {
+            if matches!(cli.command, cli::Command::Completion(_)) {
+                shell::view(cli.format.format)
+            } else {
+                cli.format.view(cli.color.color())
+            }
+        })
 }

@@ -1,11 +1,13 @@
 use std::path::Path;
 
-use anyhow::{Result, ensure};
+use anyhow::{Error, Result, ensure};
+use semver::Version;
 
 use super::PublisherSpec;
 use super::npm::{NpmPacker, NpmPublish};
 use crate::config::{Config, EcosystemSpec, PackageSpec, Prerelease, PublishOptions, StepSpec};
-use crate::{members, opt_out};
+use crate::members::{self, members};
+use crate::opt_out::opt_out;
 
 /// The stock bun query. `bun pm view` is an alias of `bun info`, which prints
 /// one property of the selected version and fails when the version does not
@@ -336,11 +338,7 @@ impl Publisher {
         if declares_query || !members::is_virtual(&manifest)? {
             return Ok(None);
         }
-        Ok(Some((
-            recipe.clone(),
-            *options,
-            members::members(&manifest)?,
-        )))
+        Ok(Some((recipe.clone(), *options, members(&manifest)?)))
     }
 
     /// The publisher of `spec`, and the manifest's reason when its opt-out
@@ -361,7 +359,7 @@ impl Publisher {
                     && config.publishers.contains_key("bun")
                 {
                     let mut bun_declared =
-                        Self::declared_as(config, spec, "bun").map_err(anyhow::Error::msg)?;
+                        Self::declared_as(config, spec, "bun").map_err(Error::msg)?;
                     if let Self::Npm {
                         packer,
                         recipe: _,
@@ -372,10 +370,10 @@ impl Publisher {
                     }
                     bun_declared
                 } else {
-                    Self::declared_as(config, spec, detected_name).map_err(anyhow::Error::msg)?
+                    Self::declared_as(config, spec, detected_name).map_err(Error::msg)?
                 }
             } else {
-                Self::declared_as(config, spec, default_name).map_err(anyhow::Error::msg)?
+                Self::declared_as(config, spec, default_name).map_err(Error::msg)?
             };
         let built_in = matches!(
             declared,
@@ -391,7 +389,7 @@ impl Publisher {
         if spec.publisher.is_some() || !built_in {
             return Ok((declared, None));
         }
-        Ok(opt_out::opt_out(&manifest_path, tree)?
+        Ok(opt_out(&manifest_path, tree)?
             .map_or((declared, None), |reason| (Self::ReleaseOnly, Some(reason))))
     }
 }
@@ -435,7 +433,7 @@ pub fn check_options(config: &Config, spec: &PackageSpec) -> Result<(), String> 
 /// or `1.0.0-v1.1`, has one.
 #[must_use]
 pub fn prerelease_tag(version: &str) -> Option<String> {
-    let version = semver::Version::parse(version).ok()?;
+    let version = Version::parse(version).ok()?;
     let first = version
         .pre
         .as_str()

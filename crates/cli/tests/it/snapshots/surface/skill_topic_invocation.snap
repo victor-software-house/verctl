@@ -1,0 +1,32 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 6
+expression: __ctl_rendered
+---
+# ver skill: invocation
+
+VERCTL_* env bindings, short/long flags, ver init onboarding, output formats, and --input YAML/JSON documents
+
+## Flags, environment, and installation
+
+- Every long option reads `VERCTL_<LONG>` (`-` becomes `_`: `VERCTL_CONFIG`, `VERCTL_DRY_RUN`, `VERCTL_FORMAT`, `VERCTL_PR`, `VERCTL_PROMOTE`, `VERCTL_YES`); CLI flags beat env vars and empty variables count as unset.
+- Hand-typed flags carry short forms (`-c`, `-d`, `-n`, `-f`, `-q`, `-y`, `-a`, `-p`/`-P`, `-v`, `-s`, `-N`, `-r`, `-W`, `-B`, `-T`), while CI-only options stay long-only. Workflows set `VERCTL_*` in `env:` and invoke bare `ver <verb>` directly.
+- Adopt into an existing repository via `mise x packslip:victor-software-house/verctl@latest -- ver init` (or `ver init`). On a TTY it inspects root manifests, offers recommended defaults or customization, updates `mise.toml`, and writes `.config/ver.{toml,yaml,jsonc}`, `.github/workflows/release.yml`, optional `.config/packslip.toml`, and `.changeset/README.md`. Pass `--yes` (`-y`), explicit flags, or `--input FILE` for non-interactive runs; existing differing files are skipped unless `--force` is set.
+- Packslip releases bundle shell completions, usage specs, and `share/skills/verctl/SKILL.md` (`ver skill` prints the skill directly). Manual completions use `ver completion <zsh|bash|fish|powershell|pwsh|elvish>`.
+- GitHub API commands pin `X-GitHub-Api-Version: 2026-03-10` and resolve credentials from `GITHUB_TOKEN`, else `GH_TOKEN`, else `VERCTL_GITHUB_TOKEN_CMD` (executed only when both env vars are unset).
+- Tool-invoking commands (`release`, `release asset`, `release packslip`, `bump`, `semver`) emit one notice outside `mise` unless `--no-mise-notice` is set. `--min-version <VERSION>` fails fast when the binary is older in semver order.
+
+## Output and input documents
+
+- Every command returns one typed report rendered to pretty tables, `tsv` (default when piped), `csv`, `markdown`, or `--format json` (`--json`, never containing ANSI escapes). Pass `--stream` for incremental records.
+- Failures write to stderr and leave stdout empty (one JSON object with `message` and `causes` under `--format json`); `--quiet` hides successful human output only. Under `GITHUB_ACTIONS=true`, human failures also emit a `::error` annotation.
+- Every command accepts `--input FILE` (`-` for stdin) and `--input-format NAME` (`VERCTL_INPUT`, `VERCTL_INPUT_FORMAT`). Precedence is CLI over env over input document over default; unknown keys exit 2.
+
+```yaml
+# doc.yaml
+dir: other/.changeset
+```
+
+`ver status --input doc.yaml` runs identically to `ver status --dir other/.changeset`.
+
+[ver:skill:invocation] end of topic v<VERSION>

@@ -7,7 +7,7 @@ use ctl_core::formatdoc;
 use verctl_core::config::{Config, PackageSpec};
 use verctl_core::registry_token::NewCrates;
 use verctl_core::{bump, graph};
-use verctl_git as git;
+use verctl_git::{self as git, FetchDefault};
 use verctl_github as github;
 use verctl_registry::CratesIo;
 
@@ -239,21 +239,21 @@ fn gather_uploads<'a>(
             publisher::uploads(config, spec, root, entry)?
         };
         if config.packages.len() > 1
-            && runs.len() == 1
-            && runs[0].workspace_deps.is_empty()
-            && runs[0].manifest.file_name() == Some(OsStr::new("Cargo.toml"))
-            && runs[0].manifest.is_file()
+            && let [single] = runs.as_mut_slice()
+            && single.workspace_deps.is_empty()
+            && single.manifest.file_name() == Some(OsStr::new("Cargo.toml"))
+            && single.manifest.is_file()
         {
             let deps_map = match &cargo_deps {
                 Some(map) => map,
                 None => cargo_deps.insert(graph::cargo_package_deps(config, root)?),
             };
-            let canonical = runs[0]
+            let canonical = single
                 .manifest
                 .canonicalize()
-                .unwrap_or_else(|_| runs[0].manifest.clone());
+                .unwrap_or_else(|_| single.manifest.clone());
             if let Some(deps) = deps_map.get(&canonical) {
-                runs[0].workspace_deps.clone_from(deps);
+                single.workspace_deps.clone_from(deps);
             }
         }
         uploads.push((*entry, runs));
@@ -280,7 +280,7 @@ fn listed(here: &pending::Commit, name: &str) -> bool {
 pub fn full_history(root: &Path) -> Result<()> {
     git::configured_default_branch().map_or_else(
         || Ok(()),
-        |branch| git::ensure_full_history(root, &branch, &git::FetchDefault::from_env()),
+        |branch| git::ensure_full_history(root, &branch, &FetchDefault::from_env()),
     )
 }
 
@@ -302,7 +302,7 @@ pub(super) fn prove_version_commit(
             .map(|entry| (entry.name.as_str(), entry.version.as_str())),
     )?;
     if let Some(branch) = git::configured_default_branch() {
-        git::ensure_origin_head(root, &branch, &git::FetchDefault::from_env())?;
+        git::ensure_origin_head(root, &branch, &FetchDefault::from_env())?;
     }
     let mut allowed = Vec::new();
     for (check, found, allows) in [

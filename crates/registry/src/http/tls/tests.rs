@@ -184,20 +184,14 @@ fn fallback_warnings_match_age_style_snapshots() {
         PqWarnings::Verbose,
     )
     .expect("verbose warning");
-    assert_snapshot!(
-        verbose_msg,
-        @"verctl: warning: registry.npmjs.org may negotiate non-post-quantum TLS fallback (tracked as classical-only in verctl-registry http/tls/hosts.toml (probed daily for X25519MLKEM768)); set VERCTL_PQC_REQUIRED=yes to block or VERCTL_PQC_WARNINGS=silence to hide"
-    );
+    assert_snapshot!("fallback_warning_known_legacy_verbose", verbose_msg);
     let unlisted_msg = format_fallback_warning(
         "custom.registry.example",
         HostOrigin::Unlisted,
         PqWarnings::Verbose,
     )
     .expect("unlisted warning");
-    assert_snapshot!(
-        unlisted_msg,
-        @"verctl: warning: custom.registry.example may negotiate non-post-quantum TLS fallback (not in the verified post-quantum host list (add via VERCTL_PQC_STRICT_HOSTS to require X25519MLKEM768)); set VERCTL_PQC_REQUIRED=yes to block or VERCTL_PQC_WARNINGS=silence to hide"
-    );
+    assert_snapshot!("fallback_warning_unlisted_verbose", unlisted_msg);
 }
 
 #[test]
@@ -340,7 +334,7 @@ async fn probe_url_with_classifies_supported_and_outage_against_local_mock() {
         .await;
 
     let ok_url = format!("{}/", server.uri());
-    let plain = reqwest::Client::builder()
+    let plain = Client::builder()
         .timeout(Duration::from_secs(2))
         .build()
         .expect("client");

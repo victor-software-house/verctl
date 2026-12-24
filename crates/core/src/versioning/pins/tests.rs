@@ -74,6 +74,23 @@ fn pattern_pin(file: &str, patterns: &[(&str, Occurrences)]) -> Pin {
 const TARBALL: &str = "github:victor-software-house/verctl@{version}";
 const INCLUDE: &str = "verctl.git//tasks/ver?ref=v{version}";
 const BARE: &str = "verctl@{version}";
+const IN_CI: &str = "verctl@{version} in CI";
+const IN_PRODUCTION: &str = "verctl@{version} in production";
+const TWO_PLACEHOLDERS: &str = "verctl@{version}-{version}";
+const FLOATING_SENTENCE: &str = "verctl@{version}.\n";
+
+const ERR_DEFAULT_ARITY_TWO: &str =
+    r#"pin <root>/README.md: pattern "verctl@{version}" matches 2 times, expected exactly once"#;
+const ERR_DECLARED_MORE_OFTEN: &str = r#"pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected exactly 2 times"#;
+const ERR_BELOW_FLOOR: &str = r#"pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected 2 or more times"#;
+const ERR_MISSING_ONCE: &str = r#"pin <root>/README.md: pattern "verctl@{version} in production" matches 0 times, expected exactly once"#;
+const ERR_MISSING_MANY: &str = r#"pin <root>/README.md: pattern "verctl@{version} in production" matches 0 times, expected one or more"#;
+const ERR_RETIRED_RETURNED: &str = r#"pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected never"#;
+const ERR_NO_PLACEHOLDER: &str = r#"pin <root>/README.md: pattern "verctl@0.0.1" has no {version}"#;
+const ERR_TWO_PLACEHOLDERS: &str =
+    r#"pin <root>/README.md: pattern "verctl@{version}-{version}" has more than one {version}"#;
+const ERR_FLOATING_UNMATCHED: &str =
+    r#"pin <root>/README.md: pattern "verctl@{version}.\n" matches 0 times, expected exactly once"#;
 
 const BARE_UPDATED_TO_1_2_3: &str = indoc! {r#"
     # verctl
@@ -97,7 +114,7 @@ const BARE_UPDATED_TO_1_2_3: &str = indoc! {r#"
     &[
         (TARBALL, Occurrences::Once),
         (INCLUDE, Occurrences::Once),
-        ("verctl@{version} in CI", Occurrences::Once),
+        (IN_CI, Occurrences::Once),
     ],
     "0.0.2",
     indoc! {r#"
@@ -170,7 +187,7 @@ const BARE_UPDATED_TO_1_2_3: &str = indoc! {r#"
     "#},
 )]
 #[case::retired_spelling_stayed_gone(
-    &[("verctl@{version} in production", Occurrences::Never)],
+    &[(IN_PRODUCTION, Occurrences::Never)],
     "0.0.2",
     BEFORE,
 )]
@@ -192,50 +209,38 @@ fn one_document_pins_every_release_exactly(
 }
 
 #[rstest]
-#[case::default_arity_with_two_matches(
-    &[(BARE, Occurrences::Once)],
-    "1.2.3",
-    r#"pin <root>/README.md: pattern "verctl@{version}" matches 2 times, expected exactly once"#,
-)]
+#[case::default_arity_with_two_matches(&[(BARE, Occurrences::Once)], "1.2.3", ERR_DEFAULT_ARITY_TWO)]
 #[case::declared_more_often_than_present(
     &[(TARBALL, Occurrences::Exactly(2))],
     "0.0.2",
-    r#"pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected exactly 2 times"#,
+    ERR_DECLARED_MORE_OFTEN,
 )]
 #[case::one_mention_below_floor_of_two(
     &[(TARBALL, Occurrences::AtLeast(2))],
     "0.0.2",
-    r#"pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected 2 or more times"#,
+    ERR_BELOW_FLOOR,
 )]
-#[case::missing_spelling_once(
-    &[("verctl@{version} in production", Occurrences::Once)],
-    "0.0.2",
-    r#"pin <root>/README.md: pattern "verctl@{version} in production" matches 0 times, expected exactly once"#,
-)]
-#[case::missing_spelling_many(
-    &[("verctl@{version} in production", Occurrences::Many)],
-    "0.0.2",
-    r#"pin <root>/README.md: pattern "verctl@{version} in production" matches 0 times, expected one or more"#,
-)]
+#[case::missing_spelling_once(&[(IN_PRODUCTION, Occurrences::Once)], "0.0.2", ERR_MISSING_ONCE)]
+#[case::missing_spelling_many(&[(IN_PRODUCTION, Occurrences::Many)], "0.0.2", ERR_MISSING_MANY)]
 #[case::retired_spelling_returned(
     &[(TARBALL, Occurrences::Never)],
     "0.0.2",
-    r#"pin <root>/README.md: pattern "github:victor-software-house/verctl@{version}" matches 1 times, expected never"#,
+    ERR_RETIRED_RETURNED,
 )]
 #[case::pattern_without_placeholder(
     &[("verctl@0.0.1", Occurrences::Once)],
     "0.0.2",
-    r#"pin <root>/README.md: pattern "verctl@0.0.1" has no {version}"#,
+    ERR_NO_PLACEHOLDER,
 )]
 #[case::pattern_with_two_placeholders(
-    &[("verctl@{version}-{version}", Occurrences::Once)],
+    &[(TWO_PLACEHOLDERS, Occurrences::Once)],
     "0.0.2",
-    r#"pin <root>/README.md: pattern "verctl@{version}-{version}" has more than one {version}"#,
+    ERR_TWO_PLACEHOLDERS,
 )]
 #[case::floating_pin_unmatched(
-    &[("verctl@{version}.\n", Occurrences::Once)],
+    &[(FLOATING_SENTENCE, Occurrences::Once)],
     "0.0.2",
-    r#"pin <root>/README.md: pattern "verctl@{version}.\n" matches 0 times, expected exactly once"#,
+    ERR_FLOATING_UNMATCHED,
 )]
 fn one_document_pin_failures_leave_file_untouched(
     #[case] patterns: &[(&str, Occurrences)],

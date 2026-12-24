@@ -4,7 +4,9 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use gix::discover::upwards::Options;
 use gix::sec::Permission;
+use gix::{ObjectId, ThreadSafeRepository};
 
 mod branches;
 mod commit;
@@ -83,8 +85,7 @@ pub fn head_contains_commit(root: &Path, sha: &str) -> Result<bool> {
         .head_commit()
         .context("checking commit ancestry needs HEAD")?
         .id();
-    let target =
-        gix::ObjectId::from_hex(sha.as_bytes()).with_context(|| format!("commit {sha}"))?;
+    let target = ObjectId::from_hex(sha.as_bytes()).with_context(|| format!("commit {sha}"))?;
     if head == target {
         return Ok(true);
     }
@@ -117,15 +118,12 @@ const OBJECT_CACHE_BYTES: usize = 4 * 1024 * 1024;
 /// a committer. A CI runner often has no git identity configured, so
 /// `fallback_identity` fills that gap. A configured identity still wins.
 pub(crate) fn discover(dir: &Path) -> Result<gix::Repository> {
-    let repo = gix::ThreadSafeRepository::discover_opts(
-        dir,
-        gix::discover::upwards::Options::default(),
-        |mut options, _trust| {
+    let repo =
+        ThreadSafeRepository::discover_opts(dir, Options::default(), |mut options, _trust| {
             options.permissions.env.git_prefix = Permission::Deny;
             options
-        },
-    )
-    .with_context(|| format!("no git repository covers {}", dir.display()))?;
+        })
+        .with_context(|| format!("no git repository covers {}", dir.display()))?;
     let mut repo = repo.to_thread_local();
     repo.object_cache_size_if_unset(OBJECT_CACHE_BYTES);
     let (name, email) = fallback_identity();

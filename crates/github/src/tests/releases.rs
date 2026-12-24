@@ -6,7 +6,7 @@ use super::{
     existing_release, found, lightweight_tag, listed_releases, missing_release, missing_tag,
     no_releases_listed, release_json, release_with_assets, repo, stable,
 };
-use crate::{ReleaseList, ReleaseState, release_state_with};
+use crate::{PackageUpload, ReleaseList, ReleaseState, Stage, release_state_with};
 
 async fn mount_release_by_tag(server: &MockServer, target: &str) {
     Mock::given(method("GET"))
@@ -191,7 +191,7 @@ async fn create_tags_the_published_commit_not_the_default_branch() {
         &crab(&server.uri()),
         &repo(),
         &stable(),
-        crate::PackageUpload::Shipped,
+        PackageUpload::Shipped,
     )
     .await
     .unwrap();
@@ -215,14 +215,14 @@ async fn a_candidate_release_is_a_prerelease_that_is_never_the_latest() {
         .await;
     lightweight_tag(PUBLISHED).mount(&server).await;
     let candidate = crate::NewRelease {
-        stage: crate::Stage::Candidate,
+        stage: Stage::Candidate,
         ..stable()
     };
     let url = crate::ensure_release_with(
         &crab(&server.uri()),
         &repo(),
         &candidate,
-        crate::PackageUpload::Shipped,
+        PackageUpload::Shipped,
     )
     .await
     .unwrap();
@@ -248,7 +248,7 @@ async fn a_stable_release_sets_neither_prerelease_nor_latest() {
         &crab(&server.uri()),
         &repo(),
         &stable(),
-        crate::PackageUpload::Shipped,
+        PackageUpload::Shipped,
     )
     .await
     .unwrap();
@@ -265,15 +265,12 @@ async fn a_forbidden_release_names_the_workflows_permission() {
         &crab(&server.uri()),
         &repo(),
         &stable(),
-        crate::PackageUpload::Shipped,
+        PackageUpload::Shipped,
     )
     .await
     .unwrap_err();
     let message = format!("{error:#}");
-    insta::assert_snapshot!(
-        message,
-        @r#"GitHub refused to create v1.0.0 at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. When that commit's .github/workflows differ from the default branch, the Releases API also needs workflows: write, which GITHUB_TOKEN lacks; rerun verctl release at that commit with a token that has it: create GitHub release: GitHub API `repos_create_release` failed with HTTP 403: {"documentation_url":"https://docs.github.com/rest/releases/releases#create-a-release","message":"Resource not accessible by integration"}"#
-    );
+    insta::assert_snapshot!("forbidden_release_names_workflows_permission", message);
     assert!(
         error.downcast_ref::<crate::ReleaseRefused>().is_some(),
         "{message}"
@@ -291,7 +288,7 @@ async fn create_fails_when_the_tag_lands_elsewhere() {
         &crab(&server.uri()),
         &repo(),
         &stable(),
-        crate::PackageUpload::Shipped,
+        PackageUpload::Shipped,
     )
     .await
     .unwrap_err();
@@ -307,7 +304,7 @@ async fn existing_release_at_the_published_commit_is_ok() {
         &crab(&server.uri()),
         &repo(),
         &stable(),
-        crate::PackageUpload::Shipped,
+        PackageUpload::Shipped,
     )
     .await
     .unwrap();
@@ -323,7 +320,7 @@ async fn existing_release_at_another_commit_fails() {
         &crab(&server.uri()),
         &repo(),
         &stable(),
-        crate::PackageUpload::Shipped,
+        PackageUpload::Shipped,
     )
     .await
     .unwrap_err();
@@ -339,7 +336,7 @@ async fn existing_release_is_kept_when_nothing_under_it_shipped() {
         &crab(&server.uri()),
         &repo(),
         &stable(),
-        crate::PackageUpload::Skipped,
+        PackageUpload::Skipped,
     )
     .await
     .unwrap();

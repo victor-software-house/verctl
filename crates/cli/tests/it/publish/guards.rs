@@ -97,7 +97,7 @@ fn both_registry_tokens_fail_before_any_work() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    insta::assert_snapshot!(stderr, @"ver: VERCTL_REGISTRY_TOKEN and VERCTL_TRUSTED_PUBLISHING_TOKEN are both set: use OIDC trusted publishing for crates.io in CI, or set only VERCTL_REGISTRY_TOKEN locally or for a non-crates.io registry");
+    insta::assert_snapshot!("publish_both_registry_tokens_error", stderr);
 }
 
 /// A token variable name a shell could not export is a usage error, from the

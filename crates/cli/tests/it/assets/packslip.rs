@@ -1,4 +1,4 @@
-use std::fs;
+use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
@@ -73,7 +73,7 @@ fn release_packslip_with_a_key_and_no_public_key_refuses() {
     let suite = Suite::new("assets-packslip-no-pubkey");
     let repo = packslip_root(&suite, "packslip");
     let stub = repo.root().file("bin/packslip", "#!/bin/sh\n");
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod");
+    fs::set_permissions(&stub, Permissions::from_mode(0o755)).expect("chmod");
     let output = packslip(repo.path())
         .env("VERCTL_PACKSLIP_KEY", "key text")
         .env("PATH", repo.path().join("bin"))
@@ -90,7 +90,7 @@ fn release_packslip_keyless_without_the_oidc_variables_refuses() {
     let suite = Suite::new("assets-packslip-no-oidc");
     let repo = packslip_root(&suite, "packslip");
     let stub = repo.root().file("bin/packslip", "#!/bin/sh\n");
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod");
+    fs::set_permissions(&stub, Permissions::from_mode(0o755)).expect("chmod");
     let output = packslip(repo.path())
         .env("PATH", repo.path().join("bin"))
         .env_remove("ACTIONS_ID_TOKEN_REQUEST_URL")
@@ -98,7 +98,10 @@ fn release_packslip_keyless_without_the_oidc_variables_refuses() {
         .output()
         .expect("spawn");
     assert!(!output.status.success(), "{output:?}");
-    insta::assert_snapshot!(String::from_utf8_lossy(&output.stderr), @"ver: keyless signing needs the job's OIDC token, and ACTIONS_ID_TOKEN_REQUEST_URL or ACTIONS_ID_TOKEN_REQUEST_TOKEN is unset: run on GitHub Actions with `id-token: write`, or sign with VERCTL_PACKSLIP_KEY");
+    insta::assert_snapshot!(
+        "assets_packslip_keyless_missing_oidc_vars",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 /// A blank secret would sign keyless and write the release to the public

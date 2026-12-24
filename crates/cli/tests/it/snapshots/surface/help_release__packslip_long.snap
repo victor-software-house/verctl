@@ -1,0 +1,87 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 6
+expression: __ctl_rendered
+---
+Usage: ver release packslip [OPTIONS] --tag <TAG> --release-version <VERSION>
+--commit <SHA> --assets-dir <DIR>
+
+Sign the packslip of the Release the config declares: keyless with the job's
+identity, or with the key in `VERCTL_PACKSLIP_KEY` and no transparency-log
+entry. It downloads the declared tarballs the draft has and `--assets-dir`
+lacks, and writes the release.toml with each target's `packslip` table. It needs
+`packslip` on `PATH`; the served `ver` task installs it
+
+Options
+┌──┬───────────────────┬─────────┬─────────────────────────────────────────────┐
+│  ┆ --manifest        ┆ PATH    ┆ The packslip manifest, a release.toml: the  │
+│  ┆                   ┆         ┆ plan's `packslip` output. When omitted, the │
+│  ┆                   ┆         ┆ config's `packslip.manifest` counts, and    │
+│  ┆                   ┆         ┆ without that the packslip lists             │
+│  ┆                   ┆         ┆ `assets.bin` and no resource [env:          │
+│  ┆                   ┆         ┆ VERCTL_MANIFEST]                            │
+│  ┆ --tag             ┆ TAG     ┆ The release tag, such as `v1.2.0`: the      │
+│  ┆                   ┆         ┆ plan's `tag` output [env: VERCTL_TAG]       │
+│  ┆ --release-version ┆ VERSION ┆ The version the packslip records, such as   │
+│  ┆                   ┆         ┆ `1.2.0`: the plan's `version` output [env:  │
+│  ┆                   ┆         ┆ VERCTL_RELEASE_VERSION]                     │
+│  ┆ --commit          ┆ SHA     ┆ The commit the release is made at: the      │
+│  ┆                   ┆         ┆ plan's `commit` output [env: VERCTL_COMMIT] │
+│  ┆ --attest          ┆ MODE    ┆ How the tarballs are attested, `true`,      │
+│  ┆                   ┆         ┆ `link`, or `false`: the plan's              │
+│  ┆                   ┆         ┆ `packslip-attest` output. When omitted, the │
+│  ┆                   ┆         ┆ config's `packslip.attest` counts. `false`  │
+│  ┆                   ┆         ┆ links no attestation [env: VERCTL_ATTEST]   │
+│  ┆ --assets-dir      ┆ DIR     ┆ The directory containing this run's         │
+│  ┆                   ┆         ┆ tarballs, where the downloaded tarballs and │
+│  ┆                   ┆         ┆ the bundle `packslip.sigstore.json` are     │
+│  ┆                   ┆         ┆ written [env: VERCTL_ASSETS_DIR]            │
+│  ┆ --min-version     ┆ VERSION ┆ Fail before any command runs when this      │
+│  ┆                   ┆         ┆ verctl is older than `<VERSION>`, in semver │
+│  ┆                   ┆         ┆ order, where a candidate such as            │
+│  ┆                   ┆         ┆ `0.8.6-rc.14` orders below `0.8.6`. A       │
+│  ┆                   ┆         ┆ release workflow passes it as a flag: a     │
+│  ┆                   ┆         ┆ verctl that predates the option fails on    │
+│  ┆                   ┆         ┆ the unknown flag, where it would ignore an  │
+│  ┆                   ┆         ┆ unknown variable [env: VERCTL_MIN_VERSION]  │
+│  ┆ --no-mise-notice  ┆         ┆ Suppress the notice emitted when            │
+│  ┆                   ┆         ┆ tool-invoking commands run outside a `mise` │
+│  ┆                   ┆         ┆ environment [env: VERCTL_NO_MISE_NOTICE]    │
+└──┴───────────────────┴─────────┴─────────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────────────┬───────────────────────────┐
+│ -f ┆ --format   ┆ [pretty|json|tsv|csv|markdown] ┆ Output representation     │
+│    ┆            ┆                                ┆ [env: VERCTL_FORMAT]      │
+│ -q ┆ --quiet    ┆                                ┆ Suppress successful       │
+│    ┆            ┆                                ┆ pretty output [env:       │
+│    ┆            ┆                                ┆ VERCTL_QUIET]             │
+│    ┆ --stream   ┆                                ┆ Write each record when    │
+│    ┆            ┆                                ┆ the command produces it   │
+│    ┆            ┆                                ┆ [env: VERCTL_STREAM]      │
+│    ┆ --json     ┆                                ┆ Shorthand for `--format   │
+│    ┆            ┆                                ┆ json` [env: VERCTL_JSON]  │
+│    ┆ --color    ┆ [auto|always|never]            ┆ Pretty-output colour      │
+│    ┆            ┆                                ┆ policy. JSON never        │
+│    ┆            ┆                                ┆ contains ANSI [default:   │
+│    ┆            ┆                                ┆ auto] [env: VERCTL_COLOR] │
+│    ┆ --no-color ┆                                ┆ Force colourless pretty   │
+│    ┆            ┆                                ┆ output. Wins over         │
+│    ┆            ┆                                ┆ `--color`                 │
+└────┴────────────┴────────────────────────────────┴───────────────────────────┘
+
+Input
+┌──┬────────────────┬────────────────────────┬─────────────────────────────────┐
+│  ┆ --input        ┆ FILE                   ┆ Fill this command's arguments   │
+│  ┆                ┆                        ┆ from a document; `-` reads      │
+│  ┆                ┆                        ┆ stdin [env: VERCTL_INPUT]       │
+│  ┆ --input-format ┆ [toml|yaml|jsonc|json] ┆ The document's format, which    │
+│  ┆                ┆                        ┆ stdin needs; a file's extension │
+│  ┆                ┆                        ┆ names it otherwise [env:        │
+│  ┆                ┆                        ┆ VERCTL_INPUT_FORMAT]            │
+└──┴────────────────┴────────────────────────┴─────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

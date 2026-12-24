@@ -131,16 +131,10 @@ async fn without_new_a_missing_crate_still_fails_the_proof() {
         &[],
     );
     assert!(!output.status.success(), "{}", printed(&output));
-    insta::assert_snapshot!(raw_output(&output), @r#"
-    {
-      "status": "err",
-      "schema_version": 1,
-      "error": {
-        "bin": "ver",
-        "message": "the release proof failed, and nothing was published:\ndemo-cli: missing from crates.io, though the default branch has it; run `verctl release bootstrap demo-cli` at the default branch's tip"
-      }
-    }
-    "#);
+    insta::assert_snapshot!(
+        "first_publish_without_new_missing_crate",
+        raw_output(&output)
+    );
     assert_eq!(world.cargo_calls(), Vec::<String>::new());
     assert_eq!(count(&world.github, "POST").await, 0);
     assert_eq!(count(&world.github, "PATCH").await, 0);

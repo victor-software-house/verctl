@@ -1,0 +1,69 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 6
+expression: __ctl_rendered
+---
+# verctl
+
+Operate verctl version PRs and releases from Changesets-format fragments. Use when the user mentions verctl, ver bump, Version Packages, .changeset fragments, or stack-agnostic changelogs. Not @changesets/cli and not a forkctl verb.
+
+## Overview
+
+`verctl` ships the `ver` executable (`verctl` crate, `VERCTL_*` environment prefix) and is not `@changesets/cli` or a `forkctl` verb. Install `ver` onto `PATH` via `packslip:victor-software-house/verctl` (`lazy = true, lazy_bins = ["ver"]`) in `mise.toml`; workflows and actions invoke bare `ver` directly without `mise exec --`. Pass `--no-mise-notice` (`VERCTL_NO_MISE_NOTICE=true`) to silence the notice when tool-invoking commands run outside `mise`.
+
+- Every long option reads `VERCTL_<LONG>` (`VERCTL_CONFIG`, `VERCTL_DRY_RUN`, `VERCTL_FORMAT`, `VERCTL_PR`, `VERCTL_PROMOTE`, `VERCTL_YES`); CLI flags win over environment variables and empty variables count as unset.
+- Every command accepts `--input FILE` (`-` for stdin) and `--input-format NAME` (`VERCTL_INPUT`, `VERCTL_INPUT_FORMAT`) for YAML or JSON option documents; unknown keys exit 2.
+- Every command returns one typed report rendered to pretty tables, `tsv` (default when piped), `csv`, `markdown`, or `--format json` (`--json`, never containing ANSI escapes); errors write to stderr and leave stdout empty.
+
+1. Add one `.changeset/<slug>.md` fragment on each PR that ships user-visible behaviour.
+2. Each push to the default branch runs `.github/workflows/release.yml`, releasing incomplete versions at `HEAD` and opening or updating `verctl/release/<base>` via `ver bump --pr`.
+3. With an App token and `required_status_checks`, prerelease-only Version PRs enable GitHub auto-merge by default; stable, promotion, and mixed Version PRs stay human-merged.
+4. Merging the Version PR triggers `.github/workflows/release.yml` again to build assets, publish packages, and publish the draft GitHub Release.
+
+## Commands
+
+| Command                 | Summary                                                                                                                                                                                                                                                                                                                                                                     | Hints                 |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `ver init`              | Inspect an existing repository and configure `verctl`                                                                                                                                                                                                                                                                                                                       | none                  |
+| `ver status`            | List pending fragments, the asset plan, and HEAD's incomplete releases. `--github-output` writes the release workflow's plan                                                                                                                                                                                                                                                | read-only, idempotent |
+| `ver check`             | Run the named checks, or `fragments` and `served` when none is named                                                                                                                                                                                                                                                                                                        | read-only, idempotent |
+| `ver bump`              | Apply fragment bumps. `--pr` opens the Version PR. `--dry-run` previews                                                                                                                                                                                                                                                                                                     | none                  |
+| `ver release asset`     | Build one native tarball that `assets` declares for the GitHub Release. `release --assets-dir` uploads it. A vendored set's archive is built and uploaded here, unless `--dry-run`                                                                                                                                                                                          | none                  |
+| `ver release packslip`  | Sign the packslip of the Release the config declares: keyless with the job's identity, or with the key in `VERCTL_PACKSLIP_KEY` and no transparency-log entry. It downloads the declared tarballs the draft has and `--assets-dir` lacks, and writes the release.toml with each target's `packslip` table. It needs `packslip` on `PATH`; the served `ver` task installs it | none                  |
+| `ver release bootstrap` | `release --new` for the crates named, or every crate crates.io lacks, then `release trust` for each crate that run created (also enabling crates.io `trustpub_only` unless opted out). It takes every option `release` takes, and needs `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN`. `--dry-run` needs neither                                                         | none                  |
+| `ver release trust`     | Add this repository's trusted publisher entry to each crate that has none, require trusted-publishing-only uploads (`trustpub_only`) unless opted out, and leave every other entry alone. `--dry-run` lists what it would change                                                                                                                                            | none                  |
+| `ver render`            | Rewrite pins and render served templates at the versions on HEAD                                                                                                                                                                                                                                                                                                            | idempotent            |
+| `ver ci`                | Plan the validation jobs declared in `[ci]`                                                                                                                                                                                                                                                                                                                                 | read-only, idempotent |
+| `ver semver`            | Check the API of each crates.io crate whose next release is a patch                                                                                                                                                                                                                                                                                                         | read-only, idempotent |
+| `ver completion`        | Print the script that loads shell completion for this command                                                                                                                                                                                                                                                                                                               | none                  |
+
+Run `ver describe <command> --json` or `ver <command> --help` for exact flags, defaults, and input schemas.
+
+## Examples
+
+| Task                                                                | Command              |
+| ------------------------------------------------------------------- | -------------------- |
+| Adopt verctl into an existing repository                            | `ver init`           |
+| Inspect pending fragments, asset plan, and unreleased HEAD versions | `ver status`         |
+| Run offline fragment and served-template checks                     | `ver check`          |
+| Preview version bumps and changelog output without writing          | `ver bump --dry-run` |
+| Open or update the Version PR on GitHub                             | `ver bump --pr`      |
+
+## Output, input, and environment
+
+- Pass `--json` (or `--format json`) for machine-readable output; JSON never contains ANSI escape codes.
+- Pass `--input <FILE>` (or `--input -` with `--input-format <FORMAT>`) to populate flags from structured input.
+- Environment bindings: `VERCTL_COLOR`, `VERCTL_FORMAT`, `VERCTL_INPUT`, `VERCTL_INPUT_FORMAT`, `VERCTL_JSON`, `VERCTL_MIN_VERSION`, `VERCTL_NO_MISE_NOTICE`, `VERCTL_QUIET`, plus 1 more (command-line flags always win).
+
+## Topics
+
+| Topic        | Command                | Summary                                                                                                       |
+| ------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `invocation` | `ver skill invocation` | VERCTL_* env bindings, short/long flags, ver init onboarding, output formats, and --input YAML/JSON documents |
+| `config`     | `ver skill config`     | .config/ver.toml layout, .changeset fragments, bump kinds, metadata, prerelease trains, and promotion         |
+| `changelogs` | `ver skill changelogs` | Askama/MiniJinja changelog surfaces, Version PR branch targeting, ver check modes, and release gate labels    |
+| `release`    | `ver skill release`    | First publish bootstrap, crates.io and npm OIDC trusted publishing, draft releases, and security boundaries   |
+| `assets`     | `ver skill assets`     | Built-in release targets, archives, assets.generated, macOS signing, packslip signing, and vendored sets      |
+| `manifests`  | `ver skill manifests`  | Built-in manifest drivers, pins, served templates, extension steps, hooks, and CI matrix planning             |
+
+[ver:skill] end of guide v<VERSION>

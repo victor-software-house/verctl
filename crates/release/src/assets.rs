@@ -35,6 +35,7 @@ mod zip;
 
 pub use github_output::write_github_output;
 use github_output::{GithubRow, MatrixOutput, write_matrix_output};
+use tarball::SymlinkPolicy;
 #[cfg(test)]
 use vendored::checksum_line;
 pub use vendored::{
@@ -588,7 +589,7 @@ pub fn build_all(
     root: &Path,
     prebuilt: Option<&Path>,
 ) -> Result<Vec<PathBuf>> {
-    let vars = plan.target_env.get(id).map_or(&[][..], Vec::as_slice);
+    let vars = plan.target_env.get(id).map_or_default(Vec::as_slice);
     process::with_env(vars, || build_target(plan, id, root, prebuilt))
 }
 
@@ -693,9 +694,7 @@ fn sign_archive_if_enabled(
 /// Writes `archive` from `dir` using the configured archive `format`.
 fn pack_archive(format: AssetFormat, archive: &Path, dir: &Path, files: &[String]) -> Result<()> {
     match format {
-        AssetFormat::TarGz => {
-            tarball::write_tar_gz(archive, dir, files, tarball::SymlinkPolicy::Reject)
-        }
+        AssetFormat::TarGz => tarball::write_tar_gz(archive, dir, files, SymlinkPolicy::Reject),
         AssetFormat::Zip => zip::write_zip(archive, dir, files),
         AssetFormat::Raw => bail!("raw format does not pack an archive"),
     }

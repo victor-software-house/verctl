@@ -30,12 +30,12 @@ use std::time::Duration;
 use std::{env, fmt};
 
 use anyhow::{Context, Result, anyhow};
-use reqwest::Url;
+use reqwest::{Client, Url};
 use rustls::ClientConfig;
 use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
 use rustls::version::TLS13;
 use rustls_platform_verifier::BuilderVerifierExt as _;
-use toml_edit::DocumentMut;
+use toml_edit::{DocumentMut, Item, Value};
 
 use crate::assets::PQ_TLS_HOSTS_TOML;
 use crate::user_agent;
@@ -122,10 +122,10 @@ impl PqHostLedger {
         let read_section = |section: &str| -> BTreeSet<String> {
             doc.get(section)
                 .and_then(|table| table.get("hosts"))
-                .and_then(toml_edit::Item::as_array)
+                .and_then(Item::as_array)
                 .into_iter()
                 .flatten()
-                .filter_map(toml_edit::Value::as_str)
+                .filter_map(Value::as_str)
                 .map(|host| host.trim().to_ascii_lowercase())
                 .filter(|host| !host.is_empty())
                 .collect()
@@ -295,15 +295,13 @@ pub fn format_fallback_warning(
 /// # Errors
 ///
 /// Returns an error if the TLS configuration or HTTP client fails to build.
-pub(crate) fn http_client_for_url(url: &str, timeout: Duration) -> Result<reqwest::Client> {
+pub(crate) fn http_client_for_url(url: &str, timeout: Duration) -> Result<Client> {
     let policy = PqPolicy::parse_env(env::var(PQC_REQUIRED_ENV).ok().as_deref());
     let warnings = PqWarnings::parse_env(env::var(PQC_WARNINGS_ENV).ok().as_deref());
     let extra = env::var(PQC_STRICT_HOSTS_ENV).ok();
     let ledger = PqHostLedger::try_embedded()?.with_extra_strict(extra.as_deref());
     let decision = classify_url(url, policy, &ledger);
-    let mut builder = reqwest::Client::builder()
-        .user_agent(user_agent())
-        .timeout(timeout);
+    let mut builder = Client::builder().user_agent(user_agent()).timeout(timeout);
     match decision {
         TlsDecision::PlainHttp => {}
         TlsDecision::StrictPq { host: _ } => {

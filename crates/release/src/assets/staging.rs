@@ -1,8 +1,10 @@
 //! Target resolution and `format: raw` staging helpers for release assets.
 
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+#[cfg(unix)]
+use std::fs::Permissions;
+use std::fs::{self, DirEntry, File, OpenOptions};
+use std::io::{self, ErrorKind, Write};
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -16,6 +18,8 @@ use verctl_core::config::{AssetFormat, AssetTarget, Config};
 use verctl_core::{process, runners};
 
 use super::{AssetsPlan, MatrixTarget, Pack, expand, macos_signing, strings, target_ctx};
+
+const BINARY_PLACEHOLDER: &str = "{binary}";
 
 /// Writes `content` to `relative`, a path of plain components, under `dir` as
 /// a new regular file, making the directories on the way, and refuses a path
@@ -34,7 +38,7 @@ pub(super) fn write_new_file(dir: &Path, relative: &str, content: &str) -> Resul
                 "{} is a link or a file, not a directory",
                 at.display()
             ),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            Err(error) if error.kind() == ErrorKind::NotFound => {
                 fs::create_dir(&at).with_context(|| format!("create {}", at.display()))?;
             }
             Err(error) => return Err(error).with_context(|| at.display().to_string()),
@@ -48,7 +52,7 @@ pub(super) fn write_new_file(dir: &Path, relative: &str, content: &str) -> Resul
             "{} is a link, a directory, or a device, not a regular file an earlier run left",
             at.display()
         ),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => return Err(error).with_context(|| at.display().to_string()),
     }
     let mut file = OpenOptions::new()
@@ -67,7 +71,7 @@ pub(super) fn sorted_dir_entries(path: &Path) -> Result<Vec<(String, PathBuf)>> 
         .with_context(|| format!("read directory {}", path.display()))?
         .collect::<Result<Vec<_>, _>>()
         .with_context(|| format!("list directory {}", path.display()))?;
-    children.sort_by_key(fs::DirEntry::file_name);
+    children.sort_by_key(DirEntry::file_name);
     children
         .into_iter()
         .map(|child| {
@@ -114,7 +118,7 @@ pub(super) fn stage_prebuilt(
     let staged = dir.join(&entry);
     fs::copy(binary, &staged).with_context(|| format!("stage {}", binary.display()))?;
     #[cfg(unix)]
-    fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))
+    fs::set_permissions(&staged, Permissions::from_mode(0o755))
         .with_context(|| format!("chmod {}", staged.display()))?;
     Ok((dir, entry))
 }
@@ -127,7 +131,7 @@ pub(super) fn stage_raw(root: &Path, src: &Path, dest: &Path, key: &str) -> Resu
         fs::canonicalize(root).with_context(|| format!("canonicalize {}", root.display()))?;
     let src_meta = match fs::symlink_metadata(src) {
         Ok(meta) => meta,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+        Err(error) if error.kind() == ErrorKind::NotFound => {
             bail!("{key}: {} is missing after the build", src.display());
         }
         Err(error) => {
@@ -182,13 +186,13 @@ pub(super) fn stage_raw(root: &Path, src: &Path, dest: &Path, key: &str) -> Resu
                 return Ok(());
             }
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => {
             return Err(error).with_context(|| format!("inspect {}", dest.display()));
         }
     }
     let mut reader =
-        fs::File::open(&canonical_src).with_context(|| format!("{key}: open {}", src.display()))?;
+        File::open(&canonical_src).with_context(|| format!("{key}: open {}", src.display()))?;
     let mut temp = NamedTempFile::new_in(&canonical_root)
         .with_context(|| format!("create temp file in {}", canonical_root.display()))?;
     io::copy(&mut reader, temp.as_file_mut())
@@ -210,9 +214,15 @@ fn resolve_external_target(
     bin: &str,
     version: &str,
 ) -> Result<MatrixTarget> {
-    let os = spec.os.as_deref().or(known.map(|known| known.os));
-    let arch = spec.arch.as_deref().or(known.map(|known| known.arch));
-    let triple = spec.triple.as_deref().or(known.map(|known| known.triple));
+    let os = spec.os.as_deref().or_else(|| known.map(|known| known.os));
+    let arch = spec
+        .arch
+        .as_deref()
+        .or_else(|| known.map(|known| known.arch));
+    let triple = spec
+        .triple
+        .as_deref()
+        .or_else(|| known.map(|known| known.triple));
     let asset = asset_name(id, spec, bin, version, os, arch, triple).with_context(|| {
         format!(
             "external asset target {id:?} needs name, file, or os and arch for its placeholders"
@@ -248,9 +258,15 @@ fn resolve_raw_target(
             known_ids()
         ),
     };
-    let os = spec.os.as_deref().or(known.map(|known| known.os));
-    let arch = spec.arch.as_deref().or(known.map(|known| known.arch));
-    let triple = spec.triple.as_deref().or(known.map(|known| known.triple));
+    let os = spec.os.as_deref().or_else(|| known.map(|known| known.os));
+    let arch = spec
+        .arch
+        .as_deref()
+        .or_else(|| known.map(|known| known.arch));
+    let triple = spec
+        .triple
+        .as_deref()
+        .or_else(|| known.map(|known| known.triple));
     let assets = asset_names(id, spec, bin, version, os, arch, triple).with_context(|| {
         format!("raw asset target {id:?} references a placeholder whose platform field is unset")
     })?;
@@ -421,7 +437,11 @@ pub(super) fn generate(
     ctx.insert("binary", binary.to_str().context("binary path")?.to_owned());
     for entry in &plan.generated {
         let relative = components(&expand_one(&entry.path, &ctx)).join("/");
-        if entry.run.iter().any(|part| part.contains("{binary}")) {
+        if entry
+            .run
+            .iter()
+            .any(|part| part.contains(BINARY_PLACEHOLDER))
+        {
             anyhow::ensure!(
                 binary.is_file(),
                 "assets.generated {relative}: {} is not a file, and its `run` uses it as {{binary}}",

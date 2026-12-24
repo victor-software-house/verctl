@@ -1,0 +1,262 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 6
+expression: __ctl_rendered
+---
+Usage: ver release [OPTIONS] [COMMAND]
+
+Release the versions on HEAD: publish with cargo or bun, and create the GitHub
+Release. `release asset <target>` builds one asset, `release packslip` signs the
+packslip, `release --new` may create the crates crates.io lacks, `release trust`
+registers the trusted publisher, and `release bootstrap` is `release --new` then
+`release trust`
+
+Commands
+┌───────────┬──────────────────────────────────────────────────────────────────┐
+│ asset     ┆ Build one native tarball that `assets` declares for the GitHub   │
+│           ┆ Release. `release --assets-dir` uploads it. A vendored set's     │
+│           ┆ archive is built and uploaded here, unless `--dry-run`           │
+│ packslip  ┆ Sign the packslip of the Release the config declares: keyless    │
+│           ┆ with the job's identity, or with the key in                      │
+│           ┆ `VERCTL_PACKSLIP_KEY` and no transparency-log entry. It          │
+│           ┆ downloads the declared tarballs the draft has and `--assets-dir` │
+│           ┆ lacks, and writes the release.toml with each target's `packslip` │
+│           ┆ table. It needs `packslip` on `PATH`; the served `ver` task      │
+│           ┆ installs it                                                      │
+│ bootstrap ┆ `release --new` for the crates named, or every crate crates.io   │
+│           ┆ lacks, then `release trust` for each crate that run created      │
+│           ┆ (also enabling crates.io `trustpub_only` unless opted out). It   │
+│           ┆ takes every option `release` takes, and needs                    │
+│           ┆ `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN`. `--dry-run`    │
+│           ┆ needs neither                                                    │
+│ trust     ┆ Add this repository's trusted publisher entry to each crate that │
+│           ┆ has none, require trusted-publishing-only uploads                │
+│           ┆ (`trustpub_only`) unless opted out, and leave every other entry  │
+│           ┆ alone. `--dry-run` lists what it would change                    │
+│ help      ┆ Print this message or the help of the given subcommand(s)        │
+└───────────┴──────────────────────────────────────────────────────────────────┘
+
+Options
+┌────┬──────────────────────────┬────────────────────┬─────────────────────────┐
+│ -c ┆ --config                 ┆ CONFIG             ┆ Package map. Discovers  │
+│    ┆                          ┆                    ┆ .config/ver.{toml,yaml, │
+│    ┆                          ┆                    ┆ yml,jsonc,json} when    │
+│    ┆                          ┆                    ┆ omitted [env:           │
+│    ┆                          ┆                    ┆ VERCTL_CONFIG]          │
+│ -s ┆ --skip-assets            ┆                    ┆ Leave declared assets   │
+│    ┆                          ┆                    ┆ out of the completeness │
+│    ┆                          ┆                    ┆ check, for a workflow   │
+│    ┆                          ┆                    ┆ that builds none [env:  │
+│    ┆                          ┆                    ┆ VERCTL_SKIP_ASSETS]     │
+│    ┆ --declared-assets        ┆ DECLARED_ASSETS    ┆ The file names of the   │
+│    ┆                          ┆                    ┆ assets the release      │
+│    ┆                          ┆                    ┆ workflow's plan expects │
+│    ┆                          ┆                    ┆ at this version commit, │
+│    ┆                          ┆                    ┆ comma separated.        │
+│    ┆                          ┆                    ┆ `release` then declares │
+│    ┆                          ┆                    ┆ exactly these, so a leg │
+│    ┆                          ┆                    ┆ declares what the plan  │
+│    ┆                          ┆                    ┆ scheduled. Without it,  │
+│    ┆                          ┆                    ┆ `release` declares the  │
+│    ┆                          ┆                    ┆ targets this commit's   │
+│    ┆                          ┆                    ┆ own config names [env:  │
+│    ┆                          ┆                    ┆ VERCTL_DECLARED_ASSETS] │
+│ -r ┆ --releases-only          ┆                    ┆ Create and publish tags │
+│    ┆                          ┆                    ┆ and Releases only.      │
+│    ┆                          ┆                    ┆ `release` runs no       │
+│    ┆                          ┆                    ┆ publisher, and refuses  │
+│    ┆                          ┆                    ┆ a package whose version │
+│    ┆                          ┆                    ┆ the registry does not   │
+│    ┆                          ┆                    ┆ list, so a job that has │
+│    ┆                          ┆                    ┆ no registry credential  │
+│    ┆                          ┆                    ┆ cannot upload [env:     │
+│    ┆                          ┆                    ┆ VERCTL_RELEASES_ONLY]   │
+│ -a ┆ --assets-dir             ┆ DIR                ┆ The directory           │
+│    ┆                          ┆                    ┆ containing the tarballs │
+│    ┆                          ┆                    ┆ `release asset` built.  │
+│    ┆                          ┆                    ┆ `release` uploads each  │
+│    ┆                          ┆                    ┆ declared one its draft, │
+│    ┆                          ┆                    ┆ or its mutable          │
+│    ┆                          ┆                    ┆ published Release,      │
+│    ┆                          ┆                    ┆ lacks before any        │
+│    ┆                          ┆                    ┆ registry upload, and    │
+│    ┆                          ┆                    ┆ fails before it writes  │
+│    ┆                          ┆                    ┆ anything when one is    │
+│    ┆                          ┆                    ┆ missing. Without it,    │
+│    ┆                          ┆                    ┆ the Release must        │
+│    ┆                          ┆                    ┆ already contain every   │
+│    ┆                          ┆                    ┆ declared asset [env:    │
+│    ┆                          ┆                    ┆ VERCTL_ASSETS_DIR]      │
+│ -W ┆ --allow-workflow-change  ┆                    ┆ Release even when       │
+│    ┆                          ┆                    ┆ `.github/workflows/` at │
+│    ┆                          ┆                    ┆ HEAD differs from the   │
+│    ┆                          ┆                    ┆ default branch's tip.   │
+│    ┆                          ┆                    ┆ The report lists it     │
+│    ┆                          ┆                    ┆ under `allowed` [env:   │
+│    ┆                          ┆                    ┆ VERCTL_ALLOW_WORKFLOW_C │
+│    ┆                          ┆                    ┆ HANGE]                  │
+│ -B ┆ --allow-off-default-bran ┆                    ┆ Release from a commit   │
+│    ┆ ch                       ┆                    ┆ the default branch does │
+│    ┆                          ┆                    ┆ not contain. The report │
+│    ┆                          ┆                    ┆ lists it under          │
+│    ┆                          ┆                    ┆ `allowed` [env:         │
+│    ┆                          ┆                    ┆ VERCTL_ALLOW_OFF_DEFAUL │
+│    ┆                          ┆                    ┆ T_BRANCH]               │
+│ -N ┆ --new                    ┆                    ┆ Create each crate       │
+│    ┆                          ┆                    ┆ crates.io lacks with    │
+│    ┆                          ┆                    ┆ `VERCTL_REGISTRY_TOKEN` │
+│    ┆                          ┆                    ┆ , which is then         │
+│    ┆                          ┆                    ┆ required. Trusted       │
+│    ┆                          ┆                    ┆ publishing,             │
+│    ┆                          ┆                    ┆ `VERCTL_TRUSTED_PUBLISH │
+│    ┆                          ┆                    ┆ ING_TOKEN`, still       │
+│    ┆                          ┆                    ┆ publishes every other   │
+│    ┆                          ┆                    ┆ crate, and both may be  │
+│    ┆                          ┆                    ┆ set [env: VERCTL_NEW]   │
+│    ┆ --stage-missing          ┆                    ┆ When the only           │
+│    ┆                          ┆                    ┆ release-proof failures  │
+│    ┆                          ┆                    ┆ are crates missing from │
+│    ┆                          ┆                    ┆ crates.io, stage        │
+│    ┆                          ┆                    ┆ declared assets onto    │
+│    ┆                          ┆                    ┆ the mutable draft       │
+│    ┆                          ┆                    ┆ Release at HEAD without │
+│    ┆                          ┆                    ┆ publishing crates or    │
+│    ┆                          ┆                    ┆ creating a tag, and     │
+│    ┆                          ┆                    ┆ exit zero with          │
+│    ┆                          ┆                    ┆ `awaiting-bootstrap`    │
+│    ┆                          ┆                    ┆ [env:                   │
+│    ┆                          ┆                    ┆ VERCTL_STAGE_MISSING]   │
+│    ┆ --github-output          ┆ PATH               ┆ Write `staged=true` or  │
+│    ┆                          ┆                    ┆ `staged=false` for      │
+│    ┆                          ┆                    ┆ `$GITHUB_OUTPUT` when   │
+│    ┆                          ┆                    ┆ set [env:               │
+│    ┆                          ┆                    ┆ VERCTL_GITHUB_OUTPUT]   │
+│    ┆ --allow-static-registry- ┆                    ┆ Allow a static          │
+│    ┆ token                    ┆                    ┆ `VERCTL_REGISTRY_TOKEN` │
+│    ┆                          ┆                    ┆ in CI for non-crates.io │
+│    ┆                          ┆                    ┆ registries that do not  │
+│    ┆                          ┆                    ┆ support OIDC trusted    │
+│    ┆                          ┆                    ┆ publishing. crates.io   │
+│    ┆                          ┆                    ┆ uploads in CI still     │
+│    ┆                          ┆                    ┆ require OIDC trusted    │
+│    ┆                          ┆                    ┆ publishing even when    │
+│    ┆                          ┆                    ┆ this flag is set [env:  │
+│    ┆                          ┆                    ┆ VERCTL_ALLOW_STATIC_REG │
+│    ┆                          ┆                    ┆ ISTRY_TOKEN]            │
+│    ┆ --registry-token-env     ┆ REGISTRY_TOKEN_ENV ┆ The variable each       │
+│    ┆                          ┆                    ┆ publisher reads the     │
+│    ┆                          ┆                    ┆ registry token from,    │
+│    ┆                          ┆                    ┆ such as                 │
+│    ┆                          ┆                    ┆ `CARGO_REGISTRY_TOKEN`  │
+│    ┆                          ┆                    ┆ for crates.io or        │
+│    ┆                          ┆                    ┆ `CARGO_REGISTRIES_<NAME │
+│    ┆                          ┆                    ┆ >_TOKEN` for another    │
+│    ┆                          ┆                    ┆ cargo registry. The     │
+│    ┆                          ┆                    ┆ token itself comes from │
+│    ┆                          ┆                    ┆ `VERCTL_REGISTRY_TOKEN` │
+│    ┆                          ┆                    ┆ or                      │
+│    ┆                          ┆                    ┆ `VERCTL_TRUSTED_PUBLISH │
+│    ┆                          ┆                    ┆ ING_TOKEN`, and no flag │
+│    ┆                          ┆                    ┆ takes it, so it never   │
+│    ┆                          ┆                    ┆ reaches an argv. Only   │
+│    ┆                          ┆                    ┆ the publisher and its   │
+│    ┆                          ┆                    ┆ registry `query` run    │
+│    ┆                          ┆                    ┆ with it [default:       │
+│    ┆                          ┆                    ┆ CARGO_REGISTRY_TOKEN]   │
+│    ┆                          ┆                    ┆ [env:                   │
+│    ┆                          ┆                    ┆ VERCTL_REGISTRY_TOKEN_E │
+│    ┆                          ┆                    ┆ NV]                     │
+│    ┆ --crates-io-api          ┆ URL                ┆ The crates.io API root  │
+│    ┆                          ┆                    ┆ that `release` reads    │
+│    ┆                          ┆                    ┆ owners and trusted      │
+│    ┆                          ┆                    ┆ publishers from. Point  │
+│    ┆                          ┆                    ┆ it at crates.io's       │
+│    ┆                          ┆                    ┆ staging instance,       │
+│    ┆                          ┆                    ┆ `https://staging.crates │
+│    ┆                          ┆                    ┆ .io/api/v1`, to prove a │
+│    ┆                          ┆                    ┆ staging release         │
+│    ┆                          ┆                    ┆ [default:               │
+│    ┆                          ┆                    ┆ https://crates.io/api/v │
+│    ┆                          ┆                    ┆ 1] [env:                │
+│    ┆                          ┆                    ┆ VERCTL_CRATES_IO_API]   │
+│    ┆ --crates-io-index        ┆ URL                ┆ The crates.io sparse    │
+│    ┆                          ┆                    ┆ index root that         │
+│    ┆                          ┆                    ┆ `release` reads to      │
+│    ┆                          ┆                    ┆ learn whether a crate   │
+│    ┆                          ┆                    ┆ version is already      │
+│    ┆                          ┆                    ┆ published. Point it at  │
+│    ┆                          ┆                    ┆ crates.io's staging     │
+│    ┆                          ┆                    ┆ index,                  │
+│    ┆                          ┆                    ┆ `https://index.staging. │
+│    ┆                          ┆                    ┆ crates.io`, for a       │
+│    ┆                          ┆                    ┆ staging release         │
+│    ┆                          ┆                    ┆ [default:               │
+│    ┆                          ┆                    ┆ https://index.crates.io │
+│    ┆                          ┆                    ┆ ] [env:                 │
+│    ┆                          ┆                    ┆ VERCTL_CRATES_IO_INDEX] │
+│    ┆ --min-version            ┆ VERSION            ┆ Fail before any command │
+│    ┆                          ┆                    ┆ runs when this verctl   │
+│    ┆                          ┆                    ┆ is older than           │
+│    ┆                          ┆                    ┆ `<VERSION>`, in semver  │
+│    ┆                          ┆                    ┆ order, where a          │
+│    ┆                          ┆                    ┆ candidate such as       │
+│    ┆                          ┆                    ┆ `0.8.6-rc.14` orders    │
+│    ┆                          ┆                    ┆ below `0.8.6`. A        │
+│    ┆                          ┆                    ┆ release workflow passes │
+│    ┆                          ┆                    ┆ it as a flag: a verctl  │
+│    ┆                          ┆                    ┆ that predates the       │
+│    ┆                          ┆                    ┆ option fails on the     │
+│    ┆                          ┆                    ┆ unknown flag, where it  │
+│    ┆                          ┆                    ┆ would ignore an unknown │
+│    ┆                          ┆                    ┆ variable [env:          │
+│    ┆                          ┆                    ┆ VERCTL_MIN_VERSION]     │
+│    ┆ --no-mise-notice         ┆                    ┆ Suppress the notice     │
+│    ┆                          ┆                    ┆ emitted when            │
+│    ┆                          ┆                    ┆ tool-invoking commands  │
+│    ┆                          ┆                    ┆ run outside a `mise`    │
+│    ┆                          ┆                    ┆ environment [env:       │
+│    ┆                          ┆                    ┆ VERCTL_NO_MISE_NOTICE]  │
+└────┴──────────────────────────┴────────────────────┴─────────────────────────┘
+
+Execution
+┌────┬───────────┬──┬──────────────────────────────────────────────────┐
+│ -n ┆ --dry-run ┆  ┆ Validate and print the plan. Write nothing [env: │
+│    ┆           ┆  ┆ VERCTL_DRY_RUN]                                  │
+└────┴───────────┴──┴──────────────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────────────┬───────────────────────────┐
+│ -f ┆ --format   ┆ [pretty|json|tsv|csv|markdown] ┆ Output representation     │
+│    ┆            ┆                                ┆ [env: VERCTL_FORMAT]      │
+│ -q ┆ --quiet    ┆                                ┆ Suppress successful       │
+│    ┆            ┆                                ┆ pretty output [env:       │
+│    ┆            ┆                                ┆ VERCTL_QUIET]             │
+│    ┆ --stream   ┆                                ┆ Write each record when    │
+│    ┆            ┆                                ┆ the command produces it   │
+│    ┆            ┆                                ┆ [env: VERCTL_STREAM]      │
+│    ┆ --json     ┆                                ┆ Shorthand for `--format   │
+│    ┆            ┆                                ┆ json` [env: VERCTL_JSON]  │
+│    ┆ --color    ┆ [auto|always|never]            ┆ Pretty-output colour      │
+│    ┆            ┆                                ┆ policy. JSON never        │
+│    ┆            ┆                                ┆ contains ANSI [default:   │
+│    ┆            ┆                                ┆ auto] [env: VERCTL_COLOR] │
+│    ┆ --no-color ┆                                ┆ Force colourless pretty   │
+│    ┆            ┆                                ┆ output. Wins over         │
+│    ┆            ┆                                ┆ `--color`                 │
+└────┴────────────┴────────────────────────────────┴───────────────────────────┘
+
+Input
+┌──┬────────────────┬────────────────────────┬─────────────────────────────────┐
+│  ┆ --input        ┆ FILE                   ┆ Fill this command's arguments   │
+│  ┆                ┆                        ┆ from a document; `-` reads      │
+│  ┆                ┆                        ┆ stdin [env: VERCTL_INPUT]       │
+│  ┆ --input-format ┆ [toml|yaml|jsonc|json] ┆ The document's format, which    │
+│  ┆                ┆                        ┆ stdin needs; a file's extension │
+│  ┆                ┆                        ┆ names it otherwise [env:        │
+│  ┆                ┆                        ┆ VERCTL_INPUT_FORMAT]            │
+└──┴────────────────┴────────────────────────┴─────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

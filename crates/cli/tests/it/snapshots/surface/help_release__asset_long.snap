@@ -1,0 +1,99 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 6
+expression: __ctl_rendered
+---
+Usage: ver release asset [OPTIONS] <TARGET>
+
+Build one native tarball that `assets` declares for the GitHub Release. `release
+--assets-dir` uploads it. A vendored set's archive is built and uploaded here,
+unless `--dry-run`
+
+Arguments
+┌──┬────────┬──┬────────────────────────────────────────────────────────────┐
+│  ┆ TARGET ┆  ┆ The target id to build (`darwin-arm64`, `linux-x64`). A    │
+│  ┆        ┆  ┆ workflow sets `VERCTL_TARGET` and runs the bare verb [env: │
+│  ┆        ┆  ┆ VERCTL_TARGET]                                             │
+└──┴────────┴──┴────────────────────────────────────────────────────────────┘
+
+Options
+┌────┬──────────────────┬──────────┬───────────────────────────────────────────┐
+│ -c ┆ --config         ┆ CONFIG   ┆ Package map. Defaults to the one named    │
+│    ┆                  ┆          ┆ before `asset`, or discovers              │
+│    ┆                  ┆          ┆ .config/ver.{toml,yaml,yml,jsonc,json}    │
+│    ┆                  ┆          ┆ when omitted [env: VERCTL_CONFIG]         │
+│ -v ┆ --vendored       ┆ VENDORED ┆ Build and upload this set under           │
+│    ┆                  ┆          ┆ `vendored` instead of `assets`. With it,  │
+│    ┆                  ┆          ┆ the upload creates the set's Release when │
+│    ┆                  ┆          ┆ it is missing and adds a `.sha256` beside │
+│    ┆                  ┆          ┆ the archive [env: VERCTL_VENDORED]        │
+│    ┆ --prebuilt-self  ┆          ┆ Pack this running verctl as the binary,   │
+│    ┆                  ┆          ┆ with neither `prepare` nor `build`, when  │
+│    ┆                  ┆          ┆ the target's triple is the one this       │
+│    ┆                  ┆          ┆ verctl was compiled for. A target of      │
+│    ┆                  ┆          ┆ another triple compiles with its own      │
+│    ┆                  ┆          ┆ `prepare` and `build`, so a glibc build   │
+│    ┆                  ┆          ┆ never ships as a musl tarball. A target   │
+│    ┆                  ┆          ┆ that packs `files` refuses it, and so     │
+│    ┆                  ┆          ┆ does a release of another version than    │
+│    ┆                  ┆          ┆ this verctl's. verctl's own release       │
+│    ┆                  ┆          ┆ workflow sets `VERCTL_PREBUILT_SELF` to   │
+│    ┆                  ┆          ┆ `true` or `false` [env:                   │
+│    ┆                  ┆          ┆ VERCTL_PREBUILT_SELF]                     │
+│    ┆ --min-version    ┆ VERSION  ┆ Fail before any command runs when this    │
+│    ┆                  ┆          ┆ verctl is older than `<VERSION>`, in      │
+│    ┆                  ┆          ┆ semver order, where a candidate such as   │
+│    ┆                  ┆          ┆ `0.8.6-rc.14` orders below `0.8.6`. A     │
+│    ┆                  ┆          ┆ release workflow passes it as a flag: a   │
+│    ┆                  ┆          ┆ verctl that predates the option fails on  │
+│    ┆                  ┆          ┆ the unknown flag, where it would ignore   │
+│    ┆                  ┆          ┆ an unknown variable [env:                 │
+│    ┆                  ┆          ┆ VERCTL_MIN_VERSION]                       │
+│    ┆ --no-mise-notice ┆          ┆ Suppress the notice emitted when          │
+│    ┆                  ┆          ┆ tool-invoking commands run outside a      │
+│    ┆                  ┆          ┆ `mise` environment [env:                  │
+│    ┆                  ┆          ┆ VERCTL_NO_MISE_NOTICE]                    │
+└────┴──────────────────┴──────────┴───────────────────────────────────────────┘
+
+Execution
+┌────┬───────────┬──┬──────────────────────────────────────────────────┐
+│ -n ┆ --dry-run ┆  ┆ Validate and print the plan. Write nothing [env: │
+│    ┆           ┆  ┆ VERCTL_DRY_RUN]                                  │
+└────┴───────────┴──┴──────────────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────────────┬───────────────────────────┐
+│ -f ┆ --format   ┆ [pretty|json|tsv|csv|markdown] ┆ Output representation     │
+│    ┆            ┆                                ┆ [env: VERCTL_FORMAT]      │
+│ -q ┆ --quiet    ┆                                ┆ Suppress successful       │
+│    ┆            ┆                                ┆ pretty output [env:       │
+│    ┆            ┆                                ┆ VERCTL_QUIET]             │
+│    ┆ --stream   ┆                                ┆ Write each record when    │
+│    ┆            ┆                                ┆ the command produces it   │
+│    ┆            ┆                                ┆ [env: VERCTL_STREAM]      │
+│    ┆ --json     ┆                                ┆ Shorthand for `--format   │
+│    ┆            ┆                                ┆ json` [env: VERCTL_JSON]  │
+│    ┆ --color    ┆ [auto|always|never]            ┆ Pretty-output colour      │
+│    ┆            ┆                                ┆ policy. JSON never        │
+│    ┆            ┆                                ┆ contains ANSI [default:   │
+│    ┆            ┆                                ┆ auto] [env: VERCTL_COLOR] │
+│    ┆ --no-color ┆                                ┆ Force colourless pretty   │
+│    ┆            ┆                                ┆ output. Wins over         │
+│    ┆            ┆                                ┆ `--color`                 │
+└────┴────────────┴────────────────────────────────┴───────────────────────────┘
+
+Input
+┌──┬────────────────┬────────────────────────┬─────────────────────────────────┐
+│  ┆ --input        ┆ FILE                   ┆ Fill this command's arguments   │
+│  ┆                ┆                        ┆ from a document; `-` reads      │
+│  ┆                ┆                        ┆ stdin [env: VERCTL_INPUT]       │
+│  ┆ --input-format ┆ [toml|yaml|jsonc|json] ┆ The document's format, which    │
+│  ┆                ┆                        ┆ stdin needs; a file's extension │
+│  ┆                ┆                        ┆ names it otherwise [env:        │
+│  ┆                ┆                        ┆ VERCTL_INPUT_FORMAT]            │
+└──┴────────────────┴────────────────────────┴─────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

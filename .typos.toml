@@ -23,4 +23,10 @@ ocurrences = "ocurrences"
 arbitre = "arbitre"
 
 [files]
-extend-exclude = ["*.lock", "tests/fixtures/**", "crates/*/tests/fixtures/**"]
+extend-exclude = [
+  "*.lock",
+  "tests/fixtures/**",
+  "crates/*/tests/fixtures/**",
+  "crates/cli/tests/it/snapshots/surface/help_release__bootstrap_long.snap",
+  "crates/cli/tests/it/snapshots/surface/help_release_long.snap",
+]

@@ -1,0 +1,5055 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 6
+expression: __ctl_rendered
+---
+{
+  "name": "ver",
+  "version": "<VERSION>",
+  "about": "Stack-agnostic version PRs from Changesets-format fragments",
+  "long_about": "Stack-agnostic version PRs from Changesets-format fragments.\n\n`env_prefix` binds every long option, at every depth, to `VERCTL_<LONG>`, so an action or a CI step sets `env:` and runs the bare verb. A flag on the command line wins over its variable, and an empty variable is unset.",
+  "arguments": [
+    {
+      "id": "format",
+      "short": "f",
+      "long": "format",
+      "value_names": [
+        "FORMAT"
+      ],
+      "help": "Output representation",
+      "env": "VERCTL_FORMAT",
+      "possible_values": [
+        "pretty",
+        "json",
+        "tsv",
+        "csv",
+        "markdown"
+      ],
+      "requirement": "optional",
+      "scope": "global",
+      "hidden": false,
+      "takes_values": true
+    },
+    {
+      "id": "quiet",
+      "short": "q",
+      "long": "quiet",
+      "value_names": [
+        "QUIET"
+      ],
+      "help": "Suppress successful pretty output",
+      "env": "VERCTL_QUIET",
+      "default_values": [
+        "false"
+      ],
+      "requirement": "optional",
+      "scope": "global",
+      "hidden": false,
+      "takes_values": false
+    },
+    {
+      "id": "stream",
+      "long": "stream",
+      "value_names": [
+        "STREAM"
+      ],
+      "help": "Write each record when the command produces it",
+      "env": "VERCTL_STREAM",
+      "default_values": [
+        "false"
+      ],
+      "requirement": "optional",
+      "scope": "global",
+      "hidden": false,
+      "takes_values": false
+    },
+    {
+      "id": "json",
+      "long": "json",
+      "help": "Shorthand for `--format json`",
+      "env": "VERCTL_JSON",
+      "default_values": [
+        "false"
+      ],
+      "requirement": "optional",
+      "scope": "global",
+      "hidden": false,
+      "takes_values": false
+    },
+    {
+      "id": "color",
+      "long": "color",
+      "value_names": [
+        "COLOR"
+      ],
+      "help": "Pretty-output colour policy. JSON never contains ANSI",
+      "env": "VERCTL_COLOR",
+      "default_values": [
+        "auto"
+      ],
+      "possible_values": [
+        "auto",
+        "always",
+        "never"
+      ],
+      "requirement": "optional",
+      "scope": "global",
+      "hidden": false,
+      "takes_values": true
+    },
+    {
+      "id": "no_color",
+      "long": "no-color",
+      "value_names": [
+        "NO_COLOR"
+      ],
+      "help": "Force colourless pretty output. Wins over `--color`",
+      "default_values": [
+        "false"
+      ],
+      "requirement": "optional",
+      "scope": "global",
+      "hidden": false,
+      "takes_values": false
+    },
+    {
+      "id": "min_version",
+      "long": "min-version",
+      "value_names": [
+        "VERSION"
+      ],
+      "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+      "env": "VERCTL_MIN_VERSION",
+      "requirement": "optional",
+      "scope": "global",
+      "hidden": false,
+      "takes_values": true
+    },
+    {
+      "id": "no_mise_notice",
+      "long": "no-mise-notice",
+      "value_names": [
+        "NO_MISE_NOTICE"
+      ],
+      "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+      "env": "VERCTL_NO_MISE_NOTICE",
+      "default_values": [
+        "false"
+      ],
+      "requirement": "optional",
+      "scope": "global",
+      "hidden": false,
+      "takes_values": false
+    },
+    {
+      "id": "input",
+      "long": "input",
+      "value_names": [
+        "FILE"
+      ],
+      "help": "Fill this command's arguments from a document; `-` reads stdin",
+      "env": "VERCTL_INPUT",
+      "requirement": "optional",
+      "scope": "global",
+      "hidden": false,
+      "takes_values": true
+    },
+    {
+      "id": "input_format",
+      "long": "input-format",
+      "value_names": [
+        "NAME"
+      ],
+      "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+      "env": "VERCTL_INPUT_FORMAT",
+      "possible_values": [
+        "toml",
+        "yaml",
+        "jsonc",
+        "json"
+      ],
+      "requirement": "optional",
+      "scope": "global",
+      "hidden": false,
+      "takes_values": true
+    }
+  ],
+  "groups": [
+    {
+      "path": [
+        "release"
+      ],
+      "about": "Release the versions on HEAD: publish with cargo or bun, and create the GitHub Release. `release asset <target>` builds one asset, `release packslip` signs the packslip, `release --new` may create the crates crates.io lacks, `release trust` registers the trusted publisher, and `release bootstrap` is `release --new` then `release trust`",
+      "hidden": false,
+      "arguments": [
+        {
+          "id": "config",
+          "short": "c",
+          "long": "config",
+          "value_names": [
+            "CONFIG"
+          ],
+          "help": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+          "env": "VERCTL_CONFIG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "dry_run",
+          "short": "n",
+          "long": "dry-run",
+          "visible_aliases": [
+            "preview"
+          ],
+          "aliases": [
+            "preview"
+          ],
+          "value_names": [
+            "DRY_RUN"
+          ],
+          "help": "Validate and print the plan. Write nothing",
+          "env": "VERCTL_DRY_RUN",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "skip_assets",
+          "short": "s",
+          "long": "skip-assets",
+          "value_names": [
+            "SKIP_ASSETS"
+          ],
+          "help": "Leave declared assets out of the completeness check, for a workflow that builds none",
+          "env": "VERCTL_SKIP_ASSETS",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "declared_assets",
+          "long": "declared-assets",
+          "value_names": [
+            "DECLARED_ASSETS"
+          ],
+          "help": "The file names of the assets the release workflow's plan expects at this version commit, comma separated. `release` then declares exactly these, so a leg declares what the plan scheduled. Without it, `release` declares the targets this commit's own config names",
+          "env": "VERCTL_DECLARED_ASSETS",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "releases_only",
+          "short": "r",
+          "long": "releases-only",
+          "value_names": [
+            "RELEASES_ONLY"
+          ],
+          "help": "Create and publish tags and Releases only. `release` runs no publisher, and refuses a package whose version the registry does not list, so a job that has no registry credential cannot upload",
+          "env": "VERCTL_RELEASES_ONLY",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "assets_dir",
+          "short": "a",
+          "long": "assets-dir",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "The directory containing the tarballs `release asset` built. `release` uploads each declared one its draft, or its mutable published Release, lacks before any registry upload, and fails before it writes anything when one is missing. Without it, the Release must already contain every declared asset",
+          "env": "VERCTL_ASSETS_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "allow_workflow_change",
+          "short": "W",
+          "long": "allow-workflow-change",
+          "value_names": [
+            "ALLOW_WORKFLOW_CHANGE"
+          ],
+          "help": "Release even when `.github/workflows/` at HEAD differs from the default branch's tip. The report lists it under `allowed`",
+          "env": "VERCTL_ALLOW_WORKFLOW_CHANGE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "allow_off_default_branch",
+          "short": "B",
+          "long": "allow-off-default-branch",
+          "value_names": [
+            "ALLOW_OFF_DEFAULT_BRANCH"
+          ],
+          "help": "Release from a commit the default branch does not contain. The report lists it under `allowed`",
+          "env": "VERCTL_ALLOW_OFF_DEFAULT_BRANCH",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "new_crates",
+          "short": "N",
+          "long": "new",
+          "value_names": [
+            "NEW_CRATES"
+          ],
+          "help": "Create each crate crates.io lacks with `VERCTL_REGISTRY_TOKEN`, which is then required. Trusted publishing, `VERCTL_TRUSTED_PUBLISHING_TOKEN`, still publishes every other crate, and both may be set",
+          "env": "VERCTL_NEW",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stage_missing",
+          "long": "stage-missing",
+          "value_names": [
+            "STAGE_MISSING"
+          ],
+          "help": "When the only release-proof failures are crates missing from crates.io, stage declared assets onto the mutable draft Release at HEAD without publishing crates or creating a tag, and exit zero with `awaiting-bootstrap`",
+          "env": "VERCTL_STAGE_MISSING",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "github_output",
+          "long": "github-output",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Write `staged=true` or `staged=false` for `$GITHUB_OUTPUT` when set",
+          "env": "VERCTL_GITHUB_OUTPUT",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "allow_static_registry_token",
+          "long": "allow-static-registry-token",
+          "value_names": [
+            "ALLOW_STATIC_REGISTRY_TOKEN"
+          ],
+          "help": "Allow a static `VERCTL_REGISTRY_TOKEN` in CI for non-crates.io registries that do not support OIDC trusted publishing. crates.io uploads in CI still require OIDC trusted publishing even when this flag is set",
+          "env": "VERCTL_ALLOW_STATIC_REGISTRY_TOKEN",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "registry_token_env",
+          "long": "registry-token-env",
+          "value_names": [
+            "REGISTRY_TOKEN_ENV"
+          ],
+          "help": "The variable each publisher reads the registry token from, such as `CARGO_REGISTRY_TOKEN` for crates.io or `CARGO_REGISTRIES_<NAME>_TOKEN` for another cargo registry. The token itself comes from `VERCTL_REGISTRY_TOKEN` or `VERCTL_TRUSTED_PUBLISHING_TOKEN`, and no flag takes it, so it never reaches an argv. Only the publisher and its registry `query` run with it",
+          "env": "VERCTL_REGISTRY_TOKEN_ENV",
+          "default_values": [
+            "CARGO_REGISTRY_TOKEN"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "crates_io_api",
+          "long": "crates-io-api",
+          "value_names": [
+            "URL"
+          ],
+          "help": "The crates.io API root that `release` reads owners and trusted publishers from. Point it at crates.io's staging instance, `https://staging.crates.io/api/v1`, to prove a staging release",
+          "env": "VERCTL_CRATES_IO_API",
+          "default_values": [
+            "https://crates.io/api/v1"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "crates_io_index",
+          "long": "crates-io-index",
+          "value_names": [
+            "URL"
+          ],
+          "help": "The crates.io sparse index root that `release` reads to learn whether a crate version is already published. Point it at crates.io's staging index, `https://index.staging.crates.io`, for a staging release",
+          "env": "VERCTL_CRATES_IO_INDEX",
+          "default_values": [
+            "https://index.crates.io"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "VERCTL_FORMAT",
+          "possible_values": [
+            "pretty",
+            "json",
+            "tsv",
+            "csv",
+            "markdown"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "VERCTL_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "VERCTL_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "VERCTL_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "color",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "VERCTL_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "min_version",
+          "long": "min-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+          "env": "VERCTL_MIN_VERSION",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_mise_notice",
+          "long": "no-mise-notice",
+          "value_names": [
+            "NO_MISE_NOTICE"
+          ],
+          "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+          "env": "VERCTL_NO_MISE_NOTICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "VERCTL_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "VERCTL_INPUT_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc",
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "path": [
+        "init"
+      ],
+      "about": "Inspect an existing repository and configure `verctl`",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "path",
+          "long": "path",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Directory inside the repository to initialize. Defaults to the current working directory (resolved to the covering Git repository root)",
+          "env": "VERCTL_PATH",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "yes",
+          "short": "y",
+          "long": "yes",
+          "value_names": [
+            "YES"
+          ],
+          "help": "Accept detected repository defaults without prompting",
+          "env": "VERCTL_YES",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "force",
+          "long": "force",
+          "value_names": [
+            "FORCE"
+          ],
+          "help": "Overwrite existing differing `.config/ver.*`, `.github/workflows/release.yml`, or `.config/packslip.toml` files instead of skipping them",
+          "env": "VERCTL_FORCE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "dry_run",
+          "short": "n",
+          "long": "dry-run",
+          "visible_aliases": [
+            "preview"
+          ],
+          "aliases": [
+            "preview"
+          ],
+          "value_names": [
+            "DRY_RUN"
+          ],
+          "help": "Validate and print the plan. Write nothing",
+          "env": "VERCTL_DRY_RUN",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "config_format",
+          "long": "config-format",
+          "value_names": [
+            "CONFIG_FORMAT"
+          ],
+          "help": "Format for the generated `.config/ver.*` file",
+          "env": "VERCTL_CONFIG_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "publisher",
+          "long": "publisher",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "Override the publisher for detected packages (`cargo`, `bun`, `npm`, `none`)",
+          "env": "VERCTL_PUBLISHER",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "registry",
+          "long": "registry",
+          "value_names": [
+            "URL"
+          ],
+          "help": "Override the registry URL for detected packages",
+          "env": "VERCTL_REGISTRY",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "owners",
+          "long": "owners",
+          "value_names": [
+            "LOGIN"
+          ],
+          "help": "GitHub or crates.io owner logins declared on crates.io packages (comma-separated or repeatable)",
+          "env": "VERCTL_OWNERS",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "prerelease",
+          "long": "prerelease",
+          "value_names": [
+            "TAG"
+          ],
+          "help": "Configure a prerelease channel on detected packages (lowercase ASCII letters, such as `rc`)",
+          "env": "VERCTL_PRERELEASE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "targets",
+          "long": "targets",
+          "value_names": [
+            "TARGETS"
+          ],
+          "help": "Built-in binary release targets to configure under `[assets]` (comma-separated or repeatable)",
+          "env": "VERCTL_TARGETS",
+          "possible_values": [
+            "darwin-arm64",
+            "linux-x64",
+            "linux-arm64",
+            "linux-x64-musl",
+            "linux-arm64-musl"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_assets",
+          "long": "no-assets",
+          "value_names": [
+            "NO_ASSETS"
+          ],
+          "help": "Disable binary release assets even when binary targets are detected",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "packslip",
+          "long": "packslip",
+          "value_names": [
+            "PACKSLIP"
+          ],
+          "help": "Generate `.config/packslip.toml` and wire `[packslip]` signing",
+          "env": "VERCTL_PACKSLIP",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_packslip",
+          "long": "no-packslip",
+          "value_names": [
+            "NO_PACKSLIP"
+          ],
+          "help": "Skip `.config/packslip.toml` and `[packslip]`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "mise",
+          "long": "mise",
+          "value_names": [
+            "MISE"
+          ],
+          "help": "Update or create `mise.toml` with the `verctl` tool pin",
+          "env": "VERCTL_MISE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_mise",
+          "long": "no-mise",
+          "value_names": [
+            "NO_MISE"
+          ],
+          "help": "Leave `mise.toml` untouched",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "workflow",
+          "long": "workflow",
+          "value_names": [
+            "WORKFLOW"
+          ],
+          "help": "Create `.github/workflows/release.yml`",
+          "env": "VERCTL_WORKFLOW",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_workflow",
+          "long": "no-workflow",
+          "value_names": [
+            "NO_WORKFLOW"
+          ],
+          "help": "Skip `.github/workflows/release.yml`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "changeset",
+          "long": "changeset",
+          "value_names": [
+            "CHANGESET"
+          ],
+          "help": "Create `.changeset/README.md`",
+          "env": "VERCTL_CHANGESET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_changeset",
+          "long": "no-changeset",
+          "value_names": [
+            "NO_CHANGESET"
+          ],
+          "help": "Skip `.changeset/README.md`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "workflow_ref",
+          "long": "workflow-ref",
+          "value_names": [
+            "REF"
+          ],
+          "help": "Git ref or 40-character commit SHA used for the reusable `release.yml` workflow reference",
+          "env": "VERCTL_WORKFLOW_REF",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "VERCTL_FORMAT",
+          "possible_values": [
+            "pretty",
+            "json",
+            "tsv",
+            "csv",
+            "markdown"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "VERCTL_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "VERCTL_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "VERCTL_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "color",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "VERCTL_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "min_version",
+          "long": "min-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+          "env": "VERCTL_MIN_VERSION",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_mise_notice",
+          "long": "no-mise-notice",
+          "value_names": [
+            "NO_MISE_NOTICE"
+          ],
+          "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+          "env": "VERCTL_NO_MISE_NOTICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "VERCTL_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "VERCTL_INPUT_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc",
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "changeset": {
+            "default": false,
+            "description": "Create `.changeset/README.md`",
+            "type": "boolean",
+            "x-ctl-flag": "--changeset"
+          },
+          "config-format": {
+            "description": "Format for the generated `.config/ver.*` file",
+            "enum": [
+              "toml",
+              "yaml",
+              "jsonc"
+            ],
+            "type": "string",
+            "x-ctl-flag": "--config-format"
+          },
+          "dry-run": {
+            "default": false,
+            "description": "Validate and print the plan. Write nothing",
+            "type": "boolean",
+            "x-ctl-flag": "--dry-run"
+          },
+          "force": {
+            "default": false,
+            "description": "Overwrite existing differing `.config/ver.*`, `.github/workflows/release.yml`, or `.config/packslip.toml` files instead of skipping them",
+            "type": "boolean",
+            "x-ctl-flag": "--force"
+          },
+          "min-version": {
+            "description": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+            "type": "string",
+            "x-ctl-flag": "--min-version"
+          },
+          "mise": {
+            "default": false,
+            "description": "Update or create `mise.toml` with the `verctl` tool pin",
+            "type": "boolean",
+            "x-ctl-flag": "--mise"
+          },
+          "no-assets": {
+            "default": false,
+            "description": "Disable binary release assets even when binary targets are detected",
+            "type": "boolean",
+            "x-ctl-flag": "--no-assets"
+          },
+          "no-changeset": {
+            "default": false,
+            "description": "Skip `.changeset/README.md`",
+            "type": "boolean",
+            "x-ctl-flag": "--no-changeset"
+          },
+          "no-mise": {
+            "default": false,
+            "description": "Leave `mise.toml` untouched",
+            "type": "boolean",
+            "x-ctl-flag": "--no-mise"
+          },
+          "no-mise-notice": {
+            "default": false,
+            "description": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-mise-notice"
+          },
+          "no-packslip": {
+            "default": false,
+            "description": "Skip `.config/packslip.toml` and `[packslip]`",
+            "type": "boolean",
+            "x-ctl-flag": "--no-packslip"
+          },
+          "no-workflow": {
+            "default": false,
+            "description": "Skip `.github/workflows/release.yml`",
+            "type": "boolean",
+            "x-ctl-flag": "--no-workflow"
+          },
+          "owners": {
+            "description": "GitHub or crates.io owner logins declared on crates.io packages (comma-separated or repeatable)",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--owners"
+          },
+          "packslip": {
+            "default": false,
+            "description": "Generate `.config/packslip.toml` and wire `[packslip]` signing",
+            "type": "boolean",
+            "x-ctl-flag": "--packslip"
+          },
+          "path": {
+            "description": "Directory inside the repository to initialize. Defaults to the current working directory (resolved to the covering Git repository root)",
+            "type": "string",
+            "x-ctl-flag": "--path"
+          },
+          "prerelease": {
+            "description": "Configure a prerelease channel on detected packages (lowercase ASCII letters, such as `rc`)",
+            "type": "string",
+            "x-ctl-flag": "--prerelease"
+          },
+          "publisher": {
+            "description": "Override the publisher for detected packages (`cargo`, `bun`, `npm`, `none`)",
+            "type": "string",
+            "x-ctl-flag": "--publisher"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          },
+          "registry": {
+            "description": "Override the registry URL for detected packages",
+            "type": "string",
+            "x-ctl-flag": "--registry"
+          },
+          "targets": {
+            "description": "Built-in binary release targets to configure under `[assets]` (comma-separated or repeatable)",
+            "items": {
+              "enum": [
+                "darwin-arm64",
+                "linux-x64",
+                "linux-arm64",
+                "linux-x64-musl",
+                "linux-arm64-musl"
+              ],
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--targets"
+          },
+          "workflow": {
+            "default": false,
+            "description": "Create `.github/workflows/release.yml`",
+            "type": "boolean",
+            "x-ctl-flag": "--workflow"
+          },
+          "workflow-ref": {
+            "description": "Git ref or 40-character commit SHA used for the reusable `release.yml` workflow reference",
+            "type": "string",
+            "x-ctl-flag": "--workflow-ref"
+          },
+          "yes": {
+            "default": false,
+            "description": "Accept detected repository defaults without prompting",
+            "type": "boolean",
+            "x-ctl-flag": "--yes"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": false,
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false
+      },
+      "errors": [],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": true
+      },
+      "mcp_name": "init",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "status"
+      ],
+      "about": "List pending fragments, the asset plan, and HEAD's incomplete releases. `--github-output` writes the release workflow's plan",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "dir",
+          "short": "d",
+          "long": "dir",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "Directory of fragments. Defaults to .changeset",
+          "env": "VERCTL_DIR",
+          "default_values": [
+            ".changeset"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "config",
+          "short": "c",
+          "long": "config",
+          "value_names": [
+            "CONFIG"
+          ],
+          "help": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+          "env": "VERCTL_CONFIG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "vendored",
+          "short": "v",
+          "long": "vendored",
+          "value_names": [
+            "VENDORED"
+          ],
+          "help": "Plan this set under `vendored` instead of the packages' `assets`",
+          "env": "VERCTL_VENDORED",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "skip_assets",
+          "short": "s",
+          "long": "skip-assets",
+          "value_names": [
+            "SKIP_ASSETS"
+          ],
+          "help": "Leave declared assets out of the completeness check, for a workflow that builds none",
+          "env": "VERCTL_SKIP_ASSETS",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "github_output",
+          "long": "github-output",
+          "value_names": [
+            "GITHUB_OUTPUT"
+          ],
+          "help": "Fetch the full history and write the release workflow's plan to this file: `has_assets`, `tag`, `matrix`, `commits`, `pending`, and `assets`. Needs `GITHUB_TOKEN` or `GH_TOKEN`. With `--vendored` it writes only `has_assets`, `tag`, and `matrix`, and needs no token",
+          "env": "VERCTL_GITHUB_OUTPUT",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "crates_io_index",
+          "long": "crates-io-index",
+          "value_names": [
+            "URL"
+          ],
+          "help": "The crates.io sparse index root that `status` reads to learn whether a crate version is already published. Point it at crates.io's staging index, `https://index.staging.crates.io`, for a staging release",
+          "env": "VERCTL_CRATES_IO_INDEX",
+          "default_values": [
+            "https://index.crates.io"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "new_crates",
+          "short": "N",
+          "long": "new",
+          "value_names": [
+            "NEW_CRATES"
+          ],
+          "help": "Plan a standalone package at `0.0.0` that crates.io lacks, as `release --new` creates it",
+          "env": "VERCTL_NEW",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "VERCTL_FORMAT",
+          "possible_values": [
+            "pretty",
+            "json",
+            "tsv",
+            "csv",
+            "markdown"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "VERCTL_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "VERCTL_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "VERCTL_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "color",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "VERCTL_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "min_version",
+          "long": "min-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+          "env": "VERCTL_MIN_VERSION",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_mise_notice",
+          "long": "no-mise-notice",
+          "value_names": [
+            "NO_MISE_NOTICE"
+          ],
+          "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+          "env": "VERCTL_NO_MISE_NOTICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "VERCTL_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "VERCTL_INPUT_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc",
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "description": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+            "type": "string",
+            "x-ctl-flag": "--config"
+          },
+          "crates-io-index": {
+            "default": "https://index.crates.io",
+            "description": "The crates.io sparse index root that `status` reads to learn whether a crate version is already published. Point it at crates.io's staging index, `https://index.staging.crates.io`, for a staging release",
+            "type": "string",
+            "x-ctl-flag": "--crates-io-index"
+          },
+          "dir": {
+            "default": ".changeset",
+            "description": "Directory of fragments. Defaults to .changeset",
+            "type": "string",
+            "x-ctl-flag": "--dir"
+          },
+          "github-output": {
+            "description": "Fetch the full history and write the release workflow's plan to this file: `has_assets`, `tag`, `matrix`, `commits`, `pending`, and `assets`. Needs `GITHUB_TOKEN` or `GH_TOKEN`. With `--vendored` it writes only `has_assets`, `tag`, and `matrix`, and needs no token",
+            "type": "string",
+            "x-ctl-flag": "--github-output"
+          },
+          "min-version": {
+            "description": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+            "type": "string",
+            "x-ctl-flag": "--min-version"
+          },
+          "new": {
+            "default": false,
+            "description": "Plan a standalone package at `0.0.0` that crates.io lacks, as `release --new` creates it",
+            "type": "boolean",
+            "x-ctl-flag": "--new"
+          },
+          "no-mise-notice": {
+            "default": false,
+            "description": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-mise-notice"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          },
+          "skip-assets": {
+            "default": false,
+            "description": "Leave declared assets out of the completeness check, for a workflow that builds none",
+            "type": "boolean",
+            "x-ctl-flag": "--skip-assets"
+          },
+          "vendored": {
+            "description": "Plan this set under `vendored` instead of the packages' `assets`",
+            "type": "string",
+            "x-ctl-flag": "--vendored"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "errors": [],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": true
+      },
+      "mcp_name": "status",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "check"
+      ],
+      "about": "Run the named checks, or `fragments` and `served` when none is named",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "dir",
+          "short": "d",
+          "long": "dir",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "Directory of fragments. Defaults to .changeset",
+          "env": "VERCTL_DIR",
+          "default_values": [
+            ".changeset"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "config",
+          "short": "c",
+          "long": "config",
+          "value_names": [
+            "CONFIG"
+          ],
+          "help": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted. The fragments are planned against it as `bump` would",
+          "env": "VERCTL_CONFIG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "checks",
+          "index": 1,
+          "value_names": [
+            "CHECK"
+          ],
+          "help": "The checks to run. With none, `check` runs `fragments` and `served`, which need only the checkout",
+          "possible_values": [
+            "fragments",
+            "served",
+            "versions",
+            "registry",
+            "trust"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "all",
+          "short": "a",
+          "long": "all",
+          "value_names": [
+            "ALL"
+          ],
+          "help": "Run every check. Any check named beside it runs once, with the rest",
+          "env": "VERCTL_ALL",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "crates_io_api",
+          "long": "crates-io-api",
+          "value_names": [
+            "URL"
+          ],
+          "help": "The crates.io API root that `registry` and `trust` reads owners and trusted publishers from. Point it at crates.io's staging instance, `https://staging.crates.io/api/v1`, to prove a staging release",
+          "env": "VERCTL_CRATES_IO_API",
+          "default_values": [
+            "https://crates.io/api/v1"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "crates_io_index",
+          "long": "crates-io-index",
+          "value_names": [
+            "URL"
+          ],
+          "help": "The crates.io sparse index root that the release gate of `registry` reads to learn whether a crate version is already published. Point it at crates.io's staging index, `https://index.staging.crates.io`, for a staging release",
+          "env": "VERCTL_CRATES_IO_INDEX",
+          "default_values": [
+            "https://index.crates.io"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "release_wait",
+          "long": "release-wait",
+          "value_names": [
+            "SECONDS"
+          ],
+          "help": "How many seconds `registry` waits for a running release workflow run at the default branch's tip to end, before it decides the gate. Past it the check fails, naming the run and this limit. It counts only on a `pull_request`, `pull_request_target` or `merge_group` event",
+          "env": "VERCTL_RELEASE_WAIT",
+          "default_values": [
+            "1800"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "VERCTL_FORMAT",
+          "possible_values": [
+            "pretty",
+            "json",
+            "tsv",
+            "csv",
+            "markdown"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "VERCTL_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "VERCTL_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "VERCTL_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "color",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "VERCTL_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "min_version",
+          "long": "min-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+          "env": "VERCTL_MIN_VERSION",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_mise_notice",
+          "long": "no-mise-notice",
+          "value_names": [
+            "NO_MISE_NOTICE"
+          ],
+          "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+          "env": "VERCTL_NO_MISE_NOTICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "VERCTL_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "VERCTL_INPUT_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc",
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "default": false,
+            "description": "Run every check. Any check named beside it runs once, with the rest",
+            "type": "boolean",
+            "x-ctl-flag": "--all"
+          },
+          "checks": {
+            "description": "The checks to run. With none, `check` runs `fragments` and `served`, which need only the checkout",
+            "items": {
+              "enum": [
+                "fragments",
+                "served",
+                "versions",
+                "registry",
+                "trust"
+              ],
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-positional": 0
+          },
+          "config": {
+            "description": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted. The fragments are planned against it as `bump` would",
+            "type": "string",
+            "x-ctl-flag": "--config"
+          },
+          "crates-io-api": {
+            "default": "https://crates.io/api/v1",
+            "description": "The crates.io API root that `registry` and `trust` reads owners and trusted publishers from. Point it at crates.io's staging instance, `https://staging.crates.io/api/v1`, to prove a staging release",
+            "type": "string",
+            "x-ctl-flag": "--crates-io-api"
+          },
+          "crates-io-index": {
+            "default": "https://index.crates.io",
+            "description": "The crates.io sparse index root that the release gate of `registry` reads to learn whether a crate version is already published. Point it at crates.io's staging index, `https://index.staging.crates.io`, for a staging release",
+            "type": "string",
+            "x-ctl-flag": "--crates-io-index"
+          },
+          "dir": {
+            "default": ".changeset",
+            "description": "Directory of fragments. Defaults to .changeset",
+            "type": "string",
+            "x-ctl-flag": "--dir"
+          },
+          "min-version": {
+            "description": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+            "type": "string",
+            "x-ctl-flag": "--min-version"
+          },
+          "no-mise-notice": {
+            "default": false,
+            "description": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-mise-notice"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          },
+          "release-wait": {
+            "default": 1800,
+            "description": "How many seconds `registry` waits for a running release workflow run at the default branch's tip to end, before it decides the gate. Past it the check fails, naming the run and this limit. It counts only on a `pull_request`, `pull_request_target` or `merge_group` event",
+            "minimum": 0,
+            "type": "integer",
+            "x-ctl-flag": "--release-wait"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "errors": [],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": true
+      },
+      "mcp_name": "check",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "bump"
+      ],
+      "about": "Apply fragment bumps. `--pr` opens the Version PR. `--dry-run` previews",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "dir",
+          "short": "d",
+          "long": "dir",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "Directory of fragments. Defaults to .changeset",
+          "env": "VERCTL_DIR",
+          "default_values": [
+            ".changeset"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "config",
+          "short": "c",
+          "long": "config",
+          "value_names": [
+            "CONFIG"
+          ],
+          "help": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+          "env": "VERCTL_CONFIG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "dry_run",
+          "short": "n",
+          "long": "dry-run",
+          "visible_aliases": [
+            "preview"
+          ],
+          "aliases": [
+            "preview"
+          ],
+          "value_names": [
+            "DRY_RUN"
+          ],
+          "help": "Validate and print the plan. Write nothing",
+          "env": "VERCTL_DRY_RUN",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "pr",
+          "short": "p",
+          "long": "pr",
+          "value_names": [
+            "PR"
+          ],
+          "help": "Open or update the Version PR. Uses `GITHUB_TOKEN` / `GH_TOKEN` (not `gh`)",
+          "env": "VERCTL_PR",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_pr",
+          "short": "P",
+          "long": "no-pr",
+          "value_names": [
+            "NO_PR"
+          ],
+          "help": "Write files only. This is the default. Opposite of --pr",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "auto_merge_prerelease",
+          "long": "auto-merge-prerelease",
+          "value_names": [
+            "AUTO_MERGE_PRERELEASE"
+          ],
+          "help": "Enable GitHub auto-merge on the Version PR when every bumped package targets a prerelease version. Refuses the Actions job token; skips without a `required_status_checks` ruleset",
+          "env": "VERCTL_AUTO_MERGE_PRERELEASE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_auto_merge_prerelease",
+          "long": "no-auto-merge-prerelease",
+          "value_names": [
+            "NO_AUTO_MERGE_PRERELEASE"
+          ],
+          "help": "Leave prerelease-only Version PRs for manual merge. Opposite of `--auto-merge-prerelease`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "prerelease",
+          "long": "prerelease",
+          "value_names": [
+            "TAG"
+          ],
+          "help": "Start or switch targeted packages to this prerelease tag (lowercase ASCII letters, such as `rc`). Cannot be combined with `--promote`",
+          "env": "VERCTL_PRERELEASE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "promote",
+          "long": "promote",
+          "value_names": [
+            "PROMOTE"
+          ],
+          "help": "Promote targeted prerelease packages back to their stable versions. Cannot be combined with `--prerelease`",
+          "env": "VERCTL_PROMOTE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "packages",
+          "long": "package",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "Scope `--prerelease` or `--promote` to named packages (repeatable or comma-separated). Applies to all declared packages when omitted",
+          "env": "VERCTL_PACKAGE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "VERCTL_FORMAT",
+          "possible_values": [
+            "pretty",
+            "json",
+            "tsv",
+            "csv",
+            "markdown"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "VERCTL_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "VERCTL_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "VERCTL_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "color",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "VERCTL_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "min_version",
+          "long": "min-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+          "env": "VERCTL_MIN_VERSION",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_mise_notice",
+          "long": "no-mise-notice",
+          "value_names": [
+            "NO_MISE_NOTICE"
+          ],
+          "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+          "env": "VERCTL_NO_MISE_NOTICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "VERCTL_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "VERCTL_INPUT_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc",
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "auto-merge-prerelease": {
+            "default": false,
+            "description": "Enable GitHub auto-merge on the Version PR when every bumped package targets a prerelease version. Refuses the Actions job token; skips without a `required_status_checks` ruleset",
+            "type": "boolean",
+            "x-ctl-flag": "--auto-merge-prerelease"
+          },
+          "config": {
+            "description": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+            "type": "string",
+            "x-ctl-flag": "--config"
+          },
+          "dir": {
+            "default": ".changeset",
+            "description": "Directory of fragments. Defaults to .changeset",
+            "type": "string",
+            "x-ctl-flag": "--dir"
+          },
+          "dry-run": {
+            "default": false,
+            "description": "Validate and print the plan. Write nothing",
+            "type": "boolean",
+            "x-ctl-flag": "--dry-run"
+          },
+          "min-version": {
+            "description": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+            "type": "string",
+            "x-ctl-flag": "--min-version"
+          },
+          "no-auto-merge-prerelease": {
+            "default": false,
+            "description": "Leave prerelease-only Version PRs for manual merge. Opposite of `--auto-merge-prerelease`",
+            "type": "boolean",
+            "x-ctl-flag": "--no-auto-merge-prerelease"
+          },
+          "no-mise-notice": {
+            "default": false,
+            "description": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-mise-notice"
+          },
+          "no-pr": {
+            "default": false,
+            "description": "Write files only. This is the default. Opposite of --pr",
+            "type": "boolean",
+            "x-ctl-flag": "--no-pr"
+          },
+          "package": {
+            "description": "Scope `--prerelease` or `--promote` to named packages (repeatable or comma-separated). Applies to all declared packages when omitted",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--package"
+          },
+          "pr": {
+            "default": false,
+            "description": "Open or update the Version PR. Uses `GITHUB_TOKEN` / `GH_TOKEN` (not `gh`)",
+            "type": "boolean",
+            "x-ctl-flag": "--pr"
+          },
+          "prerelease": {
+            "description": "Start or switch targeted packages to this prerelease tag (lowercase ASCII letters, such as `rc`). Cannot be combined with `--promote`",
+            "type": "string",
+            "x-ctl-flag": "--prerelease"
+          },
+          "promote": {
+            "default": false,
+            "description": "Promote targeted prerelease packages back to their stable versions. Cannot be combined with `--prerelease`",
+            "type": "boolean",
+            "x-ctl-flag": "--promote"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": false,
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false
+      },
+      "errors": [],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": true
+      },
+      "mcp_name": "bump",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "release",
+        "asset"
+      ],
+      "about": "Build one native tarball that `assets` declares for the GitHub Release. `release --assets-dir` uploads it. A vendored set's archive is built and uploaded here, unless `--dry-run`",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "target",
+          "index": 1,
+          "value_names": [
+            "TARGET"
+          ],
+          "help": "The target id to build (`darwin-arm64`, `linux-x64`). A workflow sets `VERCTL_TARGET` and runs the bare verb",
+          "env": "VERCTL_TARGET",
+          "requirement": "required",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "config",
+          "short": "c",
+          "long": "config",
+          "value_names": [
+            "CONFIG"
+          ],
+          "help": "Package map. Defaults to the one named before `asset`, or discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+          "env": "VERCTL_CONFIG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "dry_run",
+          "short": "n",
+          "long": "dry-run",
+          "visible_aliases": [
+            "preview"
+          ],
+          "aliases": [
+            "preview"
+          ],
+          "value_names": [
+            "DRY_RUN"
+          ],
+          "help": "Validate and print the plan. Write nothing",
+          "env": "VERCTL_DRY_RUN",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "vendored",
+          "short": "v",
+          "long": "vendored",
+          "value_names": [
+            "VENDORED"
+          ],
+          "help": "Build and upload this set under `vendored` instead of `assets`. With it, the upload creates the set's Release when it is missing and adds a `.sha256` beside the archive",
+          "env": "VERCTL_VENDORED",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "prebuilt_self",
+          "long": "prebuilt-self",
+          "value_names": [
+            "PREBUILT_SELF"
+          ],
+          "help": "Pack this running verctl as the binary, with neither `prepare` nor `build`, when the target's triple is the one this verctl was compiled for. A target of another triple compiles with its own `prepare` and `build`, so a glibc build never ships as a musl tarball. A target that packs `files` refuses it, and so does a release of another version than this verctl's. verctl's own release workflow sets `VERCTL_PREBUILT_SELF` to `true` or `false`",
+          "env": "VERCTL_PREBUILT_SELF",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "VERCTL_FORMAT",
+          "possible_values": [
+            "pretty",
+            "json",
+            "tsv",
+            "csv",
+            "markdown"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "VERCTL_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "VERCTL_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "VERCTL_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "color",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "VERCTL_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "min_version",
+          "long": "min-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+          "env": "VERCTL_MIN_VERSION",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_mise_notice",
+          "long": "no-mise-notice",
+          "value_names": [
+            "NO_MISE_NOTICE"
+          ],
+          "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+          "env": "VERCTL_NO_MISE_NOTICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "VERCTL_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "VERCTL_INPUT_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc",
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "description": "Package map. Defaults to the one named before `asset`, or discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+            "type": "string",
+            "x-ctl-flag": "--config"
+          },
+          "dry-run": {
+            "default": false,
+            "description": "Validate and print the plan. Write nothing",
+            "type": "boolean",
+            "x-ctl-flag": "--dry-run"
+          },
+          "min-version": {
+            "description": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+            "type": "string",
+            "x-ctl-flag": "--min-version"
+          },
+          "no-mise-notice": {
+            "default": false,
+            "description": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-mise-notice"
+          },
+          "prebuilt-self": {
+            "default": false,
+            "description": "Pack this running verctl as the binary, with neither `prepare` nor `build`, when the target's triple is the one this verctl was compiled for. A target of another triple compiles with its own `prepare` and `build`, so a glibc build never ships as a musl tarball. A target that packs `files` refuses it, and so does a release of another version than this verctl's. verctl's own release workflow sets `VERCTL_PREBUILT_SELF` to `true` or `false`",
+            "type": "boolean",
+            "x-ctl-flag": "--prebuilt-self"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          },
+          "target": {
+            "description": "The target id to build (`darwin-arm64`, `linux-x64`). A workflow sets `VERCTL_TARGET` and runs the bare verb",
+            "type": "string",
+            "x-ctl-positional": 0
+          },
+          "vendored": {
+            "description": "Build and upload this set under `vendored` instead of `assets`. With it, the upload creates the set's Release when it is missing and adds a `.sha256` beside the archive",
+            "type": "string",
+            "x-ctl-flag": "--vendored"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object",
+        "x-ctl-conflicts": [
+          [
+            "prebuilt-self",
+            "vendored"
+          ]
+        ]
+      },
+      "hints": {
+        "read_only": false,
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false
+      },
+      "errors": [],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": true
+      },
+      "mcp_name": "release_asset",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "release",
+        "packslip"
+      ],
+      "about": "Sign the packslip of the Release the config declares: keyless with the job's identity, or with the key in `VERCTL_PACKSLIP_KEY` and no transparency-log entry. It downloads the declared tarballs the draft has and `--assets-dir` lacks, and writes the release.toml with each target's `packslip` table. It needs `packslip` on `PATH`; the served `ver` task installs it",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "manifest",
+          "long": "manifest",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "The packslip manifest, a release.toml: the plan's `packslip` output. When omitted, the config's `packslip.manifest` counts, and without that the packslip lists `assets.bin` and no resource",
+          "env": "VERCTL_MANIFEST",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "tag",
+          "long": "tag",
+          "value_names": [
+            "TAG"
+          ],
+          "help": "The release tag, such as `v1.2.0`: the plan's `tag` output",
+          "env": "VERCTL_TAG",
+          "requirement": "required",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "release_version",
+          "long": "release-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "The version the packslip records, such as `1.2.0`: the plan's `version` output",
+          "env": "VERCTL_RELEASE_VERSION",
+          "requirement": "required",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "commit",
+          "long": "commit",
+          "value_names": [
+            "SHA"
+          ],
+          "help": "The commit the release is made at: the plan's `commit` output",
+          "env": "VERCTL_COMMIT",
+          "requirement": "required",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "attest",
+          "long": "attest",
+          "value_names": [
+            "MODE"
+          ],
+          "help": "How the tarballs are attested, `true`, `link`, or `false`: the plan's `packslip-attest` output. When omitted, the config's `packslip.attest` counts. `false` links no attestation",
+          "env": "VERCTL_ATTEST",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "assets_dir",
+          "long": "assets-dir",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "The directory containing this run's tarballs, where the downloaded tarballs and the bundle `packslip.sigstore.json` are written",
+          "env": "VERCTL_ASSETS_DIR",
+          "requirement": "required",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "VERCTL_FORMAT",
+          "possible_values": [
+            "pretty",
+            "json",
+            "tsv",
+            "csv",
+            "markdown"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "VERCTL_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "VERCTL_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "VERCTL_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "color",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "VERCTL_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "min_version",
+          "long": "min-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+          "env": "VERCTL_MIN_VERSION",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_mise_notice",
+          "long": "no-mise-notice",
+          "value_names": [
+            "NO_MISE_NOTICE"
+          ],
+          "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+          "env": "VERCTL_NO_MISE_NOTICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "VERCTL_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "VERCTL_INPUT_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc",
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "assets-dir": {
+            "description": "The directory containing this run's tarballs, where the downloaded tarballs and the bundle `packslip.sigstore.json` are written",
+            "type": "string",
+            "x-ctl-flag": "--assets-dir"
+          },
+          "attest": {
+            "description": "How the tarballs are attested, `true`, `link`, or `false`: the plan's `packslip-attest` output. When omitted, the config's `packslip.attest` counts. `false` links no attestation",
+            "type": "string",
+            "x-ctl-flag": "--attest"
+          },
+          "commit": {
+            "description": "The commit the release is made at: the plan's `commit` output",
+            "type": "string",
+            "x-ctl-flag": "--commit"
+          },
+          "manifest": {
+            "description": "The packslip manifest, a release.toml: the plan's `packslip` output. When omitted, the config's `packslip.manifest` counts, and without that the packslip lists `assets.bin` and no resource",
+            "type": "string",
+            "x-ctl-flag": "--manifest"
+          },
+          "min-version": {
+            "description": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+            "type": "string",
+            "x-ctl-flag": "--min-version"
+          },
+          "no-mise-notice": {
+            "default": false,
+            "description": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-mise-notice"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          },
+          "release-version": {
+            "description": "The version the packslip records, such as `1.2.0`: the plan's `version` output",
+            "type": "string",
+            "x-ctl-flag": "--release-version"
+          },
+          "tag": {
+            "description": "The release tag, such as `v1.2.0`: the plan's `tag` output",
+            "type": "string",
+            "x-ctl-flag": "--tag"
+          }
+        },
+        "required": [
+          "assets-dir",
+          "commit",
+          "release-version",
+          "tag"
+        ],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": false,
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false
+      },
+      "errors": [],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": true
+      },
+      "mcp_name": "release_packslip",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "release",
+        "bootstrap"
+      ],
+      "about": "`release --new` for the crates named, or every crate crates.io lacks, then `release trust` for each crate that run created (also enabling crates.io `trustpub_only` unless opted out). It takes every option `release` takes, and needs `VERCTL_REGISTRY_TOKEN` and `VERCTL_OWNER_TOKEN`. `--dry-run` needs neither",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "crates",
+          "index": 1,
+          "value_names": [
+            "CRATE"
+          ],
+          "help": "The crates the release may create, as the crate names of the manifests. With none, every crate crates.io lacks. Another crate crates.io lacks fails the release proof",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "allow_token_publish",
+          "short": "T",
+          "long": "allow-token-publish",
+          "value_names": [
+            "ALLOW_TOKEN_PUBLISH"
+          ],
+          "help": "Keep API-token publishing enabled on crates.io for this run instead of enforcing `trustpub_only = true` after adding the trusted publisher entry. `check registry` and `check trust` read `trusted_publishing_only` from the declarations file, so pair this with `trusted_publishing_only = false` to keep token publishing allowed permanently",
+          "env": "VERCTL_ALLOW_TOKEN_PUBLISH",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "config",
+          "short": "c",
+          "long": "config",
+          "value_names": [
+            "CONFIG"
+          ],
+          "help": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+          "env": "VERCTL_CONFIG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "dry_run",
+          "short": "n",
+          "long": "dry-run",
+          "visible_aliases": [
+            "preview"
+          ],
+          "aliases": [
+            "preview"
+          ],
+          "value_names": [
+            "DRY_RUN"
+          ],
+          "help": "Validate and print the plan. Write nothing",
+          "env": "VERCTL_DRY_RUN",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "skip_assets",
+          "short": "s",
+          "long": "skip-assets",
+          "value_names": [
+            "SKIP_ASSETS"
+          ],
+          "help": "Leave declared assets out of the completeness check, for a workflow that builds none",
+          "env": "VERCTL_SKIP_ASSETS",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "declared_assets",
+          "long": "declared-assets",
+          "value_names": [
+            "DECLARED_ASSETS"
+          ],
+          "help": "The file names of the assets the release workflow's plan expects at this version commit, comma separated. `release` then declares exactly these, so a leg declares what the plan scheduled. Without it, `release` declares the targets this commit's own config names",
+          "env": "VERCTL_DECLARED_ASSETS",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "releases_only",
+          "short": "r",
+          "long": "releases-only",
+          "value_names": [
+            "RELEASES_ONLY"
+          ],
+          "help": "Create and publish tags and Releases only. `release` runs no publisher, and refuses a package whose version the registry does not list, so a job that has no registry credential cannot upload",
+          "env": "VERCTL_RELEASES_ONLY",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "assets_dir",
+          "short": "a",
+          "long": "assets-dir",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "The directory containing the tarballs `release asset` built. `release` uploads each declared one its draft, or its mutable published Release, lacks before any registry upload, and fails before it writes anything when one is missing. Without it, the Release must already contain every declared asset",
+          "env": "VERCTL_ASSETS_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "allow_workflow_change",
+          "short": "W",
+          "long": "allow-workflow-change",
+          "value_names": [
+            "ALLOW_WORKFLOW_CHANGE"
+          ],
+          "help": "Release even when `.github/workflows/` at HEAD differs from the default branch's tip. The report lists it under `allowed`",
+          "env": "VERCTL_ALLOW_WORKFLOW_CHANGE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "allow_off_default_branch",
+          "short": "B",
+          "long": "allow-off-default-branch",
+          "value_names": [
+            "ALLOW_OFF_DEFAULT_BRANCH"
+          ],
+          "help": "Release from a commit the default branch does not contain. The report lists it under `allowed`",
+          "env": "VERCTL_ALLOW_OFF_DEFAULT_BRANCH",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "new_crates",
+          "short": "N",
+          "long": "new",
+          "value_names": [
+            "NEW_CRATES"
+          ],
+          "help": "Create each crate crates.io lacks with `VERCTL_REGISTRY_TOKEN`, which is then required. Trusted publishing, `VERCTL_TRUSTED_PUBLISHING_TOKEN`, still publishes every other crate, and both may be set",
+          "env": "VERCTL_NEW",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stage_missing",
+          "long": "stage-missing",
+          "value_names": [
+            "STAGE_MISSING"
+          ],
+          "help": "When the only release-proof failures are crates missing from crates.io, stage declared assets onto the mutable draft Release at HEAD without publishing crates or creating a tag, and exit zero with `awaiting-bootstrap`",
+          "env": "VERCTL_STAGE_MISSING",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "github_output",
+          "long": "github-output",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Write `staged=true` or `staged=false` for `$GITHUB_OUTPUT` when set",
+          "env": "VERCTL_GITHUB_OUTPUT",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "allow_static_registry_token",
+          "long": "allow-static-registry-token",
+          "value_names": [
+            "ALLOW_STATIC_REGISTRY_TOKEN"
+          ],
+          "help": "Allow a static `VERCTL_REGISTRY_TOKEN` in CI for non-crates.io registries that do not support OIDC trusted publishing. crates.io uploads in CI still require OIDC trusted publishing even when this flag is set",
+          "env": "VERCTL_ALLOW_STATIC_REGISTRY_TOKEN",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "registry_token_env",
+          "long": "registry-token-env",
+          "value_names": [
+            "REGISTRY_TOKEN_ENV"
+          ],
+          "help": "The variable each publisher reads the registry token from, such as `CARGO_REGISTRY_TOKEN` for crates.io or `CARGO_REGISTRIES_<NAME>_TOKEN` for another cargo registry. The token itself comes from `VERCTL_REGISTRY_TOKEN` or `VERCTL_TRUSTED_PUBLISHING_TOKEN`, and no flag takes it, so it never reaches an argv. Only the publisher and its registry `query` run with it",
+          "env": "VERCTL_REGISTRY_TOKEN_ENV",
+          "default_values": [
+            "CARGO_REGISTRY_TOKEN"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "crates_io_api",
+          "long": "crates-io-api",
+          "value_names": [
+            "URL"
+          ],
+          "help": "The crates.io API root that `release` reads owners and trusted publishers from. Point it at crates.io's staging instance, `https://staging.crates.io/api/v1`, to prove a staging release",
+          "env": "VERCTL_CRATES_IO_API",
+          "default_values": [
+            "https://crates.io/api/v1"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "crates_io_index",
+          "long": "crates-io-index",
+          "value_names": [
+            "URL"
+          ],
+          "help": "The crates.io sparse index root that `release` reads to learn whether a crate version is already published. Point it at crates.io's staging index, `https://index.staging.crates.io`, for a staging release",
+          "env": "VERCTL_CRATES_IO_INDEX",
+          "default_values": [
+            "https://index.crates.io"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "VERCTL_FORMAT",
+          "possible_values": [
+            "pretty",
+            "json",
+            "tsv",
+            "csv",
+            "markdown"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "VERCTL_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "VERCTL_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "VERCTL_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "color",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "VERCTL_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "min_version",
+          "long": "min-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+          "env": "VERCTL_MIN_VERSION",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_mise_notice",
+          "long": "no-mise-notice",
+          "value_names": [
+            "NO_MISE_NOTICE"
+          ],
+          "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+          "env": "VERCTL_NO_MISE_NOTICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "VERCTL_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "VERCTL_INPUT_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc",
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "allow-off-default-branch": {
+            "default": false,
+            "description": "Release from a commit the default branch does not contain. The report lists it under `allowed`",
+            "type": "boolean",
+            "x-ctl-flag": "--allow-off-default-branch"
+          },
+          "allow-static-registry-token": {
+            "default": false,
+            "description": "Allow a static `VERCTL_REGISTRY_TOKEN` in CI for non-crates.io registries that do not support OIDC trusted publishing. crates.io uploads in CI still require OIDC trusted publishing even when this flag is set",
+            "type": "boolean",
+            "x-ctl-flag": "--allow-static-registry-token"
+          },
+          "allow-token-publish": {
+            "default": false,
+            "description": "Keep API-token publishing enabled on crates.io for this run instead of enforcing `trustpub_only = true` after adding the trusted publisher entry. `check registry` and `check trust` read `trusted_publishing_only` from the declarations file, so pair this with `trusted_publishing_only = false` to keep token publishing allowed permanently",
+            "type": "boolean",
+            "x-ctl-flag": "--allow-token-publish"
+          },
+          "allow-workflow-change": {
+            "default": false,
+            "description": "Release even when `.github/workflows/` at HEAD differs from the default branch's tip. The report lists it under `allowed`",
+            "type": "boolean",
+            "x-ctl-flag": "--allow-workflow-change"
+          },
+          "assets-dir": {
+            "description": "The directory containing the tarballs `release asset` built. `release` uploads each declared one its draft, or its mutable published Release, lacks before any registry upload, and fails before it writes anything when one is missing. Without it, the Release must already contain every declared asset",
+            "type": "string",
+            "x-ctl-flag": "--assets-dir"
+          },
+          "config": {
+            "description": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+            "type": "string",
+            "x-ctl-flag": "--config"
+          },
+          "crates": {
+            "description": "The crates the release may create, as the crate names of the manifests. With none, every crate crates.io lacks. Another crate crates.io lacks fails the release proof",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-positional": 0
+          },
+          "crates-io-api": {
+            "default": "https://crates.io/api/v1",
+            "description": "The crates.io API root that `release` reads owners and trusted publishers from. Point it at crates.io's staging instance, `https://staging.crates.io/api/v1`, to prove a staging release",
+            "type": "string",
+            "x-ctl-flag": "--crates-io-api"
+          },
+          "crates-io-index": {
+            "default": "https://index.crates.io",
+            "description": "The crates.io sparse index root that `release` reads to learn whether a crate version is already published. Point it at crates.io's staging index, `https://index.staging.crates.io`, for a staging release",
+            "type": "string",
+            "x-ctl-flag": "--crates-io-index"
+          },
+          "declared-assets": {
+            "description": "The file names of the assets the release workflow's plan expects at this version commit, comma separated. `release` then declares exactly these, so a leg declares what the plan scheduled. Without it, `release` declares the targets this commit's own config names",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--declared-assets"
+          },
+          "dry-run": {
+            "default": false,
+            "description": "Validate and print the plan. Write nothing",
+            "type": "boolean",
+            "x-ctl-flag": "--dry-run"
+          },
+          "github-output": {
+            "description": "Write `staged=true` or `staged=false` for `$GITHUB_OUTPUT` when set",
+            "type": "string",
+            "x-ctl-flag": "--github-output"
+          },
+          "min-version": {
+            "description": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+            "type": "string",
+            "x-ctl-flag": "--min-version"
+          },
+          "new": {
+            "default": false,
+            "description": "Create each crate crates.io lacks with `VERCTL_REGISTRY_TOKEN`, which is then required. Trusted publishing, `VERCTL_TRUSTED_PUBLISHING_TOKEN`, still publishes every other crate, and both may be set",
+            "type": "boolean",
+            "x-ctl-flag": "--new"
+          },
+          "no-mise-notice": {
+            "default": false,
+            "description": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-mise-notice"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          },
+          "registry-token-env": {
+            "default": "CARGO_REGISTRY_TOKEN",
+            "description": "The variable each publisher reads the registry token from, such as `CARGO_REGISTRY_TOKEN` for crates.io or `CARGO_REGISTRIES_<NAME>_TOKEN` for another cargo registry. The token itself comes from `VERCTL_REGISTRY_TOKEN` or `VERCTL_TRUSTED_PUBLISHING_TOKEN`, and no flag takes it, so it never reaches an argv. Only the publisher and its registry `query` run with it",
+            "type": "string",
+            "x-ctl-flag": "--registry-token-env"
+          },
+          "releases-only": {
+            "default": false,
+            "description": "Create and publish tags and Releases only. `release` runs no publisher, and refuses a package whose version the registry does not list, so a job that has no registry credential cannot upload",
+            "type": "boolean",
+            "x-ctl-flag": "--releases-only"
+          },
+          "skip-assets": {
+            "default": false,
+            "description": "Leave declared assets out of the completeness check, for a workflow that builds none",
+            "type": "boolean",
+            "x-ctl-flag": "--skip-assets"
+          },
+          "stage-missing": {
+            "default": false,
+            "description": "When the only release-proof failures are crates missing from crates.io, stage declared assets onto the mutable draft Release at HEAD without publishing crates or creating a tag, and exit zero with `awaiting-bootstrap`",
+            "type": "boolean",
+            "x-ctl-flag": "--stage-missing"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": false,
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false
+      },
+      "errors": [],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": true
+      },
+      "mcp_name": "release_bootstrap",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "release",
+        "trust"
+      ],
+      "about": "Add this repository's trusted publisher entry to each crate that has none, require trusted-publishing-only uploads (`trustpub_only`) unless opted out, and leave every other entry alone. `--dry-run` lists what it would change",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "crates",
+          "index": 1,
+          "value_names": [
+            "CRATE"
+          ],
+          "help": "The crates to handle, as the crate names of the manifests. With none, every crate the repository uploads to crates.io",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "config",
+          "short": "c",
+          "long": "config",
+          "value_names": [
+            "CONFIG"
+          ],
+          "help": "Package map. Defaults to the one named before `trust`, or discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+          "env": "VERCTL_CONFIG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "dry_run",
+          "short": "n",
+          "long": "dry-run",
+          "visible_aliases": [
+            "preview"
+          ],
+          "aliases": [
+            "preview"
+          ],
+          "value_names": [
+            "DRY_RUN"
+          ],
+          "help": "Validate and print the plan. Write nothing",
+          "env": "VERCTL_DRY_RUN",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "allow_token_publish",
+          "short": "T",
+          "long": "allow-token-publish",
+          "value_names": [
+            "ALLOW_TOKEN_PUBLISH"
+          ],
+          "help": "Keep API-token publishing enabled on crates.io for this run instead of enforcing `trustpub_only = true`. `check registry` and `check trust` read `trusted_publishing_only` from the declarations file, so pair this with `trusted_publishing_only = false` to keep token publishing allowed permanently",
+          "env": "VERCTL_ALLOW_TOKEN_PUBLISH",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "crates_io_api",
+          "long": "crates-io-api",
+          "value_names": [
+            "URL"
+          ],
+          "help": "The crates.io API root that `trust` reads entries from and adds them to. Point it at crates.io's staging instance, `https://staging.crates.io/api/v1`, to prove a staging run",
+          "env": "VERCTL_CRATES_IO_API",
+          "default_values": [
+            "https://crates.io/api/v1"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "VERCTL_FORMAT",
+          "possible_values": [
+            "pretty",
+            "json",
+            "tsv",
+            "csv",
+            "markdown"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "VERCTL_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "VERCTL_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "VERCTL_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "color",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "VERCTL_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "min_version",
+          "long": "min-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+          "env": "VERCTL_MIN_VERSION",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_mise_notice",
+          "long": "no-mise-notice",
+          "value_names": [
+            "NO_MISE_NOTICE"
+          ],
+          "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+          "env": "VERCTL_NO_MISE_NOTICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "VERCTL_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "VERCTL_INPUT_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc",
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "allow-token-publish": {
+            "default": false,
+            "description": "Keep API-token publishing enabled on crates.io for this run instead of enforcing `trustpub_only = true`. `check registry` and `check trust` read `trusted_publishing_only` from the declarations file, so pair this with `trusted_publishing_only = false` to keep token publishing allowed permanently",
+            "type": "boolean",
+            "x-ctl-flag": "--allow-token-publish"
+          },
+          "config": {
+            "description": "Package map. Defaults to the one named before `trust`, or discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+            "type": "string",
+            "x-ctl-flag": "--config"
+          },
+          "crates": {
+            "description": "The crates to handle, as the crate names of the manifests. With none, every crate the repository uploads to crates.io",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-positional": 0
+          },
+          "crates-io-api": {
+            "default": "https://crates.io/api/v1",
+            "description": "The crates.io API root that `trust` reads entries from and adds them to. Point it at crates.io's staging instance, `https://staging.crates.io/api/v1`, to prove a staging run",
+            "type": "string",
+            "x-ctl-flag": "--crates-io-api"
+          },
+          "dry-run": {
+            "default": false,
+            "description": "Validate and print the plan. Write nothing",
+            "type": "boolean",
+            "x-ctl-flag": "--dry-run"
+          },
+          "min-version": {
+            "description": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+            "type": "string",
+            "x-ctl-flag": "--min-version"
+          },
+          "no-mise-notice": {
+            "default": false,
+            "description": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-mise-notice"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": false,
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false
+      },
+      "errors": [],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": true
+      },
+      "mcp_name": "release_trust",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "render"
+      ],
+      "about": "Rewrite pins and render served templates at the versions on HEAD",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "config",
+          "short": "c",
+          "long": "config",
+          "value_names": [
+            "CONFIG"
+          ],
+          "help": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+          "env": "VERCTL_CONFIG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "dry_run",
+          "short": "n",
+          "long": "dry-run",
+          "visible_aliases": [
+            "preview"
+          ],
+          "aliases": [
+            "preview"
+          ],
+          "value_names": [
+            "DRY_RUN"
+          ],
+          "help": "Validate and print the plan. Write nothing",
+          "env": "VERCTL_DRY_RUN",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "VERCTL_FORMAT",
+          "possible_values": [
+            "pretty",
+            "json",
+            "tsv",
+            "csv",
+            "markdown"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "VERCTL_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "VERCTL_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "VERCTL_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "color",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "VERCTL_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "min_version",
+          "long": "min-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+          "env": "VERCTL_MIN_VERSION",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_mise_notice",
+          "long": "no-mise-notice",
+          "value_names": [
+            "NO_MISE_NOTICE"
+          ],
+          "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+          "env": "VERCTL_NO_MISE_NOTICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "VERCTL_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "VERCTL_INPUT_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc",
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "description": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+            "type": "string",
+            "x-ctl-flag": "--config"
+          },
+          "dry-run": {
+            "default": false,
+            "description": "Validate and print the plan. Write nothing",
+            "type": "boolean",
+            "x-ctl-flag": "--dry-run"
+          },
+          "min-version": {
+            "description": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+            "type": "string",
+            "x-ctl-flag": "--min-version"
+          },
+          "no-mise-notice": {
+            "default": false,
+            "description": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-mise-notice"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": false,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "errors": [],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": true
+      },
+      "mcp_name": "render",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "ci"
+      ],
+      "about": "Plan the validation jobs declared in `[ci]`",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "config",
+          "short": "c",
+          "long": "config",
+          "value_names": [
+            "CONFIG"
+          ],
+          "help": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+          "env": "VERCTL_CONFIG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "github_output",
+          "long": "github-output",
+          "value_names": [
+            "GITHUB_OUTPUT"
+          ],
+          "help": "Write `matrix` for `$GITHUB_OUTPUT`",
+          "env": "VERCTL_GITHUB_OUTPUT",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "VERCTL_FORMAT",
+          "possible_values": [
+            "pretty",
+            "json",
+            "tsv",
+            "csv",
+            "markdown"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "VERCTL_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "VERCTL_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "VERCTL_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "color",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "VERCTL_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "min_version",
+          "long": "min-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+          "env": "VERCTL_MIN_VERSION",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_mise_notice",
+          "long": "no-mise-notice",
+          "value_names": [
+            "NO_MISE_NOTICE"
+          ],
+          "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+          "env": "VERCTL_NO_MISE_NOTICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "VERCTL_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "VERCTL_INPUT_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc",
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "description": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+            "type": "string",
+            "x-ctl-flag": "--config"
+          },
+          "github-output": {
+            "description": "Write `matrix` for `$GITHUB_OUTPUT`",
+            "type": "string",
+            "x-ctl-flag": "--github-output"
+          },
+          "min-version": {
+            "description": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+            "type": "string",
+            "x-ctl-flag": "--min-version"
+          },
+          "no-mise-notice": {
+            "default": false,
+            "description": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-mise-notice"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "errors": [],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": true
+      },
+      "mcp_name": "ci",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "semver"
+      ],
+      "about": "Check the API of each crates.io crate whose next release is a patch",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "dir",
+          "short": "d",
+          "long": "dir",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "Directory of fragments. Defaults to .changeset",
+          "env": "VERCTL_DIR",
+          "default_values": [
+            ".changeset"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "config",
+          "short": "c",
+          "long": "config",
+          "value_names": [
+            "CONFIG"
+          ],
+          "help": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+          "env": "VERCTL_CONFIG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "VERCTL_FORMAT",
+          "possible_values": [
+            "pretty",
+            "json",
+            "tsv",
+            "csv",
+            "markdown"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "VERCTL_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "VERCTL_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "VERCTL_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "color",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "VERCTL_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "min_version",
+          "long": "min-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+          "env": "VERCTL_MIN_VERSION",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_mise_notice",
+          "long": "no-mise-notice",
+          "value_names": [
+            "NO_MISE_NOTICE"
+          ],
+          "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+          "env": "VERCTL_NO_MISE_NOTICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "VERCTL_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "VERCTL_INPUT_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc",
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "description": "Package map. Discovers .config/ver.{toml,yaml,yml,jsonc,json} when omitted",
+            "type": "string",
+            "x-ctl-flag": "--config"
+          },
+          "dir": {
+            "default": ".changeset",
+            "description": "Directory of fragments. Defaults to .changeset",
+            "type": "string",
+            "x-ctl-flag": "--dir"
+          },
+          "min-version": {
+            "description": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+            "type": "string",
+            "x-ctl-flag": "--min-version"
+          },
+          "no-mise-notice": {
+            "default": false,
+            "description": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-mise-notice"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "errors": [],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": true
+      },
+      "mcp_name": "semver",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "completion"
+      ],
+      "about": "Print the script that loads shell completion for this command",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "shell",
+          "index": 1,
+          "value_names": [
+            "SHELL"
+          ],
+          "help": "Shell to load completion into: bash, zsh, fish, powershell, or elvish",
+          "possible_values": [
+            "bash",
+            "zsh",
+            "fish",
+            "powershell",
+            "elvish"
+          ],
+          "requirement": "required",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "VERCTL_FORMAT",
+          "possible_values": [
+            "pretty",
+            "json",
+            "tsv",
+            "csv",
+            "markdown"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "VERCTL_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "VERCTL_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "VERCTL_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "color",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "VERCTL_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "min_version",
+          "long": "min-version",
+          "value_names": [
+            "VERSION"
+          ],
+          "help": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+          "env": "VERCTL_MIN_VERSION",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_mise_notice",
+          "long": "no-mise-notice",
+          "value_names": [
+            "NO_MISE_NOTICE"
+          ],
+          "help": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+          "env": "VERCTL_NO_MISE_NOTICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "VERCTL_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "VERCTL_INPUT_FORMAT",
+          "possible_values": [
+            "toml",
+            "yaml",
+            "jsonc",
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "min-version": {
+            "description": "Fail before any command runs when this verctl is older than `<VERSION>`, in semver order, where a candidate such as `0.8.6-rc.14` orders below `0.8.6`. A release workflow passes it as a flag: a verctl that predates the option fails on the unknown flag, where it would ignore an unknown variable",
+            "type": "string",
+            "x-ctl-flag": "--min-version"
+          },
+          "no-mise-notice": {
+            "default": false,
+            "description": "Suppress the notice emitted when tool-invoking commands run outside a `mise` environment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-mise-notice"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          },
+          "shell": {
+            "description": "Shell to load completion into: bash, zsh, fish, powershell, or elvish",
+            "enum": [
+              "bash",
+              "zsh",
+              "fish",
+              "powershell",
+              "elvish"
+            ],
+            "type": "string",
+            "x-ctl-positional": 0
+          }
+        },
+        "required": [
+          "shell"
+        ],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": false,
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false
+      },
+      "errors": [],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": false
+      },
+      "mcp_name": "completion",
+      "as_resource": false
+    }
+  ]
+}

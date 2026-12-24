@@ -4,10 +4,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail, ensure};
 use verctl_core::bump;
 use verctl_core::config::Config;
-use verctl_github as github;
+use verctl_github::{self as github, ExistingRelease, Stage};
 
 use super::{Scope, TagPlan};
-use crate::{assets, publisher, release};
+use crate::release::{self, ReleaseArtifacts};
+use crate::{assets, publisher};
 
 /// Upload each declared asset file into the carrier draft Release.
 pub(super) fn upload_declared_assets(
@@ -259,8 +260,8 @@ pub(super) fn lacking(
 pub(super) struct TagRelease {
     pub(super) plan: TagPlan,
     pub(super) notes: String,
-    pub(super) stage: github::Stage,
-    pub(super) found: github::ExistingRelease,
+    pub(super) stage: Stage,
+    pub(super) found: ExistingRelease,
 }
 
 /// A tag's Release once the run opened its draft.
@@ -306,11 +307,11 @@ impl TagRelease {
             .map(|entry| (entry.name.as_str(), entry.version.as_str()))
             .collect();
         let artifacts = if config.packslip.is_some() {
-            release::ReleaseArtifacts::Packslip
+            ReleaseArtifacts::Packslip
         } else if config.assets.is_some() {
-            release::ReleaseArtifacts::Assets
+            ReleaseArtifacts::Assets
         } else {
-            release::ReleaseArtifacts::None
+            ReleaseArtifacts::None
         };
         let notes = release::render_github_release_notes(config, root, &packages, artifacts)?;
         let mut plan = plan.clone();
@@ -327,9 +328,9 @@ impl TagRelease {
             .iter()
             .any(|entry| publisher::prerelease_tag(&entry.version).is_some())
         {
-            github::Stage::Candidate
+            Stage::Candidate
         } else {
-            github::Stage::Stable
+            Stage::Stable
         };
         let found =
             github::read_release_for(token, repo, &plan.tag, &plan.title, head, release_list)?;
@@ -367,11 +368,11 @@ impl TagRelease {
         declared: &DeclaredAssets,
     ) -> Result<ReleaseHandle> {
         match &self.found {
-            github::ExistingRelease::Published(release) => Ok(ReleaseHandle::Published {
+            ExistingRelease::Published(release) => Ok(ReleaseHandle::Published {
                 url: release.url().to_owned(),
                 id: release.id(),
             }),
-            github::ExistingRelease::DraftState(draft) => {
+            ExistingRelease::DraftState(draft) => {
                 github::open_draft(token, repo, &self.release(head, declared), draft)
                     .map(ReleaseHandle::Draft)
             }

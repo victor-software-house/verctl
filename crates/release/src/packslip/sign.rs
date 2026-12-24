@@ -201,7 +201,7 @@ pub(super) fn release_toml_text(request: &Request<'_>, artifacts: &[Artifact]) -
         config::read_packslip_manifest(path, path)?
     } else {
         let mut document = DocumentMut::new();
-        document["bin"] = toml_edit::value(Array::from_iter([request.bin]));
+        document.insert("bin", toml_edit::value(Array::from_iter([request.bin])));
         document
     };
     let mut entries = ArrayOfTables::new();

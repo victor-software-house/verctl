@@ -4,7 +4,7 @@ use tokio::task;
 use verctl::config::Config;
 use verctl::registry_check::{State, TrustpubOnly};
 use verctl::registry_token::OWNER;
-use verctl::trust_check;
+use verctl::trust_check::{self, Report};
 use wiremock::MockServer;
 
 use super::{crates_of, entries, newest, owned_by, refused, registry, repository, trust};
@@ -33,7 +33,7 @@ async fn trust_with_a_missing_entry() {
     entries(&server, "demo", &["self-release.yml"]).await;
     entries(&server, "demo-core", &["release.yml"]).await;
     let report = trust(&server, crates_of(repo.path()), &config.release_workflow).await;
-    let trust_check::Report::Set {
+    let Report::Set {
         crates,
         repository: _,
         workflow: _,
@@ -74,7 +74,7 @@ async fn trust_with_a_refused_crate_still_checks_the_next() {
     refused(&server, "demo").await;
     entries(&server, "demo-core", &["release.yml"]).await;
     let report = trust(&server, crates_of(repo.path()), &config.release_workflow).await;
-    let trust_check::Report::Set {
+    let Report::Set {
         crates,
         repository: _,
         workflow: _,
@@ -132,7 +132,7 @@ async fn trust_with_no_token_sends_no_request() {
         .await
         .expect("join blocking trust check")
         .expect("trust_check::check result");
-    assert_eq!(report, trust_check::Report::Unset { variable: OWNER });
+    assert_eq!(report, Report::Unset { variable: OWNER });
     let failures = report.failures();
     assert_eq!(failures.len(), 1);
     assert!(
@@ -162,7 +162,7 @@ async fn registry_fails_when_trustpub_only_is_disabled() {
     let report = registry(&server, crates_of(repo.path())).await;
     let failures = report.failures();
     assert_eq!(failures.len(), 1, "{failures:?}");
-    insta::assert_snapshot!(failures[0], @"demo: accepts API-token publishes on crates.io (`trustpub_only` is false); run `verctl release trust demo` to require trusted publishing only, or set `trusted_publishing_only = false` in .config/ver.toml");
+    insta::assert_snapshot!("registry_trustpub_only_disabled_failure", failures[0]);
     assert!(
         matches!(
             &report.crates[0].state,
@@ -239,7 +239,7 @@ async fn trust_fails_when_trustpub_only_is_disabled() {
     entries(&server, "demo", &["release.yml"]).await;
     entries(&server, "demo-core", &["release.yml"]).await;
     let report = trust(&server, crates_of(repo.path()), &config.release_workflow).await;
-    let trust_check::Report::Set {
+    let Report::Set {
         crates,
         repository: _,
         workflow: _,

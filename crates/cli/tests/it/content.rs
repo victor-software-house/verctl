@@ -15,9 +15,10 @@ use std::path::Path;
 
 use indoc::{formatdoc, indoc};
 use verctl::config::Config;
-use verctl::{
-    changelog, content, fragment, git, pins, prepare, pull_request, release, templates, versions,
-};
+use verctl::content::{self, Inputs};
+use verctl::fragment::{self, Fragment};
+use verctl::git::MergeBase;
+use verctl::{changelog, pins, prepare, pull_request, release, templates, versions};
 
 use crate::common;
 use crate::common::{Suite, TestRepo};
@@ -74,7 +75,7 @@ impl<'suite> Repo<'suite> {
                 .expect("recovered");
         let origins = release::origins_with(root, None, &config.changelog, &fragments, &recovered)
             .expect("origins");
-        let shown: Vec<fragment::Fragment> = recovered
+        let shown: Vec<Fragment> = recovered
             .iter()
             .map(|entry| entry.fragment.clone())
             .chain(fragments.iter().cloned())
@@ -122,7 +123,7 @@ impl<'suite> Repo<'suite> {
     }
 
     fn check(&self) -> anyhow::Result<Vec<String>> {
-        let inputs = content::Inputs::new(
+        let inputs = Inputs::new(
             self.root().join(common::TEST_CONFIG_FILE),
             self.root().join(".changeset"),
         );
@@ -353,21 +354,27 @@ fn a_merge_base_config_that_does_not_load_skips_the_check_with_a_notice() {
     };
     let notices = repo.check().expect("the check is skipped");
     assert_eq!(notices.len(), 1, "{notices:?}");
-    insta::assert_snapshot!(redact_temp(&notices[0]), @"the Version PR content check is skipped: the config at the merge-base does not load: <temp>/.config/ver.yaml:2:3: prepare: prepare.version_label is removed: the Version PR is no longer labeled; delete this key");
+    insta::assert_snapshot!(
+        "content_check_skipped_unparsable_merge_base",
+        redact_temp(&notices[0])
+    );
 
-    let inputs = content::Inputs::new(
+    let inputs = Inputs::new(
         repo.root().join(common::TEST_CONFIG_FILE),
         repo.root().join(".changeset"),
     );
     let candidates = versions::stock_candidates();
-    let base = git::MergeBase::read(repo.root(), &candidates)
+    let base = MergeBase::read(repo.root(), &candidates)
         .expect("merge-base")
         .expect("a merge-base");
     let found = pull_request::problems(repo.root(), &repo.config(), &inputs, &base, &candidates)
         .expect("the rule is skipped");
     assert!(found.problems.is_empty(), "{found:?}");
     assert_eq!(found.notices.len(), 1, "{found:?}");
-    insta::assert_snapshot!(redact_temp(&found.notices[0]), @"the publish-setting rule is skipped: the config at the merge-base does not load: <temp>/.config/ver.yaml:2:3: prepare: prepare.version_label is removed: the Version PR is no longer labeled; delete this key");
+    insta::assert_snapshot!(
+        "publish_setting_rule_skipped_unparsable_merge_base",
+        redact_temp(&found.notices[0])
+    );
 }
 
 #[test]

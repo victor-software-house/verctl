@@ -32,11 +32,12 @@ use verctl_core::env::EventPayload;
 use verctl_core::registry_token::NewCrates;
 use verctl_core::{bump, lookup};
 use verctl_git as git;
-use verctl_github as github;
+use verctl_github::{self as github, ReleaseList};
 use verctl_registry::Check;
 
+use crate::pending::{self, Assets, pending};
 use crate::versions::{self, Skip};
-use crate::{forge, pending, publish, publisher, release};
+use crate::{forge, publish, publisher, release};
 
 mod rules;
 
@@ -417,13 +418,13 @@ fn pending_default_releases(
     token: &str,
     index: &str,
 ) -> Result<(Vec<PendingRelease>, BTreeSet<String>)> {
-    let list = github::ReleaseList::default();
-    let planned = pending::pending(
+    let list = ReleaseList::default();
+    let planned = pending(
         config,
         config_path,
         root,
         token,
-        pending::Assets::Include,
+        Assets::Include,
         &[],
         None,
         index,
@@ -466,7 +467,7 @@ fn post_tag_members_on_default(
     root: &Path,
     token: &str,
     rows: &[versions::Row],
-    list: &github::ReleaseList,
+    list: &ReleaseList,
 ) -> Result<BTreeSet<String>> {
     let moved: Vec<(&versions::Row, &str)> = rows
         .iter()

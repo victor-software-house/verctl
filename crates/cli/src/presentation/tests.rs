@@ -1,15 +1,18 @@
+use anyhow::anyhow;
 use ctl_core::format;
 use ctl_core::prelude::{ColorMode, Destination, Outcome, Present, View};
 use indoc::formatdoc;
 use rstest::rstest;
-use verctl::{gate, publish, registry_check, stop, versions};
+use verctl::gate::Enforcement;
+use verctl::publish::{self, Outcome as PublishOutcome};
+use verctl::{registry_check, stop, versions};
 
 use super::{
     AutoMergeOutcome, BumpReport, CheckReport, CheckResult, PartialRow, ReleaseReport, ReleaseRow,
     Report, StatusFragment, StatusPackage, StatusReport, Unchecked, VersionCheckReport,
 };
 
-fn release_report(outcome: publish::Outcome) -> Report {
+fn release_report(outcome: PublishOutcome) -> Report {
     Report::Release(ReleaseReport {
         outcome,
         packages: Vec::new(),
@@ -29,7 +32,7 @@ fn release_report(outcome: publish::Outcome) -> Report {
 #[test]
 fn an_allowed_proof_is_on_the_record_in_both_shapes() {
     let report = Report::Release(ReleaseReport {
-        outcome: publish::Outcome::NothingToRelease,
+        outcome: PublishOutcome::NothingToRelease,
         packages: Vec::new(),
         releases: Vec::new(),
         allowed: vec![publish::Exemption {
@@ -68,7 +71,7 @@ fn an_allowed_proof_is_on_the_record_in_both_shapes() {
 
 #[test]
 fn nothing_to_release_says_so_in_both_shapes() {
-    let report = release_report(publish::Outcome::NothingToRelease);
+    let report = release_report(PublishOutcome::NothingToRelease);
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
         .width(80)
         .capture(&report)
@@ -333,7 +336,7 @@ fn version_pr_auto_merge_renders_row(#[case] outcome: AutoMergeOutcome, #[case] 
 fn release_urls_stay_whole_at_the_fallback_width() {
     let url = "https://github.com/victor-software-house/example-repository/releases/tag/example-package@12.34.56";
     let report = Report::Release(ReleaseReport {
-        outcome: publish::Outcome::Released,
+        outcome: PublishOutcome::Released,
         packages: Vec::new(),
         releases: vec![url.into()],
         allowed: Vec::new(),
@@ -354,7 +357,7 @@ fn release_urls_stay_whole_at_the_fallback_width() {
 #[test]
 fn releases_without_packages_have_no_empty_table() {
     let report = Report::Release(ReleaseReport {
-        outcome: publish::Outcome::Released,
+        outcome: PublishOutcome::Released,
         packages: Vec::new(),
         releases: vec!["https://example.test/v1".into()],
         allowed: Vec::new(),
@@ -380,7 +383,7 @@ fn releases_without_packages_have_no_empty_table() {
 #[test]
 fn awaiting_bootstrap_renders_draft_crates_and_succeeds() {
     let report = Report::Release(ReleaseReport {
-        outcome: publish::Outcome::AwaitingBootstrap,
+        outcome: PublishOutcome::AwaitingBootstrap,
         packages: Vec::new(),
         releases: vec!["https://example.test/draft/1".into()],
         allowed: Vec::new(),
@@ -411,7 +414,7 @@ fn awaiting_bootstrap_renders_draft_crates_and_succeeds() {
 #[test]
 fn awaiting_bootstrap_with_published_prerequisites_renders_table_and_fields() {
     let report = Report::Release(ReleaseReport {
-        outcome: publish::Outcome::AwaitingBootstrap,
+        outcome: PublishOutcome::AwaitingBootstrap,
         packages: vec![publish::Row {
             name: "demo-core".into(),
             version: "0.7.0".into(),
@@ -470,7 +473,7 @@ fn status_report_uses_one_model_for_table_and_json() {
         }]),
         unreleased_unchecked: None,
         partial: None,
-        enforcement: gate::Enforcement::MergeQueue,
+        enforcement: Enforcement::MergeQueue,
         notices: Vec::new(),
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
@@ -549,7 +552,7 @@ fn a_partial_release_shows_its_count_and_its_cause() {
                 Some("Fri, 13 Nov 2026 19:00:00 GMT".into()),
             )),
         }]),
-        enforcement: gate::Enforcement::MergeQueue,
+        enforcement: Enforcement::MergeQueue,
         notices: Vec::new(),
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
@@ -614,7 +617,7 @@ fn an_unreadable_stop_record_is_named() {
             noun: "packages".into(),
             stop: stop::Record::Unreadable,
         }]),
-        enforcement: gate::Enforcement::MergeQueue,
+        enforcement: Enforcement::MergeQueue,
         notices: Vec::new(),
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
@@ -646,7 +649,7 @@ fn unchecked_unreleased_is_null_with_its_reason() {
         unreleased: None,
         unreleased_unchecked: Some(Unchecked::missing_token()),
         partial: None,
-        enforcement: gate::Enforcement::MergeQueue,
+        enforcement: Enforcement::MergeQueue,
         notices: Vec::new(),
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
@@ -674,7 +677,7 @@ fn unchecked_unreleased_is_null_with_its_reason() {
 /// whole chain in JSON.
 #[test]
 fn a_failed_check_shows_its_message_and_keeps_its_chain() {
-    let error = anyhow::anyhow!("the clone is shallow").context("cannot find the version commit");
+    let error = anyhow!("the clone is shallow").context("cannot find the version commit");
     let report = Report::Status(StatusReport {
         pending: 0,
         max: "none".into(),
@@ -683,7 +686,7 @@ fn a_failed_check_shows_its_message_and_keeps_its_chain() {
         unreleased: None,
         unreleased_unchecked: Some(Unchecked::failed(&error)),
         partial: None,
-        enforcement: gate::Enforcement::MergeQueue,
+        enforcement: Enforcement::MergeQueue,
         notices: Vec::new(),
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)

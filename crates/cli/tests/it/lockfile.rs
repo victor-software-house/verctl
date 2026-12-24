@@ -9,8 +9,9 @@ use std::path::Path;
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 use verctl::config::Config;
+use verctl::content::{self, Inputs};
 use verctl::lockfile::{Change, Format, Kind, Lockfile, kind};
-use verctl::{content, versions};
+use verctl::versions;
 use verctl_test_support::fixtures;
 
 use crate::common::{self, Suite, TestRepo};
@@ -413,7 +414,7 @@ fn bump_refreshes_excluded_bench_lockfile_and_check_versions_validates_it() {
 
     // check versions accepts the refreshed bench/Cargo.lock on the Version PR.
     let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
-    let inputs = content::Inputs::new(
+    let inputs = Inputs::new(
         repo.path().join(common::TEST_CONFIG_FILE),
         repo.path().join(".changeset"),
     );

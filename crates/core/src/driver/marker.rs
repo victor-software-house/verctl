@@ -46,8 +46,8 @@ pub(crate) fn write(raw: &str, new_version: &str) -> Result<String> {
     let found = marker(raw)?;
     Ok(format!(
         "{}{new_version}{}",
-        &raw[..found.start],
-        &raw[found.end..]
+        raw.get(..found.start).unwrap_or_default(),
+        raw.get(found.end..).unwrap_or_default()
     ))
 }
 
@@ -86,10 +86,10 @@ fn marker(raw: &str) -> Result<Marker<'_>> {
 fn parse_line(line: &str, offset: usize) -> Option<Marker<'_>> {
     let content = line.trim_end_matches(['\n', '\r']);
     let trimmed = content.trim_start();
-    let opener = OPENERS
+    let (opener, after_opener) = OPENERS
         .into_iter()
-        .find(|opener| trimmed.starts_with(opener))?;
-    let after_opener = trimmed[opener.len()..].trim_start();
+        .find_map(|opener| trimmed.strip_prefix(opener).map(|rest| (opener, rest)))?;
+    let after_opener = after_opener.trim_start();
     let value = after_opener.strip_prefix(KEY)?.strip_prefix(' ')?;
     let version = value.split_whitespace().next()?;
     let rest = value.strip_prefix(version)?.trim();

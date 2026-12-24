@@ -10,7 +10,8 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
-use toml_edit::{DocumentMut, Item};
+use serde_json::Value;
+use toml_edit::{Array, DocumentMut, Item};
 
 use crate::runtime::read_optional;
 
@@ -35,9 +36,9 @@ pub fn opt_out(manifest: &Path, tree: &Path) -> Result<Option<&'static str>> {
             cargo_opts_out(manifest, &text, tree).with_context(|| manifest.display().to_string())?
         }
         Some("package.json") => {
-            let json: serde_json::Value =
+            let json: Value =
                 serde_json::from_str(&text).with_context(|| manifest.display().to_string())?;
-            (json.get("private") == Some(&serde_json::Value::Bool(true)))
+            (json.get("private") == Some(&Value::Bool(true)))
                 .then_some(r#"package.json sets "private": true"#)
         }
         _ => None,
@@ -99,7 +100,7 @@ enum Reason {
 fn denies(publish: &Item) -> Option<Reason> {
     if publish.as_bool() == Some(false) {
         Some(Reason::False)
-    } else if publish.as_array().is_some_and(toml_edit::Array::is_empty) {
+    } else if publish.as_array().is_some_and(Array::is_empty) {
         Some(Reason::NoRegistry)
     } else {
         None
