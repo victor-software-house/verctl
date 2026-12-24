@@ -149,7 +149,10 @@ fn refuse_ci_static_npm_token_allows_none_and_trusted_token() {
         .expect("set");
     if in_ci() {
         let err = refuse_ci_static_npm_token(Some(&static_tok)).expect_err("refused in ci");
-        insta::assert_snapshot!("refuse_ci_static_npm_token_error", format!("{err:#}"));
+        insta::assert_snapshot!(
+            format!("{err:#}"),
+            @"VERCTL_REGISTRY_TOKEN is not allowed for public npm uploads in CI: publish npm packages from CI with OIDC trusted publishing (grant id-token: write) and run `verctl release bootstrap` locally for new packages"
+        );
     } else {
         refuse_ci_static_npm_token(Some(&static_tok)).expect("allowed locally");
     }
