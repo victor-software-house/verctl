@@ -70,3 +70,28 @@ async fn a_vendored_release_another_job_created_first_is_used() {
     let url = vendored_release(&server).await.unwrap();
     assert!(url.contains(TAG), "{url}");
 }
+
+#[tokio::test]
+async fn a_vendored_release_retry_read_failure_surfaces_context() {
+    let server = MockServer::start().await;
+    missing_release().up_to_n_times(1).mount(&server).await;
+    Mock::given(method("GET"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/releases/tags/{TAG}")))
+        .respond_with(ResponseTemplate::new(502).set_body_string("bad gateway"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    create_vendored_release()
+        .respond_with(ResponseTemplate::new(422).set_body_json(serde_json::json!({
+            "message": "Validation Failed",
+            "errors": [{ "resource": "Release", "code": "already_exists", "field": "tag_name" }]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let error = vendored_release(&server).await.unwrap_err();
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @"read release v1.0.0, which another job created: GitHub API `repos_get_release_by_tag` failed with HTTP 502: bad gateway"
+    );
+}

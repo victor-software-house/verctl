@@ -1,4 +1,4 @@
-use super::{Repo, parse_remote_on};
+use super::{Repo, parse_remote_on, parse_slug};
 
 #[test]
 fn parse_remote_accepts_configured_enterprise_host() {
@@ -45,4 +45,10 @@ fn repo_formats_as_owner_slash_name() {
         name: "demo".to_owned(),
     };
     assert_eq!(repo.to_string(), "acme/demo");
+}
+
+#[test]
+fn parse_slug_rejects_malformed_repository_name() {
+    let error = parse_slug("not-a-slug").unwrap_err();
+    insta::assert_snapshot!(format!("{error:#}"), @"GITHUB_REPOSITORY must be owner/name");
 }

@@ -348,3 +348,38 @@ async fn non_duplicate_422_surfaces_error_and_retries_staging_cleanup() {
         .unwrap_err();
     insta::assert_snapshot!("non_duplicate_422_error", format!("{err:#}"));
 }
+
+#[tokio::test]
+async fn force_update_failure_surfaces_context_and_cleans_staging() {
+    let server = MockServer::start().await;
+    let base_sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let signed_sha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    mock_create_staging_ref(&server, base_sha).await;
+    mock_graphql_commit(&server, signed_sha).await;
+    mock_create_target_ref(
+        &server,
+        signed_sha,
+        ResponseTemplate::new(422).set_body_json(json!({
+            "message": "Reference already exists",
+        })),
+    )
+    .await;
+    Mock::given(matchers::method("PATCH"))
+        .and(matchers::path(format!(
+            "{REFS_PATH}/heads/{RELEASE_BRANCH}"
+        )))
+        .respond_with(ResponseTemplate::new(500).set_body_string("update boom"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    mock_delete_staging_ref(&server, "aaaaaaaa", ResponseTemplate::new(204), None).await;
+
+    let err = commit_on_branch_with(&crab(&server.uri()), &repo(), &sample_request(base_sha))
+        .await
+        .unwrap_err();
+    insta::assert_snapshot!(
+        format!("{err:#}"),
+        @"force-update branch refs/heads/verctl/release/main: GitHub API `git_update_ref` failed with HTTP 500: update boom"
+    );
+}
