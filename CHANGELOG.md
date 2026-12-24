@@ -1,5 +1,9 @@
 # Changelog
 
+## verctl [0.10.0-rc.19](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.18...v0.10.0-rc.19) - 2026-12-24
+
+- Use `ctl-core`'s bounded TTL cache for `VERCTL_GITHUB_TOKEN_CMD` (overridable via `VERCTL_GITHUB_TOKEN_CMD_TTL`), delegate GitHub REST error/ref and host-allowlist helpers to `ctl-forge`/`ctl-git`, and add `Display`/`From` conversions on `Repo` ([#658](https://github.com/victor-software-house/verctl/pull/658)).
+
 ## verctl [0.10.0-rc.18](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.17...v0.10.0-rc.18) - 2026-12-24
 
 - Adopt `ctl-core`'s `ctl-git` and `ctl-forge` crates for Smart HTTP push, GitHub REST (`2026-03-10`), and `cynic`-checked GraphQL mutations, support `VERCTL_GITHUB_TOKEN_CMD`, and retire `octocrab` ([#655](https://github.com/victor-software-house/verctl/pull/655)).
