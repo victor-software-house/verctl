@@ -1,5 +1,11 @@
 # Changelog
 
+## verctl [0.10.0-rc.18](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.17...v0.10.0-rc.18) - 2026-12-24
+
+- Adopt `ctl-core`'s `ctl-git` and `ctl-forge` crates for Smart HTTP push, GitHub REST (`2026-03-10`), and `cynic`-checked GraphQL mutations, support `VERCTL_GITHUB_TOKEN_CMD`, and retire `octocrab` ([#655](https://github.com/victor-software-house/verctl/pull/655)).
+- Upgrade `ctl-core` and `ctl-fixture` to `0.9.0-rc.13`.
+  Align skill tables and add CLI surface snapshots ([#656](https://github.com/victor-software-house/verctl/pull/656)).
+
 ## verctl [0.10.0-rc.17](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.16...v0.10.0-rc.17) - 2026-12-23
 
 ### Breaking
