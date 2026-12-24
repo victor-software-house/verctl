@@ -1,0 +1,6 @@
+---
+source: crates/cli/tests/it/registry/trust.rs
+assertion_line: 165
+expression: "failures[0]"
+---
+demo: accepts API-token publishes on crates.io (`trustpub_only` is false); run `verctl release trust demo` to require trusted publishing only, or set `trusted_publishing_only = false` in .config/ver.toml

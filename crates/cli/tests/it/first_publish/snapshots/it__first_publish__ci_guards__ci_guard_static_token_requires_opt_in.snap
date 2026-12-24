@@ -1,0 +1,13 @@
+---
+source: crates/cli/tests/it/first_publish/ci_guards.rs
+assertion_line: 200
+expression: raw_output(&refused)
+---
+{
+  "status": "err",
+  "schema_version": 1,
+  "error": {
+    "bin": "ver",
+    "message": "VERCTL_REGISTRY_TOKEN in CI requires explicit opt-in (--allow-static-registry-token or VERCTL_ALLOW_STATIC_REGISTRY_TOKEN=true) for non-crates.io registries without OIDC trusted publishing"
+  }
+}

@@ -1,0 +1,6 @@
+---
+source: crates/registry/src/http/tls/tests.rs
+assertion_line: 187
+expression: verbose_msg
+---
+verctl: warning: registry.npmjs.org may negotiate non-post-quantum TLS fallback (tracked as classical-only in verctl-registry http/tls/hosts.toml (probed daily for X25519MLKEM768)); set VERCTL_PQC_REQUIRED=yes to block or VERCTL_PQC_WARNINGS=silence to hide

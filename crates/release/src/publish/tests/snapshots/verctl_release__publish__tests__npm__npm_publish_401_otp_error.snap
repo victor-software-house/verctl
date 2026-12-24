@@ -1,0 +1,5 @@
+---
+source: crates/release/src/publish/tests/npm.rs
+assertion_line: 411
+---
+npm publish @acme/web@1.0.0 to <registry> requires interactive 2FA OTP; run `verctl release bootstrap` locally for initial publish or configure npm OIDC trusted publishing with `verctl release trust`

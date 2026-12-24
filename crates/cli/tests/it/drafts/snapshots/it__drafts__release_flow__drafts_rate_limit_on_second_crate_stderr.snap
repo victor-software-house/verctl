@@ -1,0 +1,7 @@
+---
+source: crates/cli/tests/it/drafts/release_flow.rs
+assertion_line: 84
+expression: "String::from_utf8_lossy(&output.stderr)"
+---
+the remote server responded with an error (status 429 Too Many Requests): Please try again after Fri, 13 Nov 2026 19:00:00 GMT or email help@crates.io
+ver: app@0.4.0: the registry's rate limit stopped the upload (try again after Fri, 13 Nov 2026 19:00:00 GMT). No tag exists until the draft Release is published, after the last upload. Rerun release then: it skips every crate the registry already lists.
