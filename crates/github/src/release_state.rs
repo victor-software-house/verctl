@@ -1,20 +1,18 @@
 use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail, ensure};
+use ctl_core::forge::github::GitHubClient;
 use ctl_core::forge::github::generated::client::{
     GitGetTagParams, ReposGetReleaseByTagParams, ReposListReleasesParams,
 };
 use ctl_core::forge::github::generated::types::read::{
-    GitRef as ApiGitRef, Release as ApiRelease, ReleaseAsset as ApiReleaseAsset, ReleaseAssetState,
+    Release as ApiRelease, ReleaseAsset as ApiReleaseAsset, ReleaseAssetState,
 };
-use ctl_core::forge::github::{GitHubClient, GitHubError};
+use serde::Deserialize;
 use verctl_core::repo::Repo;
 use verctl_core::stop;
 
-use crate::{
-    block, client, drafts, encode_ref_path, is_not_found, lookup_failed, map_rest_error,
-    percent_encode_segment, read_http_bytes,
-};
+use crate::{block, client, drafts, lookup_failed};
 
 pub(crate) async fn require_tag_at(
     gh: &GitHubClient,
@@ -35,37 +33,14 @@ pub(crate) async fn require_tag_at(
 /// The commit `tag` names, peeled through an annotated tag, or `None` when
 /// GitHub answers 404 for it.
 pub(crate) async fn read_tag(gh: &GitHubClient, repo: &Repo, tag: &str) -> Result<Option<String>> {
-    let url = format!(
-        "{}/repos/{}/{}/git/ref/{}",
-        gh.api_base_url(),
-        percent_encode_segment(&repo.owner),
-        percent_encode_segment(&repo.name),
-        encode_ref_path(&format!("tags/{tag}")),
-    );
-    let response = match gh.http_client().get(&url).send().await {
-        Ok(response) => response,
-        Err(source) => {
-            let err = GitHubError::Transport {
-                operation: "git_get_ref",
-                source: source.without_url(),
-            };
-            return Err(lookup_failed(err, format!("read tag {tag}")));
-        }
-    };
-    let bytes = match read_http_bytes(gh, "git_get_ref", response).await {
-        Ok(bytes) => bytes,
-        Err(err) if is_not_found(&err) => return Ok(None),
+    let git_ref = match gh
+        .get_ref(&repo.owner, &repo.name, &format!("tags/{tag}"))
+        .await
+    {
+        Ok(git_ref) => git_ref,
+        Err(err) if err.is_not_found() => return Ok(None),
         Err(err) => return Err(lookup_failed(err, format!("read tag {tag}"))),
     };
-    let git_ref: ApiGitRef = serde_json::from_slice(&bytes).map_err(|error| {
-        lookup_failed(
-            GitHubError::Decode {
-                operation: "git_get_ref",
-                message: gh.token().redact(&error.to_string()),
-            },
-            format!("read tag {tag}"),
-        )
-    })?;
     let object = git_ref
         .object
         .with_context(|| format!("tag {tag} response missing object"))?;
@@ -91,7 +66,7 @@ async fn peel_tag(gh: &GitHubClient, repo: &Repo, tag: &str, tag_sha: &str) -> R
     let peeled = match gh.rest().git_get_tag(params).send().await {
         Ok(resp) => resp.into_value(),
         Err(error) => {
-            let err = map_rest_error(gh, "git_get_tag", error).await;
+            let err = gh.map_rest_error("git_get_tag", error).await;
             return Err(lookup_failed(err, format!("peel tag {tag}")));
         }
     };
@@ -212,7 +187,7 @@ pub(crate) async fn release_state_for_with(
 }
 
 /// The part of a Release verctl reads, draft or published.
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct ReleaseRecord {
     pub(crate) id: u64,
     pub(crate) html_url: String,
@@ -286,7 +261,7 @@ impl ReleaseRecord {
     }
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub(crate) struct ForgeAsset {
     pub(crate) name: String,
     /// The asset's API URL, which serves the file to a token that can read
@@ -379,7 +354,7 @@ async fn list_releases(gh: &GitHubClient, repo: &Repo) -> Result<Vec<ReleaseReco
         let page_items = match gh.rest().repos_list_releases(params).send().await {
             Ok(resp) => resp.into_value().body,
             Err(error) => {
-                let err = map_rest_error(gh, "repos_list_releases", error).await;
+                let err = gh.map_rest_error("repos_list_releases", error).await;
                 return Err(lookup_failed(err, "list releases".to_owned()));
             }
         };
@@ -426,8 +401,8 @@ pub(crate) async fn find_release_for(
     match gh.rest().repos_get_release_by_tag(params).send().await {
         Ok(resp) => return Ok(Some(ReleaseRecord::from_api(resp.into_value()))),
         Err(error) => {
-            let err = map_rest_error(gh, "repos_get_release_by_tag", error).await;
-            if !is_not_found(&err) {
+            let err = gh.map_rest_error("repos_get_release_by_tag", error).await;
+            if !err.is_not_found() {
                 return Err(lookup_failed(err, format!("get release {tag}")));
             }
         }

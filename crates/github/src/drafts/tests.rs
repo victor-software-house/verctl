@@ -2,8 +2,8 @@ use ctl_core::forge::github::GitHubClient;
 use wiremock::matchers::{body_partial_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::{select_release, write_draft_body_with};
-use crate::{ReleaseRecord, Repo, client_with_base};
+use super::{finalize, open_draft_with, publish_draft_with, select_release, write_draft_body_with};
+use crate::{DraftState, NewRelease, ReleaseRecord, Repo, Stage, client_with_base};
 
 const OWNER: &str = "acme";
 const NAME: &str = "demo";
@@ -122,4 +122,66 @@ async fn write_draft_body_preserves_tag_name_and_leaves_draft_unset() {
     assert_eq!(payload["tag_name"], TAG);
     assert_eq!(payload["body"], "notes with stop record");
     assert!(payload.get("draft").is_none(), "{payload}");
+}
+
+#[tokio::test]
+async fn draft_api_errors_surface_context() {
+    let server = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/releases/7")))
+        .respond_with(ResponseTemplate::new(500).set_body_string("delete boom"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/releases/7")))
+        .respond_with(ResponseTemplate::new(500).set_body_string("get boom"))
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/releases/7")))
+        .respond_with(ResponseTemplate::new(500).set_body_string("patch boom"))
+        .mount(&server)
+        .await;
+
+    let gh = client_with_base("ghp_draft_tok", &server.uri());
+    let repo = repo();
+    let stale = draft_record(7, TAG, Some(TITLE), STALE);
+    let release = NewRelease {
+        tag: TAG,
+        name: TITLE,
+        body: "notes",
+        sha: HEAD,
+        stage: Stage::Stable,
+        assets: &[],
+    };
+
+    let delete_err = open_draft_with(&gh, &repo, &release, &DraftState::Stale(stale.clone()))
+        .await
+        .unwrap_err();
+    insta::assert_snapshot!(
+        format!("{delete_err:#}"),
+        @"delete the draft release v0.2.0-rc.1 at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: GitHub API `repos_delete_release` failed with HTTP 500: delete boom"
+    );
+
+    let read_err = publish_draft_with(&gh, &repo, &release, 7)
+        .await
+        .unwrap_err();
+    insta::assert_snapshot!(
+        format!("{read_err:#}"),
+        @"read the draft release v0.2.0-rc.1: GitHub API `repos_get_release` failed with HTTP 500: get boom"
+    );
+
+    let stop_err = write_draft_body_with(&gh, &repo, TAG, 7, "stop")
+        .await
+        .unwrap_err();
+    insta::assert_snapshot!(
+        format!("{stop_err:#}"),
+        @"write the stop record into the draft release v0.2.0-rc.1: GitHub API `repos_update_release` failed with HTTP 500: patch boom"
+    );
+
+    let publish_err = finalize(&gh, &repo, &release, &stale).await.unwrap_err();
+    insta::assert_snapshot!(
+        format!("{publish_err:#}"),
+        @"publish the draft release v0.2.0-rc.1: GitHub API `repos_update_release` failed with HTTP 500: patch boom"
+    );
 }

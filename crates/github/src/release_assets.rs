@@ -12,7 +12,7 @@ use tokio::time;
 use verctl_core::repo::Repo;
 
 use crate::release_state::{ReleaseList, ReleaseRecord, find_release};
-use crate::{asset_upload, block, client, map_rest_error};
+use crate::{asset_upload, block, client};
 
 /// The hex SHA-256 that GitHub stores for asset `name` in the `tag` Release.
 /// It comes from the `digest` of the asset (`sha256:<hex>`, see
@@ -296,7 +296,7 @@ async fn upload_target(
             };
             match gh.rest().repos_get_release(params).send().await {
                 Ok(resp) => Ok(ReleaseRecord::from_api(resp.into_value())),
-                Err(error) => Err(map_rest_error(gh, "repos_get_release", error).await)
+                Err(error) => Err(gh.map_rest_error("repos_get_release", error).await)
                     .with_context(|| format!("read release {tag} (id {id})")),
             }
         }

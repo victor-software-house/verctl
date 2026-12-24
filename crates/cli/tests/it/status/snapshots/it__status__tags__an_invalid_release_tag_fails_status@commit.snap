@@ -1,0 +1,12 @@
+---
+source: crates/cli/tests/it/status/tags.rs
+expression: stderr.trim()
+---
+{
+  "status": "err",
+  "schema_version": 1,
+  "error": {
+    "bin": "ver",
+    "message": "tag v1.0.0 names <sha>: not HEAD <sha> and not a first-parent commit at demo@1.0.0"
+  }
+}

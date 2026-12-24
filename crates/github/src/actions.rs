@@ -7,10 +7,11 @@ use ctl_core::forge::github::generated::client::{
 use ctl_core::forge::github::generated::types::PageDeploymentId;
 use ctl_core::forge::github::generated::types::read::RepositoryRuleDetailed as BranchRule;
 use reqwest::{Client as HttpClient, Error as HttpError, Response as HttpResponse};
+use serde::Deserialize;
 use serde_json::Value;
 use verctl_core::repo::Repo;
 
-use crate::{block, client, lookup_failed, map_rest_error};
+use crate::{block, client, lookup_failed};
 
 /// A workflow run that has not ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,7 +64,7 @@ pub fn active_run(
         let runs = match gh.rest().actions_list_workflow_runs(params).send().await {
             Ok(resp) => resp.into_value().body,
             Err(error) => {
-                let err = map_rest_error(&gh, "actions_list_workflow_runs", error).await;
+                let err = gh.map_rest_error("actions_list_workflow_runs", error).await;
                 return Err(lookup_failed(err, format!("list the runs of {workflow}")));
             }
         };
@@ -106,7 +107,7 @@ pub fn branch_rule_types(token: &str, repo: &Repo, branch: &str) -> Result<Vec<S
         let rules = match gh.rest().repos_get_branch_rules(params).send().await {
             Ok(resp) => resp.into_value(),
             Err(error) => {
-                return Err(map_rest_error(&gh, "repos_get_branch_rules", error).await)
+                return Err(gh.map_rest_error("repos_get_branch_rules", error).await)
                     .with_context(|| format!("read the rules of {branch}"));
             }
         };
@@ -163,7 +164,7 @@ pub fn fetch_oidc_token(
     url_env_name: &str,
     timeout: Duration,
 ) -> Result<String> {
-    #[derive(serde::Deserialize)]
+    #[derive(Deserialize)]
     struct Issued {
         #[serde(rename = "value")]
         jwt: String,

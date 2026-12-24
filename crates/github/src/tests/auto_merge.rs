@@ -277,3 +277,67 @@ async fn disable_auto_merge_rejects_partial_graphql_response() {
         "{error:#}"
     );
 }
+
+#[tokio::test]
+async fn pull_request_api_errors_surface_context() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/pulls")))
+        .respond_with(ResponseTemplate::new(500).set_body_string("list boom"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/pulls/42")))
+        .respond_with(ResponseTemplate::new(502).set_body_string("get boom"))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/issues/42/comments")))
+        .respond_with(ResponseTemplate::new(500).set_body_string("comment boom"))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/issues/42/comments")))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": 1})))
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("/repos/{OWNER}/{NAME}/pulls/42")))
+        .respond_with(ResponseTemplate::new(500).set_body_string("close boom"))
+        .mount(&server)
+        .await;
+
+    let gh = crab(&server.uri());
+    let repo = repo();
+
+    let list_err = open_pr_with(&gh, &repo, "verctl/release/main")
+        .await
+        .unwrap_err();
+    insta::assert_snapshot!(
+        format!("{list_err:#}"),
+        @"list pull requests: GitHub API `pulls_list` failed with HTTP 500: list boom"
+    );
+
+    let read_err = crate::pull_author_with(&gh, &repo, 42).await.unwrap_err();
+    insta::assert_snapshot!(
+        format!("{read_err:#}"),
+        @"read pull request #42: GitHub API `pulls_get` failed with HTTP 502: get boom"
+    );
+
+    let comment_err = crate::close_pr_with(&gh, &repo, 42, "closing")
+        .await
+        .unwrap_err();
+    insta::assert_snapshot!(
+        format!("{comment_err:#}"),
+        @"comment on pull request #42: GitHub API `issues_create_comment` failed with HTTP 500: comment boom"
+    );
+
+    let close_err = crate::close_pr_with(&gh, &repo, 42, "closing")
+        .await
+        .unwrap_err();
+    insta::assert_snapshot!(
+        format!("{close_err:#}"),
+        @"close pull request #42: GitHub API `pulls_update` failed with HTTP 500: close boom"
+    );
+}

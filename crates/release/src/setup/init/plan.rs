@@ -290,7 +290,7 @@ fn append_registry_steps(
     if publishes_cargo {
         let repo_hint = inspection.remote.as_ref().map_or_else(
             || "your GitHub repository and `release.yml`".to_owned(),
-            |repo| format!("`{}/{}` and workflow `release.yml`", repo.owner, repo.name),
+            |repo| format!("`{repo}` and workflow `release.yml`"),
         );
         let first_crate = selected
             .iter()

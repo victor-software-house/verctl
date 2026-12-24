@@ -1,0 +1,12 @@
+---
+source: crates/cli/tests/it/status/tags.rs
+expression: stderr.trim()
+---
+{
+  "status": "err",
+  "schema_version": 1,
+  "error": {
+    "bin": "ver",
+    "message": "tag v1.0.0 names tree, not a commit"
+  }
+}

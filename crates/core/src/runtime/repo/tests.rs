@@ -1,4 +1,4 @@
-use super::{Repo, parse_remote_on};
+use super::{Repo, parse_remote_on, parse_slug};
 
 #[test]
 fn parse_remote_accepts_configured_enterprise_host() {
@@ -32,8 +32,23 @@ fn parse_remote_refuses_other_hosts() {
         "https://github.example.com",
     )
     .unwrap_err();
-    assert!(
-        format!("{error:#}").contains("origin is not GitHub"),
-        "{error:#}"
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @"origin is not GitHub (gitlab.example.com)"
     );
+}
+
+#[test]
+fn repo_formats_as_owner_slash_name() {
+    let repo = Repo {
+        owner: "acme".to_owned(),
+        name: "demo".to_owned(),
+    };
+    assert_eq!(repo.to_string(), "acme/demo");
+}
+
+#[test]
+fn parse_slug_rejects_malformed_repository_name() {
+    let error = parse_slug("not-a-slug").unwrap_err();
+    insta::assert_snapshot!(format!("{error:#}"), @"GITHUB_REPOSITORY must be owner/name");
 }

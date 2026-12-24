@@ -338,13 +338,14 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "ctl-core"
-version = "0.9.0-rc.13"
+version = "0.9.0-rc.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c96714ff636c9111302434bb98a6c45abf16cfe2bc004aea7d915052d4a7ebfd"
+checksum = "ffd793050e05b11f577a07e1a768580b483e29e627968c0e68627af7a378e8f9"
 dependencies = [
  "ctl-forge",
  "ctl-git",
  "ctl-input",
+ "ctl-text",
  "document-features",
  "garde",
  "indoc",
@@ -352,11 +353,12 @@ dependencies = [
 
 [[package]]
 name = "ctl-forge"
-version = "0.9.0-rc.13"
+version = "0.9.0-rc.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f0f53cb6f871b104270b07ec4e6e5dd75508853e43b0582bf52634a8384c3f2"
+checksum = "c08a31800ecf000dce9c62985255e8160a0b3f3037e2add56cbb3525a8e9a188"
 dependencies = [
  "bon",
+ "ctl-text",
  "reqwest",
  "shell-words",
  "thiserror",
@@ -364,9 +366,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-git"
-version = "0.9.0-rc.13"
+version = "0.9.0-rc.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc4225b184b82346543f012b07f33d91c8b05a7c71acab50aa9808e32ac949c9"
+checksum = "ddff3ae42330020b83bc9bcccc756daecb079e3ef5853eb5db312b0b4bf819be"
 dependencies = [
  "gix",
  "thiserror",
@@ -374,9 +376,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-input"
-version = "0.9.0-rc.13"
+version = "0.9.0-rc.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee53c040e7615fa69ecf6428918febf889743b7728cd55b6386f2e3195a57bcd"
+checksum = "c8ddc4ec681c69ea7b5726ebd2a8857e2303c553d3f1db8c33088dd7e1b39d07"
 dependencies = [
  "document-features",
  "garde",
@@ -385,6 +387,12 @@ dependencies = [
  "toml",
  "vsh-serde-saphyr",
 ]
+
+[[package]]
+name = "ctl-text"
+version = "0.9.0-rc.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "950e4ed794e890d46948c2261955195b83652c1f823276a35ec3093be3a26904"
 
 [[package]]
 name = "darling"

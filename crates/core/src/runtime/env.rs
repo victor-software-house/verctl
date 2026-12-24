@@ -4,12 +4,12 @@
 use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
 use std::{env, fs};
 
 use anyhow::{Context, Error, Result, anyhow};
-use ctl_core::forge::{AuthError, TokenResolver};
-use ctl_core::git::normalize_host;
+use ctl_core::cache::{Cache, CachePolicy, Clock, Lifetime};
+use ctl_core::forge::{Token, TokenResolver, run_token_command};
+use ctl_core::text::StrExt;
 use serde::Deserialize;
 
 /// The environment variable that supplies a private signing key for
@@ -36,20 +36,27 @@ pub fn is_version_branch(branch: &str) -> bool {
         .is_some_and(|base| !base.is_empty())
 }
 
+/// Environment variable overriding the cache lifetime for tokens resolved
+/// through `VERCTL_GITHUB_TOKEN_CMD` (defaults to 5 minutes; accepts `off`,
+/// `process`, or durations such as `30s`, `5m`, `1h`).
+pub const GITHUB_TOKEN_CMD_TTL_ENV: &str = "VERCTL_GITHUB_TOKEN_CMD_TTL";
+
 /// Process-scoped cache for `VERCTL_GITHUB_TOKEN_CMD` output keyed by the
-/// command string so repeated token lookups never re-spawn the command while
-/// tests changing the command still observe the updated value.
-static TOKEN_CMD_CACHE: OnceLock<Mutex<Option<(String, String)>>> = OnceLock::new();
+/// command string with a bounded 5-minute default TTL (overridable via
+/// [`GITHUB_TOKEN_CMD_TTL_ENV`]).
+static TOKEN_CMD_CACHE: Cache<String, Token> = Cache::new(CachePolicy::new());
 
 /// Auth for the commands that call the GitHub API.
 ///
 /// Resolves `GITHUB_TOKEN`, else `GH_TOKEN`, else `VERCTL_GITHUB_TOKEN_CMD`
-/// through `ctl_core::forge::TokenResolver`.
+/// through `ctl_core::forge::TokenResolver`, caching only command-resolved
+/// tokens in [`ctl_core::cache::Cache`].
 ///
 /// # Errors
 ///
 /// Returns an error when neither `GITHUB_TOKEN` nor `GH_TOKEN` is set to a
-/// non-empty value and `VERCTL_GITHUB_TOKEN_CMD` is unset or fails.
+/// non-empty value and `VERCTL_GITHUB_TOKEN_CMD` is unset or fails, or when
+/// `VERCTL_GITHUB_TOKEN_CMD_TTL` is malformed.
 pub fn resolve_token() -> Result<String> {
     try_env_token()?.ok_or_else(|| {
         anyhow!(
@@ -62,71 +69,64 @@ pub fn resolve_token() -> Result<String> {
 ///
 /// Returns `Ok(None)` only when no credential source is configured. Errors
 /// from executing `VERCTL_GITHUB_TOKEN_CMD` are propagated instead of being
-/// treated as a missing token, and a successful command result is cached per
-/// command string for the lifetime of the process.
+/// treated as a missing token, and successful command results are cached per
+/// command string under [`CachePolicy::default`] (5-minute TTL, 64-entry LRU),
+/// overridable via `VERCTL_GITHUB_TOKEN_CMD_TTL`.
 ///
 /// # Errors
 ///
 /// Returns an error when `VERCTL_GITHUB_TOKEN_CMD` is configured but fails to
-/// execute, exits non-zero, or emits an empty token.
+/// execute, exits non-zero, or emits an empty token, or when
+/// `VERCTL_GITHUB_TOKEN_CMD_TTL` cannot be parsed as a [`Lifetime`].
 pub fn try_env_token() -> Result<Option<String>> {
-    try_env_token_with(
+    try_env_token_with_cache(
         env::var("GITHUB_TOKEN").ok().as_deref(),
         env::var("GH_TOKEN").ok().as_deref(),
         env::var("VERCTL_GITHUB_TOKEN_CMD").ok().as_deref(),
+        env::var(GITHUB_TOKEN_CMD_TTL_ENV).ok().as_deref(),
+        &TOKEN_CMD_CACHE,
     )
 }
 
-pub(crate) fn try_env_token_with(
+pub(crate) fn try_env_token_with_cache<C: Clock>(
     github_token: Option<&str>,
     gh_token: Option<&str>,
     token_cmd: Option<&str>,
+    ttl_override: Option<&str>,
+    cache: &Cache<String, Token, C>,
 ) -> Result<Option<String>> {
-    for raw in [github_token, gh_token] {
-        if let Some(value) = raw.map(str::trim).filter(|value| !value.is_empty()) {
-            return Ok(Some(value.to_owned()));
+    let resolver = TokenResolver::builder()
+        .env_vars(vec!["GITHUB_TOKEN".to_owned(), "GH_TOKEN".to_owned()])
+        .maybe_command(token_cmd.and_then(StrExt::non_blank).map(str::to_owned))
+        .build();
+    match (
+        resolver.resolve_env_with(|key| match key {
+            "GITHUB_TOKEN" => github_token.map(str::to_owned),
+            "GH_TOKEN" => gh_token.map(str::to_owned),
+            _ => None,
+        }),
+        resolver.command(),
+    ) {
+        (Some(token), _) => Ok(Some(token.expose().to_owned())),
+        (None, Some(command)) => {
+            let policy = token_cmd_policy(ttl_override)?;
+            let token = cache.get_or_try_insert_with_policy(command.to_owned(), policy, || {
+                run_token_command(command).map_err(Error::new)
+            })?;
+            Ok(Some(token.expose().to_owned()))
         }
+        (None, None) => Ok(None),
     }
-    let Some(command) = token_cmd.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(None);
-    };
-    let cache = TOKEN_CMD_CACHE.get_or_init(|| Mutex::new(None));
-    if let Ok(guard) = cache.lock()
-        && let Some((cached_cmd, cached_token)) = guard.as_ref()
-        && cached_cmd == command
-    {
-        return Ok(Some(cached_token.clone()));
-    }
-    let resolved = resolve_token_command(command)?;
-    if let Ok(mut guard) = cache.lock() {
-        *guard = Some((command.to_owned(), resolved.clone()));
-    }
-    Ok(Some(resolved))
 }
 
-fn resolve_token_command(command: &str) -> Result<String> {
-    let server = github_server_url();
-    let host = server
-        .strip_prefix("https://")
-        .or_else(|| server.strip_prefix("http://"))
-        .and_then(|rest| rest.split('/').next())
-        .map(normalize_host)
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "github.com".to_owned());
-    let resolver = TokenResolver::builder()
-        .env_vars(Vec::<String>::new())
-        .command(command.to_owned())
-        .token_url_host(host)
-        .token_url_scopes(vec!["repo".to_owned()])
-        .token_url_description("verctl".to_owned())
-        .build();
-    match resolver.resolve() {
-        Ok(token) => Ok(token.expose().to_owned()),
-        Err(AuthError::MissingToken {
-            message: _,
-            creation_url: _,
-        }) => Err(anyhow!("VERCTL_GITHUB_TOKEN_CMD produced no token")),
-        Err(other) => Err(Error::new(other)),
+fn token_cmd_policy(raw_ttl: Option<&str>) -> Result<CachePolicy> {
+    match raw_ttl.and_then(StrExt::non_blank) {
+        Some(raw) => {
+            let lifetime = Lifetime::parse(raw)
+                .with_context(|| format!("invalid {GITHUB_TOKEN_CMD_TTL_ENV} `{raw}`"))?;
+            Ok(CachePolicy::new().with_lifetime(lifetime))
+        }
+        None => Ok(CachePolicy::new()),
     }
 }
 
@@ -407,7 +407,7 @@ where
 {
     MISE_ENV_MARKERS
         .iter()
-        .any(|key| lookup(key).is_some_and(|value| !value.trim().is_empty()))
+        .any(|key| lookup(key).is_some_and(|value| !value.is_blank()))
 }
 
 #[cfg(test)]

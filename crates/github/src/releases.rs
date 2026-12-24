@@ -16,7 +16,7 @@ use crate::drafts::{self, finalize, open_draft_with, publish_draft_with};
 use crate::release_state::{
     ReleaseList, ReleaseRecord, find_release, find_release_for, read_tag, require_tag_at,
 };
-use crate::{asset_upload, block, client, is_not_found, map_rest_error};
+use crate::{asset_upload, block, client};
 
 /// Where a Release stands: the stable one, or a candidate before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,7 +176,7 @@ pub(crate) async fn ensure_release_with(
     {
         Ok(resp) => resp.into_value().body,
         Err(error) => {
-            let err = map_rest_error(gh, "repos_create_release", error).await;
+            let err = gh.map_rest_error("repos_create_release", error).await;
             return Err(release_error(err, tag, sha));
         }
     };
@@ -385,7 +385,7 @@ pub fn release_url(token: &str, repo: &Repo, id: u64) -> Result<String> {
         let release = match gh.rest().repos_get_release(params).send().await {
             Ok(resp) => ReleaseRecord::from_api(resp.into_value()),
             Err(error) => {
-                return Err(map_rest_error(&gh, "repos_get_release", error).await)
+                return Err(gh.map_rest_error("repos_get_release", error).await)
                     .with_context(|| format!("read the release {id}"));
             }
         };
@@ -537,8 +537,8 @@ pub(crate) async fn ensure_vendored_release_with(
                 .with_context(|| format!("release {tag} has no html_url"));
         }
         Err(error) => {
-            let err = map_rest_error(gh, "repos_get_release_by_tag", error).await;
-            if !is_not_found(&err) {
+            let err = gh.map_rest_error("repos_get_release_by_tag", error).await;
+            if !err.is_not_found() {
                 return Err(err).with_context(|| format!("read release {tag}"));
             }
         }
@@ -572,7 +572,7 @@ pub(crate) async fn ensure_vendored_release_with(
             .html_url
             .with_context(|| format!("created release {tag} has no html_url")),
         Err(error) => {
-            let err = map_rest_error(gh, "repos_create_release", error).await;
+            let err = gh.map_rest_error("repos_create_release", error).await;
             if asset_upload::is_already_exists(&err) {
                 let retry_params = ReposGetReleaseByTagParams {
                     owner: repo.owner.clone(),
@@ -587,10 +587,10 @@ pub(crate) async fn ensure_vendored_release_with(
                 {
                     Ok(resp) => resp.into_value(),
                     Err(retry_err) => {
-                        return Err(map_rest_error(gh, "repos_get_release_by_tag", retry_err).await)
-                            .with_context(|| {
-                                format!("read release {tag}, which another job created")
-                            });
+                        return Err(gh
+                            .map_rest_error("repos_get_release_by_tag", retry_err)
+                            .await)
+                        .with_context(|| format!("read release {tag}, which another job created"));
                     }
                 };
                 return release
@@ -611,16 +611,7 @@ pub(crate) async fn ensure_vendored_release_with(
 /// An Actions `GITHUB_TOKEN` can never carry `workflows`, so releasing an
 /// older version commit fails once a later commit changes a workflow.
 pub(crate) fn release_error(error: GitHubError, tag: &str, sha: &str) -> Error {
-    let forbidden = matches!(
-        &error,
-        GitHubError::HttpStatus {
-            operation: _,
-            status: 403,
-            rate_limit_remaining: _,
-            retry_after: _,
-            body: _,
-        }
-    );
+    let forbidden = error.is_forbidden();
     let error = Error::new(error).context("create GitHub release");
     if forbidden {
         error.context(ReleaseRefused {

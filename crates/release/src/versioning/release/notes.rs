@@ -135,7 +135,7 @@ pub fn compare_urls_from(
     let Ok(repo) = git::origin_url(repo_dir).and_then(|url| parse_remote_on(&url, &server)) else {
         return BTreeMap::new();
     };
-    let base_url = format!("{server}/{}/{}/compare", repo.owner, repo.name);
+    let base_url = format!("{server}/{repo}/compare");
     let mut urls = BTreeMap::new();
     for entry in plan {
         let Ok(spec) = config.find(&entry.name) else {
@@ -296,12 +296,7 @@ fn fallback_compare_url(
         .or_else(|| versions.get(pos + 1).copied())?;
     let prev_tag = config.tags.render(previous, Some(name)).ok()?;
     let next_tag = config.tags.render(version, Some(name)).ok()?;
-    (prev_tag != next_tag).then(|| {
-        format!(
-            "{server}/{}/{}/compare/{prev_tag}...{next_tag}",
-            repo.owner, repo.name
-        )
-    })
+    (prev_tag != next_tag).then(|| format!("{server}/{repo}/compare/{prev_tag}...{next_tag}"))
 }
 
 /// Shift Markdown subheadings (`###` -> `##`, `####` -> `###`) outside fenced
