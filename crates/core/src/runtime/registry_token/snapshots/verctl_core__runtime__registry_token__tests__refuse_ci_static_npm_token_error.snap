@@ -1,0 +1,6 @@
+---
+source: crates/core/src/runtime/registry_token/tests.rs
+assertion_line: 152
+expression: "format!(\"{err:#}\")"
+---
+VERCTL_REGISTRY_TOKEN is not allowed for public npm uploads in CI: publish npm packages from CI with OIDC trusted publishing (grant id-token: write) and run `verctl release bootstrap` locally for new packages
