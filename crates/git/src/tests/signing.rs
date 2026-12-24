@@ -5,6 +5,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 use indoc::indoc;
+use verctl_core::env::version_branch;
 use verctl_test_support::{GitScenario, Suite, git};
 
 use crate::commit::{absolute_workdir, write_commit_on_branch};
@@ -14,11 +15,12 @@ fn commit_cargo_change(repo_dir: &Path, message: &str) -> Result<gix::ObjectId> 
     let repo = discover(repo_dir)?;
     let workdir = absolute_workdir(&repo)?;
     let parent = repo.head_commit()?;
+    let branch = version_branch("main");
     write_commit_on_branch(
         &repo,
         &workdir,
         &parent,
-        "verctl/release/main",
+        &branch,
         message,
         &[repo_dir.join("Cargo.toml")],
     )?
@@ -71,11 +73,12 @@ fn ssh_commit_signing_produces_git_verified_signature_and_validates_config() {
     let repo = discover(built.path()).unwrap();
     let workdir = absolute_workdir(&repo).unwrap();
     let parent = repo.head_commit().unwrap();
+    let branch = version_branch("main");
     let signed_oid = write_commit_on_branch(
         &repo,
         &workdir,
         &parent,
-        "verctl/release/main",
+        &branch,
         "chore(release): signed version commit",
         &[built.path().join("Cargo.toml")],
     )
@@ -113,7 +116,7 @@ fn ssh_commit_signing_produces_git_verified_signature_and_validates_config() {
         &repo,
         &workdir,
         &parent,
-        "verctl/release/main",
+        &branch,
         "chore",
         &[built.path().join("Cargo.toml")],
     )
@@ -131,7 +134,7 @@ fn ssh_commit_signing_produces_git_verified_signature_and_validates_config() {
         &repo,
         &workdir,
         &parent,
-        "verctl/release/main",
+        &branch,
         "chore",
         &[built.path().join("Cargo.toml")],
     )
@@ -180,11 +183,12 @@ fn ssh_key_literal_writes_0600_temp_file_for_program() {
     let repo = discover(built.path()).unwrap();
     let workdir = absolute_workdir(&repo).unwrap();
     let parent = repo.head_commit().unwrap();
+    let branch = version_branch("main");
     let oid = write_commit_on_branch(
         &repo,
         &workdir,
         &parent,
-        "verctl/release/main",
+        &branch,
         "chore: key literal",
         &[built.path().join("Cargo.toml")],
     )

@@ -10,7 +10,7 @@ use ctl_core::forge::github::generated::types::{
     ReposCreateReleaseBody, ReposCreateReleaseBodyMakeLatest as MakeLatest, ReposUpdateReleaseBody,
 };
 
-use crate::{DraftState, NewRelease, ReleaseRecord, Repo, Stage, map_rest_error, release_error};
+use crate::{DraftState, NewRelease, ReleaseRecord, Repo, Stage, release_error};
 
 /// Selects the best matching Release in `listed` for `tag`.
 ///
@@ -80,7 +80,7 @@ pub(crate) async fn open_draft_with(
                 release_id,
             };
             if let Err(error) = gh.rest().repos_delete_release(params).send().await {
-                return Err(map_rest_error(gh, "repos_delete_release", error).await).with_context(
+                return Err(gh.map_rest_error("repos_delete_release", error).await).with_context(
                     || {
                         format!(
                             "delete the draft release {tag} at {target}",
@@ -121,7 +121,7 @@ pub(crate) async fn open_draft_with(
     {
         Ok(resp) => resp.into_value().body,
         Err(error) => {
-            let err = map_rest_error(gh, "repos_create_release", error).await;
+            let err = gh.map_rest_error("repos_create_release", error).await;
             return Err(release_error(err, tag, sha));
         }
     };
@@ -146,7 +146,7 @@ pub(crate) async fn publish_draft_with(
     let draft = match gh.rest().repos_get_release(params).send().await {
         Ok(resp) => ReleaseRecord::from_api(resp.into_value()),
         Err(error) => {
-            return Err(map_rest_error(gh, "repos_get_release", error).await)
+            return Err(gh.map_rest_error("repos_get_release", error).await)
                 .with_context(|| format!("read the draft release {}", release.tag));
         }
     };
@@ -183,7 +183,7 @@ pub(crate) async fn write_draft_body_with(
         }),
     };
     if let Err(error) = gh.rest().repos_update_release(params).send().await {
-        return Err(map_rest_error(gh, "repos_update_release", error).await)
+        return Err(gh.map_rest_error("repos_update_release", error).await)
             .with_context(|| format!("write the stop record into the draft release {tag}"));
     }
     Ok(())
@@ -242,7 +242,7 @@ pub(crate) async fn finalize(
     let published = match gh.rest().repos_update_release(params).send().await {
         Ok(resp) => resp.into_value(),
         Err(error) => {
-            return Err(map_rest_error(gh, "repos_update_release", error).await)
+            return Err(gh.map_rest_error("repos_update_release", error).await)
                 .with_context(|| format!("publish the draft release {}", draft.tag_name));
         }
     };

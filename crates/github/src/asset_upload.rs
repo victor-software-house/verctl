@@ -9,13 +9,12 @@ use bytes::Bytes;
 use ctl_core::forge::github::generated::client::ReposGetReleaseParams;
 use ctl_core::forge::github::{GitHubClient, GitHubError};
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
+use serde::Deserialize;
 use serde_json::Value;
 use verctl_core::repo::Repo;
 
-use crate::{map_rest_error, parse_rate_limit_remaining, parse_retry_after};
-
 /// Uploaded asset payload returned by GitHub's `uploads.github.com` endpoint.
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, Deserialize)]
 pub(crate) struct UploadedAsset {
     pub(crate) browser_download_url: String,
 }
@@ -85,7 +84,7 @@ pub(crate) async fn post_release_asset(
         };
         fetched = match gh.rest().repos_get_release(params).send().await {
             Ok(resp) => resp.into_value().upload_url.unwrap_or_default(),
-            Err(error) => return Ok(Err(map_rest_error(gh, "repos_get_release", error).await)),
+            Err(error) => return Ok(Err(gh.map_rest_error("repos_get_release", error).await)),
         };
         fetched.as_str()
     } else {
@@ -93,7 +92,8 @@ pub(crate) async fn post_release_asset(
     };
 
     let base = template.replace("{?name,label}", "");
-    let uri = format!("{base}?name={}", percent_encode_query(name));
+    let encoded_name = percent_encode_query(name);
+    let uri = format!("{base}?name={encoded_name}");
     let response = match gh
         .http_client()
         .post(&uri)
@@ -112,28 +112,13 @@ pub(crate) async fn post_release_asset(
         }
     };
 
-    let status = response.status();
-    let rate_limit_remaining = parse_rate_limit_remaining(response.headers());
-    let retry_after = parse_retry_after(response.headers());
-    let bytes = match response.bytes().await {
+    let bytes = match gh
+        .read_response_bytes("upload_release_asset", response)
+        .await
+    {
         Ok(bytes) => bytes,
-        Err(source) => {
-            return Ok(Err(GitHubError::Transport {
-                operation: "upload_release_asset",
-                source: source.without_url(),
-            }));
-        }
+        Err(error) => return Ok(Err(error)),
     };
-    if !status.is_success() {
-        let raw = String::from_utf8_lossy(&bytes);
-        return Ok(Err(GitHubError::HttpStatus {
-            operation: "upload_release_asset",
-            status: status.as_u16(),
-            rate_limit_remaining,
-            retry_after,
-            body: gh.token().redact(raw.trim()),
-        }));
-    }
     let asset =
         serde_json::from_slice::<UploadedAsset>(&bytes).map_err(|err| GitHubError::Decode {
             operation: "upload_release_asset",
@@ -148,14 +133,10 @@ pub(crate) async fn post_release_asset(
 /// [upload a release asset]: https://docs.github.com/en/rest/releases/assets#upload-a-release-asset
 /// [create a release]: https://docs.github.com/en/rest/releases/releases#create-a-release
 pub(crate) fn is_already_exists(error: &GitHubError) -> bool {
-    let GitHubError::HttpStatus {
-        operation: _,
-        status: 422,
-        rate_limit_remaining: _,
-        retry_after: _,
-        body,
-    } = error
-    else {
+    if !error.is_validation_failed() {
+        return false;
+    }
+    let Some(body) = error.response_body() else {
         return false;
     };
     if let Ok(parsed) = serde_json::from_str::<Value>(body)

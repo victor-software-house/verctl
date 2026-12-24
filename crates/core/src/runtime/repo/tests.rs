@@ -32,8 +32,17 @@ fn parse_remote_refuses_other_hosts() {
         "https://github.example.com",
     )
     .unwrap_err();
-    assert!(
-        format!("{error:#}").contains("origin is not GitHub"),
-        "{error:#}"
+    insta::assert_snapshot!(
+        format!("{error:#}"),
+        @"origin is not GitHub (gitlab.example.com)"
     );
+}
+
+#[test]
+fn repo_formats_as_owner_slash_name() {
+    let repo = Repo {
+        owner: "acme".to_owned(),
+        name: "demo".to_owned(),
+    };
+    assert_eq!(repo.to_string(), "acme/demo");
 }

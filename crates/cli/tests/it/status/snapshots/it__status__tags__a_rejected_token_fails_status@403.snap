@@ -1,0 +1,15 @@
+---
+source: crates/cli/tests/it/status/tags.rs
+expression: stderr.trim()
+---
+{
+  "status": "err",
+  "schema_version": 1,
+  "error": {
+    "bin": "ver",
+    "message": "read tag v1.0.0",
+    "causes": [
+      "GitHub API `git_get_ref` failed with HTTP 403: {\"documentation_url\":\"https://docs.github.com/rest\",\"message\":\"Bad credentials\"}"
+    ]
+  }
+}

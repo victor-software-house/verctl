@@ -15,12 +15,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, ensure};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use ctl_core::forge::github::generated::types::GitUpdateRefBody;
 use ctl_core::forge::github::graphql::{CreateCommitOnBranchRequest, GraphQlFileAddition};
-use ctl_core::forge::github::{GitHubClient, GitHubError};
+use ctl_core::forge::github::{GitHubClient, GitHubError, RefUpdateMode};
+use ctl_core::text::StrExt;
 use verctl_core::repo::Repo;
 
-use crate::{block, client, encode_ref_path, percent_encode_segment, read_http_bytes};
+use crate::{block, client};
 
 /// Monotonic counter so concurrent or same-nanosecond staging refs stay unique.
 static STAGING_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -155,69 +155,30 @@ async fn publish_ref(gh: &GitHubClient, repo: &Repo, branch: &str, sha: &str) ->
 }
 
 fn is_ref_already_exists(error: &GitHubError) -> bool {
-    matches!(
-        error,
-        GitHubError::HttpStatus {
-            operation: _,
-            status: 422,
-            rate_limit_remaining: _,
-            retry_after: _,
-            body,
-        } if body.contains("Reference already exists")
-    )
+    error.is_validation_failed()
+        && error
+            .response_body()
+            .is_some_and(|body| body.contains("Reference already exists"))
 }
 
 async fn force_update_ref(gh: &GitHubClient, repo: &Repo, branch: &str, sha: &str) -> Result<()> {
-    let url = format!(
-        "{}/repos/{}/{}/git/refs/{}",
-        gh.api_base_url(),
-        percent_encode_segment(&repo.owner),
-        percent_encode_segment(&repo.name),
-        encode_ref_path(&format!("heads/{branch}")),
-    );
-    let body = GitUpdateRefBody {
-        sha: sha.to_owned(),
-        force: Some(true),
-    };
-    let response = gh
-        .http_client()
-        .patch(&url)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|source| GitHubError::Transport {
-            operation: "git_update_ref",
-            source: source.without_url(),
-        })
-        .with_context(|| format!("force-update branch refs/heads/{branch}"))?;
-    read_http_bytes(gh, "git_update_ref", response)
-        .await
-        .with_context(|| format!("force-update branch refs/heads/{branch}"))?;
-    Ok(())
+    let ref_path = format!("heads/{branch}");
+    gh.update_ref(
+        &repo.owner,
+        &repo.name,
+        &ref_path,
+        sha,
+        RefUpdateMode::Force,
+    )
+    .await
+    .with_context(|| format!("force-update branch refs/{ref_path}"))
 }
 
 async fn delete_ref(gh: &GitHubClient, repo: &Repo, branch: &str) -> Result<()> {
-    let url = format!(
-        "{}/repos/{}/{}/git/refs/{}",
-        gh.api_base_url(),
-        percent_encode_segment(&repo.owner),
-        percent_encode_segment(&repo.name),
-        encode_ref_path(&format!("heads/{branch}")),
-    );
-    let response = gh
-        .http_client()
-        .delete(&url)
-        .send()
+    let ref_path = format!("heads/{branch}");
+    gh.delete_ref(&repo.owner, &repo.name, &ref_path)
         .await
-        .map_err(|source| GitHubError::Transport {
-            operation: "git_delete_ref",
-            source: source.without_url(),
-        })
-        .with_context(|| format!("delete branch refs/heads/{branch}"))?;
-    read_http_bytes(gh, "git_delete_ref", response)
-        .await
-        .with_context(|| format!("delete branch refs/heads/{branch}"))?;
-    Ok(())
+        .with_context(|| format!("delete branch refs/{ref_path}"))
 }
 
 async fn create_verified_commit(
@@ -235,7 +196,7 @@ async fn create_verified_commit(
             contents_base64: STANDARD.encode(&entry.contents),
         })
         .collect();
-    let slug = format!("{}/{}", repo.owner, repo.name);
+    let slug = repo.to_string();
     let gql_request = CreateCommitOnBranchRequest::builder()
         .repository_name_with_owner(&slug)
         .branch_name(branch)
@@ -253,11 +214,7 @@ async fn create_verified_commit(
 /// Splits a Git commit message into `(headline, optional body)`.
 fn split_commit_message(message: &str) -> (&str, Option<&str>) {
     match message.split_once('\n') {
-        Some((first, rest)) => {
-            let trimmed_rest = rest.trim();
-            let body = (!trimmed_rest.is_empty()).then_some(trimmed_rest);
-            (first.trim(), body)
-        }
+        Some((first, rest)) => (first.trim(), rest.non_blank()),
         None => (message.trim(), None),
     }
 }

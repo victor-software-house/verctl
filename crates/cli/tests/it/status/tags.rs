@@ -355,29 +355,23 @@ fn tag_ref(kind: &str, sha: &str) -> ResponseTemplate {
     }))
 }
 
-/// A release tag that GitHub reports on a commit HEAD does not contain at that
-/// version is a wrong answer. It is not a lookup that could not run, so
+/// A release tag that GitHub reports on another commit or on a non-commit
+/// object is a wrong answer. It is not a lookup that could not run, so
 /// `status` fails on it even without `--github-output`.
+#[rstest]
+#[case::misplaced_commit("commit", "1111111111111111111111111111111111111111")]
+#[case::tag_on_tree("tree", "2222222222222222222222222222222222222222")]
 #[tokio::test]
-async fn a_misplaced_release_tag_fails_status() {
-    let output = status_with_tag_lookup(tag_ref(
-        "commit",
-        "1111111111111111111111111111111111111111",
-    ))
-    .await;
+async fn an_invalid_release_tag_fails_status(#[case] kind: &str, #[case] sha: &str) {
+    let output = status_with_tag_lookup(tag_ref(kind, sha)).await;
     assert!(!output.status.success(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("tag v1.0.0 names"), "{stderr}");
-}
-
-/// A release tag on a tree is a wrong answer too.
-#[tokio::test]
-async fn a_release_tag_on_a_tree_fails_status() {
-    let output =
-        status_with_tag_lookup(tag_ref("tree", "2222222222222222222222222222222222222222")).await;
-    assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("tag v1.0.0 names tree"), "{stderr}");
+    insta::with_settings!({
+        filters => vec![(r"\b[0-9a-f]{40}\b", "<sha>")],
+        snapshot_suffix => kind,
+    }, {
+        insta::assert_snapshot!(stderr.trim());
+    });
 }
 
 /// A 401 is GitHub's answer to a bad token, and a 403 without a spent rate
@@ -397,7 +391,11 @@ async fn a_rejected_token_fails_status(#[case] status: u16) {
     .await;
     assert!(!output.status.success(), "{status}: {output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("read tag v1.0.0"), "{status}: {stderr}");
+    insta::with_settings!({
+        snapshot_suffix => format!("{status}"),
+    }, {
+        insta::assert_snapshot!(stderr.trim());
+    });
 }
 
 /// A 5xx, even an HTML page from a proxy, is no answer. A spent rate limit is

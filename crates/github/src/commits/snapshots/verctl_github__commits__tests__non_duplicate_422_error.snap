@@ -1,0 +1,5 @@
+---
+source: crates/github/src/commits/tests.rs
+expression: "format!(\"{err:#}\")"
+---
+create branch refs/heads/verctl/release/main: GitHub API `git_create_ref` failed with HTTP 422: UnprocessableEntity(ValidationError { documentation_url: None, errors: None, message: Some("Object does not exist"), extra: {} })

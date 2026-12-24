@@ -7,7 +7,7 @@ use std::{env, iter};
 use anyhow::{Context, Error, Result};
 use ctl_core::forge::Token;
 use ctl_core::forge::github::git_http_credentials;
-use ctl_core::git::{AllowedHosts, HttpAuth, Lease, PushRequest, normalize_host, push_ref};
+use ctl_core::git::{AllowedHosts, HttpAuth, Lease, PushRequest, push_ref};
 use gix::actor::Signature;
 use gix::date::Time;
 use gix::filter::Pipeline;
@@ -238,7 +238,7 @@ pub fn commit_branch_and_push(
     else {
         return Ok(PushOutcome::Empty);
     };
-    let url = crate::github_https_url(&format!("{}/{}", github.owner, github.name));
+    let url = crate::github_https_url(&github.to_string());
     push_branch(&repo, &url, branch, oid, token)?;
     Ok(PushOutcome::Pushed)
 }
@@ -253,15 +253,9 @@ pub(crate) fn push_branch(
     new_oid: gix::ObjectId,
     token: &str,
 ) -> Result<()> {
-    let mut allowed_hosts = AllowedHosts::new(["github.com"]);
-    if let Some(host) = extract_url_host(&github_server_url()) {
-        allowed_hosts = allowed_hosts.with_host(&host);
-    }
-    if let Some(loopback) = parse_loopback_http_host(url) {
-        allowed_hosts = allowed_hosts
-            .with_host(&loopback)
-            .allow_insecure_loopback_http();
-    }
+    let allowed_hosts = AllowedHosts::new(["github.com"])
+        .with_url(&github_server_url())
+        .with_url(url);
 
     let secret_token = Token::new(token);
     let (username, secret) = git_http_credentials(&secret_token);
@@ -278,22 +272,6 @@ pub(crate) fn push_branch(
         .user_agent(format!("verctl/{}", env!("CARGO_PKG_VERSION")))
         .build();
     push_ref(&request).map(|_| ()).map_err(Error::new)
-}
-
-fn extract_url_host(raw: &str) -> Option<String> {
-    let (_, rest) = raw.trim().split_once("://")?;
-    let authority = rest.split('/').next()?;
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    let host = normalize_host(host_port);
-    (!host.is_empty()).then_some(host)
-}
-
-fn parse_loopback_http_host(raw: &str) -> Option<String> {
-    let rest = raw.trim().strip_prefix("http://")?;
-    let authority = rest.split('/').next()?;
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    let host = normalize_host(host_port);
-    matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1").then_some(host)
 }
 
 /// The working tree as an absolute path. gix reports it as it was discovered,

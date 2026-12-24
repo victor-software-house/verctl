@@ -249,10 +249,14 @@ async fn graphql_error_cleans_up_staging_ref_without_touching_target_branch() {
     let err = commit_on_branch_with(&crab(&server.uri()), &repo(), &req)
         .await
         .unwrap_err();
-    assert!(
-        format!("{err:#}").contains("Expected head oid did not match"),
-        "{err:#}"
-    );
+    insta::with_settings!({
+        filters => vec![(r"verctl-staging/verctl/release/main/[0-9a-f]+-\d+-\d+-\d+", "verctl-staging/verctl/release/main/<staging>")],
+    }, {
+        insta::assert_snapshot!(
+            format!("{err:#}"),
+            @"createCommitOnBranch on verctl-staging/verctl/release/main/<staging>: GitHub GraphQL `createCommitOnBranch` error: Expected head oid did not match"
+        );
+    });
 }
 
 #[tokio::test]
@@ -342,8 +346,5 @@ async fn non_duplicate_422_surfaces_error_and_retries_staging_cleanup() {
     let err = commit_on_branch_with(&octo, &repo(), &req)
         .await
         .unwrap_err();
-    assert!(
-        format!("{err:#}").contains("create branch refs/heads/verctl/release/main"),
-        "{err:#}"
-    );
+    insta::assert_snapshot!("non_duplicate_422_error", format!("{err:#}"));
 }

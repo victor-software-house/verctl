@@ -2,15 +2,13 @@
 //! Releases, drafts, tags, branch rules, and workflow runs, backed by
 //! `ctl-core`'s `ctl-forge` crate.
 
-use std::{env, fmt};
+use std::env;
 
 use anyhow::{Context, Error, Result};
-use bytes::Bytes;
-use ctl_core::forge::github::generated::client::Error as RestError;
 use ctl_core::forge::github::{GitHubClient, GitHubConfig, GitHubError};
+use ctl_core::forge::hosts::is_loopback_http_url;
 use ctl_core::forge::{AllowedHosts, BlockingRunner, TokenResolver};
-use ctl_core::git::normalize_host;
-use reqwest::header::{HeaderMap, RETRY_AFTER};
+use ctl_core::text::StrExt;
 use verctl_core::env::github_server_url;
 pub use verctl_core::env::{
     default_branch_of, event_default_branch, event_is_merge_group, is_merge_group,
@@ -118,176 +116,9 @@ pub fn base_branch_with(
 ///
 /// Any other answer, such as a 401 or a plain 403, stays an unmarked error.
 pub(crate) fn lookup_failed(error: GitHubError, context: String) -> Error {
-    let unavailable = error.is_rate_limited()
-        || matches!(
-            &error,
-            GitHubError::Transport {
-                operation: _,
-                source: _,
-            } | GitHubError::HttpStatus {
-                operation: _,
-                status: 500..=599,
-                rate_limit_remaining: _,
-                retry_after: _,
-                body: _,
-            }
-        );
+    let unavailable = error.is_transient();
     let error = Error::new(error).context(context);
     if unavailable { lookup::unavailable(error) } else { error }
-}
-
-pub(crate) const fn is_not_found(error: &GitHubError) -> bool {
-    matches!(
-        error,
-        GitHubError::HttpStatus {
-            operation: _,
-            status: 404,
-            rate_limit_remaining: _,
-            retry_after: _,
-            body: _,
-        }
-    )
-}
-
-/// Converts a `progeny`-generated REST error into [`GitHubError`], redacting
-/// credentials from every response body and preserving rate-limit headers.
-pub(crate) async fn map_rest_error<E: fmt::Debug>(
-    client: &GitHubClient,
-    operation: &'static str,
-    error: RestError<E>,
-) -> GitHubError {
-    match error {
-        RestError::Request(source) => GitHubError::Transport {
-            operation,
-            source: source.without_url(),
-        },
-        RestError::Declared(resp) => {
-            let status = resp.status().as_u16();
-            let rate_limit_remaining = parse_rate_limit_remaining(resp.headers());
-            let retry_after = parse_retry_after(resp.headers());
-            let raw = resp
-                .raw_body()
-                .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
-            let detail = raw.unwrap_or_else(|| format!("{:?}", resp.into_value()));
-            GitHubError::HttpStatus {
-                operation,
-                status,
-                rate_limit_remaining,
-                retry_after,
-                body: client.token().redact(detail.trim()),
-            }
-        }
-        RestError::UnexpectedStatus(resp) => {
-            let status = resp.status().as_u16();
-            let rate_limit_remaining = parse_rate_limit_remaining(resp.headers());
-            let retry_after = parse_retry_after(resp.headers());
-            let body = match resp.bytes().await {
-                Ok(bytes) => {
-                    let raw = String::from_utf8_lossy(&bytes);
-                    client.token().redact(raw.trim())
-                }
-                Err(read_err) => client.token().redact(&read_err.without_url().to_string()),
-            };
-            GitHubError::HttpStatus {
-                operation,
-                status,
-                rate_limit_remaining,
-                retry_after,
-                body,
-            }
-        }
-        RestError::Decode(err) if !err.status().is_success() => GitHubError::HttpStatus {
-            operation,
-            status: err.status().as_u16(),
-            rate_limit_remaining: None,
-            retry_after: None,
-            body: client.token().redact(&err.to_string()),
-        },
-        other @ (RestError::BodyRead(_)
-        | RestError::Decode(_)
-        | RestError::HeaderDecode(_)
-        | RestError::BodyTooLarge(_)
-        | RestError::DegradedPage(_)
-        | RestError::UnsendablePath {
-            parameter: _,
-            rendered: _,
-        }) => GitHubError::Decode {
-            operation,
-            message: client.token().redact(&other.to_string()),
-        },
-    }
-}
-
-pub(crate) fn parse_rate_limit_remaining(headers: &HeaderMap) -> Option<u64> {
-    headers
-        .get("x-ratelimit-remaining")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.trim().parse().ok())
-}
-
-pub(crate) fn parse_retry_after(headers: &HeaderMap) -> Option<String> {
-    headers
-        .get(RETRY_AFTER)
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned)
-}
-
-/// Percent-encodes a single URL path segment per RFC 3986 unreserved bytes.
-pub(crate) fn percent_encode_segment(segment: &str) -> String {
-    use std::fmt::Write as _;
-
-    let mut out = String::with_capacity(segment.len());
-    for byte in segment.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            let _ = write!(out, "%{byte:02X}");
-        }
-    }
-    out
-}
-
-/// Percent-encodes a multi-segment Git ref path (such as `tags/v1.0.0` or
-/// `heads/verctl/release/main`), preserving literal `/` separators between
-/// segments while encoding special characters inside each segment.
-pub(crate) fn encode_ref_path(ref_path: &str) -> String {
-    ref_path
-        .split('/')
-        .map(percent_encode_segment)
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
-/// Reads a raw `reqwest::Response` and converts non-success HTTP status codes
-/// into [`GitHubError::HttpStatus`] with rate-limit headers and redacted body.
-pub(crate) async fn read_http_bytes(
-    gh: &GitHubClient,
-    operation: &'static str,
-    response: reqwest::Response,
-) -> Result<Bytes, GitHubError> {
-    let status = response.status();
-    let rate_limit_remaining = parse_rate_limit_remaining(response.headers());
-    let retry_after = parse_retry_after(response.headers());
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|source| GitHubError::Transport {
-            operation,
-            source: source.without_url(),
-        })?;
-    if !status.is_success() {
-        let raw = String::from_utf8_lossy(&bytes);
-        return Err(GitHubError::HttpStatus {
-            operation,
-            status: status.as_u16(),
-            rate_limit_remaining,
-            retry_after,
-            body: gh.token().redact(raw.trim()),
-        });
-    }
-    Ok(bytes)
 }
 
 /// A GitHub client for `token` pinned to `X-GitHub-Api-Version: 2026-03-10`.
@@ -296,50 +127,27 @@ pub(crate) async fn read_http_bytes(
 /// Enterprise Server or a loopback mock server in tests; otherwise uses
 /// `https://api.github.com`.
 pub(crate) fn client(token: &str) -> Result<GitHubClient> {
-    let mut allowed_hosts = AllowedHosts::github_default();
-    if let Some(host) = extract_https_host(&github_server_url()) {
-        allowed_hosts = allowed_hosts.with_extra(&host);
-    }
-
+    let mut allowed_hosts = AllowedHosts::github_default().with_url(&github_server_url());
     let api_base_url = env::var("GITHUB_API_URL")
         .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty());
+        .and_then(|value| value.non_blank().map(str::to_owned));
     if let Some(base) = api_base_url.as_deref() {
-        if let Some(loopback) = parse_loopback_http_host(base) {
-            allowed_hosts = allowed_hosts
-                .with_extra(&loopback)
-                .allow_insecure_loopback_http();
-        } else if let Some(host) = extract_https_host(base) {
-            allowed_hosts = allowed_hosts.with_extra(&host);
-        }
+        allowed_hosts = allowed_hosts.with_url(base);
     }
 
-    let api_is_loopback = api_base_url
-        .as_deref()
-        .is_some_and(|base| parse_loopback_http_host(base).is_some());
+    let api_is_loopback = api_base_url.as_deref().is_some_and(is_loopback_http_url);
     let env_graphql_url = env::var("GITHUB_GRAPHQL_URL")
         .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty());
-    let graphql_url = if api_is_loopback {
-        match env_graphql_url {
-            Some(url) if parse_loopback_http_host(&url).is_some() => Some(url),
-            _ => api_base_url
-                .as_deref()
-                .map(|base| format!("{}/graphql", base.trim_end_matches('/'))),
-        }
-    } else {
-        env_graphql_url
+        .and_then(|value| value.non_blank().map(str::to_owned));
+    let graphql_url = match (api_is_loopback, env_graphql_url) {
+        (true, Some(url)) if is_loopback_http_url(&url) => Some(url),
+        (true, _) => api_base_url
+            .as_deref()
+            .map(|base| format!("{}/graphql", base.trim_end_matches('/'))),
+        (false, url) => url,
     };
     if let Some(url) = graphql_url.as_deref() {
-        if let Some(loopback) = parse_loopback_http_host(url) {
-            allowed_hosts = allowed_hosts
-                .with_extra(&loopback)
-                .allow_insecure_loopback_http();
-        } else if let Some(host) = extract_https_host(url) {
-            allowed_hosts = allowed_hosts.with_extra(&host);
-        }
+        allowed_hosts = allowed_hosts.with_url(url);
     }
 
     let config = GitHubConfig::builder()
@@ -354,39 +162,15 @@ pub(crate) fn client(token: &str) -> Result<GitHubClient> {
 
 #[cfg(test)]
 pub(crate) fn client_with_base(token: &str, base_uri: &str) -> GitHubClient {
-    let mut allowed_hosts = AllowedHosts::github_default();
-    if let Some(loopback) = parse_loopback_http_host(base_uri) {
-        allowed_hosts = allowed_hosts
-            .with_extra(&loopback)
-            .allow_insecure_loopback_http();
-    } else if let Some(host) = extract_https_host(base_uri) {
-        allowed_hosts = allowed_hosts.with_extra(&host);
-    }
     let graphql_url = format!("{}/graphql", base_uri.trim_end_matches('/'));
     let config = GitHubConfig::builder()
         .api_base_url(base_uri)
         .graphql_url(graphql_url)
-        .allowed_hosts(allowed_hosts)
+        .allowed_hosts(AllowedHosts::github_default().with_url(base_uri))
         .token_resolver(TokenResolver::fixed(token))
         .user_agent(format!("verctl/{}", env!("CARGO_PKG_VERSION")))
         .build();
     GitHubClient::new(&config).expect("GitHub test client")
-}
-
-fn parse_loopback_http_host(raw: &str) -> Option<String> {
-    let rest = raw.trim().strip_prefix("http://")?;
-    let authority = rest.split('/').next()?;
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    let host = normalize_host(host_port);
-    matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1").then_some(host)
-}
-
-fn extract_https_host(raw: &str) -> Option<String> {
-    let rest = raw.trim().strip_prefix("https://")?;
-    let authority = rest.split('/').next()?;
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    let host = normalize_host(host_port);
-    (!host.is_empty()).then_some(host)
 }
 
 pub(crate) fn block<F, T>(fut: F) -> Result<T>

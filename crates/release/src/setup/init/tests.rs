@@ -67,10 +67,7 @@ fn inspect_resolves_git_root_from_nested_crate() {
     );
     assert!(inspection.is_git_repo);
     assert_eq!(
-        inspection
-            .remote
-            .as_ref()
-            .map(|repo| format!("{}/{}", repo.owner, repo.name)),
+        inspection.remote.as_ref().map(ToString::to_string),
         Some("example-org/sample-tool".to_owned())
     );
     assert_eq!(inspection.packages.len(), 1);

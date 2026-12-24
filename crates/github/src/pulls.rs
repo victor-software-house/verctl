@@ -1,6 +1,7 @@
 use std::env;
 
 use anyhow::{Context, Error, Result};
+use ctl_core::forge::github::GitHubClient;
 use ctl_core::forge::github::generated::client::{
     IssuesCreateCommentParams, PullsCreateParams, PullsGetParams, PullsListParams,
     PullsUpdateParams,
@@ -12,11 +13,10 @@ use ctl_core::forge::github::generated::types::{
 use ctl_core::forge::github::graphql::{
     AutoMergeMethod as ForgeAutoMergeMethod, EnablePullRequestAutoMergeRequest,
 };
-use ctl_core::forge::github::{GitHubClient, GitHubError};
 use verctl_core::env::{self as release_env, EventPayload};
 use verctl_core::repo::{Repo, parse_slug};
 
-use crate::{block, client, map_rest_error};
+use crate::{block, client};
 
 /// An open pull request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,8 +92,7 @@ pub(crate) async fn open_pr_with(
     let pulls = match gh.rest().pulls_list(params).send().await {
         Ok(resp) => resp.into_value().body,
         Err(error) => {
-            return Err(map_rest_error(gh, "pulls_list", error).await)
-                .context("list pull requests");
+            return Err(gh.map_rest_error("pulls_list", error).await).context("list pull requests");
         }
     };
     Ok(pulls.into_iter().next().and_then(|pull| {
@@ -154,7 +153,7 @@ pub fn update_pr(token: &str, repo: &Repo, number: u64, title: &str, body: &str)
         let pr = match gh.rest().pulls_update(params).send().await {
             Ok(resp) => resp.into_value(),
             Err(error) => {
-                return Err(map_rest_error(&gh, "pulls_update", error).await)
+                return Err(gh.map_rest_error("pulls_update", error).await)
                     .context("update pull request");
             }
         };
@@ -196,7 +195,7 @@ pub fn create_pr(
         let pr = match gh.rest().pulls_create(params).send().await {
             Ok(resp) => resp.into_value().body,
             Err(error) => {
-                return Err(map_rest_error(&gh, "pulls_create", error).await)
+                return Err(gh.map_rest_error("pulls_create", error).await)
                     .context("create pull request");
             }
         };
@@ -247,7 +246,7 @@ pub(crate) async fn close_pr_with(
         },
     };
     if let Err(error) = gh.rest().issues_create_comment(comment_params).send().await {
-        return Err(map_rest_error(gh, "issues_create_comment", error).await)
+        return Err(gh.map_rest_error("issues_create_comment", error).await)
             .with_context(|| format!("comment on pull request #{number}"));
     }
 
@@ -266,7 +265,7 @@ pub(crate) async fn close_pr_with(
     let closed = match gh.rest().pulls_update(update_params).send().await {
         Ok(resp) => resp.into_value(),
         Err(error) => {
-            return Err(map_rest_error(gh, "pulls_update", error).await)
+            return Err(gh.map_rest_error("pulls_update", error).await)
                 .with_context(|| format!("close pull request #{number}"));
         }
     };
@@ -372,7 +371,7 @@ pub(crate) async fn pull_author_with(
     let kind = user
         .type_
         .with_context(|| format!("pull request #{number} user has no type"))?;
-    let own = format!("{}/{}", repo.owner, repo.name);
+    let own = repo.to_string();
     let from_fork = pull
         .head
         .and_then(|head| head.repo)
@@ -459,14 +458,7 @@ pub(crate) async fn enable_auto_merge_with(
         .await
         .map(|_| ())
         .map_err(|error| {
-            let is_incomplete = matches!(
-                &error,
-                GitHubError::Decode {
-                    operation: _,
-                    message: _,
-                }
-            );
-            let context = if is_incomplete {
+            let context = if error.is_decode() {
                 format!(
                     "GitHub enablePullRequestAutoMerge returned incomplete response for pull request #{number}"
                 )
@@ -509,14 +501,7 @@ pub(crate) async fn disable_auto_merge_with(
         .await
         .map(|_| true)
         .map_err(|error| {
-            let is_incomplete = matches!(
-                &error,
-                GitHubError::Decode {
-                    operation: _,
-                    message: _,
-                }
-            );
-            let context = if is_incomplete {
+            let context = if error.is_decode() {
                 format!(
                     "GitHub disablePullRequestAutoMerge returned incomplete response for pull request #{number}"
                 )
@@ -536,7 +521,7 @@ async fn get_pull(gh: &GitHubClient, repo: &Repo, number: u64) -> Result<ApiPull
     };
     match gh.rest().pulls_get(params).send().await {
         Ok(resp) => Ok(resp.into_value()),
-        Err(error) => Err(map_rest_error(gh, "pulls_get", error).await)
+        Err(error) => Err(gh.map_rest_error("pulls_get", error).await)
             .with_context(|| format!("read pull request #{number}")),
     }
 }

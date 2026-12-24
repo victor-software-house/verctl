@@ -344,9 +344,9 @@ fn in_publish_order(metadata: &Metadata) -> Result<Vec<Member>> {
                 .iter()
                 .filter_map(|&at| published.get(at).map(|package| package.name.as_str()))
                 .collect();
+            let chain = names.join(" -> ");
             anyhow!(
-                "workspace members depend on each other in a cycle, which cargo cannot publish: {}; a path-only development dependency breaks it",
-                names.join(" -> ")
+                "workspace members depend on each other in a cycle, which cargo cannot publish: {chain}; a path-only development dependency breaks it"
             )
         })?;
     }

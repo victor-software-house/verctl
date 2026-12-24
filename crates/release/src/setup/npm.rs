@@ -179,7 +179,7 @@ where
             .collect());
     }
     let target = GithubTrustedPublisher {
-        repository: format!("{}/{}", repository.owner, repository.name),
+        repository: repository.to_string(),
         workflow: workflow.to_owned(),
         environment: None,
     };
@@ -284,7 +284,7 @@ where
         return Ok((pub_rows, trust_rows));
     }
     let target = GithubTrustedPublisher {
-        repository: format!("{}/{}", repository.owner, repository.name),
+        repository: repository.to_string(),
         workflow: workflow.to_owned(),
         environment: None,
     };
