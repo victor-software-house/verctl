@@ -4,6 +4,7 @@ use std::{env, fs};
 
 use anyhow::{Context, Result, ensure};
 use ctl_core::formatdoc;
+use ctl_core::text::StrExt;
 use semver::Version;
 use verctl::changelog::{self, Dependency};
 use verctl::cli::BumpArgs;
@@ -258,7 +259,7 @@ impl ReleaseNoteAssets {
             .map(|_| dir.join(fragment::RELEASE_HEADER_FILE));
         let header_summary = header
             .map(|hdr| hdr.summary)
-            .filter(|text| !text.trim().is_empty());
+            .filter(|text| !text.is_blank());
         let changelog_template =
             read_optional_template(root, config.changelog.template.as_deref())?;
         let proposal_template = read_optional_template(root, config.proposal.template.as_deref())?;

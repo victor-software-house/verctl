@@ -5,6 +5,7 @@ use std::{fs, iter, slice};
 
 use anyhow::{Context, Result, ensure};
 use ctl_core::formatdoc;
+use ctl_core::text::StrExt;
 use semver::Version;
 use verctl_core::changelog::{
     self, ChangelogGroupInput, ChangelogSectionInput, Dependency, ReleaseEntryInput,
@@ -218,7 +219,7 @@ pub fn render_release_notes(
         let matching: Vec<&Fragment> = fragments
             .iter()
             .filter(|fragment| {
-                !fragment.summary.trim().is_empty()
+                !fragment.summary.is_blank()
                     && fragment
                         .packages
                         .iter()
@@ -277,7 +278,7 @@ pub fn render_release_notes(
             version: &entry.to,
             date: options.date,
             compare_url: options.compare_urls.get(&entry.name).map(String::as_str),
-            summary: options.summary.filter(|text| !text.trim().is_empty()),
+            summary: options.summary.filter(|text| !text.is_blank()),
             flat_entries: &flat_entries,
             groups: &groups,
         };
@@ -340,7 +341,7 @@ fn render_package_entries(
         let lines: Vec<&str> = resolved_entry.summary.lines().collect();
         let paragraph_end = lines
             .iter()
-            .position(|line| line.trim().is_empty())
+            .position(|line| line.is_blank())
             .unwrap_or(lines.len());
         let (paragraph, rest) = lines.split_at(paragraph_end);
         let migration: Vec<String> = fragment

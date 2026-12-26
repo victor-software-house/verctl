@@ -21,6 +21,7 @@ use anyhow::{Context, Error as AnyhowError, Result, bail};
 use crates_io::{
     Error as CratesIoError, HttpClient, NewCrate, NewCrateDependency, Registry, Warnings,
 };
+use ctl_core::text::StrExt;
 use flate2::read::GzDecoder;
 use http::{Request, Response, StatusCode};
 use reqwest::header::HeaderValue;
@@ -249,7 +250,7 @@ pub fn crates_io_publish(
             Ok(PublishOutcome::RateLimited {
                 retry_after,
                 retry_at,
-                detail: (!body.trim().is_empty()).then(|| body.trim().to_owned()),
+                detail: body.non_blank().map(str::to_owned),
             })
         }
         Err(other) => Err(AnyhowError::new(other).context(format!("PUT {url}"))),

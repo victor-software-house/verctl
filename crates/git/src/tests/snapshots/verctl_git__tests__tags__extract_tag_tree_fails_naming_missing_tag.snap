@@ -1,0 +1,5 @@
+---
+source: crates/git/src/tests/tags.rs
+expression: message
+---
+baseline tag v9.9.9 was not found locally or on origin; verctl semver needs the release tag to build locked rustdoc JSON

@@ -1,0 +1,5 @@
+---
+source: crates/github/src/tests/uploads.rs
+expression: "format!(\"{error:#}\")"
+---
+release v1.0.0 has asset app_1.0.0_linux_x64.tar.gz in state "starter", not uploaded, after waiting for another upload to finish; delete the asset and rerun

@@ -374,5 +374,5 @@ fn extract_tag_tree_fails_naming_missing_tag() {
     let error = crate::extract_tag_tree(repo.path(), "v9.9.9", dest.path(), &FetchDefault::Origin)
         .unwrap_err();
     let message = format!("{error:#}");
-    assert!(message.contains("v9.9.9"), "{message}");
+    insta::assert_snapshot!(message);
 }

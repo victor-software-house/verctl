@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use ctl_core::text::StrExt;
 use ctl_core::validate;
 use garde::Error;
 
@@ -14,7 +15,7 @@ pub(super) const BUILTIN_ECOSYSTEMS: [&str; 2] = ["cargo", "bun"];
 
 /// A `writes` path must be non-empty and stay inside the repository root.
 pub(super) fn inside_the_repo_str(path: &str, config: &Config) -> garde::Result {
-    if path.trim().is_empty() {
+    if path.is_blank() {
         return Err(Error::new(
             "must name a path relative to the repository root",
         ));
@@ -39,12 +40,12 @@ pub(super) fn steps_are_well_formed(
                 return Err(Error::new(format!("{name}: must set either task or run")));
             }
             (Some(task), None) => {
-                if task.trim().is_empty() {
+                if task.is_blank() {
                     return Err(Error::new(format!("{name}.task: must name a mise task")));
                 }
             }
             (None, Some(argv)) => {
-                if argv.first().is_none_or(|program| program.trim().is_empty()) {
+                if argv.first().is_none_or(|program| program.is_blank()) {
                     return Err(Error::new(format!(
                         "{name}.run: must name a program (at least one non-empty argument)"
                     )));

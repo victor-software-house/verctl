@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Result, bail, ensure};
+use ctl_core::text::StrExt;
 
 use crate::config::{Config, Runner};
 
@@ -48,7 +49,7 @@ fn validate(name: &str, runner: &Runner) -> Result<()> {
     let mut seen = BTreeSet::new();
     for label in &runner.labels {
         ensure!(
-            !label.trim().is_empty(),
+            !label.is_blank(),
             "runner {name:?}: labels has an empty label"
         );
         ensure!(

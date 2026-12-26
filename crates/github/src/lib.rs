@@ -6,7 +6,6 @@ use std::env;
 
 use anyhow::{Context, Error, Result};
 use ctl_core::forge::github::{GitHubClient, GitHubConfig, GitHubError};
-use ctl_core::forge::hosts::is_loopback_http_url;
 use ctl_core::forge::{AllowedHosts, BlockingRunner, TokenResolver};
 use ctl_core::text::StrExt;
 use verctl_core::env::github_server_url;
@@ -75,8 +74,9 @@ use releases::{
 /// [`lookup::Unavailable`]: the repository names no GitHub repository to ask.
 /// A malformed `GITHUB_REPOSITORY` is a setting to fix, so it stays unmarked.
 pub fn repo_with(origin_url: impl FnOnce() -> Result<String>) -> Result<Repo> {
-    if let Ok(slug) = env::var("GITHUB_REPOSITORY")
-        && !slug.is_empty()
+    if let Some(slug) = env::var("GITHUB_REPOSITORY")
+        .ok()
+        .and_then(|value| value.non_blank().map(str::to_owned))
     {
         return parse_slug(&slug);
     }
@@ -99,8 +99,9 @@ pub fn base_branch_with(
     configured: Option<String>,
     upstream: impl FnOnce() -> Option<String>,
 ) -> Result<String> {
-    if let Ok(name) = env::var("GITHUB_REF_NAME")
-        && !name.is_empty()
+    if let Some(name) = env::var("GITHUB_REF_NAME")
+        .ok()
+        .and_then(|value| value.non_blank().map(str::to_owned))
     {
         return Ok(name);
     }
@@ -128,31 +129,16 @@ pub(crate) fn lookup_failed(error: GitHubError, context: String) -> Error {
 /// `https://api.github.com`.
 pub(crate) fn client(token: &str) -> Result<GitHubClient> {
     let mut allowed_hosts = AllowedHosts::github_default().with_url(&github_server_url());
-    let api_base_url = env::var("GITHUB_API_URL")
-        .ok()
-        .and_then(|value| value.non_blank().map(str::to_owned));
-    if let Some(base) = api_base_url.as_deref() {
-        allowed_hosts = allowed_hosts.with_url(base);
-    }
-
-    let api_is_loopback = api_base_url.as_deref().is_some_and(is_loopback_http_url);
-    let env_graphql_url = env::var("GITHUB_GRAPHQL_URL")
-        .ok()
-        .and_then(|value| value.non_blank().map(str::to_owned));
-    let graphql_url = match (api_is_loopback, env_graphql_url) {
-        (true, Some(url)) if is_loopback_http_url(&url) => Some(url),
-        (true, _) => api_base_url
-            .as_deref()
-            .map(|base| format!("{}/graphql", base.trim_end_matches('/'))),
-        (false, url) => url,
-    };
-    if let Some(url) = graphql_url.as_deref() {
-        allowed_hosts = allowed_hosts.with_url(url);
+    for var in ["GITHUB_API_URL", "GITHUB_GRAPHQL_URL"] {
+        if let Some(url) = env::var(var)
+            .ok()
+            .and_then(|value| value.non_blank().map(str::to_owned))
+        {
+            allowed_hosts = allowed_hosts.with_url(&url);
+        }
     }
 
     let config = GitHubConfig::builder()
-        .maybe_api_base_url(api_base_url)
-        .maybe_graphql_url(graphql_url)
         .allowed_hosts(allowed_hosts)
         .token_resolver(TokenResolver::fixed(token))
         .user_agent(format!("verctl/{}", env!("CARGO_PKG_VERSION")))

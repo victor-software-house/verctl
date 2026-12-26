@@ -5,6 +5,7 @@ use std::{fmt, fs};
 
 use anyhow::{Context, Result, bail, ensure};
 use ctl_core::input::Input;
+use ctl_core::text::StrExt;
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{Error, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
@@ -260,23 +261,17 @@ impl FragmentMeta {
 
     fn validate(&self, own_stem: Option<&str>) -> Result<()> {
         if let Some(scope) = &self.scope {
-            ensure!(!scope.trim().is_empty(), "_.scope must not be empty");
+            ensure!(!scope.is_blank(), "_.scope must not be empty");
         }
         if let Some(summary) = &self.stable_summary {
-            ensure!(
-                !summary.trim().is_empty(),
-                "_.stable_summary must not be empty"
-            );
+            ensure!(!summary.is_blank(), "_.stable_summary must not be empty");
         }
         if let Some(migration) = &self.migration {
-            ensure!(
-                !migration.trim().is_empty(),
-                "_.migration must not be empty"
-            );
+            ensure!(!migration.is_blank(), "_.migration must not be empty");
         }
         for target in &self.supersedes {
             ensure!(
-                !target.trim().is_empty(),
+                !target.is_blank(),
                 "_.supersedes must not contain an empty fragment name"
             );
             if let Some(stem) = own_stem {
@@ -337,19 +332,20 @@ pub fn parse_release_header(raw: &str, path: &Path) -> Result<ReleaseHeader> {
     let input = Input::new(path.display().to_string(), raw);
     let (headline, body) = match input.frontmatter() {
         Some((matter, rest)) => {
-            let parsed: ReleaseHeaderMatter = if matter.text().trim().is_empty() {
+            let parsed: ReleaseHeaderMatter = if matter.text().is_blank() {
                 ReleaseHeaderMatter { headline: None }
             } else {
                 matter.parse()?
             };
-            if let Some(headline) = &parsed.headline {
-                ensure!(
-                    !headline.trim().is_empty(),
-                    "{}: headline must not be empty",
-                    path.display()
-                );
-            }
-            (parsed.headline.map(|text| text.trim().to_owned()), rest)
+            let headline = parsed
+                .headline
+                .map(|text| {
+                    text.non_blank()
+                        .map(str::to_owned)
+                        .with_context(|| format!("{}: headline must not be empty", path.display()))
+                })
+                .transpose()?;
+            (headline, rest)
         }
         None => (None, raw),
     };
@@ -470,7 +466,7 @@ pub fn parse_str(raw: &str, path: impl Into<PathBuf>) -> Result<Fragment> {
         bail!("{} changeset must start with ---", path.display());
     };
     let mut mapping: BTreeMap<String, FrontmatterEntry> =
-        if matter.text().trim().is_empty() { BTreeMap::new() } else { matter.parse()? };
+        if matter.text().is_blank() { BTreeMap::new() } else { matter.parse()? };
     let legacy_group = match mapping.remove(Group::KEY) {
         Some(FrontmatterEntry::Text(raw_group)) => {
             Some(Group::parse(&raw_group).with_context(|| path.display().to_string())?)

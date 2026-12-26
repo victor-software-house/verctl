@@ -1,4 +1,5 @@
 use ctl_core::prelude::{Column, Document, Fields, Present, Table};
+use ctl_core::text::StrExt;
 use serde::Serialize;
 use verctl::ci::CiPlan;
 
@@ -39,7 +40,7 @@ pub(crate) struct VersionBump {
 impl Present for BumpReport {
     fn present(&self) -> Document {
         let no_version_change = self.bumps.is_empty()
-            && self.changelog.trim().is_empty()
+            && self.changelog.is_blank()
             && self.consume.is_empty()
             && self.pins.is_empty()
             && self.after.is_empty()
@@ -72,7 +73,7 @@ impl Present for BumpReport {
             );
             document = document.table(table);
         }
-        if !self.changelog.trim().is_empty() {
+        if !self.changelog.is_blank() {
             document = document.paragraph(self.changelog.trim_end().to_owned());
         }
         let mut fields = Fields::new();

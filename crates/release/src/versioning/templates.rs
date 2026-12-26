@@ -31,6 +31,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use ctl_core::text::StrExt;
 use ctl_core::validate::{cannot_be_empty, inside_the_repo, one_file_name};
 use garde::Validate;
 use minijinja::value::Value;
@@ -287,7 +288,7 @@ fn has_foreign_owner(state: &State<'_, '_>) -> bool {
     };
     owner
         .as_str()
-        .is_some_and(|value| !value.trim().is_empty() && value != OWNER)
+        .is_some_and(|value| !value.is_blank() && value != OWNER)
 }
 
 /// A served file has one template. Two templates resolving to the same target
