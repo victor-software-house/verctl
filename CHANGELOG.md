@@ -1,5 +1,12 @@
 # Changelog
 
+## verctl [0.10.0-rc.20](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.19...v0.10.0-rc.20) - 2026-12-26
+
+- Document `VERCTL_GITHUB_TOKEN_CMD_TTL` in `verctl skill`.
+  Use `ctl-forge` for loopback GraphQL setup and `StrExt` for blank checks.
+  Use `insta` snapshots for test error checks ([#661](https://github.com/victor-software-house/verctl/pull/661)).
+- Upgrade `ctl-core` and `ctl-fixture` to `0.9.0-rc.16` (backed by `bok` `0.0.1`), removing `bon`, `bon-macros`, and the three `darling` duplicate-version skips from `deny.toml` ([#664](https://github.com/victor-software-house/verctl/pull/664)).
+
 ## verctl [0.10.0-rc.19](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.18...v0.10.0-rc.19) - 2026-12-24
 
 - Use `ctl-core`'s bounded TTL cache for `VERCTL_GITHUB_TOKEN_CMD` (overridable via `VERCTL_GITHUB_TOKEN_CMD_TTL`), delegate GitHub REST error/ref and host-allowlist helpers to `ctl-forge`/`ctl-git`, and add `Display`/`From` conversions on `Repo` ([#658](https://github.com/victor-software-house/verctl/pull/658)).
