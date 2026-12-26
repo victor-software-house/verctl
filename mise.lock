@@ -111,18 +111,18 @@ url = "https://github.com/nushell/nushell/releases/download/0.117.0/nu-0.117.0-x
 url_api = "https://api.github.com/repos/nushell/nushell/releases/assets/729111223"
 
 [[tools.rust]]
-version = "1.100.1"
+version = "1.101.0"
 backend = "core:rust"
-specifiers = ["1.100.1"]
+specifiers = ["1.101.0"]
 
 [tools.rust.options]
 components = "clippy"
 profile = "minimal"
 
 [[tools.rust]]
-version = "nightly-2026-11-01"
+version = "nightly-2026-12-25"
 backend = "core:rust"
-specifiers = ["nightly-2026-11-01"]
+specifiers = ["nightly-2026-12-25"]
 
 [tools.rust.options]
 components = "rustfmt"

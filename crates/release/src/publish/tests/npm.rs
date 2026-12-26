@@ -9,6 +9,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use indoc::formatdoc;
+use rstest::rstest;
 use serde_json::json;
 use tar::{Builder, Header};
 use tokio::task::spawn_blocking;
@@ -23,6 +24,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::publish::burst::RateLimited;
 use crate::publish::npm_auth::{
     ResolvedNpmAuth, maybe_attach_npm_provenance_with, resolve_npm_token, resolve_npm_token_with,
+    should_attach_provenance,
 };
 use crate::publish::upload::upload_packed_npm;
 use crate::publisher::{NpmAccess, NpmAuth, NpmPacker, NpmProvenance, NpmUpload, Upload};
@@ -202,6 +204,109 @@ fn resolve_npm_token_with_covers_github_packages_and_auto_oidc() {
     )
     .expect("auto oidc");
     assert!(oidc_auto.used_oidc);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RemoteVisibility {
+    Public,
+    Private,
+    Unpublished,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SigningDecision {
+    Sign,
+    Skip,
+}
+
+#[rstest]
+#[case::never_skips(
+    NpmProvenance::Never,
+    NpmAccess::Public,
+    Some("public"),
+    RemoteVisibility::Public,
+    SigningDecision::Skip
+)]
+#[case::always_signs(
+    NpmProvenance::Always,
+    NpmAccess::Restricted,
+    Some("private"),
+    RemoteVisibility::Private,
+    SigningDecision::Sign
+)]
+#[case::auto_public_repo_and_package_signs(
+    NpmProvenance::Auto,
+    NpmAccess::Restricted,
+    Some("PUBLIC"),
+    RemoteVisibility::Public,
+    SigningDecision::Sign
+)]
+#[case::auto_private_package_skips(
+    NpmProvenance::Auto,
+    NpmAccess::Public,
+    Some("public"),
+    RemoteVisibility::Private,
+    SigningDecision::Skip
+)]
+#[case::auto_unpublished_falls_back_to_public_access(
+    NpmProvenance::Auto,
+    NpmAccess::Public,
+    Some("public"),
+    RemoteVisibility::Unpublished,
+    SigningDecision::Sign
+)]
+#[case::auto_unpublished_falls_back_to_restricted_access(
+    NpmProvenance::Auto,
+    NpmAccess::Restricted,
+    Some("public"),
+    RemoteVisibility::Unpublished,
+    SigningDecision::Skip
+)]
+#[case::auto_private_repo_skips_registry_check(
+    NpmProvenance::Auto,
+    NpmAccess::Public,
+    Some("private"),
+    RemoteVisibility::Public,
+    SigningDecision::Skip
+)]
+fn should_attach_provenance_follows_policy_and_visibility(
+    #[case] provenance: NpmProvenance,
+    #[case] access: NpmAccess,
+    #[case] repo_visibility: Option<&str>,
+    #[case] remote: RemoteVisibility,
+    #[case] expected: SigningDecision,
+) {
+    let npm = NpmUpload {
+        packer: NpmPacker::Bun,
+        registry: "https://registry.npmjs.org".into(),
+        access,
+        auth: NpmAuth::Auto,
+        provenance,
+        dist_tag: "latest".into(),
+    };
+    let auth = ResolvedNpmAuth {
+        token: "oidc_tok".into(),
+        used_oidc: true,
+    };
+    let remote_flag = match remote {
+        RemoteVisibility::Public => Some(true),
+        RemoteVisibility::Private => Some(false),
+        RemoteVisibility::Unpublished => None,
+    };
+    let actual = should_attach_provenance(
+        &npm,
+        &auth,
+        "@acme/web",
+        &|key| {
+            (key == "GITHUB_REPOSITORY_VISIBILITY")
+                .then_some(repo_visibility)
+                .flatten()
+                .map(str::to_owned)
+        },
+        |_, _, _| Ok(remote_flag),
+    )
+    .expect("provenance decision");
+    assert_eq!(actual, expected == SigningDecision::Sign);
 }
 
 #[tokio::test]

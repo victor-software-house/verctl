@@ -152,6 +152,32 @@ pub(super) fn maybe_attach_npm_provenance(
     )
 }
 
+pub(super) fn should_attach_provenance<Env, CheckPublic>(
+    npm: &NpmUpload,
+    auth: &ResolvedNpmAuth,
+    package_name: &str,
+    get_env: &Env,
+    check_public: CheckPublic,
+) -> Result<bool>
+where
+    Env: Fn(&str) -> Option<String>,
+    CheckPublic: FnOnce(&str, &str, &str) -> Result<Option<bool>>,
+{
+    match npm.provenance {
+        NpmProvenance::Never => Ok(false),
+        NpmProvenance::Always => Ok(true),
+        NpmProvenance::Auto => {
+            let eligible = auth.used_oidc
+                && is_public_npm_registry(&npm.registry)
+                && get_env("GITHUB_REPOSITORY_VISIBILITY")
+                    .is_some_and(|v| v.eq_ignore_ascii_case("public"));
+            Ok(eligible
+                && check_public(&npm.registry, package_name, &auth.token)?
+                    .unwrap_or(npm.access == NpmAccess::Public))
+        }
+    }
+}
+
 pub(super) fn maybe_attach_npm_provenance_with<Env, Oidc>(
     npm: &NpmUpload,
     auth: &ResolvedNpmAuth,
@@ -165,23 +191,7 @@ where
     Env: Fn(&str) -> Option<String>,
     Oidc: Fn(&str, &str) -> Result<String>,
 {
-    let should_sign = match npm.provenance {
-        NpmProvenance::Never => false,
-        NpmProvenance::Always => true,
-        NpmProvenance::Auto => {
-            let eligible = auth.used_oidc
-                && is_public_npm_registry(&npm.registry)
-                && get_env("GITHUB_REPOSITORY_VISIBILITY")
-                    .is_some_and(|v| v.eq_ignore_ascii_case("public"));
-            if eligible {
-                npm_package_is_public(&npm.registry, &packed.name, &auth.token)?
-                    .unwrap_or(npm.access == NpmAccess::Public)
-            } else {
-                false
-            }
-        }
-    };
-    if !should_sign {
+    if !should_attach_provenance(npm, auth, &packed.name, &get_env, npm_package_is_public)? {
         return Ok(());
     }
     let ctx = GithubProvenanceContext::from_lookup(get_env)?;
