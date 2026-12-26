@@ -43,7 +43,7 @@ rust = [
 ]
 mr-boxington = "2.2.1-vsh.1"
 # verify:test and verify:coverage run tests that invoke cargo semver-checks under MISE_ENV=ci.
-"github:obi1kenobi/cargo-semver-checks" = "0.51.0"
+"github:obi1kenobi/cargo-semver-checks" = "v0.52.0"
 # consumers:* tasks run under MISE_ENV=ci via install_args: nushell.
 nushell = "0.117.0"
 
