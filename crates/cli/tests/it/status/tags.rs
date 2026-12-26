@@ -403,14 +403,17 @@ async fn a_rejected_token_fails_status(#[case] status: u16) {
 /// cases `status` reports the check as not run.
 #[rstest]
 #[case::bad_gateway(
+    "bad_gateway",
     ResponseTemplate::new(502).set_body_raw("<html><body>Bad gateway</body></html>", "text/html")
 )]
-#[case::too_many_requests(ResponseTemplate::new(429))]
+#[case::too_many_requests("too_many_requests", ResponseTemplate::new(429))]
 #[case::rate_limit_exhausted(
+    "rate_limit_exhausted",
     ResponseTemplate::new(403).insert_header("x-ratelimit-remaining", "0")
 )]
 #[tokio::test]
 async fn a_github_that_cannot_answer_now_leaves_unreleased_unchecked(
+    #[case] label: &str,
     #[case] answer: ResponseTemplate,
 ) {
     let output = status_with_tag_lookup(answer).await;
@@ -418,5 +421,10 @@ async fn a_github_that_cannot_answer_now_leaves_unreleased_unchecked(
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
     assert!(value["unreleased"].is_null(), "{value}");
     let reason = value["unreleased_unchecked"].as_str().expect("reason");
-    assert!(reason.starts_with("read tag v1.0.0"), "{reason}");
+    insta::with_settings!({
+        snapshot_suffix => label,
+        prepend_module_to_snapshot => false,
+    }, {
+        insta::assert_snapshot!(reason);
+    });
 }

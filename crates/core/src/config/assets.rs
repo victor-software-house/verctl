@@ -5,6 +5,7 @@ use std::time::Duration;
 use std::{fmt, fs};
 
 use anyhow::{Context, Result, ensure};
+use ctl_core::text::StrExt;
 use ctl_core::validate::{at_least_one, cannot_be_empty, inside_the_repo};
 use garde::{Error, Validate};
 use serde::de::value::MapAccessDeserializer;
@@ -366,7 +367,7 @@ pub struct Packslip {
 
 /// A `packslip.pubkey` that has text in it.
 fn a_public_key_line(line: &str, _: &Config) -> garde::Result {
-    if line.trim().is_empty() {
+    if line.is_blank() {
         return Err(Error::new(
             "cannot be empty — it is the line of the release.pub that `packslip keygen` wrote",
         ));

@@ -3,6 +3,8 @@
 
 use std::path::{Component, Path};
 
+use ctl_core::text::StrExt;
+
 use crate::asset_rules::{AssetFormat, MacosSigning, RAW_FILE_PLACEHOLDERS, target_os};
 use crate::config::{
     AssetTarget, MacosBundle, MacosMobileconfig, MacosPackage, MacosPkg, MacosVerify, MacosXcode,
@@ -95,7 +97,7 @@ fn validate_package_body(id: &str, signing: MacosSigning, macos: &MacosPackage) 
 }
 
 fn validate_plain_name(value: &str, key: &str) -> Option<String> {
-    if value.trim().is_empty() || value == "." || value == ".." || value.contains(['/', '\\']) {
+    if value.is_blank() || value == "." || value == ".." || value.contains(['/', '\\']) {
         return Some(format!(
             "{key} ({value:?}) must be one plain name with no / or \\"
         ));
@@ -104,7 +106,7 @@ fn validate_plain_name(value: &str, key: &str) -> Option<String> {
 }
 
 fn validate_non_empty(value: &str, key: &str) -> Option<String> {
-    if value.trim().is_empty() {
+    if value.is_blank() {
         return Some(format!("{key} cannot be empty"));
     }
     None
@@ -312,7 +314,7 @@ fn validate_mobileconfig(id: &str, mc: &MacosMobileconfig) -> Option<String> {
             ));
         }
         (Some(_), Some(path), Some(_)) => {
-            if path.trim().is_empty() {
+            if path.is_blank() {
                 return Some(format!("{key}.team_key_path cannot be empty"));
             }
             return Some(format!(
@@ -320,7 +322,7 @@ fn validate_mobileconfig(id: &str, mc: &MacosMobileconfig) -> Option<String> {
             ));
         }
         (Some(_), Some(path), None) => {
-            if path.trim().is_empty() {
+            if path.is_blank() {
                 return Some(format!("{key}.team_key_path cannot be empty"));
             }
         }
@@ -328,7 +330,7 @@ fn validate_mobileconfig(id: &str, mc: &MacosMobileconfig) -> Option<String> {
             return Some(format!("{key}.team_key_path requires `template` to be set"));
         }
         (None, None, Some(display_name)) => {
-            if display_name.trim().is_empty() {
+            if display_name.is_blank() {
                 return Some(format!("{key}.display_name cannot be empty"));
             }
         }
@@ -351,7 +353,7 @@ fn validate_mobileconfig(id: &str, mc: &MacosMobileconfig) -> Option<String> {
 
 fn validate_verify(id: &str, macos: &MacosPackage, verify: &MacosVerify) -> Option<String> {
     if let Some(icon) = &verify.icon_name
-        && icon.trim().is_empty()
+        && icon.is_blank()
     {
         return Some(format!(
             "assets.{id}.macos.verify.icon_name cannot be empty"
@@ -359,7 +361,7 @@ fn validate_verify(id: &str, macos: &MacosPackage, verify: &MacosVerify) -> Opti
     }
     for (index, check) in verify.entitlements.iter().enumerate() {
         let key = format!("assets.{id}.macos.verify.entitlements[{index}]");
-        if check.key.trim().is_empty() {
+        if check.key.is_blank() {
             return Some(format!("{key}.key cannot be empty"));
         }
         if check.matcher().is_none() {
@@ -374,20 +376,20 @@ fn validate_verify(id: &str, macos: &MacosPackage, verify: &MacosVerify) -> Opti
                 "assets.{id}.macos.verify.distribution requires `macos.pkg` to be configured"
             ));
         }
-        if dist.host_architectures.trim().is_empty() {
+        if dist.host_architectures.is_blank() {
             return Some(format!(
                 "assets.{id}.macos.verify.distribution.host_architectures cannot be empty"
             ));
         }
         if let Some(title) = &dist.title
-            && title.trim().is_empty()
+            && title.is_blank()
         {
             return Some(format!(
                 "assets.{id}.macos.verify.distribution.title cannot be empty"
             ));
         }
         if let Some(min_os) = &dist.min_os
-            && min_os.trim().is_empty()
+            && min_os.is_blank()
         {
             return Some(format!(
                 "assets.{id}.macos.verify.distribution.min_os cannot be empty"
@@ -401,13 +403,13 @@ fn validate_verify(id: &str, macos: &MacosPackage, verify: &MacosVerify) -> Opti
     }
     for (index, owner_check) in verify.payload_owners.iter().enumerate() {
         let key = format!("assets.{id}.macos.verify.payload_owners[{index}]");
-        if owner_check.path.trim().is_empty() {
+        if owner_check.path.is_blank() {
             return Some(format!("{key}.path cannot be empty"));
         }
-        if owner_check.owner.trim().is_empty() {
+        if owner_check.owner.is_blank() {
             return Some(format!("{key}.owner cannot be empty"));
         }
-        if owner_check.mode.trim().is_empty()
+        if owner_check.mode.is_blank()
             || !owner_check
                 .mode
                 .bytes()

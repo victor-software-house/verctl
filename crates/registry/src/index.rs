@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 
 use anyhow::{Context, Result, bail, ensure};
+use ctl_core::text::StrExt;
 use semver::Version;
 
 use crate::http::{block, fetch};
@@ -72,7 +73,7 @@ pub fn crates_io_listing(base: &str, name: &str, version: &str) -> Result<IndexS
     let Some(body) = index_file(base, name)? else {
         return Ok(IndexStatus::NoCrate);
     };
-    for line in body.lines().filter(|line| !line.trim().is_empty()) {
+    for line in body.lines().filter(|line| !line.is_blank()) {
         let record: IndexRecord = serde_json::from_str(line)
             .with_context(|| format!("crates.io index line for {name}"))?;
         if Version::parse(&record.vers)
@@ -112,7 +113,7 @@ pub fn crates_io_baseline(base: &str, name: &str, current: &Version) -> Result<O
         return Ok(None);
     };
     let mut released = Vec::new();
-    for line in body.lines().filter(|line| !line.trim().is_empty()) {
+    for line in body.lines().filter(|line| !line.is_blank()) {
         let record: IndexRecord = serde_json::from_str(line)
             .with_context(|| format!("crates.io index line for {name}"))?;
         if let Ok(vers) = Version::parse(&record.vers)

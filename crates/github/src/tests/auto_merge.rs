@@ -1,4 +1,5 @@
 use serde_json::json;
+use verctl_core::env::version_branch;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
@@ -12,10 +13,11 @@ fn graphql_body(request: &Request) -> serde_json::Value {
 #[tokio::test]
 async fn open_pr_reports_auto_merge_state() {
     let server = MockServer::start().await;
+    let branch = version_branch("main");
     Mock::given(method("GET"))
         .and(path(format!("/repos/{OWNER}/{NAME}/pulls")))
         .and(query_param("state", "open"))
-        .and(query_param("head", format!("{OWNER}:verctl/release/main")))
+        .and(query_param("head", format!("{OWNER}:{branch}")))
         .and(query_param("per_page", "1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
             "number": 42,
@@ -27,7 +29,7 @@ async fn open_pr_reports_auto_merge_state() {
         .expect(1)
         .mount(&server)
         .await;
-    let found = open_pr_with(&crab(&server.uri()), &repo(), "verctl/release/main")
+    let found = open_pr_with(&crab(&server.uri()), &repo(), &branch)
         .await
         .unwrap()
         .expect("open pr");
@@ -311,7 +313,7 @@ async fn pull_request_api_errors_surface_context() {
     let gh = crab(&server.uri());
     let repo = repo();
 
-    let list_err = open_pr_with(&gh, &repo, "verctl/release/main")
+    let list_err = open_pr_with(&gh, &repo, &version_branch("main"))
         .await
         .unwrap_err();
     insta::assert_snapshot!(

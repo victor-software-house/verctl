@@ -70,7 +70,7 @@ fn a_shallow_clone_gets_the_history_that_holds_the_tagged_commit() {
     let work = parent.path().join("work");
     let manifest = work.join("Cargo.toml");
     let error = tagged_commit(&work, &manifest, set, &version_line).unwrap_err();
-    assert!(format!("{error:#}").contains("shallow"), "{error:#}");
+    insta::assert_snapshot!(format!("{error:#}").replace(set, "<sha>"));
 
     crate::ensure_full_history(&work, "main", &FetchDefault::Origin).unwrap();
     let found = tagged_commit(&work, &manifest, set, &version_line).unwrap();

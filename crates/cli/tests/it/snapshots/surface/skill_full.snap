@@ -1,6 +1,5 @@
 ---
 source: crates/cli/tests/it/surface.rs
-assertion_line: 6
 expression: __ctl_rendered
 ---
 # verctl
@@ -258,7 +257,7 @@ VERCTL_* env bindings, short/long flags, ver init onboarding, output formats, an
 - Hand-typed flags carry short forms (`-c`, `-d`, `-n`, `-f`, `-q`, `-y`, `-a`, `-p`/`-P`, `-v`, `-s`, `-N`, `-r`, `-W`, `-B`, `-T`), while CI-only options stay long-only. Workflows set `VERCTL_*` in `env:` and invoke bare `ver <verb>` directly.
 - Adopt into an existing repository via `mise x packslip:victor-software-house/verctl@latest -- ver init` (or `ver init`). On a TTY it inspects root manifests, offers recommended defaults or customization, updates `mise.toml`, and writes `.config/ver.{toml,yaml,jsonc}`, `.github/workflows/release.yml`, optional `.config/packslip.toml`, and `.changeset/README.md`. Pass `--yes` (`-y`), explicit flags, or `--input FILE` for non-interactive runs; existing differing files are skipped unless `--force` is set.
 - Packslip releases bundle shell completions, usage specs, and `share/skills/verctl/SKILL.md` (`ver skill` prints the skill directly). Manual completions use `ver completion <zsh|bash|fish|powershell|pwsh|elvish>`.
-- GitHub API commands pin `X-GitHub-Api-Version: 2026-03-10` and resolve credentials from `GITHUB_TOKEN`, else `GH_TOKEN`, else `VERCTL_GITHUB_TOKEN_CMD` (executed only when both env vars are unset).
+- GitHub API commands pin `X-GitHub-Api-Version: 2026-03-10` and resolve credentials from `GITHUB_TOKEN`, else `GH_TOKEN`, else `VERCTL_GITHUB_TOKEN_CMD` (executed only when both env vars are unset; command output is cached for 5 minutes by default, overridable via `VERCTL_GITHUB_TOKEN_CMD_TTL`).
 - Tool-invoking commands (`release`, `release asset`, `release packslip`, `bump`, `semver`) emit one notice outside `mise` unless `--no-mise-notice` is set. `--min-version <VERSION>` fails fast when the binary is older in semver order.
 
 ### Output and input documents

@@ -1,0 +1,5 @@
+---
+source: crates/cli/tests/it/status/tags.rs
+expression: reason
+---
+read tag v1.0.0: GitHub API `git_get_ref` failed with HTTP 429:

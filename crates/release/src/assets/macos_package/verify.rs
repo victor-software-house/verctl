@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
+use ctl_core::text::StrExt;
 use serde_json::Value;
 use tempfile::TempDir;
 use verctl_core::config::{
@@ -263,7 +264,7 @@ pub(super) fn verify_entitlements(
             EntitlementMatcher::Present => match value {
                 EntitlementEntry::Bool(_) => {}
                 EntitlementEntry::Scalar(text) => ensure!(
-                    !text.trim().is_empty(),
+                    !text.is_blank(),
                     "entitlement {:?} is present but empty",
                     check.key
                 ),

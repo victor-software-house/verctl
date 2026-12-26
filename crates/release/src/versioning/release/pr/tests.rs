@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use indoc::indoc;
 use rstest::rstest;
 use verctl_core::driver::{Driver, Text};
+use verctl_core::env::version_branch;
 use verctl_core::fragment::Bump;
 use verctl_git::prepare_branch_changes;
 use verctl_github::{BranchCommitRequest, FileAddition};
@@ -70,15 +71,16 @@ fn build_graphql_commit_request_maps_additions_and_deletions() {
     .expect("prepared changes");
     assert!(prepared.is_github_graphql_eligible());
 
+    let branch = version_branch("main");
     let request = build_graphql_commit_request(
-        "verctl/release/main".into(),
+        branch.clone(),
         "chore(release): version packages".into(),
         prepared,
     );
     assert_eq!(
         request,
         BranchCommitRequest {
-            branch: "verctl/release/main".into(),
+            branch,
             base_sha,
             message: "chore(release): version packages".into(),
             additions: vec![FileAddition {

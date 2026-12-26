@@ -62,7 +62,8 @@ pub(super) fn invocation() -> SkillTopic {
                     "GitHub API commands pin " code("X-GitHub-Api-Version: 2026-03-10")
                     " and resolve credentials from " code("GITHUB_TOKEN") ", else "
                     code("GH_TOKEN") ", else " code("VERCTL_GITHUB_TOKEN_CMD")
-                    " (executed only when both env vars are unset)."
+                    " (executed only when both env vars are unset; command output is cached for 5 minutes by default, overridable via "
+                    code("VERCTL_GITHUB_TOKEN_CMD_TTL") ")."
                 }
                 li {
                     "Tool-invoking commands ("

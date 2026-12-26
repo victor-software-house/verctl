@@ -1,3 +1,4 @@
+use ctl_core::text::StrExt;
 use indoc::indoc;
 use rstest::rstest;
 
@@ -253,9 +254,7 @@ fn help_leaves_out_the_removed_verbs() {
         .lines()
         .skip_while(|line| *line != "Commands")
         .skip(2)
-        .take_while(|line| {
-            !line.starts_with('╰') && !line.starts_with('└') && !line.trim().is_empty()
-        })
+        .take_while(|line| !line.starts_with('╰') && !line.starts_with('└') && !line.is_blank())
         .filter(|line| line.starts_with('│'))
         .filter_map(|line| line.split('┆').next())
         .map(|cell| cell.trim_start_matches('│').trim())

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::Path;
 
+use ctl_core::text::StrExt;
 use ctl_core::validate;
 use garde::Error;
 
@@ -435,7 +436,7 @@ pub(super) fn no_version_label(prepare: &Prepare, _: &Config) -> garde::Result {
 
 /// A declared hook argv must name at least a non-empty program.
 pub(super) fn non_empty_hook_argv(argv: &[String], _: &Config) -> garde::Result {
-    if argv.first().is_none_or(|program| program.trim().is_empty()) {
+    if argv.first().is_none_or(|program| program.is_blank()) {
         return Err(Error::new(
             "must name a program (at least one non-empty argument), or be omitted",
         ));

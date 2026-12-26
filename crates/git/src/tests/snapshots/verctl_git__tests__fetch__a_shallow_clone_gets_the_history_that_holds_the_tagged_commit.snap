@@ -1,0 +1,5 @@
+---
+source: crates/git/src/tests/fetch.rs
+expression: "format!(\"{error:#}\").replace(set, \"<sha>\")"
+---
+cannot find tagged commit <sha>: the clone is shallow; fetch the full history, or set VERCTL_DEFAULT_BRANCH so verctl fetches it

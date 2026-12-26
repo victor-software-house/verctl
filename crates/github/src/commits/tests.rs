@@ -3,15 +3,22 @@ use base64::engine::general_purpose::STANDARD;
 use ctl_core::forge::github::GitHubClient;
 use indoc::indoc;
 use serde_json::json;
+use verctl_core::env::version_branch;
 use verctl_core::repo::Repo;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use super::{BranchCommitRequest, FileAddition, commit_on_branch_with, split_commit_message};
 use crate::client_with_base;
 
-const RELEASE_BRANCH: &str = "verctl/release/main";
-const RELEASE_REF: &str = "refs/heads/verctl/release/main";
 const REFS_PATH: &str = "/repos/acme/demo/git/refs";
+
+fn release_branch() -> String {
+    version_branch("main")
+}
+
+fn release_ref() -> String {
+    format!("refs/heads/{}", release_branch())
+}
 
 fn repo() -> Repo {
     Repo {
@@ -26,7 +33,7 @@ fn crab(base_uri: &str) -> GitHubClient {
 
 fn sample_request(base_sha: &str) -> BranchCommitRequest {
     BranchCommitRequest {
-        branch: RELEASE_BRANCH.into(),
+        branch: release_branch(),
         base_sha: base_sha.into(),
         message: "chore: version".into(),
         additions: Vec::new(),
@@ -63,7 +70,7 @@ async fn mock_create_target_ref(server: &MockServer, sha: &str, response: Respon
     Mock::given(matchers::method("POST"))
         .and(matchers::path(REFS_PATH))
         .and(matchers::body_json(json!({
-            "ref": RELEASE_REF,
+            "ref": release_ref(),
             "sha": sha,
         })))
         .respond_with(response)
@@ -78,8 +85,8 @@ async fn mock_delete_staging_ref(
     response: ResponseTemplate,
     times: Option<u64>,
 ) {
-    let pattern =
-        format!(r"^/repos/acme/demo/git/refs/heads/verctl-staging/{RELEASE_BRANCH}/{prefix}-");
+    let branch = release_branch();
+    let pattern = format!(r"^/repos/acme/demo/git/refs/heads/verctl-staging/{branch}/{prefix}-");
     let mut mock = Mock::given(matchers::method("DELETE"))
         .and(matchers::path_regex(pattern))
         .respond_with(response)
@@ -124,13 +131,13 @@ async fn new_branch_authors_on_staging_creates_target_and_deletes_staging() {
     mock_create_target_ref(
         &server,
         new_sha,
-        ResponseTemplate::new(201).set_body_json(json!({"ref": RELEASE_REF})),
+        ResponseTemplate::new(201).set_body_json(json!({"ref": release_ref()})),
     )
     .await;
     mock_delete_staging_ref(&server, "11111111", ResponseTemplate::new(204), None).await;
 
     let req = BranchCommitRequest {
-        branch: RELEASE_BRANCH.into(),
+        branch: release_branch(),
         base_sha: base_sha.into(),
         message: indoc! {"
             chore(release): version packages
@@ -199,7 +206,8 @@ async fn existing_branch_falls_back_from_422_to_force_swap_and_deletes_staging()
 
     Mock::given(matchers::method("PATCH"))
         .and(matchers::path(format!(
-            "{REFS_PATH}/heads/{RELEASE_BRANCH}"
+            "{REFS_PATH}/heads/{}",
+            release_branch()
         )))
         .and(matchers::body_json(json!({
             "sha": signed_sha,
@@ -213,7 +221,7 @@ async fn existing_branch_falls_back_from_422_to_force_swap_and_deletes_staging()
     mock_delete_staging_ref(&server, "aaaaaaaa", ResponseTemplate::new(204), None).await;
 
     let req = BranchCommitRequest {
-        branch: RELEASE_BRANCH.into(),
+        branch: release_branch(),
         base_sha: base_sha.into(),
         message: "chore(release): version packages".into(),
         additions: vec![FileAddition {
@@ -292,7 +300,7 @@ async fn validation_rejects_empty_branch_base_or_changes() {
     );
 
     let duplicate_paths = BranchCommitRequest {
-        branch: "verctl/release/main".into(),
+        branch: release_branch(),
         base_sha: base_sha.into(),
         message: "chore: version".into(),
         additions: vec![
@@ -367,7 +375,8 @@ async fn force_update_failure_surfaces_context_and_cleans_staging() {
     .await;
     Mock::given(matchers::method("PATCH"))
         .and(matchers::path(format!(
-            "{REFS_PATH}/heads/{RELEASE_BRANCH}"
+            "{REFS_PATH}/heads/{}",
+            release_branch()
         )))
         .respond_with(ResponseTemplate::new(500).set_body_string("update boom"))
         .expect(1)

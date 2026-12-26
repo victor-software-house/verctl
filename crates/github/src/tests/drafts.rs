@@ -365,7 +365,7 @@ async fn a_forbidden_draft_names_the_workflows_permission() {
     .await
     .unwrap_err();
     let message = format!("{error:#}");
-    assert!(message.contains("workflows: write"), "{message}");
+    insta::assert_snapshot!(message);
     assert!(
         error.downcast_ref::<crate::ReleaseRefused>().is_some(),
         "{message}"

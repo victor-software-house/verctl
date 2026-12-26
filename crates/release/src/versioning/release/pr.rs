@@ -3,6 +3,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use ctl_core::text::StrExt;
 use semver::Version;
 use verctl_core::changelog::{Commit, PullRequest};
 use verctl_core::config::{Changelog, Config, Proposal};
@@ -256,7 +257,7 @@ fn recovered_fragments_at(
     let mut recovered = Vec::new();
     for entry in plan {
         let named = pending.iter().any(|fragment| {
-            !fragment.summary.trim().is_empty()
+            !fragment.summary.is_blank()
                 && fragment
                     .packages
                     .iter()

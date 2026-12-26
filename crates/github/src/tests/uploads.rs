@@ -209,7 +209,7 @@ async fn an_asset_whose_upload_broke_off_fails() {
     .await;
     upload_refused(422, already_exists()).mount(&server).await;
     let error = upload(&server).await.unwrap_err();
-    assert!(format!("{error:#}").contains(r#""starter""#), "{error:#}");
+    insta::assert_snapshot!(format!("{error:#}"));
 }
 
 #[tokio::test]

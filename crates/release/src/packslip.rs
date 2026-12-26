@@ -47,6 +47,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fmt};
 
 use anyhow::{Context as _, Result, ensure};
+use ctl_core::text::StrExt;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tempfile::{Builder, TempDir};
@@ -185,7 +186,7 @@ impl Context {
     pub fn from_env(root: &Path, pubkey: Option<&str>) -> Result<Self> {
         let key = env::var(KEY).ok().filter(|key| !key.is_empty());
         ensure!(
-            key.as_ref().is_none_or(|key| !key.trim().is_empty()),
+            key.as_ref().is_none_or(|key| !key.is_blank()),
             "{KEY} is blank: set it to the text of the key file `packslip keygen` wrote, or unset it to sign keyless"
         );
         let packslip = find_program(&env::var_os("PATH").unwrap_or_default())?;

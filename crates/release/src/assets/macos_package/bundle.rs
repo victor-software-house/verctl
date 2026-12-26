@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use anyhow::{Context, Result, ensure};
+use ctl_core::text::StrExt;
 use verctl_core::asset_rules::expand_one;
 use verctl_core::config::MacosBundle;
 use verctl_core::process;
@@ -200,15 +201,14 @@ fn embed_provisioning_profile(bundle: &MacosBundle, contents: &Path) -> Result<(
     }
     let profile_path = env::var(MACOS_PROFILE_PATH)
         .ok()
-        .filter(|v| !v.trim().is_empty());
+        .and_then(|value| value.non_blank().map(PathBuf::from));
     match (bundle.embed_profile, profile_path) {
         (Some(true), None) => {
             anyhow::bail!(
                 "macos.bundle.embed_profile is true, but {MACOS_PROFILE_PATH} is unset or empty"
             );
         }
-        (_, Some(path)) => {
-            let src = PathBuf::from(path.trim());
+        (_, Some(src)) => {
             ensure!(
                 src.is_file(),
                 "{MACOS_PROFILE_PATH} ({}) is not a file",

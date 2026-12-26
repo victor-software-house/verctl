@@ -12,6 +12,7 @@ use std::{env, fs};
 
 use anyhow::{Context, Result, bail, ensure};
 use ctl_core::formatdoc;
+use ctl_core::text::StrExt;
 use serde::Deserialize;
 use tempfile::TempDir;
 use verctl_core::process;
@@ -366,7 +367,7 @@ fn verify_mobileconfig(src: &Path) -> Result<()> {
     let decoded = process::run_limited(&decode, &[], SIGN_TIMEOUT)
         .with_context(|| format!("decode CMS envelope {}", src.display()))?;
     ensure!(
-        !decoded.trim().is_empty(),
+        !decoded.is_blank(),
         "decoded mobileconfig {} is empty",
         src.display()
     );
@@ -430,7 +431,7 @@ fn resolve_expected_team_id() -> Result<String> {
     let pem = process::run_limited(&find_cert, &[], SIGN_TIMEOUT)
         .context("read Developer ID Application certificate from keychain")?;
     ensure!(
-        !pem.trim().is_empty(),
+        !pem.is_blank(),
         "no Developer ID Application certificate found in keychain and {MACOS_TEAM_ID} is unset"
     );
     let subject_argv = process::argv(&["openssl", "x509", "-noout", "-subject"]);
