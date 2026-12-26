@@ -1,7 +1,8 @@
 use std::process::Output;
 
 use indoc::indoc;
-use rstest::rstest;
+use insta::{Settings, assert_snapshot};
+use rstest::{Context, rstest};
 use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -355,6 +356,12 @@ fn tag_ref(kind: &str, sha: &str) -> ResponseTemplate {
     }))
 }
 
+fn tag_snapshot_settings(suffix: &str) -> Settings {
+    let mut settings = Settings::clone_current();
+    settings.set_snapshot_suffix(suffix);
+    settings
+}
+
 /// A release tag that GitHub reports on another commit or on a non-commit
 /// object is a wrong answer. It is not a lookup that could not run, so
 /// `status` fails on it even without `--github-output`.
@@ -366,12 +373,9 @@ async fn an_invalid_release_tag_fails_status(#[case] kind: &str, #[case] sha: &s
     let output = status_with_tag_lookup(tag_ref(kind, sha)).await;
     assert!(!output.status.success(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    insta::with_settings!({
-        filters => vec![(r"\b[0-9a-f]{40}\b", "<sha>")],
-        snapshot_suffix => kind,
-    }, {
-        insta::assert_snapshot!(stderr.trim());
-    });
+    let mut settings = tag_snapshot_settings(kind);
+    settings.add_filter(r"\b[0-9a-f]{40}\b", "<sha>");
+    settings.bind(|| assert_snapshot!(stderr.trim()));
 }
 
 /// A 401 is GitHub's answer to a bad token, and a 403 without a spent rate
@@ -391,11 +395,7 @@ async fn a_rejected_token_fails_status(#[case] status: u16) {
     .await;
     assert!(!output.status.success(), "{status}: {output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    insta::with_settings!({
-        snapshot_suffix => format!("{status}"),
-    }, {
-        insta::assert_snapshot!(stderr.trim());
-    });
+    tag_snapshot_settings(&status.to_string()).bind(|| assert_snapshot!(stderr.trim()));
 }
 
 /// A 5xx, even an HTML page from a proxy, is no answer. A spent rate limit is
@@ -403,17 +403,15 @@ async fn a_rejected_token_fails_status(#[case] status: u16) {
 /// cases `status` reports the check as not run.
 #[rstest]
 #[case::bad_gateway(
-    "bad_gateway",
     ResponseTemplate::new(502).set_body_raw("<html><body>Bad gateway</body></html>", "text/html")
 )]
-#[case::too_many_requests("too_many_requests", ResponseTemplate::new(429))]
+#[case::too_many_requests(ResponseTemplate::new(429))]
 #[case::rate_limit_exhausted(
-    "rate_limit_exhausted",
     ResponseTemplate::new(403).insert_header("x-ratelimit-remaining", "0")
 )]
 #[tokio::test]
 async fn a_github_that_cannot_answer_now_leaves_unreleased_unchecked(
-    #[case] label: &str,
+    #[context] ctx: Context,
     #[case] answer: ResponseTemplate,
 ) {
     let output = status_with_tag_lookup(answer).await;
@@ -421,10 +419,7 @@ async fn a_github_that_cannot_answer_now_leaves_unreleased_unchecked(
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
     assert!(value["unreleased"].is_null(), "{value}");
     let reason = value["unreleased_unchecked"].as_str().expect("reason");
-    insta::with_settings!({
-        snapshot_suffix => label,
-        prepend_module_to_snapshot => false,
-    }, {
-        insta::assert_snapshot!(reason);
-    });
+    let mut settings = tag_snapshot_settings(ctx.description.expect("case description"));
+    settings.set_prepend_module_to_snapshot(false);
+    settings.bind(|| assert_snapshot!(reason));
 }
