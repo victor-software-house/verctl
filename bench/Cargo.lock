@@ -144,26 +144,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
-name = "bon"
-version = "3.11.0"
+name = "bok"
+version = "0.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ed3b5bb051fa6dea4d3c76a53381fc77e0db320d30da832cdd1d5c1257b2206"
+checksum = "16fc0c7518b01a19b2fb91fc92e803cf6eafd52abc4f785b12540f9bbf3c8abf"
 dependencies = [
- "bon-macros",
+ "bok-macros",
 ]
 
 [[package]]
-name = "bon-macros"
-version = "3.11.0"
+name = "bok-macros"
+version = "0.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b8a07831e6b0d9038b116b052b6534bfb96d7a2363c77dcb3a141368bec7b42"
+checksum = "5946753344418b59805b9feb349fb488268ef98e3bae223fce038dae475ac4c2"
 dependencies = [
- "darling",
- "ident_case",
- "prettyplease",
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+ "toml_edit",
 ]
 
 [[package]]
@@ -338,9 +336,9 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "ctl-core"
-version = "0.9.0-rc.14"
+version = "0.9.0-rc.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ffd793050e05b11f577a07e1a768580b483e29e627968c0e68627af7a378e8f9"
+checksum = "973274df9741fdb719483944129ba3b5cd6defe1a48ba11c950472b784c7e3ad"
 dependencies = [
  "ctl-forge",
  "ctl-git",
@@ -353,11 +351,11 @@ dependencies = [
 
 [[package]]
 name = "ctl-forge"
-version = "0.9.0-rc.14"
+version = "0.9.0-rc.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c08a31800ecf000dce9c62985255e8160a0b3f3037e2add56cbb3525a8e9a188"
+checksum = "bbf40989d674d1797c87ba4dbb3b0056db421494665ef13fdc99363159c5d586"
 dependencies = [
- "bon",
+ "bok",
  "ctl-text",
  "reqwest",
  "shell-words",
@@ -366,9 +364,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-git"
-version = "0.9.0-rc.14"
+version = "0.9.0-rc.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddff3ae42330020b83bc9bcccc756daecb079e3ef5853eb5db312b0b4bf819be"
+checksum = "3a5f9da4a2d25c1cf7376a3ead85c884c53464370108a14505e599cf7eda7c66"
 dependencies = [
  "gix",
  "thiserror",
@@ -376,9 +374,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-input"
-version = "0.9.0-rc.14"
+version = "0.9.0-rc.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c8ddc4ec681c69ea7b5726ebd2a8857e2303c553d3f1db8c33088dd7e1b39d07"
+checksum = "5c66b93ab79c3447b99a662f6910db862cc30477554be4c7c5665d43da781e21"
 dependencies = [
  "document-features",
  "garde",
@@ -390,43 +388,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-text"
-version = "0.9.0-rc.14"
+version = "0.9.0-rc.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "950e4ed794e890d46948c2261955195b83652c1f823276a35ec3093be3a26904"
-
-[[package]]
-name = "darling"
-version = "0.24.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed17f5901b6630b993ca003def43f2f8ef4014fc13b047b57aad617ff32bc2ec"
-dependencies = [
- "darling_core",
- "darling_macro",
-]
-
-[[package]]
-name = "darling_core"
-version = "0.24.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6837e2cf7485aaae18f86181d2f0e9a7ed297a025e220aeabf63fdebd3a2ddff"
-dependencies = [
- "ident_case",
- "proc-macro2",
- "quote",
- "strsim",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "darling_macro"
-version = "0.24.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ac7135c3ef02b2f7833bbeb1be5ba7f966dcde8a87c6b87f65a778d71a02785"
-dependencies = [
- "darling_core",
- "quote",
- "syn 3.0.10",
-]
+checksum = "bf9ddf6a93ce0873855aec5c07194c5f72a7c0a426f9cc678168b9a032cb35e1"
 
 [[package]]
 name = "defmt"
@@ -1639,12 +1603,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ident_case"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
-
-[[package]]
 name = "idna"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2040,16 +1998,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d83eb9bc6d8e5cf568e7a1101d60ee05e81ed50ea106026f3d18deeb046d7661"
 dependencies = [
  "zerovec",
-]
-
-[[package]]
-name = "prettyplease"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bfe0f4c752e450fc2faf62654f1c134747922825d5b04ca717b8874f41a40c0"
-dependencies = [
- "proc-macro2",
- "syn 3.0.10",
 ]
 
 [[package]]
@@ -2576,12 +2524,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
-name = "strsim"
-version = "0.11.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
-
-[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2728,9 +2670,9 @@ dependencies = [
 
 [[package]]
 name = "toml_edit"
-version = "0.25.21+spec-1.1.0"
+version = "0.25.22+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88497dab46de5bf343ec66b05c251e48c6213f3e9170c70a70a823f7abe886a4"
+checksum = "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
 dependencies = [
  "indexmap",
  "toml_datetime",
