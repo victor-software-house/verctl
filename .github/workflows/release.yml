@@ -122,7 +122,7 @@ on:
       mise-version:
         description: The mise that installs the caller's tools, verctl included.
         type: string
-        default: 2026.12.15
+        default: 2026.12.18
       mise-env:
         description: MISE_ENV for every job.
         type: string

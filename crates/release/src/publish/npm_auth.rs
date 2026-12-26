@@ -173,12 +173,9 @@ where
                 && is_public_npm_registry(&npm.registry)
                 && get_env("GITHUB_REPOSITORY_VISIBILITY")
                     .is_some_and(|v| v.eq_ignore_ascii_case("public"));
-            if eligible {
-                npm_package_is_public(&npm.registry, &packed.name, &auth.token)?
+            eligible
+                && npm_package_is_public(&npm.registry, &packed.name, &auth.token)?
                     .unwrap_or(npm.access == NpmAccess::Public)
-            } else {
-                false
-            }
         }
     };
     if !should_sign {
