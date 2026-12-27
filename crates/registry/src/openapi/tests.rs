@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use anyhow::anyhow;
-use serde_json::{Value, json};
+use rstest::rstest;
+use serde_json::json;
 use tokio::task::spawn_blocking;
 use verctl_core::lookup;
 use verctl_test_support::{SnapshotScope, Suite};
@@ -41,9 +42,13 @@ fn contract_report_separates_clean_drift_and_outage() {
     let out = dir.path().join("nested/report.json");
     drift.write_json(&out).expect("write json report");
     let raw = dir.read("nested/report.json");
-    let parsed: Value = serde_json::from_str(&raw).expect("valid json");
-    assert_eq!(parsed["ecosystem"], "npm");
-    assert_eq!(parsed["status"], "drift");
+    insta::assert_snapshot!(raw, @r#"
+    {
+      "ecosystem": "npm",
+      "status": "drift",
+      "detail": "missing POST /oidc"
+    }
+    "#);
 }
 
 #[tokio::test]
@@ -112,8 +117,13 @@ async fn fetch_text_resilient_retries_transient_503_and_429_and_classifies_persi
         });
 }
 
-#[test]
-fn missing_properties_respects_ref_resolution_policy() {
+#[rstest]
+#[case::resolve_refs(PropertyCheck::ResolveRefs, &["local_broken", "external_ref", "absent"])]
+#[case::key_present(PropertyCheck::KeyPresent, &["absent"])]
+fn missing_properties_respects_ref_resolution_policy(
+    #[case] policy: PropertyCheck,
+    #[case] expected_missing: &[&str],
+) {
     let spec = json!({
         "components": {
             "schemas": {
@@ -130,14 +140,10 @@ fn missing_properties_respects_ref_resolution_policy() {
     });
     let expected = &["local_ok", "local_broken", "external_ref", "absent"];
 
-    let strict_api = OpenApiSpec::builder().root(&spec).build();
-    let strict: Vec<&str> = strict_api.missing_properties(&schema, expected).collect();
-    assert_eq!(strict, vec!["local_broken", "external_ref", "absent"]);
-
-    let key_only_api = OpenApiSpec::builder()
+    let api = OpenApiSpec::builder()
         .root(&spec)
-        .property_check(PropertyCheck::KeyPresent)
+        .property_check(policy)
         .build();
-    let key_only: Vec<&str> = key_only_api.missing_properties(&schema, expected).collect();
-    assert_eq!(key_only, vec!["absent"]);
+    let missing: Vec<&str> = api.missing_properties(&schema, expected).collect();
+    assert_eq!(missing, expected_missing);
 }

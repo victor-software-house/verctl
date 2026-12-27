@@ -66,23 +66,40 @@ fn extra_strict_hosts_promotes_legacy_host() {
 }
 
 #[rstest]
-#[case::unset(None, PqPolicy::StrictForCapable)]
-#[case::yes(Some("yes"), PqPolicy::StrictAll)]
-#[case::strict(Some("STRICT"), PqPolicy::StrictAll)]
-#[case::allow_legacy(Some("allow-legacy"), PqPolicy::AllowLegacy)]
-#[case::no(Some("no"), PqPolicy::AllowLegacy)]
-fn policy_parses_env(#[case] raw: Option<&str>, #[case] expected: PqPolicy) {
+#[case::unset(None, PqPolicy::StrictForCapable, "strict-for-capable")]
+#[case::canonical_default(
+    Some("strict-for-capable"),
+    PqPolicy::StrictForCapable,
+    "strict-for-capable"
+)]
+#[case::canonical_strict_all(Some("strict-all"), PqPolicy::StrictAll, "strict-all")]
+#[case::yes(Some("yes"), PqPolicy::StrictAll, "strict-all")]
+#[case::strict(Some("  STRICT  "), PqPolicy::StrictAll, "strict-all")]
+#[case::allow_legacy(Some("allow-legacy"), PqPolicy::AllowLegacy, "allow-legacy")]
+#[case::no(Some("no"), PqPolicy::AllowLegacy, "allow-legacy")]
+fn policy_parses_env(
+    #[case] raw: Option<&str>,
+    #[case] expected: PqPolicy,
+    #[case] expected_display: &str,
+) {
     assert_eq!(PqPolicy::parse_env(raw), expected);
-    assert_ne!(expected.to_string(), "");
+    assert_eq!(expected.to_string(), expected_display);
+    assert_eq!(expected.as_str(), expected_display);
 }
 
 #[rstest]
-#[case::unset(None, PqWarnings::Default)]
-#[case::verbose(Some("VERBOSE"), PqWarnings::Verbose)]
-#[case::silence(Some("silence"), PqWarnings::Silence)]
-#[case::age_silence(Some("SILENCE_I_KNOW_ITS_NOT_SAFE"), PqWarnings::Silence)]
-fn warnings_parse_env(#[case] raw: Option<&str>, #[case] expected: PqWarnings) {
+#[case::unset(None, PqWarnings::Default, "default")]
+#[case::verbose(Some("  VERBOSE "), PqWarnings::Verbose, "verbose")]
+#[case::silence(Some("silence"), PqWarnings::Silence, "silence")]
+#[case::age_silence(Some("SILENCE_I_KNOW_ITS_NOT_SAFE"), PqWarnings::Silence, "silence")]
+fn warnings_parse_env(
+    #[case] raw: Option<&str>,
+    #[case] expected: PqWarnings,
+    #[case] expected_display: &str,
+) {
     assert_eq!(PqWarnings::parse_env(raw), expected);
+    assert_eq!(expected.to_string(), expected_display);
+    assert_eq!(expected.as_str(), expected_display);
 }
 
 #[test]

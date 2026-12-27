@@ -28,7 +28,7 @@ fn sha1_matches_standard_vectors(#[case] input: &[u8], #[case] expected: &str) {
 
 #[rstest]
 #[case::unscoped("demo", true)]
-#[case::scoped("@victor-software-house/libghostty-vt-wasm", true)]
+#[case::scoped("@acme/widget-wasm", true)]
 #[case::url_injection("https://evil.test/pkg", false)]
 #[case::backslash_traversal("@scope/a\\b", false)]
 #[case::dot_prefix(".hidden", false)]
@@ -53,8 +53,8 @@ fn clean_version_strips_prefix_and_build_metadata(#[case] raw: &str, #[case] exp
 fn escaping_and_audience_handle_scoped_packages_and_registries() {
     assert_eq!(escaped_package_name("demo"), "demo", "unscoped");
     assert_eq!(
-        escaped_package_path("@victor-software-house/libghostty-vt-wasm"),
-        "/@victor-software-house%2flibghostty-vt-wasm",
+        escaped_package_path("@acme/widget-wasm"),
+        "/@acme%2fwidget-wasm",
         "scoped path"
     );
     assert_eq!(
