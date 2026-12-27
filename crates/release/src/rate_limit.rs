@@ -15,6 +15,8 @@
 
 use std::time::{Duration, SystemTime};
 
+use bok::Getters;
+
 /// Default burst size for crates.io `LimitedAction::PublishNew`.
 pub(crate) const PUBLISH_NEW_BURST: u32 = 5;
 
@@ -28,11 +30,16 @@ pub(crate) const PUBLISH_UPDATE_BURST: u32 = 30;
 pub(crate) const PUBLISH_UPDATE_REFILL: Duration = Duration::from_mins(1);
 
 /// Leaky bucket matching crates.io's `take_token` semantics.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Getters)]
 pub(crate) struct Bucket {
+    /// The configured burst size.
     burst: u32,
+    /// The configured refill interval.
+    #[bok(copy)]
     refill: Duration,
+    #[bok(skip)]
     tokens: u32,
+    #[bok(skip)]
     last_refill: Option<SystemTime>,
 }
 
@@ -58,18 +65,6 @@ impl Bucket {
             tokens: burst,
             last_refill: None,
         }
-    }
-
-    /// The configured burst size.
-    #[must_use]
-    pub(crate) const fn burst(&self) -> u32 {
-        self.burst
-    }
-
-    /// The configured refill interval.
-    #[must_use]
-    pub(crate) const fn refill(&self) -> Duration {
-        self.refill
     }
 
     /// How long to wait before the next upload, or `None` when a token is

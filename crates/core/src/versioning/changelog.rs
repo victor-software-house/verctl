@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use askama::Template;
+use bok::With;
 use serde::Serialize;
 
 mod templates;
@@ -63,7 +64,7 @@ pub struct Dependency {
 }
 
 /// The data one fragment contributes to a release entry.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, With)]
 pub struct ReleaseInput {
     /// The fragment's first paragraph: every line before the first blank one.
     pub summary: String,
@@ -94,7 +95,7 @@ impl ReleaseInput {
 /// Structured single-entry context supporting optional subsystem scopes,
 /// merged pull request links (from superseded candidate fragments), and
 /// migration instructions.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, With)]
 pub struct ReleaseEntryInput {
     /// Optional subsystem prefix rendered bold before the summary.
     pub scope: Option<String>,

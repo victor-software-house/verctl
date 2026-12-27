@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::{fs, iter, slice};
 
 use anyhow::{Context, Result, ensure};
+use bok::With;
 use ctl_core::formatdoc;
 use ctl_core::text::StrExt;
 use semver::Version;
@@ -112,7 +113,8 @@ where
 
 /// Rendering options for `CHANGELOG.md` sections and structured Version PR
 /// previews.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, With)]
+#[bok(const_fn)]
 pub struct SectionOptions<'a> {
     /// Optional ISO `YYYY-MM-DD` date written in each section heading.
     pub date: Option<&'a str>,
@@ -493,15 +495,15 @@ pub fn write_changelogs_with_dependencies(
         summary: None,
         template: None,
     };
-    write_changelogs_with_options(
-        config,
-        root,
-        plan,
-        fragments,
-        origins,
-        dependencies,
-        &options,
-    )
+    write_changelogs_with_options()
+        .config(config)
+        .root(root)
+        .plan(plan)
+        .fragments(fragments)
+        .origins(origins)
+        .dependencies(dependencies)
+        .options(&options)
+        .call()
 }
 
 /// Like [`write_changelogs_with_dependencies`], rendering each package's
@@ -511,6 +513,7 @@ pub fn write_changelogs_with_dependencies(
 /// # Errors
 ///
 /// Returns an error under the conditions of [`write_changelogs_with`].
+#[bok::builder]
 pub fn write_changelogs_with_options(
     config: &Config,
     root: &Path,

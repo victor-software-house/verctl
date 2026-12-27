@@ -268,14 +268,14 @@ impl<'a> NpmWebSession<'a> {
         } else {
             EntryMatch::Missing
         };
-        match plan_trust_step(
-            matched,
-            existing.len(),
-            None,
-            TokenPublishState::TrustedOnlyOrUnsupported,
-            EnforcementRequest::Skip,
-            ReconcileMode::Apply,
-        ) {
+        match plan_trust_step()
+            .matched(matched)
+            .existing_count(existing.len())
+            .token_state(TokenPublishState::TrustedOnlyOrUnsupported)
+            .enforcement(EnforcementRequest::Skip)
+            .mode(ReconcileMode::Apply)
+            .call()
+        {
             TrustPlan::AlreadySet
             | TrustPlan::WouldAdd
             | TrustPlan::WouldEnforce

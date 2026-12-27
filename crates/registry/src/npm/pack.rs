@@ -131,8 +131,9 @@ pub fn clean_npm_version(raw: &str) -> Result<String> {
 ///
 /// Returns an error when the pack command fails, produces no `.tgz`, or
 /// manifest validation fails.
+#[bok::builder]
 pub fn pack_publish_document_with(
-    packer: NpmPacker,
+    #[bok(default = NpmPacker::Bun)] packer: NpmPacker,
     manifest_path: &Path,
     expected_name: &str,
     expected_version: &str,
@@ -193,15 +194,14 @@ pub fn pack_publish_document(
     registry: &str,
     dist_tag: &str,
 ) -> Result<PackedNpmPackage> {
-    pack_publish_document_with(
-        NpmPacker::Bun,
-        manifest_path,
-        expected_name,
-        expected_version,
-        access,
-        registry,
-        dist_tag,
-    )
+    pack_publish_document_with()
+        .manifest_path(manifest_path)
+        .expected_name(expected_name)
+        .expected_version(expected_version)
+        .access(access)
+        .registry(registry)
+        .dist_tag(dist_tag)
+        .call()
 }
 
 pub(crate) fn pack_argv(

@@ -372,19 +372,19 @@ impl UploadRunner<'_, '_> {
             self.flush_created();
             stopped(entry, upload, error)
         })?;
-        let mut packed = pack_publish_document_with(
-            npm.packer,
-            &upload.manifest,
-            &upload.name,
-            &upload.version,
-            npm.access.as_str(),
-            &npm.registry,
-            &npm.dist_tag,
-        )
-        .map_err(|error| {
-            self.flush_created();
-            stopped(entry, upload, error)
-        })?;
+        let mut packed = pack_publish_document_with()
+            .packer(npm.packer)
+            .manifest_path(&upload.manifest)
+            .expected_name(&upload.name)
+            .expected_version(&upload.version)
+            .access(npm.access.as_str())
+            .registry(&npm.registry)
+            .dist_tag(&npm.dist_tag)
+            .call()
+            .map_err(|error| {
+                self.flush_created();
+                stopped(entry, upload, error)
+            })?;
         if let Err(error) = maybe_attach_npm_provenance(npm, &resolved, &mut packed) {
             self.flush_created();
             return Err(stopped(entry, upload, error));

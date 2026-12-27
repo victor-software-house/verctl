@@ -265,10 +265,7 @@ pub enum Assets {
 ///
 /// `list` has the Releases list for every tag the plan looks up, so a
 /// run that goes on to release reads it once.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "each argument is one input of the plan; a struct would be built once per call"
-)]
+#[bok::builder]
 pub fn pending(
     config: &Config,
     config_path: &Path,
@@ -351,16 +348,18 @@ pub fn pending(
             packslip_declared_at(root, config_path, &release_commit)
         })?;
         let presence = if listed { Registry::Listed } else { Registry::Missing };
-        states.push(state_of_with(
-            entry,
-            commit,
-            presence,
-            release,
-            &declared,
-            &outputs,
-            &assets_tag,
-            owed,
-        ));
+        states.push(
+            state_of_with()
+                .entry(entry)
+                .commit(commit)
+                .presence(presence)
+                .release(release)
+                .declared(&declared)
+                .outputs(&outputs)
+                .assets_tag(&assets_tag)
+                .maybe_bundle(owed)
+                .call(),
+        );
     }
     let partials = counts
         .into_iter()

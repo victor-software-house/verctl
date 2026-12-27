@@ -2,6 +2,7 @@ use std::fmt;
 use std::time::Duration;
 
 use anyhow::{Context, Error, Result, bail, ensure};
+use bok::With;
 use ctl_core::forge::github::generated::client::{
     ReposCreateReleaseParams, ReposGetReleaseByTagParams, ReposGetReleaseParams,
 };
@@ -35,7 +36,8 @@ pub enum Stage {
 /// published at once for [`ensure_release`].
 ///
 /// Not `#[non_exhaustive]`: `verctl-release` constructs it directly.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, With)]
+#[bok(const_fn)]
 pub struct NewRelease<'a> {
     /// The tag the Release is for.
     pub tag: &'a str,
@@ -88,6 +90,7 @@ pub enum PackageUpload {
 ///
 /// The tag is checked against an existing release only when `upload` is
 /// [`PackageUpload::Shipped`].
+#[bok::builder]
 pub fn ensure_release(
     token: &str,
     repo: &Repo,
@@ -95,7 +98,7 @@ pub fn ensure_release(
     name: &str,
     body: &str,
     sha: &str,
-    upload: PackageUpload,
+    #[bok(default)] upload: PackageUpload,
 ) -> Result<String> {
     let release = NewRelease {
         tag,

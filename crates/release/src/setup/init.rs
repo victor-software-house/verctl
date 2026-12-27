@@ -10,7 +10,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use bok::EnumStr;
+use bok::{EnumStr, With};
 use serde::{Serialize, Serializer};
 use verctl_core::config::Prerelease;
 use verctl_core::repo::Repo;
@@ -396,7 +396,7 @@ impl RepoInspection {
 }
 
 /// Complete resolved inputs controlling what `ver init` plans and writes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, With)]
 pub struct InitOptions {
     /// Running `verctl` version pinned into `mise.toml` and workflow comments.
     pub verctl_version: String,

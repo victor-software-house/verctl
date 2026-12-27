@@ -56,24 +56,22 @@ pub(super) fn state_of(
     assets_tag: &str,
     bundle: Option<&str>,
 ) -> PackageState {
-    state_of_with(
-        entry,
-        commit,
-        presence,
-        release,
-        declared,
-        &BTreeMap::new(),
-        assets_tag,
-        bundle,
-    )
+    let empty_outputs = BTreeMap::new();
+    state_of_with()
+        .entry(entry)
+        .commit(commit)
+        .presence(presence)
+        .release(release)
+        .declared(declared)
+        .outputs(&empty_outputs)
+        .assets_tag(assets_tag)
+        .maybe_bundle(bundle)
+        .call()
 }
 
 /// One package's state at its release commit, expanding multi-file `raw`
 /// target `outputs`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "internal helper mirroring state_of with resolved target outputs"
-)]
+#[bok::builder]
 pub(super) fn state_of_with(
     entry: &publish::Entry,
     commit: VersionCommit,

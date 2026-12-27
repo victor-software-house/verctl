@@ -168,6 +168,7 @@ pub fn update_pr(token: &str, repo: &Repo, number: u64, title: &str, body: &str)
 /// Returns an error when the GitHub client cannot be built or the create
 /// request fails, for example when `head` does not exist.
 /// It also returns one when the response carries no URL.
+#[bok::builder]
 pub fn create_pr(
     token: &str,
     repo: &Repo,

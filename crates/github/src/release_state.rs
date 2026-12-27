@@ -1,6 +1,7 @@
 use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail, ensure};
+use bok::Getters;
 use ctl_core::forge::github::GitHubClient;
 use ctl_core::forge::github::generated::client::{
     GitGetTagParams, ReposGetReleaseByTagParams, ReposListReleasesParams,
@@ -187,28 +188,39 @@ pub(crate) async fn release_state_for_with(
 }
 
 /// The part of a Release verctl reads, draft or published.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Getters)]
 pub struct ReleaseRecord {
+    /// The Release's id.
     pub(crate) id: u64,
+    /// The Release's HTML URL.
+    #[bok(rename = "url")]
     pub(crate) html_url: String,
+    #[bok(skip)]
     pub(crate) tag_name: String,
     #[serde(default)]
+    #[bok(skip)]
     pub(crate) name: Option<String>,
     /// The commit or branch the tag is created at when the Release is
     /// published. GitHub reports it for every Release. A server that does not
     /// report it names no commit, so a draft without it is stale.
     #[serde(default)]
+    #[bok(skip)]
     pub(crate) target_commitish: String,
+    #[bok(skip)]
     pub(crate) draft: bool,
     /// Reported by GitHub for every Release. A server that does not report
     /// it keeps the Release mutable.
     #[serde(default)]
+    #[bok(skip)]
     pub(crate) immutable: bool,
     /// The notes. GitHub reports `null` for a Release with none.
     #[serde(default)]
+    #[bok(skip)]
     pub(crate) body: Option<String>,
     #[serde(default)]
+    #[bok(skip)]
     pub(crate) upload_url: String,
+    #[bok(skip)]
     pub(crate) assets: Vec<ForgeAsset>,
 }
 
@@ -236,18 +248,6 @@ impl ReleaseRecord {
             upload_url: release.upload_url.unwrap_or_default(),
             assets,
         }
-    }
-
-    /// The Release's id.
-    #[must_use]
-    pub const fn id(&self) -> u64 {
-        self.id
-    }
-
-    /// The Release's HTML URL.
-    #[must_use]
-    pub fn url(&self) -> &str {
-        &self.html_url
     }
 
     /// The names of the assets whose upload completed.

@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::{fmt, fs};
 
 use anyhow::{Result, bail};
+use bok::Getters;
 use serde_json::Value;
 
 mod parse;
@@ -113,7 +114,7 @@ impl Entry {
 /// One rule decides which lockfile entry records it, for `check` when it
 /// explains a lockfile change and for the version step when it decides whether
 /// a lockfile owner has anything to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Getters)]
 pub struct Member {
     /// The member's manifest. It and the lockfile directory passed to
     /// [`Member::records`] are relative to one root, or absolute under it.
@@ -132,18 +133,6 @@ impl Member {
             manifest: manifest.into(),
             names,
         }
-    }
-
-    /// The member's manifest.
-    #[must_use]
-    pub fn manifest(&self) -> &Path {
-        &self.manifest
-    }
-
-    /// The package names a lockfile may record this member under.
-    #[must_use]
-    pub fn names(&self) -> &BTreeSet<String> {
-        &self.names
     }
 
     /// The directory a JavaScript lockfile at `lock_dir` names this member

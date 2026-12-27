@@ -100,16 +100,16 @@ impl<'suite> Repo<'suite> {
             summary: header.as_ref().map(|hdr| hdr.summary.as_str()),
             template: None,
         };
-        release::write_changelogs_with_options(
-            &config,
-            root,
-            &plan,
-            &shown,
-            &origins,
-            &dep_entries,
-            &options,
-        )
-        .expect("changelogs");
+        release::write_changelogs_with_options()
+            .config(&config)
+            .root(root)
+            .plan(&plan)
+            .fragments(&shown)
+            .origins(&origins)
+            .dependencies(&dep_entries)
+            .options(&options)
+            .call()
+            .expect("changelogs");
         release::consume_fragments(release::contributing_fragments(&plan, &fragments))
             .expect("consume");
     }

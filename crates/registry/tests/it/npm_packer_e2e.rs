@@ -64,15 +64,15 @@ async fn real_packers_pack_and_publish_to_mock_registry(
     let dir = seed_package(&suite, label, packer);
     let manifest_path = dir.join("package.json");
     let outcome = spawn_blocking(move || {
-        let packed = pack_publish_document_with(
-            packer,
-            &manifest_path,
-            "@verctl-e2e/demo",
-            "1.2.3",
-            "public",
-            &uri,
-            "latest",
-        )?;
+        let packed = pack_publish_document_with()
+            .packer(packer)
+            .manifest_path(&manifest_path)
+            .expected_name("@verctl-e2e/demo")
+            .expected_version("1.2.3")
+            .access("public")
+            .registry(&uri)
+            .dist_tag("latest")
+            .call()?;
         npm_publish(&uri, "e2e-token", &packed, None)
     })
     .await

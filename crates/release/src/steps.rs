@@ -18,7 +18,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
-use bok::EnumStr;
+use bok::{EnumStr, With};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
@@ -60,7 +60,7 @@ impl StepPlan {
 }
 
 /// One package entry inside [`StepPlan`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, With)]
 #[non_exhaustive]
 pub struct StepPlanPackage {
     /// Package name from `.config/ver.toml`.
@@ -101,7 +101,8 @@ impl StepPlanPackage {
 }
 
 /// Package-scoped metadata exported through `VERCTL_*` variables to a step.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, With)]
+#[bok(const_fn)]
 #[non_exhaustive]
 pub struct StepTarget<'a> {
     /// Package name (`VERCTL_PACKAGE`).

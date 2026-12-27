@@ -186,16 +186,15 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
     )]);
     let signing = BTreeMap::from([("macos-bundle".to_owned(), MacosSigning::Installer)]);
 
-    let state = state_of_with(
-        &entry("demo", "0.4.6"),
-        at("bbb", 0),
-        Registry::Listed,
-        &draft(&["app.pkg", "App.app.zip"]),
-        slice::from_ref(&bundle),
-        &outputs,
-        "v0.4.6",
-        None,
-    );
+    let state = state_of_with()
+        .entry(&entry("demo", "0.4.6"))
+        .commit(at("bbb", 0))
+        .presence(Registry::Listed)
+        .release(&draft(&["app.pkg", "App.app.zip"]))
+        .declared(slice::from_ref(&bundle))
+        .outputs(&outputs)
+        .assets_tag("v0.4.6")
+        .call();
     assert!(!state.complete);
     let pending = group_with(
         vec![state],
@@ -219,16 +218,15 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
         "}
         .trim_end()
     );
-    let nested_state = state_of_with(
-        &entry("demo", "0.4.6"),
-        at("bbb", 0),
-        Registry::Listed,
-        &draft(&[]),
-        slice::from_ref(&bundle),
-        &outputs,
-        "v0.4.6",
-        None,
-    );
+    let nested_state = state_of_with()
+        .entry(&entry("demo", "0.4.6"))
+        .commit(at("bbb", 0))
+        .presence(Registry::Listed)
+        .release(&draft(&[]))
+        .declared(slice::from_ref(&bundle))
+        .outputs(&outputs)
+        .assets_tag("v0.4.6")
+        .call();
     let nested = group_with(
         vec![nested_state],
         &BTreeSet::new(),
@@ -253,16 +251,15 @@ fn multi_file_raw_outputs_emit_all_declared_names_and_asset_paths() {
         "{written}"
     );
 
-    let immutable_state = state_of_with(
-        &entry("demo", "0.4.6"),
-        at("bbb", 0),
-        Registry::Listed,
-        &immutable(&["app.pkg", "App.app.zip"]),
-        &[bundle],
-        &outputs,
-        "v0.4.6",
-        None,
-    );
+    let immutable_state = state_of_with()
+        .entry(&entry("demo", "0.4.6"))
+        .commit(at("bbb", 0))
+        .presence(Registry::Listed)
+        .release(&immutable(&["app.pkg", "App.app.zip"]))
+        .declared(&[bundle])
+        .outputs(&outputs)
+        .assets_tag("v0.4.6")
+        .call();
     assert_eq!(
         immutable_state.shortfall.map(|s| s.assets),
         Some(vec!["app.mobileconfig".to_owned()])
