@@ -2,6 +2,7 @@ use insta::assert_snapshot;
 use rstest::rstest;
 
 use super::*;
+use crate::assets::PQ_TLS_HOSTS_TOML;
 
 fn host_set(items: &[&str]) -> BTreeSet<String> {
     items.iter().map(|host| (*host).to_owned()).collect()
