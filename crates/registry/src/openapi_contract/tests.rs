@@ -44,6 +44,31 @@ fn missing_query_param_and_request_field_are_reported() {
 }
 
 #[test]
+fn missing_pagination_include_and_publish_fields_are_reported() {
+    let mut spec = sample_spec();
+    spec["paths"]["/api/v1/crates/{name}"]["get"]["parameters"] = json!([]);
+    spec["paths"]["/api/v1/crates/{name}/versions"]["get"]["parameters"] = json!([]);
+    spec["components"]["schemas"]["PaginationMeta"]["properties"]
+        .as_object_mut()
+        .unwrap()
+        .remove("next_page");
+    spec["components"]["schemas"]["PublishWarnings"]["properties"]
+        .as_object_mut()
+        .unwrap()
+        .remove("invalid_categories");
+    let message = format!("{:#}", verify(&spec).unwrap_err());
+    insta::assert_snapshot!(message, @"
+    crates.io OpenAPI contract drift detected:
+    - GET /api/v1/crates/{name}/versions missing query parameter `per_page`
+    - GET /api/v1/crates/{name}/versions missing query parameter `sort`
+    - GET /api/v1/crates/{name}/versions 200 `meta` missing `next_page`
+    - GET /api/v1/crates/{name} missing query parameter `include`
+    - PUT /api/v1/crates/new 200 `warnings` missing `invalid_categories`
+    - GET /api/v1/trusted_publishing/github_configs 200 `meta` missing `next_page`
+    ");
+}
+
+#[test]
 fn resolves_path_level_ref_parameters_and_guards_cyclic_refs() {
     let mut spec = sample_spec();
     spec["components"]["parameters"] = json!({

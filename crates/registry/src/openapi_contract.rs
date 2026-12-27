@@ -2,8 +2,9 @@
 //! (`https://crates.io/api/openapi.json`).
 //!
 //! Validates every REST path, query parameter, request body field, and
-//! response property that `verctl-registry` relies on (`owners`, `versions`,
-//! `trusted_publishing/github_configs` list and create, and
+//! response property that `verctl-registry` relies on (`crates/{name}` GET and
+//! PATCH, `owners`, `versions`, `crates/new` PUT,
+//! `trusted_publishing/github_configs` list, create, and delete, and
 //! `ApiErrorResponse`). Offline unit tests prove the verifier in PR CI; a
 //! scheduled and manually dispatched workflow runs [`fetch_and_verify`]
 //! against the live crates.io schema.
@@ -65,6 +66,7 @@ pub fn verify(spec: &Value) -> Result<()> {
     check_versions(spec, &mut problems);
     check_crate_get(spec, &mut problems);
     check_crate_patch(spec, &mut problems);
+    check_crate_publish(spec, &mut problems);
     check_trusted_publishing_list(spec, &mut problems);
     check_trusted_publishing_create(spec, &mut problems);
     check_trusted_publishing_delete(spec, &mut problems);
@@ -112,70 +114,92 @@ fn check_owners(spec: &Value, problems: &mut Vec<String>) {
     }
 }
 
-fn check_versions(spec: &Value, problems: &mut Vec<String>) {
-    let path = "/api/v1/crates/{name}/versions";
-    let Some(schema) = response_schema(spec, path, "get", "200") else {
-        problems.push(format!("missing GET {path} 200 JSON schema"));
-        return;
-    };
-    let Some(items) =
-        property(spec, schema, "versions").and_then(|v| array_element_schema(spec, v))
-    else {
-        problems.push(format!("GET {path} 200 missing `versions[]` schema"));
-        return;
-    };
-    for field in ["num", "trustpub_data"] {
-        if property(spec, items, field).is_none() {
-            problems.push(format!("GET {path} 200 `versions[]` missing `{field}`"));
-        }
-    }
-}
-
-fn check_trusted_publishing_list(spec: &Value, problems: &mut Vec<String>) {
-    let path = "/api/v1/trusted_publishing/github_configs";
+fn has_query_param(spec: &Value, path: &str, method: &str, name: &str) -> bool {
     let path_item = spec.get("paths").and_then(|p| p.get(path));
     let path_params = path_item
         .and_then(|p| p.get("parameters"))
         .and_then(Value::as_array);
     let op_params = path_item
-        .and_then(|p| p.get("get"))
-        .and_then(|g| g.get("parameters"))
+        .and_then(|p| p.get(method))
+        .and_then(|op| op.get("parameters"))
         .and_then(Value::as_array);
-    let has_crate_param = path_params
+    path_params
         .into_iter()
         .chain(op_params)
         .flatten()
         .filter_map(|param| resolve_parameter(spec, param))
         .any(|param| {
-            param.get("name").and_then(Value::as_str) == Some("crate")
+            param.get("name").and_then(Value::as_str) == Some(name)
                 && param.get("in").and_then(Value::as_str) == Some("query")
-        });
-    if !has_crate_param {
+        })
+}
+
+fn check_pagination_meta(spec: &Value, schema: &Value, path: &str, problems: &mut Vec<String>) {
+    let Some(meta) = property(spec, schema, "meta") else {
+        problems.push(format!("GET {path} 200 missing `meta` schema"));
+        return;
+    };
+    for field in ["next_page", "total"] {
+        if property(spec, meta, field).is_none() {
+            problems.push(format!("GET {path} 200 `meta` missing `{field}`"));
+        }
+    }
+}
+
+fn check_versions(spec: &Value, problems: &mut Vec<String>) {
+    let path = "/api/v1/crates/{name}/versions";
+    for param in ["per_page", "sort"] {
+        if !has_query_param(spec, path, "get", param) {
+            problems.push(format!("GET {path} missing query parameter `{param}`"));
+        }
+    }
+    let Some(schema) = response_schema(spec, path, "get", "200") else {
+        problems.push(format!("missing GET {path} 200 JSON schema"));
+        return;
+    };
+    if let Some(items) =
+        property(spec, schema, "versions").and_then(|v| array_element_schema(spec, v))
+    {
+        for field in ["num", "trustpub_data"] {
+            if property(spec, items, field).is_none() {
+                problems.push(format!("GET {path} 200 `versions[]` missing `{field}`"));
+            }
+        }
+    } else {
+        problems.push(format!("GET {path} 200 missing `versions[]` schema"));
+    }
+    check_pagination_meta(spec, schema, path, problems);
+}
+
+fn check_trusted_publishing_list(spec: &Value, problems: &mut Vec<String>) {
+    let path = "/api/v1/trusted_publishing/github_configs";
+    if !has_query_param(spec, path, "get", "crate") {
         problems.push(format!("GET {path} missing query parameter `crate`"));
     }
     let Some(schema) = response_schema(spec, path, "get", "200") else {
         problems.push(format!("missing GET {path} 200 JSON schema"));
         return;
     };
-    let Some(items) =
+    if let Some(items) =
         property(spec, schema, "github_configs").and_then(|c| array_element_schema(spec, c))
-    else {
-        problems.push(format!("GET {path} 200 missing `github_configs[]` schema"));
-        return;
-    };
-    for field in [
-        "id",
-        "repository_owner",
-        "repository_name",
-        "workflow_filename",
-        "environment",
-    ] {
-        if property(spec, items, field).is_none() {
-            problems.push(format!(
-                "GET {path} 200 `github_configs[]` missing `{field}`"
-            ));
+    {
+        for field in [
+            "id",
+            "repository_owner",
+            "repository_name",
+            "workflow_filename",
+            "environment",
+        ] {
+            if property(spec, items, field).is_none() {
+                problems.push(format!(
+                    "GET {path} 200 `github_configs[]` missing `{field}`"
+                ));
+            }
         }
+    } else {
+        problems.push(format!("GET {path} 200 missing `github_configs[]` schema"));
     }
+    check_pagination_meta(spec, schema, path, problems);
 }
 
 fn check_trusted_publishing_create(spec: &Value, problems: &mut Vec<String>) {
@@ -205,6 +229,9 @@ fn check_trusted_publishing_create(spec: &Value, problems: &mut Vec<String>) {
 
 fn check_crate_get(spec: &Value, problems: &mut Vec<String>) {
     let path = "/api/v1/crates/{name}";
+    if !has_query_param(spec, path, "get", "include") {
+        problems.push(format!("GET {path} missing query parameter `include`"));
+    }
     let Some(schema) = response_schema(spec, path, "get", "200") else {
         problems.push(format!("missing GET {path} 200 JSON response schema"));
         return;
@@ -214,6 +241,26 @@ fn check_crate_get(spec: &Value, problems: &mut Vec<String>) {
         .is_some();
     if !has_trustpub {
         problems.push(format!("GET {path} 200 missing `crate.trustpub_only`"));
+    }
+}
+
+fn check_crate_publish(spec: &Value, problems: &mut Vec<String>) {
+    let path = "/api/v1/crates/new";
+    let Some(schema) = response_schema(spec, path, "put", "200") else {
+        problems.push(format!("missing PUT {path} 200 JSON response schema"));
+        return;
+    };
+    if property(spec, schema, "crate").is_none() {
+        problems.push(format!("PUT {path} 200 missing `crate`"));
+    }
+    let Some(warnings) = property(spec, schema, "warnings") else {
+        problems.push(format!("PUT {path} 200 missing `warnings`"));
+        return;
+    };
+    for field in ["invalid_categories", "invalid_badges", "other"] {
+        if property(spec, warnings, field).is_none() {
+            problems.push(format!("PUT {path} 200 `warnings` missing `{field}`"));
+        }
     }
 }
 
