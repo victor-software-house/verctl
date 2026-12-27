@@ -20,15 +20,15 @@ fn empty_paths_do_not_switch_head() {
         owner: "victor-software-house".into(),
         name: "verctl".into(),
     };
-    let out = crate::commit_branch_and_push(
-        repo.path(),
-        "verctl/release/main",
-        "chore",
-        "unused",
-        &repo_id,
-        &[],
-    )
-    .unwrap();
+    let out = crate::commit_branch_and_push()
+        .root(repo.path())
+        .branch("verctl/release/main")
+        .message("chore")
+        .token("unused")
+        .github(&repo_id)
+        .paths(&[])
+        .call()
+        .unwrap();
     assert_eq!(out, crate::PushOutcome::Empty);
     assert_eq!(repo.git(&["symbolic-ref", "HEAD"]), before);
 }

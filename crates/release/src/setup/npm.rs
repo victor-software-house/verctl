@@ -214,43 +214,37 @@ pub(crate) fn bootstrap_npm(
     mode: Writes,
     explicit_token: Option<&str>,
 ) -> Result<(Vec<publish::Row>, Vec<Row>)> {
-    if packages.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
-    }
     let mut packed_all = Vec::with_capacity(packages.len());
     for pkg in packages {
-        let packed = pack_publish_document_with(
-            pkg.npm.packer,
-            &pkg.manifest,
-            &pkg.name,
-            &pkg.version,
-            pkg.npm.access.as_str(),
-            &pkg.npm.registry,
-            &pkg.npm.dist_tag,
-        )?;
+        let packed = pack_publish_document_with()
+            .packer(pkg.npm.packer)
+            .manifest_path(&pkg.manifest)
+            .expected_name(&pkg.name)
+            .expected_version(&pkg.version)
+            .access(pkg.npm.access.as_str())
+            .registry(&pkg.npm.registry)
+            .dist_tag(&pkg.npm.dist_tag)
+            .call()?;
         packed_all.push((*pkg, packed));
     }
-    bootstrap_packed_npm(
-        &packed_all,
-        repository,
-        workflow,
-        mode,
-        explicit_token,
-        &registry::LISTING_DELAYS,
-        TRUST_CALL_SPACING,
-        |purpose, url| {
+    bootstrap_packed_npm()
+        .packed_all(&packed_all)
+        .repository(repository)
+        .workflow(workflow)
+        .mode(mode)
+        .maybe_explicit_token(explicit_token)
+        .listing_delays(&registry::LISTING_DELAYS)
+        .spacing(TRUST_CALL_SPACING)
+        .open_browser(|purpose, url| {
             open_browser_url(purpose, url);
             Ok(())
-        },
-    )
+        })
+        .call()
 }
 
 /// Testable core of [`bootstrap_npm`] operating over already-packed tarballs
 /// with injectable listing delays, `/trust` spacing, and browser hook.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "injectable test hooks alongside packed targets, repo, workflow, and mode"
-)]
+#[bok::builder]
 pub(crate) fn bootstrap_packed_npm<F>(
     packed_all: &[(&NpmPackage, PackedNpmPackage)],
     repository: &Repo,
@@ -259,11 +253,12 @@ pub(crate) fn bootstrap_packed_npm<F>(
     explicit_token: Option<&str>,
     listing_delays: &[Duration],
     spacing: Duration,
-    mut open_browser: F,
+    open_browser: F,
 ) -> Result<(Vec<publish::Row>, Vec<Row>)>
 where
     F: FnMut(&str, &str) -> Result<()>,
 {
+    let mut open_browser = open_browser;
     if packed_all.is_empty() {
         return Ok((Vec::new(), Vec::new()));
     }

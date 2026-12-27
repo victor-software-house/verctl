@@ -11,6 +11,7 @@ use std::env;
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use bok::With;
 use verctl_core::config::Config;
 use verctl_core::registry_token::{OWNER, SECRET};
 use verctl_github::Repo;
@@ -31,7 +32,8 @@ use crate::{Writes, forge};
 const LIMIT: usize = 5;
 
 /// What `release trust` runs with.
-#[derive(Debug)]
+#[derive(Debug, With)]
+#[bok(const_fn)]
 #[non_exhaustive]
 pub struct Request<'a> {
     /// The crates to handle, or none for every crate the repository uploads
@@ -56,13 +58,6 @@ impl<'a> Request<'a> {
             crates_io,
             policy: TrustpubPolicy::Enforce,
         }
-    }
-
-    /// Override whether `release trust` enforces crates.io `trustpub_only`.
-    #[must_use]
-    pub const fn with_policy(mut self, policy: TrustpubPolicy) -> Self {
-        self.policy = policy;
-        self
     }
 }
 
@@ -222,14 +217,15 @@ fn entry(
     };
     let reconcile_mode =
         if mode.is_dry_run() { ReconcileMode::DryRun } else { ReconcileMode::Apply };
-    match plan_trust_step(
-        matched,
-        entries.len(),
-        Some(LIMIT),
-        token_state,
-        enforcement,
-        reconcile_mode,
-    ) {
+    match plan_trust_step()
+        .matched(matched)
+        .existing_count(entries.len())
+        .entry_limit(LIMIT)
+        .token_state(token_state)
+        .enforcement(enforcement)
+        .mode(reconcile_mode)
+        .call()
+    {
         TrustPlan::AlreadySet => Ok(State::AlreadySet),
         TrustPlan::WouldAdd => Ok(State::WouldAdd),
         TrustPlan::WouldEnforce => Ok(State::WouldEnforce),

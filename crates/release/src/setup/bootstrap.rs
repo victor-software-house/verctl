@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Result, ensure};
+use bok::With;
 use verctl_core::config::Config;
 use verctl_core::registry_token::{self, NewCrates, RegistryToken};
 use verctl_github::Repo;
@@ -36,7 +37,8 @@ use crate::setup::npm::{
 use crate::{Writes, forge};
 
 /// What `release bootstrap` runs with.
-#[derive(Debug)]
+#[derive(Debug, With)]
+#[bok(no_bool_setter)]
 pub struct Request<'a> {
     /// The crates the release may create, or none for every crate crates.io
     /// lacks.
@@ -137,16 +139,16 @@ pub fn run(
     };
     let mut rows = initial_trust_rows(&run, mode, trusted_rows);
     if !selected_npm.is_empty() {
-        append_npm_bootstrap(
-            config,
-            root,
-            repository,
-            &selected_npm,
-            mode,
-            request,
-            &mut run,
-            &mut rows,
-        )?;
+        append_npm_bootstrap()
+            .config(config)
+            .root(root)
+            .maybe_repository(repository)
+            .selected_npm(&selected_npm)
+            .mode(mode)
+            .request(request)
+            .run(&mut run)
+            .rows(&mut rows)
+            .call()?;
     }
     finalize_bootstrap_proof(&mut run, &rows, &crates, request.trustpub_policy);
     Ok((run, rows))
@@ -199,10 +201,7 @@ fn finalize_bootstrap_proof(
     warn_skipped_trustpub_only(policy, crates, &run.created, &mut run.warnings);
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "shares bootstrap context with run_npm_only without introducing a single-use wrapper"
-)]
+#[bok::builder]
 fn append_npm_bootstrap(
     config: &Config,
     root: &Path,

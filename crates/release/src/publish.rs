@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::Result;
-use bok::EnumStr;
+use bok::{EnumStr, With};
 use serde::Serialize;
 use verctl_core::config::Config;
 use verctl_core::registry_token::{self, NewCrates, RegistryToken};
@@ -173,21 +173,21 @@ pub fn plan(config: &Config, root: &Path) -> Result<Plan> {
 ///
 /// Returns an error when [`run_pending`] fails.
 pub fn run(config: &Config, config_path: &Path, root: &Path, mode: Writes) -> Result<Summary> {
-    Ok(run_pending(
-        config,
-        config_path,
-        root,
-        mode,
-        &Scope::default(),
-        Allow::default(),
-        None,
-        CratesIo::PUBLIC,
-    )?
-    .published)
+    Ok(run_pending()
+        .config(config)
+        .config_path(config_path)
+        .root(root)
+        .mode(mode)
+        .scope(&Scope::default())
+        .allow(Allow::default())
+        .crates_io(CratesIo::PUBLIC)
+        .call()?
+        .published)
 }
 
 /// The proofs a run may go past, each refused unless the operator allows it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, With)]
+#[bok(const_fn, no_bool_setter)]
 pub struct Allow {
     /// Publish when `.github/workflows/` at HEAD differs from the default
     /// branch's tip.
@@ -198,7 +198,8 @@ pub struct Allow {
 
 /// What a `release` run leaves out, declares, or starts, beyond the packages
 /// HEAD contains.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, With)]
+#[bok(no_bool_setter)]
 pub struct Scope {
     /// Leave declared assets out of the completeness check and out of the
     /// draft, so the draft is published without them.
@@ -414,10 +415,7 @@ pub(crate) struct PendingRun<'a> {
 /// - A tag, or a published Release, is at a commit other than HEAD.
 /// - A declared tarball is neither on the draft nor in `scope.assets_dir`.
 /// - A draft, asset, publisher, or tag step fails.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "each argument is one input of the release; a struct would be built once per call"
-)]
+#[bok::builder]
 pub fn run_pending(
     config: &Config,
     config_path: &Path,
@@ -506,18 +504,18 @@ pub(crate) fn run_pending_with_burst(
     let token = release::resolve_token()?;
     let release_list = ReleaseList::default();
     let assets = if scope.skip_assets { Assets::Skip } else { Assets::Include };
-    let pending = pending(
-        config,
-        config_path,
-        root,
-        &token,
-        assets,
-        &scope.declared_assets,
-        registry_token,
-        crates_io.index,
-        &scope.new_crates,
-        &release_list,
-    )?;
+    let pending = pending()
+        .config(config)
+        .config_path(config_path)
+        .root(root)
+        .token(&token)
+        .assets(assets)
+        .declared_assets(&scope.declared_assets)
+        .maybe_registry_token(registry_token)
+        .crates_io_index(crates_io.index)
+        .new_crates(&scope.new_crates)
+        .list(&release_list)
+        .call()?;
     let gate = Gate {
         allowed,
         token,

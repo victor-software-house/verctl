@@ -372,15 +372,15 @@ fn apply_version_writes(input: VersionWriteInput<'_>) -> Result<AppliedVersion> 
         &config.pins,
         served,
     )?);
-    let changelogs = release::write_changelogs_with_options(
-        config,
-        root,
-        plan,
-        shown,
-        origins,
-        dep_entries,
-        section_options,
-    )?;
+    let changelogs = release::write_changelogs_with_options()
+        .config(config)
+        .root(root)
+        .plan(plan)
+        .fragments(shown)
+        .origins(origins)
+        .dependencies(dep_entries)
+        .options(section_options)
+        .call()?;
     prepare::run_steps(&legacy_after)?;
     let consume = file_names(consumed);
     let mut paths: Vec<PathBuf> = plan.iter().map(|entry| entry.path.clone()).collect();

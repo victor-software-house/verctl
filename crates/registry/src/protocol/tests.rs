@@ -201,7 +201,14 @@ fn plan_trust_step_covers_crates_io_and_npm_transitions(
     #[case] expected: TrustPlan,
 ) {
     assert_eq!(
-        plan_trust_step(matched, count, limit, token_state, enforcement, mode),
+        plan_trust_step()
+            .matched(matched)
+            .existing_count(count)
+            .maybe_entry_limit(limit)
+            .token_state(token_state)
+            .enforcement(enforcement)
+            .mode(mode)
+            .call(),
         expected
     );
 }

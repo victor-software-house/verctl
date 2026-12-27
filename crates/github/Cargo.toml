@@ -16,6 +16,7 @@ rustdoc-args = ["--cap-lints", "warn"]
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
+bok = { workspace = true, features = ["builder", "getters", "with"] }
 bytes.workspace = true
 ctl-core = { workspace = true, features = [
   "forge-blocking",

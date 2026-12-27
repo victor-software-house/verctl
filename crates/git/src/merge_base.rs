@@ -4,6 +4,7 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
+use bok::Getters;
 use gix::ObjectId;
 use gix::bstr::ByteSlice;
 use gix::objs::tree::EntryKind;
@@ -97,12 +98,19 @@ fn canonicalize_deepest_ancestor(path: &Path) -> Option<PathBuf> {
 /// The tree at the merge-base of HEAD and the pull request's base, and the
 /// paths the working tree changes against it. The content check for a Version
 /// PR replays the version step on this tree.
-#[derive(Debug)]
+#[derive(Debug, Getters)]
 pub struct MergeBase {
+    #[bok(skip)]
     repo: gix::Repository,
+    /// The working tree's root, canonical.
     workdir: PathBuf,
+    /// Full hex SHA of the merge-base commit.
     base_sha: String,
+    #[bok(skip)]
     files: BTreeMap<String, (ObjectId, EntryKind)>,
+    /// Each path, relative to the working tree's root, that differs from the
+    /// merge-base. A file differs by its bytes, a symlink by its target, and a
+    /// submodule by its commit.
     changed: BTreeSet<String>,
 }
 
@@ -192,26 +200,6 @@ impl MergeBase {
             Some(_) => Worktree::File(self.base_bytes(rel)?.unwrap_or_default()),
         };
         Ok(expected != Worktree::read(&self.workdir.join(rel))?)
-    }
-
-    /// The working tree's root, canonical.
-    #[must_use]
-    pub fn workdir(&self) -> &Path {
-        &self.workdir
-    }
-
-    /// Full hex SHA of the merge-base commit.
-    #[must_use]
-    pub fn base_sha(&self) -> &str {
-        &self.base_sha
-    }
-
-    /// Each path, relative to the working tree's root, that differs from the
-    /// merge-base. A file differs by its bytes, a symlink by its target, and a
-    /// submodule by its commit.
-    #[must_use]
-    pub fn changed(&self) -> &BTreeSet<String> {
-        &self.changed
     }
 
     /// A file's bytes at the merge-base, or `None` when it has no file there.

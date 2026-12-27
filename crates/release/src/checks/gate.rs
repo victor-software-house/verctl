@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use std::{env, thread};
 
 use anyhow::{Context, Result, bail, ensure};
+use bok::With;
 use serde::Serialize;
 use verctl_core::config::Config;
 use verctl_core::env::EventPayload;
@@ -255,7 +256,8 @@ impl Gate {
 }
 
 /// What the gate reads besides the checkout.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, With)]
+#[bok(const_fn)]
 #[non_exhaustive]
 pub struct Settings<'a> {
     /// The crates.io sparse index root, as [`pending::pending`] reads it.
@@ -419,18 +421,17 @@ fn pending_default_releases(
     index: &str,
 ) -> Result<(Vec<PendingRelease>, BTreeSet<String>)> {
     let list = ReleaseList::default();
-    let planned = pending(
-        config,
-        config_path,
-        root,
-        token,
-        Assets::Include,
-        &[],
-        None,
-        index,
-        &NewCrates::Off,
-        &list,
-    )?;
+    let planned = pending()
+        .config(config)
+        .config_path(config_path)
+        .root(root)
+        .token(token)
+        .assets(Assets::Include)
+        .declared_assets(&[])
+        .crates_io_index(index)
+        .new_crates(&NewCrates::Off)
+        .list(&list)
+        .call()?;
     let mut post_tag_members = planned.post_tag_members;
     let candidates = git::release_branch_candidates();
     let baseline = versions::report_with(root, config, Skip::None, &candidates, &candidates)?;

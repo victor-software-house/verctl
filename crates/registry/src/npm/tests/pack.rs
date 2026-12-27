@@ -11,7 +11,7 @@ use crate::npm::pack::{find_packed_tarball, pack_argv};
 use crate::npm::sha1::sha1_hex;
 use crate::npm::{
     clean_npm_version, escaped_package_name, escaped_package_path, inspect_packed_tarball,
-    is_valid_npm_package_name, npm_oidc_audience, rewrite_registry_done_url,
+    is_valid_npm_package_name, npm_oidc_audience, pack_publish_document, rewrite_registry_done_url,
     validate_packed_manifest,
 };
 
@@ -415,5 +415,24 @@ fn inspect_packed_tarball_resolves_effective_dist_tag(
     assert_eq!(
         packed.document["dist-tags"],
         json!({ expected_tag: version })
+    );
+}
+
+#[test]
+fn pack_publish_document_reports_pack_failure_for_missing_manifest() {
+    let suite = Suite::new("registry-npm-pack-wrapper");
+    let dir = suite.scenario("missing");
+    let err = pack_publish_document(
+        &dir.path().join("missing/package.json"),
+        "@acme/demo",
+        "1.0.0",
+        "public",
+        "https://registry.npmjs.org",
+        "latest",
+    )
+    .expect_err("missing manifest must fail packing");
+    assert!(
+        format!("{err:#}").contains("@acme/demo@1.0.0"),
+        "expected coordinate in error, got: {err:#}"
     );
 }

@@ -565,3 +565,72 @@ fn bun_publisher_override_preserves_query_when_pnpm_lockfile_detected() {
         }
     );
 }
+
+#[test]
+fn upload_npm_direct_reports_pack_failure_as_stopped_error() {
+    use verctl_registry::CratesIo;
+
+    use crate::publish::Entry;
+    use crate::publish::burst::{BurstHandling, CrateSlot};
+    use crate::publish::upload::{UploadEnv, UploadRunner};
+
+    let suite = Suite::new("publish-npm-direct-pack-fail");
+    let root = suite.scenario("missing");
+    let npm = NpmUpload {
+        packer: NpmPacker::Bun,
+        registry: "https://registry.npmjs.org".into(),
+        access: NpmAccess::Public,
+        auth: NpmAuth::Token,
+        provenance: NpmProvenance::Never,
+        dist_tag: "latest".into(),
+    };
+    let entry = Entry {
+        name: "@acme/web".into(),
+        version: "1.0.0".into(),
+        noun: "package".into(),
+        label: "bun (npmjs)".into(),
+        argv: Vec::new(),
+    };
+    let upload = Upload {
+        name: "@acme/web".into(),
+        version: "1.0.0".into(),
+        manifest: root.path().join("missing/package.json"),
+        argv: Vec::new(),
+        check: Check::Npm {
+            registry: npm.registry.clone(),
+            name: "@acme/web".into(),
+        },
+        workspace_deps: Vec::new(),
+        npm: Some(npm.clone()),
+    };
+    let mut burst = BurstHandling::release_only();
+    let mut runner = UploadRunner {
+        crates_io: CratesIo::PUBLIC,
+        burst: &mut burst,
+        created: Vec::new(),
+        deferred: Vec::new(),
+        pending_trust: Vec::new(),
+        warnings: Vec::new(),
+    };
+    let upload_env = UploadEnv {
+        token: Some(("NPM_TOKEN", "tok")),
+        registry_token: None,
+        extra: &[],
+        dir: None,
+    };
+    let err = runner
+        .upload_npm_direct(
+            &entry,
+            &upload,
+            &npm,
+            "@acme/web@1.0.0",
+            &upload_env,
+            CrateSlot::Update,
+        )
+        .expect_err("missing manifest dir must fail packing");
+    assert!(
+        format!("{:#}", err.error).contains("@acme/web@1.0.0"),
+        "expected package coordinate in error, got: {:#}",
+        err.error
+    );
+}

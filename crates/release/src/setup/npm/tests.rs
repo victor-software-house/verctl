@@ -263,31 +263,31 @@ async fn bootstrap_packed_npm_handles_dry_run_fresh_upload_conflict_and_already(
     let packed1 = synthetic_packed("@acme/fresh", "0.1.0");
     let packed2 = synthetic_packed("@acme/ready", "0.1.0");
 
-    let (dry_pub, dry_trust) = bootstrap_packed_npm(
-        &[(&p1, packed1.clone()), (&p2, packed2.clone())],
-        &repo,
-        "release.yml",
-        Writes::DryRun,
-        Some("tok"),
-        &[Duration::ZERO],
-        Duration::ZERO,
-        |_, _| Ok(()),
-    )
-    .expect("dry bootstrap");
+    let (dry_pub, dry_trust) = bootstrap_packed_npm()
+        .packed_all(&[(&p1, packed1.clone()), (&p2, packed2.clone())])
+        .repository(&repo)
+        .workflow("release.yml")
+        .mode(Writes::DryRun)
+        .explicit_token("tok")
+        .listing_delays(&[Duration::ZERO])
+        .spacing(Duration::ZERO)
+        .open_browser(|_, _| Ok(()))
+        .call()
+        .expect("dry bootstrap");
     assert_eq!(dry_pub[0].note.as_deref(), Some("would bootstrap"));
     assert_eq!(dry_trust[1], Row::of("@acme/ready", State::WouldAdd));
 
     let (pub_rows, trust_rows) = spawn_blocking(move || {
-        bootstrap_packed_npm(
-            &[(&p1, packed1), (&p2, packed2)],
-            &repo,
-            "release.yml",
-            Writes::Apply,
-            Some("tok"),
-            &[Duration::ZERO],
-            Duration::ZERO,
-            |_, _| Ok(()),
-        )
+        bootstrap_packed_npm()
+            .packed_all(&[(&p1, packed1), (&p2, packed2)])
+            .repository(&repo)
+            .workflow("release.yml")
+            .mode(Writes::Apply)
+            .explicit_token("tok")
+            .listing_delays(&[Duration::ZERO])
+            .spacing(Duration::ZERO)
+            .open_browser(|_, _| Ok(()))
+            .call()
     })
     .await
     .expect("join")
@@ -368,33 +368,31 @@ async fn bootstrap_and_trust_cover_empty_conflict_and_web_login_paths() {
         .unwrap(),
         Vec::new()
     );
-    let (ep, et) = bootstrap_packed_npm(
-        &[],
-        &repo,
-        "release.yml",
-        Writes::Apply,
-        None,
-        &[],
-        Duration::ZERO,
-        |_, _| Ok(()),
-    )
-    .unwrap();
+    let (ep, et) = bootstrap_packed_npm()
+        .packed_all(&[])
+        .repository(&repo)
+        .workflow("release.yml")
+        .mode(Writes::Apply)
+        .listing_delays(&[])
+        .spacing(Duration::ZERO)
+        .open_browser(|_, _| Ok(()))
+        .call()
+        .unwrap();
     assert_eq!(ep, Vec::new());
     assert_eq!(et, Vec::new());
 
     let p = sample_pkg(&uri, "@acme/dup");
     let packed = synthetic_packed("@acme/dup", "0.1.0");
     let (pub_rows, trust_rows) = spawn_blocking(move || {
-        bootstrap_packed_npm(
-            &[(&p, packed)],
-            &repo,
-            "release.yml",
-            Writes::Apply,
-            None,
-            &[Duration::ZERO],
-            Duration::ZERO,
-            |_, _| Ok(()),
-        )
+        bootstrap_packed_npm()
+            .packed_all(&[(&p, packed)])
+            .repository(&repo)
+            .workflow("release.yml")
+            .mode(Writes::Apply)
+            .listing_delays(&[Duration::ZERO])
+            .spacing(Duration::ZERO)
+            .open_browser(|_, _| Ok(()))
+            .call()
     })
     .await
     .expect("join")
@@ -503,5 +501,28 @@ fn run_npm_before_hook_skips_dry_run_and_executes_on_apply() {
             "path": "package.json",
             "publisher": "bun",
         }])
+    );
+}
+
+#[test]
+fn bootstrap_npm_handles_empty_slice_and_surfaces_pack_errors() {
+    let repo = Repo {
+        owner: "acme".to_owned(),
+        name: "repo".to_owned(),
+    };
+    let (pub_rows, trust_rows) =
+        bootstrap_npm(&[], &repo, "release.yml", Writes::DryRun, None).expect("empty bootstrap");
+    assert_eq!(pub_rows, Vec::new());
+    assert_eq!(trust_rows, Vec::new());
+
+    let suite = Suite::new("setup-npm-bootstrap-pack-err");
+    let dir = suite.scenario("missing");
+    let mut pkg = sample_pkg("https://registry.npmjs.org", "@acme/web");
+    pkg.manifest = dir.path().join("missing/package.json");
+    let err = bootstrap_npm(&[&pkg], &repo, "release.yml", Writes::DryRun, None)
+        .expect_err("missing manifest must fail packing");
+    assert!(
+        format!("{err:#}").contains("@acme/web@0.1.0"),
+        "expected package coordinate in error, got: {err:#}"
     );
 }

@@ -376,6 +376,7 @@ pub enum TrustPlan {
 /// Decide the exact next trust reconciliation action from pure registry state
 /// with zero I/O, shared by both crates.io and npm.
 #[must_use]
+#[bok::builder(const)]
 pub const fn plan_trust_step(
     matched: EntryMatch,
     existing_count: usize,

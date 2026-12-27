@@ -223,6 +223,7 @@ pub fn prepare_branch_changes(
 /// - signing (when `commit.gpgsign = true`), writing the commit, or updating
 ///   the branch ref fails;
 /// - the Smart HTTP `git-receive-pack` push fails or times out.
+#[bok::builder]
 pub fn commit_branch_and_push(
     root: &Path,
     branch: &str,

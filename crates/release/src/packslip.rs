@@ -47,7 +47,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fmt};
 
 use anyhow::{Context as _, Result, ensure};
-use bok::EnumStr;
+use bok::{Builder, EnumStr};
 use ctl_core::text::StrExt;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -118,7 +118,8 @@ pub fn declared(config: &Config, plan: &AssetsPlan) -> Vec<Declared> {
 
 /// What `release packslip` signs: the values the release workflow's plan
 /// writes.
-#[derive(Debug)]
+#[derive(Debug, Builder)]
+#[bok(const, no_to_builder)]
 pub struct Request<'a> {
     /// The repository's packslip manifest, a release.toml, from the directory
     /// verctl runs in. When omitted, the packslip lists `bin` and no resource.

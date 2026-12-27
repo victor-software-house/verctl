@@ -160,6 +160,10 @@ impl PqHostLedger {
     ///
     /// Never fails because `tls/hosts.toml` is compiled into static defaults
     /// via `bok::Defaults`.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "preserves fallible public API while embedded ledger loads via compile-time bok::Defaults"
+    )]
     pub fn try_embedded() -> Result<&'static Self> {
         Ok(Self::embedded())
     }
@@ -322,21 +326,21 @@ pub(crate) fn http_client_for_url(url: &str, timeout: Duration) -> Result<Client
 }
 
 fn cached_strict_pq_tls_config() -> Result<ClientConfig> {
-    static STRICT: OnceLock<StdResult<ClientConfig, String>> = OnceLock::new();
-    STRICT
-        .get_or_init(|| strict_pq_tls_config().map_err(|err| format!("{err:#}")))
-        .as_ref()
-        .cloned()
-        .map_err(|msg| anyhow!("{msg}"))
+    static STRICT: OnceLock<ClientConfig> = OnceLock::new();
+    if let Some(cfg) = STRICT.get() {
+        return Ok(cfg.clone());
+    }
+    let cfg = strict_pq_tls_config()?;
+    Ok(STRICT.get_or_init(|| cfg).clone())
 }
 
 fn cached_hybrid_pq_tls_config() -> Result<ClientConfig> {
-    static HYBRID: OnceLock<StdResult<ClientConfig, String>> = OnceLock::new();
-    HYBRID
-        .get_or_init(|| hybrid_pq_tls_config().map_err(|err| format!("{err:#}")))
-        .as_ref()
-        .cloned()
-        .map_err(|msg| anyhow!("{msg}"))
+    static HYBRID: OnceLock<ClientConfig> = OnceLock::new();
+    if let Some(cfg) = HYBRID.get() {
+        return Ok(cfg.clone());
+    }
+    let cfg = hybrid_pq_tls_config()?;
+    Ok(HYBRID.get_or_init(|| cfg).clone())
 }
 
 /// Build a strict PQ-only TLS 1.3 `rustls::ClientConfig` (`X25519MLKEM768` and

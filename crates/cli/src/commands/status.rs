@@ -178,18 +178,18 @@ fn unreleased_state(
     let assets = if args.skip_assets { Assets::Skip } else { Assets::Include };
     Ok(match token {
         Some(token) => {
-            match pending(
-                config,
-                config_path,
-                root,
-                &token,
-                assets,
-                &[],
-                None,
-                &args.crates_io_index,
-                &new_crates,
-                &ReleaseList::default(),
-            ) {
+            match pending()
+                .config(config)
+                .config_path(config_path)
+                .root(root)
+                .token(&token)
+                .assets(assets)
+                .declared_assets(&[])
+                .crates_io_index(&args.crates_io_index)
+                .new_crates(&new_crates)
+                .list(&ReleaseList::default())
+                .call()
+            {
                 Ok(planned) => {
                     if let Some(path) = &args.github_output {
                         pending::write_github_output(&planned, path)?;

@@ -99,16 +99,17 @@ pub(crate) fn release_report(args: &ReleaseArgs) -> Result<ReleaseReport> {
     let new_crates = if args.new_crates { NewCrates::Every } else { NewCrates::Off };
     let mode = args.writes();
     let owner_token = registry_token::owner_token();
-    let run = publish::run_pending(
-        &config,
-        &config_path,
-        root,
-        mode,
-        &scope_of(args, new_crates),
-        allow_of(args),
-        registry_token.as_ref(),
-        crates_io_of(args, owner_token.as_deref()),
-    )?;
+    let scope = scope_of(args, new_crates);
+    let run = publish::run_pending()
+        .config(&config)
+        .config_path(&config_path)
+        .root(root)
+        .mode(mode)
+        .scope(&scope)
+        .allow(allow_of(args))
+        .maybe_registry_token(registry_token.as_ref())
+        .crates_io(crates_io_of(args, owner_token.as_deref()))
+        .call()?;
     if let Some(path) = &args.github_output {
         let staged = matches!(run.outcome, publish::Outcome::AwaitingBootstrap);
         github::write_output(path, &format!("staged={staged}\n"))?;

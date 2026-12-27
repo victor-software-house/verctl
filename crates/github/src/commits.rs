@@ -15,6 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, ensure};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use bok::Builder;
 use ctl_core::forge::github::graphql::{CreateCommitOnBranchRequest, GraphQlFileAddition};
 use ctl_core::forge::github::{GitHubClient, GitHubError, RefUpdateMode};
 use ctl_core::text::StrExt;
@@ -35,7 +36,7 @@ pub struct FileAddition {
 }
 
 /// Inputs for authoring a GitHub-Verified commit on `branch`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Builder)]
 pub struct BranchCommitRequest {
     /// Target branch name without `refs/heads/` (for example
     /// `verctl/release/main`).
@@ -47,8 +48,10 @@ pub struct BranchCommitRequest {
     pub message: String,
     /// Added or modified regular files (and updates to existing `100755`
     /// files).
+    #[bok(default)]
     pub additions: Vec<FileAddition>,
     /// Repository-relative POSIX paths removed from the tree.
+    #[bok(default)]
     pub deletions: Vec<String>,
 }
 

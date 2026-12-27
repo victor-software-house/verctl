@@ -582,7 +582,15 @@ pub fn open_or_update_pr_with_auto_merge(
         let request = build_graphql_commit_request(branch.clone(), pr.message.clone(), prepared);
         github::commit_on_branch(token, &repo, &request)?;
     } else {
-        match git::commit_branch_and_push(root, &branch, &pr.message, token, &repo, paths)? {
+        match git::commit_branch_and_push()
+            .root(root)
+            .branch(&branch)
+            .message(&pr.message)
+            .token(token)
+            .github(&repo)
+            .paths(paths)
+            .call()?
+        {
             PushOutcome::Empty => return Ok(None),
             PushOutcome::Pushed => {}
         }
@@ -610,7 +618,14 @@ pub fn open_or_update_pr_with_auto_merge(
             auto_merge: change,
         }));
     }
-    let created = github::create_pr(token, &repo, &pr.title, &branch, &pr.base, body)?;
+    let created = github::create_pr()
+        .token(token)
+        .repo(&repo)
+        .title(&pr.title)
+        .head(&branch)
+        .base(&pr.base)
+        .body(body)
+        .call()?;
     let change = match auto_merge {
         PrAutoMerge::Enable(method) => {
             github::enable_auto_merge(token, &repo, created.number, method)?;

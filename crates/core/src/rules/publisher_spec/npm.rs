@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use bok::EnumStr;
+use bok::{EnumStr, With};
 
 use crate::config::PublishOptions;
 
@@ -99,7 +99,8 @@ pub enum NpmProvenance {
 }
 
 /// Typed options for any npm-registry publisher (`bun`, `npm`, `pnpm`, `yarn`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, With)]
+#[bok(const_fn)]
 #[non_exhaustive]
 pub struct NpmPublish {
     /// Package visibility override (`public` or `restricted`), or `None` to
