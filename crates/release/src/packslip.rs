@@ -47,6 +47,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fmt};
 
 use anyhow::{Context as _, Result, ensure};
+use bok::EnumStr;
 use ctl_core::text::StrExt;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -246,7 +247,8 @@ fn env_or(name: &str, default: &str) -> String {
 }
 
 /// Where a signed tarball came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
+#[bok(rename_all = "lowercase", copy)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum Source {
@@ -260,10 +262,7 @@ impl Source {
     /// The word the report shows.
     #[must_use]
     pub const fn label(self) -> &'static str {
-        match self {
-            Self::Built => "built",
-            Self::Draft => "draft",
-        }
+        self.as_str()
     }
 }
 

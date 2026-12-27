@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::Result;
+use bok::EnumStr;
 use serde::Serialize;
 use verctl_core::config::Config;
 use verctl_core::registry_token::{self, NewCrates, RegistryToken};
@@ -242,7 +243,8 @@ pub struct Exemption {
 ///
 /// The binary prints each one through [`Check::name`] and matches none, so a
 /// new variant adds no arm there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
+#[bok(rename_all = "kebab-case", copy)]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Check {
@@ -256,10 +258,7 @@ impl Check {
     /// The name the report and the JSON use.
     #[must_use]
     pub const fn name(self) -> &'static str {
-        match self {
-            Self::WorkflowChange => "workflow-change",
-            Self::OffDefaultBranch => "off-default-branch",
-        }
+        self.as_str()
     }
 
     /// The flag that allows it.

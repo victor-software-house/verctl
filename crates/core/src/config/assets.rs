@@ -5,6 +5,7 @@ use std::time::Duration;
 use std::{fmt, fs};
 
 use anyhow::{Context, Result, ensure};
+use bok::EnumStr;
 use ctl_core::text::StrExt;
 use ctl_core::validate::{at_least_one, cannot_be_empty, inside_the_repo};
 use garde::{Error, Validate};
@@ -420,7 +421,8 @@ impl<'de> Visitor<'de> for PackslipVisitor {
 
 /// Where the tarballs' build provenance is attested, which the packslip
 /// links by digest.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", copy, no_from_str)]
 #[non_exhaustive]
 pub enum Attest {
     /// The `publish` job attests the tarballs this run built.
@@ -433,36 +435,12 @@ pub enum Attest {
     False,
 }
 
-impl Attest {
-    /// The word a file, a flag, and a plan output write.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::True => "true",
-            Self::Link => "link",
-            Self::False => "false",
-        }
-    }
-}
-
-impl fmt::Display for Attest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
 impl FromStr for Attest {
     type Err = String;
 
     fn from_str(word: &str) -> Result<Self, String> {
-        match word {
-            "true" => Ok(Self::True),
-            "link" => Ok(Self::Link),
-            "false" => Ok(Self::False),
-            other => Err(format!(
-                "attest must be true, link, or false, not {other:?}"
-            )),
-        }
+        Self::parse_str(word)
+            .ok_or_else(|| format!("attest must be true, link, or false, not {word:?}"))
     }
 }
 

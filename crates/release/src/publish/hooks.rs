@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use bok::EnumStr;
 use serde::Serialize;
 use verctl_core::config::PackageSpec;
 use verctl_core::process;
@@ -36,7 +37,8 @@ pub struct HookPackage {
 }
 
 /// Which publish hook is running.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", copy, no_display, no_from_str)]
 enum HookPhase {
     Before,
     After,
@@ -44,10 +46,7 @@ enum HookPhase {
 
 impl HookPhase {
     const fn label(self) -> &'static str {
-        match self {
-            Self::Before => "before",
-            Self::After => "after",
-        }
+        self.as_str()
     }
 }
 
