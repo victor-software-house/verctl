@@ -103,7 +103,7 @@ pub(crate) fn resolve_schema<'a>(spec: &'a Value, mut node: &'a Value) -> Option
     None
 }
 
-/// Where an OpenAPI parameter sits and how its name is matched.
+/// Where an `OpenAPI` parameter sits and how its name is matched.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ParamLocation {
     /// Query parameter (`in: "query"`, exact name match).
@@ -216,16 +216,14 @@ pub(crate) fn missing_properties<'a>(
     let props = resolve_schema(spec, schema)
         .and_then(|resolved| resolved.get("properties"))
         .and_then(Value::as_object);
-    expected
-        .iter()
-        .copied()
-        .filter(move |&field| match props.and_then(|map| map.get(field)) {
-            None => true,
-            Some(node) => match policy {
+    expected.iter().copied().filter(move |&field| {
+        props
+            .and_then(|map| map.get(field))
+            .is_none_or(|node| match policy {
                 PropertyCheck::ResolveRefs => resolve_schema(spec, node).is_none(),
                 PropertyCheck::KeyPresent => false,
-            },
-        })
+            })
+    })
 }
 
 /// Resolve the `application/json` response schema for `status` on `op`.
