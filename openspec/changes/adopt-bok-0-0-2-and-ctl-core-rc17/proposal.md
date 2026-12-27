@@ -10,16 +10,16 @@ Because `ctl-core` depends on `bok` and `verctl` enforces `multiple-versions = "
 
 A workspace audit of `verctl` found substantial hand-rolled boilerplate that `bok` 0.0.2 replaces directly:
 
-1. `crates/registry` parses `src/http/tls/hosts.toml` at runtime via `toml_edit` with `#[expect(clippy::expect_used)]` instead of compile-time `bok::Defaults`, and its `OpenApiSpec`, `SessionRetryConfig`, `PqPolicy`, and `PqWarnings` types still target `bok` `0.0.1`.
-2. 16 unit enums across `verctl-core`, `verctl-release`, and `verctl-cli` hand-roll `as_str`, `FromStr`, `Display`, and variant arrays.
+1. `crates/registry` parses the embedded `src/http/tls/hosts.toml` at runtime via `toml_edit` with `#[expect(clippy::expect_used)]` instead of compile-time `bok::Defaults`, and its `OpenApiSpec`, `SessionRetryConfig`, `PqPolicy`, and `PqWarnings` types still target `bok` `0.0.1`.
+2. 20 unit enums across `verctl-core`, `verctl-release`, and `verctl-cli` hand-roll `as_str`, `FromStr`, `Display`, and variant arrays.
 3. 5 internal functions carry `#[expect(clippy::too_many_arguments)]` suppressions (`pending`, `run_pending`, `state_of_with`, `bootstrap_packed_npm`, `append_npm_bootstrap`), alongside telescopic option-helper ladders in `verctl-release`, `verctl-github`, and `verctl-core`.
 4. Over 15 config, request, and target structs hand-roll `with_*` setters, getters, or `let mut` initialization blocks.
 
 ## Changes
 
 1. Bump `bok` to `0.0.2` (`default-features = false` in [Cargo.toml][cargo-toml] with per-crate feature selection) and `ctl-core`/`ctl-fixture` to `=0.9.0-rc.17` once `ctl-core` (`CTC-098`) publishes.
-2. Upgrade `verctl-registry` to `bok` 0.0.2: `const` + `start_fn` on `OpenApiSpec`, `const_fn` on `SessionRetryConfig`, `trim` + `const fn parse_str` on `PqPolicy`/`PqWarnings`, and compile-time `bok::Defaults` on `PqHostLedger` (deleting runtime `toml_edit` parsing and `expect_used`).
-3. Derive `bok::EnumStr` across all 16 hand-rolled unit enums in `verctl-core`, `verctl-release`, and `verctl-cli`.
+2. Upgrade `verctl-registry` to `bok` 0.0.2: `const` + `start_fn` on `OpenApiSpec`, `const_fn` on `SessionRetryConfig`, `trim` + `const fn parse_str` on `PqPolicy`/`PqWarnings`, and compile-time `bok::Defaults` on `PqHostLedger::embedded()` (deleting runtime parsing and `expect_used` for the embedded ledger while keeping `PqHostLedger::parse` for `probe::update_hosts_toml`).
+3. Derive `bok::EnumStr` across all 20 hand-rolled unit enums in `verctl-core`, `verctl-release`, and `verctl-cli`.
 4. Adopt `bok::Getters`, `bok::With`, `bok::Builder`, and `#[bok::builder]` across `verctl-core`, `verctl-git`, `verctl-github`, and `verctl-release`, removing all 5 `#[expect(clippy::too_many_arguments)]` suppressions and telescopic helper ladders while keeping `max-fn-params-bools = 0` clean.
 
 ## Capabilities

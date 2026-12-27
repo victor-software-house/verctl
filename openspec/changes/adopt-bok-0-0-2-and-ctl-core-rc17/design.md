@@ -20,14 +20,14 @@ Declare `bok = { version = "0.0.2", default-features = false }` in workspace [Ca
 - **Why it lost:** Adding a `deny.toml` skip compiles two proc-macro versions and creates follow-up cleanup.
   Waiting for `ctl-core` `0.9.0-rc.17` keeps [deny.toml][deny-toml] unchanged with zero skips.
 
-### 2. Wave 1: `verctl-registry` upgrades and all 16 `EnumStr` codecs
+### 2. Wave 1: `verctl-registry` upgrades and all 20 `EnumStr` codecs
 
 1. **`verctl-registry`:**
    - `OpenApiSpec<'a>`: `#[bok(const, no_to_builder, vis = pub(crate))]` with `#[bok(start_fn)]` on `root`.
    - `SessionRetryConfig`: `#[bok(const_fn)]` on `With`.
    - `PqPolicy` and `PqWarnings`: `#[bok(rename_all = "kebab-case", case_insensitive, trim, copy)]` with `pub const fn parse_env` delegating to `Self::parse_str`.
-   - `PqHostLedger`: derive `bok::Defaults` from `src/http/tls/hosts.toml` (`#[bok(key = "strict_pq.hosts")]` and `#[bok(key = "legacy_fallback.hosts")]`), removing runtime `toml_edit` parsing and `#[expect(clippy::expect_used)]`.
-2. **All 16 hand-rolled unit enums via `bok::EnumStr`:**
+   - `PqHostLedger`: derive `bok::Defaults` from `src/http/tls/hosts.toml` (`#[bok(key = "strict_pq.hosts")]` and `#[bok(key = "legacy_fallback.hosts")]`) for `PqHostLedger::embedded()` (normalized via trim, lowercase, and empty filtering), removing runtime `toml_edit` parsing and `#[expect(clippy::expect_used)]` on the embedded path while keeping `PqHostLedger::parse` and `toml_edit` for `probe::update_hosts_toml`.
+2. **All 20 hand-rolled unit enums via `bok::EnumStr`:**
    - `verctl-core`: `Attest`, `IcloudEnvironment`, `AssetFormat`, `MacosSigning`, `NpmPacker`, `NpmAccess`, `NpmAuth`, `NpmProvenance`, `Bump`, `Group` (with aliases), `ReleaseCheck`.
    - `verctl-release`: `ConfigFormat` (with `yml` and `json` aliases and `from_path` via `parse_str`), `PackageEcosystem`, `BuiltinTarget`, `FileAction`, `publish::Check`, `packslip::Source`, `steps::StepOutcome`, `publish::hooks::HookPhase`.
    - `verctl-cli`: `DefaultedOption` (`snake_case`, `VARIANTS`).
@@ -53,7 +53,7 @@ Declare `bok = { version = "0.0.2", default-features = false }` in workspace [Ca
 ### 4. Automatic behaviours and override paths
 
 - `PqHostLedger` embeds `src/http/tls/hosts.toml` at compile time via `bok::Defaults`.
-  Operators override TLS post-quantum (PQ) enforcement at runtime through `VERCTL_PQ_POLICY` (`off` disables strict PQ) and `VERCTL_PQ_WARNINGS`.
+  Operators override TLS post-quantum (PQ) enforcement at runtime through `VERCTL_PQC_REQUIRED` (`allow-legacy`/`no`/`false`/`0` permits classical fallback on every host) and `VERCTL_PQC_WARNINGS` (`silence`/`off`/`0` suppresses fallback warnings).
 - `EnumStr` `#[bok(trim)]` trims surrounding ASCII whitespace on environment and config values (`PqPolicy`, `PqWarnings`, `ConfigFormat`); exact untrimmed checks remain available via `T::NAMES`.
 
 ## Verification

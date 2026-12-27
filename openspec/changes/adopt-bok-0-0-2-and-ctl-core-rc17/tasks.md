@@ -7,9 +7,9 @@ Design: [design.md][design].
 
 - [ ] 1.1 After `ctl-core` `0.9.0-rc.17` publishes to crates.io, bump `bok` to `0.0.2` (`default-features = false`) and `ctl-core`/`ctl-fixture` to `=0.9.0-rc.17` in [Cargo.toml][cargo-toml], update `Cargo.lock`, and enable scoped `bok` features per member crate.
   Verify: `mise run deps` locally and CI `cargo deny check` pass with zero duplicate versions.
-- [ ] 1.2 Upgrade `verctl-registry` to `bok` 0.0.2: `const` + `start_fn` on `OpenApiSpec`, `const_fn` on `SessionRetryConfig`, `trim` + `const fn parse_str` on `PqPolicy`/`PqWarnings`, and compile-time `bok::Defaults` on `PqHostLedger` (deleting runtime `toml_edit` parsing and `expect_used`).
+- [ ] 1.2 Upgrade `verctl-registry` to `bok` 0.0.2: `const` + `start_fn` on `OpenApiSpec`, `const_fn` on `SessionRetryConfig`, `trim` + `const fn parse_str` on `PqPolicy`/`PqWarnings`, and compile-time `bok::Defaults` on `PqHostLedger::embedded()` (removing embedded runtime parsing and `expect_used` while keeping `PqHostLedger::parse` for `probe::update_hosts_toml`).
   Verify: CI `Verify` passes all `verctl-registry` unit, TLS, and OpenAPI contract tests.
-- [ ] 1.3 Derive `bok::EnumStr` across all 16 hand-rolled unit enums in `verctl-core`, `verctl-release`, and `verctl-cli`, preserving all canonical names, aliases, and error messages.
+- [ ] 1.3 Derive `bok::EnumStr` across all 20 hand-rolled unit enums in `verctl-core`, `verctl-release`, and `verctl-cli`, preserving all canonical names, aliases, and error messages.
   Verify: CI `Verify` passes all unit, snapshot, and CLI parsing tests.
 
 ## 2. Wave 2: `Getters`, `With`, `Builder`, and zero `too_many_arguments`

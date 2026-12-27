@@ -14,12 +14,12 @@ Each member crate SHALL enable only the `bok` features it uses, with zero duplic
 
 ### Requirement: TLS host ledger loads defaults at compile time via `bok::Defaults`
 
-`PqHostLedger` in `verctl-registry` SHALL derive `bok::Defaults` from `src/http/tls/hosts.toml` so host lists are validated at compile time with zero runtime TOML parsing and zero `expect_used` suppressions.
+`PqHostLedger::embedded()` in `verctl-registry` SHALL load its default host lists from `src/http/tls/hosts.toml` at compile time via `bok::Defaults`, normalized (trimmed, lowercased, non-empty) with zero `expect_used` suppressions; `PqHostLedger::parse` and `toml_edit` remain for `probe::update_hosts_toml`.
 
 #### Scenario: Strict post-quantum (PQ) and legacy host lists resolve without runtime parsing
 
-- **WHEN** `PqHostLedger::defaults()` is queried for `crates.io` and a legacy host from `src/http/tls/hosts.toml`
-- **THEN** both resolve from compiled static data and `crates/registry/src/http/tls/` contains no `expect_used` suppression
+- **WHEN** `PqHostLedger::embedded()` is queried for `crates.io` and a legacy host from `src/http/tls/hosts.toml`
+- **THEN** both resolve from compiled static data normalized to lowercase and `crates/registry/src/http/tls.rs` contains no `expect_used` suppression
 
 ### Requirement: Unit enum string codecs derive `bok::EnumStr`
 
@@ -27,8 +27,8 @@ Unit enums with canonical string representations in `verctl-core`, `verctl-relea
 
 #### Scenario: Parsing environment values and paths accepts aliases and trimmed whitespace
 
-- **WHEN** `VERCTL_PQ_POLICY=" strict "` is parsed via `PqPolicy::parse_env` and `"ver.yml"` is parsed via `ConfigFormat::from_path`
-- **THEN** `PqPolicy::parse_env` returns `Some(PqPolicy::Strict)` and `ConfigFormat::from_path` returns `Some(ConfigFormat::Yaml)`
+- **WHEN** `VERCTL_PQC_REQUIRED=" strict "` is parsed via `PqPolicy::parse_env(Some(" strict "))` and `"ver.yml"` is parsed via `ConfigFormat::from_path`
+- **THEN** `PqPolicy::parse_env` returns `PqPolicy::StrictAll` and `ConfigFormat::from_path` returns `Some(ConfigFormat::Yaml)`
 
 ### Requirement: Internal multi-argument functions eliminate `too_many_arguments` suppressions
 
