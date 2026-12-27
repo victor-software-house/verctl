@@ -102,7 +102,7 @@ impl StepPlanPackage {
 
 /// Package-scoped metadata exported through `VERCTL_*` variables to a step.
 #[derive(Debug, Clone, Default, PartialEq, Eq, With)]
-#[bok(const_fn)]
+#[bok(const)]
 #[non_exhaustive]
 pub struct StepTarget<'a> {
     /// Package name (`VERCTL_PACKAGE`).

@@ -37,7 +37,7 @@ pub enum Stage {
 ///
 /// Not `#[non_exhaustive]`: `verctl-release` constructs it directly.
 #[derive(Debug, Clone, Copy, With)]
-#[bok(const_fn)]
+#[bok(const)]
 pub struct NewRelease<'a> {
     /// The tag the Release is for.
     pub tag: &'a str,

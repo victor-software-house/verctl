@@ -114,7 +114,7 @@ where
 /// Rendering options for `CHANGELOG.md` sections and structured Version PR
 /// previews.
 #[derive(Debug, Clone, With)]
-#[bok(const_fn)]
+#[bok(const)]
 pub struct SectionOptions<'a> {
     /// Optional ISO `YYYY-MM-DD` date written in each section heading.
     pub date: Option<&'a str>,

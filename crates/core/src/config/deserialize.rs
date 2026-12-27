@@ -6,13 +6,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
 
-use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
-use serde::{Deserialize, Deserializer};
+use serde::de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, forward_to_deserialize_any};
 
-use super::macos::MacosPackage;
 use super::{
-    ArtifactTable, AssetFormat, AssetTarget, Assets, AttachPoints, Attest, CommandField,
-    DriverSpec, Generated, MacosSigning, PackageSpec, Prerelease, Publish, RawOutput, StepTimeout,
+    AssetTarget, Assets, AttachPoints, Attest, CommandField, DriverSpec, Generated, PackageSpec,
+    Prerelease, Publish,
 };
 use crate::asset_rules;
 
@@ -167,70 +166,205 @@ impl<'de> Deserialize<'de> for PackageSpec {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawAssetTarget {
-    runner: Option<String>,
-    os: Option<String>,
-    arch: Option<String>,
-    triple: Option<String>,
-    #[serde(default)]
-    format: Option<AssetFormat>,
-    prepare: Option<Vec<String>>,
-    build: Option<Vec<String>>,
-    name: Option<String>,
-    tarball: Option<String>,
-    #[serde(default)]
-    file: Option<PathBuf>,
-    #[serde(default)]
-    outputs: Option<Vec<RawOutput>>,
-    #[serde(default)]
-    external: bool,
-    #[serde(default)]
-    files: Option<Vec<PathBuf>>,
-    #[serde(default)]
-    packslip: ArtifactTable,
-    #[serde(default)]
-    macos_signing: MacosSigning,
-    #[serde(default)]
-    info_plist: Option<PathBuf>,
-    #[serde(default)]
-    sign: Option<Vec<String>>,
-    #[serde(default)]
-    macos: Option<MacosPackage>,
-    #[serde(default)]
-    timeout_minutes: StepTimeout,
-    #[serde(default)]
-    env: BTreeMap<String, String>,
+struct TrackFormatKeyVisitor<'a, V> {
+    inner: V,
+    saw_format: &'a mut bool,
 }
 
-impl RawAssetTarget {
-    fn into_target(self, id: &str) -> AssetTarget {
-        let format = self
-            .format
-            .unwrap_or_else(|| asset_rules::default_format(id, self.tarball.as_deref()));
-        AssetTarget {
-            runner: self.runner,
-            os: self.os,
-            arch: self.arch,
-            triple: self.triple,
-            format,
-            prepare: self.prepare,
-            build: self.build,
-            name: self.name,
-            tarball: self.tarball,
-            file: self.file,
-            outputs: self.outputs,
-            external: self.external,
-            files: self.files,
-            packslip: self.packslip,
-            macos_signing: self.macos_signing,
-            info_plist: self.info_plist,
-            sign: self.sign,
-            macos: self.macos,
-            timeout_minutes: self.timeout_minutes,
-            env: self.env,
+impl<'de, V: Visitor<'de>> Visitor<'de> for TrackFormatKeyVisitor<'_, V> {
+    type Value = V::Value;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.inner.expecting(formatter)
+    }
+
+    fn visit_str<E: Error>(self, v: &str) -> Result<Self::Value, E> {
+        if v == "format" {
+            *self.saw_format = true;
         }
+        self.inner.visit_str(v)
+    }
+
+    fn visit_borrowed_str<E: Error>(self, v: &'de str) -> Result<Self::Value, E> {
+        if v == "format" {
+            *self.saw_format = true;
+        }
+        self.inner.visit_borrowed_str(v)
+    }
+
+    fn visit_string<E: Error>(self, v: String) -> Result<Self::Value, E> {
+        if v == "format" {
+            *self.saw_format = true;
+        }
+        self.inner.visit_string(v)
+    }
+
+    fn visit_bytes<E: Error>(self, v: &[u8]) -> Result<Self::Value, E> {
+        if v == b"format" {
+            *self.saw_format = true;
+        }
+        self.inner.visit_bytes(v)
+    }
+
+    fn visit_borrowed_bytes<E: Error>(self, v: &'de [u8]) -> Result<Self::Value, E> {
+        if v == b"format" {
+            *self.saw_format = true;
+        }
+        self.inner.visit_borrowed_bytes(v)
+    }
+}
+
+struct TrackFormatKeyDe<'a, D> {
+    inner: D,
+    saw_format: &'a mut bool,
+}
+
+impl<'de, D: Deserializer<'de>> Deserializer<'de> for TrackFormatKeyDe<'_, D> {
+    type Error = D::Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        self.inner.deserialize_any(TrackFormatKeyVisitor {
+            inner: visitor,
+            saw_format: self.saw_format,
+        })
+    }
+
+    fn deserialize_identifier<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        self.inner.deserialize_identifier(TrackFormatKeyVisitor {
+            inner: visitor,
+            saw_format: self.saw_format,
+        })
+    }
+
+    forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+        bytes byte_buf option unit unit_struct newtype_struct seq tuple
+        tuple_struct map struct enum ignored_any
+    }
+}
+
+struct TrackFormatKey<'a, S> {
+    inner: S,
+    saw_format: &'a mut bool,
+}
+
+impl<'de, S: DeserializeSeed<'de>> DeserializeSeed<'de> for TrackFormatKey<'_, S> {
+    type Value = S::Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        self.inner.deserialize(TrackFormatKeyDe {
+            inner: deserializer,
+            saw_format: self.saw_format,
+        })
+    }
+}
+
+struct FormatTrackMapAccess<'a, A> {
+    inner: A,
+    saw_format: &'a mut bool,
+}
+
+impl<'de, A: MapAccess<'de>> MapAccess<'de> for FormatTrackMapAccess<'_, A> {
+    type Error = A::Error;
+
+    fn next_key_seed<K: DeserializeSeed<'de>>(
+        &mut self,
+        seed: K,
+    ) -> Result<Option<K::Value>, Self::Error> {
+        self.inner.next_key_seed(TrackFormatKey {
+            inner: seed,
+            saw_format: self.saw_format,
+        })
+    }
+
+    fn next_value_seed<V: DeserializeSeed<'de>>(
+        &mut self,
+        seed: V,
+    ) -> Result<V::Value, Self::Error> {
+        self.inner.next_value_seed(seed)
+    }
+}
+
+struct FormatTrackVisitor<'a, V> {
+    inner: V,
+    saw_format: &'a mut bool,
+}
+
+impl<'de, V: Visitor<'de>> Visitor<'de> for FormatTrackVisitor<'_, V> {
+    type Value = V::Value;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.inner.expecting(formatter)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        self.inner.visit_map(FormatTrackMapAccess {
+            inner: map,
+            saw_format: self.saw_format,
+        })
+    }
+}
+
+struct FormatTrackDeserializer<'a, D> {
+    inner: D,
+    saw_format: &'a mut bool,
+}
+
+impl<'de, D: Deserializer<'de>> Deserializer<'de> for FormatTrackDeserializer<'_, D> {
+    type Error = D::Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        self.inner.deserialize_any(FormatTrackVisitor {
+            inner: visitor,
+            saw_format: self.saw_format,
+        })
+    }
+
+    fn deserialize_struct<V: Visitor<'de>>(
+        self,
+        name: &'static str,
+        fields: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        self.inner.deserialize_struct(
+            name,
+            fields,
+            FormatTrackVisitor {
+                inner: visitor,
+                saw_format: self.saw_format,
+            },
+        )
+    }
+
+    fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        self.inner.deserialize_map(FormatTrackVisitor {
+            inner: visitor,
+            saw_format: self.saw_format,
+        })
+    }
+
+    forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+        bytes byte_buf option unit unit_struct newtype_struct seq tuple
+        tuple_struct enum identifier ignored_any
+    }
+}
+
+struct AssetTargetSeed<'a>(&'a str);
+
+impl<'de> DeserializeSeed<'de> for AssetTargetSeed<'_> {
+    type Value = AssetTarget;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        let mut saw_format = false;
+        let mut target = AssetTarget::deserialize(FormatTrackDeserializer {
+            inner: deserializer,
+            saw_format: &mut saw_format,
+        })?;
+        if !saw_format {
+            target.format = asset_rules::default_format(self.0, target.tarball.as_deref());
+        }
+        Ok(target)
     }
 }
 
@@ -265,8 +399,7 @@ impl<'de> Visitor<'de> for AssetsVisitor {
                 "generated" => assign_once(&mut generated, "generated", map.next_value()?)?,
                 "attest" => assign_once(&mut attest, "attest", map.next_value()?)?,
                 _ => {
-                    let raw: RawAssetTarget = map.next_value()?;
-                    let target = raw.into_target(&key);
+                    let target = map.next_value_seed(AssetTargetSeed(&key))?;
                     if targets.insert(key.clone(), target).is_some() {
                         return Err(Error::custom(format!("duplicate asset target {key:?}")));
                     }

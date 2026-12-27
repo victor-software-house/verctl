@@ -257,7 +257,7 @@ impl Gate {
 
 /// What the gate reads besides the checkout.
 #[derive(Debug, Clone, Copy, With)]
-#[bok(const_fn)]
+#[bok(const)]
 #[non_exhaustive]
 pub struct Settings<'a> {
     /// The crates.io sparse index root, as [`pending::pending`] reads it.

@@ -1,7 +1,7 @@
 use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail, ensure};
-use bok::Getters;
+use bok::Getter;
 use ctl_core::forge::github::GitHubClient;
 use ctl_core::forge::github::generated::client::{
     GitGetTagParams, ReposGetReleaseByTagParams, ReposListReleasesParams,
@@ -188,39 +188,32 @@ pub(crate) async fn release_state_for_with(
 }
 
 /// The part of a Release verctl reads, draft or published.
-#[derive(Debug, Clone, Deserialize, Getters)]
+#[derive(Debug, Clone, Deserialize, Getter)]
+#[bok(getter(only(id, html_url)))]
 pub struct ReleaseRecord {
     /// The Release's id.
     pub(crate) id: u64,
     /// The Release's HTML URL.
-    #[bok(rename = "url")]
+    #[bok(getter(rename = "url"))]
     pub(crate) html_url: String,
-    #[bok(skip)]
     pub(crate) tag_name: String,
     #[serde(default)]
-    #[bok(skip)]
     pub(crate) name: Option<String>,
     /// The commit or branch the tag is created at when the Release is
     /// published. GitHub reports it for every Release. A server that does not
     /// report it names no commit, so a draft without it is stale.
     #[serde(default)]
-    #[bok(skip)]
     pub(crate) target_commitish: String,
-    #[bok(skip)]
     pub(crate) draft: bool,
     /// Reported by GitHub for every Release. A server that does not report
     /// it keeps the Release mutable.
     #[serde(default)]
-    #[bok(skip)]
     pub(crate) immutable: bool,
     /// The notes. GitHub reports `null` for a Release with none.
     #[serde(default)]
-    #[bok(skip)]
     pub(crate) body: Option<String>,
     #[serde(default)]
-    #[bok(skip)]
     pub(crate) upload_url: String,
-    #[bok(skip)]
     pub(crate) assets: Vec<ForgeAsset>,
 }
 
