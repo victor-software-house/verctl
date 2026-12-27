@@ -130,11 +130,12 @@ fn missing_properties_respects_ref_resolution_policy() {
     });
     let expected = &["local_ok", "local_broken", "external_ref", "absent"];
 
-    let strict_api = OpenApiSpec::builder(&spec).build();
+    let strict_api = OpenApiSpec::builder().root(&spec).build();
     let strict: Vec<&str> = strict_api.missing_properties(&schema, expected).collect();
     assert_eq!(strict, vec!["local_broken", "external_ref", "absent"]);
 
-    let key_only_api = OpenApiSpec::builder(&spec)
+    let key_only_api = OpenApiSpec::builder()
+        .root(&spec)
         .property_check(PropertyCheck::KeyPresent)
         .build();
     let key_only: Vec<&str> = key_only_api.missing_properties(&schema, expected).collect();

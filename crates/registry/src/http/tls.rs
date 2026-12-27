@@ -52,7 +52,7 @@ pub const PQC_STRICT_HOSTS_ENV: &str = "VERCTL_PQC_STRICT_HOSTS";
 
 /// Post-quantum TLS enforcement mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
-#[bok(case_insensitive, trim, copy)]
+#[bok(rename_all = "kebab-case", case_insensitive, copy)]
 pub enum PqPolicy {
     /// Enforce strict PQ-only TLS 1.3 on declared PQ-capable hosts and allow
     /// PQ-first classical fallback with stderr warnings on legacy hosts.
@@ -72,20 +72,15 @@ impl PqPolicy {
     /// Parse [`PQC_REQUIRED_ENV`] setting, defaulting to
     /// [`Self::StrictForCapable`].
     #[must_use]
-    pub const fn parse_env(raw: Option<&str>) -> Self {
-        let Some(text) = raw else {
-            return Self::StrictForCapable;
-        };
-        let Some(policy) = Self::parse_str(text) else {
-            return Self::StrictForCapable;
-        };
-        policy
+    pub fn parse_env(raw: Option<&str>) -> Self {
+        raw.and_then(|text| text.trim().parse().ok())
+            .unwrap_or_default()
     }
 }
 
 /// Warning verbosity when a connection uses classical TLS fallback.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
-#[bok(case_insensitive, trim, copy)]
+#[bok(rename_all = "kebab-case", case_insensitive, copy)]
 pub enum PqWarnings {
     /// Emit one concise stderr warning per non-PQ host.
     #[default]
@@ -100,14 +95,9 @@ pub enum PqWarnings {
 impl PqWarnings {
     /// Parse [`PQC_WARNINGS_ENV`] setting, defaulting to [`Self::Default`].
     #[must_use]
-    pub const fn parse_env(raw: Option<&str>) -> Self {
-        let Some(text) = raw else {
-            return Self::Default;
-        };
-        let Some(warnings) = Self::parse_str(text) else {
-            return Self::Default;
-        };
-        warnings
+    pub fn parse_env(raw: Option<&str>) -> Self {
+        raw.and_then(|text| text.trim().parse().ok())
+            .unwrap_or_default()
     }
 }
 

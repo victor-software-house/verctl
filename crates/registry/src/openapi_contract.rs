@@ -59,7 +59,7 @@ pub fn fetch_and_verify_resilient(
 ///
 /// Returns an error listing every missing path, parameter, or property.
 pub fn verify(spec: &Value) -> Result<()> {
-    let api = OpenApiSpec::builder(spec).build();
+    let api = OpenApiSpec::builder().root(spec).build();
     let mut problems = Vec::new();
     check_owners(api, &mut problems);
     check_versions(api, &mut problems);

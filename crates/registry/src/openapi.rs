@@ -139,9 +139,8 @@ pub(crate) fn finish_contract(ecosystem: &str, problems: &[String]) -> Result<()
 /// Borrowed view over a parsed `OpenAPI` 3.1 document paired with its property
 /// `$ref` validation policy.
 #[derive(Debug, Clone, Copy, Builder)]
-#[bok(const, no_to_builder, vis = pub(crate))]
+#[bok(no_to_builder, vis = pub(crate))]
 pub(crate) struct OpenApiSpec<'a> {
-    #[bok(start_fn)]
     root: &'a Value,
     #[bok(default = PropertyCheck::ResolveRefs)]
     property_check: PropertyCheck,
@@ -311,13 +310,7 @@ impl<'a> EndpointOp<'a> {
             .chain(op_params)
             .flatten()
             .filter_map(|param| self.spec.resolve_parameter(param))
-            .filter(|param| {
-                param
-                    .get("in")
-                    .and_then(Value::as_str)
-                    .and_then(ParamLocation::parse_str)
-                    == Some(location)
-            })
+            .filter(|param| param.get("in").and_then(Value::as_str) == Some(location.as_str()))
             .filter_map(|param| param.get("name").and_then(Value::as_str))
             .collect();
         expected.iter().copied().filter(move |&expected_name| {
