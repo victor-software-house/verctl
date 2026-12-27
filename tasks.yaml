@@ -177,6 +177,23 @@ queue:
     notes:
       - Depends on ctl-core CTC-096 releasing ctl-git and ctl-forge.
 
+  - id: VER-202
+    title: Comply with crates.io 2027-02-01 crate versions API and expand OpenAPI contract
+    scope: crates/registry, openspec
+    outcome: >-
+      verctl-registry sends minimal GET /api/v1/crates/{name}?include= requests,
+      tests post-2027-02-01 null crate fields and paginated /versions responses, and
+      validates every relied-on crates.io query parameter, pagination meta field, and PUT
+      /api/v1/crates/new response against the OpenAPI 3.1 schema.
+    blocked_by: []
+    acceptance:
+      - crates_io_trustpub_only requests GET /api/v1/crates/{name}?include= and parses responses with null versions, keywords, and categories.
+      - crates_io_newest_trust tests cover paginated GET /api/v1/crates/{name}/versions?per_page=1&sort=date responses with non-null meta.next_page and empty versions lists.
+      - verctl-registry's OpenAPI 3.1 contract verifier validates include on GET /api/v1/crates/{name}, per_page/sort/meta on GET /api/v1/crates/{name}/versions, meta on GET /api/v1/trusted_publishing/github_configs, and PUT /api/v1/crates/new 200 crate/warnings schemas.
+    plan: openspec/changes/crates-io-versions-api-compliance/proposal.md
+    links:
+      - https://blog.rust-lang.org/2026/12/18/crates-io-api-crate-versions/
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
