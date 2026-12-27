@@ -155,7 +155,7 @@ impl Error for RegistryError {}
 /// and trust API calls that may encounter `401` 2FA OTP challenges or `429`
 /// rate limits).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, With)]
-#[bok(const_fn)]
+#[bok(const)]
 pub struct SessionRetryConfig {
     /// Maximum `401` interactive OTP approvals before failing.
     pub max_otp_attempts: usize,

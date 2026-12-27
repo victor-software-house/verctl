@@ -122,10 +122,10 @@ fn normalize_hosts(hosts: impl IntoIterator<Item = impl AsRef<str>>) -> BTreeSet
 #[bok(file = "src/http/tls/hosts.toml")]
 pub struct PqHostLedger {
     /// Hostnames verified to negotiate `X25519MLKEM768` and enforced strict.
-    #[bok(key = "strict_pq.hosts", with = |hosts: Vec<String>| normalize_hosts(hosts))]
+    #[bok(key = "strict_pq.hosts", map = |hosts: Vec<String>| normalize_hosts(hosts))]
     pub strict_pq: BTreeSet<String>,
     /// Hostnames known to still require classical TLS fallback.
-    #[bok(key = "legacy_fallback.hosts", with = |hosts: Vec<String>| normalize_hosts(hosts))]
+    #[bok(key = "legacy_fallback.hosts", map = |hosts: Vec<String>| normalize_hosts(hosts))]
     pub legacy_fallback: BTreeSet<String>,
 }
 

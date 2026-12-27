@@ -181,7 +181,10 @@ pub struct AssetTarget {
     pub triple: Option<String>,
     /// Output format of this target's asset: `tar.gz` (default for Unix),
     /// `zip` (default for Windows), or `raw`.
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "super::deserialize::deserialize_target_format"
+    )]
     pub format: AssetFormat,
     /// Ran before `build` for this target alone, in place of the shared
     /// `assets.prepare`, with the same placeholders. Use it when one platform

@@ -33,7 +33,7 @@ const LIMIT: usize = 5;
 
 /// What `release trust` runs with.
 #[derive(Debug, With)]
-#[bok(const_fn)]
+#[bok(const)]
 #[non_exhaustive]
 pub struct Request<'a> {
     /// The crates to handle, or none for every crate the repository uploads

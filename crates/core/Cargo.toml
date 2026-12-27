@@ -16,7 +16,7 @@ rustdoc-args = ["--cap-lints", "warn"]
 [dependencies]
 anyhow.workspace = true
 askama.workspace = true
-bok = { workspace = true, features = ["builder", "enum-str", "getters", "with"] }
+bok = { workspace = true, features = ["builder", "enum-str", "getter", "with"] }
 cargo-config2.workspace = true
 cargo_toml.workspace = true
 ctl-core = { workspace = true, features = ["input", "git", "forge"] }

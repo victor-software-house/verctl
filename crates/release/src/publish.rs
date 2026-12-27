@@ -187,7 +187,7 @@ pub fn run(config: &Config, config_path: &Path, root: &Path, mode: Writes) -> Re
 
 /// The proofs a run may go past, each refused unless the operator allows it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, With)]
-#[bok(const_fn, no_bool_setter)]
+#[bok(const)]
 pub struct Allow {
     /// Publish when `.github/workflows/` at HEAD differs from the default
     /// branch's tip.
@@ -199,7 +199,6 @@ pub struct Allow {
 /// What a `release` run leaves out, declares, or starts, beyond the packages
 /// HEAD contains.
 #[derive(Debug, Clone, Default, PartialEq, Eq, With)]
-#[bok(no_bool_setter)]
 pub struct Scope {
     /// Leave declared assets out of the completeness check and out of the
     /// draft, so the draft is published without them.

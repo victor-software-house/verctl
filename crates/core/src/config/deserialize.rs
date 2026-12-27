@@ -2,19 +2,20 @@
 //! that avoid `#[serde(untagged)]`, `#[serde(flatten)]`, and serde's internal
 //! `Content` buffer.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::mem::DropGuard;
 use std::path::PathBuf;
 
-use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
-use super::macos::MacosPackage;
 use super::{
-    ArtifactTable, AssetFormat, AssetTarget, Assets, AttachPoints, Attest, CommandField,
-    DriverSpec, Generated, MacosSigning, PackageSpec, Prerelease, Publish, RawOutput, StepTimeout,
+    AssetTarget, Assets, AttachPoints, Attest, CommandField, DriverSpec, Generated, PackageSpec,
+    Prerelease, Publish,
 };
-use crate::asset_rules;
+use crate::asset_rules::{self, AssetFormat};
 
 struct CommandFieldVisitor;
 
@@ -167,70 +168,30 @@ impl<'de> Deserialize<'de> for PackageSpec {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawAssetTarget {
-    runner: Option<String>,
-    os: Option<String>,
-    arch: Option<String>,
-    triple: Option<String>,
-    #[serde(default)]
-    format: Option<AssetFormat>,
-    prepare: Option<Vec<String>>,
-    build: Option<Vec<String>>,
-    name: Option<String>,
-    tarball: Option<String>,
-    #[serde(default)]
-    file: Option<PathBuf>,
-    #[serde(default)]
-    outputs: Option<Vec<RawOutput>>,
-    #[serde(default)]
-    external: bool,
-    #[serde(default)]
-    files: Option<Vec<PathBuf>>,
-    #[serde(default)]
-    packslip: ArtifactTable,
-    #[serde(default)]
-    macos_signing: MacosSigning,
-    #[serde(default)]
-    info_plist: Option<PathBuf>,
-    #[serde(default)]
-    sign: Option<Vec<String>>,
-    #[serde(default)]
-    macos: Option<MacosPackage>,
-    #[serde(default)]
-    timeout_minutes: StepTimeout,
-    #[serde(default)]
-    env: BTreeMap<String, String>,
+thread_local! {
+    static SAW_TARGET_FORMAT: Cell<bool> = const { Cell::new(false) };
 }
 
-impl RawAssetTarget {
-    fn into_target(self, id: &str) -> AssetTarget {
-        let format = self
-            .format
-            .unwrap_or_else(|| asset_rules::default_format(id, self.tarball.as_deref()));
-        AssetTarget {
-            runner: self.runner,
-            os: self.os,
-            arch: self.arch,
-            triple: self.triple,
-            format,
-            prepare: self.prepare,
-            build: self.build,
-            name: self.name,
-            tarball: self.tarball,
-            file: self.file,
-            outputs: self.outputs,
-            external: self.external,
-            files: self.files,
-            packslip: self.packslip,
-            macos_signing: self.macos_signing,
-            info_plist: self.info_plist,
-            sign: self.sign,
-            macos: self.macos,
-            timeout_minutes: self.timeout_minutes,
-            env: self.env,
+pub(super) fn deserialize_target_format<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<AssetFormat, D::Error> {
+    SAW_TARGET_FORMAT.set(true);
+    AssetFormat::deserialize(deserializer)
+}
+
+struct AssetTargetSeed<'a>(&'a str);
+
+impl<'de> DeserializeSeed<'de> for AssetTargetSeed<'_> {
+    type Value = AssetTarget;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        let prev = SAW_TARGET_FORMAT.replace(false);
+        let _reset = DropGuard::new(prev, |saved| SAW_TARGET_FORMAT.set(saved));
+        let mut target = AssetTarget::deserialize(deserializer)?;
+        if !SAW_TARGET_FORMAT.get() {
+            target.format = asset_rules::default_format(self.0, target.tarball.as_deref());
         }
+        Ok(target)
     }
 }
 
@@ -265,8 +226,7 @@ impl<'de> Visitor<'de> for AssetsVisitor {
                 "generated" => assign_once(&mut generated, "generated", map.next_value()?)?,
                 "attest" => assign_once(&mut attest, "attest", map.next_value()?)?,
                 _ => {
-                    let raw: RawAssetTarget = map.next_value()?;
-                    let target = raw.into_target(&key);
+                    let target = map.next_value_seed(AssetTargetSeed(&key))?;
                     if targets.insert(key.clone(), target).is_some() {
                         return Err(Error::custom(format!("duplicate asset target {key:?}")));
                     }

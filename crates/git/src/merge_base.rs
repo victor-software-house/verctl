@@ -4,7 +4,7 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
-use bok::Getters;
+use bok::Getter;
 use gix::ObjectId;
 use gix::bstr::ByteSlice;
 use gix::objs::tree::EntryKind;
@@ -98,15 +98,14 @@ fn canonicalize_deepest_ancestor(path: &Path) -> Option<PathBuf> {
 /// The tree at the merge-base of HEAD and the pull request's base, and the
 /// paths the working tree changes against it. The content check for a Version
 /// PR replays the version step on this tree.
-#[derive(Debug, Getters)]
+#[derive(Debug, Getter)]
+#[bok(getter(except(repo, files)))]
 pub struct MergeBase {
-    #[bok(skip)]
     repo: gix::Repository,
     /// The working tree's root, canonical.
     workdir: PathBuf,
     /// Full hex SHA of the merge-base commit.
     base_sha: String,
-    #[bok(skip)]
     files: BTreeMap<String, (ObjectId, EntryKind)>,
     /// Each path, relative to the working tree's root, that differs from the
     /// merge-base. A file differs by its bytes, a symlink by its target, and a

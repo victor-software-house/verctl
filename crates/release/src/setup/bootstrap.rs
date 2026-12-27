@@ -38,7 +38,6 @@ use crate::{Writes, forge};
 
 /// What `release bootstrap` runs with.
 #[derive(Debug, With)]
-#[bok(no_bool_setter)]
 pub struct Request<'a> {
     /// The crates the release may create, or none for every crate crates.io
     /// lacks.

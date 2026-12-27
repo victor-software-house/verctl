@@ -15,7 +15,7 @@ rustdoc-args = ["--cap-lints", "warn"]
 
 [dependencies]
 anyhow.workspace = true
-bok = { workspace = true, features = ["builder", "getters"] }
+bok = { workspace = true, features = ["builder", "getter"] }
 ctl-core = { workspace = true, features = ["git-push", "forge"] }
 gix.workspace = true
 glob.workspace = true

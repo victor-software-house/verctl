@@ -83,7 +83,7 @@ pub const CRATES_IO_API: &str = "https://crates.io/api/v1";
 /// Its `Debug` output shows whether the token is set and hides it, so an
 /// error or a log line that prints it contains no secret.
 #[derive(Clone, Copy, PartialEq, Eq, With)]
-#[bok(const_fn)]
+#[bok(const)]
 pub struct CratesIo<'a> {
     /// The sparse index root, such as [`CRATES_IO_INDEX`], which the
     /// completeness check and the check after each upload read.

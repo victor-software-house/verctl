@@ -100,7 +100,7 @@ pub enum NpmProvenance {
 
 /// Typed options for any npm-registry publisher (`bun`, `npm`, `pnpm`, `yarn`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, With)]
-#[bok(const_fn)]
+#[bok(const)]
 #[non_exhaustive]
 pub struct NpmPublish {
     /// Package visibility override (`public` or `restricted`), or `None` to

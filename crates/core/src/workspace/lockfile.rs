@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::{fmt, fs};
 
 use anyhow::{Result, bail};
-use bok::Getters;
+use bok::Getter;
 use serde_json::Value;
 
 mod parse;
@@ -114,7 +114,7 @@ impl Entry {
 /// One rule decides which lockfile entry records it, for `check` when it
 /// explains a lockfile change and for the version step when it decides whether
 /// a lockfile owner has anything to do.
-#[derive(Debug, Clone, PartialEq, Eq, Getters)]
+#[derive(Debug, Clone, PartialEq, Eq, Getter)]
 pub struct Member {
     /// The member's manifest. It and the lockfile directory passed to
     /// [`Member::records`] are relative to one root, or absolute under it.
