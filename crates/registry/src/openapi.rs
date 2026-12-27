@@ -192,8 +192,9 @@ pub(crate) fn missing_parameters<'a>(
     })
 }
 
-/// Yield every field in `expected` missing (or pointing to an unresolvable
-/// `$ref`) under `schema.properties`, resolving `schema` once.
+/// Yield every field in `expected` absent from `schema.properties`, resolving
+/// `schema` once and checking key presence directly so cross-file `$ref`
+/// property targets in split `OpenAPI` documents still pass.
 pub(crate) fn missing_properties<'a>(
     spec: &'a Value,
     schema: &'a Value,
@@ -202,12 +203,10 @@ pub(crate) fn missing_properties<'a>(
     let props = resolve_schema(spec, schema)
         .and_then(|resolved| resolved.get("properties"))
         .and_then(Value::as_object);
-    expected.iter().copied().filter(move |&field| {
-        props
-            .and_then(|map| map.get(field))
-            .and_then(|node| resolve_schema(spec, node))
-            .is_none()
-    })
+    expected
+        .iter()
+        .copied()
+        .filter(move |&field| !props.is_some_and(|map| map.contains_key(field)))
 }
 
 /// Resolve the `application/json` response schema for `status` on `op`.
