@@ -25,12 +25,11 @@ use std::collections::BTreeSet;
 use std::env;
 use std::io::{self, Write as _};
 use std::net::IpAddr;
-use std::result::Result as StdResult;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow};
-use bok::EnumStr;
+use anyhow::{Context, Result};
+use bok::{Defaults, EnumStr};
 use reqwest::{Client, Url};
 use rustls::ClientConfig;
 use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
@@ -38,7 +37,6 @@ use rustls::version::TLS13;
 use rustls_platform_verifier::BuilderVerifierExt as _;
 use toml_edit::{DocumentMut, Item, Value};
 
-use crate::assets::PQ_TLS_HOSTS_TOML;
 use crate::user_agent;
 
 /// Environment variable controlling strict PQ enforcement.
@@ -52,7 +50,7 @@ pub const PQC_STRICT_HOSTS_ENV: &str = "VERCTL_PQC_STRICT_HOSTS";
 
 /// Post-quantum TLS enforcement mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "kebab-case", case_insensitive, copy)]
+#[bok(rename_all = "kebab-case", case_insensitive, trim, copy)]
 pub enum PqPolicy {
     /// Enforce strict PQ-only TLS 1.3 on declared PQ-capable hosts and allow
     /// PQ-first classical fallback with stderr warnings on legacy hosts.
@@ -72,15 +70,20 @@ impl PqPolicy {
     /// Parse [`PQC_REQUIRED_ENV`] setting, defaulting to
     /// [`Self::StrictForCapable`].
     #[must_use]
-    pub fn parse_env(raw: Option<&str>) -> Self {
-        raw.and_then(|text| text.trim().parse().ok())
-            .unwrap_or_default()
+    pub const fn parse_env(raw: Option<&str>) -> Self {
+        match raw {
+            Some(text) => match Self::parse_str(text) {
+                Some(policy) => policy,
+                None => Self::StrictForCapable,
+            },
+            None => Self::StrictForCapable,
+        }
     }
 }
 
 /// Warning verbosity when a connection uses classical TLS fallback.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "kebab-case", case_insensitive, copy)]
+#[bok(rename_all = "kebab-case", case_insensitive, trim, copy)]
 pub enum PqWarnings {
     /// Emit one concise stderr warning per non-PQ host.
     #[default]
@@ -95,18 +98,34 @@ pub enum PqWarnings {
 impl PqWarnings {
     /// Parse [`PQC_WARNINGS_ENV`] setting, defaulting to [`Self::Default`].
     #[must_use]
-    pub fn parse_env(raw: Option<&str>) -> Self {
-        raw.and_then(|text| text.trim().parse().ok())
-            .unwrap_or_default()
+    pub const fn parse_env(raw: Option<&str>) -> Self {
+        match raw {
+            Some(text) => match Self::parse_str(text) {
+                Some(warnings) => warnings,
+                None => Self::Default,
+            },
+            None => Self::Default,
+        }
     }
 }
 
+fn normalize_hosts(hosts: impl IntoIterator<Item = impl AsRef<str>>) -> BTreeSet<String> {
+    hosts
+        .into_iter()
+        .map(|host| host.as_ref().trim().to_ascii_lowercase())
+        .filter(|host| !host.is_empty())
+        .collect()
+}
+
 /// Parsed declarative host sets from `tls/hosts.toml`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Defaults)]
+#[bok(file = "src/http/tls/hosts.toml")]
 pub struct PqHostLedger {
     /// Hostnames verified to negotiate `X25519MLKEM768` and enforced strict.
+    #[bok(key = "strict_pq.hosts", with = |hosts: Vec<String>| normalize_hosts(hosts))]
     pub strict_pq: BTreeSet<String>,
     /// Hostnames known to still require classical TLS fallback.
+    #[bok(key = "legacy_fallback.hosts", with = |hosts: Vec<String>| normalize_hosts(hosts))]
     pub legacy_fallback: BTreeSet<String>,
 }
 
@@ -120,15 +139,14 @@ impl PqHostLedger {
     pub fn parse(raw: &str) -> Result<Self> {
         let doc: DocumentMut = raw.parse().context("parse tls/hosts.toml")?;
         let read_section = |section: &str| -> BTreeSet<String> {
-            doc.get(section)
-                .and_then(|table| table.get("hosts"))
-                .and_then(Item::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(|host| host.trim().to_ascii_lowercase())
-                .filter(|host| !host.is_empty())
-                .collect()
+            normalize_hosts(
+                doc.get(section)
+                    .and_then(|table| table.get("hosts"))
+                    .and_then(Item::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str),
+            )
         };
         Ok(Self {
             strict_pq: read_section("strict_pq"),
@@ -136,33 +154,21 @@ impl PqHostLedger {
         })
     }
 
-    /// Return the embedded compiled-in host capability ledger, failing closed
-    /// with an error if the embedded TOML is ever malformed.
+    /// Return the embedded compiled-in host capability ledger.
     ///
     /// # Errors
     ///
-    /// Returns an error if the embedded `tls/hosts.toml` fails to parse.
+    /// Never fails because `tls/hosts.toml` is compiled into static defaults
+    /// via `bok::Defaults`.
     pub fn try_embedded() -> Result<&'static Self> {
-        static LEDGER: OnceLock<StdResult<PqHostLedger, String>> = OnceLock::new();
-        LEDGER
-            .get_or_init(|| Self::parse(PQ_TLS_HOSTS_TOML).map_err(|err| format!("{err:#}")))
-            .as_ref()
-            .map_err(|msg| anyhow!("embedded tls/hosts.toml failed to parse: {msg}"))
+        Ok(Self::embedded())
     }
 
     /// Return the embedded compiled-in host capability ledger.
-    ///
-    /// # Panics
-    ///
-    /// Panics only if the compiled-in `tls/hosts.toml` asset is malformed,
-    /// which unit tests catch at build time.
     #[must_use]
     pub fn embedded() -> &'static Self {
-        #[expect(
-            clippy::expect_used,
-            reason = "embedded hosts.toml is validated by unit tests; refusing to downgrade silently on corruption"
-        )]
-        Self::try_embedded().expect("embedded tls/hosts.toml must be valid TOML")
+        static LEDGER: OnceLock<PqHostLedger> = OnceLock::new();
+        LEDGER.get_or_init(Self::default)
     }
 
     /// Merge comma-separated hostnames from `VERCTL_PQC_STRICT_HOSTS` into a

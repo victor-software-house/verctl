@@ -3,6 +3,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail, ensure};
+use bok::EnumStr;
 use ctl_core::input::CONFIG_DIR;
 use ctl_core::validate::{cannot_be_empty, inside_the_repo};
 use garde::Validate;
@@ -51,7 +52,8 @@ pub struct Pin {
 ///
 /// Not `#[non_exhaustive]`: the release proof matches every check, so a new
 /// one fails its build until it runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, EnumStr)]
+#[bok(rename_all = "lowercase", copy)]
 #[serde(rename_all = "lowercase", try_from = "String")]
 pub enum ReleaseCheck {
     /// `check registry`: each crates.io crate exists and lists its owners.
@@ -68,10 +70,7 @@ impl ReleaseCheck {
     /// The name `.config/ver.toml` and the report use.
     #[must_use]
     pub const fn name(self) -> &'static str {
-        match self {
-            Self::Registry => "registry",
-            Self::Trust => "trust",
-        }
+        self.as_str()
     }
 
     /// The `release_checks` a file that sets none gets: every check.
@@ -87,14 +86,11 @@ impl TryFrom<String> for ReleaseCheck {
     type Error = String;
 
     fn try_from(name: String) -> Result<Self, Self::Error> {
-        Self::ALL
-            .into_iter()
-            .find(|check| check.name() == name)
-            .ok_or_else(|| {
-                format!(
-                    "release_checks lists {name:?}, which release does not run; use registry or trust, the checks that can change after the merge"
-                )
-            })
+        Self::parse_str(&name).ok_or_else(|| {
+            format!(
+                "release_checks lists {name:?}, which release does not run; use registry or trust, the checks that can change after the merge"
+            )
+        })
     }
 }
 

@@ -139,8 +139,9 @@ pub(crate) fn finish_contract(ecosystem: &str, problems: &[String]) -> Result<()
 /// Borrowed view over a parsed `OpenAPI` 3.1 document paired with its property
 /// `$ref` validation policy.
 #[derive(Debug, Clone, Copy, Builder)]
-#[bok(no_to_builder, vis = pub(crate))]
+#[bok(const, no_to_builder, vis = pub(crate))]
 pub(crate) struct OpenApiSpec<'a> {
+    #[bok(start_fn)]
     root: &'a Value,
     #[bok(default = PropertyCheck::ResolveRefs)]
     property_check: PropertyCheck,

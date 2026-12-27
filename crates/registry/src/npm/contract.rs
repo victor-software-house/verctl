@@ -110,8 +110,7 @@ where
 }
 
 fn npm_spec(spec: &Value) -> OpenApiSpec<'_> {
-    OpenApiSpec::builder()
-        .root(spec)
+    OpenApiSpec::builder(spec)
         .property_check(PropertyCheck::KeyPresent)
         .build()
 }

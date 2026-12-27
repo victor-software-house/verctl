@@ -7,10 +7,10 @@
 //! validated reconciliation plan, and applies only approved changes.
 
 use std::ffi::OsStr;
-use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+use bok::EnumStr;
 use serde::{Serialize, Serializer};
 use verctl_core::config::Prerelease;
 use verctl_core::repo::Repo;
@@ -28,15 +28,18 @@ pub use render::{
 };
 
 /// Configuration file format written under `.config/`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, EnumStr)]
+#[bok(rename_all = "lowercase", copy, no_from_str)]
 #[serde(rename_all = "lowercase")]
 pub enum ConfigFormat {
     /// `.config/ver.toml` (default).
     #[default]
     Toml,
     /// `.config/ver.yaml`.
+    #[bok(alias = "yml")]
     Yaml,
     /// `.config/ver.jsonc`.
+    #[bok(alias = "json")]
     Jsonc,
 }
 
@@ -51,31 +54,12 @@ impl ConfigFormat {
         }
     }
 
-    /// File extension name for flags and display.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Toml => "toml",
-            Self::Yaml => "yaml",
-            Self::Jsonc => "jsonc",
-        }
-    }
-
     /// Infer the configuration format from an existing `.config/ver.*` path.
     #[must_use]
     pub fn from_path(path: &Path) -> Option<Self> {
-        match path.extension().and_then(OsStr::to_str) {
-            Some("toml") => Some(Self::Toml),
-            Some("yaml" | "yml") => Some(Self::Yaml),
-            Some("jsonc" | "json") => Some(Self::Jsonc),
-            Some(_) | None => None,
-        }
-    }
-}
-
-impl fmt::Display for ConfigFormat {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        path.extension()
+            .and_then(OsStr::to_str)
+            .and_then(Self::parse_str)
     }
 }
 
@@ -83,19 +67,14 @@ impl FromStr for ConfigFormat {
     type Err = String;
 
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        match raw {
-            "toml" => Ok(Self::Toml),
-            "yaml" | "yml" => Ok(Self::Yaml),
-            "jsonc" | "json" => Ok(Self::Jsonc),
-            other => Err(format!(
-                "config format must be toml, yaml, or jsonc, not {other:?}"
-            )),
-        }
+        Self::parse_str(raw)
+            .ok_or_else(|| format!("config format must be toml, yaml, or jsonc, not {raw:?}"))
     }
 }
 
 /// Package ecosystem detected from a root workspace or manifest file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
+#[bok(rename_all = "lowercase", copy)]
 #[serde(rename_all = "lowercase")]
 pub enum PackageEcosystem {
     /// Rust crate or Cargo workspace (`Cargo.toml`).
@@ -110,28 +89,9 @@ pub enum PackageEcosystem {
     Version,
 }
 
-impl PackageEcosystem {
-    /// Short lowercase display label.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Cargo => "cargo",
-            Self::Npm => "npm",
-            Self::Python => "python",
-            Self::Go => "go",
-            Self::Version => "version",
-        }
-    }
-}
-
-impl fmt::Display for PackageEcosystem {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
 /// Built-in GitHub Actions release asset target supported directly by `verctl`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, EnumStr)]
+#[bok(rename_all = "kebab-case", copy, no_from_str)]
 pub enum BuiltinTarget {
     /// Apple Silicon macOS (`aarch64-apple-darwin`, `xcode-27`).
     #[serde(rename = "darwin-arm64")]
@@ -165,18 +125,6 @@ impl BuiltinTarget {
     /// Default targets suggested for binary repositories.
     pub const DEFAULT_BINARY: [Self; 3] = [Self::DarwinArm64, Self::LinuxX64, Self::LinuxArm64];
 
-    /// Target key written under `[assets]` in `.config/ver.toml`.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::DarwinArm64 => "darwin-arm64",
-            Self::LinuxX64 => "linux-x64",
-            Self::LinuxArm64 => "linux-arm64",
-            Self::LinuxX64Musl => "linux-x64-musl",
-            Self::LinuxArm64Musl => "linux-arm64-musl",
-        }
-    }
-
     /// Short human hint describing platform and runner.
     #[must_use]
     pub const fn hint(self) -> &'static str {
@@ -190,26 +138,16 @@ impl BuiltinTarget {
     }
 }
 
-impl fmt::Display for BuiltinTarget {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
 impl FromStr for BuiltinTarget {
     type Err = String;
 
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        match raw {
-            "darwin-arm64" => Ok(Self::DarwinArm64),
-            "linux-x64" => Ok(Self::LinuxX64),
-            "linux-arm64" => Ok(Self::LinuxArm64),
-            "linux-x64-musl" => Ok(Self::LinuxX64Musl),
-            "linux-arm64-musl" => Ok(Self::LinuxArm64Musl),
-            other => Err(format!(
-                "target must be one of darwin-arm64, linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl, not {other:?}"
-            )),
-        }
+        Self::parse_str(raw).ok_or_else(|| {
+            format!(
+                "target must be one of {}, not {raw:?}",
+                Self::NAMES.join(", ")
+            )
+        })
     }
 }
 
@@ -495,7 +433,8 @@ pub struct InitOptions {
 }
 
 /// Action planned for one repository file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
+#[bok(rename_all = "lowercase", copy)]
 #[serde(rename_all = "lowercase")]
 pub enum FileAction {
     /// File does not exist yet and will be created.
@@ -512,28 +451,10 @@ pub enum FileAction {
 }
 
 impl FileAction {
-    /// Lowercase status label shown in tables and JSON.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Create => "create",
-            Self::Update => "update",
-            Self::Overwrite => "overwrite",
-            Self::Unchanged => "unchanged",
-            Self::Skip => "skip",
-        }
-    }
-
     /// Whether this action writes bytes to disk when applied.
     #[must_use]
     pub const fn writes_file(self) -> bool {
         matches!(self, Self::Create | Self::Update | Self::Overwrite)
-    }
-}
-
-impl fmt::Display for FileAction {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
     }
 }
 

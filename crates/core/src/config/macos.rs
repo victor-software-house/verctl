@@ -2,9 +2,9 @@
 //! under `assets.<id>.macos`.
 
 use std::collections::BTreeMap;
-use std::fmt;
 use std::path::{Path, PathBuf};
 
+use bok::EnumStr;
 use ctl_core::validate::inside_the_repo;
 use garde::Validate;
 use serde::Deserialize;
@@ -194,7 +194,8 @@ impl MacosBundle {
 
 /// `CloudKit` / iCloud container environment written into generated
 /// `ExportOptions.plist`.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "PascalCase", copy)]
 #[serde(rename_all = "PascalCase")]
 #[non_exhaustive]
 pub enum IcloudEnvironment {
@@ -202,23 +203,6 @@ pub enum IcloudEnvironment {
     Production,
     /// Development `CloudKit` container environment.
     Development,
-}
-
-impl IcloudEnvironment {
-    /// Plist string value for `iCloudContainerEnvironment`.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Production => "Production",
-            Self::Development => "Development",
-        }
-    }
-}
-
-impl fmt::Display for IcloudEnvironment {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
 }
 
 /// Tier 3 Xcode archive and export specification under

@@ -16,6 +16,7 @@ rustdoc-args = ["--cap-lints", "warn"]
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
+bok = { workspace = true, features = ["builder", "enum-str", "getters", "with"] }
 cargo-config2.workspace = true
 ctl-core = { workspace = true, features = ["input"] }
 flate2.workspace = true

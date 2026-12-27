@@ -2,6 +2,7 @@ use std::ffi::OsString;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
+use bok::EnumStr;
 use clap::parser::ValueSource;
 use clap::{Args, CommandFactory, Subcommand};
 use ctl_core::{DryRunArgs, flags, parser};
@@ -116,7 +117,8 @@ pub struct ReleaseOptions {
 }
 
 /// A valued option of `release` that has a default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "snake_case", copy, no_display, no_from_str)]
 #[non_exhaustive]
 pub enum DefaultedOption {
     /// `--registry-token-env`.
@@ -125,15 +127,6 @@ pub enum DefaultedOption {
     CratesIoApi,
     /// `--crates-io-index`.
     CratesIoIndex,
-}
-
-impl DefaultedOption {
-    /// Each valued option with its argument id.
-    const ALL: [(Self, &'static str); 3] = [
-        (Self::RegistryTokenEnv, "registry_token_env"),
-        (Self::CratesIoApi, "crates_io_api"),
-        (Self::CratesIoIndex, "crates_io_index"),
-    ];
 }
 
 /// Which valued options of `release bootstrap` were set after the verb, by
@@ -169,15 +162,15 @@ impl SubcommandOverrides {
             return Ok(Self::default());
         };
         Ok(Self(
-            DefaultedOption::ALL
-                .into_iter()
-                .filter(|(_, id)| {
+            DefaultedOption::VARIANTS
+                .iter()
+                .copied()
+                .filter(|option| {
                     matches!(
-                        bootstrap.value_source(id),
+                        bootstrap.value_source(option.as_str()),
                         Some(ValueSource::CommandLine | ValueSource::EnvVariable)
                     )
                 })
-                .map(|(valued, _)| valued)
                 .collect(),
         ))
     }

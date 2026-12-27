@@ -16,6 +16,7 @@ rustdoc-args = ["--cap-lints", "warn"]
 
 [dependencies]
 anyhow.workspace = true
+bok = { workspace = true, features = ["enum-str"] }
 clap.workspace = true
 ctl-core = { workspace = true, features = [
   "completion",

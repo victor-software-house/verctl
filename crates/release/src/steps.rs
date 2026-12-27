@@ -18,6 +18,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
+use bok::EnumStr;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
@@ -130,7 +131,8 @@ impl<'a> StepTarget<'a> {
 }
 
 /// Whether a step actually ran or was skipped because its `check` exited zero.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
+#[bok(rename_all = "kebab-case", copy)]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum StepOutcome {
@@ -144,10 +146,7 @@ impl StepOutcome {
     /// Short label used in human reports (`ran` or `already`).
     #[must_use]
     pub const fn label(self) -> &'static str {
-        match self {
-            Self::Ran => "ran",
-            Self::Already => "already",
-        }
+        self.as_str()
     }
 }
 

@@ -2,9 +2,9 @@
 //! validation rules shared by configuration validation and asset planning.
 
 use std::collections::BTreeMap;
-use std::fmt;
 use std::path::Path;
 
+use bok::EnumStr;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{AssetTarget, Assets, RawOutput};
@@ -17,34 +17,20 @@ pub use generated::{
 };
 
 /// Output format of an asset target under `assets.<id>.format`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, EnumStr)]
+#[bok(copy)]
 #[serde(try_from = "String")]
 pub enum AssetFormat {
     /// A gzip-compressed tar archive (`.tar.gz`).
     #[default]
+    #[bok(rename = "tar.gz")]
     TarGz,
     /// A zip archive (`.zip`).
+    #[bok(rename = "zip")]
     Zip,
     /// One existing file staged as-is without archiving.
+    #[bok(rename = "raw")]
     Raw,
-}
-
-impl AssetFormat {
-    /// The word a configuration file writes for this format.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::TarGz => "tar.gz",
-            Self::Zip => "zip",
-            Self::Raw => "raw",
-        }
-    }
-}
-
-impl fmt::Display for AssetFormat {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
 }
 
 impl Serialize for AssetFormat {
@@ -57,19 +43,14 @@ impl TryFrom<String> for AssetFormat {
     type Error = String;
 
     fn try_from(word: String) -> Result<Self, Self::Error> {
-        match word.as_str() {
-            "tar.gz" => Ok(Self::TarGz),
-            "zip" => Ok(Self::Zip),
-            "raw" => Ok(Self::Raw),
-            other => Err(format!(
-                "assets format must be tar.gz, zip, or raw, not {other:?}"
-            )),
-        }
+        Self::parse_str(&word)
+            .ok_or_else(|| format!("assets format must be tar.gz, zip, or raw, not {word:?}"))
     }
 }
 
 /// macOS Developer ID signing mode under `assets.<id>.macos_signing`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, EnumStr)]
+#[bok(rename_all = "lowercase", copy)]
 #[serde(try_from = "String")]
 #[non_exhaustive]
 pub enum MacosSigning {
@@ -85,26 +66,10 @@ pub enum MacosSigning {
 }
 
 impl MacosSigning {
-    /// The word a configuration file and workflow matrix write for this mode.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::App => "app",
-            Self::Installer => "installer",
-        }
-    }
-
     /// Whether signing and verification are turned on for this target.
     #[must_use]
     pub const fn is_enabled(self) -> bool {
         !matches!(self, Self::None)
-    }
-}
-
-impl fmt::Display for MacosSigning {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
     }
 }
 
@@ -118,14 +83,8 @@ impl TryFrom<String> for MacosSigning {
     type Error = String;
 
     fn try_from(word: String) -> Result<Self, Self::Error> {
-        match word.as_str() {
-            "none" => Ok(Self::None),
-            "app" => Ok(Self::App),
-            "installer" => Ok(Self::Installer),
-            other => Err(format!(
-                "macos_signing must be none, app, or installer, not {other:?}"
-            )),
-        }
+        Self::parse_str(&word)
+            .ok_or_else(|| format!("macos_signing must be none, app, or installer, not {word:?}"))
     }
 }
 

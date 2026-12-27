@@ -140,10 +140,7 @@ fn missing_properties_respects_ref_resolution_policy(
     });
     let expected = &["local_ok", "local_broken", "external_ref", "absent"];
 
-    let api = OpenApiSpec::builder()
-        .root(&spec)
-        .property_check(policy)
-        .build();
+    let api = OpenApiSpec::builder(&spec).property_check(policy).build();
     let missing: Vec<&str> = api.missing_properties(&schema, expected).collect();
     assert_eq!(missing, expected_missing);
 }

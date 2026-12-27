@@ -3,11 +3,14 @@
 
 use std::path::Path;
 
+use bok::EnumStr;
+
 use crate::config::PublishOptions;
 
 /// Package manager invoked solely to pack a `.tgz` archive before verctl
 /// validates and uploads it through the shared npm registry client.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", copy)]
 pub enum NpmPacker {
     /// Pack via `bun pm pack`.
     #[default]
@@ -24,14 +27,8 @@ impl NpmPacker {
     /// Resolve a stock publisher name (`bun`, `pnpm`, `npm`, `yarn`) to its
     /// [`NpmPacker`].
     #[must_use]
-    pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "bun" => Some(Self::Bun),
-            "pnpm" => Some(Self::Pnpm),
-            "npm" => Some(Self::Npm),
-            "yarn" => Some(Self::Yarn),
-            _ => None,
-        }
+    pub const fn from_name(name: &str) -> Option<Self> {
+        Self::parse_str(name)
     }
 
     /// Infer the packer from lockfiles near `manifest_dir`, defaulting to
@@ -59,22 +56,11 @@ impl NpmPacker {
         }
         Self::Bun
     }
-
-    /// Publisher name as displayed in plan output (`bun`, `pnpm`, `npm`,
-    /// `yarn`).
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Bun => "bun",
-            Self::Pnpm => "pnpm",
-            Self::Npm => "npm",
-            Self::Yarn => "yarn",
-        }
-    }
 }
 
 /// Authentication mode for npm-compatible registry uploads.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", copy)]
 pub enum NpmAuth {
     /// Use a configured registry token when provided, or exchange a GitHub
     /// Actions OIDC token for public npm automatically when running in CI.
@@ -89,7 +75,8 @@ pub enum NpmAuth {
 }
 
 /// Package visibility passed in the npm publish document.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", copy)]
 pub enum NpmAccess {
     /// Publicly downloadable package (`"public"`).
     Public,
@@ -97,19 +84,9 @@ pub enum NpmAccess {
     Restricted,
 }
 
-impl NpmAccess {
-    /// Wire value expected by npm-compatible registries.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Public => "public",
-            Self::Restricted => "restricted",
-        }
-    }
-}
-
 /// Sigstore v0.3 provenance attestation policy for npm OIDC uploads.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", copy)]
 pub enum NpmProvenance {
     /// Attach provenance automatically on public GitHub Actions repositories
     /// publishing a public package via OIDC (matching npm 11 and pnpm 12).
@@ -154,34 +131,31 @@ impl NpmPublish {
         for (key, value) in written.into_iter().flatten() {
             match key.as_str() {
                 "access" => {
-                    options.access = Some(match value.as_str() {
-                        Some("public") => NpmAccess::Public,
-                        Some("restricted") => NpmAccess::Restricted,
-                        _ => {
-                            return Err(format!(
+                    options.access = Some(value.as_str().and_then(NpmAccess::parse_str).ok_or_else(
+                        || {
+                            format!(
                                 r#"package {package:?}: publish.access is "public" or "restricted""#
-                            ));
-                        }
-                    });
+                            )
+                        },
+                    )?);
                 }
                 "auth" => {
-                    options.auth = match value.as_str() {
-                        Some("auto") => NpmAuth::Auto,
-                        Some("token") => NpmAuth::Token,
-                        Some("oidc") => NpmAuth::Oidc,
-                        _ => {
-                            return Err(format!(
+                    options.auth =
+                        value.as_str().and_then(NpmAuth::parse_str).ok_or_else(|| {
+                            format!(
                                 r#"package {package:?}: publish.auth is "auto", "token", or "oidc""#
-                            ));
-                        }
-                    };
+                            )
+                        })?;
                 }
                 "provenance" => {
-                    options.provenance = match (value.as_bool(), value.as_str()) {
-                        (Some(true), _) | (_, Some("always")) => NpmProvenance::Always,
-                        (Some(false), _) | (_, Some("never")) => NpmProvenance::Never,
-                        (_, Some("auto")) => NpmProvenance::Auto,
-                        _ => {
+                    options.provenance = match (
+                        value.as_bool(),
+                        value.as_str().and_then(NpmProvenance::parse_str),
+                    ) {
+                        (Some(true), _) => NpmProvenance::Always,
+                        (Some(false), _) => NpmProvenance::Never,
+                        (None, Some(provenance)) => provenance,
+                        (None, None) => {
                             return Err(format!(
                                 r#"package {package:?}: publish.provenance is true, false, or "auto""#
                             ));

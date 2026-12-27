@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use std::result::Result as StdResult;
 use std::{fmt, fs};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use bok::EnumStr;
 use ctl_core::input::Input;
 use ctl_core::text::StrExt;
 use serde::de::value::MapAccessDeserializer;
@@ -13,7 +14,8 @@ use serde::{Deserialize, Deserializer};
 use crate::config::Prerelease;
 
 /// How far a fragment moves a package's version.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumStr)]
+#[bok(rename_all = "lowercase", copy, no_display, no_from_str)]
 pub enum Bump {
     /// No version change.
     None,
@@ -32,26 +34,9 @@ impl Bump {
     ///
     /// Returns an error when `raw` is any other string.
     pub fn parse(raw: &str) -> Result<Self> {
-        match raw {
-            "none" => Ok(Self::None),
-            "patch" => Ok(Self::Patch),
-            "minor" => Ok(Self::Minor),
-            "major" => Ok(Self::Major),
-            other => {
-                bail!("unknown bump type {other:?} (expected major, minor, patch, patch!, or none)")
-            }
-        }
-    }
-
-    /// The lowercase name `parse` reads.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Patch => "patch",
-            Self::Minor => "minor",
-            Self::Major => "major",
-        }
+        Self::parse_str(raw).ok_or_else(|| {
+            anyhow!("unknown bump type {raw:?} (expected major, minor, patch, patch!, or none)")
+        })
     }
 }
 
@@ -135,20 +120,26 @@ impl PackageBump {
 /// `Breaking` last.
 ///
 /// [Keep a Changelog]: https://keepachangelog.com/en/1.1.0/
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumStr)]
+#[bok(rename_all = "lowercase", copy, no_display, no_from_str)]
 #[non_exhaustive]
 pub enum Group {
     /// New functionality.
+    #[bok(alias = "feat")]
     Added,
     /// Changed behaviour.
     Changed,
     /// Performance improvements.
+    #[bok(alias = "perf")]
     Performance,
     /// Bug fixes.
+    #[bok(alias = "fix")]
     Fixed,
     /// Features scheduled for removal.
+    #[bok(alias = "deprecate")]
     Deprecated,
     /// Removed features or flags.
+    #[bok(alias = "remove")]
     Removed,
     /// Security fixes and advisories.
     Security,
@@ -179,20 +170,12 @@ impl Group {
     ///
     /// Returns an error when `raw` is any other string.
     pub fn parse(raw: &str) -> Result<Self> {
-        match raw {
-            "added" | "feat" => Ok(Self::Added),
-            "changed" => Ok(Self::Changed),
-            "performance" | "perf" => Ok(Self::Performance),
-            "fixed" | "fix" => Ok(Self::Fixed),
-            "deprecated" | "deprecate" => Ok(Self::Deprecated),
-            "removed" | "remove" => Ok(Self::Removed),
-            "security" => Ok(Self::Security),
-            "breaking" => Ok(Self::Breaking),
-            other => bail!(
-                "unknown {} {other:?} (expected added, changed, performance, fixed, deprecated, removed, security, or breaking)",
+        Self::parse_str(raw).ok_or_else(|| {
+            anyhow!(
+                "unknown {} {raw:?} (expected added, changed, performance, fixed, deprecated, removed, security, or breaking)",
                 Self::KEY
-            ),
-        }
+            )
+        })
     }
 
     /// The capitalised changelog heading.
