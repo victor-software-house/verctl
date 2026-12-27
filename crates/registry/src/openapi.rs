@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::{env, fs};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use serde::Serialize;
 use serde_json::Value;
 use verctl_core::lookup;
@@ -102,8 +102,45 @@ pub(crate) fn resolve_schema<'a>(spec: &'a Value, mut node: &'a Value) -> Option
     None
 }
 
+/// Where an OpenAPI parameter sits and how its name is matched.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ParamLocation {
+    /// Query parameter (`in: "query"`, exact name match).
+    Query,
+    /// HTTP header parameter (`in: "header"`, ASCII case-insensitive match).
+    Header,
+}
+
+impl ParamLocation {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Query => "query",
+            Self::Header => "header",
+        }
+    }
+
+    fn matches(self, actual: &str, expected: &str) -> bool {
+        match self {
+            Self::Query => actual == expected,
+            Self::Header => actual.eq_ignore_ascii_case(expected),
+        }
+    }
+}
+
+/// Return `Ok(())` when `problems` is empty, or an error listing every
+/// contract drift item for `ecosystem`.
+pub(crate) fn finish_contract(ecosystem: &str, problems: &[String]) -> Result<()> {
+    if problems.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "{ecosystem} OpenAPI contract drift detected:\n- {}",
+        problems.join("\n- ")
+    )
+}
+
 /// Follow `#/components/parameters/<name>` `$ref` links up to a bounded depth.
-pub(crate) fn resolve_parameter<'a>(spec: &'a Value, mut node: &'a Value) -> Option<&'a Value> {
+fn resolve_parameter<'a>(spec: &'a Value, mut node: &'a Value) -> Option<&'a Value> {
     for _ in 0..32 {
         let Some(reference) = node.get("$ref").and_then(Value::as_str) else {
             return Some(node);
@@ -114,9 +151,63 @@ pub(crate) fn resolve_parameter<'a>(spec: &'a Value, mut node: &'a Value) -> Opt
     None
 }
 
+/// Look up a path item object at `paths[path]`.
+pub(crate) fn path_item<'a>(spec: &'a Value, path: &str) -> Option<&'a Value> {
+    spec.get("paths")?.get(path)
+}
+
 /// Look up an operation object at `paths[path][method]`.
 pub(crate) fn operation<'a>(spec: &'a Value, path: &str, method: &str) -> Option<&'a Value> {
-    spec.get("paths")?.get(path)?.get(method)
+    path_item(spec, path)?.get(method)
+}
+
+/// Yield every name in `expected` absent from `path_item.parameters` and
+/// `op.parameters` at `location`, resolving each `$ref` once.
+pub(crate) fn missing_parameters<'a>(
+    spec: &'a Value,
+    item: Option<&'a Value>,
+    op: Option<&'a Value>,
+    location: ParamLocation,
+    expected: &'a [&'a str],
+) -> impl Iterator<Item = &'a str> {
+    let loc = location.as_str();
+    let path_params = item
+        .and_then(|node| node.get("parameters"))
+        .and_then(Value::as_array);
+    let op_params = op
+        .and_then(|node| node.get("parameters"))
+        .and_then(Value::as_array);
+    let present: Vec<&str> = path_params
+        .into_iter()
+        .chain(op_params)
+        .flatten()
+        .filter_map(|param| resolve_parameter(spec, param))
+        .filter(|param| param.get("in").and_then(Value::as_str) == Some(loc))
+        .filter_map(|param| param.get("name").and_then(Value::as_str))
+        .collect();
+    expected.iter().copied().filter(move |&expected_name| {
+        !present
+            .iter()
+            .any(|actual| location.matches(actual, expected_name))
+    })
+}
+
+/// Yield every field in `expected` missing (or pointing to an unresolvable
+/// `$ref`) under `schema.properties`, resolving `schema` once.
+pub(crate) fn missing_properties<'a>(
+    spec: &'a Value,
+    schema: &'a Value,
+    expected: &'a [&'a str],
+) -> impl Iterator<Item = &'a str> {
+    let props = resolve_schema(spec, schema)
+        .and_then(|resolved| resolved.get("properties"))
+        .and_then(Value::as_object);
+    expected.iter().copied().filter(move |&field| {
+        props
+            .and_then(|map| map.get(field))
+            .and_then(|node| resolve_schema(spec, node))
+            .is_none()
+    })
 }
 
 /// Resolve the `application/json` response schema for `status` on `op`.
