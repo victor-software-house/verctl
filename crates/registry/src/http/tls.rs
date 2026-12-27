@@ -25,10 +25,11 @@ use std::collections::BTreeSet;
 use std::env;
 use std::io::{self, Write as _};
 use std::net::IpAddr;
+use std::result::Result as StdResult;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use bok::{Defaults, EnumStr};
 use reqwest::{Client, Url};
 use rustls::ClientConfig;
