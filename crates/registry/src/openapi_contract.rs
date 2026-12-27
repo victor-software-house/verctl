@@ -11,11 +11,13 @@
 
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use serde_json::Value;
 
 use crate::openapi::{
-    array_element_schema, property, request_schema, resolve_parameter, response_schema,
+    ParamLocation, PropertyCheck, array_element_schema, endpoint, finish_contract,
+    missing_parameters, missing_properties, op_request_schema, op_response_schema, operation,
+    property, request_schema, response_schema,
 };
 use crate::{fetch_text, fetch_text_resilient};
 
@@ -71,16 +73,7 @@ pub fn verify(spec: &Value) -> Result<()> {
     check_trusted_publishing_create(spec, &mut problems);
     check_trusted_publishing_delete(spec, &mut problems);
     check_api_error_response(spec, &mut problems);
-    if !problems.is_empty() {
-        let mut message = String::from("crates.io OpenAPI contract drift detected:");
-        for problem in &problems {
-            message.push('\n');
-            message.push_str("- ");
-            message.push_str(problem);
-        }
-        bail!("{message}");
-    }
-    Ok(())
+    finish_contract("crates.io", &problems)
 }
 
 fn check_owners(spec: &Value, problems: &mut Vec<String>) {
@@ -114,57 +107,52 @@ fn check_owners(spec: &Value, problems: &mut Vec<String>) {
     }
 }
 
-fn has_query_param(spec: &Value, path: &str, method: &str, name: &str) -> bool {
-    let path_item = spec.get("paths").and_then(|p| p.get(path));
-    let path_params = path_item
-        .and_then(|p| p.get("parameters"))
-        .and_then(Value::as_array);
-    let op_params = path_item
-        .and_then(|p| p.get(method))
-        .and_then(|op| op.get("parameters"))
-        .and_then(Value::as_array);
-    path_params
-        .into_iter()
-        .chain(op_params)
-        .flatten()
-        .filter_map(|param| resolve_parameter(spec, param))
-        .any(|param| {
-            param.get("name").and_then(Value::as_str) == Some(name)
-                && param.get("in").and_then(Value::as_str) == Some("query")
-        })
-}
-
 fn check_pagination_meta(spec: &Value, schema: &Value, path: &str, problems: &mut Vec<String>) {
     let Some(meta) = property(spec, schema, "meta") else {
         problems.push(format!("GET {path} 200 missing `meta` schema"));
         return;
     };
-    for field in ["next_page", "total"] {
-        if property(spec, meta, field).is_none() {
-            problems.push(format!("GET {path} 200 `meta` missing `{field}`"));
-        }
-    }
+    problems.extend(
+        missing_properties(
+            spec,
+            meta,
+            &["next_page", "total"],
+            PropertyCheck::ResolveRefs,
+        )
+        .map(|field| format!("GET {path} 200 `meta` missing `{field}`")),
+    );
 }
 
 fn check_versions(spec: &Value, problems: &mut Vec<String>) {
     let path = "/api/v1/crates/{name}/versions";
-    for param in ["per_page", "sort"] {
-        if !has_query_param(spec, path, "get", param) {
-            problems.push(format!("GET {path} missing query parameter `{param}`"));
-        }
-    }
-    let Some(schema) = response_schema(spec, path, "get", "200") else {
+    let path_node = endpoint(spec, path);
+    let op = path_node.and_then(|node| node.get("get"));
+    problems.extend(
+        missing_parameters(
+            spec,
+            path_node,
+            op,
+            ParamLocation::Query,
+            &["per_page", "sort"],
+        )
+        .map(|param| format!("GET {path} missing query parameter `{param}`")),
+    );
+    let Some(schema) = op.and_then(|op| op_response_schema(spec, op, "200")) else {
         problems.push(format!("missing GET {path} 200 JSON schema"));
         return;
     };
     if let Some(items) =
         property(spec, schema, "versions").and_then(|v| array_element_schema(spec, v))
     {
-        for field in ["num", "trustpub_data"] {
-            if property(spec, items, field).is_none() {
-                problems.push(format!("GET {path} 200 `versions[]` missing `{field}`"));
-            }
-        }
+        problems.extend(
+            missing_properties(
+                spec,
+                items,
+                &["num", "trustpub_data"],
+                PropertyCheck::ResolveRefs,
+            )
+            .map(|field| format!("GET {path} 200 `versions[]` missing `{field}`")),
+        );
     } else {
         problems.push(format!("GET {path} 200 missing `versions[]` schema"));
     }
@@ -173,29 +161,34 @@ fn check_versions(spec: &Value, problems: &mut Vec<String>) {
 
 fn check_trusted_publishing_list(spec: &Value, problems: &mut Vec<String>) {
     let path = "/api/v1/trusted_publishing/github_configs";
-    if !has_query_param(spec, path, "get", "crate") {
-        problems.push(format!("GET {path} missing query parameter `crate`"));
-    }
-    let Some(schema) = response_schema(spec, path, "get", "200") else {
+    let path_node = endpoint(spec, path);
+    let op = path_node.and_then(|node| node.get("get"));
+    problems.extend(
+        missing_parameters(spec, path_node, op, ParamLocation::Query, &["crate"])
+            .map(|param| format!("GET {path} missing query parameter `{param}`")),
+    );
+    let Some(schema) = op.and_then(|op| op_response_schema(spec, op, "200")) else {
         problems.push(format!("missing GET {path} 200 JSON schema"));
         return;
     };
     if let Some(items) =
         property(spec, schema, "github_configs").and_then(|c| array_element_schema(spec, c))
     {
-        for field in [
-            "id",
-            "repository_owner",
-            "repository_name",
-            "workflow_filename",
-            "environment",
-        ] {
-            if property(spec, items, field).is_none() {
-                problems.push(format!(
-                    "GET {path} 200 `github_configs[]` missing `{field}`"
-                ));
-            }
-        }
+        problems.extend(
+            missing_properties(
+                spec,
+                items,
+                &[
+                    "id",
+                    "repository_owner",
+                    "repository_name",
+                    "workflow_filename",
+                    "environment",
+                ],
+                PropertyCheck::ResolveRefs,
+            )
+            .map(|field| format!("GET {path} 200 `github_configs[]` missing `{field}`")),
+        );
     } else {
         problems.push(format!("GET {path} 200 missing `github_configs[]` schema"));
     }
@@ -212,27 +205,32 @@ fn check_trusted_publishing_create(spec: &Value, problems: &mut Vec<String>) {
         problems.push(format!("POST {path} request body missing `github_config`"));
         return;
     };
-    for field in [
-        "crate",
-        "repository_owner",
-        "repository_name",
-        "workflow_filename",
-        "environment",
-    ] {
-        if property(spec, config, field).is_none() {
-            problems.push(format!(
-                "POST {path} request body `github_config` missing `{field}`"
-            ));
-        }
-    }
+    problems.extend(
+        missing_properties(
+            spec,
+            config,
+            &[
+                "crate",
+                "repository_owner",
+                "repository_name",
+                "workflow_filename",
+                "environment",
+            ],
+            PropertyCheck::ResolveRefs,
+        )
+        .map(|field| format!("POST {path} request body `github_config` missing `{field}`")),
+    );
 }
 
 fn check_crate_get(spec: &Value, problems: &mut Vec<String>) {
     let path = "/api/v1/crates/{name}";
-    if !has_query_param(spec, path, "get", "include") {
-        problems.push(format!("GET {path} missing query parameter `include`"));
-    }
-    let Some(schema) = response_schema(spec, path, "get", "200") else {
+    let path_node = endpoint(spec, path);
+    let op = path_node.and_then(|node| node.get("get"));
+    problems.extend(
+        missing_parameters(spec, path_node, op, ParamLocation::Query, &["include"])
+            .map(|param| format!("GET {path} missing query parameter `{param}`")),
+    );
+    let Some(schema) = op.and_then(|op| op_response_schema(spec, op, "200")) else {
         problems.push(format!("missing GET {path} 200 JSON response schema"));
         return;
     };
@@ -257,16 +255,22 @@ fn check_crate_publish(spec: &Value, problems: &mut Vec<String>) {
         problems.push(format!("PUT {path} 200 missing `warnings`"));
         return;
     };
-    for field in ["invalid_categories", "invalid_badges", "other"] {
-        if property(spec, warnings, field).is_none() {
-            problems.push(format!("PUT {path} 200 `warnings` missing `{field}`"));
-        }
-    }
+    problems.extend(
+        missing_properties(
+            spec,
+            warnings,
+            &["invalid_categories", "invalid_badges", "other"],
+            PropertyCheck::ResolveRefs,
+        )
+        .map(|field| format!("PUT {path} 200 `warnings` missing `{field}`")),
+    );
 }
 
 fn check_crate_patch(spec: &Value, problems: &mut Vec<String>) {
     let path = "/api/v1/crates/{name}";
-    let has_req = request_schema(spec, path, "patch")
+    let op = operation(spec, path, "patch");
+    let has_req = op
+        .and_then(|op| op_request_schema(spec, op))
         .and_then(|schema| property(spec, schema, "crate"))
         .and_then(|krate| property(spec, krate, "trustpub_only"))
         .is_some();
@@ -275,7 +279,8 @@ fn check_crate_patch(spec: &Value, problems: &mut Vec<String>) {
             "PATCH {path} request body missing `crate.trustpub_only`"
         ));
     }
-    let has_resp = response_schema(spec, path, "patch", "200")
+    let has_resp = op
+        .and_then(|op| op_response_schema(spec, op, "200"))
         .and_then(|schema| property(spec, schema, "crate"))
         .and_then(|krate| property(spec, krate, "trustpub_only"))
         .is_some();
@@ -286,10 +291,7 @@ fn check_crate_patch(spec: &Value, problems: &mut Vec<String>) {
 
 fn check_trusted_publishing_delete(spec: &Value, problems: &mut Vec<String>) {
     let path = "/api/v1/trusted_publishing/github_configs/{id}";
-    let has_204 = spec
-        .get("paths")
-        .and_then(|p| p.get(path))
-        .and_then(|p| p.get("delete"))
+    let has_204 = operation(spec, path, "delete")
         .and_then(|op| op.get("responses"))
         .and_then(|r| r.get("204"))
         .is_some();

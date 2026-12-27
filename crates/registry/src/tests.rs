@@ -177,8 +177,8 @@ async fn owners(response: ResponseTemplate) -> Option<Vec<String>> {
 
 const OWNERS: &str = indoc! {r#"
     {"users":[
-      {"id":1,"login":"any-victor","kind":"user","url":"https://github.com/any-victor","name":"Victor"},
-      {"id":2,"login":"github:victor-software-house:owners","kind":"team","url":"https://github.com/orgs/victor-software-house/teams/owners","name":"owners"},
+      {"id":1,"login":"alice","kind":"user","url":"https://github.com/alice","name":"Alice"},
+      {"id":2,"login":"github:acme:owners","kind":"team","url":"https://github.com/orgs/acme/teams/owners","name":"owners"},
       {"id":3,"login":"other","kind":"user","url":"https://github.com/other","name":null}
     ]}
 "#};
@@ -187,7 +187,7 @@ const OWNERS: &str = indoc! {r#"
 async fn the_owners_of_a_crate_are_its_user_logins() {
     assert_eq!(
         owners(ResponseTemplate::new(200).set_body_string(OWNERS)).await,
-        Some(vec!["any-victor".to_owned(), "other".to_owned()])
+        Some(vec!["alice".to_owned(), "other".to_owned()])
     );
 }
 
@@ -223,11 +223,11 @@ async fn newest_trust(body: &str) -> TrustedUpload {
 async fn the_newest_version_shows_how_it_was_published() {
     assert_eq!(
         newest_trust(indoc! {r#"
-            {"versions":[{"num":"0.7.5","trustpub_data":{"provider":"github","repository":"victor-software-house/ctl-core","run_id":"43479037333","sha":"2af7"}}],"meta":{"total":12,"next_page":"?page=2"}}
+            {"versions":[{"num":"0.7.5","trustpub_data":{"provider":"github","repository":"acme/demo","run_id":"10000000001","sha":"0123456"}}],"meta":{"total":12,"next_page":"?page=2"}}
         "#})
         .await,
         TrustedUpload::GitHub {
-            repository: "victor-software-house/ctl-core".into()
+            repository: "acme/demo".into()
         }
     );
     assert_eq!(
