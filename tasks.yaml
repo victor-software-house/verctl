@@ -194,6 +194,21 @@ queue:
     links:
       - https://blog.rust-lang.org/2026/12/18/crates-io-api-crate-versions/
 
+  - id: VER-203
+    title: Adopt bok 0.0.2 and ctl-core 0.9.0-rc.17 across verctl
+    scope: >-
+      workspace,verctl-registry,verctl-core,verctl-git,verctl-github,verctl-release,verctl-cli
+    outcome: >-
+      Workspace pins bok 0.0.2 and ctl-core/ctl-fixture =0.9.0-rc.17 in lockstep,
+      uses compile-time bok::Defaults for PqHostLedger, derives EnumStr across all 16 unit
+      enums, removes all 5 too_many_arguments suppressions, and passes CI cleanly.
+    blocked_by: []
+    acceptance:
+      - bok 0.0.2 and ctl-core/ctl-fixture =0.9.0-rc.17 pinned with zero cargo-deny duplicates
+      - PqHostLedger uses compile-time bok::Defaults with zero expect_used
+      - All 16 unit enums derive bok::EnumStr and zero too_many_arguments suppressions remain
+    plan: openspec/changes/adopt-bok-0-0-2-and-ctl-core-rc17/proposal.md
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all
