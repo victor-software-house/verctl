@@ -397,9 +397,21 @@ fn live_pq_tls_host_ledger_check() {
 fn cached_tls_configs_reuse_initialized_values() {
     let first_strict = cached_strict_pq_tls_config().expect("first strict config");
     let second_strict = cached_strict_pq_tls_config().expect("cached strict config");
-    assert_eq!(first_strict.alpn_protocols, second_strict.alpn_protocols);
+    assert!(
+        Arc::ptr_eq(
+            first_strict.crypto_provider(),
+            second_strict.crypto_provider(),
+        ),
+        "strict PQ TLS config must reuse cached CryptoProvider Arc"
+    );
 
     let first_hybrid = cached_hybrid_pq_tls_config().expect("first hybrid config");
     let second_hybrid = cached_hybrid_pq_tls_config().expect("cached hybrid config");
-    assert_eq!(first_hybrid.alpn_protocols, second_hybrid.alpn_protocols);
+    assert!(
+        Arc::ptr_eq(
+            first_hybrid.crypto_provider(),
+            second_hybrid.crypto_provider(),
+        ),
+        "hybrid PQ TLS config must reuse cached CryptoProvider Arc"
+    );
 }
