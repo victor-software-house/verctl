@@ -2,18 +2,20 @@
 //! that avoid `#[serde(untagged)]`, `#[serde(flatten)]`, and serde's internal
 //! `Content` buffer.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::mem::DropGuard;
 use std::path::PathBuf;
 
 use serde::de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
-use serde::{Deserialize, Deserializer, forward_to_deserialize_any};
+use serde::{Deserialize, Deserializer};
 
 use super::{
     AssetTarget, Assets, AttachPoints, Attest, CommandField, DriverSpec, Generated, PackageSpec,
     Prerelease, Publish,
 };
-use crate::asset_rules;
+use crate::asset_rules::{self, AssetFormat};
 
 struct CommandFieldVisitor;
 
@@ -166,188 +168,15 @@ impl<'de> Deserialize<'de> for PackageSpec {
     }
 }
 
-struct TrackFormatKeyVisitor<'a, V> {
-    inner: V,
-    saw_format: &'a mut bool,
+thread_local! {
+    static SAW_TARGET_FORMAT: Cell<bool> = const { Cell::new(false) };
 }
 
-impl<'de, V: Visitor<'de>> Visitor<'de> for TrackFormatKeyVisitor<'_, V> {
-    type Value = V::Value;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.inner.expecting(formatter)
-    }
-
-    fn visit_str<E: Error>(self, v: &str) -> Result<Self::Value, E> {
-        if v == "format" {
-            *self.saw_format = true;
-        }
-        self.inner.visit_str(v)
-    }
-
-    fn visit_borrowed_str<E: Error>(self, v: &'de str) -> Result<Self::Value, E> {
-        if v == "format" {
-            *self.saw_format = true;
-        }
-        self.inner.visit_borrowed_str(v)
-    }
-
-    fn visit_string<E: Error>(self, v: String) -> Result<Self::Value, E> {
-        if v == "format" {
-            *self.saw_format = true;
-        }
-        self.inner.visit_string(v)
-    }
-
-    fn visit_bytes<E: Error>(self, v: &[u8]) -> Result<Self::Value, E> {
-        if v == b"format" {
-            *self.saw_format = true;
-        }
-        self.inner.visit_bytes(v)
-    }
-
-    fn visit_borrowed_bytes<E: Error>(self, v: &'de [u8]) -> Result<Self::Value, E> {
-        if v == b"format" {
-            *self.saw_format = true;
-        }
-        self.inner.visit_borrowed_bytes(v)
-    }
-}
-
-struct TrackFormatKeyDe<'a, D> {
-    inner: D,
-    saw_format: &'a mut bool,
-}
-
-impl<'de, D: Deserializer<'de>> Deserializer<'de> for TrackFormatKeyDe<'_, D> {
-    type Error = D::Error;
-
-    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
-        self.inner.deserialize_any(TrackFormatKeyVisitor {
-            inner: visitor,
-            saw_format: self.saw_format,
-        })
-    }
-
-    fn deserialize_identifier<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
-        self.inner.deserialize_identifier(TrackFormatKeyVisitor {
-            inner: visitor,
-            saw_format: self.saw_format,
-        })
-    }
-
-    forward_to_deserialize_any! {
-        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
-        bytes byte_buf option unit unit_struct newtype_struct seq tuple
-        tuple_struct map struct enum ignored_any
-    }
-}
-
-struct TrackFormatKey<'a, S> {
-    inner: S,
-    saw_format: &'a mut bool,
-}
-
-impl<'de, S: DeserializeSeed<'de>> DeserializeSeed<'de> for TrackFormatKey<'_, S> {
-    type Value = S::Value;
-
-    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
-        self.inner.deserialize(TrackFormatKeyDe {
-            inner: deserializer,
-            saw_format: self.saw_format,
-        })
-    }
-}
-
-struct FormatTrackMapAccess<'a, A> {
-    inner: A,
-    saw_format: &'a mut bool,
-}
-
-impl<'de, A: MapAccess<'de>> MapAccess<'de> for FormatTrackMapAccess<'_, A> {
-    type Error = A::Error;
-
-    fn next_key_seed<K: DeserializeSeed<'de>>(
-        &mut self,
-        seed: K,
-    ) -> Result<Option<K::Value>, Self::Error> {
-        self.inner.next_key_seed(TrackFormatKey {
-            inner: seed,
-            saw_format: self.saw_format,
-        })
-    }
-
-    fn next_value_seed<V: DeserializeSeed<'de>>(
-        &mut self,
-        seed: V,
-    ) -> Result<V::Value, Self::Error> {
-        self.inner.next_value_seed(seed)
-    }
-}
-
-struct FormatTrackVisitor<'a, V> {
-    inner: V,
-    saw_format: &'a mut bool,
-}
-
-impl<'de, V: Visitor<'de>> Visitor<'de> for FormatTrackVisitor<'_, V> {
-    type Value = V::Value;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.inner.expecting(formatter)
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-        self.inner.visit_map(FormatTrackMapAccess {
-            inner: map,
-            saw_format: self.saw_format,
-        })
-    }
-}
-
-struct FormatTrackDeserializer<'a, D> {
-    inner: D,
-    saw_format: &'a mut bool,
-}
-
-impl<'de, D: Deserializer<'de>> Deserializer<'de> for FormatTrackDeserializer<'_, D> {
-    type Error = D::Error;
-
-    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
-        self.inner.deserialize_any(FormatTrackVisitor {
-            inner: visitor,
-            saw_format: self.saw_format,
-        })
-    }
-
-    fn deserialize_struct<V: Visitor<'de>>(
-        self,
-        name: &'static str,
-        fields: &'static [&'static str],
-        visitor: V,
-    ) -> Result<V::Value, Self::Error> {
-        self.inner.deserialize_struct(
-            name,
-            fields,
-            FormatTrackVisitor {
-                inner: visitor,
-                saw_format: self.saw_format,
-            },
-        )
-    }
-
-    fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
-        self.inner.deserialize_map(FormatTrackVisitor {
-            inner: visitor,
-            saw_format: self.saw_format,
-        })
-    }
-
-    forward_to_deserialize_any! {
-        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
-        bytes byte_buf option unit unit_struct newtype_struct seq tuple
-        tuple_struct enum identifier ignored_any
-    }
+pub(super) fn deserialize_target_format<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<AssetFormat, D::Error> {
+    SAW_TARGET_FORMAT.set(true);
+    AssetFormat::deserialize(deserializer)
 }
 
 struct AssetTargetSeed<'a>(&'a str);
@@ -356,12 +185,10 @@ impl<'de> DeserializeSeed<'de> for AssetTargetSeed<'_> {
     type Value = AssetTarget;
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
-        let mut saw_format = false;
-        let mut target = AssetTarget::deserialize(FormatTrackDeserializer {
-            inner: deserializer,
-            saw_format: &mut saw_format,
-        })?;
-        if !saw_format {
+        let prev = SAW_TARGET_FORMAT.replace(false);
+        let _reset = DropGuard::new(prev, |saved| SAW_TARGET_FORMAT.set(saved));
+        let mut target = AssetTarget::deserialize(deserializer)?;
+        if !SAW_TARGET_FORMAT.get() {
             target.format = asset_rules::default_format(self.0, target.tarball.as_deref());
         }
         Ok(target)
