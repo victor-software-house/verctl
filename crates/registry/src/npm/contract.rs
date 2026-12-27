@@ -134,6 +134,8 @@ fn check_oidc(spec: &Value, problems: &mut Vec<String>) {
     );
 }
 
+// Note: npm's publish.yaml places `dist` at root whereas the live registry
+// (and pnpm 12 / libnpmpublish) requires `dist` under `versions[version]`.
 fn check_publish(spec: &Value, problems: &mut Vec<String>) {
     let api = npm_spec(spec);
     let path = "/{escapedPackageName}";
@@ -146,8 +148,6 @@ fn check_publish(spec: &Value, problems: &mut Vec<String>) {
         problems.push(format!("PUT {path} missing JSON request body schema"));
         return;
     };
-    // Note: npm's publish.yaml places `dist` at root whereas the live registry
-    // (and pnpm 12 / libnpmpublish) requires `dist` under `versions[version]`.
     problems.extend(
         api.missing_properties(
             schema,

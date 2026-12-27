@@ -221,11 +221,10 @@ fn check_crate_get(api: OpenApiSpec<'_>, problems: &mut Vec<String>) {
         problems.push(format!("missing GET {path} 200 JSON response schema"));
         return;
     };
-    let has_trustpub = api
-        .property(schema, "crate")
-        .and_then(|krate| api.property(krate, "trustpub_only"))
-        .is_some();
-    if !has_trustpub {
+    if api
+        .nested_property(schema, &["crate", "trustpub_only"])
+        .is_none()
+    {
         problems.push(format!("GET {path} 200 missing `crate.trustpub_only`"));
     }
 }
@@ -254,8 +253,7 @@ fn check_crate_patch(api: OpenApiSpec<'_>, problems: &mut Vec<String>) {
     let target = api.endpoint_op(path, "patch");
     let has_req = target
         .request_schema()
-        .and_then(|schema| api.property(schema, "crate"))
-        .and_then(|krate| api.property(krate, "trustpub_only"))
+        .and_then(|schema| api.nested_property(schema, &["crate", "trustpub_only"]))
         .is_some();
     if !has_req {
         problems.push(format!(
@@ -264,8 +262,7 @@ fn check_crate_patch(api: OpenApiSpec<'_>, problems: &mut Vec<String>) {
     }
     let has_resp = target
         .response_schema("200")
-        .and_then(|schema| api.property(schema, "crate"))
-        .and_then(|krate| api.property(krate, "trustpub_only"))
+        .and_then(|schema| api.nested_property(schema, &["crate", "trustpub_only"]))
         .is_some();
     if !has_resp {
         problems.push(format!("PATCH {path} 200 missing `crate.trustpub_only`"));

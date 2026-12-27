@@ -1,11 +1,15 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::task::spawn_blocking;
 use verctl_test_support::SnapshotScope;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{
     NPM_OPENAPI_BASE_URL, NpmOpenApiBundle, fetch_and_verify, fetch_and_verify_resilient, verify,
 };
+use crate::openapi::{ContractReport, ContractStatus};
 
 fn sample_oidc() -> Value {
     json!({
@@ -184,10 +188,6 @@ fn empty_bundle_reports_every_missing_endpoint() {
 
 #[tokio::test]
 async fn fetch_and_verify_reads_all_four_yaml_specs_over_http() {
-    use tokio::task::spawn_blocking;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
     let server = MockServer::start().await;
     let bundle = sample_bundle();
     for (file, doc) in [
@@ -251,11 +251,6 @@ async fn fetch_and_verify_reads_all_four_yaml_specs_over_http() {
 #[test]
 #[ignore = "hits live github.com npm/api-documentation OpenAPI 3.1 specs"]
 fn live_npm_openapi_matches_contract() {
-    use std::time::Duration;
-
-    use super::fetch_and_verify_resilient;
-    use crate::openapi::{ContractReport, ContractStatus};
-
     let result = fetch_and_verify_resilient(NPM_OPENAPI_BASE_URL, 3, Duration::from_secs(2));
     let report = ContractReport::from_result("npm", result);
     report

@@ -219,40 +219,41 @@ async fn newest_trust(body: &str) -> TrustedUpload {
 /// repository, a GitLab project, or `null` for a token upload. Paginated
 /// responses with a non-null `meta.next_page` and empty `versions` lists are
 /// handled cleanly.
+#[rstest]
+#[case::github_paginated(
+    indoc! {r#"
+        {"versions":[{"num":"0.7.5","trustpub_data":{"provider":"github","repository":"acme/demo","run_id":"10000000001","sha":"0123456"}}],"meta":{"total":12,"next_page":"?page=2"}}
+    "#},
+    TrustedUpload::GitHub {
+        repository: "acme/demo".into(),
+    }
+)]
+#[case::gitlab(
+    indoc! {r#"
+        {"versions":[{"num":"1.0.0","trustpub_data":{"provider":"gitlab","project_path":"group/demo","job_id":"7","sha":"abc"}}],"meta":{"total":1,"next_page":null}}
+    "#},
+    TrustedUpload::GitLab {
+        project_path: "group/demo".into(),
+    }
+)]
+#[case::untrusted_token(
+    indoc! {r#"
+        {"versions":[{"num":"0.1.0","trustpub_data":null}],"meta":{"total":1,"next_page":null}}
+    "#},
+    TrustedUpload::Untrusted
+)]
+#[case::empty_versions(
+    indoc! {r#"
+        {"versions":[],"meta":{"total":0,"next_page":null}}
+    "#},
+    TrustedUpload::Untrusted
+)]
 #[tokio::test]
-async fn the_newest_version_shows_how_it_was_published() {
-    assert_eq!(
-        newest_trust(indoc! {r#"
-            {"versions":[{"num":"0.7.5","trustpub_data":{"provider":"github","repository":"acme/demo","run_id":"10000000001","sha":"0123456"}}],"meta":{"total":12,"next_page":"?page=2"}}
-        "#})
-        .await,
-        TrustedUpload::GitHub {
-            repository: "acme/demo".into()
-        }
-    );
-    assert_eq!(
-        newest_trust(indoc! {r#"
-            {"versions":[{"num":"1.0.0","trustpub_data":{"provider":"gitlab","project_path":"group/demo","job_id":"7","sha":"abc"}}],"meta":{"total":1,"next_page":null}}
-        "#})
-        .await,
-        TrustedUpload::GitLab {
-            project_path: "group/demo".into()
-        }
-    );
-    assert_eq!(
-        newest_trust(indoc! {r#"
-            {"versions":[{"num":"0.1.0","trustpub_data":null}],"meta":{"total":1,"next_page":null}}
-        "#})
-        .await,
-        TrustedUpload::Untrusted
-    );
-    assert_eq!(
-        newest_trust(indoc! {r#"
-            {"versions":[],"meta":{"total":0,"next_page":null}}
-        "#})
-        .await,
-        TrustedUpload::Untrusted
-    );
+async fn the_newest_version_shows_how_it_was_published(
+    #[case] body: &str,
+    #[case] expected: TrustedUpload,
+) {
+    assert_eq!(newest_trust(body).await, expected);
 }
 
 #[tokio::test]

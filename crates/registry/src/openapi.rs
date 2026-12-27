@@ -238,6 +238,13 @@ impl<'a> OpenApiSpec<'a> {
         self.resolve_schema(prop)
     }
 
+    /// Resolve a chain of nested `properties` names under `schema`, following
+    /// `$ref` links at each step.
+    pub(crate) fn nested_property(self, schema: &'a Value, path: &[&str]) -> Option<&'a Value> {
+        path.iter()
+            .try_fold(schema, |current, name| self.property(current, name))
+    }
+
     /// Resolve `items` under an array `schema`, following any `$ref`.
     pub(crate) fn array_element_schema(self, schema: &'a Value) -> Option<&'a Value> {
         let items = self.resolve_schema(schema)?.get("items")?;
