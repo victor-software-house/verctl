@@ -1,5 +1,10 @@
 # Changelog
 
+## verctl [0.10.0-rc.21](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.20...v0.10.0-rc.21) - 2026-12-27
+
+- Request `GET /api/v1/crates/{name}?include=` in `crates_io_trustpub_only` to skip unused `versions`, `keywords`, and `categories` payloads and match the 2027-02-01 crates.io API change.
+  Expand `verctl-registry`'s crates.io OpenAPI 3.1 contract check to verify `include`, `per_page`, `sort`, pagination `meta` fields, and `PUT /api/v1/crates/new` response schemas ([#668](https://github.com/victor-software-house/verctl/pull/668)).
+
 ## verctl [0.10.0-rc.20](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.19...v0.10.0-rc.20) - 2026-12-26
 
 - Document `VERCTL_GITHUB_TOKEN_CMD_TTL` in `verctl skill`.
