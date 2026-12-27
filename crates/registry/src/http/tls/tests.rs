@@ -392,3 +392,14 @@ fn live_pq_tls_host_ledger_check() {
         "strict PQ host regression detected: {json}"
     );
 }
+
+#[test]
+fn cached_tls_configs_reuse_initialized_values() {
+    let first_strict = cached_strict_pq_tls_config().expect("first strict config");
+    let second_strict = cached_strict_pq_tls_config().expect("cached strict config");
+    assert_eq!(first_strict.alpn_protocols, second_strict.alpn_protocols);
+
+    let first_hybrid = cached_hybrid_pq_tls_config().expect("first hybrid config");
+    let second_hybrid = cached_hybrid_pq_tls_config().expect("cached hybrid config");
+    assert_eq!(first_hybrid.alpn_protocols, second_hybrid.alpn_protocols);
+}

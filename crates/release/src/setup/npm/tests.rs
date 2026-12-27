@@ -503,3 +503,26 @@ fn run_npm_before_hook_skips_dry_run_and_executes_on_apply() {
         }])
     );
 }
+
+#[test]
+fn bootstrap_npm_handles_empty_slice_and_surfaces_pack_errors() {
+    let repo = Repo {
+        owner: "acme".to_owned(),
+        name: "repo".to_owned(),
+    };
+    let (pub_rows, trust_rows) =
+        bootstrap_npm(&[], &repo, "release.yml", Writes::DryRun, None).expect("empty bootstrap");
+    assert!(pub_rows.is_empty());
+    assert!(trust_rows.is_empty());
+
+    let suite = Suite::new("setup-npm-bootstrap-pack-err");
+    let dir = suite.scenario("missing");
+    let mut pkg = sample_pkg("https://registry.npmjs.org", "@acme/web");
+    pkg.manifest = dir.path().join("missing/package.json");
+    let err = bootstrap_npm(&[&pkg], &repo, "release.yml", Writes::DryRun, None)
+        .expect_err("missing manifest must fail packing");
+    assert!(
+        format!("{err:#}").contains("@acme/web@0.1.0"),
+        "expected package coordinate in error, got: {err:#}"
+    );
+}

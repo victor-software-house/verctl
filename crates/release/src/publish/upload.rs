@@ -35,7 +35,7 @@ pub(super) struct UploadFailure {
     /// The package under whose tag the draft is.
     package: String,
     stop: Box<Stop>,
-    error: anyhow::Error,
+    pub(super) error: anyhow::Error,
 }
 
 /// Outcome of [`run_uploads`]: the package lines, crates created, and any
@@ -122,22 +122,22 @@ fn step_env<'a>(
 }
 
 /// Shared mutable state for one sequence of package uploads.
-struct UploadRunner<'a, 'b> {
-    crates_io: CratesIo<'a>,
-    burst: &'a mut BurstHandling<'b>,
-    created: Vec<String>,
-    deferred: Vec<String>,
-    pending_trust: Vec<String>,
-    warnings: Vec<String>,
+pub(super) struct UploadRunner<'a, 'b> {
+    pub(super) crates_io: CratesIo<'a>,
+    pub(super) burst: &'a mut BurstHandling<'b>,
+    pub(super) created: Vec<String>,
+    pub(super) deferred: Vec<String>,
+    pub(super) pending_trust: Vec<String>,
+    pub(super) warnings: Vec<String>,
 }
 
 /// Per-upload environment overrides and working directory for subprocess
 /// uploads (registry token plus `VERCTL_*` variables for step-based publishes).
-struct UploadEnv<'a> {
-    token: Option<(&'a str, &'a str)>,
-    registry_token: Option<&'a RegistryToken>,
-    extra: &'a [(&'static str, &'a str)],
-    dir: Option<&'a Path>,
+pub(super) struct UploadEnv<'a> {
+    pub(super) token: Option<(&'a str, &'a str)>,
+    pub(super) registry_token: Option<&'a RegistryToken>,
+    pub(super) extra: &'a [(&'static str, &'a str)],
+    pub(super) dir: Option<&'a Path>,
 }
 
 impl UploadRunner<'_, '_> {
@@ -353,7 +353,7 @@ impl UploadRunner<'_, '_> {
     /// keyless Sigstore v0.3 provenance when eligible, upload directly via
     /// `PUT <registry>/<escaped-name>`, and wait for packument + tarball
     /// readiness.
-    fn upload_npm_direct(
+    pub(super) fn upload_npm_direct(
         &mut self,
         entry: &Entry,
         upload: &Upload,

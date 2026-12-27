@@ -7,6 +7,7 @@ use verctl_core::config::Config;
 use verctl_test_support::Suite;
 
 use super::{Entry, already_published, tags_for};
+use crate::Writes;
 
 mod head {
     use super::super::at_head;
@@ -436,4 +437,18 @@ fn nested_go_module_uses_repo_root_when_config_lives_in_subdirectory() {
     .unwrap();
     assert_eq!(planned.len(), 1);
     assert_eq!(planned[0].tag, "cmd/cli/v1.2.3");
+}
+
+#[test]
+fn publish_run_delegates_to_run_pending_with_defaults() {
+    let suite = Suite::new("publish-run-wrapper");
+    let dir = suite.scenario("no-git");
+    let err = super::run(
+        &Config::default(),
+        &dir.path().join(".config/ver.toml"),
+        dir.path(),
+        Writes::DryRun,
+    )
+    .expect_err("non-git directory fails full_history check");
+    assert!(!format!("{err:#}").is_empty(), "non-empty error");
 }
