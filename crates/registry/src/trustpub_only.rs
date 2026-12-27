@@ -1,6 +1,8 @@
 //! crates.io `trustpub_only` settings and trusted-publisher entry cleanup.
 //!
-//! `GET <api>/crates/{name}` is public and exposes `crate.trustpub_only`.
+//! `GET <api>/crates/{name}?include=` is public and exposes
+//! `crate.trustpub_only` without requesting unused `versions`, `keywords`,
+//! `categories`, or `downloads` sections.
 //! `PATCH <api>/crates/{name}` updates `crate.trustpub_only` with an owner's
 //! `trusted-publishing` token (see `rust-lang/crates.io`
 //! `src/controllers/krate/update.rs`).
@@ -54,8 +56,11 @@ pub enum TrustpubOnlyOutcome {
     },
 }
 
-/// Read `crate.trustpub_only` from `GET <base>/crates/{name}`.
+/// Read `crate.trustpub_only` from `GET <base>/crates/{name}?include=`.
 ///
+/// Passing an empty `include` parameter omits `versions`, `keywords`,
+/// `categories`, and `downloads`, matching the post-2027-02-01 slim crate
+/// metadata contract while avoiding full version payloads before then.
 /// Returns `Ok(None)` when crates.io answers `404 Not Found`. Needs no token.
 ///
 /// # Errors
@@ -67,7 +72,7 @@ pub fn crates_io_trustpub_only(base: &str, name: &str) -> Result<Option<PublishA
         !name.is_empty() && name.is_ascii(),
         "{name:?} is not a crates.io crate name"
     );
-    let url = format!("{}/crates/{name}", base.trim_end_matches('/'));
+    let url = format!("{}/crates/{name}?include=", base.trim_end_matches('/'));
     let body = match block(answer(&url, None))? {
         QueryReply::Body(body) => body,
         QueryReply::NotFound => return Ok(None),

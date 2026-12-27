@@ -216,12 +216,14 @@ async fn newest_trust(body: &str) -> TrustedUpload {
 }
 
 /// The newest version's `trustpub_data` names its provider: a GitHub
-/// repository, a GitLab project, or `null` for a token upload.
+/// repository, a GitLab project, or `null` for a token upload. Paginated
+/// responses with a non-null `meta.next_page` and empty `versions` lists are
+/// handled cleanly.
 #[tokio::test]
 async fn the_newest_version_shows_how_it_was_published() {
     assert_eq!(
         newest_trust(indoc! {r#"
-            {"versions":[{"num":"0.7.5","trustpub_data":{"provider":"github","repository":"victor-software-house/ctl-core","run_id":"43479037333","sha":"2af7"}}],"meta":{"total":12,"next_page":null}}
+            {"versions":[{"num":"0.7.5","trustpub_data":{"provider":"github","repository":"victor-software-house/ctl-core","run_id":"43479037333","sha":"2af7"}}],"meta":{"total":12,"next_page":"?page=2"}}
         "#})
         .await,
         TrustedUpload::GitHub {
@@ -240,6 +242,13 @@ async fn the_newest_version_shows_how_it_was_published() {
     assert_eq!(
         newest_trust(indoc! {r#"
             {"versions":[{"num":"0.1.0","trustpub_data":null}],"meta":{"total":1,"next_page":null}}
+        "#})
+        .await,
+        TrustedUpload::Untrusted
+    );
+    assert_eq!(
+        newest_trust(indoc! {r#"
+            {"versions":[],"meta":{"total":0,"next_page":null}}
         "#})
         .await,
         TrustedUpload::Untrusted

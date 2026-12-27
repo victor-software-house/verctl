@@ -2,13 +2,26 @@
   "paths": {
     "/api/v1/crates/{name}": {
       "get": {
+        "parameters": [{ "name": "include", "in": "query" }],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "properties": {
-                    "crate": { "$ref": "#/components/schemas/Crate" }
+                    "crate": { "$ref": "#/components/schemas/Crate" },
+                    "versions": {
+                      "type": ["array", "null"],
+                      "items": { "$ref": "#/components/schemas/Version" }
+                    },
+                    "keywords": {
+                      "type": ["array", "null"],
+                      "items": { "type": "object" }
+                    },
+                    "categories": {
+                      "type": ["array", "null"],
+                      "items": { "type": "object" }
+                    }
                   }
                 }
               }
@@ -69,6 +82,10 @@
     },
     "/api/v1/crates/{name}/versions": {
       "get": {
+        "parameters": [
+          { "name": "per_page", "in": "query" },
+          { "name": "sort", "in": "query" }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -78,7 +95,26 @@
                     "versions": {
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/Version" }
-                    }
+                    },
+                    "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/crates/new": {
+      "put": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "crate": { "$ref": "#/components/schemas/Crate" },
+                    "warnings": { "$ref": "#/components/schemas/PublishWarnings" }
                   }
                 }
               }
@@ -99,7 +135,8 @@
                     "github_configs": {
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/GitHubConfig" }
-                    }
+                    },
+                    "meta": { "$ref": "#/components/schemas/PaginationMeta" }
                   }
                 }
               }
@@ -138,7 +175,12 @@
   "components": {
     "schemas": {
       "Crate": {
-        "properties": { "trustpub_only": { "type": "boolean" } }
+        "properties": {
+          "trustpub_only": { "type": "boolean" },
+          "versions": { "type": ["array", "null"], "items": { "type": "integer" } },
+          "keywords": { "type": ["array", "null"], "items": { "type": "string" } },
+          "categories": { "type": ["array", "null"], "items": { "type": "string" } }
+        }
       },
       "Owner": {
         "oneOf": [
@@ -154,6 +196,19 @@
         "properties": {
           "num": { "type": "string" },
           "trustpub_data": { "type": ["object", "null"] }
+        }
+      },
+      "PaginationMeta": {
+        "properties": {
+          "next_page": { "type": ["string", "null"] },
+          "total": { "type": "integer" }
+        }
+      },
+      "PublishWarnings": {
+        "properties": {
+          "invalid_categories": { "type": "array", "items": { "type": "string" } },
+          "invalid_badges": { "type": "array", "items": { "type": "string" } },
+          "other": { "type": "array", "items": { "type": "string" } }
         }
       },
       "GitHubConfig": {
