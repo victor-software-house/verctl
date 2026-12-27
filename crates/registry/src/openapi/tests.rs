@@ -8,7 +8,7 @@ use verctl_test_support::{SnapshotScope, Suite};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::{ContractReport, ContractStatus, PropertyCheck, missing_properties};
+use super::{ContractReport, ContractStatus, OpenApiSpec, PropertyCheck};
 use crate::fetch_text_resilient;
 
 #[test]
@@ -130,11 +130,14 @@ fn missing_properties_respects_ref_resolution_policy() {
     });
     let expected = &["local_ok", "local_broken", "external_ref", "absent"];
 
-    let strict: Vec<&str> =
-        missing_properties(&spec, &schema, expected, PropertyCheck::ResolveRefs).collect();
+    let strict_api = OpenApiSpec::builder().root(&spec).build();
+    let strict: Vec<&str> = strict_api.missing_properties(&schema, expected).collect();
     assert_eq!(strict, vec!["local_broken", "external_ref", "absent"]);
 
-    let key_only: Vec<&str> =
-        missing_properties(&spec, &schema, expected, PropertyCheck::KeyPresent).collect();
+    let key_only_api = OpenApiSpec::builder()
+        .root(&spec)
+        .property_check(PropertyCheck::KeyPresent)
+        .build();
+    let key_only: Vec<&str> = key_only_api.missing_properties(&schema, expected).collect();
     assert_eq!(key_only, vec!["absent"]);
 }
