@@ -14,11 +14,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use crate::openapi::{
-    ParamLocation, PropertyCheck, array_element_schema, endpoint, finish_contract,
-    missing_parameters, missing_properties, op_request_schema, op_response_schema, operation,
-    property, request_schema, response_schema,
-};
+use crate::openapi::{OpenApiSpec, ParamLocation, finish_contract};
 use crate::{fetch_text, fetch_text_resilient};
 
 /// Official live crates.io `OpenAPI` 3.1 endpoint.
@@ -63,43 +59,47 @@ pub fn fetch_and_verify_resilient(
 ///
 /// Returns an error listing every missing path, parameter, or property.
 pub fn verify(spec: &Value) -> Result<()> {
+    let api = OpenApiSpec::builder(spec).build();
     let mut problems = Vec::new();
-    check_owners(spec, &mut problems);
-    check_versions(spec, &mut problems);
-    check_crate_get(spec, &mut problems);
-    check_crate_patch(spec, &mut problems);
-    check_crate_publish(spec, &mut problems);
-    check_trusted_publishing_list(spec, &mut problems);
-    check_trusted_publishing_create(spec, &mut problems);
-    check_trusted_publishing_delete(spec, &mut problems);
-    check_api_error_response(spec, &mut problems);
+    check_owners(api, &mut problems);
+    check_versions(api, &mut problems);
+    check_crate_get(api, &mut problems);
+    check_crate_patch(api, &mut problems);
+    check_crate_publish(api, &mut problems);
+    check_trusted_publishing_list(api, &mut problems);
+    check_trusted_publishing_create(api, &mut problems);
+    check_trusted_publishing_delete(api, &mut problems);
+    check_api_error_response(api, &mut problems);
     finish_contract("crates.io", &problems)
 }
 
-fn check_owners(spec: &Value, problems: &mut Vec<String>) {
+fn check_owners(api: OpenApiSpec<'_>, problems: &mut Vec<String>) {
     let path = "/api/v1/crates/{name}/owners";
-    let Some(schema) = response_schema(spec, path, "get", "200") else {
+    let Some(schema) = api.endpoint_op(path, "get").response_schema("200") else {
         problems.push(format!("missing GET {path} 200 JSON schema"));
         return;
     };
-    let Some(items) = property(spec, schema, "users").and_then(|u| array_element_schema(spec, u))
+    let Some(users) = api
+        .property(schema, "users")
+        .and_then(|u| api.array_element_schema(u))
     else {
         problems.push(format!("GET {path} 200 missing `users[]` schema"));
         return;
     };
-    let has_user_variant = items
+    let has_user_variant = users
         .get("oneOf")
         .and_then(Value::as_array)
         .is_some_and(|variants| {
             variants.iter().any(|variant| {
-                property(spec, variant, "login").is_some()
-                    && property(spec, variant, "kind")
+                api.property(variant, "login").is_some()
+                    && api
+                        .property(variant, "kind")
                         .and_then(|kind| kind.get("enum"))
                         .and_then(Value::as_array)
                         .is_some_and(|values| values.iter().any(|v| v.as_str() == Some("user")))
             })
         })
-        || (property(spec, items, "login").is_some() && property(spec, items, "kind").is_some());
+        || (api.property(users, "login").is_some() && api.property(users, "kind").is_some());
     if !has_user_variant {
         problems.push(format!(
             "GET {path} 200 `users[]` missing user owner fields `login` and `kind`"
@@ -107,77 +107,67 @@ fn check_owners(spec: &Value, problems: &mut Vec<String>) {
     }
 }
 
-fn check_pagination_meta(spec: &Value, schema: &Value, path: &str, problems: &mut Vec<String>) {
-    let Some(meta) = property(spec, schema, "meta") else {
+fn check_pagination_meta(
+    api: OpenApiSpec<'_>,
+    schema: &Value,
+    path: &str,
+    problems: &mut Vec<String>,
+) {
+    let Some(meta) = api.property(schema, "meta") else {
         problems.push(format!("GET {path} 200 missing `meta` schema"));
         return;
     };
     problems.extend(
-        missing_properties(
-            spec,
-            meta,
-            &["next_page", "total"],
-            PropertyCheck::ResolveRefs,
-        )
-        .map(|field| format!("GET {path} 200 `meta` missing `{field}`")),
+        api.missing_properties(meta, &["next_page", "total"])
+            .map(|field| format!("GET {path} 200 `meta` missing `{field}`")),
     );
 }
 
-fn check_versions(spec: &Value, problems: &mut Vec<String>) {
+fn check_versions(api: OpenApiSpec<'_>, problems: &mut Vec<String>) {
     let path = "/api/v1/crates/{name}/versions";
-    let path_node = endpoint(spec, path);
-    let op = path_node.and_then(|node| node.get("get"));
+    let target = api.endpoint_op(path, "get");
     problems.extend(
-        missing_parameters(
-            spec,
-            path_node,
-            op,
-            ParamLocation::Query,
-            &["per_page", "sort"],
-        )
-        .map(|param| format!("GET {path} missing query parameter `{param}`")),
+        target
+            .missing_parameters(ParamLocation::Query, &["per_page", "sort"])
+            .map(|param| format!("GET {path} missing query parameter `{param}`")),
     );
-    let Some(schema) = op.and_then(|op| op_response_schema(spec, op, "200")) else {
+    let Some(schema) = target.response_schema("200") else {
         problems.push(format!("missing GET {path} 200 JSON schema"));
         return;
     };
-    if let Some(items) =
-        property(spec, schema, "versions").and_then(|v| array_element_schema(spec, v))
+    if let Some(versions) = api
+        .property(schema, "versions")
+        .and_then(|v| api.array_element_schema(v))
     {
         problems.extend(
-            missing_properties(
-                spec,
-                items,
-                &["num", "trustpub_data"],
-                PropertyCheck::ResolveRefs,
-            )
-            .map(|field| format!("GET {path} 200 `versions[]` missing `{field}`")),
+            api.missing_properties(versions, &["num", "trustpub_data"])
+                .map(|field| format!("GET {path} 200 `versions[]` missing `{field}`")),
         );
     } else {
         problems.push(format!("GET {path} 200 missing `versions[]` schema"));
     }
-    check_pagination_meta(spec, schema, path, problems);
+    check_pagination_meta(api, schema, path, problems);
 }
 
-fn check_trusted_publishing_list(spec: &Value, problems: &mut Vec<String>) {
+fn check_trusted_publishing_list(api: OpenApiSpec<'_>, problems: &mut Vec<String>) {
     let path = "/api/v1/trusted_publishing/github_configs";
-    let path_node = endpoint(spec, path);
-    let op = path_node.and_then(|node| node.get("get"));
+    let target = api.endpoint_op(path, "get");
     problems.extend(
-        missing_parameters(spec, path_node, op, ParamLocation::Query, &["crate"])
+        target
+            .missing_parameters(ParamLocation::Query, &["crate"])
             .map(|param| format!("GET {path} missing query parameter `{param}`")),
     );
-    let Some(schema) = op.and_then(|op| op_response_schema(spec, op, "200")) else {
+    let Some(schema) = target.response_schema("200") else {
         problems.push(format!("missing GET {path} 200 JSON schema"));
         return;
     };
-    if let Some(items) =
-        property(spec, schema, "github_configs").and_then(|c| array_element_schema(spec, c))
+    if let Some(configs) = api
+        .property(schema, "github_configs")
+        .and_then(|c| api.array_element_schema(c))
     {
         problems.extend(
-            missing_properties(
-                spec,
-                items,
+            api.missing_properties(
+                configs,
                 &[
                     "id",
                     "repository_owner",
@@ -185,29 +175,27 @@ fn check_trusted_publishing_list(spec: &Value, problems: &mut Vec<String>) {
                     "workflow_filename",
                     "environment",
                 ],
-                PropertyCheck::ResolveRefs,
             )
             .map(|field| format!("GET {path} 200 `github_configs[]` missing `{field}`")),
         );
     } else {
         problems.push(format!("GET {path} 200 missing `github_configs[]` schema"));
     }
-    check_pagination_meta(spec, schema, path, problems);
+    check_pagination_meta(api, schema, path, problems);
 }
 
-fn check_trusted_publishing_create(spec: &Value, problems: &mut Vec<String>) {
+fn check_trusted_publishing_create(api: OpenApiSpec<'_>, problems: &mut Vec<String>) {
     let path = "/api/v1/trusted_publishing/github_configs";
-    let Some(schema) = request_schema(spec, path, "post") else {
+    let Some(schema) = api.endpoint_op(path, "post").request_schema() else {
         problems.push(format!("missing POST {path} JSON request body schema"));
         return;
     };
-    let Some(config) = property(spec, schema, "github_config") else {
+    let Some(config) = api.property(schema, "github_config") else {
         problems.push(format!("POST {path} request body missing `github_config`"));
         return;
     };
     problems.extend(
-        missing_properties(
-            spec,
+        api.missing_properties(
             config,
             &[
                 "crate",
@@ -216,102 +204,90 @@ fn check_trusted_publishing_create(spec: &Value, problems: &mut Vec<String>) {
                 "workflow_filename",
                 "environment",
             ],
-            PropertyCheck::ResolveRefs,
         )
         .map(|field| format!("POST {path} request body `github_config` missing `{field}`")),
     );
 }
 
-fn check_crate_get(spec: &Value, problems: &mut Vec<String>) {
+fn check_crate_get(api: OpenApiSpec<'_>, problems: &mut Vec<String>) {
     let path = "/api/v1/crates/{name}";
-    let path_node = endpoint(spec, path);
-    let op = path_node.and_then(|node| node.get("get"));
+    let target = api.endpoint_op(path, "get");
     problems.extend(
-        missing_parameters(spec, path_node, op, ParamLocation::Query, &["include"])
+        target
+            .missing_parameters(ParamLocation::Query, &["include"])
             .map(|param| format!("GET {path} missing query parameter `{param}`")),
     );
-    let Some(schema) = op.and_then(|op| op_response_schema(spec, op, "200")) else {
+    let Some(schema) = target.response_schema("200") else {
         problems.push(format!("missing GET {path} 200 JSON response schema"));
         return;
     };
-    let has_trustpub = property(spec, schema, "crate")
-        .and_then(|krate| property(spec, krate, "trustpub_only"))
+    let has_trustpub = api
+        .property(schema, "crate")
+        .and_then(|krate| api.property(krate, "trustpub_only"))
         .is_some();
     if !has_trustpub {
         problems.push(format!("GET {path} 200 missing `crate.trustpub_only`"));
     }
 }
 
-fn check_crate_publish(spec: &Value, problems: &mut Vec<String>) {
+fn check_crate_publish(api: OpenApiSpec<'_>, problems: &mut Vec<String>) {
     let path = "/api/v1/crates/new";
-    let Some(schema) = response_schema(spec, path, "put", "200") else {
+    let Some(schema) = api.endpoint_op(path, "put").response_schema("200") else {
         problems.push(format!("missing PUT {path} 200 JSON response schema"));
         return;
     };
-    if property(spec, schema, "crate").is_none() {
+    if api.property(schema, "crate").is_none() {
         problems.push(format!("PUT {path} 200 missing `crate`"));
     }
-    let Some(warnings) = property(spec, schema, "warnings") else {
+    let Some(warnings) = api.property(schema, "warnings") else {
         problems.push(format!("PUT {path} 200 missing `warnings`"));
         return;
     };
     problems.extend(
-        missing_properties(
-            spec,
-            warnings,
-            &["invalid_categories", "invalid_badges", "other"],
-            PropertyCheck::ResolveRefs,
-        )
-        .map(|field| format!("PUT {path} 200 `warnings` missing `{field}`")),
+        api.missing_properties(warnings, &["invalid_categories", "invalid_badges", "other"])
+            .map(|field| format!("PUT {path} 200 `warnings` missing `{field}`")),
     );
 }
 
-fn check_crate_patch(spec: &Value, problems: &mut Vec<String>) {
+fn check_crate_patch(api: OpenApiSpec<'_>, problems: &mut Vec<String>) {
     let path = "/api/v1/crates/{name}";
-    let op = operation(spec, path, "patch");
-    let has_req = op
-        .and_then(|op| op_request_schema(spec, op))
-        .and_then(|schema| property(spec, schema, "crate"))
-        .and_then(|krate| property(spec, krate, "trustpub_only"))
+    let target = api.endpoint_op(path, "patch");
+    let has_req = target
+        .request_schema()
+        .and_then(|schema| api.property(schema, "crate"))
+        .and_then(|krate| api.property(krate, "trustpub_only"))
         .is_some();
     if !has_req {
         problems.push(format!(
             "PATCH {path} request body missing `crate.trustpub_only`"
         ));
     }
-    let has_resp = op
-        .and_then(|op| op_response_schema(spec, op, "200"))
-        .and_then(|schema| property(spec, schema, "crate"))
-        .and_then(|krate| property(spec, krate, "trustpub_only"))
+    let has_resp = target
+        .response_schema("200")
+        .and_then(|schema| api.property(schema, "crate"))
+        .and_then(|krate| api.property(krate, "trustpub_only"))
         .is_some();
     if !has_resp {
         problems.push(format!("PATCH {path} 200 missing `crate.trustpub_only`"));
     }
 }
 
-fn check_trusted_publishing_delete(spec: &Value, problems: &mut Vec<String>) {
+fn check_trusted_publishing_delete(api: OpenApiSpec<'_>, problems: &mut Vec<String>) {
     let path = "/api/v1/trusted_publishing/github_configs/{id}";
-    let has_204 = operation(spec, path, "delete")
-        .and_then(|op| op.get("responses"))
-        .and_then(|r| r.get("204"))
-        .is_some();
-    if !has_204 {
+    if !api.endpoint_op(path, "delete").has_response("204") {
         problems.push(format!("missing DELETE {path} 204 response"));
     }
 }
 
-fn check_api_error_response(spec: &Value, problems: &mut Vec<String>) {
-    let Some(schema) = spec
-        .get("components")
-        .and_then(|c| c.get("schemas"))
-        .and_then(|s| s.get("ApiErrorResponse"))
-    else {
+fn check_api_error_response(api: OpenApiSpec<'_>, problems: &mut Vec<String>) {
+    let Some(schema) = api.component_schema("ApiErrorResponse") else {
         problems.push("missing `components.schemas.ApiErrorResponse`".to_owned());
         return;
     };
-    let has_detail = property(spec, schema, "errors")
-        .and_then(|errors| array_element_schema(spec, errors))
-        .and_then(|item| property(spec, item, "detail"))
+    let has_detail = api
+        .property(schema, "errors")
+        .and_then(|errors| api.array_element_schema(errors))
+        .and_then(|entry| api.property(entry, "detail"))
         .is_some();
     if !has_detail {
         problems.push("`ApiErrorResponse` missing `errors[].detail`".to_owned());

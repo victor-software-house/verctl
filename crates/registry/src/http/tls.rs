@@ -22,14 +22,15 @@
 pub mod probe;
 
 use std::collections::BTreeSet;
+use std::env;
 use std::io::{self, Write as _};
 use std::net::IpAddr;
 use std::result::Result as StdResult;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use std::{env, fmt};
 
 use anyhow::{Context, Result, anyhow};
+use bok::EnumStr;
 use reqwest::{Client, Url};
 use rustls::ClientConfig;
 use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
@@ -50,7 +51,8 @@ pub const PQC_WARNINGS_ENV: &str = "VERCTL_PQC_WARNINGS";
 pub const PQC_STRICT_HOSTS_ENV: &str = "VERCTL_PQC_STRICT_HOSTS";
 
 /// Post-quantum TLS enforcement mode.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(case_insensitive, trim, copy)]
 pub enum PqPolicy {
     /// Enforce strict PQ-only TLS 1.3 on declared PQ-capable hosts and allow
     /// PQ-first classical fallback with stderr warnings on legacy hosts.
@@ -58,9 +60,11 @@ pub enum PqPolicy {
     StrictForCapable,
     /// Enforce strict PQ-only TLS 1.3 on every HTTPS host
     /// (`VERCTL_PQC_REQUIRED=yes`).
+    #[bok(alias = "yes", alias = "strict", alias = "true", alias = "1")]
     StrictAll,
     /// Allow PQ-first classical fallback on every HTTPS host with warnings
     /// (`VERCTL_PQC_REQUIRED=allow-legacy`).
+    #[bok(alias = "allow_insecure", alias = "no", alias = "false", alias = "0")]
     AllowLegacy,
 }
 
@@ -68,17 +72,20 @@ impl PqPolicy {
     /// Parse [`PQC_REQUIRED_ENV`] setting, defaulting to
     /// [`Self::StrictForCapable`].
     #[must_use]
-    pub fn parse_env(raw: Option<&str>) -> Self {
-        match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
-            Some("yes" | "strict" | "true" | "1") => Self::StrictAll,
-            Some("allow-legacy" | "allow_insecure" | "no" | "false" | "0") => Self::AllowLegacy,
-            _ => Self::StrictForCapable,
-        }
+    pub const fn parse_env(raw: Option<&str>) -> Self {
+        let Some(text) = raw else {
+            return Self::StrictForCapable;
+        };
+        let Some(policy) = Self::parse_str(text) else {
+            return Self::StrictForCapable;
+        };
+        policy
     }
 }
 
 /// Warning verbosity when a connection uses classical TLS fallback.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(case_insensitive, trim, copy)]
 pub enum PqWarnings {
     /// Emit one concise stderr warning per non-PQ host.
     #[default]
@@ -86,18 +93,21 @@ pub enum PqWarnings {
     /// Emit expanded remediation guidance per non-PQ host.
     Verbose,
     /// Suppress non-PQ fallback warnings (`VERCTL_PQC_WARNINGS=silence`).
+    #[bok(alias = "silence_i_know_its_not_safe", alias = "off", alias = "0")]
     Silence,
 }
 
 impl PqWarnings {
     /// Parse [`PQC_WARNINGS_ENV`] setting, defaulting to [`Self::Default`].
     #[must_use]
-    pub fn parse_env(raw: Option<&str>) -> Self {
-        match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
-            Some("silence" | "silence_i_know_its_not_safe" | "off" | "0") => Self::Silence,
-            Some("verbose") => Self::Verbose,
-            _ => Self::Default,
-        }
+    pub const fn parse_env(raw: Option<&str>) -> Self {
+        let Some(text) = raw else {
+            return Self::Default;
+        };
+        let Some(warnings) = Self::parse_str(text) else {
+            return Self::Default;
+        };
+        warnings
     }
 }
 
@@ -377,16 +387,6 @@ fn warn_once(host: &str, origin: HostOrigin, warnings: PqWarnings) {
     let should_emit = seen.lock().is_ok_and(|mut set| set.insert(host.to_owned()));
     if should_emit {
         let _ = writeln!(io::stderr(), "{line}");
-    }
-}
-
-impl fmt::Display for PqPolicy {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::StrictForCapable => "strict-for-capable",
-            Self::StrictAll => "strict-all",
-            Self::AllowLegacy => "allow-legacy",
-        })
     }
 }
 

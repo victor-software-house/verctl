@@ -10,6 +10,8 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
+use bok::With;
+
 use crate::npm::WebAuthUrls;
 
 /// Typed domain error returned by registry protocol helpers and state machines.
@@ -152,7 +154,8 @@ impl Error for RegistryError {}
 /// Retry bounds and fallback delay for interactive registry sessions (publish
 /// and trust API calls that may encounter `401` 2FA OTP challenges or `429`
 /// rate limits).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, With)]
+#[bok(const_fn)]
 pub struct SessionRetryConfig {
     /// Maximum `401` interactive OTP approvals before failing.
     pub max_otp_attempts: usize,

@@ -12,11 +12,10 @@ fn sample_urls() -> WebAuthUrls {
 
 #[test]
 fn interactive_step_machine_evicts_otp_on_rate_limit_and_401() {
-    let config = SessionRetryConfig {
-        max_otp_attempts: 2,
-        max_rate_limit_retries: 2,
-        default_rate_limit_delay: Duration::from_secs(7),
-    };
+    let config = SessionRetryConfig::default()
+        .with_max_otp_attempts(2)
+        .with_max_rate_limit_retries(2)
+        .with_default_rate_limit_delay(Duration::from_secs(7));
     let mut machine = InteractiveStepMachine::new("npm publish @acme/web@1.0.0", config);
     let mut otp = Some("stale-otp".to_owned());
 
@@ -46,11 +45,10 @@ fn interactive_step_machine_evicts_otp_on_rate_limit_and_401() {
 
 #[test]
 fn interactive_step_machine_reports_exhaustion_with_crisp_messages() {
-    let config = SessionRetryConfig {
-        max_otp_attempts: 1,
-        max_rate_limit_retries: 1,
-        default_rate_limit_delay: Duration::from_secs(1),
-    };
+    let config = SessionRetryConfig::default()
+        .with_max_otp_attempts(1)
+        .with_max_rate_limit_retries(1)
+        .with_default_rate_limit_delay(Duration::from_secs(1));
 
     let mut otp_machine = InteractiveStepMachine::new("npm publish @acme/web@1.0.0", config);
     let mut otp = None;
