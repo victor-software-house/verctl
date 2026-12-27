@@ -1,5 +1,9 @@
 # Changelog
 
+## verctl [0.10.0-rc.23](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.22...v0.10.0-rc.23) - 2026-12-27
+
+- Upgrade `bok` to `0.0.4` and `ctl-core` to `0.9.0-rc.19`, adopting scoped `Getter` selection (`only`/`except`), `const` setters, and direct `AssetTarget` deserialization without `RawAssetTarget` ([#680](https://github.com/victor-software-house/verctl/pull/680)).
+
 ## verctl [0.10.0-rc.22](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.21...v0.10.0-rc.22) - 2026-12-27
 
 - Adopt `bok` 0.0.2 and `ctl-core` 0.9.0-rc.17 across `verctl` crates, deriving `EnumStr`, `Getters`, `With`, `Builder`, and `#[bok::builder]` and removing every `clippy::too_many_arguments` suppression ([#676](https://github.com/victor-software-house/verctl/pull/676)).
