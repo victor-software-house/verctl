@@ -15,9 +15,9 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 
 use crate::openapi::{
-    ParamLocation, array_element_schema, finish_contract, missing_parameters, missing_properties,
-    op_request_schema, op_response_schema, operation, path_item, property, request_schema,
-    response_schema,
+    ParamLocation, PropertyCheck, array_element_schema, finish_contract, missing_parameters,
+    missing_properties, op_request_schema, op_response_schema, operation, path_item, property,
+    request_schema, response_schema,
 };
 use crate::{fetch_text, fetch_text_resilient};
 
@@ -113,8 +113,13 @@ fn check_pagination_meta(spec: &Value, schema: &Value, path: &str, problems: &mu
         return;
     };
     problems.extend(
-        missing_properties(spec, meta, &["next_page", "total"])
-            .map(|field| format!("GET {path} 200 `meta` missing `{field}`")),
+        missing_properties(
+            spec,
+            meta,
+            &["next_page", "total"],
+            PropertyCheck::ResolveRefs,
+        )
+        .map(|field| format!("GET {path} 200 `meta` missing `{field}`")),
     );
 }
 
@@ -134,8 +139,13 @@ fn check_versions(spec: &Value, problems: &mut Vec<String>) {
         property(spec, schema, "versions").and_then(|v| array_element_schema(spec, v))
     {
         problems.extend(
-            missing_properties(spec, items, &["num", "trustpub_data"])
-                .map(|field| format!("GET {path} 200 `versions[]` missing `{field}`")),
+            missing_properties(
+                spec,
+                items,
+                &["num", "trustpub_data"],
+                PropertyCheck::ResolveRefs,
+            )
+            .map(|field| format!("GET {path} 200 `versions[]` missing `{field}`")),
         );
     } else {
         problems.push(format!("GET {path} 200 missing `versions[]` schema"));
@@ -169,6 +179,7 @@ fn check_trusted_publishing_list(spec: &Value, problems: &mut Vec<String>) {
                     "workflow_filename",
                     "environment",
                 ],
+                PropertyCheck::ResolveRefs,
             )
             .map(|field| format!("GET {path} 200 `github_configs[]` missing `{field}`")),
         );
@@ -199,6 +210,7 @@ fn check_trusted_publishing_create(spec: &Value, problems: &mut Vec<String>) {
                 "workflow_filename",
                 "environment",
             ],
+            PropertyCheck::ResolveRefs,
         )
         .map(|field| format!("POST {path} request body `github_config` missing `{field}`")),
     );
@@ -242,6 +254,7 @@ fn check_crate_publish(spec: &Value, problems: &mut Vec<String>) {
             spec,
             warnings,
             &["invalid_categories", "invalid_badges", "other"],
+            PropertyCheck::ResolveRefs,
         )
         .map(|field| format!("PUT {path} 200 `warnings` missing `{field}`")),
     );

@@ -192,13 +192,23 @@ pub(crate) fn missing_parameters<'a>(
     })
 }
 
-/// Yield every field in `expected` absent from `schema.properties`, resolving
-/// `schema` once and checking key presence directly so cross-file `$ref`
-/// property targets in split `OpenAPI` documents still pass.
+/// How [`missing_properties`] validates each field under `schema.properties`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum PropertyCheck {
+    /// Require the key to exist and any local `$ref` target to resolve.
+    ResolveRefs,
+    /// Require only key presence (for split multi-file `OpenAPI` specs whose
+    /// property `$ref`s may point to sibling files).
+    KeyPresent,
+}
+
+/// Yield every field in `expected` missing under `schema.properties` per
+/// `policy`, resolving the parent `schema` once.
 pub(crate) fn missing_properties<'a>(
     spec: &'a Value,
     schema: &'a Value,
     expected: &'a [&'a str],
+    policy: PropertyCheck,
 ) -> impl Iterator<Item = &'a str> {
     let props = resolve_schema(spec, schema)
         .and_then(|resolved| resolved.get("properties"))
@@ -206,7 +216,13 @@ pub(crate) fn missing_properties<'a>(
     expected
         .iter()
         .copied()
-        .filter(move |&field| !props.is_some_and(|map| map.contains_key(field)))
+        .filter(move |&field| match props.and_then(|map| map.get(field)) {
+            None => true,
+            Some(node) => match policy {
+                PropertyCheck::ResolveRefs => resolve_schema(spec, node).is_none(),
+                PropertyCheck::KeyPresent => false,
+            },
+        })
 }
 
 /// Resolve the `application/json` response schema for `status` on `op`.

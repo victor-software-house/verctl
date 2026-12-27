@@ -15,8 +15,8 @@ use ctl_core::input::Input;
 use serde_json::Value;
 
 use crate::openapi::{
-    ParamLocation, finish_contract, missing_parameters, missing_properties, op_request_schema,
-    op_response_schema, operation, path_item, property,
+    ParamLocation, PropertyCheck, finish_contract, missing_parameters, missing_properties,
+    op_request_schema, op_response_schema, operation, path_item, property,
 };
 use crate::{fetch_text, fetch_text_resilient};
 
@@ -123,8 +123,13 @@ fn check_oidc(spec: &Value, problems: &mut Vec<String>) {
         return;
     };
     problems.extend(
-        missing_properties(spec, schema, &["token", "token_type", "created", "expires"])
-            .map(|field| format!("POST {path} 201 schema missing `{field}`")),
+        missing_properties(
+            spec,
+            schema,
+            &["token", "token_type", "created", "expires"],
+            PropertyCheck::KeyPresent,
+        )
+        .map(|field| format!("POST {path} 201 schema missing `{field}`")),
     );
 }
 
@@ -152,6 +157,7 @@ fn check_publish(spec: &Value, problems: &mut Vec<String>) {
                 "access",
                 "_attachments",
             ],
+            PropertyCheck::KeyPresent,
         )
         .map(|field| format!("PUT {path} request body missing `{field}`")),
     );
@@ -192,8 +198,13 @@ fn check_version_status(spec: &Value, problems: &mut Vec<String>) {
         return;
     };
     problems.extend(
-        missing_properties(spec, schema, &["packageName", "version", "status"])
-            .map(|field| format!("GET {path} 200 schema missing `{field}`")),
+        missing_properties(
+            spec,
+            schema,
+            &["packageName", "version", "status"],
+            PropertyCheck::KeyPresent,
+        )
+        .map(|field| format!("GET {path} 200 schema missing `{field}`")),
     );
     let Some(values) = property(spec, schema, "status")
         .and_then(|s| s.get("enum"))
