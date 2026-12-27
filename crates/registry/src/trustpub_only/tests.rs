@@ -13,7 +13,8 @@ async fn mock_server() -> MockServer {
     MockServer::start().await
 }
 
-fn slim_crate_payload(name: &str, trustpub_only: bool) -> Value {
+fn slim_crate_payload(name: &str, access: PublishAccess) -> Value {
+    let trustpub_only = matches!(access, PublishAccess::TrustedOnly);
     json!({
         "crate": {
             "id": name,
@@ -30,20 +31,19 @@ fn slim_crate_payload(name: &str, trustpub_only: bool) -> Value {
 }
 
 #[rstest]
-#[case::trusted_only("demo", Some(true), Some(PublishAccess::TrustedOnly))]
-#[case::allow_tokens("tokens", Some(false), Some(PublishAccess::AllowTokens))]
-#[case::missing_crate("absent", None, None)]
+#[case::trusted_only("demo", Some(PublishAccess::TrustedOnly))]
+#[case::allow_tokens("tokens", Some(PublishAccess::AllowTokens))]
+#[case::missing_crate("absent", None)]
 #[tokio::test]
 #[awt]
 async fn get_trustpub_only_reads_flag_and_handles_missing_crate(
     #[future] mock_server: MockServer,
     #[case] crate_name: &'static str,
-    #[case] flag: Option<bool>,
     #[case] expected: Option<PublishAccess>,
 ) {
-    let response = flag.map_or_else(
+    let response = expected.map_or_else(
         || ResponseTemplate::new(404),
-        |enabled| ResponseTemplate::new(200).set_body_json(slim_crate_payload(crate_name, enabled)),
+        |access| ResponseTemplate::new(200).set_body_json(slim_crate_payload(crate_name, access)),
     );
     Mock::given(method("GET"))
         .and(path(format!("/api/v1/crates/{crate_name}")))
