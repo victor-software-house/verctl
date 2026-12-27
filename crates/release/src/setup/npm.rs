@@ -214,9 +214,6 @@ pub(crate) fn bootstrap_npm(
     mode: Writes,
     explicit_token: Option<&str>,
 ) -> Result<(Vec<publish::Row>, Vec<Row>)> {
-    if packages.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
-    }
     let mut packed_all = Vec::with_capacity(packages.len());
     for pkg in packages {
         let packed = pack_publish_document_with()

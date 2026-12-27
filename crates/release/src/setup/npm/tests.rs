@@ -512,8 +512,8 @@ fn bootstrap_npm_handles_empty_slice_and_surfaces_pack_errors() {
     };
     let (pub_rows, trust_rows) =
         bootstrap_npm(&[], &repo, "release.yml", Writes::DryRun, None).expect("empty bootstrap");
-    assert!(pub_rows.is_empty());
-    assert!(trust_rows.is_empty());
+    assert_eq!(pub_rows, Vec::new());
+    assert_eq!(trust_rows, Vec::new());
 
     let suite = Suite::new("setup-npm-bootstrap-pack-err");
     let dir = suite.scenario("missing");
