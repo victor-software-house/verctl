@@ -2836,7 +2836,7 @@ dependencies = [
 
 [[package]]
 name = "verctl-core"
-version = "0.10.0-rc.21"
+version = "0.10.0-rc.22"
 dependencies = [
  "anyhow",
  "askama",
