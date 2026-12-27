@@ -15,9 +15,9 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 
 use crate::openapi::{
-    ParamLocation, PropertyCheck, array_element_schema, finish_contract, missing_parameters,
-    missing_properties, op_request_schema, op_response_schema, operation, path_item, property,
-    request_schema, response_schema,
+    ParamLocation, PropertyCheck, array_element_schema, endpoint, finish_contract,
+    missing_parameters, missing_properties, op_request_schema, op_response_schema, operation,
+    property, request_schema, response_schema,
 };
 use crate::{fetch_text, fetch_text_resilient};
 
@@ -125,11 +125,17 @@ fn check_pagination_meta(spec: &Value, schema: &Value, path: &str, problems: &mu
 
 fn check_versions(spec: &Value, problems: &mut Vec<String>) {
     let path = "/api/v1/crates/{name}/versions";
-    let item = path_item(spec, path);
-    let op = item.and_then(|node| node.get("get"));
+    let path_node = endpoint(spec, path);
+    let op = path_node.and_then(|node| node.get("get"));
     problems.extend(
-        missing_parameters(spec, item, op, ParamLocation::Query, &["per_page", "sort"])
-            .map(|param| format!("GET {path} missing query parameter `{param}`")),
+        missing_parameters(
+            spec,
+            path_node,
+            op,
+            ParamLocation::Query,
+            &["per_page", "sort"],
+        )
+        .map(|param| format!("GET {path} missing query parameter `{param}`")),
     );
     let Some(schema) = op.and_then(|op| op_response_schema(spec, op, "200")) else {
         problems.push(format!("missing GET {path} 200 JSON schema"));
@@ -155,10 +161,10 @@ fn check_versions(spec: &Value, problems: &mut Vec<String>) {
 
 fn check_trusted_publishing_list(spec: &Value, problems: &mut Vec<String>) {
     let path = "/api/v1/trusted_publishing/github_configs";
-    let item = path_item(spec, path);
-    let op = item.and_then(|node| node.get("get"));
+    let path_node = endpoint(spec, path);
+    let op = path_node.and_then(|node| node.get("get"));
     problems.extend(
-        missing_parameters(spec, item, op, ParamLocation::Query, &["crate"])
+        missing_parameters(spec, path_node, op, ParamLocation::Query, &["crate"])
             .map(|param| format!("GET {path} missing query parameter `{param}`")),
     );
     let Some(schema) = op.and_then(|op| op_response_schema(spec, op, "200")) else {
@@ -218,10 +224,10 @@ fn check_trusted_publishing_create(spec: &Value, problems: &mut Vec<String>) {
 
 fn check_crate_get(spec: &Value, problems: &mut Vec<String>) {
     let path = "/api/v1/crates/{name}";
-    let item = path_item(spec, path);
-    let op = item.and_then(|node| node.get("get"));
+    let path_node = endpoint(spec, path);
+    let op = path_node.and_then(|node| node.get("get"));
     problems.extend(
-        missing_parameters(spec, item, op, ParamLocation::Query, &["include"])
+        missing_parameters(spec, path_node, op, ParamLocation::Query, &["include"])
             .map(|param| format!("GET {path} missing query parameter `{param}`")),
     );
     let Some(schema) = op.and_then(|op| op_response_schema(spec, op, "200")) else {

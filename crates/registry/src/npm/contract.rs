@@ -15,8 +15,8 @@ use ctl_core::input::Input;
 use serde_json::Value;
 
 use crate::openapi::{
-    ParamLocation, PropertyCheck, finish_contract, missing_parameters, missing_properties,
-    op_request_schema, op_response_schema, operation, path_item, property,
+    ParamLocation, PropertyCheck, endpoint, finish_contract, missing_parameters,
+    missing_properties, op_request_schema, op_response_schema, operation, property,
 };
 use crate::{fetch_text, fetch_text_resilient};
 
@@ -165,21 +165,27 @@ fn check_publish(spec: &Value, problems: &mut Vec<String>) {
 
 fn check_trust(spec: &Value, problems: &mut Vec<String>) {
     let path = "/-/package/{package}/trust";
-    let item = path_item(spec, path);
+    let path_node = endpoint(spec, path);
     for (method, label) in [("get", "GET"), ("post", "POST")] {
-        let Some(op) = item.and_then(|node| node.get(method)) else {
+        let Some(op) = path_node.and_then(|node| node.get(method)) else {
             problems.push(format!("missing {label} {path}"));
             continue;
         };
         problems.extend(
-            missing_parameters(spec, item, Some(op), ParamLocation::Header, &["npm-otp"])
-                .map(|param| format!("{label} {path} missing header parameter `{param}`")),
+            missing_parameters(
+                spec,
+                path_node,
+                Some(op),
+                ParamLocation::Header,
+                &["npm-otp"],
+            )
+            .map(|param| format!("{label} {path} missing header parameter `{param}`")),
         );
         if op.get("responses").and_then(|r| r.get("401")).is_none() {
             problems.push(format!("{label} {path} missing 401 OTP/auth response"));
         }
     }
-    if let Some(get_op) = item.and_then(|node| node.get("get"))
+    if let Some(get_op) = path_node.and_then(|node| node.get("get"))
         && let Some(schema) = op_response_schema(spec, get_op, "200")
         && schema.get("type").and_then(Value::as_str) != Some("array")
     {

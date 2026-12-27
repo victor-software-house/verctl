@@ -2,6 +2,7 @@
 //! reporting helpers used by both [`crate::openapi_contract`] (crates.io) and
 //! [`crate::npm_contract`] (npm).
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::{env, fs};
 
@@ -133,10 +134,12 @@ pub(crate) fn finish_contract(ecosystem: &str, problems: &[String]) -> Result<()
     if problems.is_empty() {
         return Ok(());
     }
-    bail!(
-        "{ecosystem} OpenAPI contract drift detected:\n- {}",
-        problems.join("\n- ")
-    )
+    let mut message = format!("{ecosystem} OpenAPI contract drift detected:");
+    for problem in problems {
+        message.push('\n');
+        let _ = write!(message, "- {problem}");
+    }
+    bail!("{message}")
 }
 
 /// Follow `#/components/parameters/<name>` `$ref` links up to a bounded depth.
@@ -151,27 +154,27 @@ fn resolve_parameter<'a>(spec: &'a Value, mut node: &'a Value) -> Option<&'a Val
     None
 }
 
-/// Look up a path item object at `paths[path]`.
-pub(crate) fn path_item<'a>(spec: &'a Value, path: &str) -> Option<&'a Value> {
+/// Look up an endpoint path object at `paths[path]`.
+pub(crate) fn endpoint<'a>(spec: &'a Value, path: &str) -> Option<&'a Value> {
     spec.get("paths")?.get(path)
 }
 
 /// Look up an operation object at `paths[path][method]`.
 pub(crate) fn operation<'a>(spec: &'a Value, path: &str, method: &str) -> Option<&'a Value> {
-    path_item(spec, path)?.get(method)
+    endpoint(spec, path)?.get(method)
 }
 
-/// Yield every name in `expected` absent from `path_item.parameters` and
+/// Yield every name in `expected` absent from `path_node.parameters` and
 /// `op.parameters` at `location`, resolving each `$ref` once.
 pub(crate) fn missing_parameters<'a>(
     spec: &'a Value,
-    item: Option<&'a Value>,
+    path_node: Option<&'a Value>,
     op: Option<&'a Value>,
     location: ParamLocation,
     expected: &'a [&'a str],
 ) -> impl Iterator<Item = &'a str> {
     let loc = location.as_str();
-    let path_params = item
+    let path_params = path_node
         .and_then(|node| node.get("parameters"))
         .and_then(Value::as_array);
     let op_params = op
