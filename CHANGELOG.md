@@ -1,5 +1,9 @@
 # Changelog
 
+## verctl [0.10.0-rc.22](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.21...v0.10.0-rc.22) - 2026-12-27
+
+- Adopt `bok` 0.0.2 and `ctl-core` 0.9.0-rc.17 across `verctl` crates, deriving `EnumStr`, `Getters`, `With`, `Builder`, and `#[bok::builder]` and removing every `clippy::too_many_arguments` suppression ([#676](https://github.com/victor-software-house/verctl/pull/676)).
+
 ## verctl [0.10.0-rc.21](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.20...v0.10.0-rc.21) - 2026-12-27
 
 - Request `GET /api/v1/crates/{name}?include=` in `crates_io_trustpub_only` to skip unused `versions`, `keywords`, and `categories` payloads and match the 2027-02-01 crates.io API change.
