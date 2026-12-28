@@ -9,15 +9,18 @@
 //! `200 OK` error handling, and registry warnings without parsing `cargo
 //! publish` stderr prose.
 
-use std::collections::BTreeMap;
-use std::error::Error as StdError;
-use std::fmt;
-use std::fs::File;
-use std::io::{BufReader, Read};
-use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::{
+    collections::BTreeMap,
+    error::Error as StdError,
+    fmt,
+    fs::File,
+    io::{BufReader, Read},
+    path::Path,
+    time::{Duration, SystemTime},
+};
 
 use anyhow::{Context, Error as AnyhowError, Result, bail};
+use bok::Builder;
 use crates_io::{
     Error as CratesIoError, HttpClient, NewCrate, NewCrateDependency, Registry, Warnings,
 };
@@ -30,8 +33,7 @@ use tar::Archive;
 use toml_edit::{DocumentMut, Item, TableLike, Value};
 use verctl_core::http_date;
 
-use crate::tls::http_client_for_url;
-use crate::{block, parse_retry_after};
+use crate::{block, parse_retry_after, tls::http_client_for_url};
 
 /// How long one direct `.crate` upload HTTP request may run.
 const UPLOAD_TIMEOUT: Duration = Duration::from_mins(5);
@@ -64,7 +66,8 @@ impl PackageMetadata {
 }
 
 /// Warnings crates.io returned alongside a `200 OK` publish response.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Builder)]
+#[bok(no_to_builder)]
 #[non_exhaustive]
 pub struct PublishWarnings {
     /// Category slugs crates.io ignored as invalid.
@@ -109,11 +112,11 @@ impl PublishWarnings {
 
 impl From<Warnings> for PublishWarnings {
     fn from(warnings: Warnings) -> Self {
-        Self {
-            invalid_categories: warnings.invalid_categories,
-            invalid_badges: warnings.invalid_badges,
-            other: warnings.other,
-        }
+        Self::builder()
+            .invalid_categories(warnings.invalid_categories)
+            .invalid_badges(warnings.invalid_badges)
+            .other(warnings.other)
+            .build()
     }
 }
 
@@ -266,17 +269,19 @@ fn classify_api_error(
     let joined = errors.join("; ");
     if code == StatusCode::TOO_MANY_REQUESTS {
         let (retry_after, retry_at) = retry_from_headers(headers, &joined);
-        return Ok(PublishOutcome::RateLimited {
+        Ok(PublishOutcome::RateLimited {
             retry_after,
             retry_at,
             detail: (!joined.is_empty()).then_some(joined),
-        });
+        })
+    } else {
+        let lower = joined.to_ascii_lowercase();
+        if lower.contains("already uploaded") || lower.contains("already exists") {
+            Ok(PublishOutcome::AlreadyPublished)
+        } else {
+            bail!("PUT {url} ({code}): {joined}")
+        }
     }
-    let lower = joined.to_ascii_lowercase();
-    if lower.contains("already uploaded") || lower.contains("already exists") {
-        return Ok(PublishOutcome::AlreadyPublished);
-    }
-    bail!("PUT {url} ({code}): {joined}")
 }
 
 /// Extract the retry instant from `Retry-After` HTTP headers first (RFC 9110

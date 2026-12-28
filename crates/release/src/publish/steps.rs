@@ -1,15 +1,13 @@
 //! Lifecycle step execution during `verctl release` (`verify`, step-based
 //! `publish` environment, and post-finalization `released` steps).
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{Context, Result};
 use tempfile::NamedTempFile;
 use verctl_core::config::{Config, PackageSpec, StepSpec};
 
-use super::assets::TagRelease;
-use super::{Entry, Plan};
+use super::{Entry, Plan, assets::TagRelease};
 use crate::steps::{
     self, StepOutcome, StepPlan, StepPlanPackage, StepRow, StepTarget, WritePolicy,
 };

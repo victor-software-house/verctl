@@ -1,20 +1,28 @@
-use std::ffi::OsStr;
-use std::fmt;
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsStr,
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Result, bail, ensure};
 use bok::EnumStr;
-use ctl_core::input::CONFIG_DIR;
-use ctl_core::validate::{cannot_be_empty, inside_the_repo};
-use garde::Validate;
-use serde::de::{IgnoredAny, MapAccess, Visitor};
-use serde::{Deserialize, Serialize, de};
-
-use super::validate::{
-    each_id_is_declared, no_id_is_listed_twice, non_empty_hook_argv, pin_package_is_declared,
-    something_to_rewrite, tag_template_placeholders,
+use ctl_core::{
+    input::CONFIG_DIR,
+    validate::{cannot_be_empty, inside_the_repo},
 };
-use super::{Config, PackageSpec};
+use garde::Validate;
+use serde::{
+    Deserialize, Serialize,
+    de::{self, IgnoredAny, MapAccess, Visitor},
+};
+
+use super::{
+    Config, PackageSpec,
+    validate::{
+        each_id_is_declared, no_id_is_listed_twice, non_empty_hook_argv, pin_package_is_declared,
+        something_to_rewrite, tag_template_placeholders,
+    },
+};
 
 /// A file that serves a package version and must track it.
 #[derive(Debug, Clone, Deserialize, Validate)]

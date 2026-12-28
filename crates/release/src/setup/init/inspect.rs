@@ -1,15 +1,16 @@
 //! Read-only brownfield inspection of an existing repository.
 
-use std::collections::BTreeSet;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
 use glob::{Pattern, glob};
 use serde_json::Value;
 use toml_edit::{DocumentMut, Item};
-use verctl_core::opt_out::opt_out;
-use verctl_core::{config, detect, members, repo};
+use verctl_core::{config, detect, members, opt_out::opt_out, repo};
 
 use super::{
     DetectedPackage, ExistingFiles, MiseState, PACKSLIP_TOOL_KEY, PackageEcosystem, RepoInspection,
@@ -68,25 +69,40 @@ pub fn inspect(start_dir: &Path) -> Result<RepoInspection> {
     })
 }
 
+fn load_cargo_manifest(
+    manifest_path: &Path,
+    notices: &mut Vec<String>,
+) -> Option<(DocumentMut, members::WorkspaceMetadata)> {
+    let loaded = fs::read_to_string(manifest_path)
+        .ok()
+        .ok_or_else(|| "could not read Cargo.toml".to_owned())
+        .and_then(|raw| {
+            raw.parse::<DocumentMut>()
+                .ok()
+                .ok_or_else(|| "could not parse Cargo.toml as TOML".to_owned())
+        })
+        .and_then(|doc| {
+            members::workspace_metadata(manifest_path)
+                .map(|meta| (doc, meta))
+                .map_err(|error| format!("skipped Cargo.toml workspace discovery: {error:#}"))
+        });
+    match loaded {
+        Ok(parsed) => Some(parsed),
+        Err(notice) => {
+            notices.push(notice);
+            None
+        }
+    }
+}
+
 fn collect_cargo_packages(root: &Path, out: &mut Vec<DetectedPackage>, notices: &mut Vec<String>) {
     let manifest_path = root.join("Cargo.toml");
-    if !manifest_path.is_file() {
+    let Some((doc, metadata)) = manifest_path
+        .is_file()
+        .then(|| load_cargo_manifest(&manifest_path, notices))
+        .flatten()
+    else {
         return;
-    }
-    let Ok(raw) = fs::read_to_string(&manifest_path) else {
-        notices.push("could not read Cargo.toml".to_owned());
-        return;
-    };
-    let Ok(doc) = raw.parse::<DocumentMut>() else {
-        notices.push("could not parse Cargo.toml as TOML".to_owned());
-        return;
-    };
-    let metadata = match members::workspace_metadata(&manifest_path) {
-        Ok(meta) => meta,
-        Err(error) => {
-            notices.push(format!("skipped Cargo.toml workspace discovery: {error:#}"));
-            return;
-        }
     };
     let owner = detect::owner(&manifest_path);
     let lockfile_command = owner.as_ref().map(|item| item.argv.clone());
@@ -134,31 +150,31 @@ fn collect_cargo_packages(root: &Path, out: &mut Vec<DetectedPackage>, notices: 
             workspace_members,
             internal_pins,
         });
-        return;
-    }
-
-    for pkg in &metadata.packages {
-        let rel = rel_posix(root, &pkg.manifest_path).unwrap_or_else(|| "Cargo.toml".to_owned());
-        let opts_out = opt_out(&pkg.manifest_path, root).ok().flatten().is_some();
-        let binaries = pkg
-            .targets
-            .iter()
-            .filter(|target| target.kind.iter().any(|kind| kind == "bin"))
-            .map(|target| target.name.clone())
-            .collect();
-        out.push(DetectedPackage {
-            name: pkg.name.clone(),
-            path: rel,
-            version: (!pkg.version.is_empty()).then(|| pkg.version.clone()),
-            ecosystem: PackageEcosystem::Cargo,
-            inferred_publisher: if opts_out { "none" } else { "cargo" }.to_owned(),
-            inferred_registry: None,
-            binaries,
-            lockfile_command: lockfile_command.clone(),
-            lockfile_path: lockfile_path.clone(),
-            workspace_members: Vec::new(),
-            internal_pins: Vec::new(),
-        });
+    } else {
+        for pkg in &metadata.packages {
+            let rel =
+                rel_posix(root, &pkg.manifest_path).unwrap_or_else(|| "Cargo.toml".to_owned());
+            let opts_out = opt_out(&pkg.manifest_path, root).ok().flatten().is_some();
+            let binaries = pkg
+                .targets
+                .iter()
+                .filter(|target| target.kind.iter().any(|kind| kind == "bin"))
+                .map(|target| target.name.clone())
+                .collect();
+            out.push(DetectedPackage {
+                name: pkg.name.clone(),
+                path: rel,
+                version: (!pkg.version.is_empty()).then(|| pkg.version.clone()),
+                ecosystem: PackageEcosystem::Cargo,
+                inferred_publisher: if opts_out { "none" } else { "cargo" }.to_owned(),
+                inferred_registry: None,
+                binaries,
+                lockfile_command: lockfile_command.clone(),
+                lockfile_path: lockfile_path.clone(),
+                workspace_members: Vec::new(),
+                internal_pins: Vec::new(),
+            });
+        }
     }
 }
 
@@ -180,28 +196,28 @@ fn choose_workspace_name(
     doc: &DocumentMut,
     packages: &[members::WorkspacePackage],
 ) -> String {
-    if let Some(name) = doc
-        .get("package")
+    doc.get("package")
         .and_then(|pkg| pkg.get("name"))
         .and_then(Item::as_str)
-    {
-        return name.to_owned();
-    }
-    if let Some(dir_name) = root.file_name().and_then(|name| name.to_str())
-        && packages.iter().any(|pkg| pkg.name == dir_name)
-    {
-        return dir_name.to_owned();
-    }
-    if let Some(bin_pkg) = packages.iter().find(|pkg| {
-        pkg.targets
-            .iter()
-            .any(|target| target.kind.iter().any(|kind| kind == "bin"))
-    }) {
-        return bin_pkg.name.clone();
-    }
-    packages
-        .first()
-        .map_or_else(|| dir_fallback_name(root), |pkg| pkg.name.clone())
+        .map(str::to_owned)
+        .or_else(|| {
+            root.file_name()
+                .and_then(|name| name.to_str())
+                .filter(|dir_name| packages.iter().any(|pkg| pkg.name == *dir_name))
+                .map(str::to_owned)
+        })
+        .or_else(|| {
+            packages
+                .iter()
+                .find(|pkg| {
+                    pkg.targets
+                        .iter()
+                        .any(|target| target.kind.iter().any(|kind| kind == "bin"))
+                })
+                .map(|pkg| pkg.name.clone())
+        })
+        .or_else(|| packages.first().map(|pkg| pkg.name.clone()))
+        .unwrap_or_else(|| dir_fallback_name(root))
 }
 
 fn detect_workspace_internal_pins(doc: &DocumentMut) -> Vec<WorkspacePin> {
@@ -235,63 +251,55 @@ fn detect_workspace_internal_pins(doc: &DocumentMut) -> Vec<WorkspacePin> {
 
 fn collect_js_packages(root: &Path, out: &mut Vec<DetectedPackage>, notices: &mut Vec<String>) {
     let patterns = read_js_workspace_globs(root);
-    if !patterns.is_empty() {
+    if patterns.is_empty() {
+        let root_manifest = root.join("package.json");
+        if root_manifest.is_file() {
+            match parse_package_json(root, &root_manifest) {
+                Some(pkg) => out.push(pkg),
+                None => notices.push(
+                    "found root package.json without name and version; add packages manually if needed"
+                        .to_owned(),
+                ),
+            }
+        }
+    } else {
         for manifest in resolve_workspace_manifests(root, &patterns, "package.json") {
             if let Some(pkg) = parse_package_json(root, &manifest) {
                 out.push(pkg);
             }
         }
-        return;
-    }
-    let root_manifest = root.join("package.json");
-    if !root_manifest.is_file() {
-        return;
-    }
-    match parse_package_json(root, &root_manifest) {
-        Some(pkg) => out.push(pkg),
-        None => notices.push(
-            "found root package.json without name and version; add packages manually if needed"
-                .to_owned(),
-        ),
     }
 }
 
 fn read_js_workspace_globs(root: &Path) -> Vec<String> {
-    let pnpm_ws = root.join("pnpm-workspace.yaml");
-    if let Ok(raw) = fs::read_to_string(&pnpm_ws) {
-        let globs = parse_simple_yaml_list(&raw, "packages");
-        if !globs.is_empty() {
-            return globs;
-        }
-    }
-    let pkg_json = root.join("package.json");
-    let Ok(raw) = fs::read_to_string(&pkg_json) else {
-        return Vec::new();
-    };
-    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
-        return Vec::new();
-    };
-    match value.get("workspaces") {
-        Some(Value::Array(items)) => items
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect(),
-        Some(Value::Object(map)) => {
-            map.get("packages")
-                .and_then(Value::as_array)
-                .map_or_else(Vec::new, |items| {
-                    items
+    fs::read_to_string(root.join("pnpm-workspace.yaml"))
+        .ok()
+        .map(|raw| parse_simple_yaml_list(&raw, "packages"))
+        .filter(|globs| !globs.is_empty())
+        .unwrap_or_else(|| {
+            fs::read_to_string(root.join("package.json"))
+                .ok()
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                .map_or_else(Vec::new, |value| match value.get("workspaces") {
+                    Some(Value::Array(items)) => items
                         .iter()
                         .filter_map(Value::as_str)
                         .map(str::to_owned)
-                        .collect()
+                        .collect(),
+                    Some(Value::Object(map)) => map
+                        .get("packages")
+                        .and_then(Value::as_array)
+                        .map_or_else(Vec::new, |items| {
+                            items
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect()
+                        }),
+                    Some(Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_))
+                    | None => Vec::new(),
                 })
-        }
-        Some(Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)) | None => {
-            Vec::new()
-        }
-    }
+        })
 }
 
 fn parse_simple_yaml_list(raw: &str, key: &str) -> Vec<String> {
@@ -415,48 +423,51 @@ fn collect_python_packages(root: &Path, out: &mut Vec<DetectedPackage>, notices:
     if !manifest.is_file() {
         return;
     }
-    let Ok(raw) = fs::read_to_string(&manifest) else {
-        notices.push("could not read pyproject.toml".to_owned());
-        return;
-    };
-    let Ok(doc) = raw.parse::<DocumentMut>() else {
-        notices.push("could not parse pyproject.toml as TOML".to_owned());
-        return;
-    };
-    let Some(project) = doc.get("project").and_then(Item::as_table_like) else {
-        return;
-    };
-    let Some(name) = project.get("name").and_then(Item::as_str) else {
-        return;
-    };
-    let version = project
-        .get("version")
-        .and_then(Item::as_str)
-        .map(str::to_owned);
-    if version.is_none() {
-        notices.push(
-            "pyproject.toml omits a static [project].version; verctl requires a static version"
-                .to_owned(),
-        );
-        return;
+    let doc = fs::read_to_string(&manifest)
+        .ok()
+        .ok_or_else(|| "could not read pyproject.toml".to_owned())
+        .and_then(|raw| {
+            raw.parse::<DocumentMut>()
+                .ok()
+                .ok_or_else(|| "could not parse pyproject.toml as TOML".to_owned())
+        });
+    match doc {
+        Err(notice) => notices.push(notice),
+        Ok(doc) => {
+            if let Some(project) = doc.get("project").and_then(Item::as_table_like)
+                && let Some(name) = project.get("name").and_then(Item::as_str)
+            {
+                let version = project
+                    .get("version")
+                    .and_then(Item::as_str)
+                    .map(str::to_owned);
+                if version.is_none() {
+                    notices.push(
+                        "pyproject.toml omits a static [project].version; verctl requires a static version"
+                            .to_owned(),
+                    );
+                } else {
+                    let owner = detect::owner(&manifest);
+                    out.push(DetectedPackage {
+                        name: name.to_owned(),
+                        path: "pyproject.toml".to_owned(),
+                        version,
+                        ecosystem: PackageEcosystem::Python,
+                        inferred_publisher: "none".to_owned(),
+                        inferred_registry: None,
+                        binaries: Vec::new(),
+                        lockfile_command: owner.as_ref().map(|item| item.argv.clone()),
+                        lockfile_path: owner
+                            .as_ref()
+                            .and_then(|item| item.lockfile.as_deref())
+                            .and_then(|path| rel_posix(root, path)),
+                        workspace_members: Vec::new(),
+                        internal_pins: Vec::new(),
+                    });
+                }
+            }
+        }
     }
-    let owner = detect::owner(&manifest);
-    out.push(DetectedPackage {
-        name: name.to_owned(),
-        path: "pyproject.toml".to_owned(),
-        version,
-        ecosystem: PackageEcosystem::Python,
-        inferred_publisher: "none".to_owned(),
-        inferred_registry: None,
-        binaries: Vec::new(),
-        lockfile_command: owner.as_ref().map(|item| item.argv.clone()),
-        lockfile_path: owner
-            .as_ref()
-            .and_then(|item| item.lockfile.as_deref())
-            .and_then(|path| rel_posix(root, path)),
-        workspace_members: Vec::new(),
-        internal_pins: Vec::new(),
-    });
 }
 
 fn collect_go_packages(root: &Path, out: &mut Vec<DetectedPackage>, notices: &mut Vec<String>) {
@@ -464,51 +475,50 @@ fn collect_go_packages(root: &Path, out: &mut Vec<DetectedPackage>, notices: &mu
     if !manifest.is_file() {
         return;
     }
-    let Ok(raw) = fs::read_to_string(&manifest) else {
+    if let Ok(raw) = fs::read_to_string(&manifest) {
+        if let Some((module_path, comment)) = raw
+            .lines()
+            .map(str::trim)
+            .find(|line| line.starts_with("module "))
+            .map(|line| {
+                let rest = line.trim_start_matches("module ").trim();
+                rest.split_once("//").map_or((rest, None), |(left, right)| {
+                    (left.trim(), Some(right.trim()))
+                })
+            })
+            .filter(|(module_path, _)| !module_path.is_empty())
+        {
+            let name = module_path
+                .rsplit('/')
+                .next()
+                .unwrap_or(module_path)
+                .to_owned();
+            let version = comment
+                .and_then(|text| text.strip_prefix('v'))
+                .filter(|ver| !ver.is_empty())
+                .map(str::to_owned);
+            if version.is_none() {
+                notices.push(
+                    "go.mod module line has no trailing `// vX.Y.Z` version comment yet; add one before running `ver bump`".to_owned(),
+                );
+            }
+            out.push(DetectedPackage {
+                name,
+                path: "go.mod".to_owned(),
+                version,
+                ecosystem: PackageEcosystem::Go,
+                inferred_publisher: "none".to_owned(),
+                inferred_registry: None,
+                binaries: Vec::new(),
+                lockfile_command: None,
+                lockfile_path: None,
+                workspace_members: Vec::new(),
+                internal_pins: Vec::new(),
+            });
+        }
+    } else {
         notices.push("could not read go.mod".to_owned());
-        return;
-    };
-    let Some(module_line) = raw
-        .lines()
-        .map(str::trim)
-        .find(|line| line.starts_with("module "))
-    else {
-        return;
-    };
-    let rest = module_line.trim_start_matches("module ").trim();
-    let (module_path, comment) = rest.split_once("//").map_or((rest, None), |(left, right)| {
-        (left.trim(), Some(right.trim()))
-    });
-    if module_path.is_empty() {
-        return;
     }
-    let name = module_path
-        .rsplit('/')
-        .next()
-        .unwrap_or(module_path)
-        .to_owned();
-    let version = comment
-        .and_then(|text| text.strip_prefix('v'))
-        .filter(|ver| !ver.is_empty())
-        .map(str::to_owned);
-    if version.is_none() {
-        notices.push(
-            "go.mod module line has no trailing `// vX.Y.Z` version comment yet; add one before running `ver bump`".to_owned(),
-        );
-    }
-    out.push(DetectedPackage {
-        name,
-        path: "go.mod".to_owned(),
-        version,
-        ecosystem: PackageEcosystem::Go,
-        inferred_publisher: "none".to_owned(),
-        inferred_registry: None,
-        binaries: Vec::new(),
-        lockfile_command: None,
-        lockfile_path: None,
-        workspace_members: Vec::new(),
-        internal_pins: Vec::new(),
-    });
 }
 
 fn collect_version_file(root: &Path, out: &mut Vec<DetectedPackage>) {

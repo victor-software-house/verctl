@@ -11,11 +11,15 @@ use std::process::Output;
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 use serde_json::{Value, json};
-use wiremock::matchers::{method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path, query_param},
+};
 
-use crate::common::mocks::github_not_found as not_found;
-use crate::common::{self, Root, Suite, cargo_manifest, off_actions, printed, raw_output};
+use crate::common::{
+    self, Root, Suite, cargo_manifest, mocks::github_not_found as not_found, off_actions, printed,
+    raw_output,
+};
 
 /// The workflow file the gate waits for: `release_workflow`'s default.
 const RUNS: &str = "/repos/acme/demo/actions/workflows/release.yml/runs";

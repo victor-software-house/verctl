@@ -1,16 +1,18 @@
 use std::env;
 
 use anyhow::{Context, Result, bail};
-use verctl::cli::{
-    AssetArgs, BootstrapArgs, PackslipArgs, ReleaseArgs, ReleaseOptions, SubcommandOverrides,
-    TrustArgs,
-};
-use verctl::packslip::{self, Context as PackslipContext};
-use verctl::registry_token::{NewCrates, RegistryToken};
-use verctl::trust::{self, Request as TrustRequest};
 use verctl::{
-    Writes, assets, bootstrap, config, first_publish, forge, github, publish, registry,
-    registry_token,
+    Writes, assets, bootstrap,
+    cli::{
+        AssetArgs, BootstrapArgs, PackslipArgs, ReleaseArgs, ReleaseOptions, SubcommandOverrides,
+        TrustArgs,
+    },
+    config, first_publish, forge, github,
+    packslip::{self, Context as PackslipContext},
+    publish::{self, Scope},
+    registry,
+    registry_token::{self, NewCrates, RegistryToken},
+    trust::{self, Request as TrustRequest},
 };
 
 use crate::presentation::{
@@ -44,15 +46,21 @@ fn optional_new_token(options: &ReleaseOptions) -> (Option<RegistryToken>, Optio
 }
 
 /// What a release leaves out, declares and starts, from its options.
-fn scope_of(options: &ReleaseOptions, new_crates: NewCrates) -> publish::Scope {
-    publish::Scope {
-        skip_assets: options.skip_assets,
-        declared_assets: options.declared_assets.clone(),
-        releases_only: options.releases_only,
-        assets_dir: options.assets_dir.clone(),
-        new_crates,
-        stage_missing: options.stage_missing,
+fn scope_of(options: &ReleaseOptions, new_crates: NewCrates) -> Scope {
+    let mut scope = Scope::default()
+        .with_declared_assets(options.declared_assets.clone())
+        .maybe_assets_dir(options.assets_dir.clone())
+        .with_new_crates(new_crates);
+    if options.skip_assets {
+        scope = scope.with_skip_assets();
     }
+    if options.releases_only {
+        scope = scope.with_releases_only();
+    }
+    if options.stage_missing {
+        scope = scope.with_stage_missing();
+    }
+    scope
 }
 
 /// The proofs a release may go past, from its options.
@@ -131,19 +139,13 @@ fn release_report_of(
     let notices: Vec<String> = token_notice
         .into_iter()
         .chain(run.shortfalls.iter().map(ToString::to_string))
-        .chain(run.warnings)
+        .chain(run.warnings.iter().cloned())
         .collect();
     ReleaseReport {
-        outcome: run.outcome,
-        packages: run.published.packages,
-        releases: run.published.releases,
-        allowed: run.allowed,
+        run,
         dry_run: mode.is_dry_run(),
         notices,
-        proof: run.proof,
         trust,
-        awaiting_bootstrap: run.awaiting_bootstrap,
-        steps: run.steps,
     }
 }
 

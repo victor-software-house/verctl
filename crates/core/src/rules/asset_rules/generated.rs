@@ -2,36 +2,40 @@
 
 use std::collections::BTreeMap;
 
-use super::{AssetFormat, GENERATED_PLACEHOLDERS, KNOWN, is_windows_target, platform, triple};
+use super::{
+    AssetFormat, GENERATED_PLACEHOLDERS, KNOWN, check_rule, is_windows_target, platform, triple,
+};
 use crate::config::Assets;
 
 /// The first reason an `assets.generated` path is wrong, or `None`.
 #[must_use]
 pub fn generated_problem(assets: &Assets, bin: &str) -> Option<String> {
-    if !assets.generated.is_empty()
-        && !assets.targets.is_empty()
-        && assets
-            .targets
-            .values()
-            .all(|t| t.format == AssetFormat::Raw)
-    {
-        return Some(
-            "assets.generated cannot be set when every assets target uses format: raw".to_owned(),
-        );
-    }
+    check_generated(assets, bin).err()
+}
+
+fn check_generated(assets: &Assets, bin: &str) -> Result<(), String> {
+    check_rule!(
+        assets.generated.is_empty()
+            || assets.targets.is_empty()
+            || !assets
+                .targets
+                .values()
+                .all(|t| t.format == AssetFormat::Raw),
+        || "assets.generated cannot be set when every assets target uses format: raw",
+    )?;
     for (at, entry) in assets.generated.iter().enumerate() {
         let rest = GENERATED_PLACEHOLDERS
             .iter()
             .fold(entry.path.clone(), |rest, placeholder| {
                 rest.replace(placeholder, "")
             });
-        if rest.contains(['{', '}']) {
-            return Some(format!(
+        check_rule!(!rest.contains(['{', '}']), || {
+            format!(
                 "assets.generated[{at}].path {:?} has a '{{' or '}}' that is not {}",
                 entry.path,
                 GENERATED_PLACEHOLDERS.join(", ")
-            ));
-        }
+            )
+        })?;
     }
     for (id, spec) in &assets.targets {
         if spec.format == AssetFormat::Raw {
@@ -69,35 +73,43 @@ pub fn generated_problem(assets: &Assets, bin: &str) -> Option<String> {
         for (at, entry) in assets.generated.iter().enumerate() {
             let expanded = expand_one(&entry.path, &ctx);
             let named = format!("assets.generated[{at}].path {:?} (target {id})", entry.path);
-            if cross_windows && entry.run.iter().any(|part| part.contains("{binary}")) {
-                return Some(format!(
-                    "{named} runs {{binary}}, which cannot execute on a Linux cross-compile runner"
-                ));
-            }
+            check_rule!(
+                !(cross_windows && entry.run.iter().any(|part| part.contains("{binary}"))),
+                || {
+                    format!(
+                        "{named} runs {{binary}}, which cannot execute on a Linux cross-compile runner"
+                    )
+                },
+            )?;
             if let Some(reason) = unsafe_path(&expanded) {
-                return Some(format!("{named} {reason}"));
+                return Err(format!("{named} {reason}"));
             }
             let parts = plain_parts(&expanded);
-            if parts.is_empty() {
-                return Some(format!("{named} names the tarball's directory, not a file"));
-            }
-            if let Some((other, _)) = seen.iter().find(|(_, taken)| overlaps(taken, &parts)) {
-                return Some(format!(
-                    "{named} equals, contains, or sits under assets.generated[{other}].path: each names its own file"
-                ));
-            }
-            if let Some(file) = packed.iter().find(|file| {
-                let taken = plain_parts(file);
-                !taken.is_empty() && overlaps(&taken, &parts)
-            }) {
-                return Some(format!(
-                    "{named} would replace {file:?}, which the tarball already packs"
-                ));
-            }
+            check_rule!(!parts.is_empty(), || {
+                format!("{named} names the tarball's directory, not a file")
+            })?;
+            seen.iter()
+                .find(|(_, taken)| overlaps(taken, &parts))
+                .map_or(Ok(()), |(other, _)| {
+                    Err(format!(
+                        "{named} equals, contains, or sits under assets.generated[{other}].path: each names its own file"
+                    ))
+                })?;
+            packed
+                .iter()
+                .find(|file| {
+                    let taken = plain_parts(file);
+                    !taken.is_empty() && overlaps(&taken, &parts)
+                })
+                .map_or(Ok(()), |file| {
+                    Err(format!(
+                        "{named} would replace {file:?}, which the tarball already packs"
+                    ))
+                })?;
             seen.push((at, parts));
         }
     }
-    None
+    Ok(())
 }
 
 /// Expand `{key}` placeholders in `part` using `ctx`.
@@ -113,34 +125,42 @@ pub fn expand_one(part: &str, ctx: &BTreeMap<&str, String>) -> String {
 /// Why `path` could leave the tarball or name a file two ways, or `None`.
 #[must_use]
 pub fn unsafe_path(path: &str) -> Option<String> {
-    if path.is_empty() {
-        return Some("is empty".to_owned());
-    }
-    if path.starts_with('/') {
-        return Some("is absolute: write it relative to the tarball's directory".to_owned());
-    }
-    if path.ends_with('/') {
-        return Some("ends in /: it names a directory, not a file".to_owned());
-    }
+    check_safe_path(path).err()
+}
+
+fn check_safe_path(path: &str) -> Result<(), String> {
+    check_rule!(!path.is_empty(), || "is empty")?;
+    check_rule!(
+        !path.starts_with('/'),
+        || "is absolute: write it relative to the tarball's directory",
+    )?;
+    check_rule!(
+        !path.ends_with('/'),
+        || "ends in /: it names a directory, not a file",
+    )?;
     let mut parts = path.split('/');
-    if parts.clone().any(|part| part == "..") {
-        return Some("has a .. component, which leaves the tarball's directory".to_owned());
-    }
-    if let Some(part) = parts.clone().find(|part| part.starts_with('-')) {
-        return Some(format!(
-            "has the component {part:?}, which starts with '-': tar would read it as an option"
-        ));
-    }
+    check_rule!(
+        !parts.clone().any(|part| part == ".."),
+        || "has a .. component, which leaves the tarball's directory",
+    )?;
+    parts
+        .clone()
+        .find(|part| part.starts_with('-'))
+        .map_or(Ok(()), |part| {
+            Err(format!(
+                "has the component {part:?}, which starts with '-': tar would read it as an option"
+            ))
+        })?;
     parts
         .find(|part| {
             !part
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
         })
-        .map(|part| {
-            format!(
+        .map_or(Ok(()), |part| {
+            Err(format!(
                 "has the component {part:?}: use only ASCII letters, digits, '.', '_', and '-', so no spelling names one file two ways"
-            )
+            ))
         })
 }
 

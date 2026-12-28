@@ -2,7 +2,7 @@ use indoc::indoc;
 use rstest::rstest;
 use verctl_test_support::{SnapshotScope, Suite};
 
-use super::super::{Config, DIR, STEM, discover, resolve_in};
+use crate::config::{Config, DIR, STEM, discover, resolve_in};
 
 const TOML_DOC: &str = indoc! {r#"
     owners = ["alice"]

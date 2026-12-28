@@ -1,13 +1,15 @@
-use std::fs::{self, Permissions};
-use std::os::unix::fs::PermissionsExt;
+use std::{
+    fs::{self, Permissions},
+    os::unix::fs::PermissionsExt,
+};
 
 use indoc::indoc;
 use rstest::rstest;
 use verctl_core::config::Templates;
 use verctl_test_support::Suite;
 
-use super::super::write;
 use super::{BEFORE, SERVED, TEMPLATE, TEMPLATE_PATH, read, repo, versions};
+use crate::templates::write;
 
 /// Valid schema declarations decide where a template lands.
 #[rstest]

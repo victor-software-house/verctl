@@ -40,11 +40,14 @@
 //! [packslip action]: https://github.com/jdx/packslip/blob/9d5b1c469ba90d26b6dbd0a0162e84a95da524d5/action.yml
 //! [create]: https://github.com/jdx/packslip/blob/9d5b1c469ba90d26b6dbd0a0162e84a95da524d5/src/main.rs
 
-use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read as _, Write};
-use std::path::{Path, PathBuf};
-use std::{env, fmt};
+use std::{
+    env,
+    ffi::OsStr,
+    fmt,
+    fs::{self, File, OpenOptions},
+    io::{self, Read as _, Write},
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context as _, Result, ensure};
 use bok::{Builder, EnumStr};
@@ -52,13 +55,17 @@ use ctl_core::text::StrExt;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tempfile::{Builder, TempDir};
-use verctl_core::config::{ArtifactTable, Attest, Config};
-use verctl_core::env::{PACKSLIP_KEY, github_server_url};
-use verctl_core::process;
+use verctl_core::{
+    config::{ArtifactTable, Attest, Config},
+    env::{PACKSLIP_KEY, github_server_url},
+    process,
+};
 use verctl_github::{self as github, Repo};
 
-use crate::assets::{self, AssetsPlan};
-use crate::{forge, release};
+use crate::{
+    assets::{self, AssetsPlan},
+    forge, release,
+};
 
 mod sign;
 

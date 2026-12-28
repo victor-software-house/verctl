@@ -3,13 +3,11 @@
 
 use indoc::indoc;
 use rstest::rstest;
-use verctl::changelog;
 use verctl::changelog::{
-    Commit, Dependency, PullRequest, ReleaseInput, render_dependencies, render_release,
+    self, Commit, Dependency, PullRequest, ReleaseInput, render_dependencies, render_release,
 };
 
-use crate::common::Suite;
-use crate::versions;
+use crate::{common::Suite, versions};
 
 fn internal_pr() -> PullRequest {
     PullRequest {

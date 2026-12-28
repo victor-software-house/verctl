@@ -1,18 +1,19 @@
 //! macOS Developer ID signing, notarization, and post-build verification for
 //! release assets.
 
-use std::collections::BTreeMap;
-use std::fs::File;
-use std::io::{self, Read};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
-use std::{env, fs};
+use std::{
+    collections::BTreeMap,
+    env,
+    fs::{self, File},
+    io::{self, Read},
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail, ensure};
-use ctl_core::formatdoc;
-use ctl_core::text::StrExt;
+use ctl_core::{formatdoc, text::StrExt};
 use serde::Deserialize;
 use tempfile::TempDir;
 use verctl_core::process;
@@ -120,27 +121,28 @@ pub(super) fn collect_executables(dir: &Path, entries: &[String]) -> Result<Vec<
 
 fn collect_from_path(path: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
     let meta = fs::symlink_metadata(path).with_context(|| format!("inspect {}", path.display()))?;
-    if meta.file_type().is_symlink() {
-        return Ok(());
-    }
-    if meta.is_dir() {
-        let mut children: Vec<PathBuf> = fs::read_dir(path)
-            .with_context(|| format!("read {}", path.display()))?
-            .map(|entry| entry.map(|item| item.path()))
-            .collect::<io::Result<Vec<_>>>()
-            .with_context(|| format!("list {}", path.display()))?;
-        children.sort();
-        for child in children {
-            collect_from_path(&child, found)?;
+    match (meta.file_type().is_symlink(), meta.is_dir()) {
+        (true, _) => {}
+        (false, true) => {
+            let mut children: Vec<PathBuf> = fs::read_dir(path)
+                .with_context(|| format!("read {}", path.display()))?
+                .map(|entry| entry.map(|item| item.path()))
+                .collect::<io::Result<Vec<_>>>()
+                .with_context(|| format!("list {}", path.display()))?;
+            children.sort();
+            for child in children {
+                collect_from_path(&child, found)?;
+            }
         }
-        return Ok(());
-    }
-    #[cfg(unix)]
-    let executable = (meta.permissions().mode() & 0o111) != 0;
-    #[cfg(not(unix))]
-    let executable = false;
-    if meta.is_file() && executable && is_mach_o(path)? {
-        found.push(path.to_path_buf());
+        (false, false) => {
+            #[cfg(unix)]
+            let executable = (meta.permissions().mode() & 0o111) != 0;
+            #[cfg(not(unix))]
+            let executable = false;
+            if meta.is_file() && executable && is_mach_o(path)? {
+                found.push(path.to_path_buf());
+            }
+        }
     }
     Ok(())
 }
@@ -221,30 +223,22 @@ pub(super) fn sign_and_verify_raw(
         .file_name()
         .and_then(|part| part.to_str())
         .with_context(|| format!("raw asset {} has a non-UTF-8 file name", src.display()))?;
-    let path = Path::new(name);
-    if path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("pkg"))
-    {
-        for argv in pkg_verify_argvs(src)? {
-            process::run_inherit(&argv, SIGN_TIMEOUT)
-                .with_context(|| format!("verify {}", src.display()))?;
+    let lower = name.to_ascii_lowercase();
+    match Path::new(&lower).extension().and_then(|ext| ext.to_str()) {
+        Some("zip") if lower.ends_with(".app.zip") => verify_app_zip(src),
+        Some("pkg") => {
+            for argv in pkg_verify_argvs(src)? {
+                process::run_inherit(&argv, SIGN_TIMEOUT)
+                    .with_context(|| format!("verify {}", src.display()))?;
+            }
+            Ok(())
         }
-        return Ok(());
+        Some("mobileconfig") => verify_mobileconfig(src),
+        Some(_) | None => bail!(
+            "{} is unsupported for signed raw verification; expected .pkg, .app.zip, or .mobileconfig",
+            src.display()
+        ),
     }
-    if name.to_ascii_lowercase().ends_with(".app.zip") {
-        return verify_app_zip(src);
-    }
-    if path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("mobileconfig"))
-    {
-        return verify_mobileconfig(src);
-    }
-    bail!(
-        "{} is unsupported for signed raw verification; expected .pkg, .app.zip, or .mobileconfig",
-        src.display()
-    )
 }
 
 fn notarize_binaries(binaries: &[PathBuf], creds: &NotaryCredentials) -> Result<()> {

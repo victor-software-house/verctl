@@ -1,5 +1,7 @@
-use wiremock::matchers::{body_partial_json, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{body_partial_json, method, path},
+};
 
 use super::{
     NAME, OWNER, PUBLISHED, TAG, crab, existing_release, missing_release, release_json, repo,

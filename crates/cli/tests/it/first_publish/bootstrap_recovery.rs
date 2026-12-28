@@ -1,20 +1,21 @@
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use indoc::indoc;
 use serde_json::json;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, Request, Respond, ResponseTemplate};
+use wiremock::{
+    Mock, Request, Respond, ResponseTemplate,
+    matchers::{method, path},
+};
 
-use super::mocks::{
-    accepts, entries, entry, known_on_crates_io, new_release, pending_on_crates_io,
-};
 use super::{
-    BOTH, PublishResponder, World, bootstrap, count, report, uploaded_crate_name, workspace,
+    BOTH, PublishResponder, World, bootstrap, count,
+    mocks::{accepts, entries, entry, known_on_crates_io, new_release, pending_on_crates_io},
+    report, uploaded_crate_name, workspace,
 };
-use crate::common;
-use crate::common::mocks::allow_token_publishes;
-use crate::common::{Suite, printed};
+use crate::common::{self, Suite, mocks::allow_token_publishes, printed};
 
 /// When `VERCTL_TRUSTED_PUBLISHING_TOKEN` is also set (CI `publish-new`),
 /// `release bootstrap` publishes the existing `trustpub_only` member with the

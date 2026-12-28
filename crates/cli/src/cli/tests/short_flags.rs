@@ -1,11 +1,10 @@
-use std::collections::BTreeSet;
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 use clap::CommandFactory;
 use ctl_core::format::Formats;
 
-use super::super::{Cli, Command, ReleaseStep};
 use super::{bump_from, parse};
+use crate::cli::{Cli, Command, ReleaseStep};
 
 fn assert_no_short_collisions(command: &clap::Command, inherited: &BTreeSet<char>) {
     let mut seen = inherited.clone();

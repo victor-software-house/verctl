@@ -14,8 +14,10 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use crate::openapi::{OpenApiSpec, ParamLocation, finish_contract};
-use crate::{fetch_text, fetch_text_resilient};
+use crate::{
+    fetch_text, fetch_text_resilient,
+    openapi::{OpenApiSpec, ParamLocation, finish_contract},
+};
 
 /// Official live crates.io `OpenAPI` 3.1 endpoint.
 pub const CRATES_IO_OPENAPI_URL: &str = "https://crates.io/api/openapi.json";

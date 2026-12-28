@@ -3,11 +3,14 @@
 //! single shared minijinja runtime adapter for optional repository overrides,
 //! deterministic UTC date formatting, and closing-keyword neutralization.
 
-use std::env;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    env,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use anyhow::{Context, Result};
 use askama::Template;
+use bok::Builder;
 use minijinja::Environment;
 use serde::Serialize;
 
@@ -96,7 +99,8 @@ pub struct VersionPrBodyInput<'a> {
 }
 
 /// One row of the Version PR package bump summary table.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Builder)]
+#[bok(no_to_builder)]
 pub struct VersionPrPackageRow {
     /// Package name.
     pub name: String,
@@ -112,7 +116,8 @@ pub struct VersionPrPackageRow {
 }
 
 /// One package's preview section inside a structured Version PR body.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Builder)]
+#[bok(no_to_builder)]
 pub struct VersionPrSection {
     /// Package name.
     pub name: String,
@@ -324,7 +329,8 @@ pub enum StepSummaryOutcome {
 }
 
 /// One prerequisite crate published via OIDC during `--stage-missing`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Builder)]
+#[bok(no_to_builder)]
 pub struct StepSummaryPrereq {
     /// Crate name.
     pub name: String,
@@ -333,7 +339,8 @@ pub struct StepSummaryPrereq {
 }
 
 /// One package row in a completed `$GITHUB_STEP_SUMMARY` table.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Builder)]
+#[bok(no_to_builder)]
 pub struct StepSummaryPackage {
     /// Package name.
     pub name: String,
@@ -413,34 +420,28 @@ const fn civil_from_days(days_since_epoch: i64) -> (i64, u64, u64) {
 /// Whether `text` is a valid calendar ISO `YYYY-MM-DD` date.
 #[must_use]
 pub fn is_valid_iso_date(text: &str) -> bool {
+    parse_iso_date(text).is_some_and(|(year, month, day)| {
+        let leap =
+            (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+        let max_day = match month {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if leap => 29,
+            2 => 28,
+            _ => return false,
+        };
+        (1..=max_day).contains(&day)
+    })
+}
+
+fn parse_iso_date(text: &str) -> Option<(u32, u32, u32)> {
     let bytes = text.as_bytes();
-    if bytes.len() != 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
-        return false;
-    }
-    let (Some(year_str), Some(month_str), Some(day_str)) =
-        (text.get(..4), text.get(5..7), text.get(8..10))
-    else {
-        return false;
-    };
-    let (Ok(year), Ok(month), Ok(day)) = (
-        year_str.parse::<u32>(),
-        month_str.parse::<u32>(),
-        day_str.parse::<u32>(),
-    ) else {
-        return false;
-    };
-    if !(1..=12).contains(&month) || day == 0 {
-        return false;
-    }
-    let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
-    let max_day = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if leap => 29,
-        2 => 28,
-        _ => return false,
-    };
-    day <= max_day
+    (bytes.len() == 10 && bytes.get(4) == Some(&b'-') && bytes.get(7) == Some(&b'-'))
+        .then_some(())?;
+    let year = text.get(..4)?.parse::<u32>().ok()?;
+    let month = text.get(5..7)?.parse::<u32>().ok()?;
+    let day = text.get(8..10)?.parse::<u32>().ok()?;
+    Some((year, month, day))
 }
 
 /// GitHub auto-closing keywords neutralized inside Version PR descriptions so
@@ -514,24 +515,17 @@ fn match_issue_token(bytes: &[u8], start: usize) -> Option<usize> {
         while bytes.get(pos).copied().is_some_and(is_repo_ident_byte) {
             pos += 1;
         }
-        if bytes.get(pos) != Some(&b'/') {
-            return None;
-        }
+        (bytes.get(pos) == Some(&b'/')).then_some(())?;
         pos += 1;
         while bytes.get(pos).copied().is_some_and(is_repo_ident_byte) {
             pos += 1;
         }
-        if bytes.get(pos) != Some(&b'#') {
-            return None;
-        }
+        (bytes.get(pos) == Some(&b'#')).then_some(())?;
     }
     pos += 1;
     let digits_start = pos;
     while bytes.get(pos).is_some_and(u8::is_ascii_digit) {
         pos += 1;
     }
-    if pos == digits_start {
-        return None;
-    }
-    Some(pos)
+    (pos > digits_start).then_some(pos)
 }

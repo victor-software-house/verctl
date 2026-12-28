@@ -1,12 +1,13 @@
 use indoc::indoc;
 use rstest::rstest;
 use serde_json::json;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, ResponseTemplate};
+use wiremock::{
+    Mock, ResponseTemplate,
+    matchers::{method, path},
+};
 
 use super::{OWNER_TOKEN, World, bootstrap, no_requests, received, release, report, standalone};
-use crate::common;
-use crate::common::{Suite, printed, raw_output};
+use crate::common::{self, Suite, printed, raw_output};
 
 /// Which first-publish command a CI guard case invokes.
 #[derive(Clone, Copy, Debug)]

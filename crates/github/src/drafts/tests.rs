@@ -1,6 +1,8 @@
 use ctl_core::forge::github::GitHubClient;
-use wiremock::matchers::{body_partial_json, header, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{body_partial_json, header, method, path},
+};
 
 use super::{finalize, open_draft_with, publish_draft_with, select_release, write_draft_body_with};
 use crate::{DraftState, NewRelease, ReleaseRecord, Repo, Stage, client_with_base};

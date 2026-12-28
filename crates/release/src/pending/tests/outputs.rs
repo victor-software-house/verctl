@@ -1,5 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::{fs, slice};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs, slice,
+};
 
 use ctl_core::input::Input;
 use indoc::indoc;
@@ -7,12 +9,14 @@ use verctl_core::config::MacosSigning;
 use verctl_github::ReleaseState;
 use verctl_test_support::Suite;
 
-use super::super::{
-    DeclaredTargets, Plan, Registry, group, group_with, state_of, state_of_with,
-    write_github_output,
-};
 use super::{at, draft, entry, immutable, incomplete, target};
-use crate::assets::MatrixTarget;
+use crate::{
+    assets::MatrixTarget,
+    pending::{
+        DeclaredTargets, Plan, Registry, group, group_with, state_of, state_of_with,
+        write_github_output,
+    },
+};
 
 #[test]
 fn the_plan_writes_commits_pending_and_assets() {

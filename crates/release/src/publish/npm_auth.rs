@@ -1,8 +1,7 @@
 //! npm upload authentication (GitHub Actions OIDC or token) and keyless
 //! Sigstore v0.3 provenance attachment.
 
-use std::env;
-use std::time::Duration;
+use std::{env, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use verctl_github as github;
@@ -105,30 +104,25 @@ where
                 )
             }),
         NpmAuth::Auto => {
-            if let Some(token) = explicit {
-                return Ok(ResolvedNpmAuth {
+            let is_github_pkg = npm.registry.trim_end_matches('/') == "https://npm.pkg.github.com";
+            let token =
+                explicit.or_else(|| is_github_pkg.then(|| get_env("GITHUB_TOKEN")).flatten());
+            if let Some(token) = token {
+                Ok(ResolvedNpmAuth {
                     token,
                     used_oidc: false,
-                });
-            }
-            if get_env(OIDC_URL_ENV).is_some()
+                })
+            } else if !is_github_pkg
+                && get_env(OIDC_URL_ENV).is_some()
                 && get_env(OIDC_TOKEN_ENV).is_some()
-                && npm.registry.trim_end_matches('/') != "https://npm.pkg.github.com"
             {
-                return exchange_oidc(&npm.registry, package_name);
+                exchange_oidc(&npm.registry, package_name)
+            } else {
+                bail!(
+                    "npm publish for {package_name} to {} needs id-token: write (OIDC) or VERCTL_REGISTRY_TOKEN",
+                    npm.registry
+                )
             }
-            if npm.registry.trim_end_matches('/') == "https://npm.pkg.github.com"
-                && let Some(token) = get_env("GITHUB_TOKEN")
-            {
-                return Ok(ResolvedNpmAuth {
-                    token,
-                    used_oidc: false,
-                });
-            }
-            bail!(
-                "npm publish for {package_name} to {} needs id-token: write (OIDC) or VERCTL_REGISTRY_TOKEN",
-                npm.registry
-            )
         }
     }
 }

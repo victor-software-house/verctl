@@ -1,15 +1,18 @@
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsStr,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Result, bail, ensure};
 use ctl_core::text::StrExt;
-use verctl_core::bump;
-use verctl_core::config::Config;
+use verctl_core::{bump, config::Config};
 use verctl_github::{self as github, ExistingRelease, Stage};
 
 use super::{Scope, TagPlan};
-use crate::release::{self, ReleaseArtifacts};
-use crate::{assets, publisher};
+use crate::{
+    assets, publisher,
+    release::{self, ReleaseArtifacts},
+};
 
 /// Upload each declared asset file into the carrier draft Release.
 pub(super) fn upload_declared_assets(

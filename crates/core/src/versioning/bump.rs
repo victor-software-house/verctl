@@ -1,8 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use semver::{Prerelease as SemverPrerelease, Version};
 
-use crate::config::Prerelease;
-use crate::fragment::Bump;
+use crate::{config::Prerelease, fragment::Bump};
 
 /// Whether `version` is a new package's placeholder: `0.0.0`, with or without
 /// a pre-release or build suffix. A new package releases `0.0.1` first, so a

@@ -21,24 +21,29 @@
 //! `Served`. Trim declarations with `{%- … -%}`: a shebang has to stay on line
 //! one.
 
-use std::collections::BTreeMap;
-use std::fs;
 #[cfg(unix)]
 use std::fs::Permissions;
-use std::io::ErrorKind;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Component, Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::ErrorKind,
+    path::{Component, Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail};
-use ctl_core::text::StrExt;
-use ctl_core::validate::{cannot_be_empty, inside_the_repo, one_file_name};
+use ctl_core::{
+    text::StrExt,
+    validate::{cannot_be_empty, inside_the_repo, one_file_name},
+};
 use garde::Validate;
-use minijinja::value::Value;
-use minijinja::{Environment, State, UndefinedBehavior, context};
+use minijinja::{Environment, State, UndefinedBehavior, context, value::Value};
 use serde::Deserialize;
-use verctl_core::config::{Pin, Templates};
-use verctl_core::pins;
+use verctl_core::{
+    config::{Pin, Templates},
+    pins,
+};
 use verctl_git as git;
 
 /// The owner name this CLI renders in the shared `.config/templates/` tree.

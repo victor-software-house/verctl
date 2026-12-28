@@ -19,21 +19,29 @@
 //! plan moves may change in it.
 //! The Version PR's review covers the rest of the content.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::{fmt, fs};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt, fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail};
 use ctl_core::formatdoc;
 use semver::Version;
-use verctl_core::config::Config;
-use verctl_core::fragment::PrereleaseIntent;
-use verctl_core::lockfile::{self, Kind, Member};
-use verctl_core::{bump, detect, fragment, members, pins};
+use verctl_core::{
+    bump,
+    config::Config,
+    detect,
+    fragment::{self, PrereleaseIntent},
+    lockfile::{self, Kind, Member},
+    members, pins,
+};
 use verctl_git::{self as git, MergeBase};
 
-use crate::prepare::{self, Overrides, PlanEntry};
-use crate::{release, templates};
+use crate::{
+    prepare::{self, Overrides, PlanEntry},
+    release, templates,
+};
 
 mod changelog;
 mod diff;

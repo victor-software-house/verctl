@@ -1,12 +1,14 @@
-use std::env;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use indoc::indoc;
 use verctl_test_support::{Root, SnapshotScope, Suite};
 
-use super::super::{AssetsPlan, BUILD_TARGET, build, own_build, plan, prebuilt_for};
 use super::{with, write_cargo};
+use crate::assets::{AssetsPlan, BUILD_TARGET, build, own_build, plan, prebuilt_for};
 
 /// A root containing `config`'s plan and a prebuilt file that is not
 /// executable, so a mode of `0755` in the tarball comes from `build`.

@@ -1,7 +1,6 @@
 //! End-to-end tests for `publish.before` and `publish.after` hooks.
 
-use std::path::Path;
-use std::process::Output;
+use std::{path::Path, process::Output};
 
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
@@ -9,8 +8,9 @@ use serde_json::{Value, json};
 use verctl::config::Config;
 use wiremock::MockServer;
 
-use crate::common::mocks::mount_empty_release as mount_empty_tag_release;
-use crate::common::{self, Suite, TestRepo, write_exec};
+use crate::common::{
+    self, Suite, TestRepo, mocks::mount_empty_release as mount_empty_tag_release, write_exec,
+};
 
 const TAG: &str = "v1.2.0";
 

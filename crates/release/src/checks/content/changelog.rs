@@ -9,22 +9,29 @@
 //! Offline replay renders the expected section without network calls and
 //! tolerates only valid, non-internal credits inside matching PR links.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
-use std::{fs, slice};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+    slice,
+};
 
 use anyhow::{Context as _, Result};
 use ctl_core::formatdoc;
-use verctl_core::changelog::{Dependency, utc_date_today};
-use verctl_core::config::{Changelog, Config};
-use verctl_core::env::github_server_url;
-use verctl_core::fragment::{self, Fragment};
-use verctl_core::repo::parse_remote_on;
+use verctl_core::{
+    changelog::{Dependency, utc_date_today},
+    config::{Changelog, Config},
+    env::github_server_url,
+    fragment::{self, Fragment},
+    repo::parse_remote_on,
+};
 use verctl_git::{self as git, MergeBase};
 
 use super::relative;
-use crate::prepare::PlanEntry;
-use crate::release::{self, SectionOptions};
+use crate::{
+    prepare::PlanEntry,
+    release::{self, SectionOptions},
+};
 
 /// Inputs needed to render and compare every planned package's CHANGELOG
 /// section against HEAD.

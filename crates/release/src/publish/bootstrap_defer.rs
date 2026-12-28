@@ -9,13 +9,15 @@ use verctl_core::registry_token::{NewCrates, RegistryToken};
 use verctl_github as github;
 use verctl_registry::{self as registry, Check, PublishAccess};
 
-use super::assets::{Completion, DeclaredAssets, ReleaseHandle, TagRelease, finish_releases};
-use super::burst::CrateSlot;
-use super::{Entry, Exemption, Outcome, Row, Run, Scope, Summary};
-use crate::pending;
-use crate::publisher::Upload;
-use crate::registry_check::Proof;
-use crate::steps::StepRow;
+use super::{
+    Entry, Outcome, Scope,
+    assets::{Completion, DeclaredAssets, ReleaseHandle, TagRelease, finish_releases},
+    burst::CrateSlot,
+};
+use crate::{
+    publisher::Upload,
+    registry_check::{Proof, ProofRow},
+};
 
 /// Row note for an existing crate enforcing `trustpub_only` that a local
 /// token-only bootstrap run leaves for OIDC CI.
@@ -27,16 +29,23 @@ fn deferred_trustpub_only_crate(
     new_crates: &NewCrates,
     api: &str,
 ) -> Result<Option<String>> {
-    if !new_crates.is_on() || registry_token.is_none_or(RegistryToken::has_trusted_publishing) {
-        return Ok(None);
-    }
-    let Check::CratesIo { name } = &upload.check else {
-        return Ok(None);
-    };
-    if registry::crates_io_trustpub_only(api, name)? == Some(PublishAccess::TrustedOnly) {
-        Ok(Some(name.clone()))
-    } else {
-        Ok(None)
+    match &upload.check {
+        Check::CratesIo { name }
+            if new_crates.is_on()
+                && !registry_token.is_none_or(RegistryToken::has_trusted_publishing) =>
+        {
+            Ok(
+                (registry::crates_io_trustpub_only(api, name)? == Some(PublishAccess::TrustedOnly))
+                    .then(|| name.clone()),
+            )
+        }
+        Check::CratesIo { name: _ }
+        | Check::Npm {
+            registry: _,
+            name: _,
+        }
+        | Check::Query { argv: _, dir: _ }
+        | Check::Unchecked => Ok(None),
     }
 }
 
@@ -80,27 +89,25 @@ pub(super) fn upload_action(
             .check
             .lists_with_token(policy.crates_io.index, &upload.version, query_env, token)
             .with_context(|| coord.to_owned())?;
-    if already_listed {
-        return Ok(UploadAction::AlreadyListed);
-    }
-    if upload
-        .workspace_deps
-        .iter()
-        .any(|dep| deferred.contains(dep))
-    {
-        return Ok(UploadAction::DeferToOidc(crate_or_package_name(upload)));
-    }
-    if matches!(slot, CrateSlot::Update)
-        && let Some(name) = deferred_trustpub_only_crate(
+    match (
+        already_listed,
+        upload
+            .workspace_deps
+            .iter()
+            .any(|dep| deferred.contains(dep)),
+        slot,
+    ) {
+        (true, _, _) => Ok(UploadAction::AlreadyListed),
+        (false, true, _) => Ok(UploadAction::DeferToOidc(crate_or_package_name(upload))),
+        (false, false, CrateSlot::Update) => Ok(deferred_trustpub_only_crate(
             upload,
             policy.registry_token,
             policy.new_crates,
             policy.crates_io.api,
         )?
-    {
-        return Ok(UploadAction::DeferToOidc(name));
+        .map_or(UploadAction::Publish, UploadAction::DeferToOidc)),
+        (false, false, CrateSlot::New) => Ok(UploadAction::Publish),
     }
-    Ok(UploadAction::Publish)
 }
 
 /// Select the crates.io uploads that `--stage-missing` can publish via OIDC
@@ -167,14 +174,13 @@ pub(super) struct DraftSession<'a> {
     pub(super) declared: &'a DeclaredAssets,
 }
 
-/// Report fields collected before staging drafts for bootstrap.
-pub(super) struct StagedReport<'a> {
-    pub(super) packages: Vec<Row>,
-    pub(super) allowed: Vec<Exemption>,
-    pub(super) shortfalls: Vec<pending::Shortfall>,
+/// Staged draft Releases and proof rows returned by
+/// [`stage_drafts_for_bootstrap`].
+pub(super) struct StagedDrafts {
+    pub(super) releases: Vec<String>,
     pub(super) warnings: Vec<String>,
-    pub(super) steps: Vec<StepRow>,
-    pub(super) proof: &'a Proof,
+    pub(super) awaiting_bootstrap: Vec<String>,
+    pub(super) proof: Vec<ProofRow>,
 }
 
 /// Collect each Release URL and any missing-asset warnings without publishing
@@ -208,28 +214,16 @@ pub(super) fn stage_drafts_for_bootstrap(
     session: &DraftSession<'_>,
     drafts: Vec<ReleaseHandle>,
     owed: &[Vec<String>],
-    report: StagedReport<'_>,
-) -> Result<Run> {
-    let (releases, mut warnings) = collect_drafts(session.token, session.repo, drafts, owed)?;
-    warnings.extend(report.warnings);
-    let awaiting_bootstrap = report.proof.missing_crates();
-    let proof_rows = report
-        .proof
-        .rows_after(&awaiting_bootstrap, &awaiting_bootstrap);
-    Ok(Run {
-        outcome: Outcome::AwaitingBootstrap,
-        published: Summary {
-            packages: report.packages,
-            releases,
-        },
-        allowed: report.allowed,
-        shortfalls: report.shortfalls,
+    proof: &Proof,
+) -> Result<StagedDrafts> {
+    let (releases, warnings) = collect_drafts(session.token, session.repo, drafts, owed)?;
+    let awaiting_bootstrap = proof.missing_crates();
+    let proof_rows = proof.rows_after(&awaiting_bootstrap, &awaiting_bootstrap);
+    Ok(StagedDrafts {
+        releases,
         warnings,
-        proof: proof_rows,
-        checked: None,
-        created: Vec::new(),
         awaiting_bootstrap,
-        steps: report.steps,
+        proof: proof_rows,
     })
 }
 

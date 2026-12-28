@@ -1,5 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+};
 
 use indoc::indoc;
 use rstest::rstest;
@@ -8,12 +10,14 @@ use verctl_git as git;
 use verctl_github::ReleaseState;
 use verctl_test_support::{Suite, TestRepo};
 
-use super::super::{
-    AssetJob, Count, PUBLIC, Registry, cargo_packages_at, checked_bundle, group, group_with,
-    published_cargo_packages_at, state_of, uploads_listed_with, write_github_output,
-};
 use super::{Answer, at, calls, draft, entry, finished, immutable, incomplete, target, upload};
-use crate::assets::{BUNDLE, MatrixTarget};
+use crate::{
+    assets::{BUNDLE, MatrixTarget},
+    pending::{
+        AssetJob, Count, PUBLIC, Registry, cargo_packages_at, checked_bundle, group, group_with,
+        published_cargo_packages_at, state_of, uploads_listed_with, write_github_output,
+    },
+};
 
 /// A draft that contains every tarball but not the bundle is still pending,
 /// plans no asset job, and declares the bundle with the tarballs.

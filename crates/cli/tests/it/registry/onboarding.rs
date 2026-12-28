@@ -4,8 +4,7 @@ use verctl::registry_check::Origin;
 use wiremock::MockServer;
 
 use super::{absent, crates_of, newest, owned_by, registry, write_crate, write_workspace};
-use crate::common;
-use crate::common::Suite;
+use crate::common::{self, Suite};
 
 /// A pull request that introduces `.ctl/ver.yaml` for an existing workspace
 /// classifies every crate as `Origin::PullRequest`, so `check registry` passes

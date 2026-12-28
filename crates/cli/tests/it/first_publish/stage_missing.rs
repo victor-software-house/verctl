@@ -1,18 +1,24 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use indoc::{formatdoc, indoc};
 use serde_json::{Value, json};
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, Request, ResponseTemplate};
-
-use super::mocks::{
-    accepts, draft_release_json, entries, entry, gh_not_found, known_on_crates_io,
-    live_on_crates_io, pending_on_crates_io, published_release_json,
+use wiremock::{
+    Mock, Request, ResponseTemplate,
+    matchers::{method, path},
 };
-use super::{BOTH, OWNER_TOKEN, World, base, bootstrap, count, report, workspace};
-use crate::common;
-use crate::common::{Root, Suite, printed};
+
+use super::{
+    BOTH, OWNER_TOKEN, World, base, bootstrap, count,
+    mocks::{
+        accepts, draft_release_json, entries, entry, gh_not_found, known_on_crates_io,
+        live_on_crates_io, pending_on_crates_io, published_release_json,
+    },
+    report, workspace,
+};
+use crate::common::{self, Root, Suite, printed};
 
 /// With `--stage-missing`, when only missing crates fail the release proof,
 /// `release` opens the mutable draft Release at HEAD without publishing crates

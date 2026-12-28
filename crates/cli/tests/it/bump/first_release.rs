@@ -2,13 +2,14 @@ use std::slice;
 
 use indoc::indoc;
 use rstest::rstest;
-use verctl::bump::{FirstRelease, apply};
-use verctl::config::Config;
-use verctl::fragment::{Bump, parse_str};
-use verctl::prepare;
+use verctl::{
+    bump::{FirstRelease, apply},
+    config::Config,
+    fragment::{Bump, parse_str},
+    prepare,
+};
 
-use crate::common;
-use crate::common::Suite;
+use crate::common::{self, Suite};
 
 #[test]
 fn a_new_package_takes_a_patch() {

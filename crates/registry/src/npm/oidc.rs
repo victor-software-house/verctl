@@ -4,14 +4,11 @@
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use reqwest::Url;
-use reqwest::header::AUTHORIZATION;
+use reqwest::{Url, header::AUTHORIZATION};
 use serde::Deserialize;
 
-use super::client::npm_error_reason;
-use super::{escaped_package_path, trimmed_registry};
-use crate::tls::http_client_for_url;
-use crate::{block, sensitive, unanswered};
+use super::{client::npm_error_reason, escaped_package_path, trimmed_registry};
+use crate::{block, sensitive, tls::http_client_for_url, unanswered};
 
 /// Timeout for the OIDC exchange call.
 const OIDC_EXCHANGE_TIMEOUT: Duration = Duration::from_secs(30);

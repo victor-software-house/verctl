@@ -1,8 +1,10 @@
 //! The hidden `--usage-spec` flag and the outside-`mise` environment notice.
 
-use std::env;
-use std::path::Path;
-use std::process::{Command, Output};
+use std::{
+    env,
+    path::Path,
+    process::{Command, Output},
+};
 
 use indoc::formatdoc;
 use rstest::rstest;

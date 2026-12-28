@@ -1,14 +1,13 @@
 //! Shared deterministic fixtures for `verctl-bench`.
 
-use std::hint::black_box;
-use std::path::Path;
+use std::{hint::black_box, path::Path};
 
 use indoc::{formatdoc, indoc};
-use verctl_core::changelog::{
-    Dependency, PullRequest, ReleaseInput, render_dependencies, render_release,
+use verctl_core::{
+    changelog::{Dependency, PullRequest, ReleaseInput, render_dependencies, render_release},
+    config::Config,
+    fragment::parse_str,
 };
-use verctl_core::config::Config;
-use verctl_core::fragment::parse_str;
 
 /// Realistic multi-package `.config/ver.toml` input for config parse+validate.
 #[must_use]

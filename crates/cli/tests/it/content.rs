@@ -10,18 +10,19 @@ mod changelogs;
 mod lockfiles;
 mod pin_checks;
 
-use std::os::unix::fs::symlink;
-use std::path::Path;
+use std::{os::unix::fs::symlink, path::Path};
 
 use indoc::{formatdoc, indoc};
-use verctl::config::Config;
-use verctl::content::{self, Inputs};
-use verctl::fragment::{self, Fragment};
-use verctl::git::MergeBase;
-use verctl::{changelog, pins, prepare, pull_request, release, templates, versions};
+use verctl::{
+    changelog,
+    config::Config,
+    content::{self, Inputs},
+    fragment::{self, Fragment},
+    git::MergeBase,
+    pins, prepare, pull_request, release, templates, versions,
+};
 
-use crate::common;
-use crate::common::{Suite, TestRepo};
+use crate::common::{self, Suite, TestRepo};
 
 const ORIGIN: &str = "https://github.com/victor-software-house/demo.git";
 

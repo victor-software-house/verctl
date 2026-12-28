@@ -1,7 +1,6 @@
 //! Pure XML/plist generators and parsers for declarative macOS packaging.
 
-use std::collections::BTreeMap;
-use std::fmt::Write as _;
+use std::{collections::BTreeMap, fmt::Write as _};
 
 use anyhow::{Context, Result, bail, ensure};
 use ctl_core::formatdoc;

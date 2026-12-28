@@ -3,12 +3,12 @@ use ctl_core::formatdoc;
 use verctl_core::registry_token::RegistryToken;
 use verctl_github::ExistingRelease;
 
-use super::assets::{DeclaredAssets, assets_of};
-use super::bootstrap_defer::eligible_stage_uploads;
-use super::{Entry, Exemption, Outcome, Plan, ReleaseContext, Row, Run, Scope, Summary};
-use crate::pending;
-use crate::publisher::Upload;
-use crate::registry_check::Proof;
+use super::{
+    Entry, Exemption, Outcome, Plan, ReleaseContext, Row, Run, Scope, Summary,
+    assets::{DeclaredAssets, assets_of},
+    bootstrap_defer::eligible_stage_uploads,
+};
+use crate::{pending, publisher::Upload, registry_check::Proof};
 
 fn dry_run_upload_rows<'a>(entry: &'a Entry, runs: &'a [Upload]) -> impl Iterator<Item = Row> + 'a {
     runs.iter().map(|upload| Row {

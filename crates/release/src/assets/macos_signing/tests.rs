@@ -1,6 +1,8 @@
-use std::fs::{Permissions, set_permissions};
-use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::{
+    fs::{Permissions, set_permissions},
+    os::unix::fs::PermissionsExt,
+    path::Path,
+};
 
 use indoc::indoc;
 use verctl_core::process;

@@ -4,10 +4,8 @@ mod short_flags;
 
 use std::ffi::OsString;
 
-use clap::error::ErrorKind;
-use clap::{CommandFactory, FromArgMatches};
-use ctl_core::flags;
-use ctl_core::format::FormatName;
+use clap::{CommandFactory, FromArgMatches, error::ErrorKind};
+use ctl_core::{flags, format::FormatName};
 use rstest::rstest;
 use semver::Version;
 use verctl_core::config::Prerelease;

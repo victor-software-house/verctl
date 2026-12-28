@@ -1,7 +1,6 @@
 //! End-to-end tests for `ver init` brownfield onboarding.
 
-use std::fs;
-use std::path::Path;
+use std::{fs, path::Path};
 
 use indoc::{formatdoc, indoc};
 use serde_json::Value;

@@ -1,14 +1,15 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use cargo_config2::ResolveOptions;
 use indoc::indoc;
-use verctl_core::config::Config;
-use verctl_core::members::parse_workspace_metadata;
+use verctl_core::{config::Config, members::parse_workspace_metadata};
 use verctl_git::FetchDefault;
 use verctl_test_support::{Root, Suite, TestRepo};
 
-use super::super::{
+use crate::semver_check::{
     CrateBuildSpec, Decision, LockfileMode, Row, SemverRunner, Target, cargo_doc_argv, diff_argv,
     has_library, locate_baseline_manifest, resolve_rustdoc_build, rustdoc_json_path, sanitize_tag,
     workspace_from_cargo,

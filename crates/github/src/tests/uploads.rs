@@ -3,8 +3,10 @@ use std::time::Duration;
 use bytes::Bytes;
 use rstest::rstest;
 use verctl_test_support::Suite;
-use wiremock::matchers::{header, method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{header, method, path, query_param},
+};
 
 use super::{NAME, OWNER, PUBLISHED, TAG, crab, draft_json, listed_releases, release_json, repo};
 use crate::Target;

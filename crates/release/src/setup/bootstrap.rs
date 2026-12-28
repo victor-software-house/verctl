@@ -14,27 +14,31 @@
 //! then waits past `try again after` and resumes automatically until the
 //! workspace finishes.
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{Result, ensure};
 use bok::With;
-use verctl_core::config::Config;
-use verctl_core::registry_token::{self, NewCrates, RegistryToken};
+use verctl_core::{
+    config::Config,
+    registry_token::{self, NewCrates, RegistryToken},
+};
 use verctl_github::Repo;
 use verctl_registry::CratesIo;
 
-use crate::first_publish::{Row, State, TrustpubPolicy, select};
-use crate::publish::{
-    self, Allow, BootstrapWait, BurstHandling, HookPackage, Outcome, PendingRun, Scope, Summary,
-    run_pending_with_burst,
+use crate::{
+    Writes,
+    first_publish::{Row, State, TrustpubPolicy, select},
+    forge,
+    publish::{
+        self, Allow, BootstrapWait, BurstHandling, HookPackage, Outcome, PendingRun, Scope,
+        Summary, run_pending_with_burst,
+    },
+    rate_limit::Bucket,
+    registry_check::{Crate, crates_from_env},
+    setup::npm::{
+        NpmPackage, bootstrap_npm, discover_npm_packages, select_npm, validate_selected_names,
+    },
 };
-use crate::rate_limit::Bucket;
-use crate::registry_check::{Crate, crates_from_env};
-use crate::setup::npm::{
-    NpmPackage, bootstrap_npm, discover_npm_packages, select_npm, validate_selected_names,
-};
-use crate::{Writes, forge};
 
 /// What `release bootstrap` runs with.
 #[derive(Debug, With)]
@@ -93,15 +97,15 @@ pub fn run(
         require_tokens(request)?;
     }
     select(&crates, &selected_crate_names)?;
-    let scope = Scope {
-        new_crates: if selected_crate_names.is_empty() {
+    let scope = request
+        .scope
+        .clone()
+        .with_new_crates(if selected_crate_names.is_empty() {
             NewCrates::Every
         } else {
             NewCrates::Only(selected_crate_names)
-        },
-        stage_missing: false,
-        ..request.scope.clone()
-    };
+        })
+        .without_stage_missing();
     let mut trusted_rows = Vec::new();
     let policies = crate_policies(&crates, request.trustpub_policy);
     let mut run = {
@@ -124,16 +128,16 @@ pub fn run(
             }
             _ => BurstHandling::release_only(),
         };
-        let inputs = PendingRun {
-            config,
-            config_path,
-            root,
-            mode,
-            scope: &scope,
-            allow: request.allow,
-            registry_token: request.registry_token,
-            crates_io: request.crates_io,
-        };
+        let inputs = PendingRun::builder()
+            .config(config)
+            .config_path(config_path)
+            .root(root)
+            .mode(mode)
+            .scope(&scope)
+            .allow(request.allow)
+            .maybe_registry_token(request.registry_token)
+            .crates_io(request.crates_io)
+            .build();
         run_pending_with_burst(&inputs, &mut burst)?
     };
     let mut rows = initial_trust_rows(&run, mode, trusted_rows);
@@ -249,7 +253,7 @@ fn run_npm_only(
         mode,
         explicit_token,
     )?;
-    let created = selected_npm.iter().map(|p| p.name.clone()).collect();
+    let created = selected_npm.iter().map(|p| p.upload.name.clone()).collect();
     let run = publish::Run {
         outcome: Outcome::Released,
         published: Summary {
@@ -274,18 +278,20 @@ pub(crate) fn run_npm_before_hook(
     selected_npm: &[&NpmPackage],
     mode: Writes,
 ) -> Result<()> {
-    if mode.is_dry_run() {
-        return Ok(());
-    }
-    let Some(before) = config.publish.before.as_deref() else {
+    let Some(before) = config
+        .publish
+        .before
+        .as_deref()
+        .filter(|_| !mode.is_dry_run())
+    else {
         return Ok(());
     };
     let hook_packages: Vec<HookPackage> = selected_npm
         .iter()
         .map(|pkg| {
             HookPackage::new(
-                pkg.name.clone(),
-                pkg.version.clone(),
+                pkg.upload.name.clone(),
+                pkg.upload.version.clone(),
                 &pkg.config_path,
                 pkg.label.clone(),
             )

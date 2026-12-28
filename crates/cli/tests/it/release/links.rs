@@ -1,7 +1,6 @@
 use indoc::indoc;
 
-use crate::common;
-use crate::common::{SnapshotScope, Suite, TestRepo};
+use crate::common::{self, SnapshotScope, Suite, TestRepo};
 
 #[test]
 fn local_prepare_writes_changelog_and_consumes() {

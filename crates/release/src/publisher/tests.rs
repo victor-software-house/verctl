@@ -1,7 +1,6 @@
 mod resolution;
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use indoc::{formatdoc, indoc};
 use rstest::rstest;

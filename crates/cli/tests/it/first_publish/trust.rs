@@ -2,17 +2,15 @@ use indoc::indoc;
 use rstest::rstest;
 use serde_json::json;
 
-use super::mocks::{
-    absent, accepts, accepts_trustpub_only, entries, entry, live_on_crates_io, new_release,
-    pending_on_crates_io,
-};
 use super::{
-    BOTH, OWNER_TOKEN, World, bootstrap, count, no_requests, received, report, rows, standalone,
-    trust, workspace,
+    BOTH, OWNER_TOKEN, World, bootstrap, count,
+    mocks::{
+        absent, accepts, accepts_trustpub_only, entries, entry, live_on_crates_io, new_release,
+        pending_on_crates_io,
+    },
+    no_requests, received, report, rows, standalone, trust, workspace,
 };
-use crate::common;
-use crate::common::mocks::allow_token_publishes;
-use crate::common::{Suite, printed, raw_output};
+use crate::common::{self, Suite, mocks::allow_token_publishes, printed, raw_output};
 
 /// A crate with no entry gets one `POST` with the exact body.
 #[tokio::test]

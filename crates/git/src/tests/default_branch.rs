@@ -1,8 +1,7 @@
 use rstest::rstest;
 use verctl_test_support::{SnapshotScope, Suite, TestRepo};
 
-use super::fetch::prove;
-use super::{add_origin, fixture};
+use super::{add_origin, fetch::prove, fixture};
 
 pub(super) fn stock() -> Vec<String> {
     crate::candidate_names(None)

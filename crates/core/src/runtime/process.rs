@@ -1,12 +1,15 @@
-use std::cell::RefCell;
-use std::error::Error;
-use std::io::{self, PipeReader, Read, Write};
-use std::path::Path;
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::Arc;
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
-use std::{fmt, mem};
+use std::{
+    cell::RefCell,
+    error::Error,
+    fmt,
+    io::{self, PipeReader, Read, Write},
+    mem,
+    path::Path,
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::Arc,
+    thread::{self, JoinHandle},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, anyhow, bail};
 

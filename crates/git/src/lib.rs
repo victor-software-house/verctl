@@ -4,9 +4,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use gix::discover::upwards::Options;
-use gix::sec::Permission;
-use gix::{ObjectId, ThreadSafeRepository};
+use gix::{ObjectId, ThreadSafeRepository, discover::upwards::Options, sec::Permission};
 
 mod branches;
 mod commit;
@@ -33,7 +31,7 @@ pub use history::{
     AddedBy, Deleted, VersionCommit, added_by, added_by_from, candidate_deletions,
     candidate_deletions_from, pull_request_number, tagged_commit, tagged_commit_from,
 };
-pub use merge_base::{MergeBase, file_at, files_named_at, files_on_merge_base, read_optional};
+pub use merge_base::{MergeBase, file_at, files_named_at, files_on_merge_base};
 pub use remote::{
     FetchDefault, configured_default_branch, default_tip, ensure_comparable, ensure_full_history,
     ensure_origin_head, extract_tag_tree, github_git_user, github_https_url, github_https_url_on,
@@ -45,6 +43,7 @@ pub use status::{
     IgnoredFiles, assert_only_allowed, dirty_paths, is_ignored, is_repository, matches_stage,
     tracked, workdir_covering,
 };
+pub use verctl_core::read_optional;
 
 /// The checked-out branch, or `None` for a detached HEAD or no repository.
 #[must_use]
@@ -87,14 +86,14 @@ pub fn head_contains_commit(root: &Path, sha: &str) -> Result<bool> {
         .id();
     let target = ObjectId::from_hex(sha.as_bytes()).with_context(|| format!("commit {sha}"))?;
     if head == target {
-        return Ok(true);
+        Ok(true)
+    } else if repo.find_commit(target).is_err() {
+        Ok(false)
+    } else {
+        repo.is_ancestor(target, head).with_context(|| {
+            format!("cannot tell whether HEAD contains commit {sha}; fetch the full history")
+        })
     }
-    if repo.find_commit(target).is_err() {
-        return Ok(false);
-    }
-    repo.is_ancestor(target, head).with_context(|| {
-        format!("cannot tell whether HEAD contains commit {sha}; fetch the full history")
-    })
 }
 
 /// Memory budget for `gix`'s lazy decoded-object cache, which accelerates

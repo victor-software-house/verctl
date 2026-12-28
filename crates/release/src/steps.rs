@@ -11,20 +11,24 @@
 //! created, modified, or deleted outside `writes` fails the run and names both
 //! the file and the step.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::io::Write as _;
-use std::path::Path;
-use std::time::Duration;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::Write as _,
+    path::Path,
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use bok::{EnumStr, With};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
-use verctl_core::config::StepSpec;
-use verctl_core::lockfile::{self, Kind, Lockfile, Member};
-use verctl_core::process::{self, ExitFailure};
+use verctl_core::{
+    config::StepSpec,
+    lockfile::{self, Kind, Lockfile, Member},
+    process::{self, ExitFailure},
+};
 use verctl_git as git;
 
 /// Environment variable pointing to the JSON plan file passed to every step.

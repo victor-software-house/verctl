@@ -14,19 +14,23 @@
 //! their `.config/ver.toml` order while non-cyclic packages publish in
 //! dependency order.
 
-use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
-use std::ffi::OsStr;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet, BinaryHeap},
+    ffi::OsStr,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail};
 use glob::{Pattern, glob};
 use serde_json::Value;
 
 use super::members;
-use crate::config::{Config, PackageSpec};
-use crate::publisher_spec::Publisher;
+use crate::{
+    config::{Config, PackageSpec},
+    publisher_spec::Publisher,
+};
 
 const NON_BUN_JS_LOCKFILES: [&str; 4] = [
     "pnpm-lock.yaml",

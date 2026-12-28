@@ -6,8 +6,10 @@ use serde_json::json;
 use tokio::task::spawn_blocking;
 use verctl_core::lookup;
 use verctl_test_support::{SnapshotScope, Suite};
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
+};
 
 use super::{ContractReport, ContractStatus, OpenApiSpec, PropertyCheck};
 use crate::fetch_text_resilient;

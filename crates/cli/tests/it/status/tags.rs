@@ -3,12 +3,13 @@ use std::process::Output;
 use indoc::indoc;
 use insta::{Settings, assert_snapshot};
 use rstest::{Context, rstest};
-use wiremock::matchers::{method, path, path_regex};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path, path_regex},
+};
 
 use super::{github_without_releases, on_github, plan_at_head, row};
-use crate::common;
-use crate::common::{Suite, TestRepo, cargo_manifest as manifest};
+use crate::common::{self, Suite, TestRepo, cargo_manifest as manifest};
 
 /// What `status` prints in a repository with no release to look up, whose
 /// default branch `main` has `rules` for GitHub's answer to the rules read.

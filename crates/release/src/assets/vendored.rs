@@ -1,17 +1,24 @@
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
 use serde::Serialize;
-use verctl_core::asset_rules::expand_one;
-use verctl_core::config::Config;
-use verctl_core::{process, runners};
+use verctl_core::{
+    asset_rules::expand_one,
+    config::{Config, Vendored},
+    process, runners,
+};
 use verctl_git as git;
 use verctl_github as github;
 
-use super::tarball::SymlinkPolicy;
-use super::{BUILD_TIMEOUT, GithubRow, MatrixOutput, expand, tarball, write_matrix_output};
+use super::{
+    BUILD_TIMEOUT, GithubRow, MatrixOutput, expand,
+    tarball::{self, SymlinkPolicy},
+    write_matrix_output,
+};
 use crate::{forge, release};
 
 /// One target of a vendored set: its platform name, the machine that builds
@@ -40,13 +47,7 @@ pub struct VendoredPlan {
     /// One entry per target.
     pub targets: Vec<VendoredTarget>,
     #[serde(skip)]
-    build: Vec<String>,
-    #[serde(skip)]
-    dir: String,
-    #[serde(skip)]
-    files: Vec<String>,
-    #[serde(skip)]
-    notes: Option<PathBuf>,
+    recipe: Vendored,
 }
 
 /// Where a vendored target's archive and checksum landed.
@@ -94,14 +95,7 @@ pub fn plan_vendored(config: &Config, name: &str) -> Result<VendoredPlan> {
         version: set.version.clone(),
         tag: expand_one(&set.tag, &vendored_ctx(name, &set.version, "")),
         targets,
-        build: set.build.clone(),
-        dir: set.dir.display().to_string(),
-        files: set
-            .files
-            .iter()
-            .map(|file| file.display().to_string())
-            .collect(),
-        notes: set.notes.clone(),
+        recipe: set.clone(),
     })
 }
 
@@ -162,12 +156,19 @@ pub fn build_vendored(plan: &VendoredPlan, id: &str, root: &Path) -> Result<Path
         .find(|target| target.id == id)
         .with_context(|| format!("target {id:?} is not in vendored.{}", plan.name))?;
     let ctx = vendored_ctx(&plan.name, &plan.version, id);
-    if !plan.build.is_empty() {
-        process::run_inherit(&expand(&plan.build, &ctx), BUILD_TIMEOUT)
+    if !plan.recipe.build.is_empty() {
+        process::run_inherit(&expand(&plan.recipe.build, &ctx), BUILD_TIMEOUT)
             .with_context(|| format!("vendored.{}.build", plan.name))?;
     }
-    let dir = root.join(expand_one(&plan.dir, &ctx));
-    let files = expand(&plan.files, &ctx);
+    let dir_template = plan.recipe.dir.display().to_string();
+    let dir = root.join(expand_one(&dir_template, &ctx));
+    let file_templates: Vec<String> = plan
+        .recipe
+        .files
+        .iter()
+        .map(|file| file.display().to_string())
+        .collect();
+    let files = expand(&file_templates, &ctx);
     for file in &files {
         let packed = dir.join(file);
         anyhow::ensure!(
@@ -206,7 +207,7 @@ pub fn build_vendored(plan: &VendoredPlan, id: &str, root: &Path) -> Result<Path
 pub fn upload_vendored(plan: &VendoredPlan, root: &Path, archive: &Path) -> Result<VendoredUpload> {
     let token = release::resolve_token()?;
     let repo = forge::repo(root)?;
-    let notes = match &plan.notes {
+    let notes = match &plan.recipe.notes {
         Some(path) => fs::read_to_string(root.join(path))
             .with_context(|| format!("vendored.{}.notes {}", plan.name, path.display()))?,
         None => String::new(),

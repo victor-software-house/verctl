@@ -5,14 +5,15 @@ mod prereleases;
 mod promote;
 
 use indoc::indoc;
-use verctl::bump::{FirstRelease, apply};
-use verctl::config::Config;
-use verctl::driver::Driver;
-use verctl::fragment::{Bump, parse_str};
-use verctl::prepare::{self, Step};
+use verctl::{
+    bump::{FirstRelease, apply},
+    config::Config,
+    driver::Driver,
+    fragment::{Bump, parse_str},
+    prepare::{self, Step},
+};
 
-use crate::common;
-use crate::common::Suite;
+use crate::common::{self, Suite};
 
 #[test]
 fn patch_and_minor() {

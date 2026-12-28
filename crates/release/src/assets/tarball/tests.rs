@@ -1,7 +1,9 @@
-use std::fs::{File, Permissions, set_permissions};
-use std::io::Read;
-use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::Path;
+use std::{
+    fs::{File, Permissions, set_permissions},
+    io::Read,
+    os::unix::fs::{PermissionsExt, symlink},
+    path::Path,
+};
 
 use flate2::read::GzDecoder;
 use indoc::indoc;

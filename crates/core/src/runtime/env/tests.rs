@@ -1,8 +1,12 @@
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
-use ctl_core::cache::{Cache, CachePolicy, Clock};
-use ctl_core::forge::Token;
+use ctl_core::{
+    cache::{Cache, CachePolicy, Clock},
+    forge::Token,
+};
 use rstest::rstest;
 
 use super::{

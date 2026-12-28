@@ -1,5 +1,7 @@
-use ctl_core::prelude::{Column, Document, Fields, Present, Table};
-use ctl_core::text::StrExt;
+use ctl_core::{
+    prelude::{Column, Document, Fields, Present, Table},
+    text::StrExt,
+};
 use serde::Serialize;
 use verctl::ci::CiPlan;
 
@@ -35,6 +37,22 @@ pub(crate) struct VersionBump {
     pub(crate) from: String,
     pub(crate) to: String,
     pub(crate) bump: String,
+}
+
+impl VersionBump {
+    pub(crate) fn new(
+        name: impl Into<String>,
+        from: impl Into<String>,
+        to: impl Into<String>,
+        bump: impl Into<String>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            from: from.into(),
+            to: to.into(),
+            bump: bump.into(),
+        }
+    }
 }
 
 impl Present for BumpReport {

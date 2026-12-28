@@ -3,22 +3,30 @@
 //! Covers packument lookup, tarball `HEAD` probing, version-status queries,
 //! and direct `PUT` package uploads.
 
-use std::collections::BTreeMap;
-use std::time::{Duration, SystemTime};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, SystemTime},
+};
 
 use anyhow::{Context, Result, anyhow, bail};
-use reqwest::header::{ACCEPT, AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
-use reqwest::{StatusCode, Url};
+use reqwest::{
+    StatusCode, Url,
+    header::{ACCEPT, AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, HeaderValue},
+};
 use serde::Deserialize;
 use serde_json::Value;
 use verctl_core::lookup;
 
-use super::pack::PackedNpmPackage;
-use super::web_auth::{WebAuthUrls, extract_otp_challenge, is_otp_challenge};
-use super::{escaped_package_path, trimmed_registry};
-use crate::protocol::RegistryError;
-use crate::tls::http_client_for_url;
-use crate::{block, parse_retry_after, sensitive, unanswered};
+use super::{
+    escaped_package_path,
+    pack::PackedNpmPackage,
+    trimmed_registry,
+    web_auth::{WebAuthUrls, extract_otp_challenge, is_otp_challenge},
+};
+use crate::{
+    block, parse_retry_after, protocol::RegistryError, sensitive, tls::http_client_for_url,
+    unanswered,
+};
 
 /// Timeout for packument, status, and tarball `HEAD` queries.
 const QUERY_TIMEOUT: Duration = Duration::from_secs(30);

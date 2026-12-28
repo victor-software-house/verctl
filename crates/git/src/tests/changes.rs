@@ -1,7 +1,9 @@
-use std::fs::Permissions;
-use std::os::unix::fs::{PermissionsExt as _, symlink};
-use std::path::Path;
-use std::{fs, slice};
+use std::{
+    fs::{self, Permissions},
+    os::unix::fs::{PermissionsExt as _, symlink},
+    path::Path,
+    slice,
+};
 
 use indoc::indoc;
 use verctl_test_support::{GitScenario, Suite, git};

@@ -18,21 +18,24 @@
 //! That covers a crate with no library target and a proc-macro.
 //! The 1.0 rule is about API breaks, so it does not apply to such a crate.
 
-use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
-use std::fs;
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::{
+    collections::{BTreeMap, btree_map::Entry},
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail};
 use semver::Version;
 use serde::Serialize;
 use tempfile::TempDir;
 use toml_edit::{DocumentMut, Item};
-use verctl_core::config::Config;
-use verctl_core::fragment::{Bump, Fragment};
-use verctl_core::process;
+use verctl_core::{
+    config::Config,
+    fragment::{Bump, Fragment},
+    process,
+};
 use verctl_git::{self as git, FetchDefault};
 use verctl_registry::{self as registry, Check};
 
@@ -346,13 +349,12 @@ fn released_mark(
     version: &Version,
     baseline: Option<&Version>,
 ) -> bool {
-    let heading = format!("### {}", release::BREAKING);
-    let Some(baseline) = baseline else {
+    let Some(baseline) = baseline
+        .filter(|baseline| (version.major, version.minor) == (baseline.major, baseline.minor))
+    else {
         return false;
     };
-    if (version.major, version.minor) != (baseline.major, baseline.minor) {
-        return false;
-    }
+    let heading = format!("### {}", release::BREAKING);
     release::changelog_versions(changelog, package)
         .into_iter()
         .filter(|listed| {
@@ -391,19 +393,18 @@ fn skip_reason(
             "{name} is at {version}: the release-type rule covers 0.x only, and reaching 1.0 needs the rule revisited"
         );
     }
-    let Some(baseline) = baseline else {
-        return Ok(Some(Decision::Unpublished));
-    };
-    if bump >= Bump::Minor {
-        return Ok(Some(Decision::MinorPending));
-    }
-    if matches!(breaking, BreakingMark::Marked) {
-        return Ok(Some(Decision::BreakingPatch));
-    }
-    if (baseline.major, baseline.minor) != (version.major, version.minor) {
-        return Ok(Some(Decision::VersionMoved));
-    }
-    Ok(None)
+    Ok(baseline.map_or(Some(Decision::Unpublished), |baseline| {
+        match (
+            bump >= Bump::Minor,
+            matches!(breaking, BreakingMark::Marked),
+            (baseline.major, baseline.minor) != (version.major, version.minor),
+        ) {
+            (true, _, _) => Some(Decision::MinorPending),
+            (false, true, _) => Some(Decision::BreakingPatch),
+            (false, false, true) => Some(Decision::VersionMoved),
+            (false, false, false) => None,
+        }
+    }))
 }
 
 #[cfg(test)]

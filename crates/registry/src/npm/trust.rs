@@ -7,15 +7,18 @@
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail};
-use reqwest::StatusCode;
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap};
+use reqwest::{
+    StatusCode,
+    header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap},
+};
 use serde::{Deserialize, Serialize};
 
-use super::client::npm_error_reason;
-use super::web_auth::{WebAuthUrls, extract_otp_challenge, is_otp_challenge};
-use super::{escaped_package_path, trimmed_registry};
-use crate::tls::http_client_for_url;
-use crate::{block, parse_retry_after, sensitive, unanswered};
+use super::{
+    client::npm_error_reason,
+    escaped_package_path, trimmed_registry,
+    web_auth::{WebAuthUrls, extract_otp_challenge, is_otp_challenge},
+};
+use crate::{block, parse_retry_after, sensitive, tls::http_client_for_url, unanswered};
 
 /// Permission granting direct package publishing via OIDC.
 pub const GITHUB_TRUST_PUBLISH: &str = "createPackage";

@@ -1,20 +1,20 @@
 //! Tier 2 (`bundle`) macOS `.app` bundle assembly and signing.
 
-use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::fs::Permissions;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, ensure};
 use ctl_core::text::StrExt;
-use verctl_core::asset_rules::expand_one;
-use verctl_core::config::MacosBundle;
-use verctl_core::process;
+use verctl_core::{asset_rules::expand_one, config::MacosBundle, process};
 
-use super::super::macos_signing::{SIGN_TIMEOUT, path_str};
+use crate::assets::macos_signing::{SIGN_TIMEOUT, path_str};
 
 /// Environment variable pointing to an installed `.provisionprofile` file.
 pub(super) const MACOS_PROFILE_PATH: &str = "MACOS_PROFILE_PATH";

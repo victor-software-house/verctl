@@ -2,11 +2,12 @@ use std::path::Path;
 
 use indoc::indoc;
 use rstest::rstest;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
+};
 
-use crate::common;
-use crate::common::{SnapshotScope, Suite, TestRepo, off_actions};
+use crate::common::{self, SnapshotScope, Suite, TestRepo, off_actions};
 
 #[test]
 fn publish_without_changelog_section_fails() {

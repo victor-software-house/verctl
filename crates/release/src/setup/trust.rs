@@ -7,26 +7,31 @@
 //! file `release_workflow` names, the entry `check trust` proves. It never
 //! edits or deletes another entry.
 
-use std::env;
-use std::path::Path;
+use std::{env, path::Path};
 
 use anyhow::{Context, Result};
 use bok::With;
-use verctl_core::config::Config;
-use verctl_core::registry_token::{OWNER, SECRET};
-use verctl_github::Repo;
-use verctl_registry::protocol::{
-    EnforcementRequest, EntryMatch, ReconcileMode, TokenPublishState, TrustPlan, plan_trust_step,
+use verctl_core::{
+    config::Config,
+    registry_token::{OWNER, SECRET},
 };
+use verctl_github::Repo;
 use verctl_registry::{
     self as registry, CratesIo, CreateOutcome, PublishAccess, TrustedPublishers,
     TrustpubOnlyOutcome,
+    protocol::{
+        EnforcementRequest, EntryMatch, ReconcileMode, TokenPublishState, TrustPlan,
+        plan_trust_step,
+    },
 };
 
-use crate::first_publish::{Row, State, TrustpubPolicy};
-use crate::registry_check::{crates_from_env, names, slug};
-use crate::setup::npm::{discover_npm_packages, select_npm, trust_npm, validate_selected_names};
-use crate::{Writes, forge};
+use crate::{
+    Writes,
+    first_publish::{Row, State, TrustpubPolicy},
+    forge,
+    registry_check::{crates_from_env, names, slug},
+    setup::npm::{discover_npm_packages, select_npm, trust_npm, validate_selected_names},
+};
 
 /// How many trusted publisher entries crates.io allows one crate.
 const LIMIT: usize = 5;

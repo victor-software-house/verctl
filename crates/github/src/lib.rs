@@ -5,16 +5,21 @@
 use std::env;
 
 use anyhow::{Context, Error, Result};
-use ctl_core::forge::github::{GitHubClient, GitHubConfig, GitHubError};
-use ctl_core::forge::{AllowedHosts, BlockingRunner, TokenResolver};
-use ctl_core::text::StrExt;
-use verctl_core::env::github_server_url;
-pub use verctl_core::env::{
-    default_branch_of, event_default_branch, event_is_merge_group, is_merge_group,
-    pull_request_number, write_github_output as write_output,
+use ctl_core::{
+    forge::{
+        AllowedHosts, BlockingRunner, TokenResolver,
+        github::{GitHubClient, GitHubConfig, GitHubError},
+    },
+    text::StrExt,
 };
-use verctl_core::lookup;
-pub use verctl_core::repo::{Repo, parse_remote, parse_slug};
+use verctl_core::{env::github_server_url, lookup};
+pub use verctl_core::{
+    env::{
+        default_branch_of, event_default_branch, event_is_merge_group, is_merge_group,
+        pull_request_number, write_github_output as write_output,
+    },
+    repo::{Repo, parse_remote, parse_slug},
+};
 
 mod actions;
 mod asset_upload;

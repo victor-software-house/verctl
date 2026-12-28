@@ -5,14 +5,16 @@ use serde_json::{Value, json};
 use tokio::task;
 use verctl_core::repo;
 use verctl_test_support::SnapshotScope;
-use wiremock::matchers::{body_json, header, method, path, query_param, query_param_is_missing};
-use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, Request, Respond, ResponseTemplate,
+    matchers::{body_json, header, method, path, query_param, query_param_is_missing},
+};
 
-use super::super::{
+use super::blocking;
+use crate::{
     CreateOutcome, MAX_RETRIES, MAX_TRUSTED_PUBLISHER_PAGES, TrustedPublishers,
     crates_io_add_github_config, crates_io_github_configs, refusal,
 };
-use super::blocking;
 
 /// The trusted publisher entries over two pages, each request carrying
 /// the raw token as its `Authorization` header.

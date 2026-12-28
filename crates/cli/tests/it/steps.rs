@@ -2,19 +2,23 @@
 //! points (`version`, `verify`, `released`), per-package publish overrides,
 //! and lockfile step verification.
 
-use std::path::Path;
-use std::process::Output;
+use std::{path::Path, process::Output};
 
 use indoc::{formatdoc, indoc};
 use serde_json::json;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
-
-use crate::common::mocks::{
-    DraftState, mount_empty_release as mount_empty_tag_release, release_payload as gh_release,
-    tag_ref as gh_tag_ref,
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
 };
-use crate::common::{self, Root, Suite, TestRepo, write_exec};
+
+use crate::common::{
+    self, Root, Suite, TestRepo,
+    mocks::{
+        DraftState, mount_empty_release as mount_empty_tag_release, release_payload as gh_release,
+        tag_ref as gh_tag_ref,
+    },
+    write_exec,
+};
 
 const TAG: &str = "v1.2.0";
 

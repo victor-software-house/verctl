@@ -7,18 +7,23 @@
 //! reset to its base. Target updates use last-writer-wins force semantics,
 //! matching Git Smart HTTP push.
 
-use std::collections::BTreeSet;
-use std::process;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    collections::BTreeSet,
+    process,
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use anyhow::{Context, Result, ensure};
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use bok::Builder;
-use ctl_core::forge::github::graphql::{CreateCommitOnBranchRequest, GraphQlFileAddition};
-use ctl_core::forge::github::{GitHubClient, GitHubError, RefUpdateMode};
-use ctl_core::text::StrExt;
+use ctl_core::{
+    forge::github::{
+        GitHubClient, GitHubError, RefUpdateMode,
+        graphql::{CreateCommitOnBranchRequest, GraphQlFileAddition},
+    },
+    text::StrExt,
+};
 use verctl_core::repo::Repo;
 
 use crate::{block, client};

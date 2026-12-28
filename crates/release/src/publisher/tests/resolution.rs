@@ -6,12 +6,14 @@ use verctl_core::config::{Config, PublishOptions};
 use verctl_registry::Check;
 use verctl_test_support::{Root, Suite};
 
-use super::super::{
-    CargoPublish, NpmAccess, NpmAuth, NpmPacker, NpmProvenance, Publisher, PublisherSpec, Upload,
-    resolve, resolve_for_version, uploads,
-};
 use super::{checks, manifests};
-use crate::publish;
+use crate::{
+    publish,
+    publisher::{
+        CargoPublish, NpmAccess, NpmAuth, NpmPacker, NpmProvenance, Publisher, PublisherSpec,
+        Upload, resolve, resolve_for_version, uploads,
+    },
+};
 
 /// A virtual workspace with one library member and one tool crate.
 fn workspace(suite: &Suite) -> Root<'_> {

@@ -1,17 +1,18 @@
 //! Shared declarative fixture and git repository helpers for workspace unit and
 //! integration tests.
 
-use std::fmt;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 pub use ctl_fixture::{
     BuiltRepo, FixtureDir, FixtureFile, GitScenario, Root, Suite, TestRepo, fixture, fixtures,
     suite,
 };
 use indoc::{formatdoc, indoc};
-use insta::Settings;
-use insta::internals::SettingsBindDropGuard;
+use insta::{Settings, internals::SettingsBindDropGuard};
 
 /// Default YAML configuration file path written by [`write_config`].
 pub const TEST_CONFIG_FILE: &str = ".config/ver.yaml";

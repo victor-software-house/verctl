@@ -2,9 +2,9 @@ use indoc::indoc;
 use rstest::rstest;
 use verctl_test_support::fixtures;
 
-use crate::asset_rules::asset_names;
-use crate::config::{
-    Config, EntitlementMatcher, IcloudEnvironment, MacosAppSource, MobileconfigMode,
+use crate::{
+    asset_rules::asset_names,
+    config::{Config, EntitlementMatcher, IcloudEnvironment, MacosAppSource, MobileconfigMode},
 };
 
 fn parse(body: &str) -> anyhow::Result<Config> {

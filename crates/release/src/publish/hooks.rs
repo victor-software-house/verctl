@@ -6,14 +6,16 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use bok::EnumStr;
 use serde::Serialize;
-use verctl_core::config::PackageSpec;
-use verctl_core::process;
-use verctl_core::stop::{self, Stop};
+use verctl_core::{
+    config::PackageSpec,
+    process,
+    stop::{self, Stop},
+};
 use verctl_github as github;
 
-use super::assets::ReleaseHandle;
-use super::bootstrap_defer::DraftSession;
-use super::{Entry, PUBLISH_TIMEOUT, PendingRun};
+use super::{
+    Entry, PUBLISH_TIMEOUT, PendingRun, assets::ReleaseHandle, bootstrap_defer::DraftSession,
+};
 use crate::publisher::Upload;
 
 /// Environment variable that carries the JSON array of [`HookPackage`] values
@@ -96,13 +98,13 @@ pub(super) fn maybe_run_before(
     let has_uploads = uploads
         .iter()
         .any(|(entry, list)| !entry.argv.is_empty() && !list.is_empty());
-    if inputs.scope.releases_only || !has_uploads {
-        return Ok(());
+    if !inputs.scope.releases_only
+        && has_uploads
+        && let Some(before) = inputs.config.publish.before.as_deref()
+    {
+        run_hook(HookPhase::Before, before, inputs.root, packages)?;
     }
-    let Some(before) = inputs.config.publish.before.as_deref() else {
-        return Ok(());
-    };
-    run_hook(HookPhase::Before, before, inputs.root, packages)
+    Ok(())
 }
 
 /// Run `publish.after` once after every package has published and none were
@@ -118,14 +120,13 @@ pub(super) fn maybe_run_after(
     let has_published = packages
         .iter()
         .any(|package| package.publisher != "release only");
-    if inputs.scope.releases_only || !deferred.is_empty() || !has_published {
-        return Ok(());
-    }
-    let Some(after) = inputs.config.publish.after.as_deref() else {
-        return Ok(());
-    };
-    if let Err(error) = run_hook(HookPhase::After, after, inputs.root, packages) {
-        return Err(record_after_failure(session, drafts, packages, error));
+    if !inputs.scope.releases_only
+        && deferred.is_empty()
+        && has_published
+        && let Some(after) = inputs.config.publish.after.as_deref()
+    {
+        run_hook(HookPhase::After, after, inputs.root, packages)
+            .map_err(|error| record_after_failure(session, drafts, packages, error))?;
     }
     Ok(())
 }

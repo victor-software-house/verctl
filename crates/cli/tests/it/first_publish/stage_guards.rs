@@ -1,16 +1,21 @@
 use indoc::indoc;
 use serde_json::json;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, ResponseTemplate};
-
-use super::mocks::{
-    accepts, entries, entry, gh_not_found, index_after_publish, known_on_crates_io, newest_version,
-    pending_on_crates_io,
+use wiremock::{
+    Mock, ResponseTemplate,
+    matchers::{method, path},
 };
-use super::stage_missing::{link_member_dep, staged_release};
-use super::{BOTH, World, assert_only_reads, bootstrap, count, release, report, workspace};
-use crate::common;
-use crate::common::{Suite, printed};
+
+use super::{
+    BOTH, World, assert_only_reads, bootstrap, count,
+    mocks::{
+        accepts, entries, entry, gh_not_found, index_after_publish, known_on_crates_io,
+        newest_version, pending_on_crates_io,
+    },
+    release, report,
+    stage_missing::{link_member_dep, staged_release},
+    workspace,
+};
+use crate::common::{self, Suite, printed};
 
 /// In a 3-tier workspace (`demo-core` existing -> `demo-mid` missing ->
 /// `demo-top` existing `trustpub_only`), CI `--stage-missing` publishes only

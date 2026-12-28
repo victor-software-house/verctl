@@ -1,8 +1,8 @@
 use indoc::indoc;
 use rstest::rstest;
 
-use super::super::Config;
 use super::{PACKAGE, load};
+use crate::config::Config;
 
 #[test]
 fn trusted_publishing_only_defaults_true_and_supports_overrides() {

@@ -1,13 +1,17 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use cargo_config2::{Config as CargoConfig, Flags, ResolveOptions};
 use tempfile::TempDir;
 use toml_edit::DocumentMut;
-use verctl_core::members::{self, WorkspaceMetadata as CargoWorkspace};
-use verctl_core::process;
+use verctl_core::{
+    members::{self, WorkspaceMetadata as CargoWorkspace},
+    process,
+};
 
 use super::CHECK_TIMEOUT;
 

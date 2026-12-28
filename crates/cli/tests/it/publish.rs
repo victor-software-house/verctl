@@ -2,12 +2,12 @@ mod empty_plans;
 mod guards;
 
 use indoc::{formatdoc, indoc};
-use wiremock::matchers::{method, path, path_regex};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path, path_regex},
+};
 
-use crate::common;
-use crate::common::mocks::github_not_found;
-use crate::common::{Root, Suite, off_actions};
+use crate::common::{self, Root, Suite, mocks::github_not_found, off_actions};
 
 /// A GitHub with no tag and no Release: each tag and Release lookup is a
 /// 404 that GitHub words, and the list of Releases is empty.

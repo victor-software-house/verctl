@@ -7,21 +7,21 @@ mod packslip;
 mod proofs;
 mod release_flow;
 
-use std::path::Path;
-use std::process::Output;
+use std::{path::Path, process::Output};
 
 use harness::{
     TAG, TARBALL, Upload, assert_only_reads, crates_io, crates_with_a_packslip, draft_full_release,
     listed, new_release, proof_crate, release_against, requests, tag_after,
 };
 use indoc::indoc;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
+};
 
-use crate::common;
-use crate::common::mocks::github_not_found as not_found;
 use crate::common::{
-    Root, SnapshotScope, Suite, TestRepo, cargo_manifest, off_actions, raw_output,
+    self, Root, SnapshotScope, Suite, TestRepo, cargo_manifest,
+    mocks::github_not_found as not_found, off_actions, raw_output,
 };
 
 const CONFIG: &str = indoc! {"

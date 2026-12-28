@@ -7,25 +7,24 @@
 //! `workspace:` / `catalog:` ranges, strips `patchedDependencies`, cleans
 //! semver build metadata, and formats `dist.tarball` with `http://`.
 
-use std::fs::{self, File};
-use std::io::{BufReader, Read};
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::{
+    fs::{self, File},
+    io::{BufReader, Read},
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail, ensure};
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use flate2::read::GzDecoder;
 use semver::{BuildMetadata, Version};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha512};
 use tar::Archive;
 use tempfile::tempdir;
-use verctl_core::process;
-use verctl_core::publisher_spec::NpmPacker;
+use verctl_core::{process, publisher_spec::NpmPacker};
 
-use super::sha1::sha1_hex;
-use super::{escaped_package_name, trimmed_registry};
+use super::{escaped_package_name, sha1::sha1_hex, trimmed_registry};
 
 /// How long a package-manager pack command may run before timing out.
 const PACK_TIMEOUT: Duration = Duration::from_mins(2);

@@ -1,27 +1,34 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::str::FromStr;
-use std::time::Duration;
-use std::{fmt, fs};
+use std::{
+    collections::BTreeMap,
+    fmt, fs,
+    path::{Path, PathBuf},
+    str::FromStr,
+    time::Duration,
+};
 
 use anyhow::{Context, Result, ensure};
 use bok::EnumStr;
-use ctl_core::text::StrExt;
-use ctl_core::validate::{at_least_one, cannot_be_empty, inside_the_repo};
-use garde::{Error, Validate};
-use serde::de::value::MapAccessDeserializer;
-use serde::de::{MapAccess, Visitor};
-use serde::{Deserialize, Serialize, de};
-
-use super::macos::MacosPackage;
-use super::validate_assets::{
-    a_packslip_table, a_tarball_name, an_asset_name, asset_targets_are_sound,
-    assets_attest_is_sound, at_least_one_target, binary_is_not_beside_files, dir_comes_with_files,
-    env_names_are_sound, every_key_is_one_plain_name, files_come_with_dir,
-    generated_paths_are_sound, one_archive_per_target, one_plain_name, only_placeholders,
-    runner_is_declared, target_files_come_with_dir,
+use ctl_core::{
+    text::StrExt,
+    validate::{at_least_one, cannot_be_empty, inside_the_repo},
 };
-use super::{ArtifactTable, Config};
+use garde::{Error, Validate};
+use serde::{
+    Deserialize, Serialize,
+    de::{self, Error as DeError, MapAccess, Visitor},
+};
+
+use super::{
+    ArtifactTable, Config,
+    macos::MacosPackage,
+    validate_assets::{
+        a_packslip_table, a_tarball_name, an_asset_name, asset_targets_are_sound,
+        assets_attest_is_sound, at_least_one_target, binary_is_not_beside_files,
+        dir_comes_with_files, env_names_are_sound, every_key_is_one_plain_name,
+        files_come_with_dir, generated_paths_are_sound, one_archive_per_target, one_plain_name,
+        only_placeholders, runner_is_declared, target_files_come_with_dir,
+    },
+};
 pub use crate::asset_rules::{AssetFormat, MacosSigning};
 
 /// is how GitHub finds it. Every label is required at once, so a three-label
@@ -381,14 +388,19 @@ fn a_public_key_line(line: &str, _: &Config) -> garde::Result {
 
 /// The keys a `packslip` mapping reads, once its value is known to be one.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PackslipKeys {
-    #[serde(default)]
-    manifest: Option<PathBuf>,
-    #[serde(default)]
-    attest: Attest,
-    #[serde(default)]
-    pubkey: Option<String>,
+#[serde(field_identifier, rename_all = "snake_case")]
+enum PackslipField {
+    Manifest,
+    Attest,
+    Pubkey,
+}
+
+fn set_once<T, E: DeError>(slot: &mut Option<T>, value: T, field: &'static str) -> Result<(), E> {
+    if slot.is_some() {
+        return Err(DeError::duplicate_field(field));
+    }
+    *slot = Some(value);
+    Ok(())
 }
 
 impl<'de> Deserialize<'de> for Packslip {
@@ -412,12 +424,21 @@ impl<'de> Visitor<'de> for PackslipVisitor {
         )))
     }
 
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Packslip, A::Error> {
-        let keys = PackslipKeys::deserialize(MapAccessDeserializer::new(map))?;
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Packslip, A::Error> {
+        let mut manifest: Option<Option<PathBuf>> = None;
+        let mut attest: Option<Attest> = None;
+        let mut pubkey: Option<Option<String>> = None;
+        while let Some(field) = map.next_key::<PackslipField>()? {
+            match field {
+                PackslipField::Manifest => set_once(&mut manifest, map.next_value()?, "manifest")?,
+                PackslipField::Attest => set_once(&mut attest, map.next_value()?, "attest")?,
+                PackslipField::Pubkey => set_once(&mut pubkey, map.next_value()?, "pubkey")?,
+            }
+        }
         Ok(Packslip {
-            manifest: keys.manifest,
-            attest: keys.attest,
-            pubkey: keys.pubkey,
+            manifest: manifest.flatten(),
+            attest: attest.unwrap_or_default(),
+            pubkey: pubkey.flatten(),
         })
     }
 }
@@ -483,7 +504,7 @@ impl Visitor<'_> for AttestVisitor {
 /// never bump it, and `release` never reads it; `status --vendored <name>`
 /// plans it, and `release asset <target> --vendored <name>` builds and uploads
 /// it.
-#[derive(Debug, Clone, Deserialize, Validate)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 #[garde(context(Config))]
 #[garde(allow_unvalidated)]

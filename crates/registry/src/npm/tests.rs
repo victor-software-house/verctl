@@ -4,11 +4,12 @@ mod pack;
 mod revocation;
 mod session_and_trust;
 
-use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+};
 
-use flate2::Compression;
-use flate2::write::GzEncoder;
+use flate2::{Compression, write::GzEncoder};
 use tar::{Builder, Header};
 
 pub(super) fn make_npm_tarball(dir: &Path, filename: &str, files: &[(&str, &str)]) -> PathBuf {

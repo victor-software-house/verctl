@@ -1,5 +1,4 @@
-use std::collections::BTreeSet;
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 use indoc::indoc;
 use verctl_test_support::{Root, Suite, git};

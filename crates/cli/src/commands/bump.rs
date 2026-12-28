@@ -1,20 +1,26 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, ensure};
-use ctl_core::formatdoc;
-use ctl_core::text::StrExt;
+use ctl_core::{formatdoc, text::StrExt};
 use semver::Version;
-use verctl::changelog::{self, Dependency};
-use verctl::cli::BumpArgs;
-use verctl::config::{self, Changelog, Config};
-use verctl::fragment::{self, Fragment};
-use verctl::git::{self, IgnoredFiles};
-use verctl::prepare::{self, Overrides, Step, VersionAction};
-use verctl::release::{self, AutoMergeChange, AutoMergePlan, SectionOptions, VersionPr};
-use verctl::steps::{self, StepPlan, StepPlanPackage, StepTarget, WritePolicy};
-use verctl::{Writes, forge, github, pins, templates};
+use verctl::{
+    Writes,
+    changelog::{self, Dependency},
+    cli::BumpArgs,
+    config::{self, Changelog, Config},
+    forge,
+    fragment::{self, Fragment},
+    git::{self, IgnoredFiles},
+    github, pins,
+    prepare::{self, Overrides, Step, VersionAction},
+    release::{self, AutoMergeChange, AutoMergePlan, SectionOptions, VersionPr},
+    steps::{self, StepPlan, StepPlanPackage, StepTarget, WritePolicy},
+    templates,
+};
 
 use crate::presentation::{AutoMergeOutcome, BumpReport, VersionBump};
 
@@ -590,11 +596,13 @@ fn run_lockfile_step(
 
 fn plan_bumps(plan: &[prepare::PlanEntry]) -> Vec<VersionBump> {
     plan.iter()
-        .map(|entry| VersionBump {
-            name: entry.name.clone(),
-            from: entry.from.clone(),
-            to: entry.to.clone(),
-            bump: entry.bump.as_str().to_owned(),
+        .map(|entry| {
+            VersionBump::new(
+                entry.name.as_str(),
+                entry.from.as_str(),
+                entry.to.as_str(),
+                entry.bump.as_str(),
+            )
         })
         .collect()
 }

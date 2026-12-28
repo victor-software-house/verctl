@@ -1,15 +1,21 @@
-use std::collections::BTreeMap;
-use std::error::Error;
-use std::io::{self, Write};
-use std::time::{Duration, SystemTime};
-use std::{fmt, thread};
+use std::{
+    collections::BTreeMap,
+    error::Error,
+    fmt,
+    io::{self, Write},
+    thread,
+    time::{Duration, SystemTime},
+};
 
 use verctl_core::http_date;
 use verctl_github as github;
 
-use crate::first_publish::{self, TrustpubPolicy};
-use crate::rate_limit::Bucket;
-use crate::{Writes, trust};
+use crate::{
+    Writes,
+    first_publish::{self, TrustpubPolicy},
+    rate_limit::Bucket,
+    trust,
+};
 
 /// Safety buffer added past crates.io's refill boundary or `try again after`
 /// timestamp to absorb clock skew before publishing.
@@ -160,36 +166,35 @@ impl BurstHandling<'_> {
                 if wait
                     .bucket_mut(slot)
                     .wait_before_publish(SystemTime::now(), RATE_LIMIT_BUFFER)
-                    .is_none()
+                    .is_some()
                 {
-                    return;
-                }
-                let trusted_count = wait.flush_created(pending_trust);
-                let bucket = wait.bucket_mut(slot);
-                let Some(delay) = bucket.wait_before_publish(SystemTime::now(), RATE_LIMIT_BUFFER)
-                else {
-                    return;
-                };
-                let label = match slot {
-                    CrateSlot::New => "new-crate",
-                    CrateSlot::Update => "update",
-                };
-                let wait_text = format_wait(delay);
-                let burst = bucket.burst();
-                let refill = format_wait(bucket.refill());
-                if trusted_count > 0 {
-                    let _ = writeln!(
-                        io::stderr(),
-                        "verctl: crates.io {label} burst ({burst} per {refill}) reached before {coord}; registered trusted publishing for {trusted_count} crate(s), waiting {wait_text}",
-                    );
-                } else {
-                    let _ = writeln!(
-                        io::stderr(),
-                        "verctl: crates.io {label} burst ({burst} per {refill}) reached before {coord}; waiting {wait_text}",
-                    );
-                }
-                if !delay.is_zero() {
-                    thread::sleep(delay);
+                    let trusted_count = wait.flush_created(pending_trust);
+                    let bucket = wait.bucket_mut(slot);
+                    if let Some(delay) =
+                        bucket.wait_before_publish(SystemTime::now(), RATE_LIMIT_BUFFER)
+                    {
+                        let label = match slot {
+                            CrateSlot::New => "new-crate",
+                            CrateSlot::Update => "update",
+                        };
+                        let wait_text = format_wait(delay);
+                        let burst = bucket.burst();
+                        let refill = format_wait(bucket.refill());
+                        if trusted_count > 0 {
+                            let _ = writeln!(
+                                io::stderr(),
+                                "verctl: crates.io {label} burst ({burst} per {refill}) reached before {coord}; registered trusted publishing for {trusted_count} crate(s), waiting {wait_text}",
+                            );
+                        } else {
+                            let _ = writeln!(
+                                io::stderr(),
+                                "verctl: crates.io {label} burst ({burst} per {refill}) reached before {coord}; waiting {wait_text}",
+                            );
+                        }
+                        if !delay.is_zero() {
+                            thread::sleep(delay);
+                        }
+                    }
                 }
             }
         }
@@ -222,41 +227,42 @@ impl BurstHandling<'_> {
             return UploadStep::Stop;
         };
         let trusted_count = wait.flush_created(pending_trust);
-        let Some(limited) = error.downcast_ref::<RateLimited>() else {
-            return UploadStep::Stop;
-        };
-        if attempts >= MAX_RATE_LIMIT_RETRIES {
-            return UploadStep::Stop;
-        }
-        let Some(retry_at) = limited.limit.retry_at else {
-            return UploadStep::Stop;
-        };
-        wait.bucket_mut(slot).sync_empty(retry_at);
-        let target = retry_at.checked_add(RATE_LIMIT_BUFFER).unwrap_or(retry_at);
-        let remaining = target
-            .duration_since(SystemTime::now())
-            .unwrap_or(Duration::ZERO);
-        if remaining > MAX_RATE_LIMIT_WAIT {
-            return UploadStep::Stop;
-        }
-        let delay = if attempts > 0 { remaining.max(RATE_LIMIT_BUFFER) } else { remaining };
-        let wait_text = format_wait(delay);
-        if trusted_count > 0 {
-            let _ = writeln!(
-                io::stderr(),
-                "verctl: {coord} hit crates.io rate limit ({limit}); registered trusted publishing for {trusted_count} crate(s), waiting {wait_text} before retrying",
-                coord = limited.coord,
-                limit = limited.limit,
-            );
-        } else {
-            let _ = writeln!(
-                io::stderr(),
-                "verctl: {coord} hit crates.io rate limit ({limit}); waiting {wait_text} before retrying",
-                coord = limited.coord,
-                limit = limited.limit,
-            );
-        }
-        UploadStep::Retry(delay)
+        let retry = (attempts < MAX_RATE_LIMIT_RETRIES)
+            .then(|| error.downcast_ref::<RateLimited>())
+            .flatten()
+            .and_then(|limited| limited.limit.retry_at.map(|retry_at| (limited, retry_at)))
+            .and_then(|(limited, retry_at)| {
+                wait.bucket_mut(slot).sync_empty(retry_at);
+                let target = retry_at.checked_add(RATE_LIMIT_BUFFER).unwrap_or(retry_at);
+                let remaining = target
+                    .duration_since(SystemTime::now())
+                    .unwrap_or(Duration::ZERO);
+                (remaining <= MAX_RATE_LIMIT_WAIT).then_some((limited, remaining))
+            });
+        retry.map_or(UploadStep::Stop, |(limited, remaining)| {
+            let delay = if attempts > 0 {
+                remaining.max(RATE_LIMIT_BUFFER)
+            } else {
+                remaining
+            };
+            let wait_text = format_wait(delay);
+            if trusted_count > 0 {
+                let _ = writeln!(
+                    io::stderr(),
+                    "verctl: {coord} hit crates.io rate limit ({limit}); registered trusted publishing for {trusted_count} crate(s), waiting {wait_text} before retrying",
+                    coord = limited.coord,
+                    limit = limited.limit,
+                );
+            } else {
+                let _ = writeln!(
+                    io::stderr(),
+                    "verctl: {coord} hit crates.io rate limit ({limit}); waiting {wait_text} before retrying",
+                    coord = limited.coord,
+                    limit = limited.limit,
+                );
+            }
+            UploadStep::Retry(delay)
+        })
     }
 }
 
@@ -330,39 +336,41 @@ pub(super) fn rate_limited(message: &str) -> Option<RateLimit> {
         return None;
     }
     let marker = "try again after ";
-    let Some(at) = lower.find(marker) else {
-        return Some(RateLimit {
+    let rest = lower
+        .find(marker)
+        .and_then(|at| message.get(at + marker.len()..));
+    let limit = rest.map_or(
+        RateLimit {
             retry_after: None,
             retry_at: None,
-        });
-    };
-    let Some(rest) = message.get(at + marker.len()..) else {
-        return Some(RateLimit {
-            retry_after: None,
-            retry_at: None,
-        });
-    };
-    if let Some((instant, matched)) = http_date::parse_prefix(rest) {
-        return Some(RateLimit {
-            retry_after: Some(matched.to_owned()),
-            retry_at: Some(instant),
-        });
-    }
-    let end = [" and see", " or email", "\n"]
-        .iter()
-        .filter_map(|stop| rest.find(stop))
-        .min()
-        .unwrap_or(rest.len());
-    Some(RateLimit {
-        retry_after: Some(
-            rest.get(..end)
-                .unwrap_or(rest)
-                .trim()
-                .trim_end_matches('.')
-                .to_owned(),
-        ),
-        retry_at: None,
-    })
+        },
+        |rest| {
+            http_date::parse_prefix(rest).map_or_else(
+                || {
+                    let end = [" and see", " or email", "\n"]
+                        .iter()
+                        .filter_map(|stop| rest.find(stop))
+                        .min()
+                        .unwrap_or(rest.len());
+                    RateLimit {
+                        retry_after: Some(
+                            rest.get(..end)
+                                .unwrap_or(rest)
+                                .trim()
+                                .trim_end_matches('.')
+                                .to_owned(),
+                        ),
+                        retry_at: None,
+                    }
+                },
+                |(instant, matched)| RateLimit {
+                    retry_after: Some(matched.to_owned()),
+                    retry_at: Some(instant),
+                },
+            )
+        },
+    );
+    Some(limit)
 }
 
 pub(super) fn already_published(message: &str) -> bool {

@@ -2,15 +2,16 @@ mod generated;
 mod packslip;
 mod vendored;
 
-use std::fs;
-use std::path::Path;
-use std::process::{Command, Output};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
 
 use indoc::{formatdoc, indoc};
 use verctl::assets;
 
-use crate::common;
-use crate::common::{Root, SnapshotScope, Suite};
+use crate::common::{self, Root, SnapshotScope, Suite};
 
 fn run(root: &Path, args: &[&str]) -> Output {
     common::verctl()

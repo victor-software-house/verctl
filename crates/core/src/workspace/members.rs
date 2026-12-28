@@ -6,11 +6,14 @@
 //! `cargo-config2` keeps `verctl status`, `verctl check`, and `verctl version`
 //! independent of a `cargo` binary on `PATH`.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, anyhow, ensure};
+use bok::Builder;
 use serde::Deserialize;
 use toml_edit::DocumentMut;
 
@@ -20,7 +23,8 @@ pub(crate) use manifest::is_excluded;
 use manifest::read_workspace;
 
 /// A workspace member that publishes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Builder)]
+#[bok(no_to_builder)]
 #[non_exhaustive]
 pub struct Member {
     /// The crate name.
@@ -65,7 +69,8 @@ pub struct WorkspaceMetadata {
 }
 
 /// One workspace member from offline `cargo metadata`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Builder)]
+#[bok(no_to_builder)]
 #[non_exhaustive]
 pub struct WorkspacePackage {
     /// Package name.
@@ -81,7 +86,7 @@ pub struct WorkspacePackage {
 }
 
 /// One target of a [`WorkspacePackage`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[non_exhaustive]
 pub struct WorkspaceTarget {
     /// Target name.
@@ -132,19 +137,14 @@ fn workspace_from_metadata(metadata: Metadata) -> Result<WorkspaceMetadata> {
         .packages
         .into_iter()
         .filter(|package| metadata.workspace_members.contains(&package.id))
-        .map(|package| WorkspacePackage {
-            name: package.name,
-            version: package.version,
-            manifest_path: package.manifest_path,
-            features: package.features,
-            targets: package
-                .targets
-                .into_iter()
-                .map(|target| WorkspaceTarget {
-                    name: target.name,
-                    kind: target.target_modes,
-                })
-                .collect(),
+        .map(|package| {
+            WorkspacePackage::builder()
+                .name(package.name)
+                .version(package.version)
+                .manifest_path(package.manifest_path)
+                .features(package.features)
+                .targets(package.targets)
+                .build()
         })
         .collect();
     Ok(WorkspaceMetadata {
@@ -257,14 +257,7 @@ pub(super) struct Package {
     #[serde(default)]
     pub(super) features: BTreeMap<String, Vec<String>>,
     #[serde(default)]
-    pub(super) targets: Vec<Target>,
-}
-
-#[derive(Deserialize)]
-pub(super) struct Target {
-    pub(super) name: String,
-    #[serde(rename = "kind")]
-    pub(super) target_modes: Vec<String>,
+    pub(super) targets: Vec<WorkspaceTarget>,
 }
 
 #[derive(Deserialize)]
@@ -362,13 +355,15 @@ fn in_publish_order(metadata: &Metadata) -> Result<Vec<Member>> {
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect();
-            Some(Member {
-                name: package.name.clone(),
-                version: package.version.clone(),
-                manifest: package.manifest_path.clone(),
-                publish: package.publish.clone(),
-                workspace_deps,
-            })
+            Some(
+                Member::builder()
+                    .name(package.name.clone())
+                    .version(package.version.clone())
+                    .manifest(package.manifest_path.clone())
+                    .maybe_publish(package.publish.clone())
+                    .workspace_deps(workspace_deps)
+                    .build(),
+            )
         })
         .collect())
 }

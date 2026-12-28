@@ -1,7 +1,9 @@
 use std::time::Duration;
 
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
+};
 
 use super::{
     NAME, OTHER, OWNER, PUBLISHED, TAG, annotated_tag, crab, existing_release, lightweight_tag,

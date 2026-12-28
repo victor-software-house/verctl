@@ -2,16 +2,23 @@ use std::path::Path;
 
 use indoc::indoc;
 use verctl::pending::Assets;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
-
-use super::harness::{
-    TAG, Upload, assert_only_reads, crates, crates_io, listed, new_release, proof_crate,
-    published_full_release, release, release_against, requests, sent,
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
 };
-use super::run;
-use crate::common::mocks::{github_not_found as not_found, tag_ref};
-use crate::common::{SnapshotScope, Suite, TestRepo, off_actions, printed, raw_output};
+
+use super::{
+    harness::{
+        TAG, Upload, assert_only_reads, crates, crates_io, listed, new_release, proof_crate,
+        published_full_release, release, release_against, requests, sent,
+    },
+    run,
+};
+use crate::common::{
+    SnapshotScope, Suite, TestRepo,
+    mocks::{github_not_found as not_found, tag_ref},
+    off_actions, printed, raw_output,
+};
 
 /// `demo` lost owner `any-victor` after the merge: the `registry` check of
 /// the release proof fails, and the run stops naming the crate and the login

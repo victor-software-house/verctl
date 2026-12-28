@@ -7,11 +7,12 @@ use verctl_core::publisher_spec::NpmPacker;
 use verctl_test_support::{SnapshotScope, Suite};
 
 use super::make_npm_tarball;
-use crate::npm::pack::{find_packed_tarball, pack_argv};
-use crate::npm::sha1::sha1_hex;
 use crate::npm::{
     clean_npm_version, escaped_package_name, escaped_package_path, inspect_packed_tarball,
-    is_valid_npm_package_name, npm_oidc_audience, pack_publish_document, rewrite_registry_done_url,
+    is_valid_npm_package_name, npm_oidc_audience,
+    pack::{find_packed_tarball, pack_argv},
+    pack_publish_document, rewrite_registry_done_url,
+    sha1::sha1_hex,
     validate_packed_manifest,
 };
 

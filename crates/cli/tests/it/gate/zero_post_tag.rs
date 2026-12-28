@@ -3,8 +3,10 @@ use std::process::Output;
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 use serde_json::{Value, json};
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
+};
 
 use super::{check, crates_io, mount_absent_crate, not_found, pull_request, runs};
 use crate::common::{self, Root, Suite, cargo_manifest, printed};

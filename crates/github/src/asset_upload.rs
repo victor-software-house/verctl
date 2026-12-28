@@ -1,13 +1,12 @@
 //! GitHub Release asset upload helper with extension-based `Content-Type`.
 
-use std::ffi::OsStr;
-use std::fmt::Write as _;
-use std::path::Path;
+use std::{ffi::OsStr, fmt::Write as _, path::Path};
 
 use anyhow::{Context, Result};
 use bytes::Bytes;
-use ctl_core::forge::github::generated::client::ReposGetReleaseParams;
-use ctl_core::forge::github::{GitHubClient, GitHubError};
+use ctl_core::forge::github::{
+    GitHubClient, GitHubError, generated::client::ReposGetReleaseParams,
+};
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use serde::Deserialize;
 use serde_json::Value;
@@ -133,18 +132,23 @@ pub(crate) async fn post_release_asset(
 /// [upload a release asset]: https://docs.github.com/en/rest/releases/assets#upload-a-release-asset
 /// [create a release]: https://docs.github.com/en/rest/releases/releases#create-a-release
 pub(crate) fn is_already_exists(error: &GitHubError) -> bool {
-    if !error.is_validation_failed() {
-        return false;
-    }
-    let Some(body) = error.response_body() else {
-        return false;
-    };
-    if let Ok(parsed) = serde_json::from_str::<Value>(body)
-        && let Some(errors) = parsed.get("errors").and_then(Value::as_array)
-    {
-        return errors
-            .iter()
-            .any(|detail| detail.get("code").and_then(Value::as_str) == Some("already_exists"));
-    }
-    body.contains("already_exists")
+    error
+        .is_validation_failed()
+        .then(|| error.response_body())
+        .flatten()
+        .is_some_and(|body| {
+            serde_json::from_str::<Value>(body)
+                .ok()
+                .and_then(|parsed| {
+                    parsed
+                        .get("errors")
+                        .and_then(Value::as_array)
+                        .map(|errors| {
+                            errors.iter().any(|detail| {
+                                detail.get("code").and_then(Value::as_str) == Some("already_exists")
+                            })
+                        })
+                })
+                .unwrap_or_else(|| body.contains("already_exists"))
+        })
 }

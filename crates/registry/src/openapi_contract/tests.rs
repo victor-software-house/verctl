@@ -4,8 +4,10 @@ use rstest::rstest;
 use serde_json::{Value, json};
 use tokio::task::spawn_blocking;
 use verctl_test_support::fixture;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
+};
 
 use super::{CRATES_IO_OPENAPI_URL, fetch_and_verify_resilient, verify};
 use crate::openapi::{ContractReport, ContractStatus};

@@ -2,18 +2,16 @@ mod branches;
 mod changelogs;
 mod exemptions;
 
-use std::env;
-use std::ffi::OsString;
-use std::path::Path;
-use std::process::Command;
+use std::{env, ffi::OsString, path::Path, process::Command};
 
 use indoc::{formatdoc, indoc};
-use verctl::config::Config;
-use verctl::versions::Skip;
-use verctl::{git, versions};
+use verctl::{
+    config::Config,
+    git,
+    versions::{self, Skip},
+};
 
-use crate::common;
-use crate::common::{Root, Suite, TestRepo};
+use crate::common::{self, Root, Suite, TestRepo};
 
 const ORIGIN: &str = "https://github.com/victor-software-house/verctl.git";
 

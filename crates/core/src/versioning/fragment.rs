@@ -1,15 +1,17 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::result::Result as StdResult;
-use std::{fmt, fs};
+use std::{
+    collections::BTreeMap,
+    fmt, fs,
+    path::{Path, PathBuf},
+    result::Result as StdResult,
+};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use bok::EnumStr;
-use ctl_core::input::Input;
-use ctl_core::text::StrExt;
-use serde::de::value::MapAccessDeserializer;
-use serde::de::{Error, MapAccess, Visitor};
-use serde::{Deserialize, Deserializer};
+use ctl_core::{input::Input, text::StrExt};
+use serde::{
+    Deserialize, Deserializer,
+    de::{Error, MapAccess, Visitor, value::MapAccessDeserializer},
+};
 
 use crate::config::Prerelease;
 

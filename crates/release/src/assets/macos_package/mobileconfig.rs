@@ -1,17 +1,21 @@
 //! `.mobileconfig` configuration profile rendering and CMS signing.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, ensure};
-use verctl_core::config::{MacosMobileconfig, MobileconfigMode};
-use verctl_core::process;
+use verctl_core::{
+    config::{MacosMobileconfig, MobileconfigMode},
+    process,
+};
 
-use super::super::macos_signing::{SIGN_TIMEOUT, codesign_display_argv, path_str};
 use super::xml::{
     extract_team_identifier_from_codesign, plist_buddy_key_path,
     render_servicemanagement_mobileconfig,
 };
+use crate::assets::macos_signing::{SIGN_TIMEOUT, codesign_display_argv, path_str};
 
 /// Builds the `plutil -lint` argv for validating a plist file.
 ///

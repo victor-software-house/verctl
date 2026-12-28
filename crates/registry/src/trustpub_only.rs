@@ -10,10 +10,11 @@
 use std::collections::HashSet;
 
 use anyhow::{Context, Result, bail, ensure};
-use reqwest::StatusCode;
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use reqwest::{
+    StatusCode,
+    header::{AUTHORIZATION, CONTENT_TYPE},
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use verctl_core::repo::Repo;
 
 use crate::{

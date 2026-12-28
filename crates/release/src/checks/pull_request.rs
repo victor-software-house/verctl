@@ -8,19 +8,26 @@
 //! that bumps it. The next Version PR then releases that package under the new
 //! setting.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
 use semver::Version;
-use verctl_core::config::{self, Config, PackageSpec};
-use verctl_core::fragment::{self, Bump};
+use verctl_core::{
+    config::{self, Config, PackageSpec},
+    fragment::{self, Bump},
+};
 use verctl_git::{self as git, MergeBase};
 
-use crate::content::{self, Inputs, Scratch};
-use crate::publisher::{self, Publisher, publisher_name};
-use crate::{forge, release};
+use crate::{
+    content::{self, Inputs, Scratch},
+    forge,
+    publisher::{self, Publisher, publisher_name},
+    release,
+};
 
 /// Each change against `base` that only the Version PR may make. One is a
 /// CHANGELOG section for a version. Another is a package's publish setting
@@ -298,10 +305,11 @@ fn publish_changes(
                     matches!(name, "Cargo.toml" | "package.json" | "pyproject.toml")
                 })
     });
-    if !settings_changed {
-        return Ok(Vec::new());
-    }
-    let Some(before) = Snapshot::of(base, &config_rel)? else {
+    let Some(before) = settings_changed
+        .then(|| Snapshot::of(base, &config_rel))
+        .transpose()?
+        .flatten()
+    else {
         return Ok(Vec::new());
     };
     let root = root.canonicalize().context("the config root")?;
@@ -319,24 +327,25 @@ fn publish_changes(
         }
     }
     if changed.is_empty() {
-        return Ok(Vec::new());
-    }
-    let released = match MergeBase::read(&root, release_candidates)? {
-        Some(released) => Snapshot::of(&released, &config_rel)?,
-        None => None,
-    };
-    let mut problems = Vec::new();
-    for (name, was, now) in changed {
-        if let Some(released) = &released
-            && released.publishes(name)?.as_ref() == Some(&now)
-        {
-            continue;
+        Ok(Vec::new())
+    } else {
+        let released = match MergeBase::read(&root, release_candidates)? {
+            Some(released) => Snapshot::of(&released, &config_rel)?,
+            None => None,
+        };
+        let mut problems = Vec::new();
+        for (name, was, now) in changed {
+            if let Some(released) = &released
+                && released.publishes(name)?.as_ref() == Some(&now)
+            {
+                continue;
+            }
+            problems.push(format!(
+                "{name}: {was} at the merge-base and {now} now, and no added fragment bumps it; add a fragment that bumps {name}, so the next Version PR releases it under the new setting",
+            ));
         }
-        problems.push(format!(
-            "{name}: {was} at the merge-base and {now} now, and no added fragment bumps it; add a fragment that bumps {name}, so the next Version PR releases it under the new setting",
-        ));
+        Ok(problems)
     }
-    Ok(problems)
 }
 
 /// The config at a merge-base, read from a scratch copy of its tree.
@@ -438,28 +447,29 @@ fn publishes(
     if publisher_name(config, spec) == publisher::RELEASE_ONLY {
         return Ok(Some(Publishes::No));
     }
-    if git::read_optional(&root.join(&spec.path))?.is_none() {
-        return Ok(None);
-    }
-    let publisher = Publisher::of_in(config, spec, root, tree)?;
-    if let Some(members) = publisher.members(config, spec, root)? {
-        return Ok(Some(Publishes::Members(
-            members.into_iter().map(|member| member.name).collect(),
-        )));
-    }
-    Ok(Some(match publisher {
-        Publisher::ReleaseOnly => Publishes::No,
-        Publisher::Cargo {
-            recipe: _,
-            options: _,
-        }
-        | Publisher::Npm {
-            packer: _,
-            recipe: _,
-            options: _,
-        }
-        | Publisher::Command { name: _, recipe: _ } => Publishes::Yes,
-    }))
+    git::read_optional(&root.join(&spec.path))?
+        .map(|_| {
+            let publisher = Publisher::of_in(config, spec, root, tree)?;
+            Ok(publisher.members(config, spec, root)?.map_or(
+                match &publisher {
+                    Publisher::ReleaseOnly => Publishes::No,
+                    Publisher::Cargo {
+                        recipe: _,
+                        options: _,
+                    }
+                    | Publisher::Npm {
+                        packer: _,
+                        recipe: _,
+                        options: _,
+                    }
+                    | Publisher::Command { name: _, recipe: _ } => Publishes::Yes,
+                },
+                |members| {
+                    Publishes::Members(members.into_iter().map(|member| member.name).collect())
+                },
+            ))
+        })
+        .transpose()
 }
 
 #[cfg(test)]

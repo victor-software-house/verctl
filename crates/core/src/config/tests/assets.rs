@@ -3,9 +3,11 @@ use std::path::PathBuf;
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 
-use super::super::{AssetFormat, StepTimeout};
 use super::{PACKAGE, load};
-use crate::asset_rules;
+use crate::{
+    asset_rules,
+    config::{AssetFormat, StepTimeout},
+};
 
 /// The package config followed by `section`, an `assets` mapping.
 fn assets(section: &str) -> String {

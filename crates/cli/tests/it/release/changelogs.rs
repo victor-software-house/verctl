@@ -1,14 +1,15 @@
 use std::path::PathBuf;
 
 use indoc::indoc;
-use verctl::config::Config;
-use verctl::driver::{Driver, Format};
-use verctl::fragment::{Bump, Fragment, FragmentMeta, PackageBump};
-use verctl::prepare::PlanEntry;
-use verctl::{fragment, release};
+use verctl::{
+    config::Config,
+    driver::{Driver, Format},
+    fragment::{self, Bump, Fragment, FragmentMeta, PackageBump},
+    prepare::PlanEntry,
+    release,
+};
 
-use crate::common;
-use crate::common::Suite;
+use crate::common::{self, Suite};
 
 #[test]
 fn contributing_fragments_skip_unused() {

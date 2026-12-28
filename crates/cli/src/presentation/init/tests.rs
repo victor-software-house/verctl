@@ -1,10 +1,12 @@
-use ctl_core::format;
-use ctl_core::prelude::{ColorMode, View};
+use ctl_core::{
+    format,
+    prelude::{ColorMode, View},
+};
 use indoc::formatdoc;
 use serde_json::Value;
 
-use super::super::Report;
 use super::{InitFileRow, InitNextStepRow, InitPackageRow, InitReport};
+use crate::presentation::Report;
 
 /// `InitReport` renders packages, reconciled files, and next steps in pretty
 /// output, while keeping JSON free of ANSI escapes under `ColorMode::Always`.

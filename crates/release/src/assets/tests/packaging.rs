@@ -1,14 +1,18 @@
-use std::fs::{self, Permissions};
-use std::os::unix::fs::{PermissionsExt, symlink};
-use std::time::Duration;
+use std::{
+    fs::{self, Permissions},
+    os::unix::fs::{PermissionsExt, symlink},
+    time::Duration,
+};
 
 use indoc::indoc;
 use verctl_core::config::{Attest, MacosSigning};
 use verctl_test_support::{SnapshotScope, Suite};
 
-use super::super::{BUILD_TIMEOUT, build, build_all, plan, write_github_output};
 use super::{with, write_cargo};
-use crate::packslip;
+use crate::{
+    assets::{BUILD_TIMEOUT, build, build_all, plan, write_github_output},
+    packslip,
+};
 
 #[test]
 fn raw_target_stages_file_without_tar_and_keeps_in_place_file_intact() {

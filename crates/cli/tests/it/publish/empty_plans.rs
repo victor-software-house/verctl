@@ -2,8 +2,7 @@ use indoc::{formatdoc, indoc};
 use wiremock::MockServer;
 
 use super::{publish_stdout, publish_stdout_at, write_changelog};
-use crate::common;
-use crate::common::Suite;
+use crate::common::{self, Suite};
 
 /// A new package at `0.0.0` beside a released one is left out, so the shared
 /// `v{version}` tag still names one version.

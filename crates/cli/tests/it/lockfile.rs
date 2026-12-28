@@ -8,10 +8,12 @@ use std::path::Path;
 
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
-use verctl::config::Config;
-use verctl::content::{self, Inputs};
-use verctl::lockfile::{Change, Format, Kind, Lockfile, kind};
-use verctl::versions;
+use verctl::{
+    config::Config,
+    content::{self, Inputs},
+    lockfile::{Change, Format, Kind, Lockfile, kind},
+    versions,
+};
 use verctl_test_support::fixtures;
 
 use crate::common::{self, Suite, TestRepo};

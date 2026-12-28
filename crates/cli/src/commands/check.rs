@@ -1,15 +1,16 @@
-use std::path::Path;
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use anyhow::{Result, bail};
 use ctl_core::formatdoc;
-use verctl::cli::{Check, CheckArgs, CiArgs, RenderArgs, SemverArgs};
-use verctl::config::{self, Config};
-use verctl::content::Inputs;
-use verctl::gate::Settings;
 use verctl::{
-    ci, forge, fragment, pins, prepare, registry_check, registry_token, release, semver_check,
-    templates, trust_check, versions,
+    ci,
+    cli::{Check, CheckArgs, CiArgs, RenderArgs, SemverArgs},
+    config::{self, Config},
+    content::Inputs,
+    forge, fragment,
+    gate::Settings,
+    pins, prepare, registry_check, registry_token, release, semver_check, templates, trust_check,
+    versions,
 };
 
 use super::bump::{display_paths, versions_for_templates};
@@ -138,12 +139,7 @@ fn check_versions(
     root: &Path,
 ) -> Result<VersionCheckReport> {
     let inputs = Inputs::new(config_path, &args.dir);
-    let report = versions::report(root, config, &inputs)?;
-    Ok(VersionCheckReport {
-        skip: report.skip,
-        rows: report.rows,
-        notices: report.notices,
-    })
+    Ok(VersionCheckReport(versions::report(root, config, &inputs)?))
 }
 
 /// Every `pins` entry, then every template, at the versions the manifests

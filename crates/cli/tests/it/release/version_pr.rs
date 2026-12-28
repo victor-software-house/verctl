@@ -4,11 +4,12 @@ use indoc::indoc;
 use serde_json::json;
 use tokio::task;
 use verctl::release;
-use wiremock::matchers::{body_partial_json, method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{body_partial_json, method, path, query_param},
+};
 
-use crate::common;
-use crate::common::{Suite, TestRepo};
+use crate::common::{self, Suite, TestRepo};
 
 /// With no `GITHUB_REF_NAME`, no `VERCTL_DEFAULT_BRANCH`, and no
 /// `origin/HEAD`, `version --pr` fails before it writes anything instead of

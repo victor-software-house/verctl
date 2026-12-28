@@ -1,12 +1,16 @@
 //! HEAD declared-assets resolution for `pending`.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
-use verctl_core::bump;
-use verctl_core::config::{Config, MacosSigning};
+use verctl_core::{
+    bump,
+    config::{Config, MacosSigning},
+};
 use verctl_git as git;
 
 use super::Assets;

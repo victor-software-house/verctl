@@ -21,19 +21,23 @@
 /// Live PQ capability probing and deterministic `hosts.toml` ledger updater.
 pub mod probe;
 
-use std::collections::BTreeSet;
-use std::env;
-use std::io::{self, Write as _};
-use std::net::IpAddr;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::{
+    collections::BTreeSet,
+    env,
+    io::{self, Write as _},
+    net::IpAddr,
+    sync::{Arc, Mutex, OnceLock},
+    time::Duration,
+};
 
 use anyhow::{Context, Result};
 use bok::{Defaults, EnumStr};
 use reqwest::{Client, Url};
-use rustls::ClientConfig;
-use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
-use rustls::version::TLS13;
+use rustls::{
+    ClientConfig,
+    crypto::aws_lc_rs::{default_provider, kx_group},
+    version::TLS13,
+};
 use rustls_platform_verifier::BuilderVerifierExt as _;
 use toml_edit::{DocumentMut, Item, Value};
 
@@ -229,18 +233,14 @@ pub enum TlsDecision {
 /// zero I/O.
 #[must_use]
 pub fn classify_url(url: &str, policy: PqPolicy, ledger: &PqHostLedger) -> TlsDecision {
-    let Ok(parsed) = Url::parse(url) else {
+    let Some(host) = Url::parse(url)
+        .ok()
+        .filter(|parsed| parsed.scheme() == "https")
+        .and_then(|parsed| parsed.host_str().map(str::to_ascii_lowercase))
+        .filter(|host| !is_loopback_host(host))
+    else {
         return TlsDecision::PlainHttp;
     };
-    if parsed.scheme() != "https" {
-        return TlsDecision::PlainHttp;
-    }
-    let Some(host) = parsed.host_str().map(str::to_ascii_lowercase) else {
-        return TlsDecision::PlainHttp;
-    };
-    if is_loopback_host(&host) {
-        return TlsDecision::PlainHttp;
-    }
     let origin = if ledger.legacy_fallback.contains(&host) {
         HostOrigin::KnownLegacy
     } else {

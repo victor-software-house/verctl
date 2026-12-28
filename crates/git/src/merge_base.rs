@@ -1,17 +1,20 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::ErrorKind,
+    path::{Component, Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
 use bok::Getter;
-use gix::ObjectId;
-use gix::bstr::ByteSlice;
-use gix::objs::tree::EntryKind;
+use gix::{ObjectId, bstr::ByteSlice, objs::tree::EntryKind};
+use verctl_core::read_optional;
 
-use crate::branches::default_upstream_commit;
-use crate::status::{IgnoredFiles, status_paths};
-use crate::{discover, repo_covering};
+use crate::{
+    branches::default_upstream_commit,
+    discover, repo_covering,
+    status::{IgnoredFiles, status_paths},
+};
 
 /// What a missing or unreachable merge-base means for a version comparison.
 const NEED_FULL_FETCH: &str =
@@ -35,15 +38,29 @@ const NEED_FULL_FETCH: &str =
 /// - HEAD names no commit;
 /// - there is no merge-base (a shallow clone, for one);
 /// - the merge-base commit or its tree cannot be read.
+fn open_upstream(
+    root: &Path,
+    candidates: &[String],
+) -> Result<Option<(gix::Repository, ObjectId)>> {
+    let Some(repo) = repo_covering(root) else {
+        return Ok(None);
+    };
+    Ok(default_upstream_commit(&repo, candidates)?.map(|upstream| (repo, upstream)))
+}
+
+/// Read each path in `rels` at the merge base between `HEAD` and the first
+/// matching upstream candidate branch.
+///
+/// # Errors
+///
+/// Returns an error if the repository cannot be inspected or the merge base
+/// cannot be computed from the available history.
 pub fn files_on_merge_base(
     root: &Path,
     rels: &[&Path],
     candidates: &[String],
 ) -> Result<Vec<Option<String>>> {
-    let Some(repo) = repo_covering(root) else {
-        return Ok(vec![None; rels.len()]);
-    };
-    let Some(upstream) = default_upstream_commit(&repo, candidates)? else {
+    let Some((repo, upstream)) = open_upstream(root, candidates)? else {
         return Ok(vec![None; rels.len()]);
     };
     let head = repo
@@ -128,10 +145,7 @@ impl MergeBase {
     /// when a tree, a blob, a working tree file, or `git status` cannot be
     /// read.
     pub fn read(root: &Path, candidates: &[String]) -> Result<Option<Self>> {
-        let Some(repo) = repo_covering(root) else {
-            return Ok(None);
-        };
-        let Some(upstream) = default_upstream_commit(&repo, candidates)? else {
+        let Some((repo, upstream)) = open_upstream(root, candidates)? else {
             return Ok(None);
         };
         let (base_sha, files, head_files) = {
@@ -295,15 +309,6 @@ impl Worktree {
         let bytes = fs::read(path).with_context(|| path.display().to_string())?;
         Ok(Self::File(bytes))
     }
-}
-
-/// A file's bytes, or `None` when it does not exist.
-///
-/// # Errors
-///
-/// Returns an error when the file exists but cannot be read.
-pub fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
-    verctl_core::read_optional(path)
 }
 
 /// Every entry in `tree` other than a directory, by path, with its object and

@@ -1,18 +1,21 @@
 //! `.pkg` installer assembly, single-ticket notarization, and stapling.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, ensure};
-use verctl_core::config::MacosPkg;
-use verctl_core::process;
+use verctl_core::{config::MacosPkg, process};
 
-use super::super::macos_signing::{
+use super::{
+    bundle::{copy_with_mode, create_dir_0755},
+    xml::render_distribution_xml,
+};
+use crate::assets::macos_signing::{
     NOTARY_TIMEOUT, NotaryCredentials, SIGN_TIMEOUT, ditto_zip_argv, notarize_archive_file,
     path_str,
 };
-use super::bundle::{copy_with_mode, create_dir_0755};
-use super::xml::render_distribution_xml;
 
 /// Outputs written by [`build_and_notarize_pkg`] or [`notarize_app_only`].
 #[derive(Debug, Clone, PartialEq, Eq)]

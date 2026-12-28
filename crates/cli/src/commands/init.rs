@@ -1,17 +1,24 @@
-use std::env;
-use std::io::{Read, Write};
+use std::{
+    env,
+    io::{Read, Write},
+};
 
 use anyhow::{Context, Result, bail};
-use ctl_core::prelude::{ColorMode, Column, Document, Fields, Notice, NoticeLevel, Table};
-use ctl_core::prompt::{
-    Choice, Confirm, Form, Input, MultiSelect, PromptError, PromptOptions, PromptSession, Select,
+use ctl_core::{
+    prelude::{ColorMode, Column, Document, Fields, Notice, NoticeLevel, Table},
+    prompt::{
+        Choice, Confirm, Form, Input, MultiSelect, PromptError, PromptOptions, PromptSession,
+        Select,
+    },
 };
-use verctl::Writes;
-use verctl::cli::InitArgs;
-use verctl::config::Prerelease;
-use verctl::init::{
-    self, AppliedInit, BuiltinTarget, ConfigFormat, ConflictPolicy, FileAction, FileSelection,
-    InitOptions, InitPlan, PackageEcosystem, PackslipMode, RepoInspection,
+use verctl::{
+    Writes,
+    cli::InitArgs,
+    config::Prerelease,
+    init::{
+        self, AppliedInit, BuiltinTarget, ConfigFormat, ConflictPolicy, FileAction, FileSelection,
+        InitOptions, InitPlan, PackageEcosystem, PackslipMode, RepoInspection,
+    },
 };
 
 use crate::presentation::{InitFileRow, InitNextStepRow, InitPackageRow, InitReport};

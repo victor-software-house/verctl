@@ -8,9 +8,12 @@
 //! the crates.io sparse index. Any other package is checked through its
 //! recipe's `query`, or has no check and keeps the stderr match.
 
-use std::path::{Path, PathBuf};
-use std::time::Duration;
-use std::{fmt, thread};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+    thread,
+    time::Duration,
+};
 
 use anyhow::{Result, bail};
 use bok::With;

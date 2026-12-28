@@ -18,15 +18,17 @@
 
 mod sigstore;
 
-use std::fmt::Write as _;
-use std::time::Duration;
-use std::{env, str};
+use std::{env, fmt::Write as _, str, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
-use aws_lc_rs::rand::SystemRandom;
-use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
-use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use aws_lc_rs::{
+    rand::SystemRandom,
+    signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair},
+};
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha512};
@@ -34,9 +36,7 @@ use sha2::{Digest, Sha512};
 use self::sigstore::{
     build_sigstore_bundle_v03, pem_to_der_b64, request_fulcio_cert, submit_rekor_dsse,
 };
-use crate::block;
-use crate::protocol::RegistryError;
-use crate::tls::http_client_for_url;
+use crate::{block, protocol::RegistryError, tls::http_client_for_url};
 
 /// Sigstore Bundle v0.3 JSON media type expected by npm's `_attachments` entry
 /// and `sigstore-js` / `sigstore-rs` verifiers.

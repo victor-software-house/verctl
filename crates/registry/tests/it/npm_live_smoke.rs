@@ -8,22 +8,23 @@
 //!    when GitHub Actions OIDC env vars are present, verifying the returned
 //!    Sigstore Bundle v0.3 JSON structure.
 
-use std::env;
-use std::time::Duration;
+use std::{env, time::Duration};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::runtime::Builder;
 use verctl_core::lookup;
-use verctl_registry::npm::{
-    GithubProvenanceContext, NPM_REGISTRY, SIGSTORE_BUNDLE_V03_MEDIA_TYPE, SIGSTORE_OIDC_AUDIENCE,
-    build_github_slsa_statement, npm_packument_lists, npm_version_ready, sign_npm_provenance,
+use verctl_registry::{
+    ContractReport, ContractStatus,
+    npm::{
+        GithubProvenanceContext, NPM_REGISTRY, SIGSTORE_BUNDLE_V03_MEDIA_TYPE,
+        SIGSTORE_OIDC_AUDIENCE, build_github_slsa_statement, npm_packument_lists,
+        npm_version_ready, sign_npm_provenance,
+    },
 };
-use verctl_registry::{ContractReport, ContractStatus};
 
 const FULCIO_STAGING_URL: &str = "https://fulcio.sigstage.dev";
 const REKOR_STAGING_URL: &str = "https://rekor.sigstage.dev";

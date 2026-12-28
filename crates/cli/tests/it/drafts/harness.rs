@@ -1,15 +1,18 @@
-use std::path::Path;
-use std::process::Output;
+use std::{path::Path, process::Output};
 
 use indoc::{formatdoc, indoc};
 use verctl::pending::Assets;
-use wiremock::matchers::{method, path, path_regex, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path, path_regex, query_param},
+};
 
 use super::{manifest, run};
-use crate::common;
-use crate::common::mocks::{github_not_found as not_found, tag_ref};
-use crate::common::{Root, Suite, off_actions};
+use crate::common::{
+    self, Root, Suite,
+    mocks::{github_not_found as not_found, tag_ref},
+    off_actions,
+};
 
 /// How a test package's upload behaves.
 #[derive(Clone, Copy)]

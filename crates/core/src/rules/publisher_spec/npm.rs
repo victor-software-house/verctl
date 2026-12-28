@@ -35,19 +35,17 @@ impl NpmPacker {
     /// [`Self::Bun`] when none are found.
     #[must_use]
     pub fn detect(manifest_dir: &Path, root: &Path) -> Self {
+        const LOCKFILES: [(&str, NpmPacker); 5] = [
+            ("bun.lock", NpmPacker::Bun),
+            ("bun.lockb", NpmPacker::Bun),
+            ("pnpm-lock.yaml", NpmPacker::Pnpm),
+            ("yarn.lock", NpmPacker::Yarn),
+            ("package-lock.json", NpmPacker::Npm),
+        ];
         let mut cursor = Some(manifest_dir);
         while let Some(dir) = cursor {
-            if dir.join("bun.lock").exists() || dir.join("bun.lockb").exists() {
-                return Self::Bun;
-            }
-            if dir.join("pnpm-lock.yaml").exists() {
-                return Self::Pnpm;
-            }
-            if dir.join("yarn.lock").exists() {
-                return Self::Yarn;
-            }
-            if dir.join("package-lock.json").exists() {
-                return Self::Npm;
+            if let Some((_, packer)) = LOCKFILES.iter().find(|(file, _)| dir.join(file).exists()) {
+                return *packer;
             }
             if dir == root {
                 break;

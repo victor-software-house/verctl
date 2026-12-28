@@ -1,8 +1,7 @@
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 
-use crate::common;
-use crate::common::{SnapshotScope, Suite, TestRepo, demo_root};
+use crate::common::{self, SnapshotScope, Suite, TestRepo, demo_root};
 
 /// Every long option reads `VERCTL_<LONG>`: the environment alone selects
 /// JSON, and a flag on the command line wins over its variable.

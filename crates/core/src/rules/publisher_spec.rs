@@ -10,8 +10,10 @@
 //! `{config}`, and in a `query` also `{name}` `{version}`. A placeholder with
 //! no value fails the run instead of dropping its argument.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;

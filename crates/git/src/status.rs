@@ -1,15 +1,17 @@
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail};
-use gix::bstr::{BString, ByteSlice};
-use gix::dir::entry::Status;
-use gix::dir::walk::EmissionMode;
-use gix::index::entry::Mode;
-use gix::progress::Discard;
-use gix::status::tree_index::TrackRenames;
-use gix::status::{self, UntrackedFiles, index_worktree};
-use gix::worktree::stack::state::ignore::Source;
+use gix::{
+    bstr::{BString, ByteSlice},
+    dir::{entry::Status, walk::EmissionMode},
+    index::entry::Mode,
+    progress::Discard,
+    status::{self, UntrackedFiles, index_worktree, tree_index::TrackRenames},
+    worktree::stack::state::ignore::Source,
+};
 use glob::Pattern;
 
 use crate::{discover, repo_covering};
@@ -70,23 +72,23 @@ pub fn is_ignored(root: &Path, rel: &Path) -> bool {
         return false;
     };
     let path = project_prefix(&repo, root).join(rel);
-    let Ok(index) = repo.index_or_empty() else {
-        return false;
-    };
-    let Ok(mut excludes) = repo.excludes(&index, None, Source::WorktreeThenIdMappingIfNotSkipped)
-    else {
-        return false;
-    };
-    let mut ignored_at = |path: &Path, mode| {
-        excludes
-            .at_path(path, mode)
-            .is_ok_and(|platform| platform.is_excluded())
-    };
-    path.ancestors()
-        .skip(1)
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .any(|dir| ignored_at(dir, Some(Mode::DIR)))
-        || ignored_at(&path, None)
+    if let Ok(index) = repo.index_or_empty()
+        && let Ok(mut excludes) =
+            repo.excludes(&index, None, Source::WorktreeThenIdMappingIfNotSkipped)
+    {
+        let mut ignored_at = |path: &Path, mode| {
+            excludes
+                .at_path(path, mode)
+                .is_ok_and(|platform| platform.is_excluded())
+        };
+        path.ancestors()
+            .skip(1)
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .any(|dir| ignored_at(dir, Some(Mode::DIR)))
+            || ignored_at(&path, None)
+    } else {
+        false
+    }
 }
 
 /// Whether a repository covers `root` at all.

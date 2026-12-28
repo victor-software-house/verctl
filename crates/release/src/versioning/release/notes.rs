@@ -2,19 +2,19 @@
 //! shifting, and declarative GitHub Release body rendering via
 //! `github-release.jinja`.
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::Path;
+use std::{collections::BTreeMap, fs, path::Path};
 
 use anyhow::{Context, Result};
 use semver::Version;
-use verctl_core::bump;
-use verctl_core::changelog::{
-    self, GithubReleaseInput, GithubReleasePackage, GithubReleaseSection, is_valid_iso_date,
+use verctl_core::{
+    bump,
+    changelog::{
+        self, GithubReleaseInput, GithubReleasePackage, GithubReleaseSection, is_valid_iso_date,
+    },
+    config::Config,
+    env::github_server_url,
+    repo::parse_remote_on,
 };
-use verctl_core::config::Config;
-use verctl_core::env::github_server_url;
-use verctl_core::repo::parse_remote_on;
 use verctl_git as git;
 
 use super::{changelog_section_for, changelog_versions};

@@ -1,23 +1,24 @@
-use std::fmt;
-use std::time::Duration;
+use std::{fmt, time::Duration};
 
 use anyhow::{Context, Error, Result, bail, ensure};
 use bok::With;
-use ctl_core::forge::github::generated::client::{
-    ReposCreateReleaseParams, ReposGetReleaseByTagParams, ReposGetReleaseParams,
+use ctl_core::forge::github::{
+    GitHubClient, GitHubError,
+    generated::{
+        client::{ReposCreateReleaseParams, ReposGetReleaseByTagParams, ReposGetReleaseParams},
+        types::{ReposCreateReleaseBody, ReposCreateReleaseBodyMakeLatest as MakeLatest},
+    },
 };
-use ctl_core::forge::github::generated::types::{
-    ReposCreateReleaseBody, ReposCreateReleaseBodyMakeLatest as MakeLatest,
-};
-use ctl_core::forge::github::{GitHubClient, GitHubError};
 use tokio::time;
 use verctl_core::repo::Repo;
 
-use crate::drafts::{self, finalize, open_draft_with, publish_draft_with};
-use crate::release_state::{
-    ReleaseList, ReleaseRecord, find_release, find_release_for, read_tag, require_tag_at,
+use crate::{
+    asset_upload, block, client,
+    drafts::{self, finalize, open_draft_with, publish_draft_with},
+    release_state::{
+        ReleaseList, ReleaseRecord, find_release, find_release_for, read_tag, require_tag_at,
+    },
 };
-use crate::{asset_upload, block, client};
 
 /// Where a Release stands: the stable one, or a candidate before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -2,9 +2,7 @@
 //! reporting helpers used by both [`crate::openapi_contract`] (crates.io) and
 //! [`crate::npm_contract`] (npm).
 
-use std::fmt::Write as _;
-use std::path::Path;
-use std::{env, fs};
+use std::{env, fmt::Write as _, fs, path::Path};
 
 use anyhow::{Context as _, Result, bail};
 use bok::{Builder, EnumStr};

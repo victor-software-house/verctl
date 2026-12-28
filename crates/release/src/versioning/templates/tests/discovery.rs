@@ -1,13 +1,15 @@
-use std::fs;
-use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+};
 
 use indoc::indoc;
 use verctl_core::config::Templates;
 use verctl_test_support::Suite;
 
-use super::super::{any, write};
 use super::{BEFORE, SERVED, TEMPLATE, TEMPLATE_PATH, read, repo, versions};
+use crate::templates::{any, write};
 
 /// Which pairs exist at all. Here the tree varies and the versions stay
 /// fixed.

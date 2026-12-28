@@ -8,22 +8,25 @@ mod stage_missing;
 mod trust;
 mod zero_workspace;
 
-use std::env;
-use std::fs::{self, File, OpenOptions, Permissions};
-use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::{
+    env,
+    fs::{self, File, OpenOptions, Permissions},
+    io::Write as _,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
 
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 use serde_json::{Value, json};
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, Request, Respond, ResponseTemplate,
+    matchers::{method, path},
+};
 
 use self::mocks::absent;
-use crate::common;
-use crate::common::{Root, Suite, TestRepo, off_actions, printed, raw_output};
+use crate::common::{self, Root, Suite, TestRepo, off_actions, printed, raw_output};
 
 /// The owner's token, which the entry requests carry as `Authorization`.
 const OWNER_TOKEN: &str = "t0ken";

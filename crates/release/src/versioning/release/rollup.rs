@@ -1,12 +1,16 @@
 //! Prerelease promotion rollup resolution (`prerelease_only`, `supersedes`,
 //! and `stable_summary`) plus cycle detection for `_.supersedes`.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use anyhow::{Result, bail};
-use verctl_core::changelog::{SupersededEntry, VersionPrRollup};
-use verctl_core::fragment::Fragment;
+use verctl_core::{
+    changelog::{SupersededEntry, VersionPrRollup},
+    fragment::Fragment,
+};
 
 /// One surviving fragment after promotion rollup resolution.
 pub(super) struct ResolvedEntry<'a> {

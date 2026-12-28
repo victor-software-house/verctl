@@ -1,12 +1,13 @@
-use std::fs::{self, Permissions};
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::{
+    fs::{self, Permissions},
+    os::unix::fs::{PermissionsExt, symlink},
+};
 
 use indoc::{formatdoc, indoc};
 use verctl::assets;
 
 use super::{entries, entry_bytes, json, run};
-use crate::common;
-use crate::common::{Root, SnapshotScope, Suite};
+use crate::common::{self, Root, SnapshotScope, Suite};
 
 /// `text` with every line indented by `spaces`, so a block written at the
 /// left margin can sit under a key.

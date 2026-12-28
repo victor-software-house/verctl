@@ -2,8 +2,7 @@
 //! ecosystem lockfile guards, and Cargo/Bun cycle handling.
 
 use indoc::indoc;
-use verctl::config::Config;
-use verctl::publish;
+use verctl::{config::Config, publish};
 
 use crate::common::{self, Suite, TestRepo};
 

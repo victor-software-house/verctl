@@ -13,8 +13,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::Serialize;
 
-use crate::config::Config;
-use crate::{env, runners};
+use crate::{config::Config, env, runners};
 
 const DEFAULT_JOB: &str = "verify";
 const DEFAULT_MACHINE: &str = "ubuntu-26.04";

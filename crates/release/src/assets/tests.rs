@@ -3,8 +3,7 @@ mod packaging;
 mod prebuilt;
 mod recipes;
 
-use std::collections::BTreeMap;
-use std::fs;
+use std::{collections::BTreeMap, fs};
 
 use anyhow::Result;
 use indoc::indoc;

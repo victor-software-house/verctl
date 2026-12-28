@@ -1,14 +1,15 @@
 //! Validation rules for `steps`, `at`, `ecosystems`, and per-package block
 //! overrides in `.config/ver.toml`.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
-use ctl_core::text::StrExt;
-use ctl_core::validate;
+use ctl_core::{text::StrExt, validate};
 use garde::Error;
 
-use super::{AttachPoints, Config, EcosystemSpec, PackageSpec, StepSpec};
+use super::{AttachPoints, Config, EcosystemSpec, PackageSpec, StepSpec, validate::ensure_rule};
 
 /// Built-in ecosystem names inferred from `Cargo.toml` and `package.json`.
 pub(super) const BUILTIN_ECOSYSTEMS: [&str; 2] = ["cargo", "bun"];
@@ -97,11 +98,11 @@ pub(super) fn ecosystems_are_valid(
         .filter_map(|package| package.ecosystem.as_deref())
         .collect();
     for (name, ecosystem) in ecosystems {
-        if BUILTIN_ECOSYSTEMS.contains(&name.as_str()) {
-            return Err(Error::new(format!(
+        ensure_rule!(!BUILTIN_ECOSYSTEMS.contains(&name.as_str()), || {
+            format!(
                 "{name:?} is a built-in ecosystem; choose another name or override individual blocks on the package"
-            )));
-        }
+            )
+        })?;
         let mut count = 0usize;
         for (block, step_name) in [
             ("manifest", ecosystem.manifest.as_deref()),
@@ -114,22 +115,20 @@ pub(super) fn ecosystems_are_valid(
                 continue;
             };
             count += 1;
-            if !config.steps.contains_key(step_name) {
-                return Err(Error::new(format!(
-                    "{name}.{block} names {step_name:?}, which is not declared under steps"
-                )));
-            }
+            ensure_rule!(config.steps.contains_key(step_name), || {
+                format!("{name}.{block} names {step_name:?}, which is not declared under steps")
+            })?;
         }
-        if count == 0 {
-            return Err(Error::new(format!(
+        ensure_rule!(count > 0, || {
+            format!(
                 "{name}: must declare at least one block (manifest, lockfile, artifact, publish, or registry)"
-            )));
-        }
-        if !used.contains(name.as_str()) {
-            return Err(Error::new(format!(
+            )
+        })?;
+        ensure_rule!(used.contains(name.as_str()), || {
+            format!(
                 "{name:?} is declared and no package selects it; set ecosystem: {name} on a package or remove it"
-            )));
-        }
+            )
+        })?;
     }
     Ok(())
 }
@@ -143,30 +142,33 @@ pub(super) fn top_level_at_is_valid(at: &AttachPoints, config: &Config) -> garde
 /// and `packages[].at` attachments.
 pub(super) fn package_blocks_are_valid(packages: &[PackageSpec], config: &Config) -> garde::Result {
     for package in packages {
-        if let Some(ecosystem) = package.ecosystem.as_deref()
-            && !BUILTIN_ECOSYSTEMS.contains(&ecosystem)
-            && !config.ecosystems.contains_key(ecosystem)
-        {
-            return Err(Error::new(format!(
-                "packages[{}].ecosystem names {ecosystem:?}, which is neither a built-in (cargo, bun) nor declared under ecosystems",
-                package.name
-            )));
+        if let Some(ecosystem) = package.ecosystem.as_deref() {
+            ensure_rule!(
+                BUILTIN_ECOSYSTEMS.contains(&ecosystem)
+                    || config.ecosystems.contains_key(ecosystem),
+                || {
+                    format!(
+                        "packages[{}].ecosystem names {ecosystem:?}, which is neither a built-in (cargo, bun) nor declared under ecosystems",
+                        package.name
+                    )
+                },
+            )?;
         }
-        if let Some(lockfile_step) = package.lockfile.as_deref()
-            && !config.steps.contains_key(lockfile_step)
-        {
-            return Err(Error::new(format!(
-                "packages[{}].lockfile names {lockfile_step:?}, which is not declared under steps",
-                package.name
-            )));
+        if let Some(lockfile_step) = package.lockfile.as_deref() {
+            ensure_rule!(config.steps.contains_key(lockfile_step), || {
+                format!(
+                    "packages[{}].lockfile names {lockfile_step:?}, which is not declared under steps",
+                    package.name
+                )
+            })?;
         }
-        if let Some(publish_step) = package.publish_step()
-            && !config.steps.contains_key(publish_step)
-        {
-            return Err(Error::new(format!(
-                "packages[{}].publish names {publish_step:?}, which is not declared under steps",
-                package.name
-            )));
+        if let Some(publish_step) = package.publish_step() {
+            ensure_rule!(config.steps.contains_key(publish_step), || {
+                format!(
+                    "packages[{}].publish names {publish_step:?}, which is not declared under steps",
+                    package.name
+                )
+            })?;
         }
         validate_attach_points(
             &format!("packages[{}].at", package.name),
@@ -186,25 +188,26 @@ fn validate_attach_points(prefix: &str, at: &AttachPoints, config: &Config) -> g
     ] {
         let mut seen = BTreeSet::new();
         for name in names {
-            if !seen.insert(name.as_str()) {
-                return Err(Error::new(format!(
-                    "{prefix}.{point} lists {name:?} twice; remove one"
-                )));
-            }
-            let Some(step) = config.steps.get(name) else {
-                return Err(Error::new(format!(
+            ensure_rule!(seen.insert(name.as_str()), || {
+                format!("{prefix}.{point} lists {name:?} twice; remove one")
+            })?;
+            let step = config.steps.get(name).ok_or_else(|| {
+                Error::new(format!(
                     "{prefix}.{point} names {name:?}, which is not declared under steps"
-                )));
-            };
-            if point == "verify" && !step.writes.is_empty() {
-                return Err(Error::new(format!(
-                    "{prefix}.verify names {name:?}, which declares writes; verify steps may change nothing, so remove its writes or attach it to version"
-                )));
-            }
-            if point == "released" && step.check.is_none() {
-                return Err(Error::new(format!(
-                    "{prefix}.released names {name:?}, which declares no check; add a check command so a rerun skips work already done"
-                )));
+                ))
+            })?;
+            match point {
+                "verify" => ensure_rule!(step.writes.is_empty(), || {
+                    format!(
+                        "{prefix}.verify names {name:?}, which declares writes; verify steps may change nothing, so remove its writes or attach it to version"
+                    )
+                })?,
+                "released" => ensure_rule!(step.check.is_some(), || {
+                    format!(
+                        "{prefix}.released names {name:?}, which declares no check; add a check command so a rerun skips work already done"
+                    )
+                })?,
+                _ => {}
             }
         }
     }

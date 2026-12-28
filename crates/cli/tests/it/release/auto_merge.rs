@@ -1,16 +1,14 @@
-use std::path::Path;
-use std::process::Output;
+use std::{path::Path, process::Output};
 
 use indoc::indoc;
 use serde_json::json;
 use tokio::task;
-use wiremock::matchers::{
-    body_partial_json, body_string_contains, method, path, path_regex, query_param,
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{body_partial_json, body_string_contains, method, path, path_regex, query_param},
 };
-use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common;
-use crate::common::{Suite, TestRepo};
+use crate::common::{self, Suite, TestRepo};
 
 const COMMIT_OID: &str = "1111111111111111111111111111111111111111";
 const PR_URL: &str = "https://github.com/acme/demo/pull/42";

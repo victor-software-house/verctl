@@ -5,9 +5,11 @@
 //! `publisher: none` beside it. Nothing here follows a symlink or leaves the
 //! tree it is given.
 
-use std::fs;
-use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf};
+use std::{
+    fs,
+    io::ErrorKind,
+    path::{Component, Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -59,30 +61,31 @@ pub fn opt_out(manifest: &Path, tree: &Path) -> Result<Option<&'static str>> {
 /// manifest outside the repository is read.
 fn cargo_opts_out(manifest: &Path, text: &str, tree: &Path) -> Result<Option<&'static str>> {
     let document = text.parse::<DocumentMut>()?;
-    let Some(package) = document.get("package") else {
+    let Some(publish) = document
+        .get("package")
+        .and_then(|package| package.get("publish"))
+    else {
         return Ok(None);
     };
-    let Some(publish) = package.get("publish") else {
-        return Ok(None);
-    };
-    if publish.get("workspace").and_then(Item::as_bool) != Some(true) {
-        return Ok(denies(publish).map(|denial| match denial {
+    if publish.get("workspace").and_then(Item::as_bool) == Some(true) {
+        Ok(workspace_root(manifest, &document, tree)?
+            .and_then(|workspace| {
+                workspace
+                    .get("workspace")
+                    .and_then(|table| table.get("package"))
+                    .and_then(|package| package.get("publish"))
+                    .and_then(denies)
+            })
+            .map(|denial| match denial {
+                Reason::False => "Cargo.toml inherits publish = false from its workspace",
+                Reason::NoRegistry => "Cargo.toml inherits publish = [] from its workspace",
+            }))
+    } else {
+        Ok(denies(publish).map(|denial| match denial {
             Reason::False => "Cargo.toml sets publish = false",
             Reason::NoRegistry => "Cargo.toml sets publish = []",
-        }));
-    }
-    let Some(workspace) = workspace_root(manifest, &document, tree)? else {
-        return Ok(None);
-    };
-    Ok(workspace
-        .get("workspace")
-        .and_then(|table| table.get("package"))
-        .and_then(|package| package.get("publish"))
-        .and_then(denies)
-        .map(|denial| match denial {
-            Reason::False => "Cargo.toml inherits publish = false from its workspace",
-            Reason::NoRegistry => "Cargo.toml inherits publish = [] from its workspace",
         }))
+    }
 }
 
 /// The two values of `publish` that turn publishing off, as the
@@ -124,30 +127,29 @@ fn workspace_root(
     let Ok(package) = parent.strip_prefix(tree) else {
         return Ok(None);
     };
-    if without_links(tree, package)?.is_none() {
-        return Ok(None);
-    }
-    let named = document
-        .get("package")
-        .and_then(|package| package.get("workspace"))
-        .and_then(Item::as_str);
-    let dirs: Vec<PathBuf> = named.map_or_else(
-        || package.ancestors().skip(1).map(Path::to_path_buf).collect(),
-        |path| vec![package.join(path)],
-    );
-    for dir in dirs {
-        let Some(candidate) = without_links(tree, &dir.join("Cargo.toml"))? else {
-            continue;
-        };
-        let Some(bytes) = read_optional(&candidate)? else {
-            continue;
-        };
-        let text = String::from_utf8(bytes).with_context(|| candidate.display().to_string())?;
-        let parsed = text
-            .parse::<DocumentMut>()
-            .with_context(|| candidate.display().to_string())?;
-        if parsed.contains_key("workspace") {
-            return Ok(Some(parsed));
+    if without_links(tree, package)?.is_some() {
+        let named = document
+            .get("package")
+            .and_then(|package| package.get("workspace"))
+            .and_then(Item::as_str);
+        let dirs: Vec<PathBuf> = named.map_or_else(
+            || package.ancestors().skip(1).map(Path::to_path_buf).collect(),
+            |path| vec![package.join(path)],
+        );
+        for dir in dirs {
+            let Some(candidate) = without_links(tree, &dir.join("Cargo.toml"))? else {
+                continue;
+            };
+            let Some(bytes) = read_optional(&candidate)? else {
+                continue;
+            };
+            let text = String::from_utf8(bytes).with_context(|| candidate.display().to_string())?;
+            let parsed = text
+                .parse::<DocumentMut>()
+                .with_context(|| candidate.display().to_string())?;
+            if parsed.contains_key("workspace") {
+                return Ok(Some(parsed));
+            }
         }
     }
     Ok(None)

@@ -1,11 +1,12 @@
 mod signing;
 
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use indoc::indoc;
 use rstest::rstest;
 use serde_json::json;
@@ -14,8 +15,10 @@ use tokio::runtime::Builder;
 use verctl_core::config::{ArtifactTable, Attest};
 use verctl_github::Repo;
 use verctl_test_support::Suite;
-use wiremock::matchers::{header, method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{header, method, path, query_param},
+};
 
 use super::{
     Artifact, Context, Declared, OidcRequest, Request, Source, create_argv, release_toml_text,

@@ -1,9 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsStr;
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
+    path::Path,
+};
 
-use ctl_core::text::StrExt;
-use ctl_core::validate;
+use ctl_core::{text::StrExt, validate};
 use garde::Error;
 
 use super::{
@@ -11,6 +12,14 @@ use super::{
     ReleaseCheck,
 };
 use crate::publisher_spec::{self as publisher, PublisherSpec, RELEASE_ONLY, publisher_name};
+
+/// Return `Ok(())` when `condition` holds, or `Err(Error::new(message()))`.
+macro_rules! ensure_rule {
+    ($condition:expr, $message:expr $(,)?) => {
+        if $condition { Ok(()) } else { Err(::garde::Error::new(($message)())) }
+    };
+}
+pub(super) use ensure_rule;
 
 /// Where the version goes, said once: no placeholder is a spelling that tracks
 /// nothing, two is a spelling with no single version to put anywhere.
@@ -68,6 +77,40 @@ pub(super) fn every_pattern_bounds_the_version(
 /// The character next to `{version}` also matters. A digit there, or a `.`
 /// with a digit beyond it, lets the regex end a version early or start it
 /// late. `v{version}.5x` reads `v1.2.3.5x` as 1.2.3, so that side is open.
+fn side_unbounded(
+    text: &str,
+    outward: &str,
+    side: &str,
+    edge: &str,
+    pattern: &PinPattern,
+) -> Option<String> {
+    if text.is_empty() {
+        (!pattern.whole_line).then(|| {
+            format!(
+                "nothing {side} {PLACEHOLDER} marks where the version {edge}: add the text {side} it to match, or set whole_line: true"
+            )
+        })
+    } else if text
+        .chars()
+        .all(|next| matches!(next, '0'..='9' | '.' | '-' | '+'))
+    {
+        Some(format!(
+            "{text:?} {side} {PLACEHOLDER} contains only digits, '.', '-', and '+', which a version can continue into: add more of the text {side} it to match"
+        ))
+    } else {
+        let mut nearest = outward.chars();
+        matches!(
+            (nearest.next(), nearest.next()),
+            (Some('0'..='9'), _) | (Some('.'), Some('0'..='9'))
+        )
+        .then(|| {
+            format!(
+                "{text:?} {side} {PLACEHOLDER} puts a digit, or a '.' and a digit, next to the version, so a longer version would match only in part: put a character other than a digit or '.' next to {PLACEHOLDER}"
+            )
+        })
+    }
+}
+
 fn unbounded(before: &str, after: &str, pattern: &PinPattern) -> Option<String> {
     let sides = [
         (
@@ -78,34 +121,9 @@ fn unbounded(before: &str, after: &str, pattern: &PinPattern) -> Option<String> 
         ),
         (after, after.to_owned(), "after", "ends"),
     ];
-    for (text, outward, side, edge) in sides {
-        if text.is_empty() {
-            if pattern.whole_line {
-                continue;
-            }
-            return Some(format!(
-                "nothing {side} {PLACEHOLDER} marks where the version {edge}: add the text {side} it to match, or set whole_line: true"
-            ));
-        }
-        if text
-            .chars()
-            .all(|next| matches!(next, '0'..='9' | '.' | '-' | '+'))
-        {
-            return Some(format!(
-                "{text:?} {side} {PLACEHOLDER} contains only digits, '.', '-', and '+', which a version can continue into: add more of the text {side} it to match"
-            ));
-        }
-        let mut nearest = outward.chars();
-        if matches!(
-            (nearest.next(), nearest.next()),
-            (Some('0'..='9'), _) | (Some('.'), Some('0'..='9'))
-        ) {
-            return Some(format!(
-                "{text:?} {side} {PLACEHOLDER} puts a digit, or a '.' and a digit, next to the version, so a longer version would match only in part: put a character other than a digit or '.' next to {PLACEHOLDER}"
-            ));
-        }
-    }
-    None
+    sides
+        .into_iter()
+        .find_map(|(text, outward, side, edge)| side_unbounded(text, &outward, side, edge, pattern))
 }
 
 /// A declared pattern nothing lists is dead configuration instead of a spare.
@@ -217,20 +235,16 @@ pub(super) fn each_release_check_once(checks: &[ReleaseCheck], _: &Config) -> ga
 /// `release_workflow` is the file name crates.io compares, so a path or a
 /// file that is not a workflow could never match an entry.
 pub(super) fn a_workflow_file_name(name: &str, config: &Config) -> garde::Result {
-    if validate::one_file_name(name, config).is_err() {
-        return Err(Error::new(
-            "must be a file name under .github/workflows/, such as release.yml, with no directory",
-        ));
-    }
-    if !Path::new(name)
-        .extension()
-        .is_some_and(|extension| extension == "yml" || extension == "yaml")
-    {
-        return Err(Error::new(
-            "must name a workflow file, ending in .yml or .yaml",
-        ));
-    }
-    Ok(())
+    ensure_rule!(
+        validate::one_file_name(name, config).is_ok(),
+        || "must be a file name under .github/workflows/, such as release.yml, with no directory",
+    )?;
+    ensure_rule!(
+        Path::new(name)
+            .extension()
+            .is_some_and(|extension| extension == "yml" || extension == "yaml"),
+        || "must name a workflow file, ending in .yml or .yaml",
+    )
 }
 
 /// A candidate tag that is not lowercase ASCII letters. `rc1` would make the
@@ -401,26 +415,22 @@ pub(super) fn tag_template_placeholders(template: &str, _: &Config) -> garde::Re
         }
         rest = tail;
     }
-    if !saw_version && !saw_name {
-        return Err(Error::new(format!(
+    match (saw_version, saw_name) {
+        (false, false) => Err(Error::new(format!(
             "has no placeholder — put {PLACEHOLDER} where the version goes"
-        )));
-    }
-    if !saw_version {
-        return Err(Error::new(format!(
+        ))),
+        (false, true) => Err(Error::new(format!(
             "must say {PLACEHOLDER} — a tag with only {NAME_PLACEHOLDER} cannot date a release"
-        )));
+        ))),
+        (true, _) => {
+            let leftover = template
+                .replace(PLACEHOLDER, "")
+                .replace(NAME_PLACEHOLDER, "");
+            ensure_rule!(!leftover.contains(['{', '}']), || {
+                format!("has a '{{' or '}}' that is not {PLACEHOLDER} or {NAME_PLACEHOLDER}")
+            })
+        }
     }
-    let leftover = template
-        .replace(PLACEHOLDER, "")
-        .replace(NAME_PLACEHOLDER, "");
-    if leftover.contains('{') || leftover.contains('}') {
-        return Err(Error::new(format!(
-            "has a '{{' or '}}' that is not {PLACEHOLDER} or {NAME_PLACEHOLDER}"
-        )));
-    }
-    let _ = saw_name;
-    Ok(())
 }
 
 /// `prepare.version_label` labeled the Version PR until nothing read the

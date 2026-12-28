@@ -2,15 +2,12 @@ use indoc::indoc;
 use rstest::rstest;
 use serde_json::{Value, json};
 
-use super::mocks::{
-    absent, known_on_crates_io, live_on_crates_io, new_release, pending_on_crates_io,
-};
 use super::{
-    OWNER_TOKEN, World, assert_only_reads, body_of, count, no_requests, proof_notices, received,
-    release, report, standalone, workspace,
+    OWNER_TOKEN, World, assert_only_reads, body_of, count,
+    mocks::{absent, known_on_crates_io, live_on_crates_io, new_release, pending_on_crates_io},
+    no_requests, proof_notices, received, release, report, standalone, workspace,
 };
-use crate::common;
-use crate::common::{Suite, printed, raw_output};
+use crate::common::{self, Suite, printed, raw_output};
 
 /// With both tokens set, `--new` creates the missing member with the
 /// registry token and uploads the listed crate's other member with the

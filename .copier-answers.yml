@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier; edit with `copier update --data`.
-_commit: v0.0.255
+_commit: v0.0.262
 _src_path: https://github.com/victor-software-house/templates.git
 build_os: linux
 cargo_min_publish_age: 3 days
@@ -11,13 +11,12 @@ clippy_disallowed_types: []
 default_branch: main
 deny_bans:
 -   crate: gix
-    reason: git access stays isolated in verctl-git
+    reason: git access stays isolated in verctl-git and ctl-git
     wrappers:
     - verctl-git
+    - ctl-git
 -   crate: octocrab
-    reason: GitHub API access stays isolated in verctl-github
-    wrappers:
-    - verctl-github
+    reason: GitHub API access uses ctl-forge
 -   crate: clap
     reason: CLI parsing stays isolated in verctl
     wrappers:
@@ -29,26 +28,27 @@ deny_bans:
     wrappers:
     - verctl-registry
 -   crate: reqwest
-    reason: HTTP requests stay isolated in verctl-github and verctl-registry
+    reason: HTTP requests stay isolated in verctl-github, verctl-registry, ctl-git,
+        and ctl-forge
     wrappers:
     - verctl-github
     - verctl-registry
     - gix-transport
-deny_ignore:
--   id: RUSTSEC-2026-0543
-    reason: chrono is unmaintained and reaches verctl only through octocrab, which
-        has no release without it; remove when octocrab drops chrono or verctl drops
-        octocrab
+    - ctl-git
+    - ctl-forge
+deny_ignore: []
 deny_licenses:
 -   license: BSD-3-Clause
-    reason: subtle, curve25519-dalek, ed25519-dalek (octocrab's JWT signing), encoding_rs,
-        and simple_asn1
+    reason: subtle, aws-lc-sys, encoding_rs, and simple_asn1
 -   license: ISC
-    reason: ring, untrusted, and rustls-webpki (octocrab's TLS)
+    reason: aws-lc-rs and rustls-webpki (TLS and keyless Sigstore signing)
 -   license: Zlib
-    reason: foldhash, through gix's object cache
+    reason: foldhash and zlib-rs (gix)
 -   license: CDLA-Permissive-2.0
-    reason: webpki-root-certs, the CA roots gix's HTTPS transport verifies against
+    reason: webpki-root-certs, the CA roots gix/reqwest HTTPS verifies against
+-   license: MPL-2.0
+    reason: cynic 3.14 (ctl-forge github-graphql); file-level weak copyleft leaves
+        verctl MIT
 feature_sets: []
 generated_paths:
 - skills/verctl/SKILL.md
@@ -61,6 +61,10 @@ merge_queue: true
 merge_queue_cancel_lower: true
 mise_experimental: true
 mise_project_tools_only: true
+mise_task_dirs:
+- .mise-tasks
+- mise-tasks
+mise_version_override: ''
 nightly_fmt: true
 pieces:
 - hooks

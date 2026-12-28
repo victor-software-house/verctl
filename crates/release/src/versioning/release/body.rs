@@ -11,12 +11,14 @@ use std::collections::BTreeSet;
 
 use anyhow::Result;
 use semver::Version;
-use verctl_core::changelog::{
-    StructuredVersionPrInput, VersionPrBodyInput, VersionPrPackageRow,
-    render_structured_version_pr_body, render_structured_version_pr_body_template,
-    render_version_pr_body,
+use verctl_core::{
+    changelog::{
+        StructuredVersionPrInput, VersionPrBodyInput, VersionPrPackageRow,
+        render_structured_version_pr_body, render_structured_version_pr_body_template,
+        render_version_pr_body,
+    },
+    fragment::Bump,
 };
-use verctl_core::fragment::Bump;
 
 use super::RenderedRelease;
 use crate::prepare::PlanEntry;
@@ -182,29 +184,24 @@ fn build_package_rows(
         .map(|entry| {
             let from_pre = Version::parse(&entry.from).is_ok_and(|ver| !ver.pre.is_empty());
             let to_pre = Version::parse(&entry.to).is_ok_and(|ver| !ver.pre.is_empty());
-            let bump = if from_pre && !to_pre && entry.bump == Bump::None {
-                "promote".to_owned()
-            } else if to_pre && entry.bump == Bump::None {
-                "prerelease".to_owned()
-            } else {
-                entry.bump.as_str().to_owned()
+            let bump = match entry.bump {
+                Bump::None if from_pre && !to_pre => "promote",
+                Bump::None if to_pre => "prerelease",
+                Bump::None | Bump::Patch | Bump::Minor | Bump::Major => entry.bump.as_str(),
             };
-            let status = if from_pre && !to_pre {
-                "promoting"
-            } else if to_pre {
-                "prerelease"
-            } else if breaking_packages.contains(&entry.name) {
-                "breaking"
-            } else {
-                "stable"
+            let status = match (from_pre, to_pre, breaking_packages.contains(&entry.name)) {
+                (true, false, _) => "promoting",
+                (_, true, _) => "prerelease",
+                (_, false, true) => "breaking",
+                (_, false, false) => "stable",
             };
-            VersionPrPackageRow {
-                name: entry.name.clone(),
-                from: entry.from.clone(),
-                to: entry.to.clone(),
-                bump,
-                status: status.to_owned(),
-            }
+            VersionPrPackageRow::builder()
+                .name(entry.name.as_str())
+                .from(entry.from.as_str())
+                .to(entry.to.as_str())
+                .bump(bump)
+                .status(status)
+                .build()
         })
         .collect()
 }

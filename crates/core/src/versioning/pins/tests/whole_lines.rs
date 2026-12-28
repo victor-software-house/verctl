@@ -1,13 +1,17 @@
-use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::{
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+};
 
 use indoc::indoc;
 use rstest::rstest;
 use verctl_test_support::Suite;
 
-use super::super::{ensure_inside, plan, write};
 use super::{BEFORE, DOC, VERCTL, pattern_pin, versions};
-use crate::config::{Occurrences, Pin, PinPattern};
+use crate::{
+    config::{Occurrences, Pin, PinPattern},
+    pins::{ensure_inside, plan, write},
+};
 
 fn skill_whole_line_pin() -> Pin {
     Pin {

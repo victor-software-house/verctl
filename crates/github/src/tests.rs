@@ -6,8 +6,10 @@ mod uploads;
 mod vendored;
 
 use ctl_core::forge::github::GitHubClient;
-use wiremock::matchers::{body_partial_json, header, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{body_partial_json, header, method, path},
+};
 
 use super::{ReleaseList, Stage, client_with_base, parse_remote, parse_slug};
 

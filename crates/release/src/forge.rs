@@ -3,14 +3,18 @@
 //! Keeps `verctl-core`, `verctl-git`, and `verctl-github` free of dependencies
 //! on each other.
 
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsStr,
+    path::{Path, PathBuf},
+};
 
 use anyhow::Result;
 use ctl_core::input::{Input, default_formats};
-use verctl_core::config::{self, Config};
-use verctl_core::graph;
-use verctl_core::repo::Repo;
+use verctl_core::{
+    config::{self, Config},
+    graph,
+    repo::Repo,
+};
 
 /// Resolve the GitHub repository from `GITHUB_REPOSITORY` or the local git
 /// `origin` remote.
