@@ -412,7 +412,7 @@ fn cargo_packages_at_handles_refactors_and_moved_crates() {
             path: Cargo.toml
             publisher: none
     "}),
-    &[] as &[&str],
+    &[],
 )]
 #[case::marker_only(
     Some(indoc! {"
@@ -421,7 +421,7 @@ fn cargo_packages_at_handles_refactors_and_moved_crates() {
             path: Cargo.toml
             marker: true
     "}),
-    &[] as &[&str],
+    &[],
 )]
 #[case::absent_package(
     Some(indoc! {"
@@ -429,7 +429,7 @@ fn cargo_packages_at_handles_refactors_and_moved_crates() {
           - name: other
             path: Cargo.toml
     "}),
-    &[] as &[&str],
+    &[],
 )]
 #[case::crates_io_enabled(
     Some(indoc! {"

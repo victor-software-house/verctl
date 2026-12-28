@@ -300,6 +300,10 @@ async fn switching_from_publisher_none_passes_normal_and_version_prs(#[case] lay
     }
     let registry = (index, api);
 
+    let expected_len = match layout {
+        Layout::SingleCrate => 1,
+        Layout::Workspace => 2,
+    };
     let normal_pr = check(
         &suite,
         &dir,
@@ -311,13 +315,7 @@ async fn switching_from_publisher_none_passes_normal_and_version_prs(#[case] lay
     assert!(normal_pr.status.success(), "{normal_pr:?}");
     let parsed: Value = serde_json::from_slice(&normal_pr.stdout).expect("JSON report");
     let crates = parsed["checks"][0]["crates"].as_array().unwrap();
-    assert_eq!(
-        crates.len(),
-        match layout {
-            Layout::SingleCrate => 1,
-            Layout::Workspace => 2,
-        }
-    );
+    assert_eq!(crates.len(), expected_len, "{parsed}");
     assert!(
         crates
             .iter()
@@ -339,6 +337,7 @@ async fn switching_from_publisher_none_passes_normal_and_version_prs(#[case] lay
     assert!(version_pr.status.success(), "{version_pr:?}");
     let parsed_ver: Value = serde_json::from_slice(&version_pr.stdout).expect("JSON report");
     let ver_crates = parsed_ver["checks"][0]["crates"].as_array().unwrap();
+    assert_eq!(ver_crates.len(), expected_len, "{parsed_ver}");
     assert!(
         ver_crates
             .iter()
