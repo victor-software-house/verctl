@@ -39,7 +39,8 @@ mod head;
 mod state;
 mod targets;
 
-pub(crate) use cargo::{cargo_packages_at, publishable_package_name};
+use cargo::cargo_packages_at;
+pub(crate) use cargo::publishable_package_name;
 use head::HeadAssets;
 pub use state::write_github_output;
 #[cfg(test)]
@@ -49,7 +50,9 @@ use state::{Registry, group_with, state_of_with};
 use targets::DeclaredTargets;
 #[cfg(test)]
 use targets::checked_targets;
-use targets::{checked_bundle, checked_targets_with, declared_at, packslip_declared_at};
+use targets::{
+    checked_bundle, checked_targets_with, declared_at, package_published_at, packslip_declared_at,
+};
 
 /// The incomplete releases of the versions HEAD has, and the assets missing
 /// from them.
@@ -333,6 +336,7 @@ pub fn pending(
             (!release_commit.eq_ignore_ascii_case(&head)).then_some(release_commit.as_str());
         let lookup = RegistryLookup {
             config,
+            config_path,
             root,
             tagged_at,
             asked,
@@ -546,9 +550,30 @@ fn tag_of(planned: &publish::Plan, entry: &publish::Entry) -> Result<(String, St
         .with_context(|| format!("no release tag for {}", entry.name))
 }
 
+/// Publishable Cargo `[package].name` values that `package_name` uploaded to
+/// crates.io at tagged commit `sha`.
+///
+/// Returns an empty set when the config at `sha` kept `package_name`
+/// release-only (`publisher = "none"`, `marker = true`, or absent).
+/// Switching a tagged release-only package to crates.io then treats its crates
+/// as new, leaving the old tag closed and unblocking the next Version PR.
+pub(crate) fn published_cargo_packages_at(
+    root: &Path,
+    config_path: &Path,
+    sha: &str,
+    package_name: &str,
+    spec_manifest: &Path,
+) -> Result<BTreeSet<String>> {
+    if !package_published_at(root, config_path, sha, package_name)? {
+        return Ok(BTreeSet::new());
+    }
+    cargo_packages_at(root, sha, spec_manifest)
+}
+
 /// Repository and registry lookup inputs shared across a package's uploads.
 struct RegistryLookup<'a> {
     config: &'a Config,
+    config_path: &'a Path,
     root: &'a Path,
     tagged_at: Option<&'a str>,
     asked: QueryContext<'a>,
@@ -595,7 +620,13 @@ fn registry_lists(
                 .iter()
                 .any(|upload| matches!(upload.check, Check::CratesIo { name: _ })) =>
         {
-            Some(cargo_packages_at(lookup.root, sha, &spec_manifest)?)
+            Some(published_cargo_packages_at(
+                lookup.root,
+                lookup.config_path,
+                sha,
+                &spec.name,
+                &spec_manifest,
+            )?)
         }
         Some(_) | None => None,
     };

@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use verctl_core::config::Assets;
+use verctl_core::publisher_spec::RELEASE_ONLY;
 
 use super::state::target_outputs;
 use crate::assets::MatrixTarget;
@@ -84,6 +85,28 @@ pub(super) fn packslip_declared_at(root: &Path, path: &Path, sha: &str) -> Resul
     Ok(declared_config_at(root, path, sha)?.is_some_and(|declared| declared.packslip.is_some()))
 }
 
+/// Whether `package_name` had registry publishing enabled in the config at
+/// `path` at commit `sha`.
+///
+/// Returns `true` when `sha` has no config file (preserving pre-verctl
+/// releases), and `false` when the config at `sha` omits `package_name`, sets
+/// `publisher = "none"`, or marks it `marker = true`.
+pub(super) fn package_published_at(
+    root: &Path,
+    path: &Path,
+    sha: &str,
+    package_name: &str,
+) -> Result<bool> {
+    let Some(declared) = declared_config_at(root, path, sha)? else {
+        return Ok(true);
+    };
+    Ok(declared
+        .packages
+        .iter()
+        .find(|pkg| pkg.name == package_name)
+        .is_some_and(|pkg| !pkg.marker && pkg.publisher.as_deref() != Some(RELEASE_ONLY)))
+}
+
 fn declared_config_at(root: &Path, path: &Path, sha: &str) -> Result<Option<DeclaredTargets>> {
     let path = path
         .canonicalize()
@@ -97,10 +120,22 @@ fn declared_config_at(root: &Path, path: &Path, sha: &str) -> Result<Option<Decl
     Ok(Some(declared))
 }
 
-/// The asset target ids an old revision of the config contains, and nothing
-/// else. It is read without the current schema: a key that a later verctl
-/// renamed or removed must not stop an old release from being judged. Unknown
-/// keys are ignored here and only here.
+/// One `[[packages]]` entry read from an old revision of the config, carrying
+/// only the fields that decide whether that revision uploaded to a registry.
+#[derive(Deserialize)]
+pub(super) struct DeclaredPackage {
+    #[serde(default)]
+    pub(super) name: String,
+    #[serde(default)]
+    pub(super) publisher: Option<String>,
+    #[serde(default)]
+    pub(super) marker: bool,
+}
+
+/// The asset target ids and release-only package flags an old revision of the
+/// config contains, and nothing else. It is read without the current schema: a
+/// key that a later verctl renamed or removed must not stop an old release
+/// from being judged. Unknown keys are ignored here and only here.
 #[derive(Deserialize)]
 pub(super) struct DeclaredTargets {
     /// `assets`, when the revision declares any.
@@ -109,6 +144,10 @@ pub(super) struct DeclaredTargets {
     /// `packslip`, when the revision sets it. Its value is not read.
     #[serde(default)]
     pub(super) packslip: Option<IgnoredAny>,
+    /// `packages`, carrying only the fields needed to tell whether a package
+    /// published to a registry at that revision.
+    #[serde(default)]
+    pub(super) packages: Vec<DeclaredPackage>,
 }
 
 /// The `assets` mapping of an old config, reduced to its target ids, in file

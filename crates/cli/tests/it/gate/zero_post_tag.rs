@@ -1,4 +1,5 @@
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
+use rstest::rstest;
 use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -206,5 +207,142 @@ async fn untagged_zero_workspace_keeps_missing_member_failing() {
     assert!(
         said.contains("demo-cli: missing from crates.io, though the default branch has it"),
         "{said}"
+    );
+}
+
+#[derive(Clone, Copy)]
+enum Layout {
+    SingleCrate,
+    Workspace,
+}
+
+fn write_cargo_layout(dir: &Root<'_>, layout: Layout, version: &str) {
+    match layout {
+        Layout::SingleCrate => {
+            dir.file("Cargo.toml", cargo_manifest("demo", version));
+        }
+        Layout::Workspace => {
+            dir.file(
+                "Cargo.toml",
+                formatdoc! {r#"
+                    [workspace]
+                    resolver = "3"
+                    members = ["demo", "demo-cli"]
+
+                    [workspace.package]
+                    version = "{version}"
+                    edition = "2024"
+                "#},
+            );
+            dir.file("demo/Cargo.toml", cargo_manifest("demo", version));
+            dir.file("demo-cli/Cargo.toml", cargo_manifest("demo-cli", version));
+        }
+    }
+}
+
+#[rstest]
+#[case::single_crate(Layout::SingleCrate)]
+#[case::workspace(Layout::Workspace)]
+#[tokio::test]
+async fn switching_from_publisher_none_passes_normal_and_version_prs(#[case] layout: Layout) {
+    let suite = Suite::new("gate-publisher-none-transition");
+    let dir = suite.scenario("repo");
+    let _ = common::write_config(
+        &dir,
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+                publisher: none
+        "},
+    );
+    write_cargo_layout(&dir, layout, "0.0.4");
+    common::on_default_branch(&dir);
+    let tagged = common::git(dir.path(), &["rev-parse", "HEAD"]);
+
+    let _ = common::write_config(
+        &dir,
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "},
+    );
+    common::git(dir.path(), &["add", "-A"]);
+    common::git(
+        dir.path(),
+        &["commit", "-q", "-m", "feat: enable crates.io"],
+    );
+    let tip = common::git(dir.path(), &["rev-parse", "HEAD"]);
+    common::git(
+        dir.path(),
+        &["update-ref", "refs/remotes/origin/main", &tip],
+    );
+
+    let github = MockServer::start().await;
+    mount_tag_release(&github, "v0.0.4", &tagged, TagRelease::Published).await;
+    for route in [
+        "/repos/acme/demo/git/ref/tags/v0.1.0",
+        "/repos/acme/demo/releases/tags/v0.1.0",
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(not_found())
+            .mount(&github)
+            .await;
+    }
+    runs(&github, &tip, &[], None).await;
+    let index = MockServer::start().await;
+    let api = MockServer::start().await;
+    mount_absent_crate(&index, &api, "/de/mo/demo", "demo").await;
+    if matches!(layout, Layout::Workspace) {
+        mount_absent_crate(&index, &api, "/de/mo/demo-cli", "demo-cli").await;
+    }
+    let registry = (index, api);
+
+    let normal_pr = check(
+        &suite,
+        &dir,
+        &github,
+        &registry,
+        &pull_request(&[]),
+        &["--format", "json"],
+    );
+    assert!(normal_pr.status.success(), "{normal_pr:?}");
+    let parsed: Value = serde_json::from_slice(&normal_pr.stdout).expect("JSON report");
+    let crates = parsed["checks"][0]["crates"].as_array().unwrap();
+    assert_eq!(
+        crates.len(),
+        match layout {
+            Layout::SingleCrate => 1,
+            Layout::Workspace => 2,
+        }
+    );
+    assert!(
+        crates
+            .iter()
+            .all(|row| row["state"] == "new" && row["origin"] == "post-tag-member"),
+        "{parsed}"
+    );
+
+    write_cargo_layout(&dir, layout, "0.1.0");
+    common::git(dir.path(), &["add", "-A"]);
+    common::git(dir.path(), &["commit", "-q", "-m", "chore: version 0.1.0"]);
+    let version_pr = check(
+        &suite,
+        &dir,
+        &github,
+        &registry,
+        &pull_request(&[]),
+        &["--format", "json"],
+    );
+    assert!(version_pr.status.success(), "{version_pr:?}");
+    let parsed_ver: Value = serde_json::from_slice(&version_pr.stdout).expect("JSON report");
+    let ver_crates = parsed_ver["checks"][0]["crates"].as_array().unwrap();
+    assert!(
+        ver_crates
+            .iter()
+            .all(|row| row["state"] == "new" && row["origin"] == "post-tag-member"),
+        "{parsed_ver}"
     );
 }

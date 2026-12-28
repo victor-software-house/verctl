@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use indoc::indoc;
+use rstest::rstest;
 use verctl_core::stop::Record;
 use verctl_git as git;
 use verctl_github::ReleaseState;
@@ -9,7 +10,7 @@ use verctl_test_support::{Suite, TestRepo};
 
 use super::super::{
     AssetJob, Count, PUBLIC, Registry, cargo_packages_at, checked_bundle, group, group_with,
-    state_of, uploads_listed_with, write_github_output,
+    published_cargo_packages_at, state_of, uploads_listed_with, write_github_output,
 };
 use super::{Answer, at, calls, draft, entry, finished, immutable, incomplete, target, upload};
 use crate::assets::{BUNDLE, MatrixTarget};
@@ -401,4 +402,78 @@ fn cargo_packages_at_handles_refactors_and_moved_crates() {
     })
     .unwrap();
     assert!(!listed);
+}
+
+#[rstest]
+#[case::publisher_none(
+    Some(indoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+            publisher: none
+    "}),
+    &[] as &[&str],
+)]
+#[case::marker_only(
+    Some(indoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+            marker: true
+    "}),
+    &[] as &[&str],
+)]
+#[case::absent_package(
+    Some(indoc! {"
+        packages:
+          - name: other
+            path: Cargo.toml
+    "}),
+    &[] as &[&str],
+)]
+#[case::crates_io_enabled(
+    Some(indoc! {"
+        packages:
+          - name: demo
+            path: Cargo.toml
+    "}),
+    &["demo"],
+)]
+#[case::no_config_at_tag(None, &["demo"])]
+fn published_cargo_packages_at_respects_historical_publisher(
+    #[case] config_at_tag: Option<&str>,
+    #[case] expected: &[&str],
+) {
+    let suite = Suite::new("pending-published-cargo-packages");
+    let repo = TestRepo::init(suite.scenario("repo"));
+    let root = repo.path();
+    let root_manifest = root.join("Cargo.toml");
+    let config_path = root.join(".config/ver.yaml");
+    repo.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.1.0"
+        "#},
+    );
+    if let Some(raw) = config_at_tag {
+        repo.file(".config/ver.yaml", raw);
+    }
+    repo.commit("v0.1.0");
+    let tag_sha = git::head_sha(root).unwrap();
+    repo.file(
+        ".config/ver.yaml",
+        indoc! {"
+            packages:
+              - name: demo
+                path: Cargo.toml
+        "},
+    );
+    repo.commit("enable crates.io");
+
+    let got =
+        published_cargo_packages_at(root, &config_path, &tag_sha, "demo", &root_manifest).unwrap();
+    let want: BTreeSet<String> = expected.iter().map(|name| (*name).to_owned()).collect();
+    assert_eq!(got, want);
 }
