@@ -1,3 +1,5 @@
+use std::process::Output;
+
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 use serde_json::{Value, json};
@@ -240,11 +242,30 @@ fn write_cargo_layout(dir: &Root<'_>, layout: Layout, version: &str) {
     }
 }
 
+fn assert_transition_report(output: &Output, layout: Layout) {
+    let (expect_ok, expected_len, expected_state) = match layout {
+        Layout::SingleCrate => (false, 1, "not-at-zero"),
+        Layout::Workspace => (true, 2, "new"),
+    };
+    assert_eq!(output.status.success(), expect_ok, "{output:?}");
+    let raw = if expect_ok { &output.stdout } else { &output.stderr };
+    let parsed: Value = serde_json::from_slice(raw).expect("JSON report");
+    assert_eq!(parsed["checks"][0]["gate"]["state"], "open", "{parsed}");
+    let crates = parsed["checks"][0]["crates"].as_array().unwrap();
+    assert_eq!(crates.len(), expected_len, "{parsed}");
+    assert!(
+        crates
+            .iter()
+            .all(|row| row["state"] == expected_state && row["origin"] == "post-tag-member"),
+        "{parsed}"
+    );
+}
+
 #[rstest]
 #[case::single_crate(Layout::SingleCrate)]
 #[case::workspace(Layout::Workspace)]
 #[tokio::test]
-async fn switching_from_publisher_none_passes_normal_and_version_prs(#[case] layout: Layout) {
+async fn switching_from_publisher_none_handles_normal_and_version_prs(#[case] layout: Layout) {
     let suite = Suite::new("gate-publisher-none-transition");
     let dir = suite.scenario("repo");
     let _ = common::write_config(
@@ -300,10 +321,6 @@ async fn switching_from_publisher_none_passes_normal_and_version_prs(#[case] lay
     }
     let registry = (index, api);
 
-    let expected_len = match layout {
-        Layout::SingleCrate => 1,
-        Layout::Workspace => 2,
-    };
     let normal_pr = check(
         &suite,
         &dir,
@@ -312,16 +329,7 @@ async fn switching_from_publisher_none_passes_normal_and_version_prs(#[case] lay
         &pull_request(&[]),
         &["--format", "json"],
     );
-    assert!(normal_pr.status.success(), "{normal_pr:?}");
-    let parsed: Value = serde_json::from_slice(&normal_pr.stdout).expect("JSON report");
-    let crates = parsed["checks"][0]["crates"].as_array().unwrap();
-    assert_eq!(crates.len(), expected_len, "{parsed}");
-    assert!(
-        crates
-            .iter()
-            .all(|row| row["state"] == "new" && row["origin"] == "post-tag-member"),
-        "{parsed}"
-    );
+    assert_transition_report(&normal_pr, layout);
 
     write_cargo_layout(&dir, layout, "0.1.0");
     common::git(dir.path(), &["add", "-A"]);
@@ -334,14 +342,5 @@ async fn switching_from_publisher_none_passes_normal_and_version_prs(#[case] lay
         &pull_request(&[]),
         &["--format", "json"],
     );
-    assert!(version_pr.status.success(), "{version_pr:?}");
-    let parsed_ver: Value = serde_json::from_slice(&version_pr.stdout).expect("JSON report");
-    let ver_crates = parsed_ver["checks"][0]["crates"].as_array().unwrap();
-    assert_eq!(ver_crates.len(), expected_len, "{parsed_ver}");
-    assert!(
-        ver_crates
-            .iter()
-            .all(|row| row["state"] == "new" && row["origin"] == "post-tag-member"),
-        "{parsed_ver}"
-    );
+    assert_transition_report(&version_pr, layout);
 }
