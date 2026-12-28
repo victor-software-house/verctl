@@ -1,15 +1,21 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsStr;
-use std::fmt;
-use std::path::{Component, Path, PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
+    fmt,
+    path::{Component, Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail, ensure};
-use serde::Deserialize;
-use serde::de::{Error as DeError, MapAccess, SeqAccess, Visitor};
+use serde::{
+    Deserialize,
+    de::{Error as DeError, MapAccess, SeqAccess, Visitor},
+};
 
 use super::{AttachPoints, Config};
-use crate::detect;
-use crate::driver::{CommandSpec, Driver, Format, Text};
+use crate::{
+    detect,
+    driver::{CommandSpec, Driver, Format, Text},
+};
 
 /// A driver's read or write step: a mise task or an argv.
 #[derive(Debug, Clone)]

@@ -1,7 +1,6 @@
 mod trusted_publishers;
 
-use std::panic;
-use std::time::Duration;
+use std::{panic, time::Duration};
 
 use indoc::indoc;
 use rstest::rstest;
@@ -9,8 +8,10 @@ use semver::Version;
 use tokio::task;
 use verctl_core::lookup;
 use verctl_test_support::{Root, Suite};
-use wiremock::matchers::{method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path, query_param},
+};
 
 use super::{
     CRATES_IO_INDEX, CargoEnv, CargoTarget, Check, TrustedUpload, cargo_target, crates_io_baseline,

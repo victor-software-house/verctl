@@ -1,18 +1,17 @@
 //! Reconciliation planner, tailored next-step generator, and file writer for
 //! `ver init`.
 
-use std::fs;
-use std::path::Path;
+use std::{fs, path::Path};
 
 use anyhow::{Context, Result};
 
-use super::render::{
-    render_changeset_readme, render_mise_toml, render_packslip_manifest, render_release_workflow,
-    render_ver_config,
-};
 use super::{
     AppliedInit, ConflictPolicy, FileAction, FileSelection, InitOptions, InitPlan, NextStep,
     PackageEcosystem, PackslipMode, PlannedFile, RepoInspection,
+    render::{
+        render_changeset_readme, render_mise_toml, render_packslip_manifest,
+        render_release_workflow, render_ver_config,
+    },
 };
 use crate::Writes;
 

@@ -2,8 +2,7 @@
 //! way Version PRs build it: each candidate's Version PR consumes its
 //! fragments, and the stable version after them lists every one.
 
-use std::path::Path;
-use std::process::Output;
+use std::{path::Path, process::Output};
 
 use indoc::{formatdoc, indoc};
 

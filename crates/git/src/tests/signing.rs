@@ -1,15 +1,19 @@
-use std::fs::{self, Permissions};
-use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
-use std::process::Command;
+use std::{
+    fs::{self, Permissions},
+    os::unix::fs::PermissionsExt as _,
+    path::Path,
+    process::Command,
+};
 
 use anyhow::{Context, Result};
 use indoc::indoc;
 use verctl_core::env::version_branch;
 use verctl_test_support::{GitScenario, Suite, git};
 
-use crate::commit::{absolute_workdir, write_commit_on_branch};
-use crate::discover;
+use crate::{
+    commit::{absolute_workdir, write_commit_on_branch},
+    discover,
+};
 
 fn commit_cargo_change(repo_dir: &Path, message: &str) -> Result<gix::ObjectId> {
     let repo = discover(repo_dir)?;

@@ -6,9 +6,7 @@
 //! ecosystems) shares one tested state machine and one error vocabulary while
 //! keeping transport and wire-format details isolated per provider.
 
-use std::error::Error;
-use std::fmt;
-use std::time::Duration;
+use std::{error::Error, fmt, time::Duration};
 
 use bok::With;
 

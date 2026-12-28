@@ -1,26 +1,38 @@
 use std::fs::{self, File};
 
-use flate2::Compression;
-use flate2::write::GzEncoder;
+use flate2::{Compression, write::GzEncoder};
 use indoc::indoc;
 use insta::assert_snapshot;
 use serde_json::json;
 use tar::{Builder, Header};
 use tokio::task::spawn_blocking;
 use verctl_core::publisher_spec::{NpmAccess, NpmAuth, NpmPacker, NpmProvenance};
-use verctl_registry::npm::{GITHUB_TRUST_PUBLISH, inspect_packed_tarball};
+use verctl_registry::{
+    Check,
+    npm::{GITHUB_TRUST_PUBLISH, inspect_packed_tarball},
+};
 use verctl_test_support::Suite;
-use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{header, method, path},
+};
 
 use super::*;
 use crate::bootstrap;
 
 fn sample_pkg(registry: &str, name: &str) -> NpmPackage {
     NpmPackage {
-        name: name.to_owned(),
-        version: "0.1.0".to_owned(),
-        manifest: PathBuf::from("package.json"),
+        upload: Upload::builder()
+            .name(name)
+            .version("0.1.0")
+            .manifest(PathBuf::from("package.json"))
+            .argv(Vec::new())
+            .check(Check::Npm {
+                registry: registry.to_owned(),
+                name: name.to_owned(),
+            })
+            .workspace_deps(Vec::new())
+            .build(),
         config_path: PathBuf::from("package.json"),
         label: "bun".to_owned(),
         npm: NpmUpload {
@@ -30,10 +42,6 @@ fn sample_pkg(registry: &str, name: &str) -> NpmPackage {
             auth: NpmAuth::Auto,
             provenance: NpmProvenance::Auto,
             dist_tag: "latest".to_owned(),
-        },
-        check: Check::Npm {
-            registry: registry.to_owned(),
-            name: name.to_owned(),
         },
     }
 }
@@ -68,7 +76,7 @@ fn discover_npm_packages_skips_github_packages_and_validates_names() {
     .unwrap();
     let found = discover_npm_packages(&config, root.path()).unwrap();
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].name, "@acme/public");
+    assert_eq!(found[0].upload.name, "@acme/public");
 
     validate_selected_names(&[], &found, &["@acme/public".to_owned()]).unwrap();
     let err = validate_selected_names(&[], &found, &["@acme/missing".to_owned()]).unwrap_err();
@@ -482,7 +490,7 @@ fn run_npm_before_hook_skips_dry_run_and_executes_on_apply() {
     );
     let config = Config::load(&cfg_path).expect("config");
     let mut pkg = sample_pkg("https://registry.npmjs.org", "@acme/web");
-    pkg.manifest = root.path().join("package.json");
+    pkg.upload.manifest = root.path().join("package.json");
     let selected = [&pkg];
 
     bootstrap::run_npm_before_hook(&config, root.path(), &selected, Writes::DryRun)
@@ -518,7 +526,7 @@ fn bootstrap_npm_handles_empty_slice_and_surfaces_pack_errors() {
     let suite = Suite::new("setup-npm-bootstrap-pack-err");
     let dir = suite.scenario("missing");
     let mut pkg = sample_pkg("https://registry.npmjs.org", "@acme/web");
-    pkg.manifest = dir.path().join("missing/package.json");
+    pkg.upload.manifest = dir.path().join("missing/package.json");
     let err = bootstrap_npm(&[&pkg], &repo, "release.yml", Writes::DryRun, None)
         .expect_err("missing manifest must fail packing");
     assert!(

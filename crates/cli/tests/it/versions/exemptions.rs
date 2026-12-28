@@ -1,8 +1,10 @@
 use std::process::Command;
 
 use indoc::indoc;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
+};
 
 use super::{check_cmd, checks_cmd, repo_with_origin_main, version_pr, write_crate};
 use crate::common::{Root, Suite};

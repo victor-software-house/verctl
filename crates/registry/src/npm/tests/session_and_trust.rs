@@ -6,8 +6,10 @@ use rstest::rstest;
 use serde_json::json;
 use tokio::task::spawn_blocking;
 use verctl_test_support::Suite;
-use wiremock::matchers::{header, method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{header, method, path, query_param},
+};
 
 use super::make_npm_tarball;
 use crate::npm::{

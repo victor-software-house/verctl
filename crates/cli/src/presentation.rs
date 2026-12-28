@@ -1,5 +1,7 @@
-use ctl_core::prelude::{Document, Notice, NoticeLevel, Outcome, Present};
-use ctl_core::shell::Script;
+use ctl_core::{
+    prelude::{Document, Notice, NoticeLevel, Outcome, Present},
+    shell::Script,
+};
 use serde::Serialize;
 
 mod bump;
@@ -17,7 +19,8 @@ pub(crate) use release::{
     AssetsReport, CratesReport, PackslipReport, ReleaseReport, VendoredReport,
 };
 pub(crate) use status::{
-    PartialRow, ReleaseRow, StatusAssets, StatusFragment, StatusPackage, StatusReport, Unchecked,
+    PartialRow, PendingReleases, ReleaseRow, StatusAssets, StatusFragment, StatusPackage,
+    StatusReport, Unchecked,
 };
 pub(crate) use summary::write_release_summary;
 

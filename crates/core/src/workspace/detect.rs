@@ -1,15 +1,19 @@
 //! Infer a lockfile follow-up from the tree. Same signals mise/corepack use.
 
-use std::collections::BTreeSet;
-use std::ffi::OsStr;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    ffi::OsStr,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use glob::{Pattern, glob};
 use toml_edit::DocumentMut;
 
-use super::lockfile::{Format, Lockfile};
-use super::members;
+use super::{
+    lockfile::{Format, Lockfile},
+    members,
+};
 
 /// The command that owns a manifest's lockfile: what to run, where, and the
 /// lockfile it rewrites.
@@ -77,18 +81,18 @@ fn cargo_owner(dir: &Path) -> Option<Owner> {
 /// `moved_names`.
 #[must_use]
 pub fn excluded_cargo_owners(manifest: &Path, moved_names: &BTreeSet<String>) -> Vec<Owner> {
-    if manifest.file_name().and_then(OsStr::to_str) != Some("Cargo.toml") || moved_names.is_empty()
-    {
-        return Vec::new();
-    }
-    let dir = manifest.parent().unwrap_or(manifest);
-    let canonical_dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-    let Some((ws_root, exclude)) = cargo_workspace_exclude(&canonical_dir) else {
+    let Some((ws_root, exclude)) = (manifest.file_name().and_then(OsStr::to_str)
+        == Some("Cargo.toml")
+        && !moved_names.is_empty())
+    .then(|| {
+        let dir = manifest.parent().unwrap_or(manifest);
+        let canonical_dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        cargo_workspace_exclude(&canonical_dir)
+    })
+    .flatten()
+    .filter(|(_, exclude)| !exclude.is_empty()) else {
         return Vec::new();
     };
-    if exclude.is_empty() {
-        return Vec::new();
-    }
     let ceiling = workdir_covering(&ws_root).unwrap_or_else(|| ws_root.clone());
     let mut dirs = BTreeSet::new();
     for pattern in &exclude {
@@ -151,20 +155,19 @@ fn read_workspace_exclude(manifest: &Path) -> Option<Vec<String>> {
 
 fn expand_exclude_pattern(ws_root: &Path, pattern: &str) -> Vec<PathBuf> {
     let trimmed = pattern.trim_end_matches('/');
-    if trimmed.is_empty() {
+    let Some(roots) = (!trimmed.is_empty())
+        .then(|| {
+            if trimmed.contains(['*', '?', '[']) {
+                let root_str = ws_root.to_str()?;
+                let escaped = format!("{}/{trimmed}", Pattern::escape(root_str));
+                Some(glob(&escaped).ok()?.flatten().collect())
+            } else {
+                Some(vec![ws_root.join(trimmed)])
+            }
+        })
+        .flatten()
+    else {
         return Vec::new();
-    }
-    let roots = if trimmed.contains(['*', '?', '[']) {
-        let Some(root_str) = ws_root.to_str() else {
-            return Vec::new();
-        };
-        let escaped = format!("{}/{trimmed}", Pattern::escape(root_str));
-        let Ok(paths) = glob(&escaped) else {
-            return Vec::new();
-        };
-        paths.flatten().collect()
-    } else {
-        vec![ws_root.join(trimmed)]
     };
     let mut found = Vec::new();
     for root in roots {
@@ -180,19 +183,18 @@ fn collect_cargo_dirs(dir: &Path, out: &mut Vec<PathBuf>) {
     if dir.join("Cargo.toml").is_file() && dir.join("Cargo.lock").is_file() {
         out.push(dir.to_path_buf());
     }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(OsStr::to_str) else {
-            continue;
-        };
-        if matches!(name, "target" | "node_modules" | "vendor") || name.starts_with('.') {
-            continue;
-        }
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            collect_cargo_dirs(&path, out);
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(OsStr::to_str) else {
+                continue;
+            };
+            if matches!(name, "target" | "node_modules" | "vendor") || name.starts_with('.') {
+                continue;
+            }
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                collect_cargo_dirs(&path, out);
+            }
         }
     }
 }

@@ -9,8 +9,10 @@ use tokio::task::spawn_blocking;
 use verctl_core::publisher_spec::NpmPacker;
 use verctl_registry::npm::{NpmPublishOutcome, npm_publish, pack_publish_document_with};
 use verctl_test_support::{Root, Suite, fixtures, suite};
-use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, Request, ResponseTemplate,
+    matchers::{header, method, path},
+};
 
 fn seed_package<'suite>(suite: &'suite Suite, label: &str, packer: NpmPacker) -> Root<'suite> {
     let fx = fixtures!("npm_packer_e2e");

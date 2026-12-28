@@ -1,8 +1,10 @@
 //! Declarative Tier 2 (`bundle`) and Tier 3 (`xcode`) macOS packaging runner.
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
 use verctl_core::config::{MacosAppSource, MacosPackage};

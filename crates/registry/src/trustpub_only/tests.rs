@@ -1,8 +1,10 @@
 use rstest::{fixture, rstest};
 use serde_json::{Value, json};
 use tokio::task;
-use wiremock::matchers::{body_json, header, method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{body_json, header, method, path, query_param},
+};
 
 use super::{
     PublishAccess, TrustpubOnlyOutcome, crates_io_set_trustpub_only, crates_io_trustpub_only,

@@ -1,21 +1,25 @@
 //! Target resolution and `format: raw` staging helpers for release assets.
 
-use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::fs::Permissions;
-use std::fs::{self, DirEntry, File, OpenOptions};
-use std::io::{self, ErrorKind, Write};
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs::{self, DirEntry, File, OpenOptions},
+    io::{self, ErrorKind, Write},
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use tempfile::NamedTempFile;
-use verctl_core::asset_rules::{
-    DeclaredTargets, KNOWN, asset_name, asset_names, components, expand_one, known_ids,
+use verctl_core::{
+    asset_rules::{
+        DeclaredTargets, KNOWN, asset_name, asset_names, components, expand_one, known_ids,
+    },
+    config::{AssetFormat, AssetTarget, Config},
+    process, runners,
 };
-use verctl_core::config::{AssetFormat, AssetTarget, Config};
-use verctl_core::{process, runners};
 
 use super::{AssetsPlan, MatrixTarget, Pack, expand, macos_signing, strings, target_ctx};
 
@@ -296,68 +300,63 @@ pub(super) fn resolve_target(
     version: &str,
 ) -> Result<(MatrixTarget, Vec<String>)> {
     let known = KNOWN.iter().find(|known| known.id == id);
-    if spec.external {
-        let target = resolve_external_target(id, spec, known, bin, version)?;
-        let asset = target.asset.clone();
-        return Ok((target, vec![asset]));
-    }
-    if spec.format == AssetFormat::Raw {
-        return resolve_raw_target(config, id, spec, known, bin, version);
-    }
-    let Some(known) = known else {
-        let (Some(runner), Some(os), Some(arch), Some(triple)) = (
-            spec.runner.as_deref(),
-            spec.os.as_deref(),
-            spec.arch.as_deref(),
-            spec.triple.as_deref(),
-        ) else {
-            bail!(
-                "unknown asset target {id:?} needs runner, os, arch, triple (or use {})",
-                known_ids()
-            );
-        };
-        let machine = runners::one(config, "asset target", id, runner)?;
-        let asset = asset_name(id, spec, bin, version, Some(os), Some(arch), Some(triple))
-            .with_context(|| format!("asset target {id:?} cannot resolve an asset file name"))?;
-        let assets = vec![asset.clone()];
-        return Ok((
-            MatrixTarget {
-                id: id.to_owned(),
-                machine: machine.name,
-                labels: machine.labels,
-                os: os.to_owned(),
-                arch: arch.to_owned(),
-                triple: triple.to_owned(),
-                asset,
-            },
-            assets,
-        ));
-    };
-    let (machine, labels) = match spec.runner.as_deref() {
-        Some(runner) => {
-            let machine = runners::one(config, "asset target", id, runner)?;
-            (machine.name, machine.labels)
+    match (spec.external, spec.format == AssetFormat::Raw) {
+        (true, _) => {
+            let target = resolve_external_target(id, spec, known, bin, version)?;
+            let asset = target.asset.clone();
+            Ok((target, vec![asset]))
         }
-        None => (known.labels.join(", "), strings(known.labels)),
-    };
-    let os = spec.os.as_deref().unwrap_or(known.os);
-    let arch = spec.arch.as_deref().unwrap_or(known.arch);
-    let triple = spec.triple.as_deref().unwrap_or(known.triple);
-    let asset = asset_name(id, spec, bin, version, Some(os), Some(arch), Some(triple))
-        .with_context(|| format!("asset target {id:?} cannot resolve an asset file name"))?;
-    let assets = vec![asset.clone()];
-    Ok((
-        MatrixTarget {
-            id: id.to_owned(),
-            machine,
-            labels,
-            os: os.to_owned(),
-            arch: arch.to_owned(),
-            triple: triple.to_owned(),
-            asset,
-        },
-        assets,
-    ))
+        (false, true) => resolve_raw_target(config, id, spec, known, bin, version),
+        (false, false) => {
+            let (machine, labels, os, arch, triple) = if let Some(known) = known {
+                let (machine, labels) = match spec.runner.as_deref() {
+                    Some(runner) => {
+                        let machine = runners::one(config, "asset target", id, runner)?;
+                        (machine.name, machine.labels)
+                    }
+                    None => (known.labels.join(", "), strings(known.labels)),
+                };
+                (
+                    machine,
+                    labels,
+                    spec.os.as_deref().unwrap_or(known.os),
+                    spec.arch.as_deref().unwrap_or(known.arch),
+                    spec.triple.as_deref().unwrap_or(known.triple),
+                )
+            } else {
+                let (Some(runner), Some(os), Some(arch), Some(triple)) = (
+                    spec.runner.as_deref(),
+                    spec.os.as_deref(),
+                    spec.arch.as_deref(),
+                    spec.triple.as_deref(),
+                ) else {
+                    bail!(
+                        "unknown asset target {id:?} needs runner, os, arch, triple (or use {})",
+                        known_ids()
+                    );
+                };
+                let machine = runners::one(config, "asset target", id, runner)?;
+                (machine.name, machine.labels, os, arch, triple)
+            };
+            let asset = asset_name(id, spec, bin, version, Some(os), Some(arch), Some(triple))
+                .with_context(|| {
+                    format!("asset target {id:?} cannot resolve an asset file name")
+                })?;
+            let assets = vec![asset.clone()];
+            Ok((
+                MatrixTarget {
+                    id: id.to_owned(),
+                    machine,
+                    labels,
+                    os: os.to_owned(),
+                    arch: arch.to_owned(),
+                    triple: triple.to_owned(),
+                    asset,
+                },
+                assets,
+            ))
+        }
+    }
 }
 
 /// Runs the target's `prepare` and `build` commands.

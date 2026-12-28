@@ -2,16 +2,15 @@ use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail, ensure};
 use bok::Getter;
-use ctl_core::forge::github::GitHubClient;
-use ctl_core::forge::github::generated::client::{
-    GitGetTagParams, ReposGetReleaseByTagParams, ReposListReleasesParams,
-};
-use ctl_core::forge::github::generated::types::read::{
-    Release as ApiRelease, ReleaseAsset as ApiReleaseAsset, ReleaseAssetState,
+use ctl_core::forge::github::{
+    GitHubClient,
+    generated::{
+        client::{GitGetTagParams, ReposGetReleaseByTagParams, ReposListReleasesParams},
+        types::read::{Release as ApiRelease, ReleaseAsset as ApiReleaseAsset, ReleaseAssetState},
+    },
 };
 use serde::Deserialize;
-use verctl_core::repo::Repo;
-use verctl_core::stop;
+use verctl_core::{repo::Repo, stop};
 
 use crate::{block, client, drafts, lookup_failed};
 

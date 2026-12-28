@@ -2,8 +2,7 @@ mod assets;
 mod outputs;
 mod packslip;
 
-use std::fs;
-use std::path::Path;
+use std::{fs, path::Path};
 
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
@@ -14,9 +13,7 @@ use verctl_registry::Check;
 use verctl_test_support::{Root, Suite};
 
 use super::{Count, PUBLIC, Package, PackageState, Registry, group, state_of, uploads_listed};
-use crate::assets::MatrixTarget;
-use crate::publish;
-use crate::publisher::Upload;
+use crate::{assets::MatrixTarget, publish, publisher::Upload};
 
 fn entry(name: &str, version: &str) -> publish::Entry {
     publish::Entry {

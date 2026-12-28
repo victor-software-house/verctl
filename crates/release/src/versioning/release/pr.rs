@@ -1,20 +1,23 @@
-use std::collections::BTreeMap;
-use std::env;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    env,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail};
 use ctl_core::text::StrExt;
 use semver::Version;
-use verctl_core::changelog::{Commit, PullRequest};
-use verctl_core::config::{Changelog, Config, Proposal};
-use verctl_core::env::{github_server_url, version_branch};
-use verctl_core::fragment::{self, Fragment};
+use verctl_core::{
+    changelog::{Commit, PullRequest},
+    config::{Changelog, Config, Proposal},
+    env::{github_server_url, version_branch},
+    fragment::{self, Fragment},
+};
 use verctl_git::{self as git, BranchChange, PushOutcome, pull_request_number};
 use verctl_github::{self as github, AutoMergeMethod};
 
 use super::{pr_body_with_promoted, promoted_packages_in_body};
-use crate::forge;
-use crate::prepare::PlanEntry;
+use crate::{forge, prepare::PlanEntry};
 
 /// Where each fragment came from: the pull request that merged it, or the
 /// commit that added it.

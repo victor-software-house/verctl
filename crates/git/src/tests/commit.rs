@@ -6,8 +6,7 @@ use verctl_core::repo::Repo;
 use verctl_test_support::{Suite, TestRepo};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
-use super::staging::SIMPLE_CARGO;
-use super::{fixture, tree_names};
+use super::{fixture, staging::SIMPLE_CARGO, tree_names};
 use crate::IgnoredFiles;
 
 #[test]

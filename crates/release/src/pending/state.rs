@@ -1,5 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use anyhow::{Context, Result};
 use serde::Serialize;
@@ -8,8 +10,7 @@ use verctl_git::VersionCommit;
 use verctl_github::{self as github, ReleaseState};
 
 use super::{AssetJob, Commit, Package, Plan, Shortfall};
-use crate::assets::MatrixTarget;
-use crate::publish;
+use crate::{assets::MatrixTarget, publish};
 
 /// One package's state, before grouping.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,18 +219,18 @@ pub(super) fn group_with(
                         })
                         .collect::<Vec<_>>()
                         .join(&newline);
-                    AssetJob {
-                        commit: sha.clone(),
-                        id: target.id,
-                        labels: target.labels,
-                        tag,
-                        asset: target.asset,
-                        assets: files,
-                        asset_paths,
-                        macos_signing: signing,
-                        triple: target.triple,
-                        job_timeout_minutes: job_minutes,
-                    }
+                    AssetJob::builder()
+                        .commit(sha.clone())
+                        .id(target.id)
+                        .labels(target.labels)
+                        .tag(tag)
+                        .asset(target.asset)
+                        .assets(files)
+                        .asset_paths(asset_paths)
+                        .macos_signing(signing)
+                        .triple(target.triple)
+                        .job_timeout_minutes(job_minutes)
+                        .build()
                 }),
         );
         pending.commits.push(Commit {

@@ -1,11 +1,10 @@
 use indoc::{formatdoc, indoc};
 
-use super::branches::repo_with_next;
 use super::{
-    check_cmd, repo_with_origin_main, run, track_origin_main, write_changelog, write_crate,
+    branches::repo_with_next, check_cmd, repo_with_origin_main, run, track_origin_main,
+    write_changelog, write_crate,
 };
-use crate::common;
-use crate::common::{Root, Suite, TestRepo};
+use crate::common::{self, Root, Suite, TestRepo};
 
 fn write_fragment(root: &Root<'_>, name: &str, packages: &str) {
     root.file(

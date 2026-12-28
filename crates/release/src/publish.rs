@@ -4,23 +4,32 @@
 //! Cargo and bun are stock recipes, and other stacks work as well.
 //! How tags are named comes from `[tags].template`; see [`tags_for`].
 
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::Result;
-use bok::{EnumStr, With};
+use bok::{Builder, EnumStr, With};
 use serde::Serialize;
-use verctl_core::config::Config;
-use verctl_core::registry_token::{self, NewCrates, RegistryToken};
-use verctl_core::{bump, graph};
+use verctl_core::{
+    bump,
+    config::Config,
+    graph,
+    registry_token::{self, NewCrates, RegistryToken},
+};
 use verctl_git as git;
 use verctl_github::ReleaseList;
 use verctl_registry::{self as registry, CratesIo};
 
-use crate::pending::{self, Assets, pending};
-use crate::registry_check::{Proof, ProofRow};
-use crate::steps::StepRow;
-use crate::{Writes, publisher, release};
+use crate::{
+    Writes,
+    pending::{self, Assets, pending},
+    publisher,
+    registry_check::{Proof, ProofRow},
+    release,
+    steps::StepRow,
+};
 
 mod assets;
 mod bootstrap_defer;
@@ -95,7 +104,7 @@ pub struct Entry {
 }
 
 /// What a publish run did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Summary {
     /// One line per package.
     pub packages: Vec<Row>,
@@ -115,6 +124,22 @@ pub struct Row {
     pub via: String,
     /// `already` when the registry had this version. `None` otherwise.
     pub note: Option<String>,
+}
+
+impl Row {
+    pub(crate) fn new(
+        name: impl Into<String>,
+        version: impl Into<String>,
+        via: impl Into<String>,
+        note: Option<String>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            version: version.into(),
+            via: via.into(),
+            note,
+        }
+    }
 }
 
 /// Resolve each package's version, upload command, and the tags to release.
@@ -296,41 +321,52 @@ pub enum Outcome {
 }
 
 /// What a publish run did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Builder)]
+#[bok(no_to_builder)]
 #[non_exhaustive]
 pub struct Run {
     /// Whether there was anything to release.
     pub outcome: Outcome,
     /// The packages and Releases this run handled.
+    #[bok(default)]
     pub published: Summary,
     /// The proofs the operator allowed this run to go past.
+    #[bok(default)]
     pub allowed: Vec<Exemption>,
     /// Published, immutable Releases that lack declared assets and can take
     /// none.
+    #[bok(default)]
     pub shortfalls: Vec<pending::Shortfall>,
     /// One warning per Release that still lacks a declared asset after this
     /// run's uploads, such as `draft <url> lacks packslip.sigstore.json`. A
     /// draft that lacks one stays a draft, with no tag, for a rerun to finish.
+    #[bok(default)]
     pub warnings: Vec<String>,
     /// What the release proof found beyond a pass: its notices, the checks it
     /// skipped, and, in a dry run only, its failures. A run that created a
     /// crate leaves out that crate's `registry` notices, which it resolved.
     /// Empty when the run found nothing to release, which runs no proof.
+    #[bok(default)]
     pub proof: Vec<ProofRow>,
     /// The release proof of a real run that released, so a caller that
     /// resolves more of its notices reports the rest. `None` otherwise.
     pub checked: Option<Proof>,
     /// The crates the run created with the registry token, or, in a dry run,
     /// would create, by the name crates.io knows them.
+    #[bok(default)]
     pub created: Vec<String>,
     /// The crates missing from crates.io that caused this run to stage the
     /// draft Release and stop with [`Outcome::AwaitingBootstrap`].
+    #[bok(default)]
     pub awaiting_bootstrap: Vec<String>,
     /// Lifecycle steps evaluated during this release (`verify` and `released`).
+    #[bok(default)]
     pub steps: Vec<StepRow>,
 }
 
 /// Shared inputs for [`run_pending_with_burst`].
+#[derive(Builder)]
+#[bok(no_to_builder)]
 pub(crate) struct PendingRun<'a> {
     pub(crate) config: &'a Config,
     pub(crate) config_path: &'a Path,
@@ -616,19 +652,25 @@ fn apply_staged(
             uploaded.warnings,
         )
     };
-    stage_drafts_for_bootstrap(
-        &session,
-        drafts,
-        &owed,
-        bootstrap_defer::StagedReport {
-            packages,
-            allowed,
-            shortfalls,
-            warnings: upload_warnings,
-            steps: executed_steps,
-            proof: &proof,
-        },
-    )
+    let bootstrap_defer::StagedDrafts {
+        releases,
+        mut warnings,
+        awaiting_bootstrap,
+        proof,
+    } = stage_drafts_for_bootstrap(&session, drafts, &owed, &proof)?;
+    warnings.extend(upload_warnings);
+    Ok(Run {
+        outcome: Outcome::AwaitingBootstrap,
+        published: Summary { packages, releases },
+        allowed,
+        shortfalls,
+        warnings,
+        proof,
+        checked: None,
+        created: Vec::new(),
+        awaiting_bootstrap,
+        steps: executed_steps,
+    })
 }
 
 fn apply_release(
@@ -704,12 +746,12 @@ fn apply_release(
 
 impl From<&Entry> for Row {
     fn from(entry: &Entry) -> Self {
-        Self {
-            name: entry.name.clone(),
-            version: entry.version.clone(),
-            via: entry.label.clone(),
-            note: None,
-        }
+        Self::new(
+            entry.name.as_str(),
+            entry.version.as_str(),
+            entry.label.as_str(),
+            None,
+        )
     }
 }
 

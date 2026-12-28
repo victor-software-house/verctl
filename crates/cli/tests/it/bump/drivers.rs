@@ -1,11 +1,12 @@
 use indoc::indoc;
-use verctl::config::Config;
-use verctl::driver::{CommandSpec, Driver, Format};
-use verctl::fragment::parse_str;
-use verctl::prepare;
+use verctl::{
+    config::Config,
+    driver::{CommandSpec, Driver, Format},
+    fragment::parse_str,
+    prepare,
+};
 
-use crate::common;
-use crate::common::Suite;
+use crate::common::{self, Suite};
 
 #[test]
 fn detects_bun_from_lockfile() {

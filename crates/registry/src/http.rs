@@ -1,12 +1,16 @@
 /// Post-quantum TLS host policy and client factory.
 pub mod tls;
 
-use std::thread;
-use std::time::{Duration, SystemTime};
+use std::{
+    thread,
+    time::{Duration, SystemTime},
+};
 
 use anyhow::{Context, Error, Result, anyhow, bail};
-use reqwest::StatusCode;
-use reqwest::header::{AUTHORIZATION, HeaderValue};
+use reqwest::{
+    StatusCode,
+    header::{AUTHORIZATION, HeaderValue},
+};
 use tokio::runtime::Builder;
 use verctl_core::{http_date, lookup};
 

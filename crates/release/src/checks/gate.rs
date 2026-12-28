@@ -20,25 +20,28 @@
 //! [`Enforcement`] names how far the branch's rules enforce the gate, for
 //! `status`.
 
-use std::collections::BTreeSet;
-use std::path::Path;
-use std::time::{Duration, Instant};
-use std::{env, thread};
+use std::{
+    collections::BTreeSet,
+    env,
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use bok::With;
 use serde::Serialize;
-use verctl_core::config::Config;
-use verctl_core::env::EventPayload;
-use verctl_core::registry_token::NewCrates;
-use verctl_core::{bump, lookup};
+use verctl_core::{bump, config::Config, env::EventPayload, lookup, registry_token::NewCrates};
 use verctl_git as git;
 use verctl_github::{self as github, ReleaseList};
 use verctl_registry::Check;
 
-use crate::pending::{self, Assets, pending};
-use crate::versions::{self, Skip};
-use crate::{forge, publish, publisher, release};
+use crate::{
+    forge,
+    pending::{self, Assets, pending},
+    publish, publisher, release,
+    versions::{self, Skip},
+};
 
 mod rules;
 
@@ -90,30 +93,32 @@ impl Event {
     /// Returns an error when the event is a blocking one and its payload is
     /// unset, unreadable, not JSON, or lacks the object the event names.
     pub fn from_env() -> Result<Option<Self>> {
-        let Ok(name) = env::var("GITHUB_EVENT_NAME") else {
+        let Some((name, is_merge_group)) = env::var("GITHUB_EVENT_NAME").ok().and_then(|name| {
+            let is_merge_group = match name.as_str() {
+                "merge_group" => true,
+                "pull_request" | "pull_request_target" => false,
+                _ => return None,
+            };
+            Some((name, is_merge_group))
+        }) else {
             return Ok(None);
         };
-        if !matches!(
-            name.as_str(),
-            "pull_request" | "pull_request_target" | "merge_group"
-        ) {
-            return Ok(None);
-        }
         let payload = EventPayload::from_env()?
             .with_context(|| format!("a {name} event needs GITHUB_EVENT_PATH"))?;
-        if name == "merge_group" {
+        if is_merge_group {
             ensure!(
                 payload.merge_group_head_ref().is_some(),
                 "the merge_group event has no merge_group.head_ref"
             );
-            return Ok(Some(Self::MergeGroup {
+            Ok(Some(Self::MergeGroup {
                 pull_request: payload.queued_pull_request(),
-            }));
+            }))
+        } else {
+            let pull_request = payload
+                .pull_request_number()
+                .with_context(|| format!("the {name} event has no pull_request.number"))?;
+            Ok(Some(Self::PullRequest { pull_request }))
         }
-        let pull_request = payload
-            .pull_request_number()
-            .with_context(|| format!("the {name} event has no pull_request.number"))?;
-        Ok(Some(Self::PullRequest { pull_request }))
     }
 
     /// The pull request number associated with this event, if any.
@@ -315,45 +320,44 @@ pub(crate) fn check_for_registry(
     if config.packages.is_empty() {
         return Ok((Gate::Open, BTreeSet::new()));
     }
-    let event = Event::from_env()?;
-    let Some(token) = release::try_env_token()? else {
-        ensure!(
-            event.is_none(),
+    match (Event::from_env()?, release::try_env_token()?) {
+        (Some(_), None) => bail!(
             "the release gate reads the default branch's releases and workflow runs, and needs GITHUB_TOKEN"
-        );
-        return Ok((
+        ),
+        (None, None) => Ok((
             Gate::Unavailable {
                 reason: "no GITHUB_TOKEN or GH_TOKEN".to_owned(),
             },
             BTreeSet::new(),
-        ));
-    };
-    let Some(event) = event else {
-        return advisory(config, config_path, root, &token, settings);
-    };
-    let repo = forge::repo(root)?;
-    let tip = git::default_tip(root, &git::release_branch_candidates())?;
-    wait_for_release(&token, &repo, &config.release_workflow, &tip, settings.wait)?;
-    let (pending, post_tag_members) =
-        pending_default_releases(config, config_path, root, &token, settings.index)?;
-    if pending.is_empty() {
-        return Ok((Gate::Open, post_tag_members));
+        )),
+        (None, Some(token)) => advisory(config, config_path, root, &token, settings),
+        (Some(event), Some(token)) => {
+            let repo = forge::repo(root)?;
+            let tip = git::default_tip(root, &git::release_branch_candidates())?;
+            wait_for_release(&token, &repo, &config.release_workflow, &tip, settings.wait)?;
+            let (pending, post_tag_members) =
+                pending_default_releases(config, config_path, root, &token, settings.index)?;
+            if pending.is_empty() {
+                Ok((Gate::Open, post_tag_members))
+            } else {
+                let labels = event.labels(&token, &repo)?;
+                let gate = if labels.iter().any(|label| label == BYPASS_LABEL) {
+                    Gate::Bypassed { pending }
+                } else if labels.iter().any(|label| label == REPAIR_LABEL) {
+                    let disallowed = repair_disallowed_paths(root, config)?;
+                    ensure!(
+                        disallowed.is_empty(),
+                        "label `{REPAIR_LABEL}` only applies to release-plumbing changes, not: {paths}; move those edits to another pull request, or label this pull request `{BYPASS_LABEL}` for a release that can never complete",
+                        paths = disallowed.join(", "),
+                    );
+                    Gate::Repairing { pending }
+                } else {
+                    Gate::Blocked { pending }
+                };
+                Ok((gate, BTreeSet::new()))
+            }
+        }
     }
-    let labels = event.labels(&token, &repo)?;
-    let gate = if labels.iter().any(|label| label == BYPASS_LABEL) {
-        Gate::Bypassed { pending }
-    } else if labels.iter().any(|label| label == REPAIR_LABEL) {
-        let disallowed = repair_disallowed_paths(root, config)?;
-        ensure!(
-            disallowed.is_empty(),
-            "label `{REPAIR_LABEL}` only applies to release-plumbing changes, not: {paths}; move those edits to another pull request, or label this pull request `{BYPASS_LABEL}` for a release that can never complete",
-            paths = disallowed.join(", "),
-        );
-        Gate::Repairing { pending }
-    } else {
-        Gate::Blocked { pending }
-    };
-    Ok((gate, BTreeSet::new()))
 }
 
 /// The gate on an event that never fails it.

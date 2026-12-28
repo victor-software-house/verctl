@@ -1,6 +1,8 @@
-use std::fs::{Permissions, set_permissions};
-use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
+use std::{
+    fs::{Permissions, set_permissions},
+    io::Read,
+    os::unix::fs::PermissionsExt,
+};
 
 use flate2::read::DeflateDecoder;
 use indoc::indoc;

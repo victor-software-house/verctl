@@ -1,12 +1,13 @@
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
-use verctl::bump::{FirstRelease, apply, apply_with};
-use verctl::config::{Config, Prerelease};
-use verctl::fragment::{Bump, parse_str};
-use verctl::prepare;
+use verctl::{
+    bump::{FirstRelease, apply, apply_with},
+    config::{Config, Prerelease},
+    fragment::{Bump, parse_str},
+    prepare,
+};
 
-use crate::common;
-use crate::common::Suite;
+use crate::common::{self, Suite};
 
 #[rstest]
 #[case::open_rc_from_0x_minor("0.7.4", Bump::Minor, Some("rc"), "0.8.0-rc.1")]

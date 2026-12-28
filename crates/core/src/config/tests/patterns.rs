@@ -2,8 +2,8 @@ use anyhow::Result;
 use indoc::formatdoc;
 use rstest::rstest;
 
-use super::super::{ARITY, Config};
 use super::{PACKAGE, load};
+use crate::config::{ARITY, Config};
 
 /// Every arity a repo can write, in the spelling it writes it.
 #[test]

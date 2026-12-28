@@ -1,14 +1,12 @@
-use std::ffi::OsString;
-use std::path::Path;
+use std::{ffi::OsString, path::Path};
 
-use clap::CommandFactory;
-use clap::error::ErrorKind;
+use clap::{CommandFactory, error::ErrorKind};
 use rstest::rstest;
 use verctl_core::config::Attest;
 use verctl_registry::CRATES_IO_API;
 
-use super::super::{Cli, Command, ReleaseArgs, ReleaseStep, SubcommandOverrides};
 use super::parse;
+use crate::cli::{Cli, Command, ReleaseArgs, ReleaseStep, SubcommandOverrides};
 
 /// `release packslip` reads each plan value from its flag, and an
 /// `--attest` that is not `true`, `link`, or `false` fails to parse.

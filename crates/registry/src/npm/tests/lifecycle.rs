@@ -4,12 +4,17 @@ use rstest::rstest;
 use serde_json::json;
 use tokio::task::spawn_blocking;
 use verctl_test_support::Suite;
-use wiremock::matchers::{header, header_exists, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{header, header_exists, method, path},
+};
 
 use super::make_npm_tarball;
-use crate::npm::{NpmPublishOutcome, NpmWebSession, inspect_packed_tarball, npm_publish};
-use crate::{CRATES_IO_INDEX, Check, wait_listed_with_token};
+use crate::{
+    CRATES_IO_INDEX, Check,
+    npm::{NpmPublishOutcome, NpmWebSession, inspect_packed_tarball, npm_publish},
+    wait_listed_with_token,
+};
 
 #[tokio::test]
 async fn mock_publish_scopes_web_auth_header_to_interactive_sessions() {

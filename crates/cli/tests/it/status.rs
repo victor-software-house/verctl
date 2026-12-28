@@ -3,18 +3,20 @@ mod configs;
 mod output;
 mod tags;
 
-use std::fs;
-use std::path::Path;
+use std::{fs, path::Path};
 
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 use tokio::runtime::Builder;
-use wiremock::matchers::{method, path, path_regex};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path, path_regex},
+};
 
-use crate::common;
-use crate::common::mocks::github_not_found;
-use crate::common::{SnapshotScope, Suite, TestRepo, cargo_manifest as manifest, demo_root};
+use crate::common::{
+    self, SnapshotScope, Suite, TestRepo, cargo_manifest as manifest, demo_root,
+    mocks::github_not_found,
+};
 
 /// A GitHub that contains no tag and no Release, so every version a plan has is
 /// unpublished. Each tag in `never_asked` fails the test when the plan looks it

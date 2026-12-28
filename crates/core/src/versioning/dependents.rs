@@ -10,12 +10,13 @@
 //! `workspace:~`, `catalog:`, path-only, and `{ workspace = true }`) stay
 //! untouched.
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{Context, Result};
-use jsonc_parser::ParseOptions;
-use jsonc_parser::cst::{CstInputValue, CstObject, CstRootNode};
+use jsonc_parser::{
+    ParseOptions,
+    cst::{CstInputValue, CstObject, CstRootNode},
+};
 use semver::{Version, VersionReq};
 use toml_edit::{DocumentMut, Formatted, Item, TableLike, Value};
 
@@ -165,11 +166,10 @@ fn rewrite_cargo_version(
     bumped: &BTreeMap<String, Version>,
     rewrites: &mut Vec<Rewrite>,
 ) {
-    let Some(new_version) = bumped.get(dep_name) else {
-        return;
-    };
     let old_req = existing.value().clone();
-    let Some(new_req) = rewrite_cargo_req(&old_req, new_version) else {
+    let Some((new_version, new_req)) = bumped.get(dep_name).and_then(|new_version| {
+        rewrite_cargo_req(&old_req, new_version).map(|new_req| (new_version, new_req))
+    }) else {
         return;
     };
     let decor = existing.decor().clone();
@@ -235,13 +235,9 @@ fn rewrite_npm_section(
 /// admits `new_version`, preserving operator and component precision.
 pub(crate) fn rewrite_cargo_req(old_req: &str, new_version: &Version) -> Option<String> {
     let trimmed = old_req.trim();
-    if trimmed.is_empty() || trimmed == "*" {
-        return None;
-    }
+    (!trimmed.is_empty() && trimmed != "*").then_some(())?;
     let parsed = VersionReq::parse(trimmed).ok()?;
-    if parsed.matches(new_version) {
-        return None;
-    }
+    (!parsed.matches(new_version)).then_some(())?;
     let (op, rest) = split_simple_op(trimmed);
     let candidate = format_preserved(op, rest, new_version, "");
     if VersionReq::parse(&candidate).is_ok_and(|req| req.matches(new_version)) {
@@ -255,7 +251,7 @@ pub(crate) fn rewrite_cargo_req(old_req: &str, new_version: &Version) -> Option<
 /// explicit range that no longer admits `new_version`.
 pub(crate) fn rewrite_npm_req(old_req: &str, new_version: &Version) -> Option<String> {
     let trimmed = old_req.trim();
-    if trimmed.is_empty()
+    let skip = trimmed.is_empty()
         || trimmed == "*"
         || trimmed == "latest"
         || matches!(trimmed, "workspace:*" | "workspace:^" | "workspace:~")
@@ -263,10 +259,8 @@ pub(crate) fn rewrite_npm_req(old_req: &str, new_version: &Version) -> Option<St
         || trimmed.starts_with("file:")
         || trimmed.starts_with("link:")
         || trimmed.starts_with("git")
-        || trimmed.starts_with("http")
-    {
-        return None;
-    }
+        || trimmed.starts_with("http");
+    (!skip).then_some(())?;
     let (ws_prefix, inner) = trimmed
         .strip_prefix("workspace:")
         .map_or(("", trimmed), |rest| ("workspace:", rest));
@@ -284,9 +278,7 @@ pub(crate) fn rewrite_npm_req(old_req: &str, new_version: &Version) -> Option<St
     } else {
         parse_npm_alternatives(inner)?
     };
-    if alternatives.iter().any(|req| req.matches(new_version)) {
-        return None;
-    }
+    (!alternatives.iter().any(|req| req.matches(new_version))).then_some(())?;
     let candidate = format_preserved(op, rest, new_version, "^");
     let check_candidate = if is_bare_partial { format!("~{candidate}") } else { candidate.clone() };
     let final_inner =
@@ -339,18 +331,16 @@ fn format_preserved(op: &str, rest: &str, new_version: &Version, fallback_op: &s
         && rest
             .split('.')
             .all(|part| !part.is_empty() && part.chars().all(|ch| ch.is_ascii_digit()));
-    if !is_plain_version {
-        return format!("{fallback_op}{new_version}");
-    }
-    if !new_version.pre.is_empty() {
-        return format!("{op}{new_version}");
-    }
-    match rest.split('.').count() {
-        1 if new_version.major > 0 => format!("{op}{}", new_version.major),
-        1 | 2 if new_version.major > 0 || new_version.minor > 0 => {
-            format!("{op}{}.{}", new_version.major, new_version.minor)
-        }
-        _ => format!("{op}{new_version}"),
+    match (is_plain_version, new_version.pre.is_empty()) {
+        (false, _) => format!("{fallback_op}{new_version}"),
+        (true, false) => format!("{op}{new_version}"),
+        (true, true) => match rest.split('.').count() {
+            1 if new_version.major > 0 => format!("{op}{}", new_version.major),
+            1 | 2 if new_version.major > 0 || new_version.minor > 0 => {
+                format!("{op}{}.{}", new_version.major, new_version.minor)
+            }
+            _ => format!("{op}{new_version}"),
+        },
     }
 }
 

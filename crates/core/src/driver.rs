@@ -1,10 +1,10 @@
-use std::fs;
-use std::io::ErrorKind;
-use std::path::Path;
+use std::{fs, io::ErrorKind, path::Path};
 
 use anyhow::{Context, Result, anyhow, bail};
-use jsonc_parser::ParseOptions;
-use jsonc_parser::cst::{CstInputValue, CstObject, CstRootNode};
+use jsonc_parser::{
+    ParseOptions,
+    cst::{CstInputValue, CstObject, CstRootNode},
+};
 use semver::Version;
 use toml_edit::{DocumentMut, Item, value};
 
@@ -72,12 +72,12 @@ fn read_version_file(raw: &str) -> Result<String> {
         .strip_suffix('\n')
         .map_or(raw, |line| line.strip_suffix('\r').unwrap_or(line));
     if line.is_empty() {
-        return Ok("0.0.0".to_owned());
+        Ok("0.0.0".to_owned())
+    } else if Version::parse(line).is_ok() {
+        Ok(line.to_owned())
+    } else {
+        bail!("contains {raw:?}, not one version and a newline")
     }
-    if Version::parse(line).is_ok() {
-        return Ok(line.to_owned());
-    }
-    bail!("contains {raw:?}, not one version and a newline")
 }
 
 /// How a package's version is read and written.
@@ -388,29 +388,22 @@ fn json_string_at(root: &CstRootNode, path: &str) -> Option<String> {
 }
 
 fn json_set_string(root: &CstRootNode, path: &str, new_version: &str) -> bool {
-    let Some(object) = root.object_value() else {
-        return false;
-    };
     let (parent_path, field) = split_json_path(path);
-    let parent = match parent_path {
-        Some(parent) => match json_object_at(&object, parent) {
-            Some(parent) => parent,
-            None => return false,
-        },
-        None => object,
-    };
-    let Some(prop) = parent.get(field) else {
-        return false;
-    };
-    if prop
-        .value()
-        .and_then(|value| value.as_string_lit())
-        .is_none()
-    {
-        return false;
-    }
-    prop.set_value(CstInputValue::String(new_version.to_owned()));
-    true
+    root.object_value()
+        .and_then(|object| match parent_path {
+            Some(parent) => json_object_at(&object, parent),
+            None => Some(object),
+        })
+        .and_then(|parent| parent.get(field))
+        .filter(|prop| {
+            prop.value()
+                .and_then(|value| value.as_string_lit())
+                .is_some()
+        })
+        .is_some_and(|prop| {
+            prop.set_value(CstInputValue::String(new_version.to_owned()));
+            true
+        })
 }
 
 fn split_json_path(path: &str) -> (Option<&str>, &str) {

@@ -1,13 +1,14 @@
-use std::fs::{self, Permissions};
-use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
-use std::process::Command;
+use std::{
+    fs::{self, Permissions},
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    process::Command,
+};
 
 use indoc::indoc;
 
 use super::files_root;
-use crate::common;
-use crate::common::{Suite, TestRepo};
+use crate::common::{self, Suite, TestRepo};
 
 /// A repository that signs a packslip: one target, and a manifest git tracks.
 fn packslip_root<'suite>(suite: &'suite Suite, name: &str) -> TestRepo<'suite> {

@@ -8,8 +8,11 @@ use ctl_core::prelude::*;
 #[cfg(target_env = "musl")]
 use mimalloc::MiMalloc;
 use semver::Version;
-use verctl::cli::{Cli, Command, ReleaseStep};
-use verctl::{app, env as ver_env};
+use verctl::{
+    app,
+    cli::{Cli, Command, ReleaseStep},
+    env as ver_env,
+};
 
 mod commands;
 mod presentation;

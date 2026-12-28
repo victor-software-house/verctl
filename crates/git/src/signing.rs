@@ -4,13 +4,13 @@
 
 #[cfg(unix)]
 use std::fs::Permissions;
-use std::path::PathBuf;
-use std::time::Duration;
-use std::{env, fs};
+use std::{env, fs, path::PathBuf, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
-use gix::bstr::ByteSlice;
-use gix::objs::{Commit, WriteTo as _};
+use gix::{
+    bstr::ByteSlice,
+    objs::{Commit, WriteTo as _},
+};
 use tempfile::NamedTempFile;
 use verctl_core::process;
 

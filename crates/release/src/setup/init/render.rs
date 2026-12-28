@@ -2,8 +2,7 @@
 //! `.github/workflows/release.yml`, `.config/packslip.toml`, and
 //! `.changeset/README.md`.
 
-use std::fmt::Write as _;
-use std::path::Path;
+use std::{fmt::Write as _, path::Path};
 
 use anyhow::{Context, Result, bail, ensure};
 use ctl_core::formatdoc;

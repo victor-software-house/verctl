@@ -44,15 +44,15 @@ impl Skip {
             return Ok(Self::VersionBranch);
         }
         if github::event_is_merge_group() {
-            return Ok(Self::MergeQueue);
+            Ok(Self::MergeQueue)
+        } else if github::pull_request_is_version_pr()? {
+            // Detached Actions checkout: the pull request's head repository,
+            // head branch, and live base, read from the API. Not
+            // GITHUB_HEAD_REF / GITHUB_REF_NAME.
+            Ok(Self::VersionBranch)
+        } else {
+            Ok(Self::None)
         }
-        // Detached Actions checkout: the pull request's head repository, head
-        // branch, and live base, read from the API. Not GITHUB_HEAD_REF /
-        // GITHUB_REF_NAME.
-        if github::pull_request_is_version_pr()? {
-            return Ok(Self::VersionBranch);
-        }
-        Ok(Self::None)
     }
 
     /// The name reported for a skipped run, or `None` when nothing is skipped.
@@ -110,6 +110,7 @@ pub struct Report {
     pub rows: Vec<Row>,
     /// Each rule skipped because the config at the merge-base does not load,
     /// naming the rule and the load error. Empty when no rule was skipped.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notices: Vec<String>,
 }
 
@@ -187,11 +188,21 @@ pub fn report(root: &Path, config: &Config, inputs: &content::Inputs) -> Result<
     if on_version_branch(root) {
         let notices = content::check(root, config, inputs, &candidates)?;
         let report = report_with(root, config, Skip::VersionBranch, &[], &[])?;
-        return Ok(Report { notices, ..report });
+        Ok(Report { notices, ..report })
+    } else {
+        report_non_version_branch(root, config, inputs, &candidates)
     }
+}
+
+fn report_non_version_branch(
+    root: &Path,
+    config: &Config,
+    inputs: &content::Inputs,
+    candidates: &[String],
+) -> Result<Report> {
     let release_candidates = git::release_branch_candidates();
-    let report = report_with(root, config, Skip::None, &candidates, &release_candidates)?;
-    let Some(base) = MergeBase::read(root, &candidates)? else {
+    let report = report_with(root, config, Skip::None, candidates, &release_candidates)?;
+    let Some(base) = MergeBase::read(root, candidates)? else {
         return Ok(report);
     };
     let found = pull_request::problems(root, config, inputs, &base, &release_candidates)?;
@@ -201,31 +212,34 @@ pub fn report(root: &Path, config: &Config, inputs: &content::Inputs) -> Result<
         && report.drifted().is_empty()
         && !content::removes_fragment(&base, inputs)?
     {
-        return Ok(Report { notices, ..report });
-    }
-    let skip = Skip::from_env(root)?;
-    match skip {
-        Skip::VersionBranch => notices.extend(content::check(root, config, inputs, &candidates)?),
-        Skip::None if !problems.is_empty() => {
-            let count = problems.len();
-            let list = problems.join("\n");
-            bail!(
-                "{}",
-                formatdoc! {"
-                    this pull request makes {count} change(s) only the Version PR may make:
-                    {list}"}
-            );
+        Ok(Report { notices, ..report })
+    } else {
+        let skip = Skip::from_env(root)?;
+        match skip {
+            Skip::VersionBranch => {
+                notices.extend(content::check(root, config, inputs, candidates)?);
+            }
+            Skip::None if !problems.is_empty() => {
+                let count = problems.len();
+                let list = problems.join("\n");
+                bail!(
+                    "{}",
+                    formatdoc! {"
+                        this pull request makes {count} change(s) only the Version PR may make:
+                        {list}"}
+                );
+            }
+            Skip::None | Skip::Ci | Skip::MergeQueue => {}
         }
-        Skip::None | Skip::Ci | Skip::MergeQueue => {}
+        Ok(match skip.label() {
+            Some(label) => Report {
+                skip: Some(label.into()),
+                rows: Vec::new(),
+                notices,
+            },
+            None => Report { notices, ..report },
+        })
     }
-    Ok(match skip.label() {
-        Some(label) => Report {
-            skip: Some(label.into()),
-            rows: Vec::new(),
-            notices,
-        },
-        None => Report { notices, ..report },
-    })
 }
 
 /// [`report`] with the skip given, and the candidates for the pull request's

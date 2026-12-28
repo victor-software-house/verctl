@@ -3,15 +3,12 @@
 
 mod lockfiles;
 
-use std::path::Path;
-use std::process::Output;
+use std::{path::Path, process::Output};
 
 use indoc::{formatdoc, indoc};
-use verctl::config::Config;
-use verctl::publish;
+use verctl::{config::Config, publish};
 
-use crate::common;
-use crate::common::{SnapshotScope, Suite, TestRepo};
+use crate::common::{self, SnapshotScope, Suite, TestRepo};
 
 fn write_min(repo: &TestRepo<'_>, extra: &str) {
     let _ = common::write_config(

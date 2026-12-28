@@ -1,8 +1,7 @@
 use indoc::indoc;
 
 use super::{entries, files_root, json, run};
-use crate::common;
-use crate::common::{Root, Suite, TestRepo};
+use crate::common::{self, Root, Suite, TestRepo};
 
 const VENDORED: &str = indoc! {r"
     runners:

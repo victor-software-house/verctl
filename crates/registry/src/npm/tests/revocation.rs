@@ -2,11 +2,12 @@ use std::sync::{Arc, Mutex};
 
 use rstest::rstest;
 use serde_json::json;
-use tokio::runtime::Builder;
-use tokio::task::spawn_blocking;
+use tokio::{runtime::Builder, task::spawn_blocking};
 use verctl_test_support::SnapshotScope;
-use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{header, method, path},
+};
 
 use crate::npm::{NpmTokenRevocation, NpmWebSession, revoke_web_token};
 

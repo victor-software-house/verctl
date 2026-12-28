@@ -1,19 +1,25 @@
 //! OS-native child process timeout and abort waiting (`kqueue` on macOS,
 //! `pidfd_open` + `poll` on Linux, polling fallback elsewhere).
 
-use std::io::{self, ErrorKind, PipeReader, PipeWriter};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use std::cmp::Ordering as CmpOrdering;
 #[cfg(target_os = "linux")]
 use std::os::fd::RawFd;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
-use std::process::{Child, Command, ExitStatus};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 #[cfg(not(target_os = "macos"))]
 use std::thread;
-use std::time::{Duration, Instant};
+use std::{
+    io::{self, ErrorKind, PipeReader, PipeWriter},
+    process::{Child, Command, ExitStatus},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 #[cfg(unix)]
 use libc::pid_t;
@@ -123,6 +129,27 @@ pub(super) fn wait_child(
     }
 }
 
+/// Result of checking abort, child exit, and timeout deadline before blocking.
+enum PollStep {
+    Ready(WaitOutcome),
+    Remaining(Duration),
+}
+
+fn poll_step(child: &mut Child, deadline: Instant, abort: &AbortSignal) -> io::Result<PollStep> {
+    if abort.is_exceeded() {
+        Ok(PollStep::Ready(WaitOutcome::Exceeded))
+    } else if let Some(status) = child.try_wait()? {
+        Ok(PollStep::Ready(WaitOutcome::Exited(status)))
+    } else {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        Ok(if remaining.is_zero() {
+            PollStep::Ready(WaitOutcome::TimedOut)
+        } else {
+            PollStep::Remaining(remaining)
+        })
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn wait_os(
     child: &mut Child,
@@ -130,8 +157,7 @@ fn wait_os(
     abort: &AbortSignal,
     abort_reader: &PipeReader,
 ) -> io::Result<WaitOutcome> {
-    use std::io::Error;
-    use std::ptr;
+    use std::{io::Error, ptr};
 
     use libc::{c_long, time_t};
 
@@ -194,16 +220,10 @@ fn wait_os(
     let deadline = Instant::now() + timeout;
     let mut registered = false;
     loop {
-        if abort.is_exceeded() {
-            return Ok(WaitOutcome::Exceeded);
-        }
-        if let Some(status) = child.try_wait()? {
-            return Ok(WaitOutcome::Exited(status));
-        }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Ok(WaitOutcome::TimedOut);
-        }
+        let remaining = match poll_step(child, deadline, abort)? {
+            PollStep::Ready(outcome) => return Ok(outcome),
+            PollStep::Remaining(remaining) => remaining,
+        };
         let ts = libc::timespec {
             tv_sec: time_t::try_from(remaining.as_secs()).unwrap_or(time_t::MAX),
             tv_nsec: c_long::from(remaining.subsec_nanos()),
@@ -229,29 +249,33 @@ fn wait_os(
             }
         };
         registered = true;
-        if count < 0 {
-            let err = Error::last_os_error();
-            if err.kind() == ErrorKind::Interrupted {
-                continue;
+        match count.cmp(&0) {
+            CmpOrdering::Less => {
+                let err = Error::last_os_error();
+                match (err.kind(), err.raw_os_error()) {
+                    (ErrorKind::Interrupted, _) => {}
+                    (_, Some(libc::ESRCH)) => return Ok(WaitOutcome::Exited(child.wait()?)),
+                    _ => return Err(err),
+                }
             }
-            if err.raw_os_error() == Some(libc::ESRCH) {
-                return Ok(WaitOutcome::Exited(child.wait()?));
+            CmpOrdering::Equal => return Ok(WaitOutcome::TimedOut),
+            CmpOrdering::Greater => {
+                let ready = usize::try_from(count).unwrap_or(0).min(events.len());
+                let outcome = if abort.is_exceeded() {
+                    Some(WaitOutcome::Exceeded)
+                } else if events
+                    .iter()
+                    .take(ready)
+                    .any(|event| event.filter == libc::EVFILT_PROC)
+                {
+                    Some(WaitOutcome::Exited(child.wait()?))
+                } else {
+                    None
+                };
+                if let Some(outcome) = outcome {
+                    return Ok(outcome);
+                }
             }
-            return Err(err);
-        }
-        if count == 0 {
-            return Ok(WaitOutcome::TimedOut);
-        }
-        if abort.is_exceeded() {
-            return Ok(WaitOutcome::Exceeded);
-        }
-        let ready = usize::try_from(count).unwrap_or(0).min(events.len());
-        if events
-            .iter()
-            .take(ready)
-            .any(|event| event.filter == libc::EVFILT_PROC)
-        {
-            return Ok(WaitOutcome::Exited(child.wait()?));
         }
     }
 }
@@ -279,13 +303,11 @@ fn wait_os(
     };
     if raw_pidfd < 0 {
         let err = Error::last_os_error();
-        if err.raw_os_error() == Some(libc::ESRCH) {
-            return Ok(WaitOutcome::Exited(child.wait()?));
-        }
-        if matches!(err.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) {
-            return wait_polling(child, timeout, abort);
-        }
-        return Err(err);
+        return match err.raw_os_error() {
+            Some(libc::ESRCH) => Ok(WaitOutcome::Exited(child.wait()?)),
+            Some(libc::ENOSYS | libc::EPERM) => wait_polling(child, timeout, abort),
+            Some(_) | None => Err(err),
+        };
     }
     let pidfd_raw = RawFd::try_from(raw_pidfd).map_err(Error::other)?;
     let pidfd = {
@@ -301,16 +323,10 @@ fn wait_os(
 
     let deadline = Instant::now() + timeout;
     loop {
-        if abort.is_exceeded() {
-            return Ok(WaitOutcome::Exceeded);
-        }
-        if let Some(status) = child.try_wait()? {
-            return Ok(WaitOutcome::Exited(status));
-        }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Ok(WaitOutcome::TimedOut);
-        }
+        let remaining = match poll_step(child, deadline, abort)? {
+            PollStep::Ready(outcome) => return Ok(outcome),
+            PollStep::Remaining(remaining) => remaining,
+        };
         let max_ms = u128::from(i32::MAX.unsigned_abs());
         let timeout_ms = i32::try_from(remaining.as_millis().min(max_ms)).unwrap_or(i32::MAX);
         let mut fds = [
@@ -335,21 +351,26 @@ fn wait_os(
                 libc::poll(fds.as_mut_ptr(), 2, timeout_ms)
             }
         };
-        if count < 0 {
-            let err = Error::last_os_error();
-            if err.kind() == ErrorKind::Interrupted {
-                continue;
+        match count.cmp(&0) {
+            CmpOrdering::Less => {
+                let err = Error::last_os_error();
+                if err.kind() != ErrorKind::Interrupted {
+                    return Err(err);
+                }
             }
-            return Err(err);
-        }
-        if count == 0 {
-            return Ok(WaitOutcome::TimedOut);
-        }
-        if abort.is_exceeded() || fds[1].revents != 0 {
-            return Ok(WaitOutcome::Exceeded);
-        }
-        if fds[0].revents != 0 {
-            return Ok(WaitOutcome::Exited(child.wait()?));
+            CmpOrdering::Equal => return Ok(WaitOutcome::TimedOut),
+            CmpOrdering::Greater => {
+                let outcome = if abort.is_exceeded() || fds[1].revents != 0 {
+                    Some(WaitOutcome::Exceeded)
+                } else if fds[0].revents != 0 {
+                    Some(WaitOutcome::Exited(child.wait()?))
+                } else {
+                    None
+                };
+                if let Some(outcome) = outcome {
+                    return Ok(outcome);
+                }
+            }
         }
     }
 }
@@ -372,16 +393,11 @@ pub(super) fn wait_polling(
 ) -> io::Result<WaitOutcome> {
     let deadline = Instant::now() + timeout;
     loop {
-        if abort.is_exceeded() {
-            return Ok(WaitOutcome::Exceeded);
+        match poll_step(child, deadline, abort)? {
+            PollStep::Ready(outcome) => return Ok(outcome),
+            PollStep::Remaining(remaining) => {
+                thread::sleep(remaining.min(Duration::from_millis(10)));
+            }
         }
-        if let Some(status) = child.try_wait()? {
-            return Ok(WaitOutcome::Exited(status));
-        }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Ok(WaitOutcome::TimedOut);
-        }
-        thread::sleep(remaining.min(Duration::from_millis(10)));
     }
 }

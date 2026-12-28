@@ -15,24 +15,31 @@
 //! them, and no other version.
 //! `status` lists them, and `release` releases them from HEAD.
 
-use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    fmt,
+    path::Path,
+};
 
 use anyhow::{Context, Result};
+use bok::Builder;
 use serde::Serialize;
-use verctl_core::config::{Config, MacosSigning, PackageSpec};
-use verctl_core::driver::Driver;
-use verctl_core::registry_token::{NewCrates, RegistryToken};
-use verctl_core::{bump, stop};
+use verctl_core::{
+    bump,
+    config::{Config, MacosSigning, PackageSpec},
+    driver::Driver,
+    registry_token::{NewCrates, RegistryToken},
+    stop,
+};
 use verctl_git::{self as git, VersionCommit};
 use verctl_github::{self as github, ReleaseList, ReleaseState};
 use verctl_registry::{self as registry, Check, IndexStatus};
 
-use crate::assets::MatrixTarget;
-use crate::publisher::Upload;
-use crate::{forge, publish, publisher};
+use crate::{
+    assets::MatrixTarget,
+    forge, publish,
+    publisher::{self, Upload},
+};
 
 mod cargo;
 mod head;
@@ -76,7 +83,8 @@ pub struct Plan {
 /// A release whose registries list some, but not all, of the uploads that
 /// have a registry check, such as a run that crates.io stopped with a 429
 /// partway through.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Builder)]
+#[bok(no_to_builder)]
 #[non_exhaustive]
 pub struct Partial {
     /// The release tag.
@@ -169,7 +177,8 @@ pub struct Package {
 }
 
 /// One asset job: a target whose assets the Release lacks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Builder)]
+#[bok(no_to_builder)]
 #[non_exhaustive]
 pub struct AssetJob {
     /// The commit the job checks out.

@@ -1,11 +1,7 @@
-use std::collections::BTreeMap;
-use std::env;
-use std::path::Path;
-use std::time::Duration;
+use std::{collections::BTreeMap, env, path::Path, time::Duration};
 
 use anyhow::{Context as _, Result, anyhow, ensure};
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table};
 use verctl_core::config::{self, Attest};

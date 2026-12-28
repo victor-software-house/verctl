@@ -1,16 +1,14 @@
-use std::collections::BTreeMap;
-use std::fmt;
-use std::path::Path;
+use std::{collections::BTreeMap, fmt, path::Path};
 
 use anyhow::{Context, Result};
-use serde::de::{IgnoredAny, MapAccess, Visitor};
-use serde::{Deserialize, Deserializer};
-use verctl_core::config::Assets;
-use verctl_core::publisher_spec::RELEASE_ONLY;
+use serde::{
+    Deserialize, Deserializer,
+    de::{IgnoredAny, MapAccess, Visitor},
+};
+use verctl_core::{config::Assets, publisher_spec::RELEASE_ONLY};
 
 use super::state::target_outputs;
-use crate::assets::MatrixTarget;
-use crate::forge;
+use crate::{assets::MatrixTarget, forge};
 
 #[cfg(test)]
 pub(super) fn checked_targets(

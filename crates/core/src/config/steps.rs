@@ -3,9 +3,7 @@
 use garde::Validate;
 use serde::Deserialize;
 
-use super::Config;
-use super::validate::non_empty_hook_argv;
-use super::validate_steps::inside_the_repo_str;
+use super::{Config, validate::non_empty_hook_argv, validate_steps::inside_the_repo_str};
 
 /// One named extension step declared under `steps` in `.config/ver.toml`.
 ///

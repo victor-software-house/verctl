@@ -3,10 +3,12 @@ use std::path::PathBuf;
 use clap::{Args, ValueEnum, ValueHint};
 use ctl_core::DryRunArgs;
 use verctl_core::config::Prerelease;
-use verctl_release::Writes;
-use verctl_release::init::{
-    BuiltinTarget, ConfigFormat, ConflictPolicy, FileSelection, InitOptions, PackslipMode,
-    RepoInspection,
+use verctl_release::{
+    Writes,
+    init::{
+        BuiltinTarget, ConfigFormat, ConflictPolicy, FileSelection, InitOptions, PackslipMode,
+        RepoInspection,
+    },
 };
 
 /// Configuration file format accepted by `--config-format`.

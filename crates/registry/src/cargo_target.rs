@@ -1,5 +1,7 @@
-use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
 use toml_edit::{DocumentMut, Item};
@@ -86,10 +88,11 @@ pub fn cargo_target(
         return Ok(CargoTarget::Other);
     }
     let raw = fs::read_to_string(manifest).with_context(|| manifest.display().to_string())?;
-    let Ok(document) = raw.parse::<DocumentMut>() else {
-        return Ok(CargoTarget::Unknown);
-    };
-    Ok(with_default(manifest_publish(&document), cwd, env))
+    Ok(raw
+        .parse::<DocumentMut>()
+        .map_or(CargoTarget::Unknown, |document| {
+            with_default(manifest_publish(&document), cwd, env)
+        }))
 }
 
 /// Where the stock cargo publisher would publish a workspace member, from the
@@ -137,24 +140,25 @@ fn with_default(manifest: CargoTarget, cwd: &Path, env: &CargoEnv) -> CargoTarge
 
 /// What the manifest's `package.publish` specifies.
 fn manifest_publish(document: &DocumentMut) -> CargoTarget {
-    let Some(publish) = document
+    document
         .get("package")
         .and_then(|package| package.get("publish"))
-    else {
-        return CargoTarget::CratesIo;
-    };
-    if let Some(allowed) = publish.as_bool() {
-        return if allowed { CargoTarget::CratesIo } else { CargoTarget::Other };
-    }
-    if let Some(registries) = publish.as_array() {
-        let names: Vec<Option<&str>> = registries.iter().map(|name| name.as_str()).collect();
-        return if names == [Some(CRATES_IO)] {
-            CargoTarget::CratesIo
-        } else {
-            CargoTarget::Other
-        };
-    }
-    CargoTarget::Unknown
+        .map_or(CargoTarget::CratesIo, |publish| {
+            match (publish.as_bool(), publish.as_array()) {
+                (Some(true), _) => CargoTarget::CratesIo,
+                (Some(false), _) => CargoTarget::Other,
+                (None, Some(registries)) => {
+                    let names: Vec<Option<&str>> =
+                        registries.iter().map(|name| name.as_str()).collect();
+                    if names == [Some(CRATES_IO)] {
+                        CargoTarget::CratesIo
+                    } else {
+                        CargoTarget::Other
+                    }
+                }
+                (None, None) => CargoTarget::Unknown,
+            }
+        })
 }
 
 /// The `registry.default` Cargo resolves.
@@ -188,23 +192,22 @@ fn config_default(dir: &Path) -> DefaultRegistry {
     else {
         return DefaultRegistry::Unset;
     };
-    let Ok(raw) = fs::read_to_string(&path) else {
-        return DefaultRegistry::Unknown;
-    };
-    let Ok(document) = raw.parse::<DocumentMut>() else {
-        return DefaultRegistry::Unknown;
-    };
-    if document.contains_key("include") {
-        return DefaultRegistry::Unknown;
-    }
-    match document
-        .get("registry")
-        .and_then(|registry| registry.get("default"))
-    {
-        None => DefaultRegistry::Unset,
-        Some(Item::Value(value)) => value.as_str().map_or(DefaultRegistry::Unknown, |name| {
-            DefaultRegistry::Named(name.to_owned())
-        }),
-        Some(_) => DefaultRegistry::Unknown,
-    }
+    fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| raw.parse::<DocumentMut>().ok())
+        .filter(|document| !document.contains_key("include"))
+        .map_or(DefaultRegistry::Unknown, |document| {
+            match document
+                .get("registry")
+                .and_then(|registry| registry.get("default"))
+            {
+                None => DefaultRegistry::Unset,
+                Some(Item::Value(value)) => {
+                    value.as_str().map_or(DefaultRegistry::Unknown, |name| {
+                        DefaultRegistry::Named(name.to_owned())
+                    })
+                }
+                Some(_) => DefaultRegistry::Unknown,
+            }
+        })
 }

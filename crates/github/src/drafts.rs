@@ -1,13 +1,18 @@
 //! Draft Release lookup, creation, stop-record updates, and publishing.
 
 use anyhow::{Context, Result, ensure};
-use ctl_core::forge::github::GitHubClient;
-use ctl_core::forge::github::generated::client::{
-    ReposCreateReleaseParams, ReposDeleteReleaseParams, ReposGetReleaseParams,
-    ReposUpdateReleaseParams,
-};
-use ctl_core::forge::github::generated::types::{
-    ReposCreateReleaseBody, ReposCreateReleaseBodyMakeLatest as MakeLatest, ReposUpdateReleaseBody,
+use ctl_core::forge::github::{
+    GitHubClient,
+    generated::{
+        client::{
+            ReposCreateReleaseParams, ReposDeleteReleaseParams, ReposGetReleaseParams,
+            ReposUpdateReleaseParams,
+        },
+        types::{
+            ReposCreateReleaseBody, ReposCreateReleaseBodyMakeLatest as MakeLatest,
+            ReposUpdateReleaseBody,
+        },
+    },
 };
 
 use crate::{DraftState, NewRelease, ReleaseRecord, Repo, Stage, release_error};

@@ -1,17 +1,18 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, anyhow, bail};
-use gix::bstr::ByteSlice;
-use gix::objs::tree::EntryKind;
-use gix::shallow::Commits;
-use gix::{Id, ObjectId};
+use gix::{Id, ObjectId, bstr::ByteSlice, objs::tree::EntryKind, shallow::Commits};
 use semver::Version;
 use verctl_core::lookup;
 
-use crate::discover;
-use crate::merge_base::{blob_at, git_path};
-use crate::remote::shallow_hint;
+use crate::{
+    discover,
+    merge_base::{blob_at, git_path},
+    remote::shallow_hint,
+};
 
 /// The commit that added a file, as the changelog names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -495,15 +496,27 @@ fn merged_release(
     wanted: &str,
     version_at: &dyn Fn(&gix::Commit<'_>) -> Result<PackageFile>,
 ) -> Result<Option<VersionCommit>> {
-    let Ok(tagged) = ObjectId::from_hex(sha.as_bytes()) else {
+    let Some((commit, &head)) = ObjectId::from_hex(sha.as_bytes())
+        .ok()
+        .and_then(|id| repo.find_commit(id).ok())
+        .zip(line.first())
+    else {
         return Ok(None);
     };
-    let Ok(commit) = repo.find_commit(tagged) else {
-        return Ok(None);
-    };
+    let tagged = commit.id().detach();
     if !version_at(&commit)?.is_release_of(wanted) {
         return Ok(None);
     }
+    bisect_merge_depth(repo, line, sha, tagged, head)
+}
+
+fn bisect_merge_depth(
+    repo: &gix::Repository,
+    line: &[ObjectId],
+    sha: &str,
+    tagged: ObjectId,
+    head: ObjectId,
+) -> Result<Option<VersionCommit>> {
     let shallow = repo.is_shallow().context("read the shallow boundary")?;
     let cache = repo.commit_graph_if_enabled()?;
     let mut graph = repo.revision_graph(cache.as_ref());
@@ -522,9 +535,6 @@ fn merged_release(
             )));
         }
         Ok(found)
-    };
-    let Some(&head) = line.first() else {
-        return Ok(None);
     };
     if !contains(head)? {
         return Ok(None);

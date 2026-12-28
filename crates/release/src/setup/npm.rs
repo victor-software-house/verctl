@@ -9,26 +9,34 @@
 //! challenges, waits for packument and tarball visibility, and registers
 //! GitHub Actions OIDC trusted publishers with spacing between `/trust` calls.
 
-use std::collections::BTreeMap;
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::Duration;
-use std::{env, thread};
+use std::{
+    collections::BTreeMap,
+    env,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail};
 use verctl_core::config::Config;
 use verctl_github::Repo;
-use verctl_registry::npm::{
-    GithubTrustedPublisher, NpmPublishOutcome, NpmTrustEnsure, NpmWebSession, PackedNpmPackage,
-    pack_publish_document_with,
+use verctl_registry::{
+    self as registry,
+    npm::{
+        GithubTrustedPublisher, NpmPublishOutcome, NpmTrustEnsure, NpmWebSession, PackedNpmPackage,
+        pack_publish_document_with,
+    },
 };
-use verctl_registry::{self as registry, Check};
 
-use crate::first_publish::{self, Row, State};
-use crate::publisher::{self, NpmUpload};
-use crate::registry_check::Crate;
-use crate::{Writes, publish};
+use crate::{
+    Writes,
+    first_publish::{self, Row, State},
+    publish::{self, Row as PublishRow},
+    publisher::{self, NpmUpload, Upload},
+    registry_check::Crate,
+};
 
 /// Minimum delay between consecutive `/trust` calls against the same npm
 /// registry to avoid `429` burst limits on `registry.npmjs.org`.
@@ -38,12 +46,8 @@ const TRUST_CALL_SPACING: Duration = Duration::from_secs(2);
 /// supports npm OIDC trusted publishing (excludes GitHub Packages).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NpmPackage {
-    /// Package name as `package.json` spells it.
-    pub(crate) name: String,
-    /// Current manifest version.
-    pub(crate) version: String,
-    /// Path to `package.json`.
-    pub(crate) manifest: PathBuf,
+    /// Resolved publish upload (name, version, manifest path, readiness check).
+    pub(crate) upload: Upload,
     /// Manifest path relative to the repository root, as `.config/ver.toml`
     /// declares it.
     pub(crate) config_path: PathBuf,
@@ -51,8 +55,6 @@ pub(crate) struct NpmPackage {
     pub(crate) label: String,
     /// Resolved npm upload settings.
     pub(crate) npm: NpmUpload,
-    /// Packument + tarball readiness check.
-    pub(crate) check: Check,
 }
 
 /// Discover every package in `config` targeting an OIDC-capable npm registry
@@ -63,21 +65,18 @@ pub(crate) fn discover_npm_packages(config: &Config, root: &Path) -> Result<Vec<
     let mut found = Vec::new();
     for entry in &plan.packages {
         let spec = config.find(&entry.name)?;
-        for upload in publisher::uploads(config, spec, root, entry)? {
-            let Some(npm) = upload.npm else {
+        for mut upload in publisher::uploads(config, spec, root, entry)? {
+            let Some(npm) = upload.npm.take() else {
                 continue;
             };
             if npm.registry.trim_end_matches('/') == "https://npm.pkg.github.com" {
                 continue;
             }
             found.push(NpmPackage {
-                name: upload.name,
-                version: upload.version,
-                manifest: upload.manifest,
+                upload,
                 config_path: spec.path.clone(),
                 label: entry.label.clone(),
                 npm,
-                check: upload.check,
             });
         }
     }
@@ -89,7 +88,7 @@ pub(crate) fn discover_npm_packages(config: &Config, root: &Path) -> Result<Vec<
 pub(crate) fn select_npm<'a>(packages: &'a [NpmPackage], names: &[String]) -> Vec<&'a NpmPackage> {
     packages
         .iter()
-        .filter(|pkg| names.is_empty() || names.contains(&pkg.name))
+        .filter(|pkg| names.is_empty() || names.contains(&pkg.upload.name))
         .collect()
 }
 
@@ -105,7 +104,8 @@ pub(crate) fn validate_selected_names(
         .iter()
         .map(String::as_str)
         .filter(|name| {
-            crates.iter().all(|c| c.name != *name) && npm_packages.iter().all(|p| p.name != *name)
+            crates.iter().all(|c| c.name != *name)
+                && npm_packages.iter().all(|p| p.upload.name != *name)
         })
         .collect();
     if unknown.is_empty() {
@@ -117,7 +117,7 @@ pub(crate) fn validate_selected_names(
     let known: Vec<&str> = crates
         .iter()
         .map(|c| c.name.as_str())
-        .chain(npm_packages.iter().map(|p| p.name.as_str()))
+        .chain(npm_packages.iter().map(|p| p.upload.name.as_str()))
         .collect();
     bail!(
         "no package named {} goes to crates.io or npm from this repository; its packages are {}",
@@ -170,30 +170,30 @@ where
     F: FnMut(&str, &str) -> Result<()>,
 {
     if packages.is_empty() {
-        return Ok(Vec::new());
-    }
-    if mode.is_dry_run() {
-        return Ok(packages
+        Ok(Vec::new())
+    } else if mode.is_dry_run() {
+        Ok(packages
             .iter()
-            .map(|pkg| Row::of(&pkg.name, State::WouldAdd))
-            .collect());
-    }
-    let target = GithubTrustedPublisher {
-        repository: repository.to_string(),
-        workflow: workflow.to_owned(),
-        environment: None,
-    };
-    let mut rows = Vec::with_capacity(packages.len());
-    for (registry_url, group) in group_by_registry(packages) {
-        let mut session = start_session(registry_url, explicit_token, &mut open_browser)?;
-        for (idx, pkg) in group.iter().enumerate() {
-            if idx > 0 && !spacing.is_zero() {
-                thread::sleep(spacing);
+            .map(|pkg| Row::of(&pkg.upload.name, State::WouldAdd))
+            .collect())
+    } else {
+        let target = GithubTrustedPublisher {
+            repository: repository.to_string(),
+            workflow: workflow.to_owned(),
+            environment: None,
+        };
+        let mut rows = Vec::with_capacity(packages.len());
+        for (registry_url, group) in group_by_registry(packages) {
+            let mut session = start_session(registry_url, explicit_token, &mut open_browser)?;
+            for (idx, pkg) in group.iter().enumerate() {
+                if idx > 0 && !spacing.is_zero() {
+                    thread::sleep(spacing);
+                }
+                rows.push(ensure_trust_row(&mut session, &pkg.upload.name, &target));
             }
-            rows.push(ensure_trust_row(&mut session, &pkg.name, &target));
         }
+        Ok(rows)
     }
-    Ok(rows)
 }
 
 /// Bootstrap initial versions and OIDC trusted publishers for every npm package
@@ -218,9 +218,9 @@ pub(crate) fn bootstrap_npm(
     for pkg in packages {
         let packed = pack_publish_document_with()
             .packer(pkg.npm.packer)
-            .manifest_path(&pkg.manifest)
-            .expected_name(&pkg.name)
-            .expected_version(&pkg.version)
+            .manifest_path(&pkg.upload.manifest)
+            .expected_name(&pkg.upload.name)
+            .expected_version(&pkg.upload.version)
             .access(pkg.npm.access.as_str())
             .registry(&pkg.npm.registry)
             .dist_tag(&pkg.npm.dist_tag)
@@ -260,57 +260,61 @@ where
 {
     let mut open_browser = open_browser;
     if packed_all.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    if mode.is_dry_run() {
+        Ok((Vec::new(), Vec::new()))
+    } else if mode.is_dry_run() {
         let pub_rows = packed_all
             .iter()
-            .map(|(pkg, _)| publish::Row {
-                name: pkg.name.clone(),
-                version: pkg.version.clone(),
-                via: pkg.label.clone(),
-                note: Some("would bootstrap".to_owned()),
+            .map(|(pkg, _)| {
+                PublishRow::new(
+                    pkg.upload.name.as_str(),
+                    pkg.upload.version.as_str(),
+                    pkg.label.as_str(),
+                    Some("would bootstrap".to_owned()),
+                )
             })
             .collect();
         let trust_rows = packed_all
             .iter()
-            .map(|(pkg, _)| Row::of(&pkg.name, State::WouldAdd))
+            .map(|(pkg, _)| Row::of(&pkg.upload.name, State::WouldAdd))
             .collect();
-        return Ok((pub_rows, trust_rows));
-    }
-    let target = GithubTrustedPublisher {
-        repository: repository.to_string(),
-        workflow: workflow.to_owned(),
-        environment: None,
-    };
-    let mut pub_rows = Vec::with_capacity(packed_all.len());
-    let mut trust_rows = Vec::with_capacity(packed_all.len());
-    let mut by_registry: BTreeMap<&str, Vec<(&NpmPackage, &PackedNpmPackage)>> = BTreeMap::new();
-    for (pkg, packed) in packed_all {
-        by_registry
-            .entry(pkg.npm.registry.as_str())
-            .or_default()
-            .push((*pkg, packed));
-    }
-    for (registry_url, group) in by_registry {
-        let mut session = start_session(registry_url, explicit_token, &mut open_browser)?;
-        let session_token = session.token().to_owned();
-        let env = [("NPM_TOKEN", session_token.as_str())];
-        for (idx, (pkg, packed)) in group.iter().enumerate() {
-            let note = upload_bootstrap_package(&mut session, pkg, packed, &env, listing_delays)?;
-            pub_rows.push(publish::Row {
-                name: pkg.name.clone(),
-                version: pkg.version.clone(),
-                via: pkg.label.clone(),
-                note,
-            });
-            if idx > 0 && !spacing.is_zero() {
-                thread::sleep(spacing);
-            }
-            trust_rows.push(ensure_trust_row(&mut session, &pkg.name, &target));
+        Ok((pub_rows, trust_rows))
+    } else {
+        let target = GithubTrustedPublisher {
+            repository: repository.to_string(),
+            workflow: workflow.to_owned(),
+            environment: None,
+        };
+        let mut pub_rows = Vec::with_capacity(packed_all.len());
+        let mut trust_rows = Vec::with_capacity(packed_all.len());
+        let mut by_registry: BTreeMap<&str, Vec<(&NpmPackage, &PackedNpmPackage)>> =
+            BTreeMap::new();
+        for (pkg, packed) in packed_all {
+            by_registry
+                .entry(pkg.npm.registry.as_str())
+                .or_default()
+                .push((*pkg, packed));
         }
+        for (registry_url, group) in by_registry {
+            let mut session = start_session(registry_url, explicit_token, &mut open_browser)?;
+            let session_token = session.token().to_owned();
+            let env = [("NPM_TOKEN", session_token.as_str())];
+            for (idx, (pkg, packed)) in group.iter().enumerate() {
+                let note =
+                    upload_bootstrap_package(&mut session, pkg, packed, &env, listing_delays)?;
+                pub_rows.push(PublishRow::new(
+                    pkg.upload.name.as_str(),
+                    pkg.upload.version.as_str(),
+                    pkg.label.as_str(),
+                    note,
+                ));
+                if idx > 0 && !spacing.is_zero() {
+                    thread::sleep(spacing);
+                }
+                trust_rows.push(ensure_trust_row(&mut session, &pkg.upload.name, &target));
+            }
+        }
+        Ok((pub_rows, trust_rows))
     }
-    Ok((pub_rows, trust_rows))
 }
 
 fn upload_bootstrap_package(
@@ -320,17 +324,36 @@ fn upload_bootstrap_package(
     env: &[(&str, &str)],
     listing_delays: &[Duration],
 ) -> Result<Option<String>> {
-    let coord = format!("{}@{}", pkg.name, pkg.version);
-    if pkg.check.lists("", &pkg.version, env).unwrap_or(false) {
+    let coord = format!("{}@{}", pkg.upload.name, pkg.upload.version);
+    if pkg
+        .upload
+        .check
+        .lists("", &pkg.upload.version, env)
+        .unwrap_or(false)
+    {
         return Ok(Some("already".to_owned()));
     }
     match session.publish(packed)? {
         NpmPublishOutcome::Published => {
-            registry::wait_listed(&pkg.check, "", &coord, &pkg.version, env, listing_delays)?;
+            registry::wait_listed(
+                &pkg.upload.check,
+                "",
+                &coord,
+                &pkg.upload.version,
+                env,
+                listing_delays,
+            )?;
             Ok(None)
         }
         NpmPublishOutcome::AlreadyPublished => {
-            registry::wait_listed(&pkg.check, "", &coord, &pkg.version, env, listing_delays)?;
+            registry::wait_listed(
+                &pkg.upload.check,
+                "",
+                &coord,
+                &pkg.upload.version,
+                env,
+                listing_delays,
+            )?;
             Ok(Some("already".to_owned()))
         }
         NpmPublishOutcome::RateLimited {

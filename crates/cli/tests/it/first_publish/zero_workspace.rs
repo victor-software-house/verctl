@@ -1,10 +1,12 @@
 use indoc::{formatdoc, indoc};
 use serde_json::json;
 
-use super::mocks::{accepts, entries, live_on_crates_io, new_release, pending_on_crates_io};
-use super::{BOTH, World, body_of, bootstrap, count, release, report};
-use crate::common;
-use crate::common::{Root, Suite};
+use super::{
+    BOTH, World, body_of, bootstrap, count,
+    mocks::{accepts, entries, live_on_crates_io, new_release, pending_on_crates_io},
+    release, report,
+};
+use crate::common::{self, Root, Suite};
 
 /// A virtual workspace at `0.0.0` with no CHANGELOG, committed as the tip of
 /// `main`. `extra_config` appends top-level sections such as `assets:`.

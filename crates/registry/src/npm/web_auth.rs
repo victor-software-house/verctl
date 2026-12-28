@@ -10,22 +10,24 @@
 //!   `max(interval, Retry-After)` on `202` and retrying `404` or empty `200`
 //!   until `{ "token": "..." }` arrives.
 
-use std::fmt::Write as _;
-use std::time::{Duration, Instant};
+use std::{
+    fmt::Write as _,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context, Error, Result, bail};
-use reqwest::header::{
-    AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, HeaderMap, RETRY_AFTER, WWW_AUTHENTICATE,
+use reqwest::{
+    StatusCode, Url,
+    header::{
+        AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, HeaderMap, RETRY_AFTER, WWW_AUTHENTICATE,
+    },
 };
-use reqwest::{StatusCode, Url};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::time;
 
-use super::client::npm_error_reason;
-use super::trimmed_registry;
-use crate::tls::http_client_for_url;
-use crate::{block, sensitive, unanswered};
+use super::{client::npm_error_reason, trimmed_registry};
+use crate::{block, sensitive, tls::http_client_for_url, unanswered};
 
 /// Request timeout for web-auth initiation and individual poll calls.
 const WEB_AUTH_TIMEOUT: Duration = Duration::from_secs(30);

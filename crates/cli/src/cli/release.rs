@@ -1,14 +1,14 @@
-use std::ffi::OsString;
-use std::ops::Deref;
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsString,
+    ops::Deref,
+    path::{Path, PathBuf},
+};
 
 use bok::EnumStr;
-use clap::parser::ValueSource;
-use clap::{Args, CommandFactory, Subcommand};
+use clap::{Args, CommandFactory, Subcommand, parser::ValueSource};
 use ctl_core::{DryRunArgs, flags, parser};
 use verctl_core::config::Attest;
-use verctl_release::Writes;
-use verctl_release::first_publish::TrustpubPolicy;
+use verctl_release::{Writes, first_publish::TrustpubPolicy};
 
 use super::Cli;
 

@@ -1,44 +1,72 @@
 use ctl_core::prelude::{Column, Document, Fields, Outcome, Present, Table};
-use serde::Serialize;
-use verctl::assets::{self, AssetsPlan};
-use verctl::publish::{self, Outcome as PublishOutcome};
-use verctl::registry_check::ProofRow;
-use verctl::{first_publish, packslip, steps};
+use serde::{Serialize, Serializer, ser::SerializeStruct as _};
+use verctl::{
+    assets::{self, AssetsPlan},
+    first_publish, packslip,
+    publish::{self, Outcome as PublishOutcome},
+    registry_check::ProofRow,
+};
 
 use super::{with_findings, with_warnings};
 
-#[derive(Serialize)]
 pub(crate) struct ReleaseReport {
-    pub(crate) outcome: PublishOutcome,
-    pub(crate) packages: Vec<publish::Row>,
-    pub(crate) releases: Vec<String>,
-    /// The proofs the operator allowed this run to go past.
-    pub(crate) allowed: Vec<publish::Exemption>,
+    pub(crate) run: publish::Run,
     pub(crate) dry_run: bool,
     /// One warning per published, immutable Release that lacks declared
     /// assets.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) notices: Vec<String>,
-    /// What the release proof found beyond a pass.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) proof: Vec<ProofRow>,
     /// The trusted publisher entries `release bootstrap` added to the crates
     /// the release created.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) trust: Vec<first_publish::Row>,
-    /// The crates missing from crates.io when `--stage-missing` staged the
-    /// draft Release to await first-publish bootstrap.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) awaiting_bootstrap: Vec<String>,
-    /// Lifecycle steps evaluated during this release (`verify` and `released`).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) steps: Vec<steps::StepRow>,
+}
+
+impl Serialize for ReleaseReport {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut fields = 5;
+        if !self.notices.is_empty() {
+            fields += 1;
+        }
+        if !self.run.proof.is_empty() {
+            fields += 1;
+        }
+        if !self.trust.is_empty() {
+            fields += 1;
+        }
+        if !self.run.awaiting_bootstrap.is_empty() {
+            fields += 1;
+        }
+        if !self.run.steps.is_empty() {
+            fields += 1;
+        }
+        let mut state = serializer.serialize_struct("ReleaseReport", fields)?;
+        state.serialize_field("outcome", &self.run.outcome)?;
+        state.serialize_field("packages", &self.run.published.packages)?;
+        state.serialize_field("releases", &self.run.published.releases)?;
+        state.serialize_field("allowed", &self.run.allowed)?;
+        state.serialize_field("dry_run", &self.dry_run)?;
+        if !self.notices.is_empty() {
+            state.serialize_field("notices", &self.notices)?;
+        }
+        if !self.run.proof.is_empty() {
+            state.serialize_field("proof", &self.run.proof)?;
+        }
+        if !self.trust.is_empty() {
+            state.serialize_field("trust", &self.trust)?;
+        }
+        if !self.run.awaiting_bootstrap.is_empty() {
+            state.serialize_field("awaiting_bootstrap", &self.run.awaiting_bootstrap)?;
+        }
+        if !self.run.steps.is_empty() {
+            state.serialize_field("steps", &self.run.steps)?;
+        }
+        state.end()
+    }
 }
 
 impl ReleaseReport {
     /// One `skipped` row per check of the release proof that did not run.
     fn skipped_rows(&self, fields: Fields) -> Fields {
-        self.proof.iter().fold(fields, |fields, row| match row {
+        self.run.proof.iter().fold(fields, |fields, row| match row {
             ProofRow::Skipped { check, variable } => {
                 fields.row("skipped", format!("{}, {variable} is unset", check.name()))
             }
@@ -58,7 +86,7 @@ impl ReleaseReport {
     fn with_proof(&self, document: Document) -> Document {
         let mut notices = self.notices.clone();
         let mut failures = trust_failures(&self.trust);
-        for row in &self.proof {
+        for row in &self.run.proof {
             match row {
                 ProofRow::Failed { check, message } => {
                     failures.push(format!("{}: {message}", check.name()));
@@ -78,7 +106,7 @@ impl ReleaseReport {
     /// One `allowed` row per proof the run went past. The log of such a run
     /// shows each one.
     fn allowed_rows(&self, fields: Fields) -> Fields {
-        self.allowed.iter().fold(fields, |fields, allowed| {
+        self.run.allowed.iter().fold(fields, |fields, allowed| {
             fields.row(
                 "allowed",
                 format!("{}: {}", allowed.check.name(), allowed.reason),
@@ -87,7 +115,7 @@ impl ReleaseReport {
     }
     /// One `step` row per evaluated lifecycle step (`<name>: <ran|already>`).
     fn step_rows(&self, fields: Fields) -> Fields {
-        self.steps.iter().fold(fields, |fields, row| {
+        self.run.steps.iter().fold(fields, |fields, row| {
             let value = row.package.as_deref().map_or_else(
                 || format!("{}: {}", row.name, row.outcome.label()),
                 |package| format!("{package}/{}: {}", row.name, row.outcome.label()),
@@ -99,7 +127,9 @@ impl ReleaseReport {
 
 impl Present for ReleaseReport {
     fn present(&self) -> Document {
-        match self.outcome {
+        let packages = &self.run.published.packages;
+        let releases = &self.run.published.releases;
+        match self.run.outcome {
             PublishOutcome::NothingToRelease => {
                 return with_warnings(
                     Document::new().fields(self.step_rows(
@@ -110,10 +140,10 @@ impl Present for ReleaseReport {
             }
             PublishOutcome::AwaitingBootstrap => {
                 let mut fields = Fields::new().row("outcome", "awaiting bootstrap");
-                for release in &self.releases {
+                for release in releases {
                     fields = fields.row("draft", release.clone());
                 }
-                for crate_name in &self.awaiting_bootstrap {
+                for crate_name in &self.run.awaiting_bootstrap {
                     fields = fields.row("bootstrap", crate_name.clone());
                 }
                 fields = fields.row("next", "verctl release bootstrap");
@@ -122,28 +152,28 @@ impl Present for ReleaseReport {
                 }
                 let fields = self.step_rows(self.skipped_rows(self.allowed_rows(fields)));
                 let mut document = Document::new();
-                if !self.packages.is_empty() {
-                    document = document.table(packages_table(&self.packages));
+                if !packages.is_empty() {
+                    document = document.table(packages_table(packages));
                 }
                 return self.with_proof(document.fields(fields));
             }
             PublishOutcome::Released | PublishOutcome::DeferredToOidc => {}
         }
-        if self.packages.is_empty() && self.releases.is_empty() {
+        if packages.is_empty() && releases.is_empty() {
             return with_warnings(
                 Document::new().fields(Fields::new().row("no-op", "nothing to publish")),
                 &self.notices,
             );
         }
-        let table = packages_table(&self.packages);
+        let table = packages_table(packages);
         let mut fields = Fields::new();
-        let release_label = if self.outcome == PublishOutcome::DeferredToOidc {
+        let release_label = if self.run.outcome == PublishOutcome::DeferredToOidc {
             fields = fields.row("outcome", "deferred to OIDC");
             "draft"
         } else {
             "release"
         };
-        for release in &self.releases {
+        for release in releases {
             fields = fields.row(release_label, release.clone());
         }
         if self.dry_run {
@@ -151,7 +181,7 @@ impl Present for ReleaseReport {
         }
         let fields = self.step_rows(self.skipped_rows(self.allowed_rows(fields)));
         let mut document = Document::new();
-        if !self.packages.is_empty() {
+        if !packages.is_empty() {
             document = document.table(table);
         }
         if !self.trust.is_empty() {
@@ -167,7 +197,7 @@ impl Present for ReleaseReport {
     /// An error when the proof of a dry run failed, after the plan is shown.
     /// `release` itself stops with an error before it reports.
     fn outcome(&self) -> Outcome {
-        if self.proof.iter().any(|row| {
+        if self.run.proof.iter().any(|row| {
             matches!(
                 row,
                 ProofRow::Failed {

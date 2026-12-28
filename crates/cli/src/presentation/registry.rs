@@ -1,8 +1,10 @@
 //! Presentation of `check registry` and `check trust` reports.
 
 use ctl_core::prelude::{Column, Document, Table};
-use verctl::registry_check::{self, State as RegistryState, TrustpubOnly};
-use verctl::trust_check::{Report as TrustReport, State as TrustState};
+use verctl::{
+    registry_check::{self, State as RegistryState, TrustpubOnly},
+    trust_check::{Report as TrustReport, State as TrustState},
+};
 
 use super::with_findings;
 

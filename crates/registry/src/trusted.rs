@@ -1,13 +1,16 @@
 use std::thread;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use reqwest::StatusCode;
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER};
-use verctl_core::repo::Repo;
-use verctl_core::{http_date, lookup};
+use reqwest::{
+    StatusCode,
+    header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER},
+};
+use verctl_core::{http_date, lookup, repo::Repo};
 
-use crate::http::{block, client_for, reason, sensitive, unanswered};
-use crate::trustpub_only::{self, ConfigPages, FirstPageBadRequest};
+use crate::{
+    http::{block, client_for, reason, sensitive, unanswered},
+    trustpub_only::{self, ConfigPages, FirstPageBadRequest},
+};
 
 /// One GitHub trusted publisher entry of a crate: the repository and the
 /// workflow file whose OIDC token crates.io accepts for it.

@@ -1,18 +1,20 @@
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use bytes::Bytes;
-use ctl_core::forge::github::GitHubClient;
-use ctl_core::forge::github::generated::client::ReposGetReleaseParams;
-use reqwest::redirect::Policy;
-use reqwest::{Client as HttpClient, Error as HttpError};
+use ctl_core::forge::github::{GitHubClient, generated::client::ReposGetReleaseParams};
+use reqwest::{Client as HttpClient, Error as HttpError, redirect::Policy};
 use tokio::time;
 use verctl_core::repo::Repo;
 
-use crate::release_state::{ReleaseList, ReleaseRecord, find_release};
-use crate::{asset_upload, block, client};
+use crate::{
+    asset_upload, block, client,
+    release_state::{ReleaseList, ReleaseRecord, find_release},
+};
 
 /// The hex SHA-256 that GitHub stores for asset `name` in the `tag` Release.
 /// It comes from the `digest` of the asset (`sha256:<hex>`, see

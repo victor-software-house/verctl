@@ -11,15 +11,19 @@
     reason = "harness = false allocation gate prints concise pass/fail diagnostics"
 )]
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
-use std::env;
-use std::hint::black_box;
-use std::path::Path;
-use std::process::ExitCode;
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    cell::Cell,
+    env,
+    hint::black_box,
+    path::Path,
+    process::ExitCode,
+};
 
-use verctl_core::changelog::{summary_body, summary_has_terminal};
-use verctl_core::fragment::{Bump, Group, is_fragment_path};
+use verctl_core::{
+    changelog::{summary_body, summary_has_terminal},
+    fragment::{Bump, Group, is_fragment_path},
+};
 
 struct CountingAllocator;
 

@@ -8,21 +8,23 @@ mod links;
 mod pr_body_budget;
 mod version_pr;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::iter;
-use std::path::PathBuf;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    iter,
+    path::PathBuf,
+};
 
 use indoc::{formatdoc, indoc};
-use verctl::changelog::VersionPrSection;
-use verctl::config::Config;
-use verctl::driver::{Driver, Format};
-use verctl::fragment;
-use verctl::fragment::Bump;
-use verctl::prepare::PlanEntry;
-use verctl::release::{self, FragmentOrigin, ReleaseArtifacts};
+use verctl::{
+    changelog::VersionPrSection,
+    config::Config,
+    driver::{Driver, Format},
+    fragment::{self, Bump},
+    prepare::PlanEntry,
+    release::{self, FragmentOrigin, ReleaseArtifacts},
+};
 
-use crate::common;
-use crate::common::{SnapshotScope, Suite, TestRepo};
+use crate::common::{self, SnapshotScope, Suite, TestRepo};
 
 fn demo_plan() -> [PlanEntry; 1] {
     [PlanEntry {

@@ -4,15 +4,16 @@
 //! with deterministic DOS timestamps (`1980-01-01 00:00:00`) and preserved Unix
 //! executable mode bits (`0755` vs `0644`).
 
-use std::fs;
-use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail, ensure};
-use flate2::write::DeflateEncoder;
-use flate2::{Compression, Crc};
+use flate2::{Compression, Crc, write::DeflateEncoder};
 use tempfile::NamedTempFile;
 
 use super::staging;

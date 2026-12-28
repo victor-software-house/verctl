@@ -2,8 +2,7 @@ use ctl_core::text::StrExt;
 use indoc::indoc;
 use rstest::rstest;
 
-use crate::common;
-use crate::common::{Suite, demo_root};
+use crate::common::{self, Suite, demo_root};
 
 #[test]
 fn check_ok_when_dir_missing() {

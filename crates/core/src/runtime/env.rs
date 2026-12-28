@@ -1,15 +1,19 @@
 //! Shared environment variables, Actions event payload readers, and
 //! `$GITHUB_OUTPUT` writing.
 
-use std::fs::OpenOptions;
-use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
-use std::{env, fs};
+use std::{
+    env,
+    fs::{self, OpenOptions},
+    io::{Read, Seek, SeekFrom, Write},
+    path::Path,
+};
 
 use anyhow::{Context, Error, Result, anyhow};
-use ctl_core::cache::{Cache, CachePolicy, Clock, Lifetime};
-use ctl_core::forge::{Token, TokenResolver, run_token_command};
-use ctl_core::text::StrExt;
+use ctl_core::{
+    cache::{Cache, CachePolicy, Clock, Lifetime},
+    forge::{Token, TokenResolver, run_token_command},
+    text::StrExt,
+};
 use serde::Deserialize;
 
 /// The environment variable that supplies a private signing key for

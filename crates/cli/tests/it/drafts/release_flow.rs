@@ -1,13 +1,18 @@
 use verctl::pending::Assets;
-use wiremock::matchers::{method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path, query_param},
+};
 
 use super::harness::{
     TAG, TARBALL, Upload, crates, draft_full_release, draft_to_publish, first, listed, new_release,
     published_full_release, release, requests, sent, tag_after, tarballs, uploaded_asset,
 };
-use crate::common::mocks::{github_not_found as not_found, tag_ref};
-use crate::common::{SnapshotScope, Suite, TestRepo, printed};
+use crate::common::{
+    SnapshotScope, Suite, TestRepo,
+    mocks::{github_not_found as not_found, tag_ref},
+    printed,
+};
 
 /// The run drafts the Release and uploads its asset, publishes `core` then
 /// `app`, then publishes the draft at HEAD, and only then reads the tag. No

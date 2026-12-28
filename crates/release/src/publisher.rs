@@ -1,16 +1,20 @@
 //! Package publish upload resolution and workspace member ordering.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
+use bok::Builder;
 use serde_json::Value;
 use toml_edit::Item;
-use verctl_core::config::{Config, PackageSpec};
-use verctl_core::members;
 pub use verctl_core::publisher_spec::*;
-use verctl_registry::npm::NPM_REGISTRY;
-use verctl_registry::{self as registry, CargoEnv, CargoTarget, Check};
+use verctl_core::{
+    config::{Config, PackageSpec},
+    members,
+};
+use verctl_registry::{self as registry, CargoEnv, CargoTarget, Check, npm::NPM_REGISTRY};
 
 use crate::publish;
 
@@ -129,7 +133,8 @@ pub struct NpmUpload {
 }
 
 /// One upload `release` runs: a package, or one member of a workspace package.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Builder)]
+#[bok(no_to_builder)]
 #[non_exhaustive]
 pub struct Upload {
     /// The package name, or the member's crate name.
@@ -231,15 +236,14 @@ pub fn uploads(
                 },
                 CargoTarget::Other | CargoTarget::Unknown => Check::Unchecked,
             };
-            Upload {
-                name: member.name,
-                version: member.version,
-                manifest: member.manifest,
-                argv,
-                check,
-                workspace_deps: member.workspace_deps,
-                npm: None,
-            }
+            Upload::builder()
+                .name(member.name)
+                .version(member.version)
+                .manifest(member.manifest)
+                .argv(argv)
+                .check(check)
+                .workspace_deps(member.workspace_deps)
+                .build()
         })
         .collect())
 }

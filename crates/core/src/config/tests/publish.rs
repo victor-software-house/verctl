@@ -2,8 +2,8 @@ use anyhow::Result;
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 
-use super::super::{Config, ReleaseCheck};
 use super::{PACKAGE, load};
+use crate::config::{Config, ReleaseCheck};
 
 #[test]
 fn publish_reads_options_or_a_whole_command() {

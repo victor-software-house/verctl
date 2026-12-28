@@ -1,25 +1,35 @@
-use std::collections::BTreeMap;
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    ffi::OsStr,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Result, ensure};
 use ctl_core::formatdoc;
-use verctl_core::config::{Config, PackageSpec};
-use verctl_core::registry_token::NewCrates;
-use verctl_core::{bump, graph};
+use verctl_core::{
+    bump,
+    config::{Config, PackageSpec},
+    graph,
+    registry_token::NewCrates,
+};
 use verctl_git::{self as git, FetchDefault};
 use verctl_github as github;
 use verctl_registry::CratesIo;
 
-use super::assets::TagRelease;
-use super::dry_run::{at_head, nothing_to_release, proof_failed};
-use super::hooks::{HookPackage, build_packages};
-use super::steps::ReleaseStepPlan;
-use super::tags::zero_tags;
-use super::{Allow, Check, Entry, Exemption, PendingRun, Plan, Row, Run, Scope};
-use crate::publisher::Upload;
-use crate::registry_check::{self, Proof};
-use crate::{forge, pending, publisher, release};
+use super::{
+    Allow, Check, Entry, Exemption, PendingRun, Plan, Row, Run, Scope,
+    assets::TagRelease,
+    dry_run::{at_head, nothing_to_release, proof_failed},
+    hooks::{HookPackage, build_packages},
+    steps::ReleaseStepPlan,
+    tags::zero_tags,
+};
+use crate::{
+    forge, pending,
+    publisher::{self, Upload},
+    registry_check::{self, Proof},
+    release,
+};
 
 /// What a run has found before its proofs and reads: the allowed proofs, the
 /// GitHub token, the Releases list its lookups share, and the pending plan.

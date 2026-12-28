@@ -1,9 +1,7 @@
 use std::path::PathBuf;
 
-use clap::builder::BoolishValueParser;
-use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
-use ctl_core::completion::CompletionCommand;
-use ctl_core::{ColorLong, DryRunArgs, EnvPrefix, FormatArgs};
+use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum, builder::BoolishValueParser};
+use ctl_core::{ColorLong, DryRunArgs, EnvPrefix, FormatArgs, completion::CompletionCommand};
 use semver::Version;
 use verctl_core::config::Prerelease;
 use verctl_release::Writes;

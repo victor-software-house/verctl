@@ -1,10 +1,8 @@
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ctl_core::forge::github::GitHubClient;
 use indoc::indoc;
 use serde_json::json;
-use verctl_core::env::version_branch;
-use verctl_core::repo::Repo;
+use verctl_core::{env::version_branch, repo::Repo};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use super::{BranchCommitRequest, FileAddition, commit_on_branch_with, split_commit_message};

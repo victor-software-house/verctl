@@ -2,14 +2,18 @@
 //! that avoid `#[serde(untagged)]`, `#[serde(flatten)]`, and serde's internal
 //! `Content` buffer.
 
-use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
-use std::mem::DropGuard;
-use std::path::PathBuf;
+use std::{
+    cell::Cell,
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    mem::DropGuard,
+    path::PathBuf,
+};
 
-use serde::de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
-use serde::{Deserialize, Deserializer};
+use serde::{
+    Deserialize, Deserializer,
+    de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor},
+};
 
 use super::{
     AssetTarget, Assets, AttachPoints, Attest, CommandField, DriverSpec, Generated, PackageSpec,

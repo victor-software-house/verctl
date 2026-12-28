@@ -1,33 +1,36 @@
-use std::collections::BTreeMap;
-use std::env;
-use std::fs::File;
-use std::path::PathBuf;
-use std::time::Duration;
+use std::{collections::BTreeMap, env, fs::File, path::PathBuf, time::Duration};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use flate2::Compression;
-use flate2::write::GzEncoder;
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
+use flate2::{Compression, write::GzEncoder};
 use indoc::formatdoc;
 use rstest::rstest;
 use serde_json::json;
 use tar::{Builder, Header};
 use tokio::task::spawn_blocking;
-use verctl_registry::Check;
-use verctl_registry::npm::{
-    PackedNpmPackage, SIGSTORE_BUNDLE_V03_MEDIA_TYPE, inspect_packed_tarball,
+use verctl_registry::{
+    Check,
+    npm::{PackedNpmPackage, SIGSTORE_BUNDLE_V03_MEDIA_TYPE, inspect_packed_tarball},
 };
 use verctl_test_support::{SnapshotScope, Suite};
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
-
-use crate::publish::burst::RateLimited;
-use crate::publish::npm_auth::{
-    ResolvedNpmAuth, maybe_attach_npm_provenance_with, resolve_npm_token, resolve_npm_token_with,
-    should_attach_provenance,
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
 };
-use crate::publish::upload::upload_packed_npm;
-use crate::publisher::{NpmAccess, NpmAuth, NpmPacker, NpmProvenance, NpmUpload, Upload};
+
+use crate::{
+    publish::{
+        burst::RateLimited,
+        npm_auth::{
+            ResolvedNpmAuth, maybe_attach_npm_provenance_with, resolve_npm_token,
+            resolve_npm_token_with, should_attach_provenance,
+        },
+        upload::{Uploaded, upload_packed_npm},
+    },
+    publisher::{NpmAccess, NpmAuth, NpmPacker, NpmProvenance, NpmUpload, Upload},
+};
 
 #[test]
 fn resolve_npm_token_handles_explicit_token_and_missing_credentials() {
@@ -523,8 +526,10 @@ async fn upload_packed_npm_covers_published_already_rate_limit_and_otp() {
 #[test]
 fn bun_publisher_override_preserves_query_when_pnpm_lockfile_detected() {
     use indoc::indoc;
-    use verctl_core::config::Config;
-    use verctl_core::publisher_spec::{NpmPacker, Publisher};
+    use verctl_core::{
+        config::Config,
+        publisher_spec::{NpmPacker, Publisher},
+    };
 
     use crate::publisher::registry_check;
 
@@ -570,9 +575,11 @@ fn bun_publisher_override_preserves_query_when_pnpm_lockfile_detected() {
 fn upload_npm_direct_reports_pack_failure_as_stopped_error() {
     use verctl_registry::CratesIo;
 
-    use crate::publish::Entry;
-    use crate::publish::burst::{BurstHandling, CrateSlot};
-    use crate::publish::upload::{UploadEnv, UploadRunner};
+    use crate::publish::{
+        Entry,
+        burst::{BurstHandling, CrateSlot},
+        upload::{UploadEnv, UploadRunner},
+    };
 
     let suite = Suite::new("publish-npm-direct-pack-fail");
     let root = suite.scenario("missing");
@@ -607,10 +614,8 @@ fn upload_npm_direct_reports_pack_failure_as_stopped_error() {
     let mut runner = UploadRunner {
         crates_io: CratesIo::PUBLIC,
         burst: &mut burst,
-        created: Vec::new(),
-        deferred: Vec::new(),
         pending_trust: Vec::new(),
-        warnings: Vec::new(),
+        uploaded: Uploaded::default(),
     };
     let upload_env = UploadEnv {
         token: Some(("NPM_TOKEN", "tok")),

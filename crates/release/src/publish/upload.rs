@@ -1,33 +1,40 @@
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
-use std::time::Duration;
-use std::{env, thread};
+use std::{
+    env,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    thread,
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail};
-use verctl_core::cooldown::COOLDOWN_OFF;
-use verctl_core::registry_token::{NewCrates, RegistryToken, refuse_ci_static_npm_token};
-use verctl_core::stop::{self, Stop};
-use verctl_core::{members, process};
+use verctl_core::{
+    cooldown::COOLDOWN_OFF,
+    members, process,
+    registry_token::{NewCrates, RegistryToken, refuse_ci_static_npm_token},
+    stop::{self, Stop},
+};
 use verctl_github as github;
-use verctl_registry::npm::{
-    NpmPublishOutcome, PackedNpmPackage, npm_publish, pack_publish_document_with,
+use verctl_registry::{
+    self as registry, Check, CratesIo,
+    npm::{NpmPublishOutcome, PackedNpmPackage, npm_publish, pack_publish_document_with},
+    publish::{PackageMetadata, PublishOutcome, crates_io_publish, read_new_crate},
 };
-use verctl_registry::publish::{
-    PackageMetadata, PublishOutcome, crates_io_publish, read_new_crate,
-};
-use verctl_registry::{self as registry, Check, CratesIo};
 
-use super::assets::{ReleaseHandle, TagRelease};
-use super::bootstrap_defer::{DEFERRED_OIDC, UploadAction, UploadPolicy, upload_action};
-use super::burst::{
-    BurstHandling, CrateSlot, RATE_LIMIT, RateLimit, RateLimited, UploadStep, already_published,
-    rate_limited,
+use super::{
+    Entry, PUBLISH_TIMEOUT, PendingRun, Row,
+    assets::{ReleaseHandle, TagRelease},
+    bootstrap_defer::{DEFERRED_OIDC, UploadAction, UploadPolicy, upload_action},
+    burst::{
+        BurstHandling, CrateSlot, RATE_LIMIT, RateLimit, RateLimited, UploadStep,
+        already_published, rate_limited,
+    },
+    npm_auth::{is_public_npm_registry, maybe_attach_npm_provenance, resolve_npm_token},
+    steps::ReleaseStepPlan,
 };
-use super::npm_auth::{is_public_npm_registry, maybe_attach_npm_provenance, resolve_npm_token};
-use super::steps::ReleaseStepPlan;
-use super::{Entry, PUBLISH_TIMEOUT, PendingRun, Row};
-use crate::publisher::{NpmAuth, NpmUpload, Upload};
-use crate::steps;
+use crate::{
+    publisher::{NpmAuth, NpmUpload, Upload},
+    steps,
+};
 
 /// An upload that failed: the package it belongs to, the stop its draft
 /// records, and the error the run returns.
@@ -40,6 +47,7 @@ pub(super) struct UploadFailure {
 
 /// Outcome of [`run_uploads`]: the package lines, crates created, and any
 /// registry warnings surfaced during direct HTTP uploads.
+#[derive(Default)]
 pub(super) struct Uploaded {
     pub(super) packages: Vec<Row>,
     pub(super) created: Vec<String>,
@@ -68,14 +76,11 @@ pub(super) fn run_uploads(
     let registry_token = inputs.registry_token;
     let crates_io = inputs.crates_io;
     let new_crates = &inputs.scope.new_crates;
-    let mut packages = Vec::new();
     let mut runner = UploadRunner {
         crates_io,
         burst,
-        created: Vec::new(),
-        deferred: Vec::new(),
         pending_trust: Vec::new(),
-        warnings: Vec::new(),
+        uploaded: Uploaded::default(),
     };
     let policy = UploadPolicy {
         registry_token,
@@ -84,7 +89,7 @@ pub(super) fn run_uploads(
     };
     for (entry, uploads) in uploads {
         if entry.argv.is_empty() {
-            packages.push(Row::from(entry));
+            runner.uploaded.packages.push(Row::from(entry));
             continue;
         }
         let is_step_publish = inputs
@@ -99,16 +104,11 @@ pub(super) fn run_uploads(
                 .flatten();
             let extra_env = step_env(plan_str.as_deref(), step_target.as_ref());
             let row = runner.handle_upload(entry, upload, &policy, &extra_env, step_dir)?;
-            packages.push(row);
+            runner.uploaded.packages.push(row);
         }
     }
     runner.flush_created();
-    Ok(Uploaded {
-        packages,
-        created: runner.created,
-        deferred: runner.deferred,
-        warnings: runner.warnings,
-    })
+    Ok(runner.uploaded)
 }
 
 fn step_env<'a>(
@@ -125,10 +125,8 @@ fn step_env<'a>(
 pub(super) struct UploadRunner<'a, 'b> {
     pub(super) crates_io: CratesIo<'a>,
     pub(super) burst: &'a mut BurstHandling<'b>,
-    pub(super) created: Vec<String>,
-    pub(super) deferred: Vec<String>,
     pub(super) pending_trust: Vec<String>,
-    pub(super) warnings: Vec<String>,
+    pub(super) uploaded: Uploaded,
 }
 
 /// Per-upload environment overrides and working directory for subprocess
@@ -173,16 +171,23 @@ impl UploadRunner<'_, '_> {
         query_env.extend_from_slice(extra_env);
         let is_crates_io = matches!(&upload.check, Check::CratesIo { name: _ });
         let coord = format!("{}@{}", upload.name, upload.version);
-        let action = upload_action(upload, &coord, slot, &query_env, policy, &self.deferred)
-            .map_err(|error| {
-                self.flush_created();
-                stopped(entry, upload, error)
-            })?;
+        let action = upload_action(
+            upload,
+            &coord,
+            slot,
+            &query_env,
+            policy,
+            &self.uploaded.deferred,
+        )
+        .map_err(|error| {
+            self.flush_created();
+            stopped(entry, upload, error)
+        })?;
         let was_deferred = matches!(&action, UploadAction::DeferToOidc(_));
         let note = match action {
             UploadAction::AlreadyListed => Some("already".to_owned()),
             UploadAction::DeferToOidc(name) => {
-                self.deferred.push(name);
+                self.uploaded.deferred.push(name);
                 Some(DEFERRED_OIDC.to_owned())
             }
             UploadAction::Publish => {
@@ -203,19 +208,19 @@ impl UploadRunner<'_, '_> {
             }
         };
         if !was_deferred && let (true, Check::CratesIo { name }) = (creating, &upload.check) {
-            self.created.push(name.clone());
+            self.uploaded.created.push(name.clone());
             self.pending_trust.push(name.clone());
         }
         let note = match note {
             None if creating => Some(CREATED.to_owned()),
             note => note,
         };
-        Ok(Row {
-            name: upload.name.clone(),
-            version: upload.version.clone(),
-            via: entry.label.clone(),
+        Ok(Row::new(
+            upload.name.as_str(),
+            upload.version.as_str(),
+            entry.label.as_str(),
             note,
-        })
+        ))
     }
 
     /// Package once and upload directly via `crates-io` + `reqwest` for stock
@@ -230,31 +235,31 @@ impl UploadRunner<'_, '_> {
         slot: CrateSlot,
     ) -> Result<Option<String>, UploadFailure> {
         if let Some(npm) = &upload.npm {
-            return self.upload_npm_direct(entry, upload, npm, coord, upload_env, slot);
-        }
-        if let Some(token) = direct_upload_token(upload, upload_env.token) {
+            self.upload_npm_direct(entry, upload, npm, coord, upload_env, slot)
+        } else if let Some(token) = direct_upload_token(upload, upload_env.token) {
             let packaged = package_for_crates_io(upload).map_err(|error| {
                 self.flush_created();
                 stopped(entry, upload, error)
             })?;
-            return self.retry_upload(entry, upload, slot, |runner, _attempt| {
+            self.retry_upload(entry, upload, slot, |runner, _attempt| {
                 runner.upload_direct(upload, coord, token, &packaged, &registry::LISTING_DELAYS)
-            });
+            })
+        } else {
+            self.retry_upload(entry, upload, slot, |runner, attempt| {
+                let listing = if attempt == 0 {
+                    ListingCheck::AlreadyChecked
+                } else {
+                    ListingCheck::CheckFirst
+                };
+                publish_checked_with_listing(
+                    upload,
+                    upload_env,
+                    runner.crates_io.index,
+                    &registry::LISTING_DELAYS,
+                    listing,
+                )
+            })
         }
-        self.retry_upload(entry, upload, slot, |runner, attempt| {
-            let listing = if attempt == 0 {
-                ListingCheck::AlreadyChecked
-            } else {
-                ListingCheck::CheckFirst
-            };
-            publish_checked_with_listing(
-                upload,
-                upload_env,
-                runner.crates_io.index,
-                &registry::LISTING_DELAYS,
-                listing,
-            )
-        })
     }
 
     /// Run `attempt` under the shared burst / rate-limit retry loop, flushing
@@ -310,7 +315,7 @@ impl UploadRunner<'_, '_> {
             PublishOutcome::Published { warnings: returned } => {
                 for line in returned.messages(coord) {
                     let _ = writeln!(io::stderr(), "verctl: {line}");
-                    self.warnings.push(line);
+                    self.uploaded.warnings.push(line);
                 }
                 registry::wait_listed(
                     &upload.check,
@@ -463,15 +468,12 @@ struct PackagedCrate {
 /// Token to use for direct HTTP upload when `upload` is a stock Cargo upload
 /// targeting crates.io with an environment token.
 fn direct_upload_token<'a>(upload: &Upload, env: Option<(&str, &'a str)>) -> Option<&'a str> {
-    if !matches!(&upload.check, Check::CratesIo { name: _ }) {
-        return None;
-    }
-    if upload.argv.first().map(String::as_str) != Some("cargo")
-        || upload.argv.get(1).map(String::as_str) != Some("publish")
-    {
-        return None;
-    }
-    env.map(|(_, token)| token)
+    env.filter(|_| {
+        matches!(&upload.check, Check::CratesIo { name: _ })
+            && upload.argv.first().map(String::as_str) == Some("cargo")
+            && upload.argv.get(1).map(String::as_str) == Some("publish")
+    })
+    .map(|(_, token)| token)
 }
 
 /// Package `upload` once with `cargo package` and read its normalized
@@ -654,8 +656,6 @@ fn publish_checked_with_listing(
     if allows_sibling_cooldown(upload) {
         publish_env.push(COOLDOWN_OFF);
     }
-    let published =
-        process::run_inherit_in_env(&upload.argv, upload_env.dir, &publish_env, PUBLISH_TIMEOUT);
     let wait = || {
         if matches!(check, Check::Unchecked) {
             return Ok(());
@@ -670,19 +670,23 @@ fn publish_checked_with_listing(
             delays,
         )
     };
-    let Err(error) = published else {
-        wait()?;
-        return Ok(None);
-    };
-    let message = format!("{error:#}");
-    if already_published(&message) {
-        wait().with_context(|| message.clone())?;
-        return Ok(already());
+    match process::run_inherit_in_env(&upload.argv, upload_env.dir, &publish_env, PUBLISH_TIMEOUT) {
+        Ok(()) => {
+            wait()?;
+            Ok(None)
+        }
+        Err(error) => {
+            let message = format!("{error:#}");
+            if already_published(&message) {
+                wait().with_context(|| message.clone())?;
+                Ok(already())
+            } else if let Some(limit) = rate_limited(&message) {
+                Err(RateLimited { coord, limit }.into())
+            } else {
+                Err(error).context(coord)
+            }
+        }
     }
-    if let Some(limit) = rate_limited(&message) {
-        return Err(RateLimited { coord, limit }.into());
-    }
-    Err(error).context(coord)
 }
 
 /// Whether `upload` may disable the publish-age cooldown on its single publish

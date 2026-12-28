@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use indoc::indoc;
 use verctl_test_support::{SnapshotScope, Suite};
 
-use super::super::write;
 use super::{tool_pin, versions};
+use crate::pins::write;
 
 #[test]
 fn updates_the_named_tool_and_keeps_siblings() {

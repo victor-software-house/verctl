@@ -1,5 +1,7 @@
-use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Component, Path, PathBuf},
+};
 
 use anyhow::{Context, Result, ensure};
 use ctl_core::input::{FieldPath, Input, default_formats};

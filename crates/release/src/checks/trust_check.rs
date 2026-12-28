@@ -8,14 +8,19 @@ use std::path::Path;
 
 use anyhow::Result;
 use serde::Serialize;
-use verctl_core::config::Config;
-use verctl_core::registry_token::{NewCrates, OWNER};
+use verctl_core::{
+    config::Config,
+    registry_token::{NewCrates, OWNER},
+};
 use verctl_github::Repo;
 use verctl_registry::{self as registry, GithubConfig, PublishAccess, TrustedPublishers};
 
-use crate::forge;
-use crate::registry_check::{
-    Crate, Origin, bootstrap_fix, bootstrap_notice, crates_from_env, names, slug, trustpub_only_fix,
+use crate::{
+    forge,
+    registry_check::{
+        Crate, Origin, bootstrap_fix, bootstrap_notice, crates_from_env, names, slug,
+        trustpub_only_fix,
+    },
 };
 
 /// `check trust`: each crate of `config` against the trusted publisher

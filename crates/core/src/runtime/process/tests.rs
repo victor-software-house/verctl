@@ -1,5 +1,7 @@
-use std::process::Command;
-use std::time::{Duration, Instant};
+use std::{
+    process::Command,
+    time::{Duration, Instant},
+};
 
 use super::{apply_env, filter, filter_limited, run_inherit, run_limited, with_env};
 

@@ -1,8 +1,10 @@
 use ctl_core::prelude::{Column, Document, Fields, Present, Table, TableBuilder};
 use serde::Serialize;
-use verctl::assets::{self, AssetsPlan};
-use verctl::gate;
-use verctl::stop::Record;
+use verctl::{
+    assets::{self, AssetsPlan},
+    gate, pending,
+    stop::Record,
+};
 
 use super::with_warnings;
 
@@ -14,14 +16,9 @@ pub(crate) struct StatusReport {
     /// The asset plan: the packages' when they declare targets, a vendored
     /// set's under `--vendored`, and `null` when there is none.
     pub(crate) assets: Option<StatusAssets>,
-    /// Every package whose release at HEAD is incomplete. `null` means not
-    /// checked, never nothing pending; `unreleased_unchecked` shows why.
-    pub(crate) unreleased: Option<Vec<ReleaseRow>>,
-    /// Why `unreleased` was not checked, or `null` when it was.
-    pub(crate) unreleased_unchecked: Option<Unchecked>,
-    /// Every release whose registries list some, but not all, of its
-    /// uploads. `null` when `unreleased` was not checked.
-    pub(crate) partial: Option<Vec<PartialRow>>,
+    /// What `status` found about the releases HEAD still has to make.
+    #[serde(flatten)]
+    pub(crate) unreleased: PendingReleases,
     /// How far the default branch's rules enforce the release gate.
     pub(crate) enforcement: gate::Enforcement,
     /// One warning per published, immutable Release that lacks declared
@@ -30,47 +27,60 @@ pub(crate) struct StatusReport {
     pub(crate) notices: Vec<String>,
 }
 
+/// What `status` found about the releases HEAD still has to make.
+#[derive(Serialize)]
+pub(crate) struct PendingReleases {
+    /// Every package whose release at HEAD is incomplete. `null` means not
+    /// checked, never nothing pending; `unreleased_unchecked` shows why.
+    pub(crate) unreleased: Option<Vec<ReleaseRow>>,
+    /// Why `unreleased` was not checked, or `null` when it was.
+    pub(crate) unreleased_unchecked: Option<Unchecked>,
+    /// Every release whose registries list some, but not all, of its
+    /// uploads. `null` when `unreleased` was not checked.
+    pub(crate) partial: Option<Vec<PartialRow>>,
+}
+
+impl PendingReleases {
+    pub(crate) fn unchecked(reason: Unchecked) -> Self {
+        Self {
+            unreleased: None,
+            unreleased_unchecked: Some(reason),
+            partial: None,
+        }
+    }
+}
+
 /// A release whose registries list some, but not all, of its uploads, and
 /// why the last run stopped, as its draft records it.
 #[derive(Serialize)]
-pub(crate) struct PartialRow {
-    pub(crate) tag: String,
-    /// `null` when a registry lookup failed, so the live uploads were not
-    /// counted.
-    pub(crate) live: Option<usize>,
-    pub(crate) total: usize,
-    /// What the uploads are, plural, such as `crates`.
-    pub(crate) noun: String,
-    /// The draft's stop record: `absent`, `read` with its fields, or
-    /// `unreadable`.
-    pub(crate) stop: Record,
-}
+#[serde(transparent)]
+pub(crate) struct PartialRow(pub(crate) pending::Partial);
 
 impl PartialRow {
     /// One `partial` row, and one `stopped` row when the draft contains a stop
     /// record.
     fn rows(&self, fields: Fields) -> Fields {
-        let count = self.live.map_or_else(
+        let count = self.0.live.map_or_else(
             || {
                 format!(
                     "{total} {noun}, live ones not counted (a registry lookup failed)",
-                    total = self.total,
-                    noun = self.noun
+                    total = self.0.total,
+                    noun = self.0.noun
                 )
             },
             |live| {
                 format!(
                     "{live} of {total} {noun} live",
-                    total = self.total,
-                    noun = self.noun
+                    total = self.0.total,
+                    noun = self.0.noun
                 )
             },
         );
         let fields = fields.row(
             "partial",
-            format!("{tag}: partially published: {count}", tag = self.tag),
+            format!("{tag}: partially published: {count}", tag = self.0.tag),
         );
-        match &self.stop {
+        match &self.0.stop {
             Record::Absent => fields,
             Record::Read(stopped) => {
                 let resume = stopped
@@ -231,7 +241,7 @@ impl Present for StatusReport {
         if let Some(assets) = &self.assets {
             document = document.table(assets.table());
         }
-        if let Some(rows) = &self.unreleased
+        if let Some(rows) = &self.unreleased.unreleased
             && !rows.is_empty()
         {
             document = document.table(release_rows(rows));
@@ -244,7 +254,10 @@ impl Present for StatusReport {
             Some(assets) => assets.fields(fields),
             None => fields.row("assets", "none"),
         };
-        fields = match (&self.unreleased, &self.unreleased_unchecked) {
+        fields = match (
+            &self.unreleased.unreleased,
+            &self.unreleased.unreleased_unchecked,
+        ) {
             (Some(rows), _) => fields.row("unreleased", rows.len().to_string()),
             (None, reason) => fields.row(
                 "unreleased",
@@ -256,7 +269,7 @@ impl Present for StatusReport {
                 ),
             ),
         };
-        for partial in self.partial.iter().flatten() {
+        for partial in self.unreleased.partial.iter().flatten() {
             fields = partial.rows(fields);
         }
         fields = fields.row("enforcement", self.enforcement.label());

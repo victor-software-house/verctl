@@ -3,18 +3,22 @@ use rstest::rstest;
 use serde_json::{Value, json};
 use tokio::task::spawn_blocking;
 use verctl_test_support::{SnapshotScope, Suite};
-use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{header, method, path},
+};
 
 use super::make_npm_tarball;
-use crate::lookup::Unavailable;
-use crate::npm::{
-    GithubTrustedPublisher, NpmPublishOutcome, NpmVersionLifecycle, escaped_package_path,
-    inspect_packed_tarball, npm_create_github_trust, npm_exchange_oidc_token, npm_list_trust,
-    npm_oidc_audience, npm_package_is_public, npm_packument_lists, npm_publish, npm_version_ready,
-    npm_version_status, request_login_urls,
+use crate::{
+    CRATES_IO_INDEX, Check,
+    lookup::Unavailable,
+    npm::{
+        GithubTrustedPublisher, NpmPublishOutcome, NpmVersionLifecycle, escaped_package_path,
+        inspect_packed_tarball, npm_create_github_trust, npm_exchange_oidc_token, npm_list_trust,
+        npm_oidc_audience, npm_package_is_public, npm_packument_lists, npm_publish,
+        npm_version_ready, npm_version_status, request_login_urls,
+    },
 };
-use crate::{CRATES_IO_INDEX, Check};
 
 #[tokio::test]
 async fn mock_packument_head_probe_and_version_status() {

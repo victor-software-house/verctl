@@ -1,23 +1,29 @@
-use std::env;
-use std::fs::{self, Permissions};
-use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
-use std::process::Output;
-
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use indoc::{formatdoc, indoc};
-use wiremock::matchers::{header, method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
-
-use super::harness::{
-    TAG, TARBALL, Upload, crate_entry, crates_with_a_packslip, draft_full_release, first, listed,
-    new_release, release, requests, sent, tarballs,
+use std::{
+    env,
+    fs::{self, Permissions},
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    process::Output,
 };
-use super::{manifest, run};
-use crate::common;
-use crate::common::mocks::github_not_found as not_found;
-use crate::common::{SnapshotScope, Suite, TestRepo, off_actions, printed};
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use indoc::{formatdoc, indoc};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{header, method, path, query_param},
+};
+
+use super::{
+    harness::{
+        TAG, TARBALL, Upload, crate_entry, crates_with_a_packslip, draft_full_release, first,
+        listed, new_release, release, requests, sent, tarballs,
+    },
+    manifest, run,
+};
+use crate::common::{
+    self, SnapshotScope, Suite, TestRepo, mocks::github_not_found as not_found, off_actions,
+    printed,
+};
 
 /// The bundle is the one declared asset no asset job builds.
 const BUNDLE: &str = "packslip.sigstore.json";

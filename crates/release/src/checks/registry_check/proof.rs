@@ -1,14 +1,15 @@
 use std::collections::BTreeSet;
 
 use serde::Serialize;
-use verctl_core::config::ReleaseCheck;
-use verctl_core::registry_token::OWNER;
+use verctl_core::{config::ReleaseCheck, registry_token::OWNER};
 use verctl_github::Repo;
 use verctl_registry::GithubConfig;
 
 use super::{Evidence, Origin, TrustpubOnly, trustpub_only_fix};
-use crate::gate::Gate;
-use crate::trust_check::{Report as TrustReport, State as TrustState};
+use crate::{
+    gate::Gate,
+    trust_check::{Report as TrustReport, State as TrustState},
+};
 
 /// What the release proof found.
 #[derive(Debug, Clone, PartialEq, Eq)]

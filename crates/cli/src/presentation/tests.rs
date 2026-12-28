@@ -1,29 +1,29 @@
 use anyhow::anyhow;
-use ctl_core::format;
-use ctl_core::prelude::{ColorMode, Destination, Outcome, Present, View};
+use ctl_core::{
+    format,
+    prelude::{ColorMode, Destination, Outcome, Present, View},
+};
 use indoc::formatdoc;
 use rstest::rstest;
-use verctl::gate::Enforcement;
-use verctl::publish::{self, Outcome as PublishOutcome};
-use verctl::{registry_check, stop, versions};
+use verctl::{
+    gate::Enforcement,
+    pending::Partial,
+    publish::{self, Outcome as PublishOutcome, Run},
+    registry_check, stop, versions,
+};
 
 use super::{
-    AutoMergeOutcome, BumpReport, CheckReport, CheckResult, PartialRow, ReleaseReport, ReleaseRow,
-    Report, StatusFragment, StatusPackage, StatusReport, Unchecked, VersionCheckReport,
+    AutoMergeOutcome, BumpReport, CheckReport, CheckResult, PartialRow, PendingReleases,
+    ReleaseReport, ReleaseRow, Report, StatusFragment, StatusPackage, StatusReport, Unchecked,
+    VersionCheckReport,
 };
 
 fn release_report(outcome: PublishOutcome) -> Report {
     Report::Release(ReleaseReport {
-        outcome,
-        packages: Vec::new(),
-        releases: Vec::new(),
-        allowed: Vec::new(),
+        run: Run::builder().outcome(outcome).build(),
         dry_run: false,
         notices: Vec::new(),
-        proof: Vec::new(),
         trust: Vec::new(),
-        awaiting_bootstrap: Vec::new(),
-        steps: Vec::new(),
     })
 }
 
@@ -32,19 +32,17 @@ fn release_report(outcome: PublishOutcome) -> Report {
 #[test]
 fn an_allowed_proof_is_on_the_record_in_both_shapes() {
     let report = Report::Release(ReleaseReport {
-        outcome: PublishOutcome::NothingToRelease,
-        packages: Vec::new(),
-        releases: Vec::new(),
-        allowed: vec![publish::Exemption {
-            check: publish::Check::WorkflowChange,
-            reason: ".github/workflows/ at HEAD aaa differs from the default branch at bbb".into(),
-        }],
+        run: Run::builder()
+            .outcome(PublishOutcome::NothingToRelease)
+            .allowed(vec![publish::Exemption {
+                check: publish::Check::WorkflowChange,
+                reason: ".github/workflows/ at HEAD aaa differs from the default branch at bbb"
+                    .into(),
+            }])
+            .build(),
         dry_run: false,
         notices: Vec::new(),
-        proof: Vec::new(),
         trust: Vec::new(),
-        awaiting_bootstrap: Vec::new(),
-        steps: Vec::new(),
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
         .width(120)
@@ -97,11 +95,11 @@ fn check_report_lists_each_check_that_ran() {
         checks: vec![
             CheckResult::Fragments { ok: 2 },
             CheckResult::Served,
-            CheckResult::Versions(VersionCheckReport {
+            CheckResult::Versions(VersionCheckReport(versions::Report {
                 skip: None,
                 rows: Vec::new(),
                 notices: Vec::new(),
-            }),
+            })),
         ],
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
@@ -142,7 +140,7 @@ fn a_drifted_version_fails_the_check_report() {
     let report = Report::Check(CheckReport {
         checks: vec![
             CheckResult::Served,
-            CheckResult::Versions(VersionCheckReport {
+            CheckResult::Versions(VersionCheckReport(versions::Report {
                 skip: None,
                 rows: vec![versions::Row {
                     name: "demo".into(),
@@ -152,7 +150,7 @@ fn a_drifted_version_fails_the_check_report() {
                     released: Some("1.0.0".into()),
                 }],
                 notices: Vec::new(),
-            }),
+            })),
         ],
     });
     assert_eq!(report.outcome(), Outcome::Error);
@@ -336,16 +334,16 @@ fn version_pr_auto_merge_renders_row(#[case] outcome: AutoMergeOutcome, #[case] 
 fn release_urls_stay_whole_at_the_fallback_width() {
     let url = "https://github.com/victor-software-house/example-repository/releases/tag/example-package@12.34.56";
     let report = Report::Release(ReleaseReport {
-        outcome: PublishOutcome::Released,
-        packages: Vec::new(),
-        releases: vec![url.into()],
-        allowed: Vec::new(),
+        run: Run::builder()
+            .outcome(PublishOutcome::Released)
+            .published(publish::Summary {
+                packages: Vec::new(),
+                releases: vec![url.into()],
+            })
+            .build(),
         dry_run: false,
         notices: Vec::new(),
-        proof: Vec::new(),
         trust: Vec::new(),
-        awaiting_bootstrap: Vec::new(),
-        steps: Vec::new(),
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
         .width(80)
@@ -357,16 +355,16 @@ fn release_urls_stay_whole_at_the_fallback_width() {
 #[test]
 fn releases_without_packages_have_no_empty_table() {
     let report = Report::Release(ReleaseReport {
-        outcome: PublishOutcome::Released,
-        packages: Vec::new(),
-        releases: vec!["https://example.test/v1".into()],
-        allowed: Vec::new(),
+        run: Run::builder()
+            .outcome(PublishOutcome::Released)
+            .published(publish::Summary {
+                packages: Vec::new(),
+                releases: vec!["https://example.test/v1".into()],
+            })
+            .build(),
         dry_run: false,
         notices: Vec::new(),
-        proof: Vec::new(),
         trust: Vec::new(),
-        awaiting_bootstrap: Vec::new(),
-        steps: Vec::new(),
     });
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
         .width(80)
@@ -383,16 +381,17 @@ fn releases_without_packages_have_no_empty_table() {
 #[test]
 fn awaiting_bootstrap_renders_draft_crates_and_succeeds() {
     let report = Report::Release(ReleaseReport {
-        outcome: PublishOutcome::AwaitingBootstrap,
-        packages: Vec::new(),
-        releases: vec!["https://example.test/draft/1".into()],
-        allowed: Vec::new(),
+        run: Run::builder()
+            .outcome(PublishOutcome::AwaitingBootstrap)
+            .published(publish::Summary {
+                packages: Vec::new(),
+                releases: vec!["https://example.test/draft/1".into()],
+            })
+            .awaiting_bootstrap(vec!["demo-core".into(), "demo-cli".into()])
+            .build(),
         dry_run: false,
         notices: Vec::new(),
-        proof: Vec::new(),
         trust: Vec::new(),
-        awaiting_bootstrap: vec!["demo-core".into(), "demo-cli".into()],
-        steps: Vec::new(),
     });
     assert_eq!(report.outcome(), Outcome::Success);
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
@@ -414,21 +413,22 @@ fn awaiting_bootstrap_renders_draft_crates_and_succeeds() {
 #[test]
 fn awaiting_bootstrap_with_published_prerequisites_renders_table_and_fields() {
     let report = Report::Release(ReleaseReport {
-        outcome: PublishOutcome::AwaitingBootstrap,
-        packages: vec![publish::Row {
-            name: "demo-core".into(),
-            version: "0.7.0".into(),
-            via: "cargo".into(),
-            note: None,
-        }],
-        releases: vec!["https://example.test/draft/1".into()],
-        allowed: Vec::new(),
+        run: Run::builder()
+            .outcome(PublishOutcome::AwaitingBootstrap)
+            .published(publish::Summary {
+                packages: vec![publish::Row {
+                    name: "demo-core".into(),
+                    version: "0.7.0".into(),
+                    via: "cargo".into(),
+                    note: None,
+                }],
+                releases: vec!["https://example.test/draft/1".into()],
+            })
+            .awaiting_bootstrap(vec!["demo-cli".into()])
+            .build(),
         dry_run: false,
         notices: Vec::new(),
-        proof: Vec::new(),
         trust: Vec::new(),
-        awaiting_bootstrap: vec!["demo-cli".into()],
-        steps: Vec::new(),
     });
     assert_eq!(report.outcome(), Outcome::Success);
     let pretty = View::new(&format::PRETTY, ColorMode::Never)
@@ -466,13 +466,15 @@ fn status_report_uses_one_model_for_table_and_json() {
             }],
         }],
         assets: None,
-        unreleased: Some(vec![ReleaseRow {
-            name: "demo".into(),
-            version: "0.3.1".into(),
-            commit: "aaa".into(),
-        }]),
-        unreleased_unchecked: None,
-        partial: None,
+        unreleased: PendingReleases {
+            unreleased: Some(vec![ReleaseRow {
+                name: "demo".into(),
+                version: "0.3.1".into(),
+                commit: "aaa".into(),
+            }]),
+            unreleased_unchecked: None,
+            partial: None,
+        },
         enforcement: Enforcement::MergeQueue,
         notices: Vec::new(),
     });
@@ -538,20 +540,24 @@ fn a_partial_release_shows_its_count_and_its_cause() {
         max: "none".into(),
         fragments: Vec::new(),
         assets: None,
-        unreleased: Some(vec![row("core"), row("util"), row("app")]),
-        unreleased_unchecked: None,
-        partial: Some(vec![PartialRow {
-            tag: "v0.4.0".into(),
-            live: Some(1),
-            total: 3,
-            noun: "crates".into(),
-            stop: stop::Record::Read(stop::Stop::new(
-                "util",
-                "0.4.0",
-                "429 Too Many Requests",
-                Some("Fri, 13 Nov 2026 19:00:00 GMT".into()),
-            )),
-        }]),
+        unreleased: PendingReleases {
+            unreleased: Some(vec![row("core"), row("util"), row("app")]),
+            unreleased_unchecked: None,
+            partial: Some(vec![PartialRow(
+                Partial::builder()
+                    .tag("v0.4.0")
+                    .live(1)
+                    .total(3)
+                    .noun("crates")
+                    .stop(stop::Record::Read(stop::Stop::new(
+                        "util",
+                        "0.4.0",
+                        "429 Too Many Requests",
+                        Some("Fri, 13 Nov 2026 19:00:00 GMT".into()),
+                    )))
+                    .build(),
+            )]),
+        },
         enforcement: Enforcement::MergeQueue,
         notices: Vec::new(),
     });
@@ -608,15 +614,19 @@ fn an_unreadable_stop_record_is_named() {
         max: "none".into(),
         fragments: Vec::new(),
         assets: None,
-        unreleased: Some(Vec::new()),
-        unreleased_unchecked: None,
-        partial: Some(vec![PartialRow {
-            tag: "v0.4.0".into(),
-            live: Some(2),
-            total: 3,
-            noun: "packages".into(),
-            stop: stop::Record::Unreadable,
-        }]),
+        unreleased: PendingReleases {
+            unreleased: Some(Vec::new()),
+            unreleased_unchecked: None,
+            partial: Some(vec![PartialRow(
+                Partial::builder()
+                    .tag("v0.4.0")
+                    .live(2)
+                    .total(3)
+                    .noun("packages")
+                    .stop(stop::Record::Unreadable)
+                    .build(),
+            )]),
+        },
         enforcement: Enforcement::MergeQueue,
         notices: Vec::new(),
     });
@@ -646,9 +656,7 @@ fn unchecked_unreleased_is_null_with_its_reason() {
         max: "none".into(),
         fragments: Vec::new(),
         assets: None,
-        unreleased: None,
-        unreleased_unchecked: Some(Unchecked::missing_token()),
-        partial: None,
+        unreleased: PendingReleases::unchecked(Unchecked::missing_token()),
         enforcement: Enforcement::MergeQueue,
         notices: Vec::new(),
     });
@@ -683,9 +691,7 @@ fn a_failed_check_shows_its_message_and_keeps_its_chain() {
         max: "none".into(),
         fragments: Vec::new(),
         assets: None,
-        unreleased: None,
-        unreleased_unchecked: Some(Unchecked::failed(&error)),
-        partial: None,
+        unreleased: PendingReleases::unchecked(Unchecked::failed(&error)),
         enforcement: Enforcement::MergeQueue,
         notices: Vec::new(),
     });

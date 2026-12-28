@@ -1,22 +1,26 @@
-use std::collections::BTreeMap;
-use std::fs::{self, File, Metadata};
-use std::io::Read;
-use std::path::{self, Component, Path, PathBuf};
-use std::{env, iter};
+use std::{
+    collections::BTreeMap,
+    env,
+    fs::{self, File, Metadata},
+    io::Read,
+    iter,
+    path::{self, Component, Path, PathBuf},
+};
 
 use anyhow::{Context, Error, Result};
-use ctl_core::forge::Token;
-use ctl_core::forge::github::git_http_credentials;
-use ctl_core::git::{AllowedHosts, HttpAuth, Lease, PushRequest, push_ref};
-use gix::actor::Signature;
-use gix::date::Time;
-use gix::filter::Pipeline;
-use gix::index::State;
-use gix::objs::Commit;
-use gix::objs::tree::EntryKind;
-use gix::refs::transaction::PreviousValue;
-use verctl_core::env::github_server_url;
-use verctl_core::repo::Repo;
+use ctl_core::{
+    forge::{Token, github::git_http_credentials},
+    git::{AllowedHosts, HttpAuth, Lease, PushRequest, push_ref},
+};
+use gix::{
+    actor::Signature,
+    date::Time,
+    filter::Pipeline,
+    index::State,
+    objs::{Commit, tree::EntryKind},
+    refs::transaction::PreviousValue,
+};
+use verctl_core::{env::github_server_url, repo::Repo};
 
 use crate::{discover, signing};
 

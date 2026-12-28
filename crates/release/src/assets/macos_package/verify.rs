@@ -2,21 +2,25 @@
 //! icon presence, entitlements XML assertions, expanded `Distribution` XML,
 //! and `.pkg` payload ownership via `pkgutil` and `lsbom`.
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use ctl_core::text::StrExt;
 use serde_json::Value;
 use tempfile::TempDir;
-use verctl_core::config::{
-    DistributionCheck, EntitlementCheck, EntitlementMatcher, MacosVerify, PayloadOwnerCheck,
+use verctl_core::{
+    config::{
+        DistributionCheck, EntitlementCheck, EntitlementMatcher, MacosVerify, PayloadOwnerCheck,
+    },
+    process,
 };
-use verctl_core::process;
 
-use super::super::macos_signing::{SIGN_TIMEOUT, path_str};
 use super::xml;
+use crate::assets::macos_signing::{SIGN_TIMEOUT, path_str};
 
 /// Parsed entitlement values extracted from `codesign -d --entitlements :-`
 /// XML plist output.
@@ -197,43 +201,48 @@ pub(super) fn parse_entitlements_xml(xml: &str) -> Result<BTreeMap<String, Entit
 }
 
 fn parse_plist_entry(input: &str) -> Result<(EntitlementEntry, &str)> {
-    if let Some(rest) = input.strip_prefix("<true/>") {
-        return Ok((EntitlementEntry::Bool(true), rest));
-    }
-    if let Some(rest) = input.strip_prefix("<false/>") {
-        return Ok((EntitlementEntry::Bool(false), rest));
-    }
-    if let Some(after) = input.strip_prefix("<string>") {
-        let (inner, rest) = after
-            .split_once("</string>")
-            .context("unterminated <string> in entitlements XML")?;
-        return Ok((EntitlementEntry::Scalar(unescape_xml(inner)), rest));
-    }
-    if let Some(after) = input.strip_prefix("<integer>") {
-        let (inner, rest) = after
-            .split_once("</integer>")
-            .context("unterminated <integer> in entitlements XML")?;
-        return Ok((EntitlementEntry::Scalar(inner.trim().to_owned()), rest));
-    }
-    if let Some(rest) = input.strip_prefix("<array/>") {
-        return Ok((EntitlementEntry::Array(Vec::new()), rest));
-    }
-    if let Some(after) = input.strip_prefix("<array>") {
-        let (mut slice, rest) = after
-            .split_once("</array>")
-            .context("unterminated <array> in entitlements XML")?;
-        let mut items = Vec::new();
-        while let Some((_, item_start)) = slice.split_once("<string>") {
-            let (item, next_slice) = item_start
+    let Some((tag, rest)) = input
+        .strip_prefix('<')
+        .and_then(|body| body.split_once('>'))
+    else {
+        let preview: String = input.chars().take(32).collect();
+        bail!("unsupported entitlement plist value starting with {preview:?}")
+    };
+    match tag {
+        "true/" => Ok((EntitlementEntry::Bool(true), rest)),
+        "false/" => Ok((EntitlementEntry::Bool(false), rest)),
+        "string" => {
+            let (inner, after) = rest
                 .split_once("</string>")
-                .context("unterminated <string> inside <array>")?;
-            items.push(unescape_xml(item));
-            slice = next_slice;
+                .context("unterminated <string> in entitlements XML")?;
+            Ok((EntitlementEntry::Scalar(unescape_xml(inner)), after))
         }
-        return Ok((EntitlementEntry::Array(items), rest));
+        "integer" => {
+            let (inner, after) = rest
+                .split_once("</integer>")
+                .context("unterminated <integer> in entitlements XML")?;
+            Ok((EntitlementEntry::Scalar(inner.trim().to_owned()), after))
+        }
+        "array/" => Ok((EntitlementEntry::Array(Vec::new()), rest)),
+        "array" => {
+            let (mut slice, after) = rest
+                .split_once("</array>")
+                .context("unterminated <array> in entitlements XML")?;
+            let mut items = Vec::new();
+            while let Some((_, item_start)) = slice.split_once("<string>") {
+                let (item, next_slice) = item_start
+                    .split_once("</string>")
+                    .context("unterminated <string> inside <array>")?;
+                items.push(unescape_xml(item));
+                slice = next_slice;
+            }
+            Ok((EntitlementEntry::Array(items), after))
+        }
+        _ => {
+            let preview: String = input.chars().take(32).collect();
+            bail!("unsupported entitlement plist value starting with {preview:?}")
+        }
     }
-    let preview: String = input.chars().take(32).collect();
-    bail!("unsupported entitlement plist value starting with {preview:?}")
 }
 
 fn unescape_xml(text: &str) -> String {

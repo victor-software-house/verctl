@@ -1,7 +1,6 @@
 //! Fragments in the Changesets format, with their front matter and groups.
 
-use std::fmt;
-use std::path::Path;
+use std::{fmt, path::Path};
 
 use indoc::{formatdoc, indoc};
 use rstest::rstest;

@@ -2,10 +2,7 @@
 //! `hosts.toml` ledger updates via `toml_edit` for the daily `pq-tls-watch`
 //! workflow.
 
-use std::collections::BTreeSet;
-use std::path::Path;
-use std::time::Duration;
-use std::{env, fs, thread};
+use std::{collections::BTreeSet, env, fs, path::Path, thread, time::Duration};
 
 use anyhow::{Context as _, Result};
 use reqwest::Client;

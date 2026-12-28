@@ -5,17 +5,20 @@
 //! `mise run staging:smoke` or `.github/workflows/staging-smoke.yml` with
 //! `STAGING_CRATES_IO_TOKEN` set to a token minted on staging.crates.io.
 
-use std::env;
-use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    env,
+    process::Command,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use indoc::{formatdoc, indoc};
-use verctl::registry::publish::{PublishOutcome, crates_io_publish, read_new_crate};
 use verctl::registry::{
     Check, CreateOutcome, LISTING_DELAYS, PublishAccess, TrustpubOnlyOutcome,
     crates_io_add_github_config, crates_io_delete_github_configs_for_workflow,
     crates_io_github_configs, crates_io_set_trustpub_only, crates_io_trustpub_only,
-    crates_io_user_owners, wait_listed,
+    crates_io_user_owners,
+    publish::{PublishOutcome, crates_io_publish, read_new_crate},
+    wait_listed,
 };
 use verctl_core::repo::Repo;
 

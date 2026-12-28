@@ -339,8 +339,10 @@ fn probe_ledger_with_retries_non_pq_and_write_probe_outputs_updates_files() {
 #[tokio::test]
 async fn probe_url_with_classifies_supported_and_outage_against_local_mock() {
     use tokio::task::spawn_blocking;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{method, path},
+    };
 
     use super::probe::{HostPqProbe, probe_url_with};
 
@@ -378,8 +380,7 @@ async fn probe_url_with_classifies_supported_and_outage_against_local_mock() {
 #[test]
 #[ignore = "probes live HTTPS endpoints for TLS 1.3 X25519MLKEM768 support"]
 fn live_pq_tls_host_ledger_check() {
-    use std::env;
-    use std::path::PathBuf;
+    use std::{env, path::PathBuf};
 
     use super::probe::run_probe_from_env;
 

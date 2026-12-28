@@ -1,12 +1,12 @@
 use indoc::indoc;
-use verctl::bump::current_prerelease;
-use verctl::config::{Config, Prerelease};
-use verctl::fragment::{Bump, PrereleaseIntent, parse_str};
-use verctl::prepare;
-use verctl::prepare::{Overrides, VersionAction};
+use verctl::{
+    bump::current_prerelease,
+    config::{Config, Prerelease},
+    fragment::{Bump, PrereleaseIntent, parse_str},
+    prepare::{self, Overrides, VersionAction},
+};
 
-use crate::common;
-use crate::common::Suite;
+use crate::common::{self, Suite};
 
 /// Fragment prerelease suffixes (`<bump>-<tag>`, `patch!-tag`, `promote`)
 /// parse into `PrereleaseIntent` and reject non-letter tags.

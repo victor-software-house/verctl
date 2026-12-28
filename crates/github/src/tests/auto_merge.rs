@@ -1,7 +1,9 @@
 use serde_json::json;
 use verctl_core::env::version_branch;
-use wiremock::matchers::{header, method, path, query_param};
-use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, Request, ResponseTemplate,
+    matchers::{header, method, path, query_param},
+};
 
 use super::{NAME, OWNER, crab, repo};
 use crate::{AutoMergeMethod, disable_auto_merge_with, enable_auto_merge_with, open_pr_with};

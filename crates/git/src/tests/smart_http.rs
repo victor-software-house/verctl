@@ -5,8 +5,10 @@ use tokio::task;
 use verctl_test_support::{GitScenario, Suite};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
-use crate::commit::{absolute_workdir, push_branch, write_commit_on_branch};
-use crate::discover;
+use crate::{
+    commit::{absolute_workdir, push_branch, write_commit_on_branch},
+    discover,
+};
 
 fn pkt(line: &[u8]) -> Vec<u8> {
     let total = line.len() + 4;

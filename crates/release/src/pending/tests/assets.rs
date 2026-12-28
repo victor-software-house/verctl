@@ -3,11 +3,11 @@ use indoc::indoc;
 use rstest::rstest;
 use verctl_core::config::{Assets, Config, MacosSigning};
 
-use super::super::{
-    AssetJob, DeclaredTargets, Registry, Shortfall, checked_targets, group, state_of,
-};
 use super::{at, draft, entry, finished, immutable, target};
-use crate::assets::MatrixTarget;
+use crate::{
+    assets::MatrixTarget,
+    pending::{AssetJob, DeclaredTargets, Registry, Shortfall, checked_targets, group, state_of},
+};
 
 fn ids(targets: &[MatrixTarget]) -> Vec<&str> {
     targets.iter().map(|target| target.id.as_str()).collect()

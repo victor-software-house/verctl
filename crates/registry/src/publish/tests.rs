@@ -1,16 +1,19 @@
-use std::fs::File;
-use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+    time::UNIX_EPOCH,
+};
 
-use flate2::Compression;
-use flate2::write::GzEncoder;
+use flate2::{Compression, write::GzEncoder};
 use indoc::indoc;
 use serde_json::json;
 use tar::{Builder, Header};
 use tokio::task::spawn_blocking;
 use verctl_test_support::Suite;
-use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{header, method, path},
+};
 
 use super::{PublishOutcome, PublishWarnings, crates_io_publish, read_new_crate};
 

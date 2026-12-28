@@ -1,14 +1,12 @@
 //! `examples/ver.yaml` is documentation that has to keep parsing. It is a
 //! real config instead of a commented one, so the schema validates it.
 
-use std::fs;
-use std::path::PathBuf;
+use std::{fs, path::PathBuf};
 
 use ctl_core::input::{Input, TOML};
 use indoc::indoc;
 use serde_json::{Value, json};
-use verctl::config::Config;
-use verctl::{assets, ci, pins, publish};
+use verctl::{assets, ci, config::Config, pins, publish};
 
 use crate::common::{self, Root, Suite};
 

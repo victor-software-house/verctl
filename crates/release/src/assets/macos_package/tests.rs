@@ -1,23 +1,25 @@
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use indoc::indoc;
 use rstest::rstest;
 use verctl_core::config::{Config, IcloudEnvironment, MacosAppSource};
 use verctl_test_support::{SnapshotScope, Suite, fixtures};
 
-use super::bundle::{actool_argv, check_arm64_archs, codesign_argv, lipo_archs_argv};
-use super::mobileconfig::{cms_sign_argv, plutil_lint_argv};
-use super::pkg::{pkgbuild_analyze_argv, pkgbuild_argv, productbuild_argv, stapler_staple_argv};
-use super::verify::{
-    EntitlementEntry, parse_entitlements_xml, verify_assetutil_icon_json, verify_distribution_xml,
-    verify_entitlements, verify_info_plist_icon_json, verify_payload_owners,
-};
-use super::xcode::{archive_argv, export_archive_argv, resolve_generate_cmd};
-use super::xml::{
-    extract_team_identifier_from_codesign, plist_buddy_key_path, render_distribution_xml,
-    render_export_options_plist, render_servicemanagement_mobileconfig, validate_team_id,
-    xml_escape,
+use super::{
+    bundle::{actool_argv, check_arm64_archs, codesign_argv, lipo_archs_argv},
+    mobileconfig::{cms_sign_argv, plutil_lint_argv},
+    pkg::{pkgbuild_analyze_argv, pkgbuild_argv, productbuild_argv, stapler_staple_argv},
+    verify::{
+        EntitlementEntry, parse_entitlements_xml, verify_assetutil_icon_json,
+        verify_distribution_xml, verify_entitlements, verify_info_plist_icon_json,
+        verify_payload_owners,
+    },
+    xcode::{archive_argv, export_archive_argv, resolve_generate_cmd},
+    xml::{
+        extract_team_identifier_from_codesign, plist_buddy_key_path, render_distribution_xml,
+        render_export_options_plist, render_servicemanagement_mobileconfig, validate_team_id,
+        xml_escape,
+    },
 };
 
 fn fixture(name: &str) -> String {

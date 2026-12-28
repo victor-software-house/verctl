@@ -2,9 +2,7 @@
 //! requirements during `verctl version` and verifying them in `verctl check
 //! versions`.
 
-use std::env;
-use std::path::Path;
-use std::process::Output;
+use std::{env, path::Path, process::Output};
 
 use indoc::indoc;
 use serde_json::{Value, json};

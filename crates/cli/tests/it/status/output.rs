@@ -1,8 +1,7 @@
 use indoc::indoc;
 use rstest::rstest;
 
-use crate::common;
-use crate::common::{SnapshotScope, Suite, demo_root};
+use crate::common::{self, SnapshotScope, Suite, demo_root};
 
 #[test]
 fn status_lists_mixed_packages() {

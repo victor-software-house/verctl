@@ -1,7 +1,9 @@
 //! Rewrite collocated tool pins when a package version changes.
 
-use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::{
+    fs,
+    path::{Component, Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail};
 use toml_edit::{DocumentMut, Formatted, Item, Value};

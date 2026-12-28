@@ -3,8 +3,7 @@ use std::path::Path;
 use indoc::{formatdoc, indoc};
 
 use super::{prepare, write_min};
-use crate::common;
-use crate::common::{Suite, TestRepo};
+use crate::common::{self, Suite, TestRepo};
 
 /// A crate at 0.3.0 with a tracked `Cargo.lock`, a pending `demo: patch`, and
 /// `extra` appended to the config.

@@ -1,17 +1,20 @@
 //! Tier 3 (`xcode`) Xcode project generation, archive, and export.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
-use std::{env, fs};
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, ensure};
-use verctl_core::config::MacosXcode;
-use verctl_core::process;
+use verctl_core::{config::MacosXcode, process};
 
-use super::super::expand;
-use super::super::macos_signing::{MACOS_TEAM_ID, SIGN_TIMEOUT, path_str};
 use super::xml::{render_export_options_plist, validate_team_id};
+use crate::assets::{
+    expand,
+    macos_signing::{MACOS_TEAM_ID, SIGN_TIMEOUT, path_str},
+};
 
 /// Environment variable naming the installed provisioning profile UUID.
 pub(super) const MACOS_PROFILE_UUID: &str = "MACOS_PROFILE_UUID";

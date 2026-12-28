@@ -5,20 +5,25 @@
 //! Whenever `mise.toml` bumps Rust/Cargo, this test runs offline in
 //! `verify:test` and fails immediately if Cargo changes any field.
 
-use std::collections::BTreeMap;
-use std::env;
-use std::fs::{self, Permissions};
-use std::os::unix::fs::PermissionsExt as _;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::{
+    env,
+    fs::{self, Permissions},
+    os::unix::fs::PermissionsExt as _,
+    path::Path,
+    process::Command,
+    sync::{Arc, Mutex},
+};
 
 use indoc::{formatdoc, indoc};
 use serde_json::{Value, json};
-use verctl::members::{self, WorkspaceMetadata, members};
-use verctl::registry::publish::read_new_crate;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+use verctl::{
+    members::{self, WorkspaceMetadata, members},
+    registry::publish::read_new_crate,
+};
+use wiremock::{
+    Mock, MockServer, Request, Respond, ResponseTemplate,
+    matchers::{method, path},
+};
 
 use crate::common::{self, Root, Suite};
 
@@ -307,62 +312,21 @@ fn cargo_metadata_via_cli(workspace_root: &Path, manifest: &Path) -> WorkspaceMe
     members::parse_workspace_metadata(&stdout).unwrap()
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct NormalizedWorkspace {
-    workspace_root: PathBuf,
-    target_directory: PathBuf,
-    packages: BTreeMap<String, NormalizedPackage>,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct NormalizedPackage {
-    version: String,
-    manifest_path: PathBuf,
-    features: BTreeMap<String, Vec<String>>,
-    targets: Vec<(String, Vec<String>)>,
-}
-
-fn normalize_workspace_metadata(meta: WorkspaceMetadata) -> NormalizedWorkspace {
-    let packages = meta
-        .packages
-        .into_iter()
-        .map(|pkg| {
-            let mut targets: Vec<(String, Vec<String>)> = pkg
-                .targets
-                .into_iter()
-                .filter(|target| {
-                    target.kind.iter().any(|kind| {
-                        matches!(
-                            kind.as_str(),
-                            "lib"
-                                | "rlib"
-                                | "dylib"
-                                | "cdylib"
-                                | "staticlib"
-                                | "proc-macro"
-                                | "bin"
-                        )
-                    })
-                })
-                .map(|target| (target.name, target.kind))
-                .collect();
-            targets.sort();
-            (
-                pkg.name,
-                NormalizedPackage {
-                    version: pkg.version,
-                    manifest_path: pkg.manifest_path,
-                    features: pkg.features,
-                    targets,
-                },
-            )
-        })
-        .collect();
-    NormalizedWorkspace {
-        workspace_root: meta.workspace_root,
-        target_directory: meta.target_directory,
-        packages,
+fn normalize_workspace_metadata(mut meta: WorkspaceMetadata) -> WorkspaceMetadata {
+    for pkg in &mut meta.packages {
+        pkg.targets.retain(|target| {
+            target.kind.iter().any(|kind| {
+                matches!(
+                    kind.as_str(),
+                    "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro" | "bin"
+                )
+            })
+        });
+        pkg.targets
+            .sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.kind.cmp(&b.kind)));
     }
+    meta.packages.sort_by(|a, b| a.name.cmp(&b.name));
+    meta
 }
 
 #[test]

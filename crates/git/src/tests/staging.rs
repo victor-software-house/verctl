@@ -1,11 +1,9 @@
-use std::os::unix::fs::symlink;
-use std::path::Path;
+use std::{os::unix::fs::symlink, path::Path};
 
 use indoc::indoc;
 use verctl_test_support::{Suite, TestRepo};
 
-use super::commit::write_commit;
-use super::tree_names;
+use super::{commit::write_commit, tree_names};
 use crate::IgnoredFiles;
 
 pub(super) const SIMPLE_CARGO: &str = indoc! {r#"

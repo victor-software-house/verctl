@@ -3,8 +3,8 @@ use std::path::Path;
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 
-use super::super::{Assets, Attest, MacosSigning};
 use super::{PACKAGE, load};
+use crate::config::{Assets, Attest, MacosSigning};
 
 #[test]
 fn macos_signing_fields_parse_cleanly() {

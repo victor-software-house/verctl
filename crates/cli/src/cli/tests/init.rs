@@ -1,14 +1,16 @@
 use std::path::PathBuf;
 
 use verctl_core::config::Prerelease;
-use verctl_release::Writes;
-use verctl_release::init::{
-    BuiltinTarget, ConfigFormat, ConflictPolicy, DetectedPackage, ExistingFiles, FileSelection,
-    PackageEcosystem, PackslipMode, RepoInspection,
+use verctl_release::{
+    Writes,
+    init::{
+        BuiltinTarget, ConfigFormat, ConflictPolicy, DetectedPackage, ExistingFiles, FileSelection,
+        PackageEcosystem, PackslipMode, RepoInspection,
+    },
 };
 
-use super::super::{Command, InitArgs, InitConfigFormat, InitTarget};
 use super::parse;
+use crate::cli::{Command, InitArgs, InitConfigFormat, InitTarget};
 
 fn init_from(args: &[&str]) -> InitArgs {
     let mut words = vec!["verctl", "init"];

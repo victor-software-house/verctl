@@ -7,8 +7,7 @@ use super::{
     absent, crates_of, newest, owned_by, registry, repository, repository_at, write_crate,
     write_workspace,
 };
-use crate::common;
-use crate::common::{Root, Suite};
+use crate::common::{self, Root, Suite};
 
 /// A workspace whose default branch has member `demo`, and whose working
 /// tree adds member `demo-extra` at `0.0.0`, as a pull request would.

@@ -1,20 +1,25 @@
 use std::env;
 
 use anyhow::{Context, Error, Result};
-use ctl_core::forge::github::GitHubClient;
-use ctl_core::forge::github::generated::client::{
-    IssuesCreateCommentParams, PullsCreateParams, PullsGetParams, PullsListParams,
-    PullsUpdateParams,
+use ctl_core::forge::github::{
+    GitHubClient,
+    generated::{
+        client::{
+            IssuesCreateCommentParams, PullsCreateParams, PullsGetParams, PullsListParams,
+            PullsUpdateParams,
+        },
+        types::{
+            CampaignState, IssuesListState, PullsCreateBody, PullsUpdateBody,
+            ReposUpdateCommitCommentBody,
+            read::{PullRequest as ApiPullRequest, PullRequestSimple},
+        },
+    },
+    graphql::{AutoMergeMethod as ForgeAutoMergeMethod, EnablePullRequestAutoMergeRequest},
 };
-use ctl_core::forge::github::generated::types::read::PullRequest as ApiPullRequest;
-use ctl_core::forge::github::generated::types::{
-    CampaignState, IssuesListState, PullsCreateBody, PullsUpdateBody, ReposUpdateCommitCommentBody,
+use verctl_core::{
+    env::{self as release_env, EventPayload},
+    repo::{Repo, parse_slug},
 };
-use ctl_core::forge::github::graphql::{
-    AutoMergeMethod as ForgeAutoMergeMethod, EnablePullRequestAutoMergeRequest,
-};
-use verctl_core::env::{self as release_env, EventPayload};
-use verctl_core::repo::{Repo, parse_slug};
 
 use crate::{block, client};
 
@@ -73,11 +78,11 @@ pub fn open_pr(token: &str, repo: &Repo, head: &str) -> Result<Option<OpenPr>> {
     })
 }
 
-pub(crate) async fn open_pr_with(
+async fn fetch_open_pull(
     gh: &GitHubClient,
     repo: &Repo,
     head: &str,
-) -> Result<Option<OpenPr>> {
+) -> Result<Option<PullRequestSimple>> {
     let params = PullsListParams {
         owner: repo.owner.clone(),
         repo: repo.name.clone(),
@@ -95,10 +100,23 @@ pub(crate) async fn open_pr_with(
             return Err(gh.map_rest_error("pulls_list", error).await).context("list pull requests");
         }
     };
-    Ok(pulls.into_iter().next().and_then(|pull| {
-        let url = pull.html_url?;
-        let number = pull.number.and_then(|n| u64::try_from(n).ok())?;
-        let base_sha = pull.base.and_then(|base| base.sha)?;
+    Ok(pulls.into_iter().next())
+}
+
+fn pr_coords(pull: &PullRequestSimple) -> Option<(String, u64, String)> {
+    let url = pull.html_url.clone()?;
+    let number = pull.number.and_then(|n| u64::try_from(n).ok())?;
+    let base_sha = pull.base.as_ref().and_then(|base| base.sha.clone())?;
+    Some((url, number, base_sha))
+}
+
+pub(crate) async fn open_pr_with(
+    gh: &GitHubClient,
+    repo: &Repo,
+    head: &str,
+) -> Result<Option<OpenPr>> {
+    Ok(fetch_open_pull(gh, repo, head).await?.and_then(|pull| {
+        let (url, number, base_sha) = pr_coords(&pull)?;
         Some(OpenPr {
             url,
             number,
@@ -118,12 +136,14 @@ pub(crate) async fn open_pr_with(
 pub fn existing_pr(token: &str, repo: &Repo, head: &str) -> Result<Option<ExistingPr>> {
     block(async {
         let gh = client(token)?;
-        let open = open_pr_with(&gh, repo, head).await?;
-        Ok(open.map(|pr| ExistingPr {
-            url: pr.url,
-            number: pr.number,
-            base_sha: pr.base_sha,
-            body: pr.body,
+        Ok(fetch_open_pull(&gh, repo, head).await?.and_then(|pull| {
+            let (url, number, base_sha) = pr_coords(&pull)?;
+            Some(ExistingPr {
+                url,
+                number,
+                base_sha,
+                body: pull.body,
+            })
         }))
     })
 }

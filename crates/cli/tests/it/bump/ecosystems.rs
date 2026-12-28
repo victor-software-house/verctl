@@ -1,11 +1,8 @@
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
-use verctl::config::Config;
-use verctl::fragment::parse_str;
-use verctl::prepare;
+use verctl::{config::Config, fragment::parse_str, prepare};
 
-use crate::common;
-use crate::common::{SnapshotScope, Suite};
+use crate::common::{self, SnapshotScope, Suite};
 
 /// The stock driver for `pyproject.toml` moves `project.version` and nothing
 /// else, comments and layout included.

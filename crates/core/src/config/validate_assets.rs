@@ -1,12 +1,11 @@
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use ctl_core::validate;
 use garde::Error;
 
 use super::{
     ArtifactTable, AssetFormat, AssetTarget, Assets, Attest, Config, Generated, PackageSpec,
-    Packslip, VendoredTarget,
+    Packslip, VendoredTarget, validate::ensure_rule,
 };
 use crate::{asset_rules as assets, process};
 
@@ -14,17 +13,14 @@ use crate::{asset_rules as assets, process};
 /// czf` writes only a gzipped tarball.
 pub(super) fn one_archive_per_target(archive: &str, config: &Config) -> garde::Result {
     validate::one_file_name(archive, config)?;
-    if !archive.contains("{id}") {
-        return Err(Error::new(
-            "must contain {id}, or every target writes the same archive",
-        ));
-    }
-    if !archive.ends_with(".tar.gz") {
-        return Err(Error::new(
-            "must end in .tar.gz, the only archive verctl writes",
-        ));
-    }
-    Ok(())
+    ensure_rule!(
+        archive.contains("{id}"),
+        || "must contain {id}, or every target writes the same archive",
+    )?;
+    ensure_rule!(
+        archive.ends_with(".tar.gz"),
+        || "must end in .tar.gz, the only archive verctl writes",
+    )
 }
 
 /// A brace left after the known placeholders is a typo that would reach a tag
@@ -77,16 +73,15 @@ pub(super) fn env_names_are_sound(env: &BTreeMap<String, String>, _: &Config) ->
         let starts_well = chars
             .next()
             .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
-        if !starts_well || !chars.all(|rest| rest.is_ascii_alphanumeric() || rest == '_') {
-            return Err(Error::new(format!(
-                "{name:?} must be letters, digits and _, not starting with a digit"
-            )));
-        }
-        if process::is_credential(name) {
-            return Err(Error::new(format!(
+        ensure_rule!(
+            starts_well && chars.all(|rest| rest.is_ascii_alphanumeric() || rest == '_'),
+            || format!("{name:?} must be letters, digits and _, not starting with a digit"),
+        )?;
+        ensure_rule!(!process::is_credential(name), || {
+            format!(
                 "{name:?} is a credential that verctl removes from every command, so a target cannot set it"
-            )));
-        }
+            )
+        })?;
     }
     Ok(())
 }
@@ -137,24 +132,19 @@ pub(super) fn a_tarball_name(template: &str, config: &Config) -> garde::Result {
     reason = "garde passes the field as it is declared"
 )]
 pub(super) fn every_tarball_is_its_own(assets: &Option<Assets>, config: &Config) -> garde::Result {
-    let Some(assets) = assets else {
-        return Ok(());
-    };
-    let Some(package) = config.packages.first() else {
+    let (Some(assets), Some(package)) = (assets, config.packages.first()) else {
         return Ok(());
     };
     let bin = assets.bin.as_deref().unwrap_or(&package.name);
-    if let Some((first, second, name)) = assets::asset_name_clash(assets, bin) {
-        if first == second {
-            return Err(Error::new(format!(
-                "assets.{first} writes {name} more than once: set distinct `name` values on its outputs"
-            )));
-        }
-        return Err(Error::new(format!(
+    match assets::asset_name_clash(assets, bin) {
+        None => Ok(()),
+        Some((first, second, name)) if first == second => Err(Error::new(format!(
+            "assets.{first} writes {name} more than once: set distinct `name` values on its outputs"
+        ))),
+        Some((first, second, name)) => Err(Error::new(format!(
             "assets.{first} and assets.{second} both write {name}: set `name` on one of them"
-        )));
+        ))),
     }
-    Ok(())
 }
 
 /// Standalone `assets.attest` requires at least one asset target and cannot
@@ -172,16 +162,14 @@ pub(super) fn assets_attest_is_sound(attest: &Option<Attest>, config: &Config) -
         .assets
         .as_ref()
         .is_some_and(|assets| !assets.targets.is_empty());
-    if !has_targets {
-        return Err(Error::new("needs at least one assets target to attest"));
-    }
-    if let Some(packslip) = &config.packslip
-        && packslip.attest != *mode
-    {
-        return Err(Error::new(format!(
-            "conflicts with packslip.attest ({}): set the same mode or omit one",
-            packslip.attest
-        )));
+    ensure_rule!(has_targets, || "needs at least one assets target to attest")?;
+    if let Some(packslip) = &config.packslip {
+        ensure_rule!(packslip.attest == *mode, || {
+            format!(
+                "conflicts with packslip.attest ({}): set the same mode or omit one",
+                packslip.attest
+            )
+        })?;
     }
     Ok(())
 }
@@ -220,10 +208,7 @@ pub(super) fn a_packslip_table(table: &ArtifactTable, _: &Config) -> garde::Resu
 /// Every `assets.generated` path, expanded for each target, stays inside the
 /// tarball and names a file nothing else in it names.
 pub(super) fn generated_paths_are_sound(_: &[Generated], config: &Config) -> garde::Result {
-    let Some(assets) = &config.assets else {
-        return Ok(());
-    };
-    let Some(package) = config.packages.first() else {
+    let (Some(assets), Some(package)) = (&config.assets, config.packages.first()) else {
         return Ok(());
     };
     let bin = assets.bin.as_deref().unwrap_or(&package.name);
@@ -299,21 +284,23 @@ pub(super) fn binary_is_not_beside_files(
     let (Some(_), Some(assets)) = (binary, config.assets.as_ref()) else {
         return Ok(());
     };
-    if let Some(id) = assets
+    assets
         .targets
         .iter()
         .find_map(|(id, target)| target.files.is_some().then_some(id))
-    {
-        return Err(Error::new(format!(
-            "must be omitted when assets.{id}.files lists what the tarball contains; list the binary in files",
-        )));
-    }
-    if assets.dir.is_some() || !assets.files.is_empty() {
-        return Err(Error::new(
-            "must be omitted when dir and files list what the tarball contains; list the binary in files",
-        ));
-    }
-    Ok(())
+        .map_or_else(
+            || {
+                ensure_rule!(
+                    assets.dir.is_none() && assets.files.is_empty(),
+                    || "must be omitted when dir and files list what the tarball contains; list the binary in files",
+                )
+            },
+            |id| {
+                Err(Error::new(format!(
+                    "must be omitted when assets.{id}.files lists what the tarball contains; list the binary in files",
+                )))
+            },
+        )
 }
 
 pub(super) fn runner_is_declared(runner: &str, config: &Config) -> garde::Result {

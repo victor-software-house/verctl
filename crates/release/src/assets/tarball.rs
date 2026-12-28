@@ -6,15 +6,16 @@
 //! header metadata (`mtime = 0`, `uid = 0`, `gid = 0`), configurable symlink
 //! handling, and atomic file replacement via [`NamedTempFile`].
 
-use std::fs::{self, File};
-use std::io::{self, ErrorKind, Write};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Component, Path};
+use std::{
+    fs::{self, File},
+    io::{self, ErrorKind, Write},
+    path::{Component, Path},
+};
 
 use anyhow::{Context, Result, bail};
-use flate2::Compression;
-use flate2::write::GzEncoder;
+use flate2::{Compression, write::GzEncoder};
 use tar::{Builder, EntryType, Header};
 use tempfile::NamedTempFile;
 
@@ -153,53 +154,57 @@ fn append_entry<W: Write>(
     symlinks: SymlinkPolicy,
 ) -> Result<()> {
     let meta = fs::symlink_metadata(path).with_context(|| format!("inspect {}", path.display()))?;
-    if meta.file_type().is_symlink() {
-        return append_symlink(builder, root_canon, path, archive_name, symlinks);
-    }
-    if meta.is_file() {
-        let mode = if is_executable_file(path, &meta) { 0o755 } else { 0o644 };
-        let mut header = Header::new_gnu();
-        header.set_entry_type(EntryType::Regular);
-        header.set_size(meta.len());
-        header.set_mode(mode);
-        header.set_mtime(0);
-        header.set_uid(0);
-        header.set_gid(0);
-        header.set_cksum();
-        let mut file = File::open(path).with_context(|| format!("open {}", path.display()))?;
-        builder
-            .append_data(&mut header, archive_name, &mut file)
-            .with_context(|| format!("append tar entry {archive_name}"))?;
-        return Ok(());
-    }
-    if meta.is_dir() {
-        let dir_name = if archive_name.ends_with('/') {
-            archive_name.to_owned()
-        } else {
-            format!("{archive_name}/")
-        };
-        let mut header = Header::new_gnu();
-        header.set_entry_type(EntryType::Directory);
-        header.set_size(0);
-        header.set_mode(0o755);
-        header.set_mtime(0);
-        header.set_uid(0);
-        header.set_gid(0);
-        header.set_cksum();
-        builder
-            .append_data(&mut header, &dir_name, io::empty())
-            .with_context(|| format!("append tar directory {dir_name}"))?;
-
-        for (child_name, child_path) in staging::sorted_dir_entries(path)? {
-            let next_archive = format!("{dir_name}{child_name}");
-            append_entry(builder, root_canon, &child_path, &next_archive, symlinks)?;
+    let file_type = meta.file_type();
+    match (
+        file_type.is_symlink(),
+        file_type.is_file(),
+        file_type.is_dir(),
+    ) {
+        (true, _, _) => append_symlink(builder, root_canon, path, archive_name, symlinks),
+        (false, true, _) => {
+            let mode = if is_executable_file(path, &meta) { 0o755 } else { 0o644 };
+            let mut header = Header::new_gnu();
+            header.set_entry_type(EntryType::Regular);
+            header.set_size(meta.len());
+            header.set_mode(mode);
+            header.set_mtime(0);
+            header.set_uid(0);
+            header.set_gid(0);
+            header.set_cksum();
+            let mut file = File::open(path).with_context(|| format!("open {}", path.display()))?;
+            builder
+                .append_data(&mut header, archive_name, &mut file)
+                .with_context(|| format!("append tar entry {archive_name}"))
         }
-        return Ok(());
+        (false, false, true) => {
+            let dir_name = if archive_name.ends_with('/') {
+                archive_name.to_owned()
+            } else {
+                format!("{archive_name}/")
+            };
+            let mut header = Header::new_gnu();
+            header.set_entry_type(EntryType::Directory);
+            header.set_size(0);
+            header.set_mode(0o755);
+            header.set_mtime(0);
+            header.set_uid(0);
+            header.set_gid(0);
+            header.set_cksum();
+            builder
+                .append_data(&mut header, &dir_name, io::empty())
+                .with_context(|| format!("append tar directory {dir_name}"))?;
+
+            for (child_name, child_path) in staging::sorted_dir_entries(path)? {
+                let next_archive = format!("{dir_name}{child_name}");
+                append_entry(builder, root_canon, &child_path, &next_archive, symlinks)?;
+            }
+            Ok(())
+        }
+        (false, false, false) => bail!(
+            "tar entry {} is neither a regular file nor a directory",
+            path.display()
+        ),
     }
-    bail!(
-        "tar entry {} is neither a regular file nor a directory",
-        path.display()
-    )
 }
 
 #[cfg(unix)]

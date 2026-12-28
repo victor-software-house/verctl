@@ -110,20 +110,20 @@ impl Bucket {
             return;
         };
         let refill_secs = self.refill.as_secs();
-        if refill_secs == 0 {
-            self.tokens = self.burst;
-            self.last_refill = Some(now);
-            return;
-        }
         let elapsed = now.duration_since(anchor).unwrap_or(Duration::ZERO);
-        let added = elapsed.as_secs() / refill_secs;
-        if added == 0 {
-            return;
+        match elapsed.as_secs().checked_div(refill_secs) {
+            None => {
+                self.tokens = self.burst;
+                self.last_refill = Some(now);
+            }
+            Some(0) => {}
+            Some(added) => {
+                let added_u32 = u32::try_from(added).unwrap_or(u32::MAX);
+                self.tokens = self.tokens.saturating_add(added_u32).min(self.burst);
+                let advance = Duration::from_secs(added.saturating_mul(refill_secs));
+                self.last_refill = anchor.checked_add(advance);
+            }
         }
-        let added_u32 = u32::try_from(added).unwrap_or(u32::MAX);
-        self.tokens = self.tokens.saturating_add(added_u32).min(self.burst);
-        let advance = Duration::from_secs(added.saturating_mul(refill_secs));
-        self.last_refill = anchor.checked_add(advance);
     }
 }
 

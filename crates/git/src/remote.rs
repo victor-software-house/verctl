@@ -1,30 +1,40 @@
-use std::num::NonZeroU32;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::{env, fmt, fs};
+use std::{
+    env, fmt, fs,
+    num::NonZeroU32,
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+};
 
 use anyhow::{Context, Result, bail, ensure};
-use gix::ObjectId;
-use gix::bstr::ByteSlice;
-use gix::credentials::helper::Action;
-use gix::credentials::protocol::Outcome;
-use gix::objs::tree::EntryKind;
-use gix::progress::Discard;
-use gix::refs::transaction::{PreviousValue, RefEdit};
-use gix::refs::{FullName, Target};
-use gix::remote::Direction;
-use gix::remote::fetch::{Shallow, Tags};
-use gix::remote::ref_map::Options;
-use gix::sec::identity::Credentials;
+use gix::{
+    ObjectId,
+    bstr::ByteSlice,
+    credentials::{helper::Action, protocol::Outcome},
+    objs::tree::EntryKind,
+    progress::Discard,
+    refs::{
+        FullName, Target,
+        transaction::{PreviousValue, RefEdit},
+    },
+    remote::{
+        Direction,
+        fetch::{Shallow, Tags},
+        ref_map::Options,
+    },
+    sec::identity::Credentials,
+};
 use verctl_core::env::{github_server_url, github_server_url_from};
 
-use crate::branches::{
-    candidate_names, default_upstream_commit, env_base_ref, has_origin, origin_head_branch,
-    origin_url_of, peel_remote,
+use crate::{
+    branches::{
+        candidate_names, default_upstream_commit, env_base_ref, has_origin, origin_head_branch,
+        origin_url_of, peel_remote,
+    },
+    discover,
+    merge_base::files_of,
+    repo_covering,
+    status::project_prefix,
 };
-use crate::merge_base::files_of;
-use crate::status::project_prefix;
-use crate::{discover, repo_covering};
 
 /// The commit at the default branch's tip, as a full hex SHA. The branch
 /// resolves as for [`crate::files_on_merge_base`]: `origin/HEAD`, or else the
@@ -266,16 +276,24 @@ pub fn configured_default_branch() -> Option<String> {
 ///   absent on the remote);
 /// - `origin/<branch>` is still missing afterwards;
 /// - `origin/HEAD` cannot be updated.
+fn origin_repo(root: &Path, branch: &str) -> Option<gix::Repository> {
+    (!branch.is_empty())
+        .then(|| repo_covering(root))
+        .flatten()
+        .filter(has_origin)
+}
+
+/// Ensure `refs/remotes/origin/HEAD` points at `refs/remotes/origin/<branch>`,
+/// fetching `branch` when missing.
+///
+/// # Errors
+///
+/// Returns an error if fetching `branch` fails, `origin/<branch>` cannot be
+/// resolved, or updating the symbolic ref fails.
 pub fn ensure_origin_head(root: &Path, branch: &str, fetch: &FetchDefault) -> Result<()> {
-    if branch.is_empty() {
-        return Ok(());
-    }
-    let Some(repo) = repo_covering(root) else {
+    let Some(repo) = origin_repo(root, branch) else {
         return Ok(());
     };
-    if !has_origin(&repo) {
-        return Ok(());
-    }
     let remote_ref = format!("refs/remotes/origin/{branch}");
     if peel_remote(&repo, &remote_ref).is_none() {
         fetch_one_branch(&repo, branch, fetch, Shallow::NoChange)?;
@@ -332,13 +350,10 @@ pub(crate) fn shallow_hint() -> &'static str {
 /// - the fetch fails (remote unreachable, credentials rejected, or the branch
 ///   absent on the remote).
 pub fn ensure_full_history(root: &Path, branch: &str, fetch: &FetchDefault) -> Result<()> {
-    if branch.is_empty() {
-        return Ok(());
-    }
-    let Some(repo) = repo_covering(root) else {
+    let Some(repo) = origin_repo(root, branch) else {
         return Ok(());
     };
-    if !has_origin(&repo) || !repo.is_shallow().context("read the shallow boundary")? {
+    if !repo.is_shallow().context("read the shallow boundary")? {
         return Ok(());
     }
     fetch_one_branch(&repo, branch, fetch, Shallow::undo())
@@ -363,15 +378,9 @@ pub fn ensure_full_history(root: &Path, branch: &str, fetch: &FetchDefault) -> R
 /// - the fetch fails (remote unreachable, credentials rejected, or the branch
 ///   absent on the remote).
 pub fn ensure_comparable(root: &Path, branch: &str, fetch: &FetchDefault) -> Result<()> {
-    if branch.is_empty() {
-        return Ok(());
-    }
-    let Some(repo) = repo_covering(root) else {
+    let Some(repo) = origin_repo(root, branch) else {
         return Ok(());
     };
-    if !has_origin(&repo) {
-        return Ok(());
-    }
     let shallow = repo.is_shallow().context("read the shallow boundary")?;
     let missing = peel_remote(&repo, &format!("refs/remotes/origin/{branch}")).is_none();
     match (shallow, missing) {

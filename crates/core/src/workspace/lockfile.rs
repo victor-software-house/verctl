@@ -13,9 +13,11 @@
 //! - `package-lock.json`: a member is a path outside `node_modules/`.
 //! - `uv.lock`: a member has an `editable` or `virtual` source.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::{fmt, fs};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt, fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Result, bail};
 use bok::Getter;
@@ -240,6 +242,15 @@ pub enum Change {
 }
 
 impl Change {
+    fn member(label: String, name: String, from: Option<String>, to: Option<String>) -> Self {
+        Self::Member {
+            label,
+            name,
+            from,
+            to,
+        }
+    }
+
     /// Whether the change is a member's version alone, the only change a
     /// lockfile owner makes for a bump.
     #[must_use]
@@ -345,12 +356,12 @@ impl Lockfile {
                 Some(new)
                     if new.member && old.member && new.name == old.name && new.rest == old.rest =>
                 {
-                    changes.push(Change::Member {
-                        label: new.label.clone(),
-                        name: new.name.clone(),
-                        from: old.version.clone(),
-                        to: new.version.clone(),
-                    });
+                    changes.push(Change::member(
+                        new.label.clone(),
+                        new.name.clone(),
+                        old.version.clone(),
+                        new.version.clone(),
+                    ));
                 }
                 Some(new) => changes.push(Change::Changed(new.label.clone())),
             }

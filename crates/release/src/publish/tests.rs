@@ -10,8 +10,10 @@ use super::{Entry, already_published, tags_for};
 use crate::Writes;
 
 mod head {
-    use super::super::at_head;
-    use crate::pending::{self, Plan};
+    use crate::{
+        pending::{self, Plan},
+        publish::at_head,
+    };
 
     fn commit(sha: &str, name: &str, version: &str) -> pending::Commit {
         pending::Commit {
@@ -57,7 +59,7 @@ mod declared {
     use verctl_core::config::Config;
     use verctl_test_support::{Root, Suite};
 
-    use super::super::{Scope, assets_of, declared_assets};
+    use crate::publish::{Scope, assets_of, declared_assets};
 
     fn demo<'suite>(suite: &'suite Suite, name: &str, yaml: &str) -> (Root<'suite>, Config) {
         let dir = suite.scenario(name);
@@ -196,7 +198,7 @@ mod declared {
 mod lacking {
     use verctl_test_support::{SnapshotScope, Suite};
 
-    use super::super::lacking;
+    use crate::publish::lacking;
 
     fn names() -> Vec<String> {
         vec!["a.tar.gz".to_owned(), "b.tar.gz".to_owned()]

@@ -1,11 +1,10 @@
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use ctl_core::forge::github::generated::client::{
-    ActionsListWorkflowRunsParams, ReposGetBranchRulesParams,
+use ctl_core::forge::github::generated::{
+    client::{ActionsListWorkflowRunsParams, ReposGetBranchRulesParams},
+    types::{PageDeploymentId, read::RepositoryRuleDetailed as BranchRule},
 };
-use ctl_core::forge::github::generated::types::PageDeploymentId;
-use ctl_core::forge::github::generated::types::read::RepositoryRuleDetailed as BranchRule;
 use reqwest::{Client as HttpClient, Error as HttpError, Response as HttpResponse};
 use serde::Deserialize;
 use serde_json::Value;

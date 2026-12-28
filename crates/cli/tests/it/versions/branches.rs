@@ -1,7 +1,9 @@
 use std::path::Path;
 
-use verctl::versions::Skip;
-use verctl::{git, versions};
+use verctl::{
+    git,
+    versions::{self, Skip},
+};
 
 use super::{ORIGIN, check_cmd, load, repo_with_origin_main, version_pr, write_crate};
 use crate::common::{Suite, TestRepo};

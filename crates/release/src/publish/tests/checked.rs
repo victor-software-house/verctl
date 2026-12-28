@@ -1,19 +1,18 @@
-use std::fs;
-use std::path::Path;
-use std::time::Duration;
+use std::{fs, path::Path, time::Duration};
 
 use indoc::{formatdoc, indoc};
-use verctl_core::config::Config;
-use verctl_core::registry_token::RegistryToken;
+use verctl_core::{config::Config, registry_token::RegistryToken};
 use verctl_registry::{CRATES_IO_INDEX, Check, CratesIo};
 use verctl_test_support::{Root, Suite};
 
-use crate::Writes;
-use crate::publish::{
-    Allow, BurstHandling, Entry, PendingRun, Scope, Uploaded, publish_checked, rate_limited,
-    run_uploads,
+use crate::{
+    Writes,
+    publish::{
+        Allow, BurstHandling, Entry, PendingRun, Scope, Uploaded, publish_checked, rate_limited,
+        run_uploads,
+    },
+    publisher::Upload,
 };
-use crate::publisher::Upload;
 
 const NO_WAIT: [Duration; 2] = [Duration::ZERO, Duration::ZERO];
 

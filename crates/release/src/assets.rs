@@ -10,19 +10,23 @@
 //! and `files` when a tarball contains more than the binary. A target that
 //! ships other files lists its own `files`. PR CI never reads this list.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::time::Duration;
-use std::{env, fs};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env, fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
-use verctl_core::asset_rules::{expand_one, is_windows_target, target_os, triple};
-use verctl_core::config::{
-    AssetFormat, AssetTarget, Assets, Attest, Config, Generated, MacosPackage, MacosSigning,
-    StepTimeout,
+use verctl_core::{
+    asset_rules::{expand_one, is_windows_target, target_os, triple},
+    config::{
+        AssetFormat, AssetTarget, Assets, Attest, Config, Generated, MacosPackage, MacosSigning,
+        StepTimeout,
+    },
+    process, runners,
 };
-use verctl_core::{process, runners};
 use verctl_git as git;
 
 mod github_output;
@@ -437,71 +441,75 @@ fn recipe(assets: &Assets, spec: &AssetTarget) -> Recipe {
 /// What target `id` packs or stages: external, raw file(s), its own `files`
 /// under `dir`, else the shared `files`, else the one `binary`.
 fn pack(assets: &Assets, id: &str, spec: &AssetTarget, resolved_outputs: &[String]) -> Pack {
-    if spec.external {
-        return Pack::External;
-    }
-    if spec.format == AssetFormat::Raw {
-        if let Some(outputs) = &spec.outputs {
-            let staged = outputs
-                .iter()
-                .enumerate()
-                .zip(resolved_outputs.iter())
-                .map(|((index, output), asset)| RawStaged {
-                    file: output.file.display().to_string(),
-                    asset: asset.clone(),
-                    key: format!("assets.{id}.outputs[{index}].file"),
-                })
-                .collect();
-            return Pack::Raw { outputs: staged };
+    match (spec.external, spec.format == AssetFormat::Raw) {
+        (true, _) => Pack::External,
+        (false, true) => {
+            let outputs = spec.outputs.as_ref().map_or_else(
+                || {
+                    if spec.macos.is_some() {
+                        resolved_outputs
+                            .iter()
+                            .map(|asset| RawStaged {
+                                file: asset.clone(),
+                                asset: asset.clone(),
+                                key: format!("assets.{id}.macos"),
+                            })
+                            .collect()
+                    } else {
+                        vec![RawStaged {
+                            file: spec
+                                .file
+                                .as_ref()
+                                .map_or_default(|path| path.display().to_string()),
+                            asset: resolved_outputs.first().cloned().unwrap_or_default(),
+                            key: format!("assets.{id}.file"),
+                        }]
+                    }
+                },
+                |outputs| {
+                    outputs
+                        .iter()
+                        .enumerate()
+                        .zip(resolved_outputs.iter())
+                        .map(|((index, output), asset)| RawStaged {
+                            file: output.file.display().to_string(),
+                            asset: asset.clone(),
+                            key: format!("assets.{id}.outputs[{index}].file"),
+                        })
+                        .collect()
+                },
+            );
+            Pack::Raw { outputs }
         }
-        if spec.macos.is_some() {
-            let staged = resolved_outputs
-                .iter()
-                .map(|asset| RawStaged {
-                    file: asset.clone(),
-                    asset: asset.clone(),
-                    key: format!("assets.{id}.macos"),
-                })
-                .collect();
-            return Pack::Raw { outputs: staged };
-        }
-        let file = spec
-            .file
-            .as_ref()
-            .map_or_default(|path| path.display().to_string());
-        let asset = resolved_outputs.first().cloned().unwrap_or_default();
-        return Pack::Raw {
-            outputs: vec![RawStaged {
-                file,
-                asset,
-                key: format!("assets.{id}.file"),
-            }],
-        };
-    }
-    let Some(dir) = &assets.dir else {
-        let default_bin = if is_windows_target(target_os(id, spec), triple(id, spec)) {
-            STOCK_WINDOWS_BINARY
-        } else {
-            STOCK_BINARY
-        };
-        return Pack::Binary(
-            assets
-                .binary
-                .clone()
-                .unwrap_or_else(|| default_bin.to_owned()),
-        );
-    };
-    let (files, list) = spec.files.as_ref().map_or_else(
-        || (&assets.files, "assets.files".to_owned()),
-        |files| (files, format!("assets.{id}.files")),
-    );
-    Pack::Files {
-        dir: dir.display().to_string(),
-        files: files
-            .iter()
-            .map(|file| file.display().to_string())
-            .collect(),
-        list,
+        (false, false) => assets.dir.as_ref().map_or_else(
+            || {
+                let default_bin = if is_windows_target(target_os(id, spec), triple(id, spec)) {
+                    STOCK_WINDOWS_BINARY
+                } else {
+                    STOCK_BINARY
+                };
+                Pack::Binary(
+                    assets
+                        .binary
+                        .clone()
+                        .unwrap_or_else(|| default_bin.to_owned()),
+                )
+            },
+            |dir| {
+                let (files, list) = spec.files.as_ref().map_or_else(
+                    || (&assets.files, "assets.files".to_owned()),
+                    |files| (files, format!("assets.{id}.files")),
+                );
+                Pack::Files {
+                    dir: dir.display().to_string(),
+                    files: files
+                        .iter()
+                        .map(|file| file.display().to_string())
+                        .collect(),
+                    list,
+                }
+            },
+        ),
     }
 }
 

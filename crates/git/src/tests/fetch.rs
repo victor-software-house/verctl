@@ -3,9 +3,12 @@ use std::path::Path;
 use anyhow::{Result, bail};
 use verctl_test_support::{GitScenario, SnapshotScope, Suite, TestRepo, git};
 
-use super::super::{FetchDefault, VersionCommit, tagged_commit};
-use super::default_branch::{stock, track};
-use super::{add_origin, fixture, version_line, write_version};
+use super::{
+    add_origin,
+    default_branch::{stock, track},
+    fixture, version_line, write_version,
+};
+use crate::{FetchDefault, VersionCommit, tagged_commit};
 
 /// The proof as a pass or a failure: being off the branch fails too.
 pub(super) fn prove(root: &Path, candidates: &[String]) -> Result<()> {

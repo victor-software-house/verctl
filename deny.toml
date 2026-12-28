@@ -41,6 +41,11 @@ highlight = "all"
 deny = [
     { crate = "openssl", reason = "TLS is rustls" },
     { crate = "native-tls", reason = "TLS is rustls" },
+    { crate = "miette", reason = "use thiserror 2 and annotate-snippets" },
+    { crate = "snafu", reason = "use thiserror 2 (avoids syn 2)" },
+    { crate = "color-eyre", reason = "use ctl-core and annotate-snippets" },
+    { crate = "ariadne", reason = "use annotate-snippets (shares anstyle)" },
+    { crate = "codespan-reporting", reason = "use annotate-snippets (shares anstyle)" },
     { crate = "gix", wrappers = ["verctl-git", "ctl-git"], reason = "git access stays isolated in verctl-git and ctl-git" },
     { crate = "octocrab", reason = "GitHub API access uses ctl-forge" },
     { crate = "clap", wrappers = ["verctl", "ctl-core", "clap_complete"], reason = "CLI parsing stays isolated in verctl" },

@@ -1,6 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use cargo_config2::Config as CargoConfig;
@@ -8,7 +10,7 @@ use cargo_toml::{Dependency as TomlDependency, Manifest, Package as TomlPackage,
 use glob::{Pattern, glob};
 use toml_edit::{DocumentMut, Item};
 
-use super::{Dependency, DependencyScope, Metadata, Package, Target};
+use super::{Dependency, DependencyScope, Metadata, Package, WorkspaceTarget};
 
 pub(super) fn read_workspace(manifest: &Path) -> Result<Metadata> {
     let canonical_manifest = manifest
@@ -62,9 +64,8 @@ fn find_workspace_root(
     entry_manifest: Manifest,
 ) -> Result<(PathBuf, Option<Manifest>)> {
     if entry_manifest.workspace.is_some() {
-        return Ok((entry_dir.to_path_buf(), Some(entry_manifest)));
-    }
-    if let Some(ws_rel) = entry_manifest
+        Ok((entry_dir.to_path_buf(), Some(entry_manifest)))
+    } else if let Some(ws_rel) = entry_manifest
         .package
         .as_ref()
         .and_then(|pkg| pkg.workspace.as_deref())
@@ -81,22 +82,24 @@ fn find_workspace_root(
             ws_rel.display(),
             ws_dir.join("Cargo.toml").display()
         );
-        return Ok((ws_dir, Some(ws_manifest)));
-    }
-    for ancestor in entry_dir.ancestors().skip(1) {
-        let candidate_path = ancestor.join("Cargo.toml");
-        if !candidate_path.is_file() {
-            continue;
-        }
-        let candidate = load_raw_manifest(&candidate_path)?;
-        if let Some(ws) = &candidate.workspace {
-            if is_excluded(ancestor, &ws.exclude, entry_dir) {
-                return Ok((entry_dir.to_path_buf(), None));
+        Ok((ws_dir, Some(ws_manifest)))
+    } else {
+        for ancestor in entry_dir.ancestors().skip(1) {
+            let candidate_path = ancestor.join("Cargo.toml");
+            if !candidate_path.is_file() {
+                continue;
             }
-            return Ok((ancestor.to_path_buf(), Some(candidate)));
+            let candidate = load_raw_manifest(&candidate_path)?;
+            if let Some(ws) = &candidate.workspace {
+                return Ok(if is_excluded(ancestor, &ws.exclude, entry_dir) {
+                    (entry_dir.to_path_buf(), None)
+                } else {
+                    (ancestor.to_path_buf(), Some(candidate))
+                });
+            }
         }
+        Ok((entry_dir.to_path_buf(), None))
     }
-    Ok((entry_dir.to_path_buf(), None))
 }
 
 fn load_workspace_members(
@@ -320,13 +323,11 @@ fn resolve_publish(
 }
 
 fn explicit_version_without_publish_key(raw: &str) -> bool {
-    let Ok(doc) = raw.parse::<DocumentMut>() else {
-        return false;
-    };
-    let Some(pkg) = doc.get("package").and_then(Item::as_table_like) else {
-        return false;
-    };
-    pkg.contains_key("version") && !pkg.contains_key("publish")
+    raw.parse::<DocumentMut>().is_ok_and(|doc| {
+        doc.get("package")
+            .and_then(Item::as_table_like)
+            .is_some_and(|pkg| pkg.contains_key("version") && !pkg.contains_key("publish"))
+    })
 }
 
 fn collect_deps(
@@ -384,27 +385,27 @@ fn effective_features(manifest: &Manifest) -> BTreeMap<String, Vec<String>> {
     features
 }
 
-fn extract_targets(manifest: &Manifest, package_name: &str) -> Vec<Target> {
+fn extract_targets(manifest: &Manifest, package_name: &str) -> Vec<WorkspaceTarget> {
     let mut targets = Vec::new();
     if let Some(lib) = &manifest.lib {
         let name = lib
             .name
             .clone()
             .unwrap_or_else(|| package_name.replace('-', "_"));
-        let target_modes = if lib.proc_macro {
+        let kind = if lib.proc_macro {
             vec!["proc-macro".to_owned()]
         } else if !lib.crate_type.is_empty() {
             lib.crate_type.clone()
         } else {
             vec!["lib".to_owned()]
         };
-        targets.push(Target { name, target_modes });
+        targets.push(WorkspaceTarget { name, kind });
     }
     for bin in &manifest.bin {
         let name = bin.name.clone().unwrap_or_else(|| package_name.to_owned());
-        targets.push(Target {
+        targets.push(WorkspaceTarget {
             name,
-            target_modes: vec!["bin".to_owned()],
+            kind: vec!["bin".to_owned()],
         });
     }
     targets

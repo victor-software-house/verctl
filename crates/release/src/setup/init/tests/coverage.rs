@@ -1,5 +1,4 @@
-use std::path::Path;
-use std::str::FromStr;
+use std::{path::Path, str::FromStr};
 
 use indoc::indoc;
 use rstest::rstest;
@@ -7,11 +6,11 @@ use serde_json::Value;
 use verctl_core::config::Config;
 use verctl_test_support::Suite;
 
-use super::super::{
+use super::init_git_repo;
+use crate::init::{
     BuiltinTarget, ConfigFormat, FileAction, MiseState, PackageEcosystem, PackslipMode,
     WorkflowState, inspect, plan, render_mise_toml, render_release_workflow, render_ver_config,
 };
-use super::init_git_repo;
 
 #[rstest]
 #[case::cargo(PackageEcosystem::Cargo, "cargo")]

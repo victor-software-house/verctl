@@ -1,23 +1,28 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
-use std::{fs, iter, slice};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::ErrorKind,
+    iter,
+    path::{Path, PathBuf},
+    slice,
+};
 
 use anyhow::{Context, Result, ensure};
 use bok::With;
-use ctl_core::formatdoc;
-use ctl_core::text::StrExt;
+use ctl_core::{formatdoc, text::StrExt};
 use semver::Version;
-use verctl_core::changelog::{
-    self, ChangelogGroupInput, ChangelogSectionInput, Dependency, ReleaseEntryInput,
-    VersionPrRollup, VersionPrSection, neutralize_closing_keywords,
-};
-use verctl_core::config::Config;
 pub use verctl_core::env::{
     VERSION_BRANCH_PREFIX, env_token, is_version_branch, resolve_token, try_env_token,
     version_branch,
 };
-use verctl_core::fragment::{Bump, Fragment, Group};
+use verctl_core::{
+    changelog::{
+        self, ChangelogGroupInput, ChangelogSectionInput, Dependency, ReleaseEntryInput,
+        VersionPrRollup, VersionPrSection, neutralize_closing_keywords,
+    },
+    config::Config,
+    fragment::{Bump, Fragment, Group},
+};
 
 use crate::prepare::PlanEntry;
 
@@ -293,12 +298,14 @@ pub fn render_release_notes(
             {trimmed}
 
         "});
-        sections.push(VersionPrSection {
-            name: entry.name.clone(),
-            from: entry.from.clone(),
-            to: entry.to.clone(),
-            body: neutralize_closing_keywords(trimmed),
-        });
+        sections.push(
+            VersionPrSection::builder()
+                .name(entry.name.as_str())
+                .from(entry.from.as_str())
+                .to(entry.to.as_str())
+                .body(neutralize_closing_keywords(trimmed))
+                .build(),
+        );
     }
 
     Ok(RenderedRelease {

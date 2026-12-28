@@ -3,9 +3,9 @@
 use std::fmt;
 
 use anyhow::{Error, Result, anyhow, ensure};
-use ctl_core::git::{
-    RemoteRepo, RepoSlug, normalize_host, parse_remote as parse_git_remote,
-    parse_slug as parse_git_slug,
+use ctl_core::{
+    git::{RemoteRepo, RepoSlug, parse_remote as parse_git_remote, parse_slug as parse_git_slug},
+    text::normalize_host,
 };
 
 use super::env::github_server_url;

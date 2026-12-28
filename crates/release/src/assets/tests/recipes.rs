@@ -1,13 +1,14 @@
-use std::fs;
-use std::path::Path;
+use std::{fs, path::Path};
 
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 use verctl_core::config::Config;
 use verctl_test_support::{SnapshotScope, Suite};
 
-use super::super::{STOCK_BUILD, STOCK_PREPARE, from_checkout, plan, strings, write_github_output};
 use super::{planned, with, write_cargo};
+use crate::assets::{
+    STOCK_BUILD, STOCK_PREPARE, from_checkout, plan, strings, write_github_output,
+};
 
 fn recipe_of(config: &Config, id: &str) -> (Vec<String>, Vec<String>) {
     let plan = planned(config, "1.2.3").unwrap();

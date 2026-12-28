@@ -1,22 +1,29 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsStr;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail, ensure};
+use bok::Builder;
 use semver::Version;
-use verctl_core::bump::{self, FirstRelease};
-use verctl_core::changelog::Dependency;
-use verctl_core::config::{Config, PackageSpec, Prerelease};
-use verctl_core::detect::Owner;
-use verctl_core::driver::Driver;
-use verctl_core::fragment::{Bump, Fragment, PrereleaseIntent};
-use verctl_core::lockfile::{self, Kind, Lockfile, Member};
-use verctl_core::{dependents, detect, members, process};
+use verctl_core::{
+    bump::{self, FirstRelease},
+    changelog::Dependency,
+    config::{Config, PackageSpec, Prerelease},
+    dependents,
+    detect::{self, Owner},
+    driver::Driver,
+    fragment::{Bump, Fragment, PrereleaseIntent},
+    lockfile::{self, Kind, Lockfile, Member},
+    members, process,
+};
 
 /// One package's planned version change.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Builder)]
+#[bok(no_to_builder)]
 pub struct PlanEntry {
     /// Package name.
     pub name: String,
@@ -229,14 +236,14 @@ pub fn plan_with_overrides(
             .with_context(|| format!("package {name}: {}", current.path.display()))?;
         entries.insert(
             name.clone(),
-            PlanEntry {
-                name,
-                from: current.version,
-                to,
-                bump: demand.bump,
-                path: current.path,
-                driver: current.driver,
-            },
+            PlanEntry::builder()
+                .name(name)
+                .from(current.version)
+                .to(to)
+                .bump(demand.bump)
+                .path(current.path)
+                .driver(current.driver)
+                .build(),
         );
     }
     if overrides.default == Some(PrereleaseIntent::Promote) && !promoted_any {
@@ -451,14 +458,14 @@ fn cascade_dependents(
                     })?;
                     entries.insert(
                         spec.name.clone(),
-                        PlanEntry {
-                            name: spec.name.clone(),
-                            from: current.version.clone(),
-                            to,
-                            bump: Bump::Patch,
-                            path: current.path.clone(),
-                            driver: current.driver.clone(),
-                        },
+                        PlanEntry::builder()
+                            .name(spec.name.as_str())
+                            .from(current.version.as_str())
+                            .to(to)
+                            .bump(Bump::Patch)
+                            .path(current.path.clone())
+                            .driver(current.driver.clone())
+                            .build(),
                     );
                     changed = true;
                 }
@@ -549,21 +556,15 @@ pub fn append_owner_steps(steps: &mut Vec<Step>, manifests: &[PathBuf]) {
                     .iter()
                     .position(|step| step.lockfile.is_none())
                     .unwrap_or(steps.len());
-                steps.insert(
-                    at,
-                    Step {
-                        argv: owner.argv,
-                        dir: owner.dir,
-                        lockfile: owner.lockfile,
-                    },
-                );
+                steps.insert(at, Step::from(owner));
             }
         }
     }
 }
 
 /// A command the version step runs once the files it writes are written.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Builder)]
+#[bok(no_to_builder)]
 pub struct Step {
     /// The command.
     pub argv: Vec<String>,
@@ -573,6 +574,16 @@ pub struct Step {
     /// owner's command sets it. A command a repository declares stages what it
     /// writes through `prepare.stage`.
     pub lockfile: Option<PathBuf>,
+}
+
+impl From<Owner> for Step {
+    fn from(owner: Owner) -> Self {
+        Self::builder()
+            .argv(owner.argv)
+            .dir(owner.dir)
+            .maybe_lockfile(owner.lockfile)
+            .build()
+    }
 }
 
 impl Step {
@@ -637,11 +648,7 @@ fn steps_filtered(
             match detect::owner(&entry.path) {
                 Some(owner) if owner.command() == after => {
                     if !is_overridden && idle(entry, &owner) != Some(true) {
-                        push(Step {
-                            argv: owner.argv,
-                            dir: owner.dir,
-                            lockfile: owner.lockfile,
-                        });
+                        push(Step::from(owner));
                     }
                 }
                 Some(_) | None => push(Step {
@@ -654,11 +661,7 @@ fn steps_filtered(
         if !is_overridden {
             let moved_names = cargo_moved_names(&entry.path, Some(&entry.name));
             for excluded in detect::excluded_cargo_owners(&entry.path, &moved_names) {
-                push(Step {
-                    argv: excluded.argv,
-                    dir: excluded.dir,
-                    lockfile: excluded.lockfile,
-                });
+                push(Step::from(excluded));
             }
         }
     }

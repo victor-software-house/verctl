@@ -1,16 +1,16 @@
 use indoc::indoc;
 use serde_json::Value;
 use tokio::task;
-use verctl::config::Config;
-use verctl::registry_check::{State, TrustpubOnly};
-use verctl::registry_token::OWNER;
-use verctl::trust_check::{self, Report};
+use verctl::{
+    config::Config,
+    registry_check::{State, TrustpubOnly},
+    registry_token::OWNER,
+    trust_check::{self, Report},
+};
 use wiremock::MockServer;
 
 use super::{crates_of, entries, newest, owned_by, refused, registry, repository, trust};
-use crate::common;
-use crate::common::Suite;
-use crate::common::mocks::allow_token_publishes;
+use crate::common::{self, Suite, mocks::allow_token_publishes};
 
 /// A missing entry: an owner's token reads the entries, and none names the
 /// default workflow file `release.yml`, so the failure names the crate and

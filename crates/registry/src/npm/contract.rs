@@ -14,8 +14,10 @@ use anyhow::{Context, Result};
 use ctl_core::input::Input;
 use serde_json::Value;
 
-use crate::openapi::{OpenApiSpec, ParamLocation, PropertyCheck, finish_contract};
-use crate::{fetch_text, fetch_text_resilient};
+use crate::{
+    fetch_text, fetch_text_resilient,
+    openapi::{OpenApiSpec, ParamLocation, PropertyCheck, finish_contract},
+};
 
 /// Base raw GitHub URL for npm's official `OpenAPI` 3.1 registry specs.
 pub const NPM_OPENAPI_BASE_URL: &str =
@@ -119,18 +121,20 @@ fn check_oidc(spec: &Value, problems: &mut Vec<String>) {
     let api = npm_spec(spec);
     let path = "/-/npm/v1/oidc/token/exchange/package/{package_name}";
     let target = api.endpoint_op(path, "post");
-    if !target.is_present() {
-        problems.push(format!("missing POST {path}"));
-        return;
-    }
-    let Some(schema) = target.response_schema("201") else {
-        problems.push(format!("POST {path} missing 201 JSON schema"));
-        return;
+    let schema = if target.is_present() {
+        target
+            .response_schema("201")
+            .ok_or_else(|| format!("POST {path} missing 201 JSON schema"))
+    } else {
+        Err(format!("missing POST {path}"))
     };
-    problems.extend(
-        api.missing_properties(schema, &["token", "token_type", "created", "expires"])
-            .map(|field| format!("POST {path} 201 schema missing `{field}`")),
-    );
+    match schema {
+        Err(problem) => problems.push(problem),
+        Ok(schema) => problems.extend(
+            api.missing_properties(schema, &["token", "token_type", "created", "expires"])
+                .map(|field| format!("POST {path} 201 schema missing `{field}`")),
+        ),
+    }
 }
 
 // Note: npm's publish.yaml places `dist` at root whereas the live registry
@@ -139,28 +143,30 @@ fn check_publish(spec: &Value, problems: &mut Vec<String>) {
     let api = npm_spec(spec);
     let path = "/{escapedPackageName}";
     let target = api.endpoint_op(path, "put");
-    if !target.is_present() {
-        problems.push(format!("missing PUT {path}"));
-        return;
-    }
-    let Some(schema) = target.request_schema() else {
-        problems.push(format!("PUT {path} missing JSON request body schema"));
-        return;
+    let schema = if target.is_present() {
+        target
+            .request_schema()
+            .ok_or_else(|| format!("PUT {path} missing JSON request body schema"))
+    } else {
+        Err(format!("missing PUT {path}"))
     };
-    problems.extend(
-        api.missing_properties(
-            schema,
-            &[
-                "_id",
-                "name",
-                "dist-tags",
-                "versions",
-                "access",
-                "_attachments",
-            ],
-        )
-        .map(|field| format!("PUT {path} request body missing `{field}`")),
-    );
+    match schema {
+        Err(problem) => problems.push(problem),
+        Ok(schema) => problems.extend(
+            api.missing_properties(
+                schema,
+                &[
+                    "_id",
+                    "name",
+                    "dist-tags",
+                    "versions",
+                    "access",
+                    "_attachments",
+                ],
+            )
+            .map(|field| format!("PUT {path} request body missing `{field}`")),
+        ),
+    }
 }
 
 fn check_trust(spec: &Value, problems: &mut Vec<String>) {
@@ -193,32 +199,40 @@ fn check_version_status(spec: &Value, problems: &mut Vec<String>) {
     let api = npm_spec(spec);
     let path = "/-/package/{package-name}/version/{version}/status";
     let target = api.endpoint_op(path, "get");
-    if !target.is_present() {
-        problems.push(format!("missing GET {path}"));
-        return;
+    let schema = if target.is_present() {
+        target
+            .response_schema("200")
+            .ok_or_else(|| format!("GET {path} missing 200 JSON schema"))
+    } else {
+        Err(format!("missing GET {path}"))
+    };
+    match schema {
+        Err(problem) => problems.push(problem),
+        Ok(schema) => {
+            problems.extend(
+                api.missing_properties(schema, &["packageName", "version", "status"])
+                    .map(|field| format!("GET {path} 200 schema missing `{field}`")),
+            );
+            if let Some(values) = api
+                .property(schema, "status")
+                .and_then(|s| s.get("enum"))
+                .and_then(Value::as_array)
+            {
+                problems.extend(
+                    ["published", "validating", "staged", "blocked", "deleted"]
+                        .into_iter()
+                        .filter(|&expected| {
+                            !values.iter().any(|entry| entry.as_str() == Some(expected))
+                        })
+                        .map(|expected| {
+                            format!("GET {path} 200 `status` enum missing `{expected}`")
+                        }),
+                );
+            } else {
+                problems.push(format!("GET {path} 200 `status` missing enum values"));
+            }
+        }
     }
-    let Some(schema) = target.response_schema("200") else {
-        problems.push(format!("GET {path} missing 200 JSON schema"));
-        return;
-    };
-    problems.extend(
-        api.missing_properties(schema, &["packageName", "version", "status"])
-            .map(|field| format!("GET {path} 200 schema missing `{field}`")),
-    );
-    let Some(values) = api
-        .property(schema, "status")
-        .and_then(|s| s.get("enum"))
-        .and_then(Value::as_array)
-    else {
-        problems.push(format!("GET {path} 200 `status` missing enum values"));
-        return;
-    };
-    problems.extend(
-        ["published", "validating", "staged", "blocked", "deleted"]
-            .into_iter()
-            .filter(|&expected| !values.iter().any(|entry| entry.as_str() == Some(expected)))
-            .map(|expected| format!("GET {path} 200 `status` enum missing `{expected}`")),
-    );
 }
 
 #[cfg(test)]

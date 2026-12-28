@@ -68,9 +68,7 @@ pub fn parse(text: &str) -> Option<SystemTime> {
     let year = digits(parts.next()?, 4)?;
     let clock = parts.next()?;
     let zone = parts.next()?;
-    if parts.next().is_some() || zone != "GMT" {
-        return None;
-    }
+    (parts.next().is_none() && zone == "GMT").then_some(())?;
     let weekday = WEEKDAYS
         .iter()
         .zip(0_i64..)
@@ -79,20 +77,16 @@ pub fn parse(text: &str) -> Option<SystemTime> {
         .iter()
         .zip(1_i64..)
         .find_map(|(name, index)| (*name == month).then_some(index))?;
-    if !(1..=days_in_month(year, month)).contains(&day) {
-        return None;
-    }
+    (1..=days_in_month(year, month))
+        .contains(&day)
+        .then_some(())?;
     let mut clock = clock.split(':');
     let hour = digits(clock.next()?, 2).filter(|hour| *hour < 24)?;
     let minute = digits(clock.next()?, 2).filter(|minute| *minute < 60)?;
     let second = digits(clock.next()?, 2).filter(|second| *second < 60)?;
-    if clock.next().is_some() {
-        return None;
-    }
+    clock.next().is_none().then_some(())?;
     let days = days_from_civil(year, month, day);
-    if (days + EPOCH_WEEKDAY).rem_euclid(7) != weekday {
-        return None;
-    }
+    ((days + EPOCH_WEEKDAY).rem_euclid(7) == weekday).then_some(())?;
     let seconds = days * 86_400 + hour * 3_600 + minute * 60 + second;
     UNIX_EPOCH.checked_add(Duration::from_secs(u64::try_from(seconds).ok()?))
 }

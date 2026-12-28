@@ -6,14 +6,15 @@
 //! manifests and existing release tooling without modifying anything, builds a
 //! validated reconciliation plan, and applies only approved changes.
 
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
-use std::str::FromStr;
+use std::{
+    ffi::OsStr,
+    path::{Path, PathBuf},
+    str::FromStr,
+};
 
 use bok::{EnumStr, With};
 use serde::{Serialize, Serializer};
-use verctl_core::config::Prerelease;
-use verctl_core::repo::Repo;
+use verctl_core::{config::Prerelease, repo::Repo};
 
 mod inspect;
 mod plan;

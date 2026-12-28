@@ -7,16 +7,19 @@ use std::path::Path;
 use indoc::formatdoc;
 use serde_json::{Value, json};
 use tokio::task;
-use verctl::config::Config;
-use verctl::github::Repo;
-use verctl::registry_check::{Crate, Evidence, Report, State, TrustpubOnly};
-use verctl::registry_token::NewCrates;
-use verctl::{github, registry_check, trust_check, versions};
-use wiremock::matchers::{header, method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use verctl::{
+    config::Config,
+    github::{self, Repo},
+    registry_check::{self, Crate, Evidence, Report, State, TrustpubOnly},
+    registry_token::NewCrates,
+    trust_check, versions,
+};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{header, method, path, query_param},
+};
 
-use crate::common;
-use crate::common::{Root, Suite};
+use crate::common::{self, Root, Suite};
 
 /// The repository [`common::on_default_branch`] names as `origin`.
 fn acme_demo() -> Repo {

@@ -1,15 +1,17 @@
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use indoc::indoc;
 use serde_json::json;
 use verctl_core::config::ArtifactTable;
 use verctl_test_support::{Root, SnapshotScope, Suite};
 
-use super::super::{Declared, Source, ensure_recorded, find_program, release_toml_text, run};
 use super::{
     IDENTITY, KEY_TEXT, PUBKEY, SHA_A, SHA_B, context, declared, request, table, two_artifacts,
 };
+use crate::packslip::{Declared, Source, ensure_recorded, find_program, release_toml_text, run};
 
 fn macos_requiring_os_min() -> Declared {
     Declared {
@@ -145,8 +147,7 @@ const STUB: &str = indoc! {r#"
 
 #[cfg(unix)]
 fn stub(root: &Root<'_>) -> PathBuf {
-    use std::fs::Permissions;
-    use std::os::unix::fs::PermissionsExt;
+    use std::{fs::Permissions, os::unix::fs::PermissionsExt};
     let path = root.file("bin/packslip", STUB);
     fs::set_permissions(&path, Permissions::from_mode(0o755)).expect("chmod");
     path

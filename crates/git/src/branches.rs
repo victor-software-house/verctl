@@ -1,8 +1,7 @@
 use std::env;
 
 use anyhow::{Context, Result, bail};
-use gix::bstr::ByteSlice;
-use gix::remote::Direction;
+use gix::{bstr::ByteSlice, remote::Direction};
 use verctl_core::env as github_env;
 
 use crate::remote::configured_default_branch;

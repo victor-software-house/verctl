@@ -5,8 +5,10 @@ use indoc::{formatdoc, indoc};
 use rstest::rstest;
 use serde_json::json;
 use tokio::task::spawn_blocking;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
+};
 
 use super::*;
 

@@ -3,8 +3,10 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::task::spawn_blocking;
 use verctl_test_support::SnapshotScope;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{method, path},
+};
 
 use super::{
     NPM_OPENAPI_BASE_URL, NpmOpenApiBundle, fetch_and_verify, fetch_and_verify_resilient, verify,

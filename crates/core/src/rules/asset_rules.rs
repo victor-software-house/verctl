@@ -1,14 +1,15 @@
 //! Pure asset target naming, built-in target metadata, and generated-file path
 //! validation rules shared by configuration validation and asset planning.
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use bok::EnumStr;
 use serde::{Deserialize, Serialize};
 
-use crate::config::{AssetTarget, Assets, RawOutput};
-use crate::macos_rules;
+use crate::{
+    config::{AssetTarget, Assets, RawOutput},
+    macos_rules,
+};
 
 mod generated;
 
@@ -109,170 +110,155 @@ pub fn target_os<'a>(id: &str, spec: &'a AssetTarget) -> Option<&'a str> {
 pub const RAW_FILE_PLACEHOLDERS: [&str; 6] =
     ["{bin}", "{version}", "{id}", "{os}", "{arch}", "{triple}"];
 
+macro_rules! check_rule {
+    ($condition:expr, $message:expr $(,)?) => {
+        if $condition { Ok(()) } else { Err(String::from(($message)())) }
+    };
+}
+pub(super) use check_rule;
+
 /// The first cross-field problem across `targets`, or `None` when every target
 /// is sound.
 #[must_use]
 pub fn targets_problem(targets: &BTreeMap<String, AssetTarget>) -> Option<String> {
-    for (id, spec) in targets {
-        if let Some(problem) = target_format_problem(id, spec) {
-            return Some(problem);
-        }
-        if let Some(problem) = target_macos_signing_problem(id, spec) {
-            return Some(problem);
-        }
-        if let Some(problem) = macos_rules::macos_package_problem(id, spec) {
-            return Some(problem);
-        }
-    }
-    None
+    targets.iter().find_map(|(id, spec)| {
+        check_target_format(id, spec)
+            .and_then(|()| check_target_macos_signing(id, spec))
+            .err()
+            .or_else(|| macos_rules::macos_package_problem(id, spec))
+    })
 }
 
-fn validate_raw_file_path(file: &Path, key: &str) -> Option<String> {
+fn check_raw_file_path(file: &Path, key: &str) -> Result<(), String> {
     let text = file.to_string_lossy();
     let rest = RAW_FILE_PLACEHOLDERS
         .iter()
         .fold(text.to_string(), |rest, placeholder| {
             rest.replace(placeholder, "")
         });
-    if rest.contains(['{', '}']) {
-        return Some(format!(
+    check_rule!(!rest.contains(['{', '}']), || {
+        format!(
             "{key} has a '{{' or '}}' that is not {}",
             RAW_FILE_PLACEHOLDERS.join(", ")
-        ));
-    }
-    if text.ends_with('/') || file.file_name().is_none() {
-        return Some(format!("{key} must name a file, not a directory"));
-    }
-    None
+        )
+    })?;
+    check_rule!(!text.ends_with('/') && file.file_name().is_some(), || {
+        format!("{key} must name a file, not a directory")
+    })
 }
 
-fn target_format_problem(id: &str, spec: &AssetTarget) -> Option<String> {
-    if spec.tarball.is_some() && spec.name.is_some() {
-        return Some(format!(
-            "assets.{id}.tarball cannot be set beside name; use name"
-        ));
-    }
-    if spec.tarball.is_some() && spec.format != AssetFormat::TarGz {
-        return Some(format!(
-            "assets.{id}.tarball only applies to format: tar.gz; use name instead"
-        ));
-    }
+fn check_target_format(id: &str, spec: &AssetTarget) -> Result<(), String> {
+    check_rule!(!(spec.tarball.is_some() && spec.name.is_some()), || {
+        format!("assets.{id}.tarball cannot be set beside name; use name")
+    })?;
+    check_rule!(
+        !(spec.tarball.is_some() && spec.format != AssetFormat::TarGz),
+        || format!("assets.{id}.tarball only applies to format: tar.gz; use name instead"),
+    )?;
     if spec.format == AssetFormat::Raw {
-        if spec.files.is_some() {
-            return Some(format!(
+        check_rule!(spec.files.is_none(), || {
+            format!(
                 "assets.{id}.files cannot be set when format is raw; use file or outputs instead"
-            ));
-        }
+            )
+        })?;
         if let Some(outputs) = &spec.outputs {
-            if spec.external {
-                return Some(format!(
+            check_rule!(!spec.external, || {
+                format!(
                     "assets.{id}.outputs cannot be set when external is true; declare one external target per file"
-                ));
-            }
-            if outputs.is_empty() {
-                return Some(format!(
-                    "assets.{id}.outputs must declare at least one output"
-                ));
-            }
-            if spec.file.is_some() {
-                return Some(format!(
-                    "assets.{id}.outputs cannot be set beside file; use one or the other"
-                ));
-            }
-            if spec.name.is_some() {
-                return Some(format!(
+                )
+            })?;
+            check_rule!(!outputs.is_empty(), || {
+                format!("assets.{id}.outputs must declare at least one output")
+            })?;
+            check_rule!(spec.file.is_none(), || {
+                format!("assets.{id}.outputs cannot be set beside file; use one or the other")
+            })?;
+            check_rule!(spec.name.is_none(), || {
+                format!(
                     "assets.{id}.outputs cannot be set beside name; set name on each output entry instead"
-                ));
-            }
+                )
+            })?;
             for (index, output) in outputs.iter().enumerate() {
                 let key = format!("assets.{id}.outputs[{index}].file");
-                if let Some(problem) = validate_raw_file_path(&output.file, &key) {
-                    return Some(problem);
-                }
+                check_raw_file_path(&output.file, &key)?;
             }
         } else {
-            if !spec.external && spec.file.is_none() && spec.macos.is_none() {
-                return Some(format!(
-                    "assets.{id}.file (or outputs) is required when format is raw and external is false"
-                ));
-            }
-            if spec.external && spec.file.is_none() && spec.name.is_none() {
-                return Some(format!(
-                    "assets.{id}.name is required when format is raw, external is true, and file is omitted"
-                ));
-            }
+            check_rule!(
+                spec.external || spec.file.is_some() || spec.macos.is_some(),
+                || {
+                    format!(
+                        "assets.{id}.file (or outputs) is required when format is raw and external is false"
+                    )
+                },
+            )?;
+            check_rule!(
+                !spec.external || spec.file.is_some() || spec.name.is_some(),
+                || {
+                    format!(
+                        "assets.{id}.name is required when format is raw, external is true, and file is omitted"
+                    )
+                },
+            )?;
         }
     } else {
-        if spec.file.is_some() {
-            return Some(format!("assets.{id}.file only applies when format is raw"));
-        }
-        if spec.outputs.is_some() {
-            return Some(format!(
-                "assets.{id}.outputs only applies when format is raw"
-            ));
-        }
+        check_rule!(spec.file.is_none(), || {
+            format!("assets.{id}.file only applies when format is raw")
+        })?;
+        check_rule!(spec.outputs.is_none(), || {
+            format!("assets.{id}.outputs only applies when format is raw")
+        })?;
     }
-    if let Some(file) = &spec.file
-        && let Some(problem) = validate_raw_file_path(file, &format!("assets.{id}.file"))
-    {
-        return Some(problem);
+    if let Some(file) = &spec.file {
+        check_raw_file_path(file, &format!("assets.{id}.file"))?;
     }
-    None
+    Ok(())
 }
 
-fn target_macos_signing_problem(id: &str, spec: &AssetTarget) -> Option<String> {
+fn check_target_macos_signing(id: &str, spec: &AssetTarget) -> Result<(), String> {
     if spec.macos_signing.is_enabled() {
         let os = target_os(id, spec);
-        if !matches!(os, Some("darwin" | "macos")) {
-            return Some(format!(
+        check_rule!(matches!(os, Some("darwin" | "macos")), || {
+            format!(
                 "assets.{id}.macos_signing is valid only for macOS targets (os: darwin or macos)"
-            ));
-        }
+            )
+        })?;
         if spec.format == AssetFormat::Raw && !spec.external {
             if let Some(outputs) = &spec.outputs {
                 for (index, output) in outputs.iter().enumerate() {
                     let text = output.file.to_string_lossy();
-                    if !is_supported_signed_raw_extension(&text) {
-                        return Some(format!(
+                    check_rule!(is_supported_signed_raw_extension(&text), || {
+                        format!(
                             "assets.{id}.outputs[{index}].file ({text}) is unsupported for signed raw verification; expected .pkg, .app.zip, or .mobileconfig"
-                        ));
-                    }
+                        )
+                    })?;
                 }
             } else if let Some(file) = &spec.file {
                 let text = file.to_string_lossy();
-                if !is_supported_signed_raw_extension(&text) {
-                    return Some(format!(
+                check_rule!(is_supported_signed_raw_extension(&text), || {
+                    format!(
                         "assets.{id}.file ({text}) is unsupported for signed raw verification; expected .pkg, .app.zip, or .mobileconfig"
-                    ));
-                }
+                    )
+                })?;
             }
         }
     }
     if spec.info_plist.is_some() {
-        if !spec.macos_signing.is_enabled() {
-            return Some(format!(
-                "assets.{id}.info_plist requires macos_signing to be app or installer"
-            ));
-        }
-        if spec.format == AssetFormat::Raw {
-            return Some(format!(
-                "assets.{id}.info_plist cannot be set when format is raw"
-            ));
-        }
+        check_rule!(spec.macos_signing.is_enabled(), || {
+            format!("assets.{id}.info_plist requires macos_signing to be app or installer")
+        })?;
+        check_rule!(spec.format != AssetFormat::Raw, || {
+            format!("assets.{id}.info_plist cannot be set when format is raw")
+        })?;
     }
     if let Some(argv) = &spec.sign {
-        if !spec.macos_signing.is_enabled() {
-            return Some(format!(
-                "assets.{id}.sign requires macos_signing to be app or installer"
-            ));
-        }
-        if argv.is_empty() {
-            return Some(format!(
-                "assets.{id}.sign must declare at least one argument"
-            ));
-        }
+        check_rule!(spec.macos_signing.is_enabled(), || {
+            format!("assets.{id}.sign requires macos_signing to be app or installer")
+        })?;
+        check_rule!(!argv.is_empty(), || {
+            format!("assets.{id}.sign must declare at least one argument")
+        })?;
     }
-    None
+    Ok(())
 }
 
 /// The default tarball name template when a target sets none.
@@ -549,20 +535,21 @@ pub fn asset_names(
     arch: Option<&str>,
     triple: Option<&str>,
 ) -> Option<Vec<String>> {
-    if let Some(outputs) = &spec.outputs {
-        if outputs.is_empty() {
-            return None;
+    match (&spec.outputs, &spec.macos) {
+        (Some(outputs), _) => (!outputs.is_empty())
+            .then(|| {
+                outputs
+                    .iter()
+                    .map(|output| raw_output_name(id, output, bin, version, os, arch, triple))
+                    .collect()
+            })
+            .flatten(),
+        (None, Some(macos)) => {
+            let derived = macos.derived_output_names();
+            (!derived.is_empty()).then_some(derived)
         }
-        return outputs
-            .iter()
-            .map(|output| raw_output_name(id, output, bin, version, os, arch, triple))
-            .collect();
+        (None, None) => asset_name(id, spec, bin, version, os, arch, triple).map(|name| vec![name]),
     }
-    if let Some(macos) = &spec.macos {
-        let derived = macos.derived_output_names();
-        return (!derived.is_empty()).then_some(derived);
-    }
-    asset_name(id, spec, bin, version, os, arch, triple).map(|name| vec![name])
 }
 
 /// The uploaded file name for target `id` at `version`, respecting `format`,

@@ -1,14 +1,17 @@
-use std::fs;
-use std::io::Cursor;
+use std::{fs, io::Cursor};
 
 use clap::Parser;
-use ctl_core::prelude::ColorMode;
-use ctl_core::prompt::{PromptOptions, PromptSession};
-use ctl_core::term::{DetectOptions, Probe, Terminal};
+use ctl_core::{
+    prelude::ColorMode,
+    prompt::{PromptOptions, PromptSession},
+    term::{DetectOptions, Probe, Terminal},
+};
 use indoc::indoc;
-use verctl::cli::{Cli, Command, InitArgs};
-use verctl::config::{Config, Prerelease};
-use verctl::init;
+use verctl::{
+    cli::{Cli, Command, InitArgs},
+    config::{Config, Prerelease},
+    init,
+};
 use verctl_test_support::{Suite, git};
 
 use super::{InitSession, drive_interactive, init_report};

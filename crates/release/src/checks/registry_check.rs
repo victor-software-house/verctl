@@ -29,24 +29,31 @@
 //! publishes. A member of a shared-version group first publishes at the
 //! group's version and is exempt.
 
-use std::collections::BTreeSet;
-use std::path::{Component, Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Component, Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use toml_edit::DocumentMut;
-use verctl_core::bump;
-use verctl_core::config::{Config, ReleaseCheck};
-use verctl_core::registry_token::NewCrates;
+use verctl_core::{
+    bump,
+    config::{Config, ReleaseCheck},
+    registry_token::NewCrates,
+};
 use verctl_git::{self as git, FetchDefault};
 use verctl_github::Repo;
 use verctl_registry::{self as registry, Check, PublishAccess};
 
-use crate::first_publish::TrustpubPolicy;
-use crate::gate::{self, Gate};
-use crate::publisher::Upload;
-use crate::trust_check::{self, Report as TrustReport};
-use crate::{forge, pending, publish, publisher};
+use crate::{
+    first_publish::TrustpubPolicy,
+    forge,
+    gate::{self, Gate},
+    pending, publish,
+    publisher::{self, Upload},
+    trust_check::{self, Report as TrustReport},
+};
 
 mod proof;
 mod trustpub;
@@ -129,13 +136,10 @@ pub fn crates_at(
     root: &Path,
     candidates: &[String],
 ) -> Result<Vec<Crate>> {
-    struct Candidate<'a> {
+    struct Candidate {
         spec_path: PathBuf,
-        name: String,
-        upload: Upload,
-        standalone: bool,
-        owners: Option<&'a [String]>,
-        trusted_publishing_only: bool,
+        manifest: PathBuf,
+        listed: Crate,
     }
 
     let planned = publish::plan(config, root)?;
@@ -163,14 +167,19 @@ pub fn crates_at(
         let spec_path = normalize_rel(&spec.path);
         let standalone = publisher::workspace_members(config, spec, root)?.is_none();
         let trusted_publishing_only = config.trusted_publishing_only_of(spec);
+        let owners = config.owners_of(spec).map(<[String]>::to_vec);
         for (name, upload) in on_crates_io {
             found.push(Candidate {
                 spec_path: spec_path.clone(),
-                name,
-                upload,
-                standalone,
-                owners: config.owners_of(spec),
-                trusted_publishing_only,
+                manifest: upload.manifest,
+                listed: Crate {
+                    origin: Origin::PullRequest,
+                    name,
+                    owners: owners.clone(),
+                    version: upload.version,
+                    standalone,
+                    trusted_publishing_only,
+                },
             });
         }
     }
@@ -182,24 +191,16 @@ pub fn crates_at(
     found
         .into_iter()
         .map(|candidate| {
+            let mut listed = candidate.listed;
             let configured_on_tip = tip_packages
                 .as_ref()
                 .is_none_or(|paths| paths.contains(&candidate.spec_path));
-            let origin = if configured_on_tip
-                && on_default_branch(root, &tip, &candidate.upload.manifest, &candidate.name)?
+            if configured_on_tip
+                && on_default_branch(root, &tip, &candidate.manifest, &listed.name)?
             {
-                Origin::DefaultBranch
-            } else {
-                Origin::PullRequest
-            };
-            Ok(Crate {
-                origin,
-                name: candidate.name,
-                owners: candidate.owners.map(<[String]>::to_vec),
-                version: candidate.upload.version,
-                standalone: candidate.standalone,
-                trusted_publishing_only: candidate.trusted_publishing_only,
-            })
+                listed.origin = Origin::DefaultBranch;
+            }
+            Ok(listed)
         })
         .collect()
 }

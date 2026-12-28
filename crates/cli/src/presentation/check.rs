@@ -1,10 +1,15 @@
 use ctl_core::prelude::{Column, Document, Fields, Notice, NoticeLevel, Outcome, Present, Table};
 use serde::Serialize;
-use verctl::semver_check::{self, Decision};
-use verctl::{registry_check, trust_check, versions};
+use verctl::{
+    registry_check,
+    semver_check::{self, Decision},
+    trust_check, versions,
+};
 
-use super::registry::{registry_details, registry_summary, trust_details, trust_summary};
-use super::with_warnings;
+use super::{
+    registry::{registry_details, registry_summary, trust_details, trust_summary},
+    with_warnings,
+};
 
 #[derive(Serialize)]
 pub(crate) struct SemverReport {
@@ -118,43 +123,29 @@ impl Present for CheckReport {
 }
 
 #[derive(Serialize)]
-pub(crate) struct VersionCheckReport {
-    pub(crate) skip: Option<String>,
-    pub(crate) rows: Vec<versions::Row>,
-    /// The rules skipped because the config at the merge-base does not load.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) notices: Vec<String>,
-}
+#[serde(transparent)]
+pub(crate) struct VersionCheckReport(pub(crate) versions::Report);
 
 impl VersionCheckReport {
     fn drifted(&self) -> Vec<&versions::Row> {
-        self.rows.iter().filter(|row| row.drifted()).collect()
+        self.0.drifted()
     }
 
     fn failure(&self) -> Option<String> {
-        let report = versions::Report {
-            skip: self.skip.clone(),
-            rows: self.rows.clone(),
-            notices: Vec::new(),
-        };
-        report.require_clean().err().map(|error| error.to_string())
+        self.0.require_clean().err().map(|error| error.to_string())
     }
-}
 
-impl VersionCheckReport {
     /// `document` with one warning per skipped rule.
     fn with_notices(&self, document: Document) -> Document {
-        self.notices.iter().fold(document, |document, notice| {
+        self.0.notices.iter().fold(document, |document, notice| {
             document.notice(Notice::new(NoticeLevel::Warning, notice.clone()))
         })
     }
-}
 
-impl VersionCheckReport {
     /// The one-line result: why the comparison was skipped, `match`, or
     /// `differ`.
     fn summary(&self) -> String {
-        match &self.skip {
+        match &self.0.skip {
             Some(skip) => format!("exempt, {skip}"),
             None if self.drifted().is_empty() => "match".to_owned(),
             None => "differ".to_owned(),
@@ -165,7 +156,7 @@ impl VersionCheckReport {
     /// and the error that names each drifted package.
     fn details(&self, document: Document) -> Document {
         let drifted = self.drifted();
-        if self.skip.is_some() || drifted.is_empty() {
+        if self.0.skip.is_some() || drifted.is_empty() {
             return self.with_notices(document);
         }
         let table = drifted.iter().fold(

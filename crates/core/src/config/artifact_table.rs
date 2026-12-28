@@ -2,8 +2,10 @@
 
 use std::fmt::{self, Display};
 
-use serde::Deserialize;
-use serde::de::{self, Error};
+use serde::{
+    Deserialize,
+    de::{self, Error},
+};
 use serde_json::{Map, Value};
 use toml_edit::{Array, InlineTable, Item, Table};
 

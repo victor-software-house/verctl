@@ -1,6 +1,4 @@
-use std::collections::BTreeMap;
-use std::path::Path;
-use std::slice;
+use std::{collections::BTreeMap, path::Path, slice};
 
 use anyhow::{Result, bail, ensure};
 use verctl_core::config::{Config, NAME_PLACEHOLDER};

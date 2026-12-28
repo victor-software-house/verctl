@@ -2,9 +2,11 @@ use std::path::PathBuf;
 
 use indoc::indoc;
 use rstest::rstest;
-use verctl_core::driver::{Driver, Text};
-use verctl_core::env::version_branch;
-use verctl_core::fragment::Bump;
+use verctl_core::{
+    driver::{Driver, Text},
+    env::version_branch,
+    fragment::Bump,
+};
 use verctl_git::prepare_branch_changes;
 use verctl_github::{BranchCommitRequest, FileAddition};
 use verctl_test_support::{GitScenario, Suite};

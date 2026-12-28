@@ -1,21 +1,20 @@
-use std::env;
-use std::os::unix::fs::symlink;
-use std::process::Command;
+use std::{env, os::unix::fs::symlink, process::Command};
 
 use serde_json::{Value, json};
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, ResponseTemplate};
+use wiremock::{
+    Mock, ResponseTemplate,
+    matchers::{method, path},
+};
 
-use super::mocks::{
-    absent, accepts, entries, entry, index_after_publish, known_on_crates_io, new_release,
-    pending_on_crates_io,
-};
 use super::{
-    BOTH, World, assert_only_reads, base, bootstrap, count, no_requests, proof_notices, received,
-    release, report, standalone, workspace,
+    BOTH, World, assert_only_reads, base, bootstrap, count,
+    mocks::{
+        absent, accepts, entries, entry, index_after_publish, known_on_crates_io, new_release,
+        pending_on_crates_io,
+    },
+    no_requests, proof_notices, received, release, report, standalone, workspace,
 };
-use crate::common;
-use crate::common::{Suite, printed, raw_output};
+use crate::common::{self, Suite, printed, raw_output};
 
 /// `release bootstrap` creates the missing member with the registry token and
 /// adds its trusted publisher entry. An existing member (`demo-core`) that

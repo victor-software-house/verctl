@@ -3,19 +3,23 @@
 //! browser web login, `401` 2FA OTP recovery, OTP-safe `429` retries, and
 //! idempotent GitHub Actions trusted-publisher registration.
 
-use std::time::{Duration, SystemTime};
-use std::{fmt, thread};
+use std::{
+    fmt, thread,
+    time::{Duration, SystemTime},
+};
 
 use anyhow::Result;
 use tokio::runtime::Handle;
 
-use super::client::{NpmPublishAuth, NpmPublishOutcome, npm_publish_with_auth};
-use super::pack::PackedNpmPackage;
-use super::trust::{
-    GITHUB_TRUST_PUBLISH, GithubTrustedPublisher, NpmTrustOutcome, TrustEntry,
-    npm_create_github_trust_checked, npm_list_trust_checked,
+use super::{
+    client::{NpmPublishAuth, NpmPublishOutcome, npm_publish_with_auth},
+    pack::PackedNpmPackage,
+    trust::{
+        GITHUB_TRUST_PUBLISH, GithubTrustedPublisher, NpmTrustOutcome, TrustEntry,
+        npm_create_github_trust_checked, npm_list_trust_checked,
+    },
+    web_auth::{NpmTokenRevocation, poll_web_token, request_login_urls, revoke_web_token},
 };
-use super::web_auth::{NpmTokenRevocation, poll_web_token, request_login_urls, revoke_web_token};
 use crate::protocol::{
     EnforcementRequest, EntryMatch, InteractiveReply, ReconcileMode, SessionRetryConfig,
     TokenPublishState, TrustPlan, plan_trust_step, run_interactive_step,

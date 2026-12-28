@@ -1,8 +1,10 @@
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use wiremock::matchers::{body_json, header, method, path, query_param};
-use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+use wiremock::{
+    Mock, MockServer, Request, Respond, ResponseTemplate,
+    matchers::{body_json, header, method, path, query_param},
+};
 
 use super::{OWNER_TOKEN, World};
 

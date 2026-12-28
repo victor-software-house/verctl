@@ -1,8 +1,10 @@
 //! Declarative Tier 2 (`bundle`) and Tier 3 (`xcode`) macOS packaging schema
 //! under `assets.<id>.macos`.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use bok::EnumStr;
 use ctl_core::validate::inside_the_repo;
