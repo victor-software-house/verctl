@@ -3,8 +3,8 @@
 # local task listings.
 
 [tools]
-gh = "2.106.1"
-nushell = "0.117.0"
+gh = "2.108.0"
+nushell = "0.118.0"
 
 [tasks."watch:select-contracts"]
 description = "Select registry contract matrix entries for the active GitHub event"
