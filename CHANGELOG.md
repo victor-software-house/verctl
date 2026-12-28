@@ -1,5 +1,10 @@
 # Changelog
 
+## verctl [0.10.0-rc.24](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.23...v0.10.0-rc.24) - 2026-12-28
+
+- Treat crates from a tagged `publisher = "none"` or `marker = true` commit as new when a package turns on crates.io.
+  `ver status`, `ver release`, and `ver check registry` then leave the old tag closed and let the next Version PR pass ([#682](https://github.com/victor-software-house/verctl/pull/682)).
+
 ## verctl [0.10.0-rc.23](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.22...v0.10.0-rc.23) - 2026-12-27
 
 - Upgrade `bok` to `0.0.4` and `ctl-core` to `0.9.0-rc.19`, adopting scoped `Getter` selection (`only`/`except`), `const` setters, and direct `AssetTarget` deserialization without `RawAssetTarget` ([#680](https://github.com/victor-software-house/verctl/pull/680)).
