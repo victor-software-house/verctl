@@ -437,6 +437,7 @@ fn pending_default_releases(
     let baseline = versions::report_with(root, config, Skip::None, &candidates, &candidates)?;
     post_tag_members.extend(post_tag_members_on_default(
         config,
+        config_path,
         root,
         token,
         &baseline.rows,
@@ -460,11 +461,14 @@ fn pending_default_releases(
     Ok((pending, post_tag_members))
 }
 
-/// Workspace crates added on the default branch after its current version tag,
-/// for packages whose working-tree version moved ahead (such as a Version PR)
-/// or whose default branch sits on a tagged `0.0.0` release.
+/// Crates added or switched to crates.io on the default branch after its
+/// current version tag.
+///
+/// Runs when the working-tree version moved ahead (such as a Version PR) or
+/// when the default branch sits on a tagged `0.0.0` release.
 fn post_tag_members_on_default(
     config: &Config,
+    config_path: &Path,
     root: &Path,
     token: &str,
     rows: &[versions::Row],
@@ -491,7 +495,14 @@ fn post_tag_members_on_default(
         let Ok(spec) = config.find(&entry.name) else {
             continue;
         };
-        if entry.argv.is_empty() || publisher::workspace_members(config, spec, root)?.is_none() {
+        if entry.argv.is_empty() {
+            continue;
+        }
+        let uploads = publisher::uploads(config, spec, root, entry)?;
+        if !uploads
+            .iter()
+            .any(|upload| matches!(upload.check, Check::CratesIo { name: _ }))
+        {
             continue;
         }
         let spec_manifest = root.join(&spec.path);
@@ -519,8 +530,14 @@ fn post_tag_members_on_default(
         else {
             continue;
         };
-        let existed = pending::cargo_packages_at(root, &found.sha, &spec_manifest)?;
-        for upload in publisher::uploads(config, spec, root, entry)? {
+        let existed = pending::published_cargo_packages_at(
+            root,
+            config_path,
+            &found.sha,
+            &spec.name,
+            &spec_manifest,
+        )?;
+        for upload in uploads {
             if let Check::CratesIo { name } = upload.check
                 && !existed.contains(&name)
             {
