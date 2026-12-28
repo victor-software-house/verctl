@@ -76,8 +76,8 @@ jsonc-parser = { version = "0.34.2", default-features = false, features = [
 libc = { version = "0.2.191", default-features = false }
 # musl's default mallocng allocator contends on a global lock under parallel
 # work, so static musl release builds allocate with mimalloc.
-mimalloc = { version = "0.1.52", default-features = false }
-minijinja = { version = "2.24.0", default-features = false, features = [
+mimalloc = { version = "3.0.0", default-features = false }
+minijinja = { version = "3.0.0", default-features = false, features = [
   "builtins",
   "macros",
   "multi_template",
