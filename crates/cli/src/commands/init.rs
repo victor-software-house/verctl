@@ -5,7 +5,8 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use ctl_core::{
-    prelude::{ColorMode, Column, Document, Fields, Notice, NoticeLevel, Table},
+    Document, doc,
+    prelude::ColorMode,
     prompt::{
         Choice, Confirm, Form, Input, MultiSelect, PromptError, PromptOptions, PromptSession,
         Select,
@@ -452,71 +453,67 @@ fn validate_prerelease(raw: &str) -> Result<(), String> {
 }
 
 fn detected_document(inspection: &RepoInspection) -> Document {
-    let mut fields = Fields::new().row("root", inspection.root.display().to_string());
-    if let Some(remote) = &inspection.remote {
-        fields = fields.row("remote", format!("{}/{}", remote.owner, remote.name));
-    }
-    fields = fields.row("branch", inspection.default_branch.clone());
-    if let Some(existing) = &inspection.existing.ver_config {
-        fields = fields.row("existing config", existing.clone());
-    }
     let bins: Vec<&str> = inspection
         .packages
         .iter()
         .flat_map(|pkg| pkg.binaries.iter().map(String::as_str))
         .collect();
-    if !bins.is_empty() {
-        fields = fields.row("binaries", bins.join(", "));
+    doc! {
+        fields {
+            "root" => inspection.root.display().to_string(),
+            @if let Some(remote) = &inspection.remote {
+                "remote" => format!("{}/{}", remote.owner, remote.name),
+            }
+            "branch" => inspection.default_branch.as_str(),
+            @if let Some(existing) = &inspection.existing.ver_config {
+                "existing config" => existing.as_str(),
+            }
+            @if (!bins.is_empty()) {
+                "binaries" => bins.join(", "),
+            }
+        }
+        table {
+            head { id("name"), "version", "via" }
+            @for pkg in &inspection.packages {
+                row {
+                    pkg.name.as_str(),
+                    pkg.version.as_deref().unwrap_or("-"),
+                    pkg.inferred_publisher.as_str(),
+                }
+            }
+        }
+        @for competing in &inspection.existing.competing_tools {
+            notice(warning) { (competing.as_str()) }
+        }
+        @for notice in &inspection.notices {
+            notice(warning) { (notice.as_str()) }
+        }
     }
-
-    let packages = inspection.packages.iter().fold(
-        Table::new([
-            Column::id("name"),
-            Column::text("version"),
-            Column::text("via"),
-        ]),
-        |table, pkg| {
-            table.row([
-                pkg.name.clone(),
-                pkg.version.clone().unwrap_or_else(|| "-".to_owned()),
-                pkg.inferred_publisher.clone(),
-            ])
-        },
-    );
-
-    let mut doc = Document::new().fields(fields).table(packages);
-    for competing in &inspection.existing.competing_tools {
-        doc = doc.notice(Notice::new(NoticeLevel::Warning, competing.clone()));
-    }
-    for notice in &inspection.notices {
-        doc = doc.notice(Notice::new(NoticeLevel::Warning, notice.clone()));
-    }
-    doc
 }
 
 fn plan_document(plan: &InitPlan) -> Document {
-    let table = plan.files.iter().fold(
-        Table::new([
-            Column::code("action"),
-            Column::text("path"),
-            Column::text("detail"),
-        ]),
-        |table, file| {
-            table.row([
-                file.action.as_str().to_owned(),
-                file.path.clone(),
-                file.summary.clone(),
-            ])
-        },
-    );
-    Document::new().table(table)
+    doc! {
+        table {
+            head { code("action"), "path", "detail" }
+            @for file in &plan.files {
+                row {
+                    file.action.as_str(),
+                    file.path.as_str(),
+                    file.summary.as_str(),
+                }
+            }
+        }
+    }
 }
 
 fn next_steps_document(plan: &InitPlan) -> Document {
-    let fields = plan.next_steps.iter().fold(Fields::new(), |fields, step| {
-        fields.row(step.title.clone(), step.detail.clone())
-    });
-    Document::new().fields(fields)
+    doc! {
+        fields {
+            @for step in &plan.next_steps {
+                step.title.as_str() => step.detail.as_str(),
+            }
+        }
+    }
 }
 
 fn build_report(

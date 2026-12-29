@@ -1,0 +1,20 @@
+---
+source: crates/cli/src/presentation/tests/reports.rs
+expression: render_pretty(&deferred)
+---
+┌──────────┬─────────┬───────┐
+│ name     ┆ version ┆ via   │
+╞══════════╪═════════╪═══════╡
+│ demo-new ┆ 0.0.1   ┆ cargo │
+└──────────┴─────────┴───────┘
+
+┌──────────┬───────┐
+│ name     ┆ state │
+╞══════════╪═══════╡
+│ demo-new ┆ added │
+└──────────┴───────┘
+
+outcome  deferred to OIDC
+  draft  v0.0.1
+skipped  trust, VERCTL_OWNER_TOKEN is unset
+   step  verify: ran

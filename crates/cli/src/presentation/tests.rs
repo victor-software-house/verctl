@@ -1,3 +1,5 @@
+mod reports;
+
 use anyhow::anyhow;
 use ctl_core::{
     format,

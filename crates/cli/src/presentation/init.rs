@@ -1,4 +1,4 @@
-use ctl_core::prelude::{Column, Document, Fields, Present, Table};
+use ctl_core::{Document, Present, doc};
 use serde::Serialize;
 
 use super::with_warnings;
@@ -52,52 +52,45 @@ impl Present for InitReport {
         if self.rendered_interactively {
             return Document::new();
         }
-        let mut document = Document::new();
-        let mut header = Fields::new().row("root", self.root.clone());
-        if let Some(remote) = &self.remote {
-            header = header.row("remote", remote.clone());
-        }
-        if self.cancelled {
-            header = header.row("status", "canceled");
-        } else if self.dry_run {
-            header = header.row("dry-run", "nothing written");
-        }
-        document = document.fields(header);
-
-        if !self.packages.is_empty() {
-            let packages = self.packages.iter().fold(
-                Table::new([
-                    Column::id("name"),
-                    Column::text("version"),
-                    Column::text("via"),
-                ]),
-                |table, pkg| table.row([pkg.name.clone(), pkg.version.clone(), pkg.via.clone()]),
-            );
-            document = document.table(packages);
-        }
-
-        if !self.files.is_empty() {
-            let files = self.files.iter().fold(
-                Table::new([
-                    Column::code("action"),
-                    Column::text("path"),
-                    Column::text("detail"),
-                ]),
-                |table, file| {
-                    table.row([file.action.clone(), file.path.clone(), file.detail.clone()])
-                },
-            );
-            document = document.table(files);
-        }
-
-        if !self.next_steps.is_empty() && !self.cancelled {
-            let steps = self.next_steps.iter().fold(Fields::new(), |fields, step| {
-                fields.row(step.label.clone(), step.command.clone())
-            });
-            document = document.fields(steps);
-        }
-
-        with_warnings(document, &self.notices)
+        with_warnings(
+            doc! {
+                fields {
+                    "root" => self.root.as_str(),
+                    @if let Some(remote) = &self.remote {
+                        "remote" => remote.as_str(),
+                    }
+                    @match (self.cancelled, self.dry_run) {
+                        (true, _) => { "status" => "canceled", }
+                        (false, true) => { "dry-run" => "nothing written", }
+                        (false, false) => {}
+                    }
+                }
+                @if (!self.packages.is_empty()) {
+                    table {
+                        head { id("name"), "version", "via" }
+                        @for pkg in &self.packages {
+                            row { pkg.name.as_str(), pkg.version.as_str(), pkg.via.as_str() }
+                        }
+                    }
+                }
+                @if (!self.files.is_empty()) {
+                    table {
+                        head { code("action"), "path", "detail" }
+                        @for file in &self.files {
+                            row { file.action.as_str(), file.path.as_str(), file.detail.as_str() }
+                        }
+                    }
+                }
+                @if (!self.next_steps.is_empty() && !self.cancelled) {
+                    fields {
+                        @for step in &self.next_steps {
+                            step.label.as_str() => step.command.as_str(),
+                        }
+                    }
+                }
+            },
+            &self.notices,
+        )
     }
 }
 

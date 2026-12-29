@@ -1,0 +1,23 @@
+---
+source: crates/cli/src/presentation/tests/reports.rs
+expression: render_pretty(&bootstrap)
+---
+┌──────┬─────────┬───────┬─────────┐
+│ name ┆ version ┆ via   ┆ note    │
+╞══════╪═════════╪═══════╪═════════╡
+│ demo ┆ 0.1.0   ┆ cargo ┆ already │
+└──────┴─────────┴───────┴─────────┘
+
+  outcome  awaiting bootstrap
+    draft  v0.1.0
+bootstrap  demo-new
+     next  verctl release bootstrap
+  dry-run  nothing staged
+  allowed  workflow-change: allowed in test
+  skipped  trust, VERCTL_OWNER_TOKEN is unset
+     step  verify: ran
+     step  demo/sync: already
+
+warning · registry: new crate pending
+
+error · registry: missing owner

@@ -1,7 +1,4 @@
-use ctl_core::{
-    prelude::{Column, Document, Fields, Present, Table},
-    text::StrExt,
-};
+use ctl_core::{Document, Present, doc, text::StrExt};
 use serde::Serialize;
 use verctl::ci::CiPlan;
 
@@ -65,65 +62,74 @@ impl Present for BumpReport {
             && self.closed_pr.is_none()
             && self.pr.as_deref().is_none_or(|pr| pr == "no-op");
         if no_version_change {
-            let mut fields = Fields::new().row("no-op", "no version-changing fragments");
-            if self.dry_run {
-                fields = fields.row("dry-run", "nothing written");
-            }
-            return with_warnings(Document::new().fields(fields), &self.notices);
-        }
-        let mut document = Document::new();
-        if !self.bumps.is_empty() {
-            let table = self.bumps.iter().fold(
-                Table::new([
-                    Column::id("name"),
-                    Column::text("from"),
-                    Column::text("to"),
-                    Column::text("bump"),
-                ]),
-                |table, bump| {
-                    table.row([
-                        bump.name.clone(),
-                        bump.from.clone(),
-                        bump.to.clone(),
-                        bump.bump.clone(),
-                    ])
+            return with_warnings(
+                doc! {
+                    fields {
+                        "no-op" => "no version-changing fragments",
+                        @if (self.dry_run) {
+                            "dry-run" => "nothing written",
+                        }
+                    }
                 },
-            );
-            document = document.table(table);
-        }
-        if !self.changelog.is_blank() {
-            document = document.paragraph(self.changelog.trim_end().to_owned());
-        }
-        let mut fields = Fields::new();
-        for file in &self.consume {
-            fields = fields.row("consume", file.clone());
-        }
-        for file in &self.pins {
-            fields = fields.row("pin", file.clone());
-        }
-        if let Some(pr) = &self.pr {
-            fields = fields.row("pr", pr.clone());
-        }
-        if let Some(outcome) = self.auto_merge {
-            fields = fields.row(
-                "auto-merge",
-                match outcome {
-                    AutoMergeOutcome::Enabled => "enabled",
-                    AutoMergeOutcome::Disabled => "disabled",
-                },
+                &self.notices,
             );
         }
-        if let Some(closed) = &self.closed_pr {
-            fields = fields.row("closed", closed.clone());
-        }
-        for command in &self.after {
-            fields = fields.row("after", command.clone());
-        }
-        if self.dry_run {
-            fields = fields.row("dry-run", "nothing written");
-        }
-        let document = if fields.is_empty() { document } else { document.fields(fields) };
-        with_warnings(document, &self.notices)
+        let has_fields = !self.consume.is_empty()
+            || !self.pins.is_empty()
+            || self.pr.is_some()
+            || self.auto_merge.is_some()
+            || self.closed_pr.is_some()
+            || !self.after.is_empty()
+            || self.dry_run;
+        with_warnings(
+            doc! {
+                @if (!self.bumps.is_empty()) {
+                    table {
+                        head { id("name"), "from", "to", "bump" }
+                        @for bump in &self.bumps {
+                            row {
+                                bump.name.as_str(),
+                                bump.from.as_str(),
+                                bump.to.as_str(),
+                                bump.bump.as_str(),
+                            }
+                        }
+                    }
+                }
+                @if (!self.changelog.is_blank()) {
+                    p { (self.changelog.trim_end()) }
+                }
+                @if (has_fields) {
+                    fields {
+                        @for file in &self.consume {
+                            "consume" => file.as_str(),
+                        }
+                        @for file in &self.pins {
+                            "pin" => file.as_str(),
+                        }
+                        @if let Some(pr) = &self.pr {
+                            "pr" => pr.as_str(),
+                        }
+                        @if let Some(outcome) = self.auto_merge {
+                            "auto-merge" => match outcome {
+                                AutoMergeOutcome::Enabled => "enabled",
+                                AutoMergeOutcome::Disabled => "disabled",
+                            },
+                        }
+                        @if let Some(closed) = &self.closed_pr {
+                            "closed" => closed.as_str(),
+                        }
+                        @for command in &self.after {
+                            "after" => command.as_str(),
+                        }
+                        @if (self.dry_run) {
+                            "dry-run" => "nothing written",
+                        }
+                    }
+                }
+            },
+            &self.notices,
+        )
     }
 }
 
@@ -134,13 +140,17 @@ pub(crate) struct RenderReport {
 
 impl Present for RenderReport {
     fn present(&self) -> Document {
-        if self.files.is_empty() {
-            return Document::new().fields(Fields::new().row("files", "none"));
+        doc! {
+            fields {
+                @if (self.files.is_empty()) {
+                    "files" => "none",
+                } else {
+                    @for file in &self.files {
+                        "file" => file.as_str(),
+                    }
+                }
+            }
         }
-        let fields = self.files.iter().fold(Fields::new(), |fields, file| {
-            fields.row("file", file.clone())
-        });
-        Document::new().fields(fields)
     }
 }
 
@@ -152,10 +162,13 @@ pub(crate) struct CiReport {
 
 impl Present for CiReport {
     fn present(&self) -> Document {
-        let table = self.plan.matrix.include.iter().fold(
-            Table::new([Column::code("check"), Column::text("runs-on")]),
-            |table, job| table.row([job.name.clone(), job.labels.join(", ")]),
-        );
-        Document::new().table(table)
+        doc! {
+            table {
+                head { code("check"), "runs-on" }
+                @for job in &self.plan.matrix.include {
+                    row { job.name.as_str(), job.labels.join(", ") }
+                }
+            }
+        }
     }
 }

@@ -72,36 +72,31 @@ Execution
 └────┴───────────┴──┴──────────────────────────────────────────────────┘
 
 Output
-┌────┬────────────┬────────────────────────────────┬───────────────────────────┐
-│ -f ┆ --format   ┆ [pretty|json|tsv|csv|markdown] ┆ Output representation     │
-│    ┆            ┆                                ┆ [env: VERCTL_FORMAT]      │
-│ -q ┆ --quiet    ┆                                ┆ Suppress successful       │
-│    ┆            ┆                                ┆ pretty output [env:       │
-│    ┆            ┆                                ┆ VERCTL_QUIET]             │
-│    ┆ --stream   ┆                                ┆ Write each record when    │
-│    ┆            ┆                                ┆ the command produces it   │
-│    ┆            ┆                                ┆ [env: VERCTL_STREAM]      │
-│    ┆ --json     ┆                                ┆ Shorthand for `--format   │
-│    ┆            ┆                                ┆ json` [env: VERCTL_JSON]  │
-│    ┆ --color    ┆ [auto|always|never]            ┆ Pretty-output colour      │
-│    ┆            ┆                                ┆ policy. JSON never        │
-│    ┆            ┆                                ┆ contains ANSI [default:   │
-│    ┆            ┆                                ┆ auto] [env: VERCTL_COLOR] │
-│    ┆ --no-color ┆                                ┆ Force colourless pretty   │
-│    ┆            ┆                                ┆ output. Wins over         │
-│    ┆            ┆                                ┆ `--color`                 │
-└────┴────────────┴────────────────────────────────┴───────────────────────────┘
+┌────┬────────────┬───────────────────────┬────────────────────────────────────┐
+│ -f ┆ --format   ┆ [pretty|json|tsv|csv| ┆ Output representation [env:        │
+│    ┆            ┆ markdown]             ┆ VERCTL_FORMAT]                     │
+│ -q ┆ --quiet    ┆                       ┆ Suppress successful pretty output  │
+│    ┆            ┆                       ┆ [env: VERCTL_QUIET]                │
+│    ┆ --stream   ┆                       ┆ Write each record when the command │
+│    ┆            ┆                       ┆ produces it [env: VERCTL_STREAM]   │
+│    ┆ --json     ┆                       ┆ Shorthand for `--format json`      │
+│    ┆            ┆                       ┆ [env: VERCTL_JSON]                 │
+│    ┆ --color    ┆ [auto|always|never]   ┆ Pretty-output colour policy. JSON  │
+│    ┆            ┆                       ┆ never contains ANSI [default:      │
+│    ┆            ┆                       ┆ auto] [env: VERCTL_COLOR]          │
+│    ┆ --no-color ┆                       ┆ Force colourless pretty output.    │
+│    ┆            ┆                       ┆ Wins over `--color`                │
+└────┴────────────┴───────────────────────┴────────────────────────────────────┘
 
 Input
-┌──┬────────────────┬────────────────────────┬─────────────────────────────────┐
-│  ┆ --input        ┆ FILE                   ┆ Fill this command's arguments   │
-│  ┆                ┆                        ┆ from a document; `-` reads      │
-│  ┆                ┆                        ┆ stdin [env: VERCTL_INPUT]       │
-│  ┆ --input-format ┆ [toml|yaml|jsonc|json] ┆ The document's format, which    │
-│  ┆                ┆                        ┆ stdin needs; a file's extension │
-│  ┆                ┆                        ┆ names it otherwise [env:        │
-│  ┆                ┆                        ┆ VERCTL_INPUT_FORMAT]            │
-└──┴────────────────┴────────────────────────┴─────────────────────────────────┘
+┌──┬────────────────┬───────────────────┬──────────────────────────────────────┐
+│  ┆ --input        ┆ FILE              ┆ Fill this command's arguments from a │
+│  ┆                ┆                   ┆ document; `-` reads stdin [env:      │
+│  ┆                ┆                   ┆ VERCTL_INPUT]                        │
+│  ┆ --input-format ┆ [toml|yaml|jsonc| ┆ The document's format, which stdin   │
+│  ┆                ┆ json]             ┆ needs; a file's extension names it   │
+│  ┆                ┆                   ┆ otherwise [env: VERCTL_INPUT_FORMAT] │
+└──┴────────────────┴───────────────────┴──────────────────────────────────────┘
 
 Help
 ┌────┬────────┬──┬─────────────────────────────────────┐
