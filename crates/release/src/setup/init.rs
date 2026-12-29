@@ -29,9 +29,8 @@ pub use render::{
 };
 
 /// Configuration file format written under `.config/`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, EnumStr)]
-#[bok(rename_all = "lowercase", copy, no_from_str)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", no_from_str, serialize)]
 pub enum ConfigFormat {
     /// `.config/ver.toml` (default).
     #[default]
@@ -74,9 +73,8 @@ impl FromStr for ConfigFormat {
 }
 
 /// Package ecosystem detected from a root workspace or manifest file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
-#[bok(rename_all = "lowercase", copy)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", serialize)]
 pub enum PackageEcosystem {
     /// Rust crate or Cargo workspace (`Cargo.toml`).
     Cargo,
@@ -91,25 +89,20 @@ pub enum PackageEcosystem {
 }
 
 /// Built-in GitHub Actions release asset target supported directly by `verctl`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, EnumStr)]
-#[bok(rename_all = "kebab-case", copy, no_from_str)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumStr)]
+#[bok(rename_all = "kebab-case", no_from_str, serialize)]
 pub enum BuiltinTarget {
     /// Apple Silicon macOS (`aarch64-apple-darwin`, `xcode-27`).
-    #[serde(rename = "darwin-arm64")]
     DarwinArm64,
     /// Linux `x86_64` glibc (`x86_64-unknown-linux-gnu`, `ubuntu-26.04`).
-    #[serde(rename = "linux-x64")]
     LinuxX64,
     /// Linux arm64 glibc (`aarch64-unknown-linux-gnu`, `ubuntu-26.04-arm`).
-    #[serde(rename = "linux-arm64")]
     LinuxArm64,
     /// Linux `x86_64` static musl (`x86_64-unknown-linux-musl`,
     /// `ubuntu-26.04`).
-    #[serde(rename = "linux-x64-musl")]
     LinuxX64Musl,
     /// Linux arm64 static musl (`aarch64-unknown-linux-musl`,
     /// `ubuntu-26.04-arm`).
-    #[serde(rename = "linux-arm64-musl")]
     LinuxArm64Musl,
 }
 
@@ -434,9 +427,8 @@ pub struct InitOptions {
 }
 
 /// Action planned for one repository file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
-#[bok(rename_all = "lowercase", copy)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", serialize)]
 pub enum FileAction {
     /// File does not exist yet and will be created.
     Create,

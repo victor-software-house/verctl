@@ -4,7 +4,6 @@
 use std::{collections::BTreeMap, path::Path};
 
 use bok::EnumStr;
-use serde::{Deserialize, Serialize};
 
 use crate::{
     config::{AssetTarget, Assets, RawOutput},
@@ -18,9 +17,8 @@ pub use generated::{
 };
 
 /// Output format of an asset target under `assets.<id>.format`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, EnumStr)]
-#[bok(copy)]
-#[serde(try_from = "String")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(serde)]
 pub enum AssetFormat {
     /// A gzip-compressed tar archive (`.tar.gz`).
     #[default]
@@ -34,25 +32,9 @@ pub enum AssetFormat {
     Raw,
 }
 
-impl Serialize for AssetFormat {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.as_str())
-    }
-}
-
-impl TryFrom<String> for AssetFormat {
-    type Error = String;
-
-    fn try_from(word: String) -> Result<Self, Self::Error> {
-        Self::parse_str(&word)
-            .ok_or_else(|| format!("assets format must be tar.gz, zip, or raw, not {word:?}"))
-    }
-}
-
 /// macOS Developer ID signing mode under `assets.<id>.macos_signing`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, EnumStr)]
-#[bok(rename_all = "lowercase", copy)]
-#[serde(try_from = "String")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", serde)]
 #[non_exhaustive]
 pub enum MacosSigning {
     /// Leave macOS signing and verification off.
@@ -71,21 +53,6 @@ impl MacosSigning {
     #[must_use]
     pub const fn is_enabled(self) -> bool {
         !matches!(self, Self::None)
-    }
-}
-
-impl Serialize for MacosSigning {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.as_str())
-    }
-}
-
-impl TryFrom<String> for MacosSigning {
-    type Error = String;
-
-    fn try_from(word: String) -> Result<Self, Self::Error> {
-        Self::parse_str(&word)
-            .ok_or_else(|| format!("macos_signing must be none, app, or installer, not {word:?}"))
     }
 }
 

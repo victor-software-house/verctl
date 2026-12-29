@@ -10,7 +10,7 @@ use crate::config::PublishOptions;
 /// Package manager invoked solely to pack a `.tgz` archive before verctl
 /// validates and uploads it through the shared npm registry client.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "lowercase", copy)]
+#[bok(rename_all = "lowercase")]
 pub enum NpmPacker {
     /// Pack via `bun pm pack`.
     #[default]
@@ -24,13 +24,6 @@ pub enum NpmPacker {
 }
 
 impl NpmPacker {
-    /// Resolve a stock publisher name (`bun`, `pnpm`, `npm`, `yarn`) to its
-    /// [`NpmPacker`].
-    #[must_use]
-    pub const fn from_name(name: &str) -> Option<Self> {
-        Self::parse_str(name)
-    }
-
     /// Infer the packer from lockfiles near `manifest_dir`, defaulting to
     /// [`Self::Bun`] when none are found.
     #[must_use]
@@ -58,7 +51,7 @@ impl NpmPacker {
 
 /// Authentication mode for npm-compatible registry uploads.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "lowercase", copy)]
+#[bok(rename_all = "lowercase")]
 pub enum NpmAuth {
     /// Use a configured registry token when provided, or exchange a GitHub
     /// Actions OIDC token for public npm automatically when running in CI.
@@ -74,7 +67,7 @@ pub enum NpmAuth {
 
 /// Package visibility passed in the npm publish document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "lowercase", copy)]
+#[bok(rename_all = "lowercase")]
 pub enum NpmAccess {
     /// Publicly downloadable package (`"public"`).
     Public,
@@ -84,7 +77,7 @@ pub enum NpmAccess {
 
 /// Sigstore v0.3 provenance attestation policy for npm OIDC uploads.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "lowercase", copy)]
+#[bok(rename_all = "lowercase")]
 pub enum NpmProvenance {
     /// Attach provenance automatically on public GitHub Actions repositories
     /// publishing a public package via OIDC (matching npm 11 and pnpm 12).

@@ -13,7 +13,7 @@ use ctl_core::{
 use garde::Validate;
 use serde::{
     Deserialize, Serialize,
-    de::{self, IgnoredAny, MapAccess, Visitor},
+    de::{Error as DeError, IgnoredAny, MapAccess, Visitor},
 };
 
 use super::{
@@ -60,9 +60,8 @@ pub struct Pin {
 ///
 /// Not `#[non_exhaustive]`: the release proof matches every check, so a new
 /// one fails its build until it runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, EnumStr)]
-#[bok(rename_all = "lowercase", copy)]
-#[serde(rename_all = "lowercase", try_from = "String")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", serialize)]
 pub enum ReleaseCheck {
     /// `check registry`: each crates.io crate exists and lists its owners.
     Registry,
@@ -75,12 +74,6 @@ impl ReleaseCheck {
     /// Every check, in the order the proof runs them.
     pub const ALL: [Self; 2] = [Self::Registry, Self::Trust];
 
-    /// The name `.config/ver.toml` and the report use.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        self.as_str()
-    }
-
     /// The `release_checks` a file that sets none gets: every check.
     pub(super) fn default_list() -> Vec<Self> {
         Self::ALL.to_vec()
@@ -90,14 +83,13 @@ impl ReleaseCheck {
 /// A name outside the set fails here, naming the field and the names it
 /// takes. serde's own wording names neither, because a parse problem carries
 /// no field path.
-impl TryFrom<String> for ReleaseCheck {
-    type Error = String;
-
-    fn try_from(name: String) -> Result<Self, Self::Error> {
+impl<'de> Deserialize<'de> for ReleaseCheck {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
         Self::parse_str(&name).ok_or_else(|| {
-            format!(
+            DeError::custom(format!(
                 "release_checks lists {name:?}, which release does not run; use registry or trust, the checks that can change after the merge"
-            )
+            ))
         })
     }
 }

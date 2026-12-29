@@ -266,11 +266,10 @@ pub struct Exemption {
 
 /// A proof the operator can allow.
 ///
-/// The binary prints each one through [`Check::name`] and matches none, so a
+/// The binary prints each one through [`Check::as_str`] and matches none, so a
 /// new variant adds no arm there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
-#[bok(rename_all = "kebab-case", copy)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "kebab-case", serialize)]
 #[non_exhaustive]
 pub enum Check {
     /// `.github/workflows/` differs from the default branch's tip.
@@ -280,12 +279,6 @@ pub enum Check {
 }
 
 impl Check {
-    /// The name the report and the JSON use.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        self.as_str()
-    }
-
     /// The flag that allows it.
     pub(super) const fn flag(self) -> &'static str {
         match self {
@@ -322,45 +315,38 @@ pub enum Outcome {
 
 /// What a publish run did.
 #[derive(Debug, Clone, PartialEq, Eq, Builder)]
-#[bok(no_to_builder)]
+#[bok(no_to_builder, on(_, default))]
 #[non_exhaustive]
 pub struct Run {
     /// Whether there was anything to release.
+    #[bok(required)]
     pub outcome: Outcome,
     /// The packages and Releases this run handled.
-    #[bok(default)]
     pub published: Summary,
     /// The proofs the operator allowed this run to go past.
-    #[bok(default)]
     pub allowed: Vec<Exemption>,
     /// Published, immutable Releases that lack declared assets and can take
     /// none.
-    #[bok(default)]
     pub shortfalls: Vec<pending::Shortfall>,
     /// One warning per Release that still lacks a declared asset after this
     /// run's uploads, such as `draft <url> lacks packslip.sigstore.json`. A
     /// draft that lacks one stays a draft, with no tag, for a rerun to finish.
-    #[bok(default)]
     pub warnings: Vec<String>,
     /// What the release proof found beyond a pass: its notices, the checks it
     /// skipped, and, in a dry run only, its failures. A run that created a
     /// crate leaves out that crate's `registry` notices, which it resolved.
     /// Empty when the run found nothing to release, which runs no proof.
-    #[bok(default)]
     pub proof: Vec<ProofRow>,
     /// The release proof of a real run that released, so a caller that
     /// resolves more of its notices reports the rest. `None` otherwise.
     pub checked: Option<Proof>,
     /// The crates the run created with the registry token, or, in a dry run,
     /// would create, by the name crates.io knows them.
-    #[bok(default)]
     pub created: Vec<String>,
     /// The crates missing from crates.io that caused this run to stage the
     /// draft Release and stop with [`Outcome::AwaitingBootstrap`].
-    #[bok(default)]
     pub awaiting_bootstrap: Vec<String>,
     /// Lifecycle steps evaluated during this release (`verify` and `released`).
-    #[bok(default)]
     pub steps: Vec<StepRow>,
 }
 

@@ -54,7 +54,7 @@ pub const PQC_STRICT_HOSTS_ENV: &str = "VERCTL_PQC_STRICT_HOSTS";
 
 /// Post-quantum TLS enforcement mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "kebab-case", case_insensitive, trim, copy)]
+#[bok(rename_all = "kebab-case", case_insensitive, trim)]
 pub enum PqPolicy {
     /// Enforce strict PQ-only TLS 1.3 on declared PQ-capable hosts and allow
     /// PQ-first classical fallback with stderr warnings on legacy hosts.
@@ -62,11 +62,11 @@ pub enum PqPolicy {
     StrictForCapable,
     /// Enforce strict PQ-only TLS 1.3 on every HTTPS host
     /// (`VERCTL_PQC_REQUIRED=yes`).
-    #[bok(alias = "yes", alias = "strict", alias = "true", alias = "1")]
+    #[bok(aliases("yes", "strict", "true", "1"))]
     StrictAll,
     /// Allow PQ-first classical fallback on every HTTPS host with warnings
     /// (`VERCTL_PQC_REQUIRED=allow-legacy`).
-    #[bok(alias = "allow_insecure", alias = "no", alias = "false", alias = "0")]
+    #[bok(aliases("allow_insecure", "no", "false", "0"))]
     AllowLegacy,
 }
 
@@ -87,7 +87,7 @@ impl PqPolicy {
 
 /// Warning verbosity when a connection uses classical TLS fallback.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "kebab-case", case_insensitive, trim, copy)]
+#[bok(rename_all = "kebab-case", case_insensitive, trim)]
 pub enum PqWarnings {
     /// Emit one concise stderr warning per non-PQ host.
     #[default]
@@ -95,7 +95,7 @@ pub enum PqWarnings {
     /// Emit expanded remediation guidance per non-PQ host.
     Verbose,
     /// Suppress non-PQ fallback warnings (`VERCTL_PQC_WARNINGS=silence`).
-    #[bok(alias = "silence_i_know_its_not_safe", alias = "off", alias = "0")]
+    #[bok(aliases("silence_i_know_its_not_safe", "off", "0"))]
     Silence,
 }
 

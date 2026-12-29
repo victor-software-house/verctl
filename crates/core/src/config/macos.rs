@@ -196,9 +196,8 @@ impl MacosBundle {
 
 /// `CloudKit` / iCloud container environment written into generated
 /// `ExportOptions.plist`.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "PascalCase", copy)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "PascalCase", deserialize)]
 #[non_exhaustive]
 pub enum IcloudEnvironment {
     /// Production `CloudKit` container environment.

@@ -223,7 +223,7 @@ fn invalid_steps_at_and_ecosystems_are_refused(#[case] snippet: &str, #[case] ex
 fn npm_publish_options_cover_restricted_token_and_provenance_modes() {
     use crate::publisher_spec::{NpmAccess, NpmAuth, NpmPacker, NpmProvenance, NpmPublish};
 
-    assert_eq!(NpmPacker::from_name("cargo"), None);
+    assert_eq!(NpmPacker::parse_str("cargo"), None);
     assert_eq!(NpmAccess::Restricted.as_str(), "restricted");
 
     let cfg = Config::parse(indoc! {"
