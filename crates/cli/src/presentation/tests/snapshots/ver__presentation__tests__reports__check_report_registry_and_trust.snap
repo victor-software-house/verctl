@@ -1,0 +1,69 @@
+---
+source: crates/cli/src/presentation/tests/reports.rs
+expression: render_pretty(&report)
+---
+registry  failed, 3 of 5 crate(s)
+   trust  failed, 5 of 8 crate(s)
+   trust  not checked, VERCTL_OWNER_TOKEN is unset
+
+┌───────────────┬────────────────────────────┬────────┬─────────────────────────┐
+│ crate         ┆ state                      ┆ owners ┆ trusted                 │
+╞═══════════════╪════════════════════════════╪════════╪═════════════════════════╡
+│ new-crate     ┆ new                        ┆ -      ┆ -                       │
+│ created-crate ┆ created by this run        ┆ -      ┆ -                       │
+│ nonzero-crate ┆ not at 0.0.0               ┆ -      ┆ -                       │
+│ open-crate    ┆ allows tokens              ┆ alice  ┆ trusted from org/repo   │
+│ bad-crate     ┆ lacks owner, allows tokens ┆ -      ┆ trusted from other/repo │
+└───────────────┴────────────────────────────┴────────┴─────────────────────────┘
+
+warning · new-crate: not on crates.io yet; it needs `verctl release bootstrap new-crate` once it lands on the default
+branch
+
+warning · created-crate: crates.io lacks it; this run creates it with the registry token
+
+error · nonzero-crate: not on crates.io, and its version 0.1.0 is not 0.0.0; a never-published standalone package starts
+at 0.0.0, which `verctl release bootstrap nonzero-crate` publishes
+
+error · open-crate: accepts API-token publishes on crates.io (`trustpub_only` is false); run `verctl release trust
+open-crate` to require trusted publishing only, or set `trusted_publishing_only = false` in .config/ver.toml
+
+error · bad-crate: lacks owner alice on crates.io, which lists no user owner; add it with `cargo owner --add`, or change
+owners in .config/ver.toml
+
+error · bad-crate: accepts API-token publishes on crates.io (`trustpub_only` is false); run `verctl release trust
+bad-crate` to require trusted publishing only, or set `trusted_publishing_only = false` in .config/ver.toml
+
+┌───────────┬─────────────────────┬───────────────────┐
+│ crate     ┆ state               ┆ entries           │
+╞═══════════╪═════════════════════╪═══════════════════╡
+│ c-trusted ┆ trusted             ┆ -                 │
+│ c-tokens  ┆ allows tokens       ┆ -                 │
+│ c-empty   ┆ no entry            ┆ -                 │
+│ c-other   ┆ no entry            ┆ other/repo ci.yml │
+│ c-missing ┆ missing             ┆ -                 │
+│ c-new     ┆ new                 ┆ -                 │
+│ c-creates ┆ created by this run ┆ -                 │
+│ c-refused ┆ refused             ┆ forbidden         │
+└───────────┴─────────────────────┴───────────────────┘
+
+warning · c-new: not on crates.io yet; it needs `verctl release bootstrap c-new` once it lands on the default branch
+
+warning · c-creates: crates.io lacks it; add its entry with `verctl release trust c-creates` after this run creates it
+
+error · c-tokens: accepts API-token publishes on crates.io (`trustpub_only` is false); run `verctl release trust
+c-tokens` to require trusted publishing only, or set `trusted_publishing_only = false` in .config/ver.toml
+
+error · c-empty: lacks a trusted publisher for release.yml in org/repo; add one on crates.io that names this repository
+and workflow file
+
+error · c-other: lacks a trusted publisher for release.yml in org/repo; add one on crates.io that names this repository
+and workflow file
+
+error · c-missing: missing from crates.io, though the default branch has it; run `verctl release bootstrap c-missing` at
+the default branch's tip
+
+error · c-refused: crates.io refused to list its trusted publishers (forbidden); the token's user must be an owner of
+the crate
+
+error · VERCTL_OWNER_TOKEN is unset: set it to an owner's crates.io token with the trusted-publishing scope to prove the
+trusted publishers

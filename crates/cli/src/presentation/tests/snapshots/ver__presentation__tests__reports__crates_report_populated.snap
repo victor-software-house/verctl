@@ -1,0 +1,12 @@
+---
+source: crates/cli/src/presentation/tests/reports.rs
+expression: render_pretty(&populated_crates)
+---
+┌────────┬────────┐
+│ name   ┆ state  │
+╞════════╪════════╡
+│ demo-a ┆ added  │
+│ demo-b ┆ failed │
+└────────┴────────┘
+
+error · 403 forbidden
