@@ -1,5 +1,10 @@
 # Changelog
 
+## verctl [0.10.0-rc.25](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.24...v0.10.0-rc.25) - 2026-12-29
+
+- Fall back from `HEAD` `405` or `501` to `GET` with `Range: bytes=0-0` during npm tarball readiness probes without reading response bodies.
+  Authenticate GitHub Packages (`https://npm.pkg.github.com`) readiness checks with the resolved GitHub token, and never forward it to other registries ([#688](https://github.com/victor-software-house/verctl/pull/688)).
+
 ## verctl [0.10.0-rc.24](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.23...v0.10.0-rc.24) - 2026-12-28
 
 - Treat crates from a tagged `publisher = "none"` or `marker = true` commit as new when a package turns on crates.io.
