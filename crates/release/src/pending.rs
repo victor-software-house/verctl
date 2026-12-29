@@ -254,8 +254,10 @@ pub enum Assets {
 ///
 /// A registry `query` runs with `registry_token` when one is given, as in
 /// `release`, because a private registry needs the same credential to answer.
-/// `status` has none. A crates.io crate is read from the sparse index at
-/// `crates_io_index`.
+/// `status` has none. An npm check against GitHub Packages
+/// (`https://npm.pkg.github.com`) falls back to `token` when `registry_token`
+/// is absent, and never forwards `token` to any other registry. A crates.io
+/// crate is read from the sparse index at `crates_io_index`.
 ///
 /// # Errors
 ///
@@ -340,6 +342,7 @@ pub fn pending(
             index: crates_io_index,
             env,
             token: registry_token.map(|tok| tok.env().1),
+            github_token: (!token.is_empty()).then_some(token),
         };
         let tagged_at =
             (!release_commit.eq_ignore_ascii_case(&head)).then_some(release_commit.as_str());
@@ -429,14 +432,15 @@ impl Count {
         if !self.nouns.iter().any(|known| known == noun) {
             self.nouns.push(noun.to_owned());
         }
-        let live = match check.lists_with_token(asked.index, version, asked.env, asked.token) {
-            Ok(live) => live,
-            Err(_) if self.unlisted => {
-                self.uncounted = true;
-                return Ok(false);
-            }
-            Err(error) => return Err(error),
-        };
+        let live =
+            match check.lists_with_token(asked.index, version, asked.env, asked.token_for(check)) {
+                Ok(live) => live,
+                Err(_) if self.unlisted => {
+                    self.uncounted = true;
+                    return Ok(false);
+                }
+                Err(error) => return Err(error),
+            };
         if live {
             self.live += 1;
         } else {
@@ -662,13 +666,21 @@ fn registry_lists(
     )
 }
 
-/// Where a registry check reads: the crates.io sparse index for a crate, and
-/// the variables a `query` runs with.
+/// Where a registry check reads: the crates.io sparse index for a crate, the
+/// variables a `query` runs with, an optional explicit registry token, and the
+/// resolved GitHub token for exact-origin GitHub Packages npm checks.
 #[derive(Clone, Copy)]
 struct QueryContext<'a> {
     index: &'a str,
     env: &'a [(&'a str, &'a str)],
     token: Option<&'a str>,
+    github_token: Option<&'a str>,
+}
+
+impl<'a> QueryContext<'a> {
+    fn token_for(self, check: &Check) -> Option<&'a str> {
+        check.bearer_token(self.token, self.github_token)
+    }
 }
 
 #[cfg(test)]
@@ -676,6 +688,7 @@ const PUBLIC: QueryContext<'static> = QueryContext {
     index: registry::CRATES_IO_INDEX,
     env: &[],
     token: None,
+    github_token: None,
 };
 
 /// Whether every one of `uploads` is listed, as [`registry_lists`] answers
@@ -717,7 +730,12 @@ fn uploads_listed_with(
                 }
                 | Check::Query { argv: _, dir: _ }),
                 None,
-            ) => check.lists_with_token(asked.index, &upload.version, asked.env, asked.token)?,
+            ) => check.lists_with_token(
+                asked.index,
+                &upload.version,
+                asked.env,
+                asked.token_for(check),
+            )?,
             (
                 check @ (Check::CratesIo { name: _ }
                 | Check::Npm {

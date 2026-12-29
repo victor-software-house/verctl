@@ -60,8 +60,18 @@ pub(super) enum UploadAction {
 /// Shared run-wide credentials and deferral inputs for [`upload_action`].
 pub(super) struct UploadPolicy<'a> {
     pub(super) registry_token: Option<&'a RegistryToken>,
+    pub(super) github_token: Option<&'a str>,
     pub(super) crates_io: registry::CratesIo<'a>,
     pub(super) new_crates: &'a NewCrates,
+}
+
+impl<'a> UploadPolicy<'a> {
+    pub(super) fn token_for(&self, check: &Check) -> Option<&'a str> {
+        check.bearer_token(
+            self.registry_token.map(|tok| tok.env().1),
+            self.github_token,
+        )
+    }
 }
 
 fn crate_or_package_name(upload: &Upload) -> String {
@@ -83,7 +93,7 @@ pub(super) fn upload_action(
     policy: &UploadPolicy<'_>,
     deferred: &[String],
 ) -> Result<UploadAction> {
-    let token = policy.registry_token.map(|tok| tok.env().1);
+    let token = policy.token_for(&upload.check);
     let already_listed = !matches!(&upload.check, Check::Unchecked)
         && upload
             .check

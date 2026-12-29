@@ -6,6 +6,8 @@
 //! `npm/api-documentation` `OpenAPI` 3.1 specs (checked continuously by
 //! [`crate::npm_contract`]), and `bun-release`'s registry contract.
 
+use reqwest::Url;
+
 mod client;
 /// Automated contract check against npm's official `OpenAPI` 3.1 YAML specs.
 pub mod contract;
@@ -45,6 +47,25 @@ pub use web_auth::{
 
 /// Default public npm registry URL.
 pub const NPM_REGISTRY: &str = "https://registry.npmjs.org";
+
+/// Default GitHub Packages npm registry URL.
+pub const GITHUB_PACKAGES_REGISTRY: &str = "https://npm.pkg.github.com";
+
+const GITHUB_PACKAGES_HOST: &str = "npm.pkg.github.com";
+
+/// Whether `registry` targets GitHub Packages (`https://npm.pkg.github.com` on
+/// the default HTTPS port, with no embedded credentials).
+#[must_use]
+pub fn is_github_packages_registry(registry: &str) -> bool {
+    let Ok(parsed) = Url::parse(registry) else {
+        return false;
+    };
+    parsed.scheme() == "https"
+        && parsed.host_str() == Some(GITHUB_PACKAGES_HOST)
+        && parsed.port().is_none()
+        && parsed.username().is_empty()
+        && parsed.password().is_none()
+}
 
 /// Escape a package name for npm registry URLs (`@scope/pkg` becomes
 /// `@scope%2fpkg`, unscoped names stay as written).

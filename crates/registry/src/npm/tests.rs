@@ -1,6 +1,7 @@
 mod client;
 mod lifecycle;
 mod pack;
+mod readiness;
 mod revocation;
 mod session_and_trust;
 

@@ -631,8 +631,14 @@ fn apply_staged(
     let (packages, upload_warnings) = if stage_uploads.is_empty() {
         (already, Vec::new())
     } else {
-        let uploaded = run_uploads(inputs, stage_uploads, step_plan.as_ref(), burst)
-            .map_err(|stopped| record_stop(&token, &repo, &tags, &drafts, stopped))?;
+        let uploaded = run_uploads(
+            inputs,
+            Some(&token),
+            stage_uploads,
+            step_plan.as_ref(),
+            burst,
+        )
+        .map_err(|stopped| record_stop(&token, &repo, &tags, &drafts, stopped))?;
         (
             already.into_iter().chain(uploaded.packages).collect(),
             uploaded.warnings,
@@ -702,7 +708,7 @@ fn apply_release(
         created,
         deferred,
         warnings: mut upload_warnings,
-    } = run_uploads(inputs, uploads, step_plan.as_ref(), burst)
+    } = run_uploads(inputs, Some(&token), uploads, step_plan.as_ref(), burst)
         .map_err(|stopped| record_stop(&token, &repo, &tags, &drafts, stopped))?;
     maybe_run_after(inputs, &session, &drafts, &deferred, &hook_packages)?;
     let packages = already.into_iter().chain(lines).collect();

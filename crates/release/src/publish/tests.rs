@@ -1,6 +1,7 @@
 #[cfg(unix)]
 mod checked;
 mod npm;
+mod npm_readiness;
 
 use indoc::indoc;
 use verctl_core::config::Config;

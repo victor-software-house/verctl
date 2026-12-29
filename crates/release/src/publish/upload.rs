@@ -69,6 +69,7 @@ pub(super) struct Uploaded {
 /// leaves it created, and in need of its entry.
 pub(super) fn run_uploads(
     inputs: &PendingRun<'_>,
+    github_token: Option<&str>,
     uploads: Vec<(&Entry, Vec<Upload>)>,
     step_plan: Option<&ReleaseStepPlan>,
     burst: &mut BurstHandling<'_>,
@@ -84,6 +85,7 @@ pub(super) fn run_uploads(
     };
     let policy = UploadPolicy {
         registry_token,
+        github_token,
         crates_io,
         new_crates,
     };
@@ -134,6 +136,7 @@ pub(super) struct UploadRunner<'a, 'b> {
 pub(super) struct UploadEnv<'a> {
     pub(super) token: Option<(&'a str, &'a str)>,
     pub(super) registry_token: Option<&'a RegistryToken>,
+    pub(super) github_token: Option<&'a str>,
     pub(super) extra: &'a [(&'static str, &'a str)],
     pub(super) dir: Option<&'a Path>,
 }
@@ -197,6 +200,7 @@ impl UploadRunner<'_, '_> {
                 let upload_env = UploadEnv {
                     token: env,
                     registry_token: policy.registry_token,
+                    github_token: policy.github_token,
                     extra: extra_env,
                     dir: step_dir,
                 };
@@ -373,10 +377,12 @@ impl UploadRunner<'_, '_> {
                 stopped(entry, upload, error)
             })?;
         }
-        let resolved = resolve_npm_token(npm, &upload.name, upload_env.token).map_err(|error| {
-            self.flush_created();
-            stopped(entry, upload, error)
-        })?;
+        let resolved =
+            resolve_npm_token(npm, &upload.name, upload_env.token, upload_env.github_token)
+                .map_err(|error| {
+                    self.flush_created();
+                    stopped(entry, upload, error)
+                })?;
         let mut packed = pack_publish_document_with()
             .packer(npm.packer)
             .manifest_path(&upload.manifest)
@@ -605,7 +611,7 @@ pub(super) fn record_stop(
 /// Whether [`publish_checked_with_listing`] should query the registry before
 /// starting the upload subprocess.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ListingCheck {
+pub(super) enum ListingCheck {
     /// Query the registry before publishing.
     CheckFirst,
     /// Skip the leading query because the caller already confirmed unlisted.
@@ -625,13 +631,14 @@ pub(super) fn publish_checked(
     let upload_env = UploadEnv {
         token: env,
         registry_token: None,
+        github_token: None,
         extra: &[],
         dir: None,
     };
     publish_checked_with_listing(upload, &upload_env, index, delays, ListingCheck::CheckFirst)
 }
 
-fn publish_checked_with_listing(
+pub(super) fn publish_checked_with_listing(
     upload: &Upload,
     upload_env: &UploadEnv<'_>,
     index: &str,
@@ -641,7 +648,10 @@ fn publish_checked_with_listing(
     let already = || Some("already".to_owned());
     let check = &upload.check;
     let coord = format!("{}@{}", upload.name, upload.version);
-    let token = upload_env.token.map(|(_, val)| val);
+    let token = check.bearer_token(
+        upload_env.token.map(|(_, val)| val),
+        upload_env.github_token,
+    );
     let mut query_env: Vec<(&str, &str)> = upload_env.token.into_iter().collect();
     query_env.extend_from_slice(upload_env.extra);
     if listing == ListingCheck::CheckFirst

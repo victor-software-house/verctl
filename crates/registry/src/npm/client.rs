@@ -1,7 +1,8 @@
 //! Direct HTTP client for npm-compatible registries.
 //!
-//! Covers packument lookup, tarball `HEAD` probing, version-status queries,
-//! and direct `PUT` package uploads.
+//! Covers packument lookup, tarball `HEAD` (with `GET Range: bytes=0-0`
+//! fallback) probing, version-status queries, and direct `PUT` package
+//! uploads.
 
 use std::{
     collections::BTreeMap,
@@ -10,8 +11,8 @@ use std::{
 
 use anyhow::{Context, Result, anyhow, bail};
 use reqwest::{
-    StatusCode, Url,
-    header::{ACCEPT, AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, HeaderValue},
+    Client, Method, RequestBuilder, Response, StatusCode, Url,
+    header::{ACCEPT, AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, HeaderValue, RANGE},
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -28,7 +29,7 @@ use crate::{
     unanswered,
 };
 
-/// Timeout for packument, status, and tarball `HEAD` queries.
+/// Timeout for packument, status, and tarball readiness queries.
 const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Timeout for package tarball uploads.
@@ -116,7 +117,8 @@ pub fn npm_packument_lists(
 
 /// Confirm that `registry` both lists `version` in its packument and serves
 /// the version's `dist.tarball` with a `2xx` status on `HEAD` (matching
-/// `pnpm v12.27.0`'s `publish_wait/probe.rs`).
+/// `pnpm v12.27.0`'s `publish_wait/probe.rs`), falling back on `405` or `501`
+/// to `GET` with `Range: bytes=0-0` without buffering the response body.
 ///
 /// # Errors
 ///
@@ -134,38 +136,73 @@ pub fn npm_version_ready(
         PackumentEntry::Present(Some(url)) => url,
     };
     validate_tarball_url(&tarball_url)?;
+    let auth = same_origin(&tarball_url, registry)
+        .then(|| token.filter(|t| !t.is_empty()))
+        .flatten()
+        .map(|token| sensitive(&format!("Bearer {token}")))
+        .transpose()?;
     block(async {
         let http = http_client_for_url(&tarball_url, QUERY_TIMEOUT)?;
-        let mut req = http.head(&tarball_url).header(CACHE_CONTROL, "no-cache");
-        if same_origin(&tarball_url, registry)
-            && let Some(token) = token.filter(|t| !t.is_empty())
-        {
-            req = req.header(AUTHORIZATION, sensitive(&format!("Bearer {token}"))?);
-        }
-        let response = req
+        let head = build_tarball_probe(&http, Method::HEAD, &tarball_url, auth.as_ref())
             .send()
             .await
             .map_err(|error| unanswered(error, &tarball_url))?;
-        match response.status() {
-            status if status.is_success() => Ok(true),
-            StatusCode::NOT_FOUND => Ok(false),
-            status
-                if lookup::no_answer(
-                    status.as_u16(),
-                    response
-                        .headers()
-                        .get("x-ratelimit-remaining")
-                        .map(HeaderValue::as_bytes),
-                ) =>
-            {
-                Err(lookup::unavailable(anyhow!("HEAD {tarball_url}: {status}")))
-            }
-            status => bail!("HEAD {tarball_url}: {status}"),
+        if !matches!(
+            head.status(),
+            StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_IMPLEMENTED
+        ) {
+            return classify_tarball_probe(&Method::HEAD, &tarball_url, &head);
         }
+        drop(head);
+        let get = build_tarball_probe(&http, Method::GET, &tarball_url, auth.as_ref())
+            .send()
+            .await
+            .map_err(|error| unanswered(error, &tarball_url))?;
+        classify_tarball_probe(&Method::GET, &tarball_url, &get)
     })
 }
 
-async fn send_bearer_get(url: &str, token: &str) -> Result<reqwest::Response> {
+fn build_tarball_probe(
+    http: &Client,
+    method: Method,
+    tarball_url: &str,
+    auth: Option<&HeaderValue>,
+) -> RequestBuilder {
+    let is_get = method == Method::GET;
+    let mut req = http
+        .request(method, tarball_url)
+        .header(CACHE_CONTROL, "no-cache");
+    if is_get {
+        req = req.header(RANGE, "bytes=0-0");
+    }
+    if let Some(auth) = auth {
+        req = req.header(AUTHORIZATION, auth.clone());
+    }
+    req
+}
+
+fn classify_tarball_probe(method: &Method, tarball_url: &str, response: &Response) -> Result<bool> {
+    match response.status() {
+        status if status.is_success() => Ok(true),
+        StatusCode::NOT_FOUND => Ok(false),
+        status
+            if lookup::no_answer(
+                status.as_u16(),
+                response
+                    .headers()
+                    .get("x-ratelimit-remaining")
+                    .map(HeaderValue::as_bytes),
+            ) =>
+        {
+            Err(lookup::unavailable(anyhow!(
+                "{method} {tarball_url}: {status}"
+            )))
+        }
+        status => bail!("{method} {tarball_url}: {status}"),
+    }
+}
+
+async fn send_bearer_get(url: &str, token: &str) -> Result<Response> {
     let http = http_client_for_url(url, QUERY_TIMEOUT)?;
     http.get(url)
         .header(AUTHORIZATION, sensitive(&format!("Bearer {token}"))?)
