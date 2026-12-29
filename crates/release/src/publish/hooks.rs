@@ -40,16 +40,10 @@ pub struct HookPackage {
 
 /// Which publish hook is running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "lowercase", copy, no_display, no_from_str)]
+#[bok(rename_all = "lowercase", no_display, no_from_str)]
 enum HookPhase {
     Before,
     After,
-}
-
-impl HookPhase {
-    const fn label(self) -> &'static str {
-        self.as_str()
-    }
 }
 
 impl HookPackage {
@@ -147,7 +141,7 @@ fn run_hook(
         &[(PACKAGES_ENV, &payload)],
         PUBLISH_TIMEOUT,
     )
-    .with_context(|| format!("publish.{} hook failed", phase.label()))
+    .with_context(|| format!("publish.{} hook failed", phase.as_str()))
 }
 
 /// Record a `publish.after` failure into every remaining draft Release so

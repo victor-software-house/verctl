@@ -136,23 +136,14 @@ impl<'a> StepTarget<'a> {
 }
 
 /// Whether a step actually ran or was skipped because its `check` exited zero.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
-#[bok(rename_all = "kebab-case", copy)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "kebab-case", serialize)]
 #[non_exhaustive]
 pub enum StepOutcome {
     /// The step command executed and exited zero.
     Ran,
     /// The step's `check` exited zero, so the step was skipped.
     Already,
-}
-
-impl StepOutcome {
-    /// Short label used in human reports (`ran` or `already`).
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        self.as_str()
-    }
 }
 
 /// One executed or skipped step reported by a command.

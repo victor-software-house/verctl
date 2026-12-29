@@ -17,7 +17,7 @@ use crate::config::Prerelease;
 
 /// How far a fragment moves a package's version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumStr)]
-#[bok(rename_all = "lowercase", copy, no_display, no_from_str)]
+#[bok(rename_all = "lowercase", no_display, no_from_str)]
 pub enum Bump {
     /// No version change.
     None,
@@ -123,7 +123,7 @@ impl PackageBump {
 ///
 /// [Keep a Changelog]: https://keepachangelog.com/en/1.1.0/
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumStr)]
-#[bok(rename_all = "lowercase", copy, no_display, no_from_str)]
+#[bok(rename_all = "lowercase", no_display, no_from_str)]
 #[non_exhaustive]
 pub enum Group {
     /// New functionality.

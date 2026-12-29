@@ -92,7 +92,7 @@ impl ContractReport {
 
 /// Where an `OpenAPI` parameter sits and how its name is matched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "lowercase", copy, no_display, no_from_str)]
+#[bok(rename_all = "lowercase", no_display, no_from_str)]
 pub(crate) enum ParamLocation {
     /// Query parameter (`in: "query"`, exact name match).
     Query,

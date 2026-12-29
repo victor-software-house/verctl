@@ -67,9 +67,10 @@ impl ReleaseReport {
     /// One `skipped` row per check of the release proof that did not run.
     fn skipped_rows(&self, fields: Fields) -> Fields {
         self.run.proof.iter().fold(fields, |fields, row| match row {
-            ProofRow::Skipped { check, variable } => {
-                fields.row("skipped", format!("{}, {variable} is unset", check.name()))
-            }
+            ProofRow::Skipped { check, variable } => fields.row(
+                "skipped",
+                format!("{}, {variable} is unset", check.as_str()),
+            ),
             ProofRow::Failed {
                 check: _,
                 message: _,
@@ -89,10 +90,10 @@ impl ReleaseReport {
         for row in &self.run.proof {
             match row {
                 ProofRow::Failed { check, message } => {
-                    failures.push(format!("{}: {message}", check.name()));
+                    failures.push(format!("{}: {message}", check.as_str()));
                 }
                 ProofRow::Notice { check, message } => {
-                    notices.push(format!("{}: {message}", check.name()));
+                    notices.push(format!("{}: {message}", check.as_str()));
                 }
                 ProofRow::Skipped {
                     check: _,
@@ -109,7 +110,7 @@ impl ReleaseReport {
         self.run.allowed.iter().fold(fields, |fields, allowed| {
             fields.row(
                 "allowed",
-                format!("{}: {}", allowed.check.name(), allowed.reason),
+                format!("{}: {}", allowed.check.as_str(), allowed.reason),
             )
         })
     }
@@ -117,8 +118,8 @@ impl ReleaseReport {
     fn step_rows(&self, fields: Fields) -> Fields {
         self.run.steps.iter().fold(fields, |fields, row| {
             let value = row.package.as_deref().map_or_else(
-                || format!("{}: {}", row.name, row.outcome.label()),
-                |package| format!("{package}/{}: {}", row.name, row.outcome.label()),
+                || format!("{}: {}", row.name, row.outcome.as_str()),
+                |package| format!("{package}/{}: {}", row.name, row.outcome.as_str()),
             );
             fields.row("step", value)
         })
@@ -365,7 +366,7 @@ impl Present for PackslipReport {
             |table, artifact| {
                 table.row([
                     artifact.name.clone(),
-                    artifact.source.label().to_owned(),
+                    artifact.source.as_str().to_owned(),
                     artifact.sha256.clone(),
                 ])
             },

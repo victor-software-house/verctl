@@ -209,7 +209,7 @@ impl Publisher {
                 options: CargoPublish::read(&spec.name, written)?,
             }),
             (true, written) => Ok(Self::Npm {
-                packer: NpmPacker::from_name(name).unwrap_or(NpmPacker::Bun),
+                packer: NpmPacker::parse_str(name).unwrap_or(NpmPacker::Bun),
                 recipe,
                 options: NpmPublish::read(&spec.name, name, written)?,
             }),

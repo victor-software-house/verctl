@@ -220,13 +220,13 @@ pub(super) fn each_release_check_once(checks: &[ReleaseCheck], _: &Config) -> ga
     let mut seen = BTreeSet::new();
     checks
         .iter()
-        .find(|check| !seen.insert(check.name()))
+        .find(|check| !seen.insert(check.as_str()))
         .map_or_else(
             || Ok(()),
             |check| {
                 Err(Error::new(format!(
                     "lists {:?} twice; remove one",
-                    check.name()
+                    check.as_str()
                 )))
             },
         )

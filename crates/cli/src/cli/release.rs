@@ -118,7 +118,7 @@ pub struct ReleaseOptions {
 
 /// A valued option of `release` that has a default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "snake_case", copy, no_display, no_from_str)]
+#[bok(rename_all = "snake_case", no_display, no_from_str)]
 #[non_exhaustive]
 pub enum DefaultedOption {
     /// `--registry-token-env`.

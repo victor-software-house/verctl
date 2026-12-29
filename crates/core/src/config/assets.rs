@@ -446,7 +446,7 @@ impl<'de> Visitor<'de> for PackslipVisitor {
 /// Where the tarballs' build provenance is attested, which the packslip
 /// links by digest.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "lowercase", copy, no_from_str)]
+#[bok(rename_all = "lowercase", no_from_str)]
 #[non_exhaustive]
 pub enum Attest {
     /// The `publish` job attests the tarballs this run built.

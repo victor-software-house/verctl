@@ -255,23 +255,14 @@ fn env_or(name: &str, default: &str) -> String {
 }
 
 /// Where a signed tarball came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
-#[bok(rename_all = "lowercase", copy)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", serialize)]
 #[non_exhaustive]
 pub enum Source {
     /// Built by this run, in `--assets-dir`.
     Built,
     /// Downloaded from the draft Release, which an earlier run uploaded it to.
     Draft,
-}
-
-impl Source {
-    /// The word the report shows.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        self.as_str()
-    }
 }
 
 /// One tarball the packslip lists.
