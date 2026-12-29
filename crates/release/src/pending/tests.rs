@@ -2,17 +2,31 @@ mod assets;
 mod outputs;
 mod packslip;
 
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
+use serde_json::json;
+use tokio::task::spawn_blocking;
 use verctl_core::stop::Record;
 use verctl_git::VersionCommit;
 use verctl_github::ReleaseState;
-use verctl_registry::Check;
+use verctl_registry::{
+    CRATES_IO_INDEX, Check,
+    npm::{GITHUB_PACKAGES_REGISTRY, NPM_REGISTRY},
+};
 use verctl_test_support::{Root, Suite};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{header, method, path},
+};
 
-use super::{Count, PUBLIC, Package, PackageState, Registry, group, state_of, uploads_listed};
+use super::{
+    Count, PUBLIC, Package, PackageState, QueryContext, Registry, group, state_of, uploads_listed,
+};
 use crate::{assets::MatrixTarget, publish, publisher::Upload};
 
 fn entry(name: &str, version: &str) -> publish::Entry {
@@ -334,4 +348,170 @@ fn a_registry_that_lacks_the_version_is_incomplete() {
         None,
     );
     assert!(!group(vec![state]).is_empty());
+}
+
+#[rstest]
+#[case::github_packages_uses_github_token(
+    Check::Npm {
+        registry: GITHUB_PACKAGES_REGISTRY.to_owned(),
+        name: "@acme/pkg".to_owned(),
+    },
+    None,
+    Some("gh_tok"),
+    Some("gh_tok")
+)]
+#[case::github_packages_explicit_registry_token_wins(
+    Check::Npm {
+        registry: "https://npm.pkg.github.com/".to_owned(),
+        name: "@acme/pkg".to_owned(),
+    },
+    Some("reg_tok"),
+    Some("gh_tok"),
+    Some("reg_tok")
+)]
+#[case::npmjs_never_receives_github_token(
+    Check::Npm {
+        registry: NPM_REGISTRY.to_owned(),
+        name: "@acme/pkg".to_owned(),
+    },
+    None,
+    Some("gh_tok"),
+    None
+)]
+#[case::spoofed_host_never_receives_github_token(
+    Check::Npm {
+        registry: "https://npm.pkg.github.com.evil.example".to_owned(),
+        name: "@acme/pkg".to_owned(),
+    },
+    None,
+    Some("gh_tok"),
+    None
+)]
+#[case::query_never_receives_github_token(
+    Check::Query {
+        argv: vec!["true".to_owned()],
+        dir: PathBuf::from("."),
+    },
+    None,
+    Some("gh_tok"),
+    None
+)]
+fn query_context_routes_github_token_only_to_github_packages(
+    #[case] check: Check,
+    #[case] token: Option<&str>,
+    #[case] github_token: Option<&str>,
+    #[case] expected: Option<&str>,
+) {
+    let ctx = QueryContext {
+        index: CRATES_IO_INDEX,
+        env: &[],
+        token,
+        github_token,
+    };
+    assert_eq!(ctx.token_for(&check), expected);
+}
+
+#[tokio::test]
+async fn uploads_listed_does_not_leak_github_token_to_other_npm_registries() {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+
+    Mock::given(method("GET"))
+        .and(path("/@acme%2fother"))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let listed = spawn_blocking(move || {
+        let upload = Upload::builder()
+            .name("@acme/other".to_owned())
+            .version("1.0.0".to_owned())
+            .manifest(PathBuf::from("package.json"))
+            .argv(vec!["true".to_owned()])
+            .check(Check::Npm {
+                registry: uri,
+                name: "@acme/other".to_owned(),
+            })
+            .workspace_deps(Vec::new())
+            .build();
+        let asked = QueryContext {
+            index: CRATES_IO_INDEX,
+            env: &[],
+            token: None,
+            github_token: Some("gh_secret"),
+        };
+        uploads_listed(&[upload], "package", &ReleaseState::default(), asked, None)
+    })
+    .await
+    .expect("join")
+    .expect("unlisted check");
+    assert!(!listed);
+
+    let requests = server.received_requests().await.expect("recorded requests");
+    assert_eq!(requests.len(), 1);
+    assert!(
+        !requests[0].headers.contains_key("authorization"),
+        "pending must not forward github_token to non-GitHub npm registries"
+    );
+}
+
+#[tokio::test]
+async fn uploads_listed_accepts_head_405_ranged_get_206_with_explicit_token() {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+    let tarball_path = "/download/@acme/priv/1.0.0/priv.tgz";
+
+    Mock::given(method("GET"))
+        .and(path("/@acme%2fpriv"))
+        .and(header("authorization", "Bearer reg_tok"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "versions": { "1.0.0": { "dist": { "tarball": format!("{uri}{tarball_path}") } } }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("HEAD"))
+        .and(path(tarball_path))
+        .and(header("authorization", "Bearer reg_tok"))
+        .respond_with(ResponseTemplate::new(405))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(tarball_path))
+        .and(header("range", "bytes=0-0"))
+        .and(header("authorization", "Bearer reg_tok"))
+        .respond_with(ResponseTemplate::new(206).set_body_bytes(b"x".as_slice()))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let (listed, live, total) = spawn_blocking(move || {
+        let upload = Upload::builder()
+            .name("@acme/priv".to_owned())
+            .version("1.0.0".to_owned())
+            .manifest(PathBuf::from("package.json"))
+            .argv(vec!["true".to_owned()])
+            .check(Check::Npm {
+                registry: uri,
+                name: "@acme/priv".to_owned(),
+            })
+            .workspace_deps(Vec::new())
+            .build();
+        let asked = QueryContext {
+            index: CRATES_IO_INDEX,
+            env: &[],
+            token: Some("reg_tok"),
+            github_token: Some("gh_unused"),
+        };
+        let mut count = Count::default();
+        let listed = uploads_listed(&[upload], "package", &draft(&[]), asked, Some(&mut count))?;
+        Ok::<_, anyhow::Error>((listed, count.live, count.total))
+    })
+    .await
+    .expect("join")
+    .expect("listed via ranged GET fallback");
+    assert!(listed);
+    assert_eq!((live, total), (1, 1));
 }

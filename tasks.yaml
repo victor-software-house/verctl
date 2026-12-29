@@ -209,6 +209,18 @@ queue:
       - All 20 unit enums derive bok::EnumStr and zero too_many_arguments suppressions remain
     plan: openspec/changes/adopt-bok-0-0-2-and-ctl-core-rc17/proposal.md
 
+  - id: VER-204
+    title: Fix private GitHub Packages npm readiness probes and token routing
+    scope: crates/registry, crates/release, openspec
+    outcome: "npm readiness probes fall back from HEAD 405/501 to GET Range: bytes=0-0 without buffering bodies, and GitHub Packages checks authenticate with the resolved GitHub token without leaking it to any other npm registry."
+    blocked_by: []
+    acceptance:
+      - 'npm_version_ready falls back on HEAD 405/501 to GET with Range: bytes=0-0, Cache-Control: no-cache, and same-origin Authorization, accepting 2xx and mapping 404 to false and transient failures to Unavailable.'
+      - is_github_packages_registry matches exact https://npm.pkg.github.com origin (default port, no credentials) and is reused across verctl-registry and verctl-release.
+      - npm_token_from_env, pending, upload_action, and publish_checked_with_listing send the resolved GitHub token to Check::Npm only when targeting https://npm.pkg.github.com with no explicit registry token.
+      - wiremock and rstest unit tests cover fallback probes, origin matching, and token isolation, and mise run verify passes.
+    plan: openspec/changes/fix-private-npm-registry-readiness/proposal.md
+
 horizon:
   - id: VER-038
     title: A tag set is created whole or not at all

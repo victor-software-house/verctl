@@ -8,7 +8,8 @@ use verctl_github as github;
 use verctl_registry::npm::{
     FULCIO_URL, GithubProvenanceContext, NPM_REGISTRY, PackedNpmPackage, REKOR_URL,
     SIGSTORE_BUNDLE_V03_MEDIA_TYPE, SIGSTORE_OIDC_AUDIENCE, build_github_slsa_statement,
-    npm_exchange_oidc_token, npm_oidc_audience, npm_package_is_public, sign_npm_provenance,
+    is_github_packages_registry, npm_exchange_oidc_token, npm_oidc_audience, npm_package_is_public,
+    sign_npm_provenance,
 };
 
 use crate::publisher::{NpmAccess, NpmAuth, NpmProvenance, NpmUpload};
@@ -61,12 +62,21 @@ pub(super) fn resolve_npm_token(
     npm: &NpmUpload,
     package_name: &str,
     env_token: Option<(&str, &str)>,
+    github_token: Option<&str>,
 ) -> Result<ResolvedNpmAuth> {
     resolve_npm_token_with(
         npm,
         package_name,
         env_token,
-        read_non_empty_env,
+        |key| {
+            read_non_empty_env(key).or_else(|| {
+                (key == "GITHUB_TOKEN")
+                    .then_some(github_token)
+                    .flatten()
+                    .filter(|val| !val.is_empty())
+                    .map(str::to_owned)
+            })
+        },
         exchange_github_npm_oidc,
     )
 }
@@ -90,7 +100,7 @@ where
         NpmAuth::Oidc => exchange_oidc(&npm.registry, package_name),
         NpmAuth::Token => explicit
             .or_else(|| {
-                (npm.registry.trim_end_matches('/') == "https://npm.pkg.github.com")
+                is_github_packages_registry(&npm.registry)
                     .then(|| get_env("GITHUB_TOKEN"))
                     .flatten()
             })
@@ -104,7 +114,7 @@ where
                 )
             }),
         NpmAuth::Auto => {
-            let is_github_pkg = npm.registry.trim_end_matches('/') == "https://npm.pkg.github.com";
+            let is_github_pkg = is_github_packages_registry(&npm.registry);
             let token =
                 explicit.or_else(|| is_github_pkg.then(|| get_env("GITHUB_TOKEN")).flatten());
             if let Some(token) = token {

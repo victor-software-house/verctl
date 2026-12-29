@@ -42,8 +42,8 @@ fn resolve_npm_token_handles_explicit_token_and_missing_credentials() {
         provenance: NpmProvenance::Auto,
         dist_tag: "latest".into(),
     };
-    let explicit =
-        resolve_npm_token(&auto, "@acme/pkg", Some(("NPM_TOKEN", "t"))).expect("explicit token");
+    let explicit = resolve_npm_token(&auto, "@acme/pkg", Some(("NPM_TOKEN", "t")), None)
+        .expect("explicit token");
     assert_eq!(explicit.token, "t");
     assert!(!explicit.used_oidc);
 
@@ -51,13 +51,13 @@ fn resolve_npm_token_handles_explicit_token_and_missing_credentials() {
         auth: NpmAuth::Token,
         ..auto.clone()
     };
-    let explicit_tok = resolve_npm_token(&token_mode, "@acme/pkg", Some(("NPM_TOKEN", "s")))
+    let explicit_tok = resolve_npm_token(&token_mode, "@acme/pkg", Some(("NPM_TOKEN", "s")), None)
         .expect("token mode explicit");
     assert_eq!(explicit_tok.token, "s");
     assert!(!explicit_tok.used_oidc);
 
-    let missing_tok =
-        resolve_npm_token(&token_mode, "@acme/pkg", None).expect_err("token mode without token");
+    let missing_tok = resolve_npm_token(&token_mode, "@acme/pkg", None, None)
+        .expect_err("token mode without token");
     assert_eq!(
         format!("{missing_tok:#}"),
         "npm token publish for @acme/pkg needs VERCTL_REGISTRY_TOKEN (or GITHUB_TOKEN for npm.pkg.github.com)"
@@ -69,7 +69,7 @@ fn resolve_npm_token_handles_explicit_token_and_missing_credentials() {
     };
     if env::var_os("ACTIONS_ID_TOKEN_REQUEST_URL").is_none() {
         let missing_oidc =
-            resolve_npm_token(&oidc_mode, "@acme/pkg", None).expect_err("oidc without env");
+            resolve_npm_token(&oidc_mode, "@acme/pkg", None, None).expect_err("oidc without env");
         assert_eq!(
             format!("{missing_oidc:#}"),
             "npm OIDC publish for @acme/pkg needs ACTIONS_ID_TOKEN_REQUEST_URL and ACTIONS_ID_TOKEN_REQUEST_TOKEN (grant id-token: write on GitHub Actions)"
@@ -620,6 +620,7 @@ fn upload_npm_direct_reports_pack_failure_as_stopped_error() {
     let upload_env = UploadEnv {
         token: Some(("NPM_TOKEN", "tok")),
         registry_token: None,
+        github_token: None,
         extra: &[],
         dir: None,
     };

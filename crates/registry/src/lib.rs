@@ -51,7 +51,9 @@ pub use index::{
 };
 /// Automated contract check against npm's official `OpenAPI` 3.1 YAML specs.
 pub use npm::contract as npm_contract;
-use npm::{NpmVersionLifecycle, npm_version_ready, npm_version_status};
+use npm::{
+    NpmVersionLifecycle, is_github_packages_registry, npm_version_ready, npm_version_status,
+};
 pub use openapi::{ContractReport, ContractStatus};
 #[cfg(test)]
 use trusted::MAX_RETRIES;
@@ -200,8 +202,40 @@ impl Check {
         self.lists_with_token(index, version, env, None)
     }
 
+    /// Resolve the bearer token to send on an HTTP registry check.
+    ///
+    /// Returns an explicit non-empty `registry_token` when present.
+    /// Otherwise, returns `github_token` only when `self` is [`Self::Npm`]
+    /// targeting exact-origin GitHub Packages
+    /// ([`npm::is_github_packages_registry`]).
+    /// Never returns `github_token` for any other registry or check kind.
+    #[must_use]
+    pub fn bearer_token<'a>(
+        &self,
+        registry_token: Option<&'a str>,
+        github_token: Option<&'a str>,
+    ) -> Option<&'a str> {
+        if let Some(explicit) = registry_token.filter(|val| !val.is_empty()) {
+            return Some(explicit);
+        }
+        match self {
+            Self::Npm { registry, name: _ } if is_github_packages_registry(registry) => {
+                github_token.filter(|val| !val.is_empty())
+            }
+            Self::CratesIo { name: _ }
+            | Self::Npm {
+                registry: _,
+                name: _,
+            }
+            | Self::Query { argv: _, dir: _ }
+            | Self::Unchecked => None,
+        }
+    }
+
     /// Like [`Self::lists`], using `token` directly for [`Self::Npm`] checks
-    /// before falling back to known npm token variables in `env`.
+    /// before falling back to known npm token variables in `env` (reading
+    /// `GITHUB_TOKEN` only when targeting exact-origin
+    /// `https://npm.pkg.github.com`).
     ///
     /// Pass the caller's configured registry token here so custom
     /// `--registry-token-env` variable names authenticate private npm probes
@@ -222,7 +256,7 @@ impl Check {
             Self::Npm { registry, name } => {
                 let effective = token
                     .filter(|val| !val.is_empty())
-                    .or_else(|| npm_token_from_env(env));
+                    .or_else(|| npm_token_from_env(registry, env));
                 npm_version_ready(registry, name, version, effective)
             }
             Self::Query { argv, dir } => query_lists(argv, dir, version, env),
@@ -231,18 +265,18 @@ impl Check {
     }
 }
 
-fn npm_token_from_env<'a>(env: &[(&str, &'a str)]) -> Option<&'a str> {
-    for key in [
-        "BUN_CONFIG_TOKEN",
-        "NPM_TOKEN",
-        "NODE_AUTH_TOKEN",
-        "GITHUB_TOKEN",
-    ] {
-        if let Some((_, val)) = env.iter().find(|(k, v)| *k == key && !v.is_empty()) {
-            return Some(val);
-        }
-    }
-    None
+const NPM_TOKEN_ENV_KEYS: [&str; 3] = ["BUN_CONFIG_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN"];
+
+fn npm_token_from_env<'a>(registry: &str, env: &[(&str, &'a str)]) -> Option<&'a str> {
+    let github_key = is_github_packages_registry(registry).then_some("GITHUB_TOKEN");
+    NPM_TOKEN_ENV_KEYS
+        .into_iter()
+        .chain(github_key)
+        .find_map(|key| {
+            env.iter()
+                .find(|(k, v)| *k == key && !v.is_empty())
+                .map(|(_, val)| *val)
+        })
 }
 
 /// Run a `query` in `dir`: listed when it exits zero and one of its stdout
@@ -339,7 +373,7 @@ fn check_npm_lifecycle_terminal(
     };
     let Some(effective) = token
         .filter(|val| !val.is_empty())
-        .or_else(|| npm_token_from_env(env))
+        .or_else(|| npm_token_from_env(registry, env))
     else {
         return Ok(());
     };

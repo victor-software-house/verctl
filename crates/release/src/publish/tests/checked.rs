@@ -349,6 +349,7 @@ fn an_entry_disables_cooldown_only_for_members_with_workspace_deps() {
         warnings: _,
     }) = run_uploads(
         &inputs,
+        None,
         vec![(&entry, vec![text, layout])],
         None,
         &mut BurstHandling::release_only(),

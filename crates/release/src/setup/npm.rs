@@ -26,7 +26,7 @@ use verctl_registry::{
     self as registry,
     npm::{
         GithubTrustedPublisher, NpmPublishOutcome, NpmTrustEnsure, NpmWebSession, PackedNpmPackage,
-        pack_publish_document_with,
+        is_github_packages_registry, pack_publish_document_with,
     },
 };
 
@@ -69,7 +69,7 @@ pub(crate) fn discover_npm_packages(config: &Config, root: &Path) -> Result<Vec<
             let Some(npm) = upload.npm.take() else {
                 continue;
             };
-            if npm.registry.trim_end_matches('/') == "https://npm.pkg.github.com" {
+            if is_github_packages_registry(&npm.registry) {
                 continue;
             }
             found.push(NpmPackage {

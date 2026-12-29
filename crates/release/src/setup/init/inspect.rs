@@ -11,6 +11,7 @@ use glob::{Pattern, glob};
 use serde_json::Value;
 use toml_edit::{DocumentMut, Item};
 use verctl_core::{config, detect, members, opt_out::opt_out, repo};
+use verctl_registry::npm::is_github_packages_registry;
 
 use super::{
     DetectedPackage, ExistingFiles, MiseState, PACKSLIP_TOOL_KEY, PackageEcosystem, RepoInspection,
@@ -395,10 +396,7 @@ fn parse_package_json(root: &Path, manifest: &Path) -> Option<DetectedPackage> {
         .get("publishConfig")
         .and_then(|cfg| cfg.get("registry"))
         .and_then(Value::as_str)
-        .and_then(|url| {
-            url.contains("npm.pkg.github.com")
-                .then(|| "github".to_owned())
-        });
+        .and_then(|url| is_github_packages_registry(url).then(|| "github".to_owned()));
     let rel = rel_posix(root, manifest)?;
     Some(DetectedPackage {
         name: name.to_owned(),
