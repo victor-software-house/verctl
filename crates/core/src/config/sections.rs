@@ -12,7 +12,7 @@ use ctl_core::{
 };
 use garde::Validate;
 use serde::{
-    Deserialize, Serialize,
+    Deserialize,
     de::{Error as DeError, IgnoredAny, MapAccess, Visitor},
 };
 
@@ -383,7 +383,7 @@ impl<'de> Visitor<'de> for OccurrencesVisitor {
         write!(formatter, "{ARITY}")
     }
 
-    fn visit_str<E: de::Error>(self, v: &str) -> Result<Occurrences, E> {
+    fn visit_str<E: DeError>(self, v: &str) -> Result<Occurrences, E> {
         match v {
             "once" => Ok(Occurrences::Once),
             "many" => Ok(Occurrences::Many),
@@ -393,7 +393,6 @@ impl<'de> Visitor<'de> for OccurrencesVisitor {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Occurrences, A::Error> {
-        use serde::de::Error;
         let wrong = || A::Error::custom(format!("must be {ARITY}"));
         let key: String = map.next_key()?.ok_or_else(wrong)?;
         #[expect(

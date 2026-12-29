@@ -350,7 +350,7 @@ fn a_target_refuses_an_unusable_step_limit_or_variable(
           linux-x64:
             format: 7z
     "},
-    "tar.gz, zip, or raw",
+    "expected one of `tar.gz`, `zip`, `raw`",
 )]
 #[case::name_and_tarball(
     indoc! {"

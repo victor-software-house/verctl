@@ -145,18 +145,18 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
 name = "bok"
-version = "0.0.4"
+version = "0.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6dc29593e8acfe4a888344cc4942595810bc2c1ddbfea8716ac9aeb45e73ed6c"
+checksum = "43f6a8cebeb49239aa4ad8acea3aa0b9668b432d09d060427162f067897520fc"
 dependencies = [
  "bok-macros",
 ]
 
 [[package]]
 name = "bok-macros"
-version = "0.0.4"
+version = "0.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "586060b52505d65b8944c844f29d35851db38a8d7414ad01e9d8b5109832da99"
+checksum = "5e79a14d63b1b8558349bef846b7017bd0ee4b56981de52e236737ec9381786c"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -337,9 +337,9 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "ctl-core"
-version = "0.9.0-rc.23"
+version = "0.9.0-rc.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9fd5b47adf903f982200dc784a281243072171195f3e39928eae9157d29cc765"
+checksum = "7e0679cf93278ecd1142f83d5eb817258ff75493fbf662d2d760a74a7247fd72"
 dependencies = [
  "bok",
  "ctl-forge",
@@ -353,9 +353,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-forge"
-version = "0.9.0-rc.23"
+version = "0.9.0-rc.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2496156c7ee3945a1178743bcc7c51932eae711b8d8e5f91f0744c8480c0a7f"
+checksum = "221ff305c1bd4ffc70a736a52ec5a8cb66e6b2f9b8649c9019fc40ac1aae6079"
 dependencies = [
  "bok",
  "ctl-text",
@@ -366,9 +366,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-git"
-version = "0.9.0-rc.23"
+version = "0.9.0-rc.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ca54c48622e7e39f631e663ed38755526c57c28b35420b50e81f68d93ba3be7"
+checksum = "7814fd6847628a339ca39c8dc5f64c8f2f029a2dff17e0ae617b1ff5ae5d1084"
 dependencies = [
  "ctl-text",
  "gix",
@@ -377,9 +377,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-input"
-version = "0.9.0-rc.23"
+version = "0.9.0-rc.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6143547830f2c40f553b9073979bd976d750ccb9daa361c837fae60c5e1e6ef9"
+checksum = "e1da3ce9523f1e3ca89ab9e7d158f53c7f810832770241947644b257e8494e71"
 dependencies = [
  "bok",
  "document-features",
@@ -392,9 +392,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-text"
-version = "0.9.0-rc.23"
+version = "0.9.0-rc.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29c9fac0c550b2f91b7f33c26eef62355e797aaaced59966e9cb4567c76cb4a1"
+checksum = "c6cd4a9f6eacfaa54045d8b4aad333874e4b0f297fbcf8495330fa19864021fd"
 
 [[package]]
 name = "defmt"
