@@ -1,4 +1,4 @@
-use ctl_core::prelude::{Column, Document, Fields, Notice, NoticeLevel, Outcome, Present, Table};
+use ctl_core::{Document, Outcome, Present, doc};
 use serde::Serialize;
 use verctl::{
     registry_check,
@@ -22,35 +22,37 @@ impl Present for SemverReport {
     fn present(&self) -> Document {
         if self.crates.is_empty() {
             return with_warnings(
-                Document::new().fields(Fields::new().row("no-op", "no crates.io crate")),
+                doc! {
+                    fields {
+                        "no-op" => "no crates.io crate",
+                    }
+                },
                 &self.notices,
             );
         }
-        let table = self.crates.iter().fold(
-            Table::new([
-                Column::id("name"),
-                Column::text("version"),
-                Column::text("baseline"),
-                Column::text("semver"),
-            ]),
-            |table, line| {
-                let decision = match line.decision {
-                    Decision::Passed => "passed",
-                    Decision::Failed => "failed",
-                    Decision::MinorPending => "skipped: minor fragment",
-                    Decision::BreakingPatch => "skipped: patch! fragment",
-                    Decision::VersionMoved => "skipped: minor moved",
-                    Decision::Unpublished => "skipped: unpublished",
-                };
-                table.row([
-                    line.name.clone(),
-                    line.version.clone(),
-                    line.baseline.clone().unwrap_or_else(|| "-".into()),
-                    decision.to_owned(),
-                ])
+        with_warnings(
+            doc! {
+                table {
+                    head { id("name"), "version", "baseline", "semver" }
+                    @for line in &self.crates {
+                        row {
+                            line.name.as_str(),
+                            line.version.as_str(),
+                            line.baseline.as_deref().unwrap_or("-"),
+                            match line.decision {
+                                Decision::Passed => "passed",
+                                Decision::Failed => "failed",
+                                Decision::MinorPending => "skipped: minor fragment",
+                                Decision::BreakingPatch => "skipped: patch! fragment",
+                                Decision::VersionMoved => "skipped: minor moved",
+                                Decision::Unpublished => "skipped: unpublished",
+                            },
+                        }
+                    }
+                }
             },
-        );
-        with_warnings(Document::new().table(table), &self.notices)
+            &self.notices,
+        )
     }
 }
 
@@ -87,27 +89,37 @@ impl Present for CheckReport {
     /// drifted versions, the crates of `registry` and `trust`, and their
     /// notices.
     fn present(&self) -> Document {
-        let mut fields = Fields::new();
-        for check in &self.checks {
-            fields = match check {
-                CheckResult::Fragments { ok } => {
-                    fields.row("fragments", format!("ok, {ok} fragment(s)"))
+        doc! {
+            fields {
+                @for check in &self.checks {
+                    @match check {
+                        CheckResult::Fragments { ok } => {
+                            "fragments" => format!("ok, {ok} fragment(s)"),
+                        }
+                        CheckResult::Served => {
+                            "served" => "ok",
+                        }
+                        CheckResult::Versions(report) => {
+                            "versions" => report.summary(),
+                        }
+                        CheckResult::Registry(report) => {
+                            "registry" => registry_summary(report),
+                        }
+                        CheckResult::Trust(report) => {
+                            "trust" => trust_summary(report),
+                        }
+                    }
                 }
-                CheckResult::Served => fields.row("served", "ok"),
-                CheckResult::Versions(report) => fields.row("versions", report.summary()),
-                CheckResult::Registry(report) => fields.row("registry", registry_summary(report)),
-                CheckResult::Trust(report) => fields.row("trust", trust_summary(report)),
-            };
+            }
+            @for check in &self.checks {
+                @match check {
+                    CheckResult::Versions(report) => { (report.details()) }
+                    CheckResult::Registry(report) => { (registry_details(report)) }
+                    CheckResult::Trust(report) => { (trust_details(report)) }
+                    CheckResult::Fragments { ok: _ } | CheckResult::Served => {}
+                }
+            }
         }
-        self.checks.iter().fold(
-            Document::new().fields(fields),
-            |document, check| match check {
-                CheckResult::Versions(report) => report.details(document),
-                CheckResult::Registry(report) => registry_details(report, document),
-                CheckResult::Trust(report) => trust_details(report, document),
-                CheckResult::Fragments { ok: _ } | CheckResult::Served => document,
-            },
-        )
     }
 
     /// An error when any check failed, after every row is shown.
@@ -135,13 +147,6 @@ impl VersionCheckReport {
         self.0.require_clean().err().map(|error| error.to_string())
     }
 
-    /// `document` with one warning per skipped rule.
-    fn with_notices(&self, document: Document) -> Document {
-        self.0.notices.iter().fold(document, |document, notice| {
-            document.notice(Notice::new(NoticeLevel::Warning, notice.clone()))
-        })
-    }
-
     /// The one-line result: why the comparison was skipped, `match`, or
     /// `differ`.
     fn summary(&self) -> String {
@@ -152,32 +157,30 @@ impl VersionCheckReport {
         }
     }
 
-    /// `document` with the drifted versions, one warning per skipped rule,
-    /// and the error that names each drifted package.
-    fn details(&self, document: Document) -> Document {
+    /// The drifted versions, one warning per skipped rule, and the error that
+    /// names each drifted package.
+    fn details(&self) -> Document {
         let drifted = self.drifted();
         if self.0.skip.is_some() || drifted.is_empty() {
-            return self.with_notices(document);
+            return with_warnings(Document::new(), &self.0.notices);
         }
-        let table = drifted.iter().fold(
-            Table::new([
-                Column::id("name"),
-                Column::text("default"),
-                Column::text("local"),
-            ]),
-            |table, row| {
-                table.row([
-                    row.name.clone(),
-                    row.remote.clone().unwrap_or_else(|| "-".into()),
-                    row.local.clone(),
-                ])
-            },
-        );
-        let document = self.with_notices(document.table(table));
-        if let Some(message) = self.failure() {
-            document.notice(Notice::new(NoticeLevel::Error, message))
-        } else {
-            document
+        doc! {
+            table {
+                head { id("name"), "default", "local" }
+                @for row in drifted {
+                    row {
+                        row.name.as_str(),
+                        row.remote.as_deref().unwrap_or("-"),
+                        row.local.as_str(),
+                    }
+                }
+            }
+            @for notice in &self.0.notices {
+                notice(warning) { (notice.as_str()) }
+            }
+            @if let Some(message) = self.failure() {
+                notice(error) { (message) }
+            }
         }
     }
 }

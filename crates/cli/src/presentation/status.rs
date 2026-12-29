@@ -1,4 +1,4 @@
-use ctl_core::prelude::{Column, Document, Fields, Present, Table, TableBuilder};
+use ctl_core::{Document, Present, doc};
 use serde::Serialize;
 use verctl::{
     assets::{self, AssetsPlan},
@@ -57,9 +57,7 @@ impl PendingReleases {
 pub(crate) struct PartialRow(pub(crate) pending::Partial);
 
 impl PartialRow {
-    /// One `partial` row, and one `stopped` row when the draft contains a stop
-    /// record.
-    fn rows(&self, fields: Fields) -> Fields {
+    fn partial_summary(&self) -> String {
         let count = self.0.live.map_or_else(
             || {
                 format!(
@@ -76,28 +74,25 @@ impl PartialRow {
                 )
             },
         );
-        let fields = fields.row(
-            "partial",
-            format!("{tag}: partially published: {count}", tag = self.0.tag),
-        );
+        format!("{tag}: partially published: {count}", tag = self.0.tag)
+    }
+
+    fn stopped_summary(&self) -> Option<String> {
         match &self.0.stop {
-            Record::Absent => fields,
+            Record::Absent => None,
             Record::Read(stopped) => {
                 let resume = stopped
                     .retry_after
                     .as_ref()
                     .map_or_else(String::new, |time| format!(", resume after {time}"));
-                fields.row(
-                    "stopped",
-                    format!(
-                        "{package} {version}: {cause}{resume} (as the last run reported)",
-                        package = stopped.package,
-                        version = stopped.version,
-                        cause = stopped.cause
-                    ),
-                )
+                Some(format!(
+                    "{package} {version}: {cause}{resume} (as the last run reported)",
+                    package = stopped.package,
+                    version = stopped.version,
+                    cause = stopped.cause
+                ))
             }
-            Record::Unreadable => fields.row("stopped", "stop record unreadable"),
+            Record::Unreadable => Some("stop record unreadable".to_owned()),
         }
     }
 }
@@ -156,50 +151,41 @@ pub(crate) enum StatusAssets {
 }
 
 impl StatusAssets {
-    fn table(&self) -> Table {
-        let rows: Vec<[String; 3]> = match self {
-            Self::Packages(plan) => plan
-                .matrix
-                .include
-                .iter()
-                .map(|row| {
-                    let outputs = plan.outputs_of(&row.id);
-                    let display_asset =
-                        if outputs.is_empty() { row.asset.clone() } else { outputs.join(", ") };
-                    [row.id.clone(), plan.runs_on(row), display_asset]
-                })
-                .collect(),
-            Self::Vendored(plan) => plan
-                .targets
-                .iter()
-                .map(|target| {
-                    [
-                        target.id.clone(),
-                        target.labels.join(", "),
-                        target.asset.clone(),
-                    ]
-                })
-                .collect(),
-        };
-        rows.into_iter()
-            .fold(
-                Table::new([
-                    Column::code("target"),
-                    Column::text("runs-on"),
-                    Column::text("asset"),
-                ]),
-                TableBuilder::row,
-            )
-            .build()
-    }
-
-    fn fields(&self, fields: Fields) -> Fields {
+    fn present_table(&self) -> Document {
         match self {
-            Self::Packages(plan) => fields.row("tag", plan.tag.clone()),
-            Self::Vendored(plan) => fields
-                .row("vendored", plan.name.clone())
-                .row("version", plan.version.clone())
-                .row("tag", plan.tag.clone()),
+            Self::Packages(plan) => {
+                let rows: Vec<(&str, String, String)> = plan
+                    .matrix
+                    .include
+                    .iter()
+                    .map(|row| {
+                        let outputs = plan.outputs_of(&row.id);
+                        let asset =
+                            if outputs.is_empty() { row.asset.clone() } else { outputs.join(", ") };
+                        (row.id.as_str(), plan.runs_on(row), asset)
+                    })
+                    .collect();
+                doc! {
+                    table {
+                        head { code("target"), "runs-on", "asset" }
+                        @for (id, runs_on, asset) in rows {
+                            row { id, runs_on, asset }
+                        }
+                    }
+                }
+            }
+            Self::Vendored(plan) => doc! {
+                table {
+                    head { code("target"), "runs-on", "asset" }
+                    @for target in &plan.targets {
+                        row {
+                            target.id.as_str(),
+                            target.labels.join(", "),
+                            target.asset.as_str(),
+                        }
+                    }
+                }
+            },
         }
     }
 }
@@ -219,64 +205,84 @@ pub(crate) struct StatusPackage {
 
 impl Present for StatusReport {
     fn present(&self) -> Document {
-        let mut document = Document::new();
-        if self.pending > 0 {
-            document = document.table(self.fragments.iter().fold(
-                Table::new([
-                    Column::text("file"),
-                    Column::id("package"),
-                    Column::text("bump"),
-                ]),
-                |table, fragment| {
-                    fragment.packages.iter().fold(table, |table, package| {
-                        table.row([
-                            fragment.file.clone(),
-                            package.name.clone(),
-                            package.bump.clone(),
-                        ])
-                    })
-                },
-            ));
-        }
-        if let Some(assets) = &self.assets {
-            document = document.table(assets.table());
-        }
-        if let Some(rows) = &self.unreleased.unreleased
-            && !rows.is_empty()
-        {
-            document = document.table(release_rows(rows));
-        }
-        let mut fields = Fields::new().row("pending", self.pending.to_string());
-        if self.pending > 0 {
-            fields = fields.row("max", self.max.clone());
-        }
-        fields = match &self.assets {
-            Some(assets) => assets.fields(fields),
-            None => fields.row("assets", "none"),
-        };
-        fields = match (
-            &self.unreleased.unreleased,
-            &self.unreleased.unreleased_unchecked,
-        ) {
-            (Some(rows), _) => fields.row("unreleased", rows.len().to_string()),
-            (None, reason) => fields.row(
-                "unreleased",
-                format!(
-                    "not checked ({})",
-                    reason
-                        .as_ref()
-                        .map_or("unknown", |reason| reason.summary.as_str())
-                ),
-            ),
-        };
-        for partial in self.unreleased.partial.iter().flatten() {
-            fields = partial.rows(fields);
-        }
-        fields = fields.row("enforcement", self.enforcement.label());
-        if let Some(gap) = self.enforcement.gap() {
-            fields = fields.row("gate", gap);
-        }
-        with_warnings(document.fields(fields), &self.notices)
+        with_warnings(
+            doc! {
+                @if (self.pending > 0) {
+                    table {
+                        head { "file", id("package"), "bump" }
+                        @for fragment in &self.fragments {
+                            @for package in &fragment.packages {
+                                row {
+                                    fragment.file.as_str(),
+                                    package.name.as_str(),
+                                    package.bump.as_str(),
+                                }
+                            }
+                        }
+                    }
+                }
+                @if let Some(assets) = &self.assets {
+                    (assets.present_table())
+                }
+                @if let Some(rows) = &self.unreleased.unreleased {
+                    @if (!rows.is_empty()) {
+                        table {
+                            head { id("name"), "version", "commit" }
+                            @for row in rows {
+                                row {
+                                    row.name.as_str(),
+                                    row.version.as_str(),
+                                    row.commit.as_str(),
+                                }
+                            }
+                        }
+                    }
+                }
+                fields {
+                    "pending" => self.pending.to_string(),
+                    @if (self.pending > 0) {
+                        "max" => self.max.as_str(),
+                    }
+                    @match &self.assets {
+                        Some(StatusAssets::Packages(plan)) => {
+                            "tag" => plan.tag.as_str(),
+                        }
+                        Some(StatusAssets::Vendored(plan)) => {
+                            "vendored" => plan.name.as_str(),
+                            "version" => plan.version.as_str(),
+                            "tag" => plan.tag.as_str(),
+                        }
+                        None => {
+                            "assets" => "none",
+                        }
+                    }
+                    @match (&self.unreleased.unreleased, &self.unreleased.unreleased_unchecked) {
+                        (Some(rows), _) => {
+                            "unreleased" => rows.len().to_string(),
+                        }
+                        (None, reason) => {
+                            "unreleased" => format!(
+                                "not checked ({})",
+                                reason
+                                    .as_ref()
+                                    .map_or("unknown", |reason| reason.summary.as_str())
+                            ),
+                        }
+                    }
+                    @for partial in self.unreleased.partial.iter().flatten() {
+                        "partial" => partial.partial_summary(),
+                        @if let Some(stopped) = partial.stopped_summary() {
+                            "stopped" => stopped,
+                        }
+                    }
+                    "enforcement" => self.enforcement.label(),
+                    @if let Some(gap) = self.enforcement.gap() {
+                        "gate" => gap,
+                    }
+                }
+            },
+            &self.notices,
+        )
     }
 }
 
@@ -286,17 +292,4 @@ pub(crate) struct ReleaseRow {
     pub(crate) name: String,
     pub(crate) version: String,
     pub(crate) commit: String,
-}
-
-fn release_rows(rows: &[ReleaseRow]) -> Table {
-    rows.iter()
-        .fold(
-            Table::new([
-                Column::id("name"),
-                Column::text("version"),
-                Column::text("commit"),
-            ]),
-            |table, row| table.row([row.name.clone(), row.version.clone(), row.commit.clone()]),
-        )
-        .build()
 }

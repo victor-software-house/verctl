@@ -1,10 +1,11 @@
-use ctl_core::prelude::{Column, Document, Fields, Outcome, Present, Table};
+use ctl_core::{Document, Outcome, Present, doc};
 use serde::{Serialize, Serializer, ser::SerializeStruct as _};
 use verctl::{
     assets::{self, AssetsPlan},
     first_publish, packslip,
     publish::{self, Outcome as PublishOutcome},
     registry_check::ProofRow,
+    steps::StepRow,
 };
 
 use super::{with_findings, with_warnings};
@@ -64,24 +65,6 @@ impl Serialize for ReleaseReport {
 }
 
 impl ReleaseReport {
-    /// One `skipped` row per check of the release proof that did not run.
-    fn skipped_rows(&self, fields: Fields) -> Fields {
-        self.run.proof.iter().fold(fields, |fields, row| match row {
-            ProofRow::Skipped { check, variable } => fields.row(
-                "skipped",
-                format!("{}, {variable} is unset", check.as_str()),
-            ),
-            ProofRow::Failed {
-                check: _,
-                message: _,
-            }
-            | ProofRow::Notice {
-                check: _,
-                message: _,
-            } => fields,
-        })
-    }
-
     /// `document` with one warning per notice, the release's and the
     /// proof's, and one error per failure of the proof.
     fn with_proof(&self, document: Document) -> Document {
@@ -104,94 +87,147 @@ impl ReleaseReport {
         with_findings(document, &notices, &failures)
     }
 
-    /// One `allowed` row per proof the run went past. The log of such a run
-    /// shows each one.
-    fn allowed_rows(&self, fields: Fields) -> Fields {
-        self.run.allowed.iter().fold(fields, |fields, allowed| {
-            fields.row(
-                "allowed",
-                format!("{}: {}", allowed.check.as_str(), allowed.reason),
+    fn has_skipped_proofs(&self) -> bool {
+        self.run.proof.iter().any(|row| {
+            matches!(
+                row,
+                ProofRow::Skipped {
+                    check: _,
+                    variable: _
+                }
             )
         })
     }
-    /// One `step` row per evaluated lifecycle step (`<name>: <ran|already>`).
-    fn step_rows(&self, fields: Fields) -> Fields {
-        self.run.steps.iter().fold(fields, |fields, row| {
-            let value = row.package.as_deref().map_or_else(
-                || format!("{}: {}", row.name, row.outcome.as_str()),
-                |package| format!("{package}/{}: {}", row.name, row.outcome.as_str()),
+
+    fn step_display(row: &StepRow) -> String {
+        row.package.as_deref().map_or_else(
+            || format!("{}: {}", row.name, row.outcome.as_str()),
+            |package| format!("{package}/{}: {}", row.name, row.outcome.as_str()),
+        )
+    }
+}
+
+impl ReleaseReport {
+    fn present_nothing_to_release(&self) -> Document {
+        with_warnings(
+            doc! {
+                fields {
+                    "outcome" => "nothing to release",
+                    @for allowed in &self.run.allowed {
+                        "allowed" => format!("{}: {}", allowed.check.as_str(), allowed.reason),
+                    }
+                    @for row in &self.run.steps {
+                        "step" => Self::step_display(row),
+                    }
+                }
+            },
+            &self.notices,
+        )
+    }
+
+    fn present_awaiting_bootstrap(&self) -> Document {
+        let packages = &self.run.published.packages;
+        self.with_proof(doc! {
+            @if (!packages.is_empty()) {
+                (packages_table(packages))
+            }
+            fields {
+                "outcome" => "awaiting bootstrap",
+                @for release in &self.run.published.releases {
+                    "draft" => release.as_str(),
+                }
+                @for crate_name in &self.run.awaiting_bootstrap {
+                    "bootstrap" => crate_name.as_str(),
+                }
+                "next" => "verctl release bootstrap",
+                @if (self.dry_run) {
+                    "dry-run" => "nothing staged",
+                }
+                @for allowed in &self.run.allowed {
+                    "allowed" => format!("{}: {}", allowed.check.as_str(), allowed.reason),
+                }
+                @for row in &self.run.proof {
+                    @match row {
+                        ProofRow::Skipped { check, variable } => {
+                            "skipped" => format!("{}, {variable} is unset", check.as_str()),
+                        }
+                        ProofRow::Failed { check: _, message: _ }
+                        | ProofRow::Notice { check: _, message: _ } => {}
+                    }
+                }
+                @for row in &self.run.steps {
+                    "step" => Self::step_display(row),
+                }
+            }
+        })
+    }
+
+    fn present_published(&self) -> Document {
+        let packages = &self.run.published.packages;
+        let releases = &self.run.published.releases;
+        if packages.is_empty() && releases.is_empty() {
+            return with_warnings(
+                doc! {
+                    fields {
+                        "no-op" => "nothing to publish",
+                    }
+                },
+                &self.notices,
             );
-            fields.row("step", value)
+        }
+        let deferred = self.run.outcome == PublishOutcome::DeferredToOidc;
+        let release_label = if deferred { "draft" } else { "release" };
+        let has_fields = deferred
+            || !releases.is_empty()
+            || self.dry_run
+            || !self.run.allowed.is_empty()
+            || self.has_skipped_proofs()
+            || !self.run.steps.is_empty();
+        self.with_proof(doc! {
+            @if (!packages.is_empty()) {
+                (packages_table(packages))
+            }
+            @if (!self.trust.is_empty()) {
+                (trust_table(&self.trust))
+            }
+            @if (has_fields) {
+                fields {
+                    @if (deferred) {
+                        "outcome" => "deferred to OIDC",
+                    }
+                    @for release in releases {
+                        release_label => release.as_str(),
+                    }
+                    @if (self.dry_run) {
+                        "dry-run" => "nothing published",
+                    }
+                    @for allowed in &self.run.allowed {
+                        "allowed" => format!("{}: {}", allowed.check.as_str(), allowed.reason),
+                    }
+                    @for row in &self.run.proof {
+                        @match row {
+                            ProofRow::Skipped { check, variable } => {
+                                "skipped" => format!("{}, {variable} is unset", check.as_str()),
+                            }
+                            ProofRow::Failed { check: _, message: _ }
+                            | ProofRow::Notice { check: _, message: _ } => {}
+                        }
+                    }
+                    @for row in &self.run.steps {
+                        "step" => Self::step_display(row),
+                    }
+                }
+            }
         })
     }
 }
 
 impl Present for ReleaseReport {
     fn present(&self) -> Document {
-        let packages = &self.run.published.packages;
-        let releases = &self.run.published.releases;
         match self.run.outcome {
-            PublishOutcome::NothingToRelease => {
-                return with_warnings(
-                    Document::new().fields(self.step_rows(
-                        self.allowed_rows(Fields::new().row("outcome", "nothing to release")),
-                    )),
-                    &self.notices,
-                );
-            }
-            PublishOutcome::AwaitingBootstrap => {
-                let mut fields = Fields::new().row("outcome", "awaiting bootstrap");
-                for release in releases {
-                    fields = fields.row("draft", release.clone());
-                }
-                for crate_name in &self.run.awaiting_bootstrap {
-                    fields = fields.row("bootstrap", crate_name.clone());
-                }
-                fields = fields.row("next", "verctl release bootstrap");
-                if self.dry_run {
-                    fields = fields.row("dry-run", "nothing staged");
-                }
-                let fields = self.step_rows(self.skipped_rows(self.allowed_rows(fields)));
-                let mut document = Document::new();
-                if !packages.is_empty() {
-                    document = document.table(packages_table(packages));
-                }
-                return self.with_proof(document.fields(fields));
-            }
-            PublishOutcome::Released | PublishOutcome::DeferredToOidc => {}
-        }
-        if packages.is_empty() && releases.is_empty() {
-            return with_warnings(
-                Document::new().fields(Fields::new().row("no-op", "nothing to publish")),
-                &self.notices,
-            );
-        }
-        let table = packages_table(packages);
-        let mut fields = Fields::new();
-        let release_label = if self.run.outcome == PublishOutcome::DeferredToOidc {
-            fields = fields.row("outcome", "deferred to OIDC");
-            "draft"
-        } else {
-            "release"
-        };
-        for release in releases {
-            fields = fields.row(release_label, release.clone());
-        }
-        if self.dry_run {
-            fields = fields.row("dry-run", "nothing published");
-        }
-        let fields = self.step_rows(self.skipped_rows(self.allowed_rows(fields)));
-        let mut document = Document::new();
-        if !packages.is_empty() {
-            document = document.table(table);
-        }
-        if !self.trust.is_empty() {
-            document = document.table(trust_table(&self.trust));
-        }
-        if fields.is_empty() {
-            self.with_proof(document)
-        } else {
-            self.with_proof(document.fields(fields))
+            PublishOutcome::NothingToRelease => self.present_nothing_to_release(),
+            PublishOutcome::AwaitingBootstrap => self.present_awaiting_bootstrap(),
+            PublishOutcome::Released | PublishOutcome::DeferredToOidc => self.present_published(),
         }
     }
 
@@ -217,41 +253,32 @@ impl Present for ReleaseReport {
 
 /// The packages table for `ReleaseReport`, adding the `note` column only when
 /// at least one row has a note.
-fn packages_table(packages: &[publish::Row]) -> Table {
-    if packages.iter().any(|entry| entry.note.is_some()) {
-        packages
-            .iter()
-            .fold(
-                Table::new([
-                    Column::id("name"),
-                    Column::text("version"),
-                    Column::text("via"),
-                    Column::text("note"),
-                ]),
-                |table, entry| {
-                    table.row([
-                        entry.name.clone(),
-                        entry.version.clone(),
-                        entry.via.clone(),
-                        entry.note.clone().unwrap_or_default(),
-                    ])
-                },
-            )
-            .build()
-    } else {
-        packages
-            .iter()
-            .fold(
-                Table::new([
-                    Column::id("name"),
-                    Column::text("version"),
-                    Column::text("via"),
-                ]),
-                |table, entry| {
-                    table.row([entry.name.clone(), entry.version.clone(), entry.via.clone()])
-                },
-            )
-            .build()
+fn packages_table(packages: &[publish::Row]) -> Document {
+    doc! {
+        @if (packages.iter().any(|entry| entry.note.is_some())) {
+            table {
+                head { id("name"), "version", "via", "note" }
+                @for entry in packages {
+                    row {
+                        entry.name.as_str(),
+                        entry.version.as_str(),
+                        entry.via.as_str(),
+                        entry.note.as_deref().unwrap_or(""),
+                    }
+                }
+            }
+        } else {
+            table {
+                head { id("name"), "version", "via" }
+                @for entry in packages {
+                    row {
+                        entry.name.as_str(),
+                        entry.version.as_str(),
+                        entry.via.as_str(),
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -262,13 +289,15 @@ pub(crate) struct CratesReport {
 }
 
 /// The table of trusted publisher rows, one per crate.
-fn trust_table(rows: &[first_publish::Row]) -> Table {
-    rows.iter()
-        .fold(
-            Table::new([Column::id("name"), Column::text("state")]),
-            |table, row| table.row([row.name.clone(), row.state.label().to_owned()]),
-        )
-        .build()
+fn trust_table(rows: &[first_publish::Row]) -> Document {
+    doc! {
+        table {
+            head { id("name"), "state" }
+            @for row in rows {
+                row { row.name.as_str(), row.state.label() }
+            }
+        }
+    }
 }
 
 /// One error per failed row.
@@ -282,10 +311,14 @@ impl Present for CratesReport {
     /// A table of the rows, then one error per failed row.
     fn present(&self) -> Document {
         if self.crates.is_empty() {
-            return Document::new().fields(Fields::new().row("no-op", "no crate to handle"));
+            return doc! {
+                fields {
+                    "no-op" => "no crate to handle",
+                }
+            };
         }
         with_findings(
-            Document::new().table(trust_table(&self.crates)),
+            trust_table(&self.crates),
             &[],
             &trust_failures(&self.crates),
         )
@@ -316,33 +349,45 @@ impl Present for AssetsReport {
     fn present(&self) -> Document {
         if !self.plan.has_assets {
             return with_warnings(
-                Document::new().fields(
-                    Fields::new().row("assets", "none (library or one host build is enough)"),
-                ),
+                doc! {
+                    fields {
+                        "assets" => "none (library or one host build is enough)",
+                    }
+                },
                 &self.notices,
             );
         }
-        let table = self.plan.matrix.include.iter().fold(
-            Table::new([
-                Column::code("target"),
-                Column::text("runs-on"),
-                Column::text("asset"),
-            ]),
-            |table, row| {
+        let rows: Vec<(&str, String, String)> = self
+            .plan
+            .matrix
+            .include
+            .iter()
+            .map(|row| {
                 let outputs = self.plan.outputs_of(&row.id);
-                let display_asset =
-                    if outputs.is_empty() { row.asset.clone() } else { outputs.join(", ") };
-                table.row([row.id.clone(), self.plan.runs_on(row), display_asset])
+                let asset = if outputs.is_empty() { row.asset.clone() } else { outputs.join(", ") };
+                (row.id.as_str(), self.plan.runs_on(row), asset)
+            })
+            .collect();
+        with_warnings(
+            doc! {
+                table {
+                    head { code("target"), "runs-on", "asset" }
+                    @for (id, runs_on, asset) in rows {
+                        row { id, runs_on, asset }
+                    }
+                }
+                fields {
+                    "tag" => self.plan.tag.as_str(),
+                    @if let Some(path) = &self.tarball {
+                        "tarball" => path.as_str(),
+                    }
+                    @if let Some(path) = &self.prebuilt {
+                        "prebuilt" => path.as_str(),
+                    }
+                }
             },
-        );
-        let mut fields = Fields::new().row("tag", self.plan.tag.clone());
-        if let Some(path) = &self.tarball {
-            fields = fields.row("tarball", path.clone());
-        }
-        if let Some(path) = &self.prebuilt {
-            fields = fields.row("prebuilt", path.clone());
-        }
-        with_warnings(Document::new().table(table).fields(fields), &self.notices)
+            &self.notices,
+        )
     }
 }
 
@@ -357,24 +402,22 @@ pub(crate) struct PackslipReport {
 impl Present for PackslipReport {
     /// The tarballs the packslip lists, then the bundle written.
     fn present(&self) -> Document {
-        let table = self.signed.artifacts.iter().fold(
-            Table::new([
-                Column::code("tarball"),
-                Column::text("from"),
-                Column::text("sha256"),
-            ]),
-            |table, artifact| {
-                table.row([
-                    artifact.name.clone(),
-                    artifact.source.as_str().to_owned(),
-                    artifact.sha256.clone(),
-                ])
-            },
-        );
         with_warnings(
-            Document::new()
-                .table(table)
-                .fields(Fields::new().row("bundle", self.signed.bundle.clone())),
+            doc! {
+                table {
+                    head { code("tarball"), "from", "sha256" }
+                    @for artifact in &self.signed.artifacts {
+                        row {
+                            artifact.name.as_str(),
+                            artifact.source.as_str(),
+                            artifact.sha256.as_str(),
+                        }
+                    }
+                }
+                fields {
+                    "bundle" => self.signed.bundle.as_str(),
+                }
+            },
             &self.notices,
         )
     }
@@ -392,33 +435,33 @@ pub(crate) struct VendoredReport {
 
 impl Present for VendoredReport {
     fn present(&self) -> Document {
-        let table = self.plan.targets.iter().fold(
-            Table::new([
-                Column::code("target"),
-                Column::text("runs-on"),
-                Column::text("asset"),
-            ]),
-            |table, target| {
-                table.row([
-                    target.id.clone(),
-                    target.labels.join(", "),
-                    target.asset.clone(),
-                ])
+        with_warnings(
+            doc! {
+                table {
+                    head { code("target"), "runs-on", "asset" }
+                    @for target in &self.plan.targets {
+                        row {
+                            target.id.as_str(),
+                            target.labels.join(", "),
+                            target.asset.as_str(),
+                        }
+                    }
+                }
+                fields {
+                    "vendored" => self.plan.name.as_str(),
+                    "version" => self.plan.version.as_str(),
+                    "tag" => self.plan.tag.as_str(),
+                    @if let Some(path) = &self.archive {
+                        "archive" => path.as_str(),
+                    }
+                    @if let Some(uploaded) = &self.uploaded {
+                        "release" => uploaded.release.as_str(),
+                        "upload" => uploaded.archive.as_str(),
+                        "checksum" => uploaded.checksum.as_str(),
+                    }
+                }
             },
-        );
-        let mut fields = Fields::new()
-            .row("vendored", self.plan.name.clone())
-            .row("version", self.plan.version.clone())
-            .row("tag", self.plan.tag.clone());
-        if let Some(path) = &self.archive {
-            fields = fields.row("archive", path.clone());
-        }
-        if let Some(uploaded) = &self.uploaded {
-            fields = fields
-                .row("release", uploaded.release.clone())
-                .row("upload", uploaded.archive.clone())
-                .row("checksum", uploaded.checksum.clone());
-        }
-        with_warnings(Document::new().table(table).fields(fields), &self.notices)
+            &self.notices,
+        )
     }
 }

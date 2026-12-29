@@ -1,7 +1,4 @@
-use ctl_core::{
-    prelude::{Document, Notice, NoticeLevel, Outcome, Present},
-    shell::Script,
-};
+use ctl_core::{Document, Outcome, Present, doc, shell::Script};
 use serde::Serialize;
 
 mod bump;
@@ -77,7 +74,7 @@ impl Present for Report {
             Self::Packslip(report) => report.present(),
             Self::Ci(report) => report.present(),
             Self::Semver(report) => report.present(),
-            Self::Script(report) => report.present(),
+            Self::Script(script) => script.present(),
         }
     }
 
@@ -102,18 +99,25 @@ impl Present for Report {
 
 /// `document` with one warning per notice and one error per failure.
 fn with_findings(document: Document, notices: &[String], failures: &[String]) -> Document {
-    failures
-        .iter()
-        .fold(with_warnings(document, notices), |document, failure| {
-            document.notice(Notice::new(NoticeLevel::Error, failure.clone()))
-        })
+    doc! {
+        (document)
+        @for notice in notices {
+            notice(warning) { (notice.as_str()) }
+        }
+        @for failure in failures {
+            notice(error) { (failure.as_str()) }
+        }
+    }
 }
 
 /// `document` with one warning per notice.
 fn with_warnings(document: Document, notices: &[String]) -> Document {
-    notices.iter().fold(document, |document, notice| {
-        document.notice(Notice::new(NoticeLevel::Warning, notice.clone()))
-    })
+    doc! {
+        (document)
+        @for notice in notices {
+            notice(warning) { (notice.as_str()) }
+        }
+    }
 }
 
 #[cfg(test)]
