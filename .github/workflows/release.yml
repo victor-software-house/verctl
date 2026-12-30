@@ -250,6 +250,11 @@ on:
           only when allow-static-registry-token is true. Forbidden for
           crates.io packages.
         required: false
+      release-mirror-url:
+        description: >-
+          The release mirror's address, for the mise action in every job.
+          Without it, tools download from GitHub.
+        required: false
       macos-signing-integration-key:
         description: >-
           1Password integration key (OP_INTEGRATION_KEY) passed to
@@ -334,6 +339,7 @@ jobs:
       - name: Set up mise
         uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-30
         with:
+          mirror-url: ${{ secrets.release-mirror-url }}
           version: ${{ inputs.mise-version }}
           cache: true
       - run: mise install --locked
@@ -396,6 +402,7 @@ jobs:
       - name: Set up mise
         uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-30
         with:
+          mirror-url: ${{ secrets.release-mirror-url }}
           version: ${{ inputs.mise-version }}
           cache: true
       - run: mise install --locked
@@ -533,6 +540,7 @@ jobs:
       - name: Set up mise
         uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-30
         with:
+          mirror-url: ${{ secrets.release-mirror-url }}
           version: ${{ inputs.mise-version }}
           cache: true
       - run: mise install --locked
@@ -681,6 +689,7 @@ jobs:
       - name: Set up mise
         uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-30
         with:
+          mirror-url: ${{ secrets.release-mirror-url }}
           version: ${{ inputs.mise-version }}
           cache: true
       - run: mise install --locked

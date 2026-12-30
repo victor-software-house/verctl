@@ -58,6 +58,7 @@ jobs:
       - name: Set up mise
         uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-30
         with:
+          mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
           version: 2026.12.20
           cache: true
 
