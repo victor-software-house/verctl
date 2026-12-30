@@ -2,14 +2,14 @@
 
 ## ADDED Requirements
 
-### Requirement: Workspace adopts `bok` 0.0.2 and `ctl-core` 0.9.0-rc.17 in lockstep
+### Requirement: Workspace adopts `bok` and `ctl-core` in lockstep
 
-The workspace manifest SHALL declare `bok` at `0.0.2` with `default-features = false` and `ctl-core` and `ctl-fixture` at `=0.9.0-rc.17`.
+The workspace manifest SHALL declare `bok` with `default-features = false` and pin `ctl-core` and `ctl-fixture` to matching versions in lockstep.
 Each member crate SHALL enable only the `bok` features it uses, with zero duplicate crate versions in `cargo deny check`.
 
 #### Scenario: Dependency audit stays clean without new skips
 
-- **WHEN** CI runs `cargo deny check` after bumping `bok` to `0.0.2` and `ctl-core` to `=0.9.0-rc.17`
+- **WHEN** CI runs `cargo deny check` across the workspace
 - **THEN** `cargo deny check` passes with zero duplicate `bok` or `toml_edit` versions and no new `deny.toml` skips
 
 ### Requirement: TLS host ledger loads defaults at compile time via `bok::Defaults`

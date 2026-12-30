@@ -4,8 +4,6 @@ expression: __ctl_rendered
 ---
 # verctl
 
-Operate verctl version PRs and releases from Changesets-format fragments. Use when the user mentions verctl, ver bump, Version Packages, .changeset fragments, or stack-agnostic changelogs. Not @changesets/cli and not a forkctl verb.
-
 ## Overview
 
 `verctl` ships the `ver` executable (`verctl` crate, `VERCTL_*` environment prefix) and is not `@changesets/cli` or a `forkctl` verb. Install `ver` onto `PATH` via `packslip:victor-software-house/verctl` (`lazy = true, lazy_bins = ["ver"]`) in `mise.toml`; workflows and actions invoke bare `ver` directly without `mise exec --`. Pass `--no-mise-notice` (`VERCTL_NO_MISE_NOTICE=true`) to silence the notice when tool-invoking commands run outside `mise`.

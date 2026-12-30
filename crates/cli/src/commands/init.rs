@@ -462,7 +462,7 @@ fn detected_document(inspection: &RepoInspection) -> Document {
         fields {
             "root" => inspection.root.display().to_string(),
             @if let Some(remote) = &inspection.remote {
-                "remote" => format!("{}/{}", remote.owner, remote.name),
+                "remote" => { #(remote.owner) "/" #(remote.name) },
             }
             "branch" => inspection.default_branch.as_str(),
             @if let Some(existing) = &inspection.existing.ver_config {

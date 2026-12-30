@@ -38,9 +38,9 @@ None.
 2. Dependencies: zero new third-party Cargo crates; enables `ctl-core`'s `prompt` feature and reuses workspace `toml_edit`, `ctl-core`, `verctl-core`, and `verctl-git`.
 3. Docs and surfaces: `crates/cli/templates/instructions.md.jinja`, `crates/cli/templates/SKILL.md.jinja`, [README.md][readme], and [AGENTS.md][agents].
 
-[examples-ver]: ../../../examples/ver.yaml
-[examples-mise]: ../../../examples/mise.toml
-[examples-release]: ../../../examples/workflows/release.yml
-[ver-182]: ../../../tasks.yaml
-[readme]: ../../../README.md
-[agents]: ../../../AGENTS.md
+[examples-ver]: ../../../../examples/ver.yaml
+[examples-mise]: ../../../../examples/mise.toml
+[examples-release]: ../../../../examples/workflows/release.yml
+[ver-182]: ../../../../tasks.yaml
+[readme]: ../../../../README.md
+[agents]: ../../../../AGENTS.md

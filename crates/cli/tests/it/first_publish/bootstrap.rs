@@ -267,9 +267,9 @@ async fn bootstrap_trusts_a_crate_the_index_already_lists() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "users": [{
                 "id": 1,
-                "login": "any-victor",
+                "login": "bob",
                 "kind": "user",
-                "url": "https://github.com/any-victor",
+                "url": "https://github.com/bob",
                 "name": null,
             }]
         })))

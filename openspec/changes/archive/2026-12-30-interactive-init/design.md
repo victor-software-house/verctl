@@ -56,4 +56,4 @@ Builds outside CI fall back to `@v<version>` with a comment advising a commit SH
 - **Unix-only raw mode:** `termios` raw mode targets Unix platforms (`darwin`, `linux`), matching `ctl-term`'s supported platforms. Non-Unix builds compile cleanly and direct callers to pass `--yes` or explicit flags.
 - **Single-pass Cargo workspace detection:** repositories with non-standard directory layouts outside root workspace declarations remain supported by editing the generated `.config/ver.toml` afterward.
 
-[pkg-disc]: ../package-discovery/proposal.md
+[pkg-disc]: ../../package-discovery/proposal.md

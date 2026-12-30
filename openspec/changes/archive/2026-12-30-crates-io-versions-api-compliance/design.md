@@ -56,9 +56,9 @@ It also adds `check_crate_publish` for `PUT /api/v1/crates/new`, checking `200` 
 
 [crates-io-blog]: https://blog.rust-lang.org/2026/12/18/crates-io-api-crate-versions/
 [crates-io-openapi]: https://crates.io/api/openapi.json
-[registry-lib]: ../../../crates/registry/src/lib.rs
-[index-rs]: ../../../crates/registry/src/index.rs
-[trustpub-only]: ../../../crates/registry/src/trustpub_only.rs
-[trustpub-tests]: ../../../crates/registry/src/trustpub_only/tests.rs
-[openapi-contract]: ../../../crates/registry/src/openapi_contract.rs
-[publish-rs]: ../../../crates/registry/src/publish.rs
+[registry-lib]: ../../../../crates/registry/src/lib.rs
+[index-rs]: ../../../../crates/registry/src/index.rs
+[trustpub-only]: ../../../../crates/registry/src/trustpub_only.rs
+[trustpub-tests]: ../../../../crates/registry/src/trustpub_only/tests.rs
+[openapi-contract]: ../../../../crates/registry/src/openapi_contract.rs
+[publish-rs]: ../../../../crates/registry/src/publish.rs

@@ -94,7 +94,7 @@ impl Present for CheckReport {
                 @for check in &self.checks {
                     @match check {
                         CheckResult::Fragments { ok } => {
-                            "fragments" => format!("ok, {ok} fragment(s)"),
+                            "fragments" => { "ok, " #(ok) " fragment(s)" },
                         }
                         CheckResult::Served => {
                             "served" => "ok",

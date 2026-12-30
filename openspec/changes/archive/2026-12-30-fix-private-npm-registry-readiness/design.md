@@ -56,13 +56,13 @@ Update [`npm_version_ready`][npm-client] with two small private helpers (`build_
 2. Dropping the fallback `GET` response immediately after inspecting status and headers prevents buffering full tarballs even if a registry ignores `Range: bytes=0-0` and responds with `200 OK`.
 3. `reqwest` strips sensitive `Authorization` headers across cross-origin redirects, and `same_origin` prevents sending `Authorization` when `dist.tarball` points directly to a different origin.
 
-[npm-mod]: ../../../crates/registry/src/npm.rs
-[npm-client]: ../../../crates/registry/src/npm/client.rs
-[registry-lib]: ../../../crates/registry/src/lib.rs
-[pending-rs]: ../../../crates/release/src/pending.rs
-[bootstrap-defer]: ../../../crates/release/src/publish/bootstrap_defer.rs
-[upload-rs]: ../../../crates/release/src/publish/upload.rs
-[npm-auth]: ../../../crates/release/src/publish/npm_auth.rs
-[setup-npm]: ../../../crates/release/src/setup/npm.rs
-[init-inspect]: ../../../crates/release/src/setup/init/inspect.rs
-[tasks]: ../../../tasks.yaml
+[npm-mod]: ../../../../crates/registry/src/npm.rs
+[npm-client]: ../../../../crates/registry/src/npm/client.rs
+[registry-lib]: ../../../../crates/registry/src/lib.rs
+[pending-rs]: ../../../../crates/release/src/pending.rs
+[bootstrap-defer]: ../../../../crates/release/src/publish/bootstrap_defer.rs
+[upload-rs]: ../../../../crates/release/src/publish/upload.rs
+[npm-auth]: ../../../../crates/release/src/publish/npm_auth.rs
+[setup-npm]: ../../../../crates/release/src/setup/npm.rs
+[init-inspect]: ../../../../crates/release/src/setup/init/inspect.rs
+[tasks]: ../../../../tasks.yaml

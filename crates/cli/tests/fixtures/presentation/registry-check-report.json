@@ -11,10 +11,10 @@
             "alice"
           ],
           "expected": [
-            "any-victor"
+            "bob"
           ],
           "lacking": [
-            "any-victor"
+            "bob"
           ],
           "trusted": {
             "via": "untrusted"
@@ -26,10 +26,10 @@
           "origin": "default-branch",
           "state": "present",
           "owners": [
-            "any-victor"
+            "bob"
           ],
           "expected": [
-            "any-victor"
+            "bob"
           ],
           "lacking": [],
           "trusted": {

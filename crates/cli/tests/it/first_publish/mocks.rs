@@ -38,9 +38,9 @@ pub(super) async fn pending_on_crates_io(world: &World<'_>, name: &str, version:
     let owners = json!({
         "users": [{
             "id": 1,
-            "login": "any-victor",
+            "login": "bob",
             "kind": "user",
-            "url": "https://github.com/any-victor",
+            "url": "https://github.com/bob",
             "name": null,
         }]
     });
@@ -73,9 +73,9 @@ pub(super) async fn known_on_crates_io(world: &World<'_>, name: &str, version: &
     let owners = json!({
         "users": [{
             "id": 1,
-            "login": "any-victor",
+            "login": "bob",
             "kind": "user",
-            "url": "https://github.com/any-victor",
+            "url": "https://github.com/bob",
             "name": null,
         }]
     });

@@ -61,7 +61,7 @@ Declare `bok = { version = "0.0.2", default-features = false }` in workspace [Ca
 All compile, clippy, unit/integration tests, `cargo-deny`, and live staging smoke tests run in GitHub Actions CI.
 Local verification runs zero-compile tasks only (`mise run format`, `mise run lint:patterns`, `mise run deps`, `mise run specs`, `mise run lint:md`, `mise run lint:prose`).
 
-[tasks]: ../../../tasks.yaml
+[tasks]: ../../../../tasks.yaml
 [proposal]: proposal.md
-[cargo-toml]: ../../../Cargo.toml
-[deny-toml]: ../../../deny.toml
+[cargo-toml]: ../../../../Cargo.toml
+[deny-toml]: ../../../../deny.toml

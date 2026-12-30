@@ -24,22 +24,19 @@ fn fork_author(login: &str, kind: &str) -> github::PullAuthor {
 
 fn maintainers() -> Changelog {
     let mut changelog = Changelog::default();
-    changelog.internal_authors = vec!["any-victor".into()];
+    changelog.internal_authors = vec!["bob".into()];
     changelog
 }
 
 #[test]
 fn a_listed_maintainer_on_an_in_repo_branch_is_not_credited() {
-    assert!(!credits(
-        &maintainers(),
-        &in_repo_author("any-victor", "User")
-    ));
+    assert!(!credits(&maintainers(), &in_repo_author("bob", "User")));
 }
 
 #[test]
 fn a_listed_maintainer_from_a_fork_is_not_credited() {
-    assert!(!credits(&maintainers(), &fork_author("any-victor", "User")));
-    assert!(!credits(&maintainers(), &fork_author("Any-Victor", "User")));
+    assert!(!credits(&maintainers(), &fork_author("bob", "User")));
+    assert!(!credits(&maintainers(), &fork_author("Bob", "User")));
 }
 
 #[test]

@@ -60,8 +60,8 @@ fn repair_gate_downgrades_only_missing_crates_to_new() {
                 origin: Origin::DefaultBranch,
                 state: State::Present {
                     owners: vec!["alice".to_owned()],
-                    expected: Some(vec!["any-victor".to_owned()]),
-                    lacking: vec!["any-victor".to_owned()],
+                    expected: Some(vec!["bob".to_owned()]),
+                    lacking: vec!["bob".to_owned()],
                     trusted: Evidence::Untrusted,
                     trustpub_only: TrustpubOnly::Enforced,
                 },
@@ -70,8 +70,8 @@ fn repair_gate_downgrades_only_missing_crates_to_new() {
                 name: "demo-unprotected".to_owned(),
                 origin: Origin::DefaultBranch,
                 state: State::Present {
-                    owners: vec!["any-victor".to_owned()],
-                    expected: Some(vec!["any-victor".to_owned()]),
+                    owners: vec!["bob".to_owned()],
+                    expected: Some(vec!["bob".to_owned()]),
                     lacking: Vec::new(),
                     trusted: Evidence::Untrusted,
                     trustpub_only: TrustpubOnly::Unprotected,
