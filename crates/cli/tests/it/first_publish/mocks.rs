@@ -217,13 +217,12 @@ pub(super) fn gh_not_found() -> ResponseTemplate {
     }))
 }
 
-/// A draft Release as GitHub returns it, complete enough for octocrab to read.
+/// A draft Release payload as GitHub returns it.
 pub(super) fn draft_release_json(uri: &str, tag: &str, target: &str) -> Value {
     release_json(uri, tag, target, &json!(true))
 }
 
-/// A published Release as GitHub returns it, complete enough for octocrab to
-/// read.
+/// A published Release payload as GitHub returns it.
 pub(super) fn published_release_json(uri: &str, tag: &str, target: &str) -> Value {
     release_json(uri, tag, target, &json!(false))
 }
