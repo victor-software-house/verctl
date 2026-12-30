@@ -125,9 +125,8 @@ pub(super) fn crates(
     common::git(root.path(), &["rev-parse", "HEAD"])
 }
 
-/// A Release as GitHub returns it, complete enough for octocrab to read:
-/// release `id` for `tag` at `target`, containing `assets`.
-/// octocrab reads a full asset, so a Release it reads contains none.
+/// A Release payload as GitHub returns it: release `id` for `tag` at
+/// `target`, containing `assets`.
 pub(super) fn draft_full_release(
     uri: &str,
     id: u64,
