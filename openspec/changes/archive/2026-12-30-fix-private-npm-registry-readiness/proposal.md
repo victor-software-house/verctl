@@ -34,18 +34,18 @@ This change belongs to [VER-204][tasks].
 3. [`crates/registry/src/npm/tests/readiness.rs`][npm-readiness-tests], [`crates/release/src/pending/tests.rs`][pending-tests], and [`crates/release/src/publish/tests/npm_readiness.rs`][publish-npm-tests].
 4. Linked queue row: [VER-204][tasks].
 
-[npm-mod]: ../../../crates/registry/src/npm.rs
-[npm-client]: ../../../crates/registry/src/npm/client.rs
-[npm-readiness-tests]: ../../../crates/registry/src/npm/tests/readiness.rs
-[registry-lib]: ../../../crates/registry/src/lib.rs
-[pending-rs]: ../../../crates/release/src/pending.rs
-[pending-tests]: ../../../crates/release/src/pending/tests.rs
-[publish-rs]: ../../../crates/release/src/publish.rs
-[bootstrap-defer]: ../../../crates/release/src/publish/bootstrap_defer.rs
-[upload-rs]: ../../../crates/release/src/publish/upload.rs
-[npm-auth]: ../../../crates/release/src/publish/npm_auth.rs
-[publish-npm-tests]: ../../../crates/release/src/publish/tests/npm_readiness.rs
-[setup-npm]: ../../../crates/release/src/setup/npm.rs
-[init-inspect]: ../../../crates/release/src/setup/init/inspect.rs
+[npm-mod]: ../../../../crates/registry/src/npm.rs
+[npm-client]: ../../../../crates/registry/src/npm/client.rs
+[npm-readiness-tests]: ../../../../crates/registry/src/npm/tests/readiness.rs
+[registry-lib]: ../../../../crates/registry/src/lib.rs
+[pending-rs]: ../../../../crates/release/src/pending.rs
+[pending-tests]: ../../../../crates/release/src/pending/tests.rs
+[publish-rs]: ../../../../crates/release/src/publish.rs
+[bootstrap-defer]: ../../../../crates/release/src/publish/bootstrap_defer.rs
+[upload-rs]: ../../../../crates/release/src/publish/upload.rs
+[npm-auth]: ../../../../crates/release/src/publish/npm_auth.rs
+[publish-npm-tests]: ../../../../crates/release/src/publish/tests/npm_readiness.rs
+[setup-npm]: ../../../../crates/release/src/setup/npm.rs
+[init-inspect]: ../../../../crates/release/src/setup/init/inspect.rs
 [spec-npm]: specs/npm-registry-protocol/spec.md
-[tasks]: ../../../tasks.yaml
+[tasks]: ../../../../tasks.yaml

@@ -46,14 +46,14 @@ This change belongs to [VER-202][tasks].
 4. Linked queue row: [VER-202][tasks].
 
 [crates-io-blog]: https://blog.rust-lang.org/2026/12/18/crates-io-api-crate-versions/
-[registry-lib]: ../../../crates/registry/src/lib.rs
-[trustpub-only]: ../../../crates/registry/src/trustpub_only.rs
-[trustpub-tests]: ../../../crates/registry/src/trustpub_only/tests.rs
-[openapi-contract]: ../../../crates/registry/src/openapi_contract.rs
-[openapi-tests]: ../../../crates/registry/src/openapi_contract/tests.rs
-[openapi-sample]: ../../../crates/registry/tests/fixtures/crates_io_openapi_sample.json
-[publish-rs]: ../../../crates/registry/src/publish.rs
-[registry-tests]: ../../../crates/registry/src/tests.rs
+[registry-lib]: ../../../../crates/registry/src/lib.rs
+[trustpub-only]: ../../../../crates/registry/src/trustpub_only.rs
+[trustpub-tests]: ../../../../crates/registry/src/trustpub_only/tests.rs
+[openapi-contract]: ../../../../crates/registry/src/openapi_contract.rs
+[openapi-tests]: ../../../../crates/registry/src/openapi_contract/tests.rs
+[openapi-sample]: ../../../../crates/registry/tests/fixtures/crates_io_openapi_sample.json
+[publish-rs]: ../../../../crates/registry/src/publish.rs
+[registry-tests]: ../../../../crates/registry/src/tests.rs
 [spec-contract]: specs/crates-io-openapi-contract/spec.md
 [spec-checks]: specs/release-checks/spec.md
-[tasks]: ../../../tasks.yaml
+[tasks]: ../../../../tasks.yaml

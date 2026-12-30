@@ -11,4 +11,4 @@ description: "`release --dry-run --format pretty` when a crate lacks a declared 
 dry-run  nothing published
 skipped  trust, VERCTL_OWNER_TOKEN is unset
 
-error · registry: demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
+error · registry: demo: lacks owner bob on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml

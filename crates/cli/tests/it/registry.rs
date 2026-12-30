@@ -232,7 +232,7 @@ async fn trust(server: &MockServer, crates: Vec<Crate>, workflow: &str) -> trust
     .expect("trust_check::prove result")
 }
 
-/// Every crate is ready: each exists and lists `any-victor`. The newest
+/// Every crate is ready: each exists and lists `bob`. The newest
 /// version's trusted publishing is evidence only, so a token upload passes.
 #[tokio::test]
 async fn every_crate_is_ready() {
@@ -240,13 +240,13 @@ async fn every_crate_is_ready() {
     let repo = repository(
         &suite,
         "ready",
-        "owners: [any-victor]",
+        "owners: [bob]",
         &["demo", "demo-core"],
         &[],
     );
     let server = MockServer::start().await;
-    owned_by(&server, "demo", &["Any-Victor", "alice"]).await;
-    owned_by(&server, "demo-core", &["any-victor"]).await;
+    owned_by(&server, "demo", &["Bob", "alice"]).await;
+    owned_by(&server, "demo-core", &["bob"]).await;
     newest(
         &server,
         "demo",
@@ -301,7 +301,7 @@ async fn every_crate_is_ready() {
 #[tokio::test]
 async fn an_owner_is_missing() {
     let suite = Suite::new("registry-missing-owner");
-    let repo = repository(&suite, "missing", "owners: [any-victor]", &["demo"], &[]);
+    let repo = repository(&suite, "missing", "owners: [bob]", &["demo"], &[]);
     let server = MockServer::start().await;
     owned_by(&server, "demo", &["alice"]).await;
     newest(&server, "demo", Value::Null).await;
@@ -309,7 +309,7 @@ async fn an_owner_is_missing() {
     let failures = report.failures();
     assert_eq!(failures.len(), 1, "{failures:?}");
     assert!(
-        failures[0].starts_with("demo: lacks owner any-victor on crates.io, which lists alice"),
+        failures[0].starts_with("demo: lacks owner bob on crates.io, which lists alice"),
         "{failures:?}"
     );
 }
@@ -339,7 +339,7 @@ async fn a_rerun_repeats_the_proof() {
     let repo = repository_at(
         &suite,
         "rerun",
-        "owners: [any-victor]",
+        "owners: [bob]",
         &["demo-extra"],
         &[],
         "0.0.0",
@@ -354,7 +354,7 @@ async fn a_rerun_repeats_the_proof() {
         1
     );
     server.reset().await;
-    owned_by(&server, "demo-extra", &["any-victor"]).await;
+    owned_by(&server, "demo-extra", &["bob"]).await;
     newest(&server, "demo-extra", Value::Null).await;
     let report = registry(&server, crates_of(repo.path())).await;
     assert_eq!(report.failures(), Vec::<String>::new());

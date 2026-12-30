@@ -21,15 +21,15 @@ async fn trust_with_a_missing_entry() {
     let repo = repository(
         &suite,
         "trust",
-        "owners: [any-victor]",
+        "owners: [bob]",
         &["demo", "demo-core"],
         &[],
     );
     let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     assert_eq!(config.release_workflow, "release.yml");
     let server = MockServer::start().await;
-    owned_by(&server, "demo", &["any-victor"]).await;
-    owned_by(&server, "demo-core", &["any-victor"]).await;
+    owned_by(&server, "demo", &["bob"]).await;
+    owned_by(&server, "demo-core", &["bob"]).await;
     entries(&server, "demo", &["self-release.yml"]).await;
     entries(&server, "demo-core", &["release.yml"]).await;
     let report = trust(&server, crates_of(repo.path()), &config.release_workflow).await;
@@ -63,14 +63,14 @@ async fn trust_with_a_refused_crate_still_checks_the_next() {
     let repo = repository(
         &suite,
         "refused",
-        "owners: [any-victor]",
+        "owners: [bob]",
         &["demo", "demo-core"],
         &[],
     );
     let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
-    owned_by(&server, "demo", &["any-victor"]).await;
-    owned_by(&server, "demo-core", &["any-victor"]).await;
+    owned_by(&server, "demo", &["bob"]).await;
+    owned_by(&server, "demo-core", &["bob"]).await;
     refused(&server, "demo").await;
     entries(&server, "demo-core", &["release.yml"]).await;
     let report = trust(&server, crates_of(repo.path()), &config.release_workflow).await;
@@ -111,7 +111,7 @@ async fn trust_looks_for_the_release_workflow() {
     );
     let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
-    owned_by(&server, "demo", &["any-victor"]).await;
+    owned_by(&server, "demo", &["bob"]).await;
     entries(&server, "demo", &["self-release.yml"]).await;
     let report = trust(&server, crates_of(repo.path()), &config.release_workflow).await;
     assert_eq!(report.failures(), Vec::<String>::new());
@@ -122,7 +122,7 @@ async fn trust_looks_for_the_release_workflow() {
 #[tokio::test]
 async fn trust_with_no_token_sends_no_request() {
     let suite = Suite::new("registry-trust-no-token");
-    let repo = repository(&suite, "no-token", "owners: [any-victor]", &["demo"], &[]);
+    let repo = repository(&suite, "no-token", "owners: [bob]", &["demo"], &[]);
     let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
     entries(&server, "demo", &["release.yml"]).await;
@@ -154,9 +154,9 @@ async fn trust_with_no_token_sends_no_request() {
 #[tokio::test]
 async fn registry_fails_when_trustpub_only_is_disabled() {
     let suite = Suite::new("registry-trustpub-disabled");
-    let repo = repository(&suite, "disabled", "owners: [any-victor]", &["demo"], &[]);
+    let repo = repository(&suite, "disabled", "owners: [bob]", &["demo"], &[]);
     let server = MockServer::start().await;
-    owned_by(&server, "demo", &["any-victor"]).await;
+    owned_by(&server, "demo", &["bob"]).await;
     allow_token_publishes(&server, "demo").await;
     newest(&server, "demo", Value::Null).await;
     let report = registry(&server, crates_of(repo.path())).await;
@@ -189,7 +189,7 @@ async fn trusted_publishing_only_false_allows_token_publishes() {
         &suite,
         "allowed",
         indoc! {"
-            owners: [any-victor]
+            owners: [bob]
             trusted_publishing_only: false
         "},
         &["demo"],
@@ -197,7 +197,7 @@ async fn trusted_publishing_only_false_allows_token_publishes() {
     );
     let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
-    owned_by(&server, "demo", &["any-victor"]).await;
+    owned_by(&server, "demo", &["bob"]).await;
     allow_token_publishes(&server, "demo").await;
     newest(&server, "demo", Value::Null).await;
     entries(&server, "demo", &["release.yml"]).await;
@@ -227,14 +227,14 @@ async fn trust_fails_when_trustpub_only_is_disabled() {
     let repo = repository(
         &suite,
         "disabled",
-        "owners: [any-victor]",
+        "owners: [bob]",
         &["demo", "demo-core"],
         &[],
     );
     let config = Config::load(&repo.path().join(common::TEST_CONFIG_FILE)).unwrap();
     let server = MockServer::start().await;
-    owned_by(&server, "demo", &["any-victor"]).await;
-    owned_by(&server, "demo-core", &["any-victor"]).await;
+    owned_by(&server, "demo", &["bob"]).await;
+    owned_by(&server, "demo-core", &["bob"]).await;
     allow_token_publishes(&server, "demo").await;
     entries(&server, "demo", &["release.yml"]).await;
     entries(&server, "demo-core", &["release.yml"]).await;

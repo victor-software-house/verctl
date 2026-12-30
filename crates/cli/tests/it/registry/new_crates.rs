@@ -16,7 +16,7 @@ fn workspace_adding_a_member<'suite>(suite: &'suite Suite, name: &str) -> Root<'
     let _ = common::write_config(
         &dir,
         indoc! {"
-            owners: [any-victor]
+            owners: [bob]
             packages:
               - name: demo
                 path: Cargo.toml
@@ -63,7 +63,7 @@ async fn a_new_crate_on_a_pull_request() {
         ]
     );
     let server = MockServer::start().await;
-    owned_by(&server, "demo", &["any-victor"]).await;
+    owned_by(&server, "demo", &["bob"]).await;
     newest(&server, "demo", Value::Null).await;
     absent(&server, "demo-extra").await;
     let report = registry(&server, crates).await;
@@ -76,21 +76,15 @@ async fn a_new_crate_on_a_pull_request() {
     );
 }
 
-/// A new crate with owners set: with `owners: [any-victor]`, a crate neither
+/// A new crate with owners set: with `owners: [bob]`, a crate neither
 /// the default branch nor crates.io has runs no owner proof, and gets the
 /// bootstrap notice.
 #[tokio::test]
 async fn a_new_crate_with_owners_set() {
     let suite = Suite::new("registry-new-crate-owners");
-    let repo = repository(
-        &suite,
-        "new",
-        "owners: [any-victor]",
-        &["demo"],
-        &["demo-extra"],
-    );
+    let repo = repository(&suite, "new", "owners: [bob]", &["demo"], &["demo-extra"]);
     let server = MockServer::start().await;
-    owned_by(&server, "demo", &["any-victor"]).await;
+    owned_by(&server, "demo", &["bob"]).await;
     newest(&server, "demo", Value::Null).await;
     absent(&server, "demo-extra").await;
     let report = registry(&server, crates_of(repo.path())).await;
@@ -105,13 +99,7 @@ async fn a_new_crate_with_owners_set() {
 #[tokio::test]
 async fn a_new_crate_whose_name_crates_io_has() {
     let suite = Suite::new("registry-name-taken");
-    let repo = repository(
-        &suite,
-        "taken",
-        "owners: [any-victor]",
-        &[],
-        &["demo-extra"],
-    );
+    let repo = repository(&suite, "taken", "owners: [bob]", &[], &["demo-extra"]);
     let server = MockServer::start().await;
     owned_by(&server, "demo-extra", &["alice"]).await;
     newest(&server, "demo-extra", Value::Null).await;
@@ -120,8 +108,7 @@ async fn a_new_crate_whose_name_crates_io_has() {
     let failures = report.failures();
     assert_eq!(failures.len(), 1, "{failures:?}");
     assert!(
-        failures[0]
-            .starts_with("demo-extra: lacks owner any-victor on crates.io, which lists alice"),
+        failures[0].starts_with("demo-extra: lacks owner bob on crates.io, which lists alice"),
         "{failures:?}"
     );
 }
@@ -135,7 +122,7 @@ async fn a_crate_the_default_branch_has_and_the_registry_lacks() {
     let repo = repository_at(
         &suite,
         "missing",
-        "owners: [any-victor]",
+        "owners: [bob]",
         &["demo-extra"],
         &[],
         "0.0.0",
@@ -162,7 +149,7 @@ async fn registry_fails_a_new_standalone_crate_off_zero() {
         &suite,
         "off-zero",
         indoc! {r#"
-            owners: [any-victor]
+            owners: [bob]
             tags:
               template: "{name}@{version}"
         "#},
@@ -171,7 +158,7 @@ async fn registry_fails_a_new_standalone_crate_off_zero() {
     );
     write_crate(&repo, "demo-extra", "demo-extra", "0.2.0");
     let server = MockServer::start().await;
-    owned_by(&server, "demo", &["any-victor"]).await;
+    owned_by(&server, "demo", &["bob"]).await;
     newest(&server, "demo", Value::Null).await;
     absent(&server, "demo-extra").await;
     let report = registry(&server, crates_of(repo.path())).await;

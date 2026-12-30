@@ -29,17 +29,17 @@ Tracked as [VER-204][tasks].
   Verify: `mise run verify` exits 0 on the ephemeral build box with zero leftover boxes.
   Note (2026-12-29 UTC): full `MISE_ENV=ci,checks mise run -c verify` exited 0 on an ephemeral 8x16 build box (2,025 tests passed, 0 failed; zero leftover boxes).
 
-[tasks]: ../../../tasks.yaml
-[npm-mod]: ../../../crates/registry/src/npm.rs
-[npm-client]: ../../../crates/registry/src/npm/client.rs
-[npm-readiness-tests]: ../../../crates/registry/src/npm/tests/readiness.rs
-[registry-lib]: ../../../crates/registry/src/lib.rs
-[pending-rs]: ../../../crates/release/src/pending.rs
-[pending-tests]: ../../../crates/release/src/pending/tests.rs
-[bootstrap-defer]: ../../../crates/release/src/publish/bootstrap_defer.rs
-[upload-rs]: ../../../crates/release/src/publish/upload.rs
-[npm-auth]: ../../../crates/release/src/publish/npm_auth.rs
-[publish-npm-tests]: ../../../crates/release/src/publish/tests/npm_readiness.rs
-[setup-npm]: ../../../crates/release/src/setup/npm.rs
-[init-inspect]: ../../../crates/release/src/setup/init/inspect.rs
+[tasks]: ../../../../tasks.yaml
+[npm-mod]: ../../../../crates/registry/src/npm.rs
+[npm-client]: ../../../../crates/registry/src/npm/client.rs
+[npm-readiness-tests]: ../../../../crates/registry/src/npm/tests/readiness.rs
+[registry-lib]: ../../../../crates/registry/src/lib.rs
+[pending-rs]: ../../../../crates/release/src/pending.rs
+[pending-tests]: ../../../../crates/release/src/pending/tests.rs
+[bootstrap-defer]: ../../../../crates/release/src/publish/bootstrap_defer.rs
+[upload-rs]: ../../../../crates/release/src/publish/upload.rs
+[npm-auth]: ../../../../crates/release/src/publish/npm_auth.rs
+[publish-npm-tests]: ../../../../crates/release/src/publish/tests/npm_readiness.rs
+[setup-npm]: ../../../../crates/release/src/setup/npm.rs
+[init-inspect]: ../../../../crates/release/src/setup/init/inspect.rs
 [spec-npm]: specs/npm-registry-protocol/spec.md

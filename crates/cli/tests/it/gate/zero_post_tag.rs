@@ -125,7 +125,7 @@ async fn zero_bootstrapped_post_tag_member_passes_on_normal_and_version_prs() {
     let github = MockServer::start().await;
     mount_tag_release(&github, "v0.0.0", &tagged, TagRelease::Published).await;
     runs(&github, &tip, &[], None).await;
-    let (index, api) = crates_io(&["0.0.0"], &["any-victor"]).await;
+    let (index, api) = crates_io(&["0.0.0"], &["bob"]).await;
     mount_absent_crate(&index, &api, "/de/mo/demo-cli", "demo-cli").await;
     let registry = (index, api);
 
@@ -185,7 +185,7 @@ async fn untagged_zero_workspace_keeps_missing_member_failing() {
     let github = MockServer::start().await;
     mount_tag_release(&github, "v0.0.0", &tagged, TagRelease::Missing).await;
     runs(&github, &tip, &[], None).await;
-    let (index, api) = crates_io(&["0.0.0"], &["any-victor"]).await;
+    let (index, api) = crates_io(&["0.0.0"], &["bob"]).await;
     mount_absent_crate(&index, &api, "/de/mo/demo-cli", "demo-cli").await;
     let registry = (index, api);
 

@@ -236,7 +236,7 @@ async fn stage_missing_still_fails_when_an_owner_proof_fails() {
     let _ = common::write_config(
         world.root(),
         indoc! {"
-            owners: [any-victor]
+            owners: [bob]
             packages:
               - name: demo
                 path: Cargo.toml
@@ -294,7 +294,7 @@ async fn stage_missing_still_fails_when_an_owner_proof_fails() {
     );
     assert!(!output.status.success(), "{}", printed(&output));
     assert!(
-        printed(&output).contains("lacks owner any-victor"),
+        printed(&output).contains("lacks owner bob"),
         "{}",
         printed(&output)
     );

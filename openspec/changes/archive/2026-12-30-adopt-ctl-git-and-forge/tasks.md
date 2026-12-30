@@ -27,11 +27,11 @@ Compile, format, lint, and test commands run on the build host.
 - [x] 3.1 Update `AGENTS.md`, `crates/cli/src/skill/topics.rs` (documenting `X-GitHub-Api-Version: 2026-03-10` and `VERCTL_GITHUB_TOKEN_CMD`), snapshots, and add `.changeset/adopt-ctl-git-and-forge.md`.
   Verify: all 1,889 nextest tests, `cargo clippy`, `cargo deny`, `mise run check:repo`, `mise run q check`, and `openspec validate adopt-ctl-git-and-forge --strict` passed.
 
-[tasks]: ../../../tasks.yaml
-[cargo-toml]: ../../../Cargo.toml
-[deny-toml]: ../../../deny.toml
-[github-cargo]: ../../../crates/github/Cargo.toml
-[verctl-commit]: ../../../crates/git/src/commit.rs
-[verctl-repo-rs]: ../../../crates/core/src/runtime/repo.rs
-[verctl-env]: ../../../crates/core/src/runtime/env.rs
-[verctl-github]: ../../../crates/github/src
+[tasks]: ../../../../tasks.yaml
+[cargo-toml]: ../../../../Cargo.toml
+[deny-toml]: ../../../../deny.toml
+[github-cargo]: ../../../../crates/github/Cargo.toml
+[verctl-commit]: ../../../../crates/git/src/commit.rs
+[verctl-repo-rs]: ../../../../crates/core/src/runtime/repo.rs
+[verctl-env]: ../../../../crates/core/src/runtime/env.rs
+[verctl-github]: ../../../../crates/github/src

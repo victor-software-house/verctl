@@ -326,7 +326,7 @@ async fn releases_only_refuses_a_package_the_registry_lacks() {
 async fn a_dry_run_runs_the_proof() {
     let suite = Suite::new("drafts-dry-run-proof");
     let root = suite.scenario("repo");
-    let head = proof_crate(&root, "owners: [any-victor]\n");
+    let head = proof_crate(&root, "owners: [bob]\n");
     let github = MockServer::start().await;
     new_release(&github, &head, &[]).await;
     let registry = crates_io(&["alice"]).await;

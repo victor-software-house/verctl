@@ -20,14 +20,14 @@ use crate::common::{
     off_actions, printed, raw_output,
 };
 
-/// `demo` lost owner `any-victor` after the merge: the `registry` check of
+/// `demo` lost owner `bob` after the merge: the `registry` check of
 /// the release proof fails, and the run stops naming the crate and the login
 /// before the draft. GitHub takes no write and no upload runs.
 #[tokio::test]
 async fn a_missing_owner_stops_the_release_before_the_draft() {
     let suite = Suite::new("drafts-missing-owner");
     let root = suite.scenario("repo");
-    let head = proof_crate(&root, "owners: [any-victor]\n");
+    let head = proof_crate(&root, "owners: [bob]\n");
     let github = MockServer::start().await;
     new_release(&github, &head, &[]).await;
     let registry = crates_io(&["alice"]).await;
@@ -35,7 +35,7 @@ async fn a_missing_owner_stops_the_release_before_the_draft() {
     assert!(!output.status.success(), "{output:?}");
     insta::assert_snapshot!(raw_output(&output), @"
     ver: the release proof failed, and nothing was published:
-    demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
+    demo: lacks owner bob on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
     ");
     let seen = requests(&github).await;
     assert!(
@@ -53,10 +53,10 @@ async fn a_missing_owner_stops_the_release_before_the_draft() {
 async fn trust_is_skipped_without_the_owner_token() {
     let suite = Suite::new("drafts-trust-skipped");
     let root = suite.scenario("repo");
-    let head = proof_crate(&root, "owners: [any-victor]\n");
+    let head = proof_crate(&root, "owners: [bob]\n");
     let github = MockServer::start().await;
     new_release(&github, &head, &[]).await;
-    let registry = crates_io(&["any-victor"]).await;
+    let registry = crates_io(&["bob"]).await;
     let output = release_against(root.path(), &github, &registry, &[]);
     assert!(output.status.success(), "{output:?}");
     let said = printed(&output);
@@ -86,7 +86,7 @@ async fn an_empty_release_checks_runs_no_proof() {
     let head = proof_crate(
         &root,
         indoc! {"
-            owners: [any-victor]
+            owners: [bob]
             release_checks: []
         "},
     );
@@ -108,7 +108,7 @@ async fn an_empty_release_checks_runs_no_proof() {
 async fn a_failed_proof_stops_a_dry_run_before_the_tag_read() {
     let suite = Suite::new("drafts-failed-proof-stops-dry-run");
     let repo = TestRepo::init(suite.scenario("repo"));
-    let older = proof_crate(repo.root(), "owners: [any-victor]\n");
+    let older = proof_crate(repo.root(), "owners: [bob]\n");
     repo.file("README", "later\n");
     let head = repo.commit("docs: later");
     repo.git(&["update-ref", "refs/remotes/origin/main", &head]);
@@ -134,7 +134,7 @@ async fn a_failed_proof_stops_a_dry_run_before_the_tag_read() {
     dry-run	nothing published
     skipped	trust, VERCTL_OWNER_TOKEN is unset
 
-    error	registry: demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
+    error	registry: demo: lacks owner bob on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
     ");
     assert_only_reads(&requests(&github).await);
 }

@@ -127,99 +127,7 @@ queue:
     acceptance:
       - An assets.generated entry writes share/man/man1/verctl.1, and the packslip lists it as a man resource.
     notes:
-      - '2026-11-30, it waits on the ctl-core release whose binaries print a man page.'
-
-  - id: VER-182
-    title: >-
-      Spike ergonomic interactive onboarding for adopting ver into an existing
-      repository
-    scope: onboarding, mise, cli
-    outcome: >-
-      Choose and design a zero-preinstall mise one-liner onboarding flow for existing
-      repositories with modern multi-step interactive prompts (similar to
-      create-next-app), without Copier or standalone shell installers.
-    blocked_by: []
-    acceptance:
-      - Evaluate mise built-in prompt/input support versus a mise x interactive Rust wizard (for example cliclack or inquire in ver init) for configuring .config/ver.toml, mise.toml, and release.yml; implement before cutting stable 0.10.0 (stay on 0.10.0-rc.* until shipped).
-    notes:
-      - 'Operator requirements (2026-12-04): active queue right after VER-181 and before stable 0.10.0 (stay on rc candidates until delivered); assume only mise is installed (not pre-installed ver); invoke via a mise one-liner inside an existing repo; avoid Copier CLI UX and standalone shell scripts; modern multi-step interactive option selection similar to bun create next-app.'
-
-  - id: VER-200
-    title: Let an asset target set its build time limit and command environment
-    scope: >-
-      crates/core/src/config/assets.rs, crates/release/src/assets,
-      crates/release/src/pending, .github/workflows/release.yml, crates/cli/templates
-    outcome: >-
-      An asset target declares timeout_minutes for its long build steps, default 15,
-      and an env map that every command release asset runs for it receives, so a slow
-      cross build finishes and a macOS target picks its Xcode with DEVELOPER_DIR.
-    blocked_by: []
-    acceptance:
-      - Config::load accepts timeout_minutes from 1 to 80 and env names of letters, digits and underscores, and refuses 0, 81, a malformed name, and a credential variable that verctl strips from its children.
-      - A release asset test proves a raw target's build command sees its declared env value, and the plan carries the target's time limit.
-      - Each pending asset row carries job_timeout_minutes, four times the target's limit plus 30, and the release.yml assets job reads it as its timeout-minutes.
-      - ver instructions and ver skill describe both keys, and a changeset ships them.
-    plan: openspec/changes/asset-target-commands/proposal.md
-
-  - id: VER-201
-    title: Adopt ctl-git and ctl-forge from ctl-core and retire octocrab
-    scope: Cargo.toml, crates/core, crates/git, crates/github, deny.toml
-    outcome: >-
-      verctl drops its duplicate Smart HTTP push, remote parser, token lookup,
-      and octocrab dependency by adopting ctl-git and ctl-forge (progeny GitHub
-      2026-03-10 REST and cynic GraphQL) from ctl-core.
-    blocked_by: []
-    acceptance:
-      - verctl-git/src/push.rs and pack.rs are deleted and commit_branch_and_push delegates to ctl_git::push_ref.
-      - verctl-github uses ctl-forge progeny GitHub 2026-03-10 REST and cynic GraphQL with octocrab absent from cargo tree.
-      - All verctl-git, verctl-github, and verctl-release integration tests pass with lookup::Unavailable semantics preserved.
-    plan: openspec/changes/adopt-ctl-git-and-forge/proposal.md
-    notes:
-      - Depends on ctl-core CTC-096 releasing ctl-git and ctl-forge.
-
-  - id: VER-202
-    title: Comply with crates.io 2027-02-01 crate versions API and expand OpenAPI contract
-    scope: crates/registry, openspec
-    outcome: >-
-      verctl-registry sends minimal GET /api/v1/crates/{name}?include= requests,
-      tests post-2027-02-01 null crate fields and paginated /versions responses, and
-      validates every relied-on crates.io query parameter, pagination meta field, and PUT
-      /api/v1/crates/new response against the OpenAPI 3.1 schema.
-    blocked_by: []
-    acceptance:
-      - crates_io_trustpub_only requests GET /api/v1/crates/{name}?include= and parses responses with null versions, keywords, and categories.
-      - crates_io_newest_trust tests cover paginated GET /api/v1/crates/{name}/versions?per_page=1&sort=date responses with non-null meta.next_page and empty versions lists.
-      - verctl-registry's OpenAPI 3.1 contract verifier validates include on GET /api/v1/crates/{name}, per_page/sort/meta on GET /api/v1/crates/{name}/versions, meta on GET /api/v1/trusted_publishing/github_configs, and PUT /api/v1/crates/new 200 crate/warnings schemas.
-    plan: openspec/changes/crates-io-versions-api-compliance/proposal.md
-    links:
-      - https://blog.rust-lang.org/2026/12/18/crates-io-api-crate-versions/
-
-  - id: VER-203
-    title: Adopt bok 0.0.2 and ctl-core 0.9.0-rc.17 across verctl
-    scope: >-
-      workspace,verctl-registry,verctl-core,verctl-git,verctl-github,verctl-release,verctl-cli
-    outcome: >-
-      Workspace pins bok 0.0.2 and ctl-core/ctl-fixture =0.9.0-rc.17 in lockstep,
-      uses compile-time bok::Defaults for PqHostLedger::embedded(), derives EnumStr across all 20 unit
-      enums, removes all 5 too_many_arguments suppressions, and passes CI cleanly.
-    blocked_by: []
-    acceptance:
-      - bok 0.0.2 and ctl-core/ctl-fixture =0.9.0-rc.17 pinned with zero cargo-deny duplicates
-      - PqHostLedger::embedded() uses compile-time bok::Defaults with zero expect_used
-      - All 20 unit enums derive bok::EnumStr and zero too_many_arguments suppressions remain
-    plan: openspec/changes/adopt-bok-0-0-2-and-ctl-core-rc17/proposal.md
-
-  - id: VER-204
-    title: Fix private GitHub Packages npm readiness probes and token routing
-    scope: crates/registry, crates/release, openspec
-    outcome: "npm readiness probes fall back from HEAD 405/501 to GET Range: bytes=0-0 without buffering bodies, and GitHub Packages checks authenticate with the resolved GitHub token without leaking it to any other npm registry."
-    blocked_by: []
-    acceptance:
-      - 'npm_version_ready falls back on HEAD 405/501 to GET with Range: bytes=0-0, Cache-Control: no-cache, and same-origin Authorization, accepting 2xx and mapping 404 to false and transient failures to Unavailable.'
-      - is_github_packages_registry matches exact https://npm.pkg.github.com origin (default port, no credentials) and is reused across verctl-registry and verctl-release.
-      - npm_token_from_env, pending, upload_action, and publish_checked_with_listing send the resolved GitHub token to Check::Npm only when targeting https://npm.pkg.github.com with no explicit registry token.
-      - wiremock and rstest unit tests cover fallback probes, origin matching, and token isolation, and mise run verify passes.
-    plan: openspec/changes/fix-private-npm-registry-readiness/proposal.md
+      - 2026-11-30, it waits on the ctl-core release whose binaries print a man page.
 
 horizon:
   - id: VER-038
@@ -592,6 +500,92 @@ horizon:
       - 2026-11-16, homebrew-forks bumps herdr-vsh with its own update-herdr-vsh.yml, a second consumer.
 
 archive:
+  - id: VER-204
+    title: Fix private GitHub Packages npm readiness probes and token routing
+    scope: crates/registry, crates/release, openspec
+    outcome: 'npm readiness probes fall back from HEAD 405/501 to GET Range: bytes=0-0 without buffering bodies, and GitHub Packages checks authenticate with the resolved GitHub token without leaking it to any other npm registry.'
+    plan: openspec/changes/archive/2026-12-30-fix-private-npm-registry-readiness/proposal.md
+    completed: 2026-12-30T00:27:53
+    evidence:
+      - 'Shipped private GitHub Packages npm readiness probes and token routing in PR #688 (757a2282); OpenSpec archived.'
+    disposition: completed
+
+  - id: VER-203
+    title: Adopt bok 0.0.2 and ctl-core 0.9.0-rc.17 across verctl
+    scope: >-
+      workspace,verctl-registry,verctl-core,verctl-git,verctl-github,verctl-release,verctl-cli
+    outcome: >-
+      Workspace pins bok 0.0.2 and ctl-core/ctl-fixture =0.9.0-rc.17 in lockstep,
+      uses compile-time bok::Defaults for PqHostLedger::embedded(), derives EnumStr across all 20 unit
+      enums, removes all 5 too_many_arguments suppressions, and passes CI cleanly.
+    plan: openspec/changes/archive/2026-12-30-adopt-bok-0-0-2-and-ctl-core-rc17/proposal.md
+    completed: 2026-12-30T00:27:52
+    evidence:
+      - 'Shipped bok derives and zero too_many_arguments in PR #675 (539a5c6a) and PR #676 (d881d5c6); OpenSpec archived.'
+    disposition: completed
+
+  - id: VER-202
+    title: Comply with crates.io 2027-02-01 crate versions API and expand OpenAPI contract
+    scope: crates/registry, openspec
+    outcome: >-
+      verctl-registry sends minimal GET /api/v1/crates/{name}?include= requests,
+      tests post-2027-02-01 null crate fields and paginated /versions responses, and
+      validates every relied-on crates.io query parameter, pagination meta field, and PUT
+      /api/v1/crates/new response against the OpenAPI 3.1 schema.
+    plan: openspec/changes/archive/2026-12-30-crates-io-versions-api-compliance/proposal.md
+    links:
+      - https://blog.rust-lang.org/2026/12/18/crates-io-api-crate-versions/
+    completed: 2026-12-30T00:27:52
+    evidence:
+      - 'Shipped crates.io ?include= and OpenAPI 3.1 contract checks in PR #668 (11739aec) and PR #670 (c8357e5d); OpenSpec archived.'
+    disposition: completed
+
+  - id: VER-201
+    title: Adopt ctl-git and ctl-forge from ctl-core and retire octocrab
+    scope: Cargo.toml, crates/core, crates/git, crates/github, deny.toml
+    outcome: >-
+      verctl drops its duplicate Smart HTTP push, remote parser, token lookup,
+      and octocrab dependency by adopting ctl-git and ctl-forge (progeny GitHub
+      2026-03-10 REST and cynic GraphQL) from ctl-core.
+    plan: openspec/changes/archive/2026-12-30-adopt-ctl-git-and-forge/proposal.md
+    notes:
+      - Depends on ctl-core CTC-096 releasing ctl-git and ctl-forge.
+    completed: 2026-12-30T00:27:52
+    evidence:
+      - 'Shipped ctl-git and ctl-forge adoption without octocrab in PR #655 (1ee47484); OpenSpec archived.'
+    disposition: completed
+
+  - id: VER-200
+    title: Let an asset target set its build time limit and command environment
+    scope: >-
+      crates/core/src/config/assets.rs, crates/release/src/assets,
+      crates/release/src/pending, .github/workflows/release.yml, crates/cli/templates
+    outcome: >-
+      An asset target declares timeout_minutes for its long build steps, default 15,
+      and an env map that every command release asset runs for it receives, so a slow
+      cross build finishes and a macOS target picks its Xcode with DEVELOPER_DIR.
+    plan: openspec/changes/archive/2026-12-30-asset-target-commands/proposal.md
+    completed: 2026-12-30T00:27:52
+    evidence:
+      - 'Shipped per-target timeout_minutes and env in PR #632 (295037d3); OpenSpec archived.'
+    disposition: completed
+
+  - id: VER-182
+    title: >-
+      Spike ergonomic interactive onboarding for adopting ver into an existing
+      repository
+    scope: onboarding, mise, cli
+    outcome: >-
+      Choose and design a zero-preinstall mise one-liner onboarding flow for existing
+      repositories with modern multi-step interactive prompts (similar to
+      create-next-app), without Copier or standalone shell installers.
+    notes:
+      - 'Operator requirements (2026-12-04): active queue right after VER-181 and before stable 0.10.0 (stay on rc candidates until delivered); assume only mise is installed (not pre-installed ver); invoke via a mise one-liner inside an existing repo; avoid Copier CLI UX and standalone shell scripts; modern multi-step interactive option selection similar to bun create next-app.'
+    completed: 2026-12-30T00:27:52
+    evidence:
+      - 'Shipped interactive and non-interactive ver init in PR #623 (59cb518b); OpenSpec archived.'
+    disposition: completed
+
   - id: VER-199
     title: Revoke temporary npm web-login tokens best-effort on NpmWebSession exit
     scope: >-
@@ -613,7 +607,7 @@ archive:
     scope: >-
       crates/registry/src/npm, crates/registry/src/lib.rs,
       crates/release/src/setup/npm.rs, openspec/specs/npm-registry-protocol
-    outcome: "verctl accepts any 2xx npm publish/trust/OIDC response, treats duplicate 403 refusals as AlreadyPublished, scopes npm-auth-type: web to interactive sessions, fails fast on blocked/deleted/staged versions, honors publishConfig.tag, and documents the contract in OpenSpec."
+    outcome: 'verctl accepts any 2xx npm publish/trust/OIDC response, treats duplicate 403 refusals as AlreadyPublished, scopes npm-auth-type: web to interactive sessions, fails fast on blocked/deleted/staged versions, honors publishConfig.tag, and documents the contract in OpenSpec.'
     completed: 2026-12-07T14:31:38
     evidence:
       - 'Accepted 2xx across npm writes and HEAD probes, mapped duplicate 403 refusals to AlreadyPublished, scoped npm-auth-type: web to NpmWebSession, added blocked/deleted/staged fast-fail in wait_listed_with_token, honored publishConfig.tag, ordered HTTP status matches, tightened Cargo.toml features, added rstest+insta tests, and added openspec/specs/npm-registry-protocol/spec.md (73/73 openspec validate).'
@@ -622,7 +616,7 @@ archive:
   - id: VER-197
     title: Migrate table-driven test loops to declarative rstest cases and fixtures
     scope: crates/*/src/**/tests*, crates/*/tests/it
-    outcome: "Every test suite in verctl uses #[rstest] (#[case::name], #[values], #[fixture]) or fixture globs instead of manual for-in-array loops and lines.join snapshot aggregation."
+    outcome: 'Every test suite in verctl uses #[rstest] (#[case::name], #[values], #[fixture]) or fixture globs instead of manual for-in-array loops and lines.join snapshot aggregation.'
     notes:
       - Follow-up after VER-192 split and operator directive banning manual for-in-array test-case loops across Rust crates.
     completed: 2026-12-07T13:48:45
@@ -834,7 +828,7 @@ archive:
       and ad-hoc redaction across the workspace is audited and migrated to declarative
       real-extension files under tests/fixtures/, SnapshotScope, and insta snapshots.
     notes:
-      - '2026-12-05, operator directed a follow-up audit across all remaining imperative fixtures in verctl to finish adopting the declarative fixtures convention.'
+      - 2026-12-05, operator directed a follow-up audit across all remaining imperative fixtures in verctl to finish adopting the declarative fixtures convention.
     completed: 2026-12-05T10:47:37
     evidence:
       - Adopted templates@v0.0.211 declarative fixture rules and ctl-fixture 0.9.0-rc.1, migrated all 22 CARGO_MANIFEST_DIR and include_str!(concat!(...)) test sites across verctl to fixtures!/fixture!/suite!/git_repo, and moved stray testdata directories into tests/fixtures/.
@@ -845,7 +839,7 @@ archive:
       Native Version PR push via GitHub Verified commits and pure-Rust Smart HTTP
       git-receive-pack
     scope: crates/git, crates/github, crates/release
-    outcome: "ver version --pr never shells out to the git binary: eligible Version PRs author GitHub Verified commits via GraphQL createCommitOnBranch with staging-ref swap, and verctl-git pushes natively via Smart HTTP git-receive-pack with optional caller-key SSH/GPG signing."
+    outcome: 'ver version --pr never shells out to the git binary: eligible Version PRs author GitHub Verified commits via GraphQL createCommitOnBranch with staging-ref swap, and verctl-git pushes natively via Smart HTTP git-receive-pack with optional caller-key SSH/GPG signing.'
     completed: 2026-12-05T05:12:01
     evidence:
       - Implemented pure-Rust Git Smart HTTP git-receive-pack + PACK v2 + caller-key SSH/OpenPGP signing in verctl-git, GitHub GraphQL createCommitOnBranch Verified commits with staging-ref force-swap in verctl-github, and capability routing in verctl-release.
@@ -975,7 +969,7 @@ archive:
       A repository writes its declarations as .ctl/ver.yaml, .ctl/ver.toml,
       .ctl/ver.json or .ctl/ver.jsonc, and verctl reads each the same way.
     notes:
-      - '2026-11-30, the operator asked that every ctl CLI accept YAML, TOML, JSON and JSONC for its .ctl file. It waits on the ctl-core release that adds the lookup and the JSONC format.'
+      - 2026-11-30, the operator asked that every ctl CLI accept YAML, TOML, JSON and JSONC for its .ctl file. It waits on the ctl-core release that adds the lookup and the JSONC format.
     completed: 2026-12-04T17:54:23
     evidence:
       - Config::load, config::discover/resolve_in, CLI commands, and historical revision readers use ctl-core 0.8.0-rc.7 multi-format discovery under .config/ver.{toml,yaml,yml,jsonc,json} with unit and CLI integration tests for all five extensions and duplicate-stem refusal.
@@ -1304,14 +1298,7 @@ archive:
       trustpub_only.
     plan: openspec/changes/archive/2026-12-03-enforce-trustpub-only/proposal.md
     notes:
-      - >-
-        2026-12-02: Verified directly in https://crates.io/api/openapi.json:
-        PATCH /api/v1/crates/{name} accepts {"crate": {"trustpub_only": true}}
-        with api_token auth, and GET /api/v1/crates/{name} exposes trustpub_only
-        publicly without auth. Note that trustpub_only is per-crate (not
-        per-workspace), so bootstrapping a new crate into an existing workspace
-        whose older crates enforce trustpub_only must not try to republish those
-        older crates locally with an API token.
+      - '2026-12-02: Verified directly in https://crates.io/api/openapi.json: PATCH /api/v1/crates/{name} accepts {"crate": {"trustpub_only": true}} with api_token auth, and GET /api/v1/crates/{name} exposes trustpub_only publicly without auth. Note that trustpub_only is per-crate (not per-workspace), so bootstrapping a new crate into an existing workspace whose older crates enforce trustpub_only must not try to republish those older crates locally with an API token.'
     completed: 2026-12-03T07:11:06
     evidence:
       - 'Implemented in PR #508 (https://github.com/victor-software-house/verctl/pull/508, v0.9.3) and PR #510 (https://github.com/victor-software-house/verctl/pull/510, v0.9.4); live crates-io-contract run 47066596365 and staging-smoke run 47066602473 passed; rolled out trustpub_only=true across all 46 OIDC-trusted owned crates; Self-release 47081209932 and Consumers 47083184608 passed for v0.9.4.'
@@ -1498,7 +1485,7 @@ archive:
       workflow closes an open Version PR with a comment that names the release commit,
       instead of leaving a PR whose tree equals the branch.
     notes:
-      - '2026-11-22, a consumer repository saw a run open a Version PR from main just before an earlier Version PR merged in the same queue group. The earlier run released the candidate and left the second Version PR open with a tree identical to main; it was closed by hand (operator, 2026-11-22).'
+      - 2026-11-22, a consumer repository saw a run open a Version PR from main just before an earlier Version PR merged in the same queue group. The earlier run released the candidate and left the second Version PR open with a tree identical to main; it was closed by hand (operator, 2026-11-22).
     plan: openspec/changes/archive/2026-12-01-close-stale-version-pr/proposal.md
     completed: 2026-12-01T18:15:58
     evidence:
@@ -1524,7 +1511,7 @@ archive:
 
   - id: VER-152
     title: Serve packslip pins for verctl
-    scope: "verctl: release"
+    scope: 'verctl: release'
     outcome: >-
       The served ver task, the example mise config and the instructions install
       verctl through mise's packslip backend.
@@ -1537,7 +1524,7 @@ archive:
 
   - id: VER-151
     title: Complete verctl in PowerShell and elvish through ctl-core 0.8.0-rc.3
-    scope: "verctl: completion"
+    scope: 'verctl: completion'
     outcome: >-
       verctl prints its completion registration for PowerShell and elvish as well as
       bash, zsh and fish, and mise completes verctl in PowerShell through its packslip.
@@ -1630,8 +1617,8 @@ archive:
       packslip keyless or with a key, from the reusable workflow or its own.
     plan: openspec/changes/archive/2026-12-01-packslip-options/proposal.md
     notes:
-      - '2026-11-30, the operator asked that every part of the packslip be configurable per repository, that the man page and usage spec ship inside each tarball, that per-target settings go in a table per asset target, and that the signing verb be named for the packslip it signs. The release-sign verb and the uploaded output go with no compatibility path (operator, 2026-11-30).'
-      - '2026-11-30, the operator chose a committed packslip.pubkey for the key-mode check (operator, 2026-11-30).'
+      - 2026-11-30, the operator asked that every part of the packslip be configurable per repository, that the man page and usage spec ship inside each tarball, that per-target settings go in a table per asset target, and that the signing verb be named for the packslip it signs. The release-sign verb and the uploaded output go with no compatibility path (operator, 2026-11-30).
+      - 2026-11-30, the operator chose a committed packslip.pubkey for the key-mode check (operator, 2026-11-30).
     completed: 2026-12-01T12:45:01
     evidence:
       - openspec/changes/archive/2026-12-01-packslip-options/
@@ -1664,7 +1651,7 @@ archive:
       that need no new verctl, so more steps run one command each.
     plan: openspec/changes/archive/2026-12-01-release-workflow-steps/proposal.md
     notes:
-      - '2026-11-29 (UTC), the operator moved the PATH entry into mise.release.toml and removed mise-ignored-config-paths, so callers scope tools with MISE_ENV profiles. Its only external caller pins the workflow at v0.7.2 and moves its Python stack into a profile when it moves the ref.'
+      - 2026-11-29 (UTC), the operator moved the PATH entry into mise.release.toml and removed mise-ignored-config-paths, so callers scope tools with MISE_ENV profiles. Its only external caller pins the workflow at v0.7.2 and moves its Python stack into a profile when it moves the ref.
     completed: 2026-12-01T12:45:01
     evidence:
       - openspec/changes/archive/2026-12-01-release-workflow-steps/
@@ -1699,8 +1686,8 @@ archive:
       its packslip backend.
     plan: openspec/changes/archive/2026-12-01-packslip-release/proposal.md
     notes:
-      - '2026-11-27, the operator asked that every ctl release publish a packslip through the shared release path, that platform combinations need no verctl code, that musl builds ship only where a repository declares them, and that each release declare its skill.'
-      - '2026-11-28, the operator asked that the release of a private repository be signed and stay private, so the reusable workflow takes an optional packslip-key secret and signs with that key and no transparency-log entry.'
+      - 2026-11-27, the operator asked that every ctl release publish a packslip through the shared release path, that platform combinations need no verctl code, that musl builds ship only where a repository declares them, and that each release declare its skill.
+      - 2026-11-28, the operator asked that the release of a private repository be signed and stay private, so the reusable workflow takes an optional packslip-key secret and signs with that key and no transparency-log entry.
     completed: 2026-12-01T12:45:01
     evidence:
       - openspec/changes/archive/2026-12-01-packslip-release/
@@ -1747,7 +1734,7 @@ archive:
     disposition: completed
 
   - id: VER-136
-    title: "First publish: release --new, release trust and release bootstrap for a crate the registry lacks"
+    title: 'First publish: release --new, release trust and release bootstrap for a crate the registry lacks'
     scope: release, release.yml
     outcome: >-
       A crate crates.io lacks is created with the registry token at the version the
@@ -1762,7 +1749,7 @@ archive:
     disposition: completed
 
   - id: VER-135
-    title: "Release checks: named checks, release --dry-run, and the freeze"
+    title: 'Release checks: named checks, release --dry-run, and the freeze'
     scope: check, release, status, .ctl/ver.yaml
     outcome: >-
       Every upload is proven before the first, and the default branch takes no other
@@ -1776,7 +1763,7 @@ archive:
     disposition: completed
 
   - id: VER-134
-    title: "Release order: assets in a draft, then the registries, then the tag"
+    title: 'Release order: assets in a draft, then the registries, then the tag'
     scope: release, status
     outcome: >-
       A release creates its tag only by publishing the draft Release after every

@@ -324,7 +324,7 @@ async fn a_pull_request_blocks_on_a_partial_release() {
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     mount_pull_labels(&github, 7, &[]).await;
-    let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
+    let registry = crates_io(&["0.3.0"], &["bob"]).await;
     let output = check(&suite, &repo, &github, &registry, &pull_request(&[]), &[]);
     assert!(!output.status.success(), "{output:?}");
     insta::assert_snapshot!("gate_blocks_on_partial_release", raw_output(&output));
@@ -373,7 +373,7 @@ async fn a_running_release_status_is_waited_for(#[case] initial_status: &str) {
     let github = github_with(&Release::Published { head: tip.clone() }).await;
     runs(&github, &tip, &[initial_status], Some(1)).await;
     runs(&github, &tip, &["completed"], None).await;
-    let registry = crates_io(&["0.4.0"], &["any-victor"]).await;
+    let registry = crates_io(&["0.4.0"], &["bob"]).await;
     let output = check(
         &suite,
         &repo,
@@ -399,7 +399,7 @@ async fn the_wait_runs_out() {
     let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &["in_progress"], None).await;
-    let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
+    let registry = crates_io(&["0.3.0"], &["bob"]).await;
     let output = check(
         &suite,
         &repo,
@@ -422,7 +422,7 @@ async fn the_bypass_label_bypasses_the_release_gate() {
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     mount_pull_labels(&github, 7, &[LABEL]).await;
-    let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
+    let registry = crates_io(&["0.3.0"], &["bob"]).await;
     let output = check(&suite, &repo, &github, &registry, &pull_request(&[]), &[]);
     assert!(output.status.success(), "{output:?}");
     let said = printed(&output);
@@ -443,7 +443,7 @@ async fn the_bypass_label_bypasses_the_release_gate() {
 #[tokio::test]
 async fn the_bypass_label_still_fails_missing_owner() {
     let suite = Suite::new("gate-bypass-missing-owner");
-    let (repo, tip) = repository(&suite, "repo", "owners: [any-victor]\n", "0.4.0");
+    let (repo, tip) = repository(&suite, "repo", "owners: [bob]\n", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     mount_pull_labels(&github, 7, &[LABEL]).await;
@@ -465,7 +465,7 @@ async fn the_bypass_label_still_fails_missing_owner() {
 
     warning	`demo@0.4.0` is not fully released on the default branch; the label `verctl: bypass-gate` bypasses the release gate
 
-    error	demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
+    error	demo: lacks owner bob on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
     ");
 }
 
@@ -478,7 +478,7 @@ async fn a_merge_group_reads_the_label_of_its_pull_request() {
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     mount_pull_labels(&github, 7, &[LABEL]).await;
-    let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
+    let registry = crates_io(&["0.3.0"], &["bob"]).await;
     let output = check(&suite, &repo, &github, &registry, &merge_group(), &[]);
     assert!(output.status.success(), "{output:?}");
     let said = printed(&output);
@@ -505,7 +505,7 @@ async fn the_version_pr_does_not_block_on_its_own_versions() {
     common::git(repo.path(), &["commit", "-q", "-m", "chore: version"]);
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
-    let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
+    let registry = crates_io(&["0.3.0"], &["bob"]).await;
     let output = check(&suite, &repo, &github, &registry, &pull_request(&[]), &[]);
     assert!(output.status.success(), "{output:?}");
     let said = printed(&output);
@@ -520,7 +520,7 @@ async fn a_push_only_reports_the_pending_release() {
     let (repo, tip) = repository(&suite, "repo", "", "0.4.0");
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
-    let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
+    let registry = crates_io(&["0.3.0"], &["bob"]).await;
     let push = Event {
         name: "push",
         payload: json!({ "repository": { "default_branch": "main" } }),
@@ -531,7 +531,7 @@ async fn a_push_only_reports_the_pending_release() {
     registry	ok, 1 crate(s)
 
     crate	state	owners	trusted
-    demo	ok	any-victor	not trusted
+    demo	ok	bob	not trusted
 
     warning	demo: owner proof skipped; set owners in .config/ver.toml to prove them
 
@@ -573,7 +573,7 @@ async fn a_release_plumbing_repair_pr_passes_the_gate_with_repair_label() {
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     mount_pull_labels(&github, 7, &[REPAIR_LABEL]).await;
-    let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
+    let registry = crates_io(&["0.3.0"], &["bob"]).await;
 
     let output = check(
         &suite,
@@ -618,7 +618,7 @@ async fn a_repair_labelled_merge_group_passes_when_only_plumbing_changed() {
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     mount_pull_labels(&github, 7, &[REPAIR_LABEL]).await;
-    let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
+    let registry = crates_io(&["0.3.0"], &["bob"]).await;
     let output = check(&suite, &repo, &github, &registry, &merge_group(), &[]);
     assert!(output.status.success(), "{output:?}");
     let said = printed(&output);
@@ -635,7 +635,7 @@ async fn a_repair_label_is_refused_when_package_source_or_fragment_changed() {
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     mount_pull_labels(&github, 7, &[REPAIR_LABEL]).await;
-    let registry = crates_io(&["0.3.0"], &["any-victor"]).await;
+    let registry = crates_io(&["0.3.0"], &["bob"]).await;
 
     let output = check(
         &suite,
@@ -655,7 +655,7 @@ async fn a_repair_label_is_refused_when_package_source_or_fragment_changed() {
 #[tokio::test]
 async fn the_repair_label_passes_the_gate_and_still_fails_missing_owner() {
     let suite = Suite::new("gate-repair-missing-owner");
-    let (repo, tip) = repository(&suite, "repo", "owners: [any-victor]\n", "0.4.0");
+    let (repo, tip) = repository(&suite, "repo", "owners: [bob]\n", "0.4.0");
     repo.file("mise.toml", "min_version = \"2026.11.16\"\n");
     common::git(repo.path(), &["add", "-A"]);
     common::git(
@@ -684,7 +684,7 @@ async fn the_repair_label_passes_the_gate_and_still_fails_missing_owner() {
 
     warning	`demo@0.4.0` is not fully released on the default branch; the label `verctl: repair-release` admits this release-plumbing repair pull request
 
-    error	demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
+    error	demo: lacks owner bob on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in .config/ver.toml
     ");
 }
 
@@ -699,7 +699,7 @@ async fn a_repair_pr_admits_missing_crate_awaiting_bootstrap() {
     let _ = common::write_config(
         &repo,
         indoc! {"
-            owners: [any-victor]
+            owners: [bob]
             packages:
               - name: demo
                 path: Cargo.toml
@@ -738,7 +738,7 @@ async fn a_repair_pr_admits_missing_crate_awaiting_bootstrap() {
     let github = github_with(&Release::Missing).await;
     runs(&github, &tip, &[], None).await;
     mount_pull_labels(&github, 7, &[REPAIR_LABEL]).await;
-    let (index, api) = crates_io(&["0.3.0"], &["any-victor"]).await;
+    let (index, api) = crates_io(&["0.3.0"], &["bob"]).await;
     mount_absent_crate(&index, &api, "/de/mo/demo-cli", "demo-cli").await;
     let registry = (index, api);
 

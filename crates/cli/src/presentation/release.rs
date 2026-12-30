@@ -114,7 +114,7 @@ impl ReleaseReport {
                 fields {
                     "outcome" => "nothing to release",
                     @for allowed in &self.run.allowed {
-                        "allowed" => format!("{}: {}", allowed.check.as_str(), allowed.reason),
+                        "allowed" => { #(allowed.check.as_str()) ": " #(allowed.reason) },
                     }
                     @for row in &self.run.steps {
                         "step" => Self::step_display(row),
@@ -144,12 +144,12 @@ impl ReleaseReport {
                     "dry-run" => "nothing staged",
                 }
                 @for allowed in &self.run.allowed {
-                    "allowed" => format!("{}: {}", allowed.check.as_str(), allowed.reason),
+                    "allowed" => { #(allowed.check.as_str()) ": " #(allowed.reason) },
                 }
                 @for row in &self.run.proof {
                     @match row {
                         ProofRow::Skipped { check, variable } => {
-                            "skipped" => format!("{}, {variable} is unset", check.as_str()),
+                            "skipped" => { #(check.as_str()) ", " #(variable) " is unset" },
                         }
                         ProofRow::Failed { check: _, message: _ }
                         | ProofRow::Notice { check: _, message: _ } => {}
@@ -202,12 +202,12 @@ impl ReleaseReport {
                         "dry-run" => "nothing published",
                     }
                     @for allowed in &self.run.allowed {
-                        "allowed" => format!("{}: {}", allowed.check.as_str(), allowed.reason),
+                        "allowed" => { #(allowed.check.as_str()) ": " #(allowed.reason) },
                     }
                     @for row in &self.run.proof {
                         @match row {
                             ProofRow::Skipped { check, variable } => {
-                                "skipped" => format!("{}, {variable} is unset", check.as_str()),
+                                "skipped" => { #(check.as_str()) ", " #(variable) " is unset" },
                             }
                             ProofRow::Failed { check: _, message: _ }
                             | ProofRow::Notice { check: _, message: _ } => {}

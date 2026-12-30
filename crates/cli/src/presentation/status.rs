@@ -261,12 +261,11 @@ impl Present for StatusReport {
                             "unreleased" => rows.len().to_string(),
                         }
                         (None, reason) => {
-                            "unreleased" => format!(
-                                "not checked ({})",
-                                reason
-                                    .as_ref()
-                                    .map_or("unknown", |reason| reason.summary.as_str())
-                            ),
+                            "unreleased" => {
+                                "not checked ("
+                                #(reason.as_ref().map_or("unknown", |reason| reason.summary.as_str()))
+                                ")"
+                            },
                         }
                     }
                     @for partial in self.unreleased.partial.iter().flatten() {

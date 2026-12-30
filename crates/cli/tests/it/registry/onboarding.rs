@@ -19,7 +19,7 @@ async fn pr_introducing_ver_yaml_marks_existing_crates_as_pull_request() {
     let _ = common::write_config(
         &dir,
         indoc! {"
-            owners: [any-victor]
+            owners: [bob]
             packages:
               - name: demo
                 path: Cargo.toml
@@ -54,7 +54,7 @@ async fn pr_making_unpublishable_crate_publishable_marks_it_as_pull_request() {
     let _ = common::write_config(
         &dir,
         indoc! {"
-            owners: [any-victor]
+            owners: [bob]
             packages:
               - name: demo
                 path: Cargo.toml
@@ -94,7 +94,7 @@ async fn pr_making_unpublishable_crate_publishable_marks_it_as_pull_request() {
         ]
     );
     let server = MockServer::start().await;
-    owned_by(&server, "demo-core", &["any-victor"]).await;
+    owned_by(&server, "demo-core", &["bob"]).await;
     newest(&server, "demo-core", Value::Null).await;
     absent(&server, "demo-extra").await;
     let report = registry(&server, crates).await;
@@ -116,7 +116,7 @@ async fn pr_enabling_publisher_from_none_marks_crate_as_pull_request() {
     let _ = common::write_config(
         &dir,
         indoc! {"
-            owners: [any-victor]
+            owners: [bob]
             packages:
               - name: demo
                 path: demo/Cargo.toml
@@ -128,7 +128,7 @@ async fn pr_enabling_publisher_from_none_marks_crate_as_pull_request() {
     let _ = common::write_config(
         &dir,
         indoc! {"
-            owners: [any-victor]
+            owners: [bob]
             packages:
               - name: demo
                 path: demo/Cargo.toml

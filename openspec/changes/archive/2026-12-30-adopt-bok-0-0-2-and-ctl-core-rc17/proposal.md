@@ -39,8 +39,8 @@ CLI flags, config schemas, JSON output, and registry wire formats stay unchanged
 - Source modules across `crates/registry`, `crates/core`, `crates/git`, `crates/github`, `crates/release`, and `crates/cli`.
 - Ships in a single patch changeset once `ctl-core` `0.9.0-rc.17` is live on crates.io.
 
-[tasks]: ../../../tasks.yaml
-[cargo-toml]: ../../../Cargo.toml
-[deny-toml]: ../../../deny.toml
+[tasks]: ../../../../tasks.yaml
+[cargo-toml]: ../../../../Cargo.toml
+[deny-toml]: ../../../../deny.toml
 [spec-bok]: specs/bok-ergonomics/spec.md
 [bok-pr-30]: https://github.com/victor-software-house/bok/pull/30

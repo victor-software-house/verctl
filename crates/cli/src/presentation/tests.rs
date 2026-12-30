@@ -187,8 +187,8 @@ fn sample_registry_report() -> Report {
                     origin: registry_check::Origin::DefaultBranch,
                     state: registry_check::State::Present {
                         owners: vec!["alice".into()],
-                        expected: Some(vec!["any-victor".into()]),
-                        lacking: vec!["any-victor".into()],
+                        expected: Some(vec!["bob".into()]),
+                        lacking: vec!["bob".into()],
                         trusted: registry_check::Evidence::Untrusted,
                         trustpub_only: registry_check::TrustpubOnly::Enforced,
                     },
@@ -197,8 +197,8 @@ fn sample_registry_report() -> Report {
                     name: "demo-core".into(),
                     origin: registry_check::Origin::DefaultBranch,
                     state: registry_check::State::Present {
-                        owners: vec!["any-victor".into()],
-                        expected: Some(vec!["any-victor".into()]),
+                        owners: vec!["bob".into()],
+                        expected: Some(vec!["bob".into()]),
                         lacking: Vec::new(),
                         trusted: registry_check::Evidence::ThisRepository {
                             repository: "acme/demo".into(),
@@ -229,15 +229,15 @@ fn a_registry_report_shows_every_crate_and_fails_on_one() {
         formatdoc! {"
             registry  failed, 1 of 2 crate(s)
 
-            ┌───────────┬─────────────┬────────────┬────────────────────────┐
-            │ crate     ┆ state       ┆ owners     ┆ trusted                │
-            ╞═══════════╪═════════════╪════════════╪════════════════════════╡
-            │ demo      ┆ lacks owner ┆ alice      ┆ not trusted            │
-            │ demo-core ┆ ok          ┆ any-victor ┆ trusted from acme/demo │
-            └───────────┴─────────────┴────────────┴────────────────────────┘
+            ┌───────────┬─────────────┬────────┬────────────────────────┐
+            │ crate     ┆ state       ┆ owners ┆ trusted                │
+            ╞═══════════╪═════════════╪════════╪════════════════════════╡
+            │ demo      ┆ lacks owner ┆ alice  ┆ not trusted            │
+            │ demo-core ┆ ok          ┆ bob    ┆ trusted from acme/demo │
+            └───────────┴─────────────┴────────┴────────────────────────┘
 
-            error · demo: lacks owner any-victor on crates.io, which lists alice; add it with `cargo owner --add`, or change owners
-            in .config/ver.toml
+            error · demo: lacks owner bob on crates.io, which lists alice; add it with `cargo owner --add`, or change owners in
+            .config/ver.toml
         "}
     );
     let json = View::new(&format::JSON, ColorMode::Never)

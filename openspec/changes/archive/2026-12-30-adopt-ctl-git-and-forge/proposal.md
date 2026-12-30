@@ -39,13 +39,13 @@ Under `ctl-bundle-contract`, once `ctl-core` releases shared `ctl-git` and `ctl-
 - Unifies Smart HTTP push, remote parsing, token resolution, and GitHub API `2026-03-10` contracts across `verctl` and `forkctl`.
 - Keeps `verctl-git`'s caller-key SSH/OpenPGP signing, history/status/merge-base queries, and `verctl-release`'s capability routing unchanged.
 
-[tasks]: ../../../tasks.yaml
-[cargo-toml]: ../../../Cargo.toml
-[cargo-lock]: ../../../Cargo.lock
-[deny-toml]: ../../../deny.toml
-[github-cargo]: ../../../crates/github/Cargo.toml
-[verctl-commit]: ../../../crates/git/src/commit.rs
-[verctl-repo-rs]: ../../../crates/core/src/runtime/repo.rs
-[verctl-env]: ../../../crates/core/src/runtime/env.rs
-[verctl-github]: ../../../crates/github/src
+[tasks]: ../../../../tasks.yaml
+[cargo-toml]: ../../../../Cargo.toml
+[cargo-lock]: ../../../../Cargo.lock
+[deny-toml]: ../../../../deny.toml
+[github-cargo]: ../../../../crates/github/Cargo.toml
+[verctl-commit]: ../../../../crates/git/src/commit.rs
+[verctl-repo-rs]: ../../../../crates/core/src/runtime/repo.rs
+[verctl-env]: ../../../../crates/core/src/runtime/env.rs
+[verctl-github]: ../../../../crates/github/src
 [ctl-core-repo]: https://github.com/victor-software-house/ctl-core/pull/455

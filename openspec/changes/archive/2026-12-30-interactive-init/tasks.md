@@ -21,4 +21,8 @@
 
 - [x] 4.1 Update `instructions.md.jinja`, `SKILL.md.jinja`, `README.md`, `AGENTS.md`, and add `.changeset/ver-init-interactive-onboarding.md`.
 - [x] 4.2 Run zero-compile repository checks (`mise run check:repo`, `git diff --check`) and fix every finding.
-- [ ] 4.3 Commit, push `feat/ver-182-interactive-init`, open PR, and verify CI + Kody review pass cleanly.
+- [x] 4.3 Commit, push `feat/ver-182-interactive-init`, open PR, and verify CI + Kody review pass cleanly.
+  2026-12-30 UTC: Shipped in [PR #623][pr-623] ([`59cb518b`][commit-59cb518b]).
+
+[pr-623]: https://github.com/victor-software-house/verctl/pull/623
+[commit-59cb518b]: https://github.com/victor-software-house/verctl/commit/59cb518b

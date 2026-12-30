@@ -147,19 +147,19 @@ fn with_owners(top: &str, app: &str) -> Result<Config> {
 /// list replaces it for that package alone. With neither, a package has
 /// no owner proof.
 #[rstest]
-#[case::top_level_for_core("owners: [any-victor]", "", "core", Some(&["any-victor"][..]))]
-#[case::top_level_for_app("owners: [any-victor]", "", "app", Some(&["any-victor"][..]))]
+#[case::top_level_for_core("owners: [bob]", "", "core", Some(&["bob"][..]))]
+#[case::top_level_for_app("owners: [bob]", "", "app", Some(&["bob"][..]))]
 #[case::package_override_for_app(
-    "owners: [any-victor]",
-    "owners: [any-victor, alice]",
+    "owners: [bob]",
+    "owners: [bob, alice]",
     "app",
-    Some(&["any-victor", "alice"][..]),
+    Some(&["bob", "alice"][..]),
 )]
 #[case::package_override_leaves_core(
-    "owners: [any-victor]",
-    "owners: [any-victor, alice]",
+    "owners: [bob]",
+    "owners: [bob, alice]",
     "core",
-    Some(&["any-victor"][..]),
+    Some(&["bob"][..]),
 )]
 #[case::neither_set("", "", "app", None)]
 fn owners_default_to_the_top_level_list(
@@ -180,18 +180,14 @@ fn owners_default_to_the_top_level_list(
 /// field, at the top level and on a package.
 #[rstest]
 #[case::top_level_empty("owners: []", "", "owners: must list at least one crates.io login")]
-#[case::top_level_duplicate(
-    "owners: [any-victor, any-victor]",
-    "",
-    r#"owners: lists "any-victor" twice"#
-)]
+#[case::top_level_duplicate("owners: [bob, bob]", "", r#"owners: lists "bob" twice"#)]
 #[case::package_empty(
     "",
     "owners: []",
     "packages[app].owners must list at least one crates.io login"
 )]
 #[case::package_duplicate(
-    "owners: [any-victor]",
+    "owners: [bob]",
     "owners: [alice, alice]",
     r#"packages[app].owners lists "alice" twice"#
 )]
