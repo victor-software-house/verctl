@@ -63,10 +63,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up mise
-        uses: victor-software-house/actions/mise@6051c5534f0e25fb31cfc50ed74d9cfb8dd99c59 # main, 2026-12-17
+        uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-30
         with:
-          mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
-          mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
           version: 2026.12.20
           cache: true
       - run: mise install --locked
@@ -109,5 +107,3 @@ jobs:
     secrets:
       app-client-id: ${{ secrets.CHANGESET_VERSION_APP_CLIENT_ID }}
       app-private-key: ${{ secrets.CHANGESET_VERSION_APP_PRIVATE_KEY }}
-      release-mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
-      release-mirror-ci-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}

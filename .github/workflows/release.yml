@@ -250,16 +250,6 @@ on:
           only when allow-static-registry-token is true. Forbidden for
           crates.io packages.
         required: false
-      release-mirror-url:
-        description: >-
-          The release mirror's address, for the mise action in every job.
-          Without it, tools download from GitHub.
-        required: false
-      release-mirror-ci-key:
-        description: >-
-          The key in the user name of a CI job's mirror login. It passes the
-          mirror's edge rule and opens nothing alone.
-        required: false
       macos-signing-integration-key:
         description: >-
           1Password integration key (OP_INTEGRATION_KEY) passed to
@@ -342,10 +332,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Set up mise
-        uses: victor-software-house/actions/mise@6051c5534f0e25fb31cfc50ed74d9cfb8dd99c59 # main, 2026-12-17
+        uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-30
         with:
-          mirror-url: ${{ secrets.release-mirror-url }}
-          mirror-key: ${{ secrets.release-mirror-ci-key }}
           version: ${{ inputs.mise-version }}
           cache: true
       - run: mise install --locked
@@ -406,10 +394,8 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Set up mise
-        uses: victor-software-house/actions/mise@6051c5534f0e25fb31cfc50ed74d9cfb8dd99c59 # main, 2026-12-17
+        uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-30
         with:
-          mirror-url: ${{ secrets.release-mirror-url }}
-          mirror-key: ${{ secrets.release-mirror-ci-key }}
           version: ${{ inputs.mise-version }}
           cache: true
       - run: mise install --locked
@@ -545,10 +531,8 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Set up mise
-        uses: victor-software-house/actions/mise@6051c5534f0e25fb31cfc50ed74d9cfb8dd99c59 # main, 2026-12-17
+        uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-30
         with:
-          mirror-url: ${{ secrets.release-mirror-url }}
-          mirror-key: ${{ secrets.release-mirror-ci-key }}
           version: ${{ inputs.mise-version }}
           cache: true
       - run: mise install --locked
@@ -695,10 +679,8 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
       - name: Set up mise
-        uses: victor-software-house/actions/mise@6051c5534f0e25fb31cfc50ed74d9cfb8dd99c59 # main, 2026-12-17
+        uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-30
         with:
-          mirror-url: ${{ secrets.release-mirror-url }}
-          mirror-key: ${{ secrets.release-mirror-ci-key }}
           version: ${{ inputs.mise-version }}
           cache: true
       - run: mise install --locked
