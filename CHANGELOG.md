@@ -1,5 +1,9 @@
 # Changelog
 
+## verctl [0.10.0-rc.26](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.25...v0.10.0-rc.26) - 2026-12-30
+
+- Upgrade `ctl-core` to `0.9.0-rc.31`, removing the duplicate description paragraph under `# verctl` in rendered `ver skill` output ([#690](https://github.com/victor-software-house/verctl/pull/690)).
+
 ## verctl [0.10.0-rc.25](https://github.com/victor-software-house/verctl/compare/v0.10.0-rc.24...v0.10.0-rc.25) - 2026-12-29
 
 - Fall back from `HEAD` `405` or `501` to `GET` with `Range: bytes=0-0` during npm tarball readiness probes without reading response bodies.
